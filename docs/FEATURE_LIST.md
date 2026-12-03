@@ -51,7 +51,8 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Global and local graph with filters, groups and depth | Built | Layout in a worker, WebGL2 renderer with a Canvas fallback |
-| Graph settings in the right sidebar | Planned | Filters, groups, display and forces move out of the overlay on the graph into a right sidebar pane; built with the graph performance work |
+| Graph settings in the right sidebar | Built | A "Graph settings" pane edits the active graph tab (filters, groups with reorder, display, forces, local graph options, animate, restore defaults); sections remember their state; the pane opens by itself the first time a graph opens; the canvas keeps a settings button and zoom-to-fit; on phones the button opens the right drawer |
+| Graph colors follow the theme | Built | Nodes, links, labels and the active node read the `--gr-*` tokens and recolor when the theme or color scheme changes |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
 | Bases: table, cards and list views, filters, formulas, `.base` files and `base` code blocks | Built | Calendar and Kanban views are not built |
 | Databases: rename and Notion-style redesign | Planned | "Bases" becomes "Databases" everywhere in the UI; `.base` files and `base` code blocks keep their format so Obsidian still reads them. Redesign of table, cards and list views, property editing, filters, sorts and grouping |

@@ -137,10 +137,42 @@ export class GraphController {
     const ro = new ResizeObserver(() => this.measure());
     ro.observe(this.el);
     this.cleanups.push(() => ro.disconnect());
-    const mo = new MutationObserver(() => this.refreshTheme());
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-    mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
-    this.cleanups.push(() => mo.disconnect());
+    // Theme changes arrive as class or style edits on the roots, as theme or snippet stylesheets
+    // added to or edited in the head (they load after the class flips), and as OS scheme changes.
+    // Re-reading is coalesced to one pass per frame and only recolors when a color changed.
+    let themeRaf = 0;
+    const queueTheme = () => {
+      if (!themeRaf) themeRaf = requestAnimationFrame(() => ((themeRaf = 0), this.refreshTheme()));
+    };
+    const mo = new MutationObserver(queueTheme);
+    mo.observe(document.documentElement, { attributes: true });
+    mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'media', 'href'] });
+    // Theme and snippet stylesheets live in a container at the end of <body>. Watching that
+    // container, not the whole body, keeps editor DOM churn out of the observer.
+    const customRoot = new MutationObserver(queueTheme);
+    let watched: Element | null = null;
+    const watchCustomRoot = () => {
+      const root = document.getElementById('tessera-custom-css');
+      if (root === watched) return;
+      customRoot.disconnect();
+      watched = root;
+      if (root) customRoot.observe(root, { childList: true, subtree: true, characterData: true, attributes: true });
+    };
+    const bodyWatch = new MutationObserver(() => {
+      watchCustomRoot();
+      queueTheme();
+    });
+    bodyWatch.observe(document.body, { attributes: true, childList: true });
+    watchCustomRoot();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', queueTheme);
+    this.cleanups.push(() => {
+      mo.disconnect();
+      customRoot.disconnect();
+      bodyWatch.disconnect();
+      mq.removeEventListener('change', queueTheme);
+      cancelAnimationFrame(themeRaf);
+    });
     const vis = () => this.layout?.send({ type: 'pause', paused: document.hidden });
     document.addEventListener('visibilitychange', vis);
     this.cleanups.push(() => document.removeEventListener('visibilitychange', vis));
@@ -163,8 +195,16 @@ export class GraphController {
   }
 
   refreshTheme(): void {
-    this.theme = this.resolver.readTheme();
+    const next = this.resolver.readTheme();
+    if (JSON.stringify(next) === JSON.stringify(this.theme)) return;
+    this.theme = next;
     this.recolor();
+    this.request();
+  }
+
+  /** Colors the renderers currently draw with, for tests. */
+  get currentTheme(): GraphTheme {
+    return this.theme;
   }
 
   // ---- data ----

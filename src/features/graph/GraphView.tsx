@@ -1,12 +1,13 @@
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, unwrap } from 'solid-js/store';
 import type { App } from '@/core/app';
-import type { MenuItem, ViewProps } from '@/ui/api';
+import type { Leaf, MenuItem, ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
+import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
 import { GraphController } from './controller';
 import { assignGroups, QueryRunner, sourceFromApp } from './data';
 import { buildGraph, localGraph, NodeKind, type GraphModel } from './model';
-import { GraphPanel } from './panel';
+import { GraphSettingsHub } from './settingsHub';
 import { DEFAULT_GRAPH_OPTIONS, DEFAULT_LOCAL_OPTIONS, loadOptions, saveOptions, type LocalGraphOptions } from './settings';
 import './graph.css';
 
@@ -17,11 +18,15 @@ export interface GraphSurfaceProps {
   center?: () => string | null;
   /** Smaller chrome for the sidebar pane. */
   compact?: boolean;
+  /** Tab that hosts this surface; the settings pane follows it while it is active. */
+  leaf?: Leaf;
+  /** Connects the surface to the settings pane. Without it the surface has no settings UI. */
+  hub?: GraphSettingsHub;
 }
 
 const fmt = new Intl.NumberFormat();
 
-/** A full graph surface: canvases, settings panel, zoom controls and status line. */
+/** A full graph surface: canvases, a settings button, fit control and status line. Settings live in the sidebar pane. */
 export function GraphSurface(props: GraphSurfaceProps) {
   const app = props.app;
   const local = props.mode === 'local';
@@ -87,7 +92,6 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const reset = () => {
     const defaults = local ? DEFAULT_LOCAL_OPTIONS : { ...DEFAULT_LOCAL_OPTIONS, ...DEFAULT_GRAPH_OPTIONS };
     for (const k of Object.keys(defaults) as (keyof LocalGraphOptions)[]) {
-      if (k === 'panelOpen' || k === 'collapsed') continue;
       set(k, defaults[k] as never);
     }
   };
@@ -139,8 +143,36 @@ export function GraphSurface(props: GraphSurfaceProps) {
       () => scheduleRebuild(ready() ? 30 : 0),
     ),
   );
-  createEffect(() => controller.setDisplay({ arrows: opts.showArrows, textFade: opts.textFade, nodeSize: opts.nodeSize, linkThickness: opts.linkThickness }));
-  createEffect(() => controller.setForces({ center: opts.centerForce, repel: opts.repelForce, linkStrength: opts.linkForce, linkDistance: opts.linkDistance }));
+  // Display and force changes reach the controller at most once per animation frame, so dragging a
+  // slider sends one worker message per frame. The first run applies synchronously.
+  let pendingDisplay = false;
+  let pendingForces = false;
+  let flushRaf = 0;
+  const flush = () => {
+    flushRaf = 0;
+    const o = unwrap(opts);
+    if (pendingDisplay) controller.setDisplay({ arrows: o.showArrows, textFade: o.textFade, nodeSize: o.nodeSize, linkThickness: o.linkThickness });
+    if (pendingForces) controller.setForces({ center: o.centerForce, repel: o.repelForce, linkStrength: o.linkForce, linkDistance: o.linkDistance });
+    pendingDisplay = pendingForces = false;
+  };
+  const queue = (first: boolean) => {
+    if (first) return flush();
+    if (!flushRaf) flushRaf = requestAnimationFrame(flush);
+  };
+  let firstDisplay = true;
+  createEffect(() => {
+    void [opts.showArrows, opts.textFade, opts.nodeSize, opts.linkThickness];
+    pendingDisplay = true;
+    queue(firstDisplay);
+    firstDisplay = false;
+  });
+  let firstForces = true;
+  createEffect(() => {
+    void [opts.centerForce, opts.repelForce, opts.linkForce, opts.linkDistance];
+    pendingForces = true;
+    queue(firstForces);
+    firstForces = false;
+  });
 
   const invalidate = () => {
     runner.invalidate();
@@ -154,6 +186,30 @@ export function GraphSurface(props: GraphSurfaceProps) {
     app.vault.on('rename', invalidate),
   ];
 
+  const handle = {
+    id: props.leaf?.id ?? 'sidebar-local-graph',
+    mode: props.mode,
+    label: () => {
+      if (!local) return 'Graph view';
+      const c = props.center?.();
+      return c ? `Local graph of ${c.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '')}` : 'Local graph';
+    },
+    opts,
+    set,
+    reset,
+    animate: () => controller.playTimelapse(),
+    searchError,
+  };
+  const hub = props.hub;
+  if (hub) {
+    onCleanup(hub.register(handle));
+    // A tab activates the pane's target when it takes focus; the sidebar graph does so when pressed.
+    createEffect(() => {
+      if (props.leaf?.active()) hub.activate(handle.id);
+    });
+    if (props.leaf) onMount(() => hub.noteGraphOpened());
+  }
+
   onMount(() => {
     host.prepend(controller.el);
     controller.attach();
@@ -162,22 +218,21 @@ export function GraphSurface(props: GraphSurfaceProps) {
   onCleanup(() => {
     clearTimeout(rebuildTimer);
     clearTimeout(saveTimer);
+    cancelAnimationFrame(flushRaf);
     saveOptions(app, scope, unwrap(opts));
     for (const off of offs) off();
     controller.dispose();
   });
 
   return (
-    <div ref={host} class="gr-view" classList={{ 'is-local': local, 'is-compact': !!props.compact }}>
-      <GraphPanel opts={opts} set={set} local={local} onReset={reset} onAnimate={() => controller.playTimelapse()} searchError={searchError()} />
-      <div class="gr-hud" onPointerDown={(e) => e.stopPropagation()}>
-        <button type="button" class="gr-hud-btn" aria-label="Zoom in" title="Zoom in" onClick={() => controller.zoomBy(1.4)}>
-          <Icon name="zoom-in" size={16} />
-        </button>
-        <button type="button" class="gr-hud-btn" aria-label="Zoom out" title="Zoom out" onClick={() => controller.zoomBy(1 / 1.4)}>
-          <Icon name="zoom-out" size={16} />
-        </button>
-        <button type="button" class="gr-hud-btn" aria-label="Fit graph" title="Fit graph" onClick={() => controller.fit(true)}>
+    <div ref={host} class="gr-view" classList={{ 'is-local': local, 'is-compact': !!props.compact }} onPointerDown={() => !props.leaf && hub?.activate(handle.id)}>
+      <div class="gr-corner" onPointerDown={(e) => e.stopPropagation()}>
+        <Show when={hub}>
+          <button type="button" class="gr-corner-btn" aria-label="Graph settings" onClick={() => hub!.openSettings(handle.id)} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Graph settings', e)} onPointerLeave={hideTooltip}>
+            <Icon name="sliders-horizontal" size={15} />
+          </button>
+        </Show>
+        <button type="button" class="gr-corner-btn" aria-label="Fit graph" onClick={() => controller.fit(true)} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Fit graph', e)} onPointerLeave={hideTooltip}>
           <Icon name="maximize-2" size={15} />
         </button>
       </div>
@@ -208,20 +263,19 @@ function emptyModel(center: string | null, app: App): GraphModel {
   };
 }
 
-export function GlobalGraphView(props: ViewProps & { app: App }) {
-  void props.leaf;
-  return <GraphSurface app={props.app} mode="global" />;
+export function GlobalGraphView(props: ViewProps & { app: App; hub?: GraphSettingsHub }) {
+  return <GraphSurface app={props.app} mode="global" leaf={props.leaf} hub={props.hub} />;
 }
 
 /** Local graph that follows the active file, keeping the last one while a non-file view has focus. */
-export function LocalGraph(props: { app: App; compact?: boolean; fixed?: string | null }) {
+export function LocalGraph(props: { app: App; compact?: boolean; fixed?: string | null; leaf?: Leaf; hub?: GraphSettingsHub }) {
   const [center, setCenter] = createSignal<string | null>(props.fixed ?? props.app.workspace.activeFile());
   createEffect(() => {
     if (props.fixed) return setCenter(props.fixed);
     const f = props.app.workspace.activeFile();
     if (f) setCenter(f);
   });
-  return <GraphSurface app={props.app} mode="local" center={center} compact={props.compact} />;
+  return <GraphSurface app={props.app} mode="local" center={center} compact={props.compact} leaf={props.leaf} hub={props.hub} />;
 }
 
 export default GraphSurface;

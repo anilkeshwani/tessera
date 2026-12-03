@@ -1,3 +1,4 @@
+import { unwrap } from 'solid-js/store';
 import type { App } from '@/core/app';
 
 export interface GraphGroup {
@@ -22,9 +23,6 @@ export interface GraphOptions {
   repelForce: number;
   linkForce: number;
   linkDistance: number;
-  /** Which panel sections are collapsed, by section id. */
-  collapsed: Record<string, boolean>;
-  panelOpen: boolean;
 }
 
 export interface LocalGraphOptions extends GraphOptions {
@@ -49,8 +47,6 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   repelForce: 10,
   linkForce: 0.6,
   linkDistance: 160,
-  collapsed: { groups: true, forces: true },
-  panelOpen: true,
 };
 
 export const DEFAULT_LOCAL_OPTIONS: LocalGraphOptions = {
@@ -59,18 +55,29 @@ export const DEFAULT_LOCAL_OPTIONS: LocalGraphOptions = {
   incoming: true,
   outgoing: true,
   neighborLinks: true,
-  panelOpen: false,
   linkDistance: 120,
 };
+
+/** Settings pane state shared by every graph tab. */
+export interface GraphPaneState {
+  /** Collapsed section ids. */
+  collapsed: Record<string, boolean>;
+  /** True once the pane has been revealed automatically for the first graph view. */
+  revealed: boolean;
+}
+
+export const DEFAULT_PANE_STATE: GraphPaneState = { collapsed: { groups: true, forces: true }, revealed: false };
 
 interface StoredGraphData {
   global?: Partial<GraphOptions>;
   local?: Partial<LocalGraphOptions>;
+  pane?: Partial<GraphPaneState>;
 }
 
 function stored(app: App): StoredGraphData {
   const raw = app.settings.data<unknown>('graph', {});
-  return raw && typeof raw === 'object' ? (raw as StoredGraphData) : {};
+  // The settings store hands out reactive proxies, which structuredClone and re-saving cannot handle.
+  return raw && typeof raw === 'object' ? (unwrap(raw) as StoredGraphData) : {};
 }
 
 export function loadOptions(app: App, scope: 'global'): GraphOptions;
@@ -90,4 +97,14 @@ export function loadOptions(app: App, scope: 'global' | 'local'): GraphOptions |
 export function saveOptions(app: App, scope: 'global' | 'local', opts: GraphOptions | LocalGraphOptions): void {
   const current = stored(app);
   app.settings.setData('graph', { ...current, [scope]: structuredClone(opts) });
+}
+
+export function loadPaneState(app: App): GraphPaneState {
+  const saved = stored(app).pane ?? {};
+  const collapsed = saved.collapsed && typeof saved.collapsed === 'object' ? { ...saved.collapsed } : { ...DEFAULT_PANE_STATE.collapsed };
+  return { collapsed, revealed: saved.revealed === true };
+}
+
+export function savePaneState(app: App, pane: GraphPaneState): void {
+  app.settings.setData('graph', { ...stored(app), pane: structuredClone(pane) });
 }

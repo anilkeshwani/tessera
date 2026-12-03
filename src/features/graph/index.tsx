@@ -1,10 +1,12 @@
 import { lazy, Suspense } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { ViewProps } from '@/ui/api';
+import { GRAPH_SETTINGS_PANE, GraphSettingsHub } from './settingsHub';
 
 // The view, renderers and d3-force load on first use.
 const GlobalGraphView = lazy(() => import('./GraphView').then((m) => ({ default: m.GlobalGraphView })));
 const LocalGraph = lazy(() => import('./GraphView').then((m) => ({ default: m.LocalGraph })));
+const GraphSettingsPane = lazy(() => import('./GraphSettingsPane').then((m) => ({ default: m.GraphSettingsPane })));
 
 function Loading() {
   return <div class="gr-loading" style={{ position: 'absolute', inset: '0' }} />;
@@ -17,6 +19,8 @@ export const graphFeature: Feature = {
   defaultOn: true,
   setup(app: App) {
     const offs: (() => void)[] = [];
+    const hub = new GraphSettingsHub(app);
+    offs.push(() => hub.dispose());
 
     offs.push(
       app.workspace.registerView({
@@ -25,7 +29,7 @@ export const graphFeature: Feature = {
         title: () => 'Graph view',
         component: (props: ViewProps) => (
           <Suspense fallback={<Loading />}>
-            <GlobalGraphView app={app} leaf={props.leaf} />
+            <GlobalGraphView app={app} leaf={props.leaf} hub={hub} />
           </Suspense>
         ),
       }),
@@ -43,7 +47,7 @@ export const graphFeature: Feature = {
           };
           return (
             <Suspense fallback={<Loading />}>
-              <LocalGraph app={app} fixed={fixed()} />
+              <LocalGraph app={app} fixed={fixed()} leaf={props.leaf} hub={hub} />
             </Suspense>
           );
         },
@@ -56,7 +60,19 @@ export const graphFeature: Feature = {
         order: 40,
         component: () => (
           <Suspense fallback={<Loading />}>
-            <LocalGraph app={app} compact />
+            <LocalGraph app={app} compact hub={hub} />
+          </Suspense>
+        ),
+      }),
+      app.workspace.registerPane({
+        id: GRAPH_SETTINGS_PANE,
+        title: 'Graph settings',
+        icon: 'sliders-horizontal',
+        side: 'right',
+        order: 50,
+        component: () => (
+          <Suspense fallback={<div />}>
+            <GraphSettingsPane app={app} hub={hub} />
           </Suspense>
         ),
       }),
@@ -71,8 +87,13 @@ export const graphFeature: Feature = {
         id: 'graph:open',
         name: 'Graph view: Open graph view',
         icon: 'waypoints',
-        hotkeys: [{ modifiers: ['Mod'], key: 'g' }],
         run: () => void app.workspace.openView('graph'),
+      }),
+      app.commands.register({
+        id: 'graph:show-settings',
+        name: 'Graph view: Show graph settings',
+        icon: 'sliders-horizontal',
+        run: () => hub.openSettings(),
       }),
       app.commands.register({
         id: 'graph:open-local',
