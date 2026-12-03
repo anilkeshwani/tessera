@@ -1,0 +1,28 @@
+# Tessera
+
+A fast, local-first Markdown knowledge base for macOS, iOS and Android. Tessera reads and writes a plain folder of Markdown files (a vault) and is compatible with the Obsidian vault format: wikilinks, embeds, callouts, properties, canvases and bases.
+
+Tessera is an independent project. It shares no code with Obsidian and is not affiliated with it.
+
+## Layout
+
+One TypeScript web core runs in three shells.
+
+| Path | Contents |
+| --- | --- |
+| `src/core` | Vault model, storage contract, metadata index, search, commands, settings |
+| `src/editor` | CodeMirror 6 Markdown editor: live preview, source mode and reading view |
+| `src/ui` | Workspace shell: tabs, splits, sidebars, dialogs, mobile layout |
+| `src/features` | Features built on the core: graph, canvas, bases, daily notes and others |
+| `electron` | macOS desktop shell |
+| `ios`, `android` | Capacitor mobile shells, built in GitHub Actions |
+| `docs` | Format reference and toolchain notes |
+
+## Development
+
+```sh
+npm install
+npm run dev        # web build with an in-browser vault
+npm test           # unit tests
+npm run typecheck
+```

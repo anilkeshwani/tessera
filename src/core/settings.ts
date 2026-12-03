@@ -1,0 +1,164 @@
+import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/store';
+import type { VaultFS } from './fs/VaultFS';
+import type { TrashMode } from './vault';
+
+export interface Settings {
+  appearance: {
+    theme: 'system' | 'light' | 'dark';
+    /** CSS color for the accent, e.g. "#7c5cff". */
+    accent: string;
+    /** Base font size in px for note text. */
+    fontSize: number;
+    interfaceFont: string;
+    textFont: string;
+    monoFont: string;
+    /** File name (without .css) of the active theme in `.tessera/themes`, or "" for the built-in one. */
+    themeName: string;
+    /** Enabled CSS snippet names from `.tessera/snippets`. */
+    snippets: string[];
+    readableLineLength: boolean;
+    showInlineTitle: boolean;
+    showRibbon: boolean;
+    showStatusBar: boolean;
+    showTabTitleBar: boolean;
+  };
+  editor: {
+    defaultMode: 'live' | 'source' | 'reading';
+    lineNumbers: boolean;
+    spellcheck: boolean;
+    autoPairBrackets: boolean;
+    autoPairMarkdown: boolean;
+    smartLists: boolean;
+    foldHeadings: boolean;
+    foldIndent: boolean;
+    indentWithTabs: boolean;
+    tabSize: number;
+    /** How frontmatter is shown in live preview and reading view. */
+    properties: 'visible' | 'hidden' | 'source';
+    strictLineBreaks: boolean;
+    vimMode: boolean;
+    showIndentGuides: boolean;
+  };
+  files: {
+    newFileLocation: 'root' | 'current' | 'folder';
+    newFileFolder: string;
+    newLinkFormat: 'shortest' | 'relative' | 'absolute';
+    useWikilinks: boolean;
+    attachmentLocation: 'root' | 'folder' | 'current' | 'subfolder';
+    attachmentFolder: string;
+    alwaysUpdateLinks: boolean;
+    trash: TrashMode;
+    confirmDelete: boolean;
+    /** Path prefixes hidden from search, graph and switcher. */
+    excluded: string[];
+    showAllExtensions: boolean;
+  };
+  dailyNotes: { format: string; folder: string; template: string; openOnStartup: boolean };
+  templates: { folder: string; dateFormat: string; timeFormat: string };
+  uniqueNote: { folder: string; template: string; format: string };
+  /** Feature id -> enabled. Missing means the feature default. */
+  features: Record<string, boolean>;
+  /** Command id -> hotkey strings ("Mod+Shift+P"). */
+  hotkeys: Record<string, string[]>;
+  /** Free-form per-feature data ("graph", "bookmarks", plugin ids). */
+  data: Record<string, unknown>;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  appearance: {
+    theme: 'system', accent: '#6c5ce7', fontSize: 16, interfaceFont: '', textFont: '', monoFont: '',
+    themeName: '', snippets: [], readableLineLength: true, showInlineTitle: true, showRibbon: true,
+    showStatusBar: true, showTabTitleBar: true,
+  },
+  editor: {
+    defaultMode: 'live', lineNumbers: false, spellcheck: true, autoPairBrackets: true, autoPairMarkdown: true,
+    smartLists: true, foldHeadings: true, foldIndent: true, indentWithTabs: true, tabSize: 4,
+    properties: 'visible', strictLineBreaks: false, vimMode: false, showIndentGuides: true,
+  },
+  files: {
+    newFileLocation: 'root', newFileFolder: '', newLinkFormat: 'shortest', useWikilinks: true,
+    attachmentLocation: 'root', attachmentFolder: '', alwaysUpdateLinks: true, trash: 'system',
+    confirmDelete: true, excluded: [], showAllExtensions: false,
+  },
+  dailyNotes: { format: 'YYYY-MM-DD', folder: '', template: '', openOnStartup: false },
+  templates: { folder: '', dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm' },
+  uniqueNote: { folder: '', template: '', format: 'YYYYMMDDHHmm' },
+  features: {},
+  hotkeys: {},
+  data: {},
+};
+
+/** Folder inside the vault that holds this app's configuration. */
+export const CONFIG_DIR = '.tessera';
+
+function mergeDefaults<T>(defaults: T, loaded: unknown): T {
+  if (Array.isArray(defaults) || typeof defaults !== 'object' || defaults === null) {
+    return (loaded === undefined || typeof loaded !== typeof defaults ? defaults : loaded) as T;
+  }
+  const src = (loaded && typeof loaded === 'object' ? loaded : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...src };
+  for (const [k, v] of Object.entries(defaults as Record<string, unknown>)) out[k] = mergeDefaults(v, src[k]);
+  return out as T;
+}
+
+/**
+ * Reactive settings backed by `.tessera/settings.json`. Read `store.<group>.<key>` inside
+ * Solid computations; write with `set(...)`. Writes are saved after a short debounce.
+ */
+export class SettingsStore {
+  readonly store: Settings;
+  private setStore: SetStoreFunction<Settings>;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private listeners = new Set<() => void>();
+
+  constructor(private fs: VaultFS, private file = `${CONFIG_DIR}/settings.json`) {
+    [this.store, this.setStore] = createStore<Settings>(structuredClone(DEFAULT_SETTINGS));
+  }
+
+  async load(): Promise<void> {
+    let loaded: unknown;
+    try {
+      if (await this.fs.stat(this.file)) loaded = JSON.parse(await this.fs.readText(this.file));
+    } catch (err) {
+      console.warn('settings file is unreadable, using defaults', err);
+    }
+    this.setStore(reconcile(mergeDefaults(DEFAULT_SETTINGS, loaded)));
+  }
+
+  /** Same call shapes as a Solid store setter: `set('editor', 'lineNumbers', true)`. */
+  set: SetStoreFunction<Settings> = ((...args: unknown[]) => {
+    (this.setStore as (...a: unknown[]) => void)(...args);
+    this.scheduleSave();
+    for (const fn of this.listeners) fn();
+  }) as SetStoreFunction<Settings>;
+
+  /** Non-reactive change notification, for code outside Solid computations. */
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Read free-form feature data with a fallback. */
+  data<T>(key: string, fallback: T): T {
+    return (this.store.data[key] as T | undefined) ?? fallback;
+  }
+
+  setData(key: string, value: unknown): void {
+    this.set('data', key, value as never);
+  }
+
+  private scheduleSave(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), 400);
+  }
+
+  async flush(): Promise<void> {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    try {
+      await this.fs.writeText(this.file, JSON.stringify(unwrap(this.store), null, 2));
+    } catch (err) {
+      console.error('could not save settings', err);
+    }
+  }
+}
