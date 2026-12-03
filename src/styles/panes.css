@@ -928,8 +928,8 @@
 
 .pr-row {
   display: grid;
-  grid-template-columns: 26px minmax(60px, 38%) minmax(0, 1fr) 24px;
-  align-items: center;
+  grid-template-columns: 26px minmax(56px, 34%) minmax(0, 1fr) 24px;
+  align-items: start;
   column-gap: 4px;
   min-height: 32px;
   padding: 1px 2px;
@@ -1020,7 +1020,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  padding: 1px 0;
+  min-height: 26px;
+  padding: 2px 0;
+}
+
+.pr-remove {
+  margin-top: 1px;
 }
 
 .pr-chip {
@@ -1066,8 +1071,8 @@
 }
 
 .pr-chip-input {
-  flex: 1;
-  min-width: 56px;
+  flex: 1 1 36px;
+  min-width: 36px;
   height: 22px;
 }
 

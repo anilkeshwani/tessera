@@ -1,3 +1,4 @@
+import { openExternalUrl } from '@/core/urls';
 import type { Token } from 'markdown-it';
 import type { App } from '@/core/app';
 import { platform } from '@/platform/platform';
@@ -439,7 +440,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     }
     if (a.classList.contains('external-link') || /^[a-z][a-z0-9+.-]*:/i.test(href)) {
       e.preventDefault();
-      win.open(href, '_blank', 'noopener');
+      openExternalUrl(href, win);
     }
   }
 
