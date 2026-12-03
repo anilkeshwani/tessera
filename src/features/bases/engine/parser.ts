@@ -200,6 +200,7 @@ export function parseExpression(src: string): Node {
       case 'regex':
         p++;
         try {
+          if (t.src.length > 500) throw new Error('Regular expression is too long (500 characters at most)');
           new RegExp(t.src, t.flags);
         } catch (e) {
           throw new ParseError(`Invalid regular expression: ${(e as Error).message}`, t.pos);

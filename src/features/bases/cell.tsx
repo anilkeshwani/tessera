@@ -1,20 +1,8 @@
 import { createResource, For, Show, type JSX } from 'solid-js';
+import { sanitizeHtml } from './sanitize';
 import type { App } from '@/core/app';
 import { Icon } from '@/ui/primitives';
-import { Duration, FileValue, LinkValue, Special, toStr, typeOf, type Value } from './engine';
-
-/** Strips scripts, event handlers and script URLs from HTML returned by `html()`. */
-export function sanitizeHtml(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc.querySelectorAll('script,style,iframe,object,embed,link,meta,form').forEach((n) => n.remove());
-  doc.body.querySelectorAll('*').forEach((el) => {
-    for (const a of [...el.attributes]) {
-      const v = a.value.trim().toLowerCase();
-      if (a.name.startsWith('on') || ((a.name === 'href' || a.name === 'src' || a.name === 'xlink:href') && /^(javascript|data:text\/html)/.test(v))) el.removeAttribute(a.name);
-    }
-  });
-  return doc.body.innerHTML;
-}
+import { Duration, FileValue, isSafeExternalUrl, LinkValue, Special, toStr, typeOf, type Value } from './engine';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 
@@ -66,7 +54,7 @@ export interface CellValueProps {
 
 function LinkChip(props: { link: LinkValue; app: App; sourcePath: string }) {
   const l = props.link;
-  if (l.isUrl) return <a class="bs-link external-link" href={l.target} target="_blank" rel="noopener noreferrer">{l.toString()}</a>;
+  if (l.isUrl && isSafeExternalUrl(l.target)) return <a class="bs-link external-link" href={l.target} target="_blank" rel="noopener noreferrer">{l.toString()}</a>;
   return (
     <a
       class="bs-link internal-link"

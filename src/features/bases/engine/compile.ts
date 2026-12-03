@@ -106,6 +106,7 @@ function compileNode(n: Node): Fn {
     }
     case 'null': return () => null;
     case 'regex': {
+      if (n.src.length > 500) throw new Error('Regular expression is too long (500 characters at most)');
       const re = new RegExp(n.src, n.flags);
       return () => re;
     }

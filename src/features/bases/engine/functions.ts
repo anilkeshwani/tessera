@@ -117,7 +117,11 @@ STRING.lower = eager((s: string) => s.toLowerCase());
 STRING.upper = eager((s: string) => s.toUpperCase());
 STRING.title = eager((s: string) => s.toLowerCase().replace(/(^|[\s\-_/])(\p{L})/gu, (_m, p, c) => p + c.toUpperCase()));
 STRING.trim = eager((s: string) => s.trim());
-STRING.repeat = eager((s: string, a) => s.repeat(Math.max(0, num(a[0]))));
+STRING.repeat = eager((s: string, a) => {
+  const count = Math.max(0, Math.floor(num(a[0])));
+  if (s.length * count > MAX_STRING_LENGTH) throw new EvalError(`repeat() result would exceed ${MAX_STRING_LENGTH} characters`);
+  return s.repeat(count);
+});
 STRING.reverse = eager((s: string) => [...s].reverse().join(''));
 STRING.slice = eager((s: string, a) => s.slice(num(a[0]), a[1] === undefined || a[1] === null ? undefined : num(a[1])));
 STRING.split = eager((s: string, a) => {
@@ -255,7 +259,8 @@ OBJECT.values = eager((o: Record<string, Value>) => Object.values(o));
 const REGEXP = table();
 REGEXP.matches = eager((r: RegExp, a) => {
   const re = new RegExp(r.source, r.flags.replace(/[gy]/g, ''));
-  return re.test(str(a[0]));
+  // Bounds the cost of a backtracking pattern; long values are tested on their head only.
+  return re.test(str(a[0]).slice(0, MAX_REGEX_SUBJECT));
 });
 
 const TABLES: Partial<Record<ValueType, Record<string, Entry>>> = {
@@ -374,7 +379,10 @@ export const GLOBALS: Record<string, Global> = Object.assign(Object.create(null)
       if (v instanceof LinkValue) return display ? new LinkValue(v.target, display, v.subpath, v.resolved, v.isUrl) : v;
       if (v instanceof FileValue) return v.asLink(display);
       if (typeof v !== 'string') throw new EvalError('link() needs a path, file or URL');
-      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return new LinkValue(v, display, '', null, true);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !/^[a-z]:[\\/]/i.test(v)) {
+        if (!isSafeExternalUrl(v)) throw new EvalError('link() accepts only http, https and mailto URLs');
+        return new LinkValue(v, display, '', null, true);
+      }
       const w = parseWikilink(v.replace(/^\[\[|\]\]$/g, ''));
       return new LinkValue(w.path, display ?? w.display, w.subpath, w.path ? env.scope.source.resolve(w.path, env.row?.rec.path ?? '') : null);
     },
@@ -397,3 +405,18 @@ function minmax(a: Args, op: (...n: number[]) => number): Value {
 }
 
 export { addDuration, asDate, isEmptyValue, DATE_FIELDS };
+
+/** Caps that keep a hostile or careless formula from freezing the app. */
+export const MAX_STRING_LENGTH = 100_000;
+export const MAX_REGEX_SUBJECT = 10_000;
+export const MAX_REGEX_SOURCE = 500;
+
+/** True for the only URL schemes a base may turn into a clickable external link. */
+export function isSafeExternalUrl(raw: string): boolean {
+  try {
+    const p = new URL(raw.trim()).protocol;
+    return p === 'http:' || p === 'https:' || p === 'mailto:';
+  } catch {
+    return false;
+  }
+}
