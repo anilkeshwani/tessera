@@ -53,6 +53,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Graph settings in the right sidebar | Planned | Filters, groups, display and forces move out of the overlay on the graph into a right sidebar pane; built with the graph performance work |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
 | Bases: table, cards and list views, filters, formulas, `.base` files and `base` code blocks | Built | Calendar and Kanban views are not built |
+| Databases: rename and Notion-style redesign | Planned | "Bases" becomes "Databases" everywhere in the UI; `.base` files and `base` code blocks keep their format so Obsidian still reads them. Redesign of table, cards and list views, property editing, filters, sorts and grouping |
 
 ### Workflow
 
