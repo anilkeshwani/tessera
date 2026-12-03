@@ -360,6 +360,7 @@ test.describe('behavior in the real window', () => {
       'Quick Switcher...': 'switcher:open', 'Switch Vault...': 'app:switch-vault', 'Close Tab': 'workspace:close', 'Command Palette...': 'command-palette:open',
       'Search in Vault': 'global-search:open', 'Find in Note': 'editor:find', 'Toggle Reading View': 'editor:toggle-reading', 'Toggle Left Sidebar': 'app:toggle-left-sidebar',
       'Toggle Right Sidebar': 'app:toggle-right-sidebar', 'Graph View': 'graph:open', 'Actual Size': 'window:reset-zoom', 'Zoom In': 'window:zoom-in', 'Zoom Out': 'window:zoom-out',
+      'Keyboard Shortcuts': 'app:open-hotkeys', 'Go to File...': 'switcher:open', 'Find Next': 'editor:find-next', 'Zen Mode': 'app:toggle-zen-mode',
     };
     const skip = new Set(['Switch Vault...']);
     for (const label of labels.filter((x) => expected[x] && !skip.has(x))) {
