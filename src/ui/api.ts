@@ -94,6 +94,11 @@ export interface OpenOptions {
   state?: Record<string, unknown>;
   /** Give the tab focus. Default true. */
   focus?: boolean;
+  /**
+   * Where the open comes from. A plain open ("current") from a "link" or the "explorer" follows the
+   * matching "open in" setting; explicit targets ("tab", "split-right") ignore it.
+   */
+  origin?: 'link' | 'explorer';
 }
 
 export interface SettingsTab {

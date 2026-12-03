@@ -9,6 +9,8 @@ test.describe('tabs and layout (desktop)', () => {
   test('new tabs, pinning, splits, back and forward, and restore after reload', async ({ app: page }, info) => {
     await boot(page);
     await seed(page, NOTES);
+    // This flow replaces notes inside one tab; tab reuse has its own spec (navigation_and_manual_order).
+    await page.evaluate(() => (window.__tessera!.settings.set as (...a: unknown[]) => void)('files', 'reuseOpenTab', false));
     const m = await mod(page);
     await showExplorer(page);
     await page.locator('.fx-row[data-path="Tabs"]').click();

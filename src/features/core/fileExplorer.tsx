@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import type { JSX } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { dirname, isInside, joinPath } from '@/core/path';
+import { EXPLORER_ORDER_FILE } from '@/core/settings';
 import type { VaultEntry } from '@/core/vault';
 import type { MenuItem } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
@@ -14,9 +15,10 @@ import type { UiImpl } from '@/ui/primitives/ui';
 import {
   deletePaths, displayName, duplicate, importFiles, moveInto, newFolder, newNote, pickFolderAndMove, revealInOs,
 } from './fileActions';
+import type { ManualOrder } from './explorerManual';
+import { sorter, type SortKey } from './explorerSort';
 import { buildStickyModel, computeStickyStack, MAX_STICKY } from './stickyFolders';
 
-type SortKey = 'name-asc' | 'name-desc' | 'mtime-desc' | 'mtime-asc' | 'ctime-desc' | 'ctime-asc';
 
 interface Row {
   entry: VaultEntry;
@@ -29,22 +31,6 @@ interface SavedExplorer {
   autoReveal: boolean;
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-
-function sorter(key: SortKey): (a: VaultEntry, b: VaultEntry) => number {
-  return (a, b) => {
-    if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
-    // Folders always sort by name; time sorts apply to files.
-    if (a.isFolder || key.startsWith('name')) {
-      const c = collator.compare(a.name, b.name);
-      return key === 'name-desc' && !a.isFolder ? -c : c;
-    }
-    const field = key.startsWith('mtime') ? 'mtime' : 'ctime';
-    const d = a.stat[field] - b.stat[field];
-    return key.endsWith('desc') ? -d : d;
-  };
-}
-
 /** Explorer state lives in the feature, so reveal works even while the pane is hidden. */
 function createExplorerState(app: App) {
   const saved = app.settings.data<Partial<SavedExplorer>>('file-explorer', {});
@@ -55,6 +41,7 @@ function createExplorerState(app: App) {
   const [focused, setFocused] = createSignal<string | null>(null);
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [version, setVersion] = createSignal(0);
+  const [manual, setManual] = createSignal<ManualOrder | null>(null);
   const [scrollReq, setScrollReq] = createSignal<{ path: string; align: 'auto' | 'center' } | null>(null);
   let anchor: string | null = null;
 
@@ -73,6 +60,16 @@ function createExplorerState(app: App) {
       setVersion((v) => v + 1);
     });
   };
+  // The manual order code loads on first use: when the sort is manual, or when an order file exists
+  // so that renames and deletes keep it tidy while another sort is active.
+  let manualLoad: Promise<void> | undefined;
+  const loadManual = () =>
+    (manualLoad ??= import('./explorerManual').then(async (m) => {
+      setManual(await m.createManualOrder(app, self));
+    }));
+  const needManual = (stat?: unknown) => (stat || sort() === 'manual') && loadManual();
+  app.fs.stat(EXPLORER_ORDER_FILE).then(needManual, needManual);
+
   const offs = [
     app.vault.on('create', bump),
     app.vault.on('delete', (e) => {
@@ -111,10 +108,11 @@ function createExplorerState(app: App) {
     version();
     const ex = expanded();
     const cmp = sorter(sort());
+    const man = sort() === 'manual' ? manual() : null;
     const out: Row[] = [];
     const next = new Map<string, Row>();
     const walk = (folder: string, depth: number) => {
-      const kids = app.vault.childrenOf(folder).sort(cmp);
+      const kids = man ? man.sorted(folder, app.vault.childrenOf(folder)) : app.vault.childrenOf(folder).sort(cmp);
       for (const e of kids) {
         const prev = rowCache.get(e.path);
         const row = prev && prev.entry === e && prev.depth === depth ? prev : { entry: e, depth };
@@ -181,22 +179,26 @@ function createExplorerState(app: App) {
     setFocused(path);
   };
 
-  return {
-    rows, expanded, sort, autoReveal, selected, focused, renaming, scrollReq,
-    setSort: (s: SortKey) => (setSort(s), persist()),
+  const self = {
+    rows, expanded, sort, manual,
+    /** Rebuilds the rows now, for changes that are not vault events. */
+    touch: () => setVersion((v) => v + 1), autoReveal, selected, focused, renaming, scrollReq,
+    setSort: (s: SortKey) => (setSort(s), persist(), needManual()),
     setAutoReveal: (v: boolean) => (setAutoReveal(v), persist()),
     setFocused, setRenaming, setScrollReq, setSelected, reveal, toggle, select, expandTo,
     collapseAll: () => (setExpanded(new Set<string>()), persist()),
     expandAll: () => (setExpanded(new Set(app.vault.folders().map((f) => f.path))), persist()),
     dispose: () => {
       offs.forEach((o) => o());
+      manual()?.dispose();
       cancelAnimationFrame(raf);
       clearTimeout(saveTimer);
     },
   };
+  return self;
 }
 
-type ExplorerState = ReturnType<typeof createExplorerState>;
+export type ExplorerState = ReturnType<typeof createExplorerState>;
 
 /** Folder new items go into: the focused folder, the focused file's folder, or the root. */
 function targetFolder(app: App, st: ExplorerState): string {
@@ -270,7 +272,7 @@ function ExplorerRow(props: {
       if (props.sticky) props.onStickyToggle?.(e().path);
       return;
     }
-    void app.workspace.openFile(e().path);
+    void app.workspace.openFile(e().path, { origin: 'explorer' });
   };
 
   const menu = (at: MouseEvent | { x: number; y: number }) => {
@@ -490,6 +492,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
 
   const sortMenu = (ev: MouseEvent) => {
     const opts: [SortKey, string][] = [
+      ['manual', 'Manual order'],
       ['name-asc', 'File name (A to Z)'], ['name-desc', 'File name (Z to A)'],
       ['mtime-desc', 'Modified time (new to old)'], ['mtime-asc', 'Modified time (old to new)'],
       ['ctime-desc', 'Created time (new to old)'], ['ctime-asc', 'Created time (old to new)'],
@@ -554,7 +557,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
       case 'Enter':
         if (!e) return;
         if (e.isFolder) st.toggle(e.path);
-        else void app.workspace.openFile(e.path, { target: ev.metaKey || ev.ctrlKey ? 'tab' : 'current' });
+        else void app.workspace.openFile(e.path, { target: ev.metaKey || ev.ctrlKey ? 'tab' : 'current', origin: 'explorer' });
         break;
       case 'F2':
         if (e) st.setRenaming(e.path);

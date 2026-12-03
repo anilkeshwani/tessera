@@ -361,8 +361,8 @@ export class WorkspaceImpl implements Workspace {
     return g.tabs.indexOf(g.active) + 1;
   }
 
-  newTab(state: ViewState = { type: EMPTY_VIEW }, groupId = this.activeGroup()): LeafImpl {
-    return this.createLeaf(state, groupId, this.afterActive(groupId));
+  newTab(state: ViewState = { type: EMPTY_VIEW }, groupId = this.activeGroup(), activate = true): LeafImpl {
+    return this.createLeaf(state, groupId, this.afterActive(groupId), activate);
   }
 
   setActiveLeaf(leaf: Leaf): void {
@@ -488,7 +488,7 @@ export class WorkspaceImpl implements Workspace {
 
   // Opening
 
-  private targetLeaf(opts: OpenOptions | undefined, state: ViewState): LeafImpl {
+  targetLeaf(opts: OpenOptions | undefined, state: ViewState): LeafImpl {
     const target = opts?.target ?? 'current';
     const cur = this.activeLeaf() as LeafImpl | null;
     if (target === 'split-right' || target === 'split-down') {
@@ -504,27 +504,16 @@ export class WorkspaceImpl implements Workspace {
       cur.setViewState(state, { replace: true });
       return cur;
     }
-    return this.newTab(state);
+    return this.newTab(state, undefined, opts?.focus !== false);
   }
 
   async openFile(path: string, opts?: OpenOptions): Promise<Leaf> {
     const entry = this.app.vault.get(path);
     const type = this.viewTypeForExt(entry?.ext ?? extname(path));
-    const state: ViewState = { type, file: path, state: opts?.state ? { ...opts.state } : undefined };
-    const cur = this.activeLeaf();
-    // Re-opening the file already shown only applies the navigation state.
-    if ((opts?.target ?? 'current') === 'current' && cur && cur.viewState().file === path && cur.viewState().type === type) {
-      cur.setViewState({ ...cur.viewState(), state: { ...(cur.viewState().state ?? {}), ...(opts?.state ?? {}) } }, { replace: true });
-      this.focusLeaf(cur, opts);
-      return cur;
-    }
-    const leaf = this.targetLeaf(opts, state);
-    this.focusLeaf(leaf, opts);
-    this.noteRecent(path);
-    return leaf;
+    return (await import('./navigationPolicy')).openWithPolicy(this, path, type, opts);
   }
 
-  private focusLeaf(leaf: Leaf, opts?: OpenOptions): void {
+  focusLeaf(leaf: Leaf, opts?: OpenOptions): void {
     if (opts?.focus === false) return;
     this.setActiveLeaf(leaf);
     if (this.isMobile()) this.setMobileDrawer(null);
@@ -562,7 +551,8 @@ export class WorkspaceImpl implements Workspace {
       parsed = i < 0 ? { path: linktext, subpath: '' } : { path: linktext.slice(0, i), subpath: linktext.slice(i) };
     }
     const target = parsed.path ? this.resolveLink(parsed.path, sourcePath) : sourcePath;
-    const state = parsed.subpath ? { ...(opts?.state ?? {}), subpath: parsed.subpath } : opts?.state;
+    opts = { origin: 'link', ...opts };
+    const state = parsed.subpath ? { ...(opts.state ?? {}), subpath: parsed.subpath } : opts.state;
     if (target) return this.openFile(target, { ...opts, state });
     if (!parsed.path) return null;
     try {

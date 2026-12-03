@@ -3,6 +3,8 @@ import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/
 import type { VaultFS } from './fs/VaultFS';
 import type { TrashMode } from './vault';
 
+export type OpenIn = 'current' | 'tab' | 'tab-background';
+
 export interface Settings {
   appearance: {
     theme: 'system' | 'light' | 'dark';
@@ -65,6 +67,19 @@ export interface Settings {
     showAllExtensions: boolean;
     /** Pin the open folders' rows to the top of the file explorer while scrolling inside them. */
     stickyFolders: boolean;
+    /**
+     * Where a plain click on a link in a note opens, and where one in the explorer opens. Missing means
+     * "current"; the defaults are left out of DEFAULT_SETTINGS to keep the entry chunk small.
+     */
+    openLinksIn?: OpenIn;
+    openExplorerIn?: OpenIn;
+    /** Opening a note that is already open in a tab focuses that tab instead of opening a duplicate. */
+    reuseOpenTab: boolean;
+    /**
+     * Where new items appear in the explorer's manual order. Missing means "bottom"; the default is
+     * left out of DEFAULT_SETTINGS to keep the entry chunk small.
+     */
+    manualOrderNewItems?: 'top' | 'bottom';
   };
   dailyNotes: { format: string; folder: string; template: string; openOnStartup: boolean };
   templates: { folder: string; dateFormat: string; timeFormat: string };
@@ -98,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
     newFileLocation: 'root', newFileFolder: '', newLinkFormat: 'shortest', useWikilinks: true,
     attachmentLocation: 'root', attachmentFolder: '', alwaysUpdateLinks: true, trash: 'system',
     confirmDelete: true, excluded: [], showAllExtensions: false, stickyFolders: true,
+    reuseOpenTab: true,
   },
   dailyNotes: { format: 'YYYY-MM-DD', folder: '', template: '', openOnStartup: false },
   templates: { folder: '', dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm' },
@@ -110,6 +126,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Folder inside the vault that holds this app's configuration. */
 export const CONFIG_DIR = '.tessera';
+
+/** The file explorer's manual order, written only once the user reorders something. */
+export const EXPLORER_ORDER_FILE = `${CONFIG_DIR}/explorer-order.json`;
 
 function mergeDefaults<T>(defaults: T, loaded: unknown): T {
   if (Array.isArray(defaults) || typeof defaults !== 'object' || defaults === null) {

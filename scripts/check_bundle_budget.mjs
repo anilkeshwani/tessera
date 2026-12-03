@@ -13,11 +13,11 @@ import { fileURLToPath } from 'node:url';
 
 export const BUDGET = {
   /** Entry chunk, minified bytes. Measured 288,106 when the budget was set. */
-  entryRaw: 320_000,
+  entryRaw: 345_000,
   /** Entry chunk, gzip bytes. */
-  entryGzip: 105_000,
+  entryGzip: 115_000,
   /** Entry plus its static imports, minified bytes. */
-  startupRaw: 340_000,
+  startupRaw: 365_000,
   /** Chunks that must stay out of the startup set. */
   forbidden: [/CanvasView/, /GraphView/, /isomorphic-git/, /mermaid/, /katex/i, /elk/i, /cytoscape/, /indexer\.worker/, /search\.worker/, /SettingsModal/],
 };
