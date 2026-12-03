@@ -1,0 +1,163 @@
+import { FLAG_DIM, FLAG_HIDDEN, MIN_RADIUS_PX, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
+
+const css = (c: Rgba, alphaScale = 1) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] * alphaScale})`;
+
+/**
+ * Fallback for machines without WebGL2. Batches one path per color and per link state and culls
+ * to the viewport, so even 10,000 nodes stay interactive in software rendering.
+ */
+export class Canvas2DRenderer implements GraphRenderer {
+  readonly kind = 'canvas2d' as const;
+  private ctx: CanvasRenderingContext2D;
+  private n = 0;
+  private links: Uint32Array<ArrayBufferLike> = new Uint32Array(0);
+  private pos: Float32Array<ArrayBufferLike> = new Float32Array(0);
+  private radii: Float32Array<ArrayBufferLike> = new Float32Array(0);
+  private flags: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
+  /** Node indices grouped by color, with the CSS color string per group. */
+  private groups: { color: string; nodes: Uint32Array }[] = [];
+  private w = 1;
+  private h = 1;
+  private dpr = 1;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d', { alpha: true })!;
+  }
+
+  resize(w: number, h: number, dpr: number): void {
+    this.w = Math.max(1, w);
+    this.h = Math.max(1, h);
+    this.dpr = dpr;
+    this.canvas.width = Math.round(this.w * dpr);
+    this.canvas.height = Math.round(this.h * dpr);
+  }
+
+  setTopology(n: number, links: Uint32Array): void {
+    this.n = n;
+    this.links = links;
+    if (this.flags.length !== n) this.flags = new Uint8Array(n);
+  }
+
+  setNodeStyle(radii: Float32Array, colors: Uint8Array): void {
+    this.radii = radii;
+    const byColor = new Map<number, number[]>();
+    for (let i = 0; i < this.n; i++) {
+      const key = ((colors[i * 4] << 24) | (colors[i * 4 + 1] << 16) | (colors[i * 4 + 2] << 8) | colors[i * 4 + 3]) >>> 0;
+      let list = byColor.get(key);
+      if (!list) byColor.set(key, (list = []));
+      list.push(i);
+    }
+    this.groups = [...byColor].map(([k, nodes]) => ({
+      color: `rgba(${k >>> 24},${(k >>> 16) & 255},${(k >>> 8) & 255},${(k & 255) / 255})`,
+      nodes: Uint32Array.from(nodes),
+    }));
+  }
+
+  setPositions(p: Float32Array): void {
+    this.pos = p;
+  }
+
+  setFlags(flags: Uint8Array): void {
+    this.flags = flags;
+  }
+
+  render(cam: Camera, o: DrawOptions): void {
+    const { ctx, pos, radii, flags, links } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.n || pos.length < this.n * 2) return;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const z = cam.zoom;
+    const ox = this.w / 2 - cam.x * z;
+    const oy = this.h / 2 - cam.y * z;
+    const W = this.w;
+    const H = this.h;
+    const t = o.theme;
+    const dimAlpha = o.dimming ? 0.16 : 1;
+    const hover = o.hover;
+
+    // Links: one path for normal links, one for highlighted ones.
+    if (links.length) {
+      ctx.lineWidth = Math.max(0.5, o.lineWidthPx);
+      ctx.lineCap = 'round';
+      const normal = new Path2D();
+      const hi = new Path2D();
+      for (let k = 0; k < links.length; k += 2) {
+        const a = links[k];
+        const b = links[k + 1];
+        if ((flags[a] | flags[b]) & FLAG_HIDDEN) continue;
+        const x1 = pos[a * 2] * z + ox;
+        const y1 = pos[a * 2 + 1] * z + oy;
+        const x2 = pos[b * 2] * z + ox;
+        const y2 = pos[b * 2 + 1] * z + oy;
+        if ((x1 < 0 && x2 < 0) || (x1 > W && x2 > W) || (y1 < 0 && y2 < 0) || (y1 > H && y2 > H)) continue;
+        const path = hover >= 0 && (a === hover || b === hover) ? hi : normal;
+        path.moveTo(x1, y1);
+        path.lineTo(x2, y2);
+        if (o.arrows && z > 0.25) {
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          const rb = Math.max(radii[b] * z, MIN_RADIUS_PX);
+          const L = Math.min(10, Math.max(4, 7 * Math.sqrt(z)));
+          if (len > rb + L * 2) {
+            const ux = dx / len;
+            const uy = dy / len;
+            const tx = x2 - ux * rb;
+            const ty = y2 - uy * rb;
+            path.moveTo(tx - ux * L - uy * L * 0.5, ty - uy * L + ux * L * 0.5);
+            path.lineTo(tx, ty);
+            path.lineTo(tx - ux * L + uy * L * 0.5, ty - uy * L - ux * L * 0.5);
+          }
+        }
+      }
+      ctx.strokeStyle = css(t.line, hover >= 0 ? dimAlpha : 1);
+      ctx.stroke(normal);
+      if (hover >= 0) {
+        ctx.strokeStyle = css(t.lineHighlight);
+        ctx.stroke(hi);
+      }
+    }
+
+    // Nodes: dimmed ones first, then normal ones, one fill per color group.
+    for (const pass of [FLAG_DIM, 0]) {
+      ctx.globalAlpha = pass === FLAG_DIM ? dimAlpha : 1;
+      for (const g of this.groups) {
+        ctx.beginPath();
+        let any = false;
+        for (let k = 0; k < g.nodes.length; k++) {
+          const i = g.nodes[k];
+          const f = flags[i];
+          if (f & FLAG_HIDDEN || (f & FLAG_DIM) !== pass) continue;
+          const x = pos[i * 2] * z + ox;
+          const y = pos[i * 2 + 1] * z + oy;
+          const r = Math.max(radii[i] * z, MIN_RADIUS_PX);
+          if (x + r < 0 || x - r > W || y + r < 0 || y - r > H) continue;
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          any = true;
+        }
+        if (any) {
+          ctx.fillStyle = g.color;
+          ctx.fill();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    if (hover >= 0 && hover < this.n && !(flags[hover] & FLAG_HIDDEN)) {
+      const x = pos[hover * 2] * z + ox;
+      const y = pos[hover * 2 + 1] * z + oy;
+      const r = Math.max(radii[hover] * z, MIN_RADIUS_PX);
+      ctx.beginPath();
+      ctx.arc(x, y, r + 2.75, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = css(t.accent);
+      ctx.stroke();
+    }
+  }
+
+  dispose(): void {
+    this.groups = [];
+  }
+}
