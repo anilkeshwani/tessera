@@ -52,6 +52,12 @@ export interface VaultFS {
   resourceUrl(path: string): Promise<string>;
   /** Reports changes made outside the app. Returns a stop function. */
   watch?(onEvents: (events: FsEvent[]) => void): () => void;
+  /**
+   * When `listAll` answered from a cached listing that is still being checked in the background:
+   * resolves once the check finished and its changes went out through `watch` (true), or failed (false).
+   * Null or absent when the listing needs no check.
+   */
+  listingSettled?(): Promise<boolean> | null;
   /** Absolute OS path of a vault file, where the platform has one (desktop only). */
   absolutePath?(path: string): string;
 }

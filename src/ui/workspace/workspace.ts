@@ -185,6 +185,7 @@ export class WorkspaceImpl implements Workspace {
   private closed: { state: ViewState; group: string; index: number }[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private restored = false;
+  private disposed = false;
   private named: Record<string, SavedWorkspace> = {};
   private disposeRoot!: () => void;
   private cleanups: (() => void)[] = [];
@@ -647,10 +648,12 @@ export class WorkspaceImpl implements Workspace {
         }
         this.setRecent((r) => r.map((p) => (isInside(p, oldPath) ? entry.path + p.slice(oldPath.length) : p)));
       }),
-      v.on('delete', (entry) => {
+      v.on('delete', (entry, external) => {
         for (const leaf of [...this.leafMap.values()]) {
           const f = leaf.viewState().file;
-          if (f && isInside(f, entry.path)) this.closeLeaf(leaf);
+          if (!f || !isInside(f, entry.path)) continue;
+          if (external && v.retainOnExternalDelete?.(f)) continue;
+          this.closeLeaf(leaf);
         }
         this.setRecent((r) => r.filter((p) => !isInside(p, entry.path)));
       }),
@@ -680,14 +683,18 @@ export class WorkspaceImpl implements Workspace {
     };
   }
 
-  /** Replaces the whole layout with a saved one. Unknown or missing files are dropped. */
-  apply(saved: SavedWorkspace): void {
+  /**
+   * Replaces the whole layout with a saved one. Unknown views are dropped. Tabs and recents for
+   * missing files are dropped too, unless `keepMissing` defers that to `dropMissing`.
+   */
+  apply(saved: SavedWorkspace, keepMissing = false): void {
     const parsed = parseLayout(saved.main) ?? group();
     const vault = this.app.vault;
+    const present = (p: string) => keepMissing || vault.exists(p);
     this.leafMap.clear();
     for (const [id, s] of Object.entries(saved.leaves ?? {})) {
       if (!s?.state || typeof s.state.type !== 'string') continue;
-      if (s.state.file && !vault.exists(s.state.file)) continue;
+      if (s.state.file && !present(s.state.file)) continue;
       this.leafMap.set(id, new LeafImpl(this, id, s.state, !!s.pinned));
     }
     let root = pruneTabs(parsed, new Set(this.leafMap.keys()));
@@ -709,14 +716,28 @@ export class WorkspaceImpl implements Workspace {
           });
         }
       }
-      if (Array.isArray(saved.recent)) this.setRecent(() => saved.recent.filter((p) => typeof p === 'string' && vault.exists(p)));
+      if (Array.isArray(saved.recent)) this.setRecent(() => saved.recent.filter((p) => typeof p === 'string' && present(p)));
       this.bumpLeaves();
     });
+  }
+
+  /** Closes tabs and drops recents whose file is not in the vault. */
+  private dropMissing(): void {
+    const v = this.app.vault;
+    for (const leaf of [...this.leafMap.values()]) {
+      const f = leaf.viewState().file;
+      if (f && !v.exists(f) && !v.retainOnExternalDelete?.(f)) this.closeLeaf(leaf);
+    }
+    this.setRecent((r) => r.filter((p) => v.exists(p)));
+    this.scheduleSave();
   }
 
   /** Loads the saved layout for this form factor, or sets up a fresh one. */
   async restore(): Promise<void> {
     const fs = this.app.fs;
+    // A listing answered from cache may lack files created since it was saved, so tabs for files it
+    // does not know stay open until the background check settles; a failed check closes nothing.
+    const settled = fs.listingSettled?.() ?? null;
     let saved: SavedWorkspace | null = null;
     try {
       const file = this.layoutFile();
@@ -724,7 +745,7 @@ export class WorkspaceImpl implements Workspace {
     } catch (err) {
       console.warn('workspace layout is unreadable, starting fresh', err);
     }
-    if (saved && saved.version === 1) this.apply(saved);
+    if (saved && saved.version === 1) this.apply(saved, !!settled);
     else {
       this.apply({ version: 1, main: group(), leaves: {}, activeGroup: null, left: { open: !this.isMobile(), width: DEFAULT_SIDEBAR_W, active: null }, right: { open: false, width: DEFAULT_SIDEBAR_W, active: null }, recent: [] });
       // A fresh vault opens its most recently changed note so the first screen is not empty.
@@ -741,6 +762,7 @@ export class WorkspaceImpl implements Workspace {
       console.warn('saved layouts are unreadable', err);
     }
     this.restored = true;
+    if (settled) void settled.then((ok) => ok && !this.disposed && this.dropMissing());
   }
 
   scheduleSave(): void {
@@ -791,6 +813,7 @@ export class WorkspaceImpl implements Workspace {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const c of this.cleanups) c();
     this.cleanups = [];
     this.disposeRoot();

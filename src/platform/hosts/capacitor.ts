@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { CapacitorFS } from '@/core/fs/capacitor';
 import { platform } from '../platform';
@@ -23,7 +23,12 @@ interface Registry {
 /** Native helper in android/.../AllFilesAccessPlugin.java, created by scripts/setup_native_projects.mjs. */
 interface AllFilesAccessPlugin {
   isGranted(): Promise<{ granted: boolean }>;
-  openSettings(): Promise<void>;
+  /**
+   * Shows the "All files access" settings page when the grant is missing, then the system folder
+   * picker. `path` is the chosen folder as a file system path, or null when the user cancelled,
+   * refused the grant or picked a folder outside local storage.
+   */
+  pickFolder(): Promise<{ granted: boolean; path: string | null }>;
 }
 const AllFilesAccess = registerPlugin<AllFilesAccessPlugin>('AllFilesAccess');
 
@@ -46,9 +51,29 @@ const saveRegistry = (r: Registry) =>
 
 const fsFor = (e: Entry) => new CapacitorFS(e.name, e.absolute ? { absolute: e.absolute } : { directory: Directory.Documents, path: `${ROOT}/${e.id}` });
 
+/**
+ * Keeps the status and navigation bar icons readable when the app theme differs from the system
+ * theme. Edge-to-edge bars are transparent, so the icon color must follow the page, which marks
+ * its theme with `theme-dark` or `theme-light` on <html>.
+ */
+function followThemeWithSystemBars(): void {
+  const html = document.documentElement;
+  let last = '';
+  const apply = () => {
+    const style = html.classList.contains('theme-dark') ? SystemBarsStyle.Dark : html.classList.contains('theme-light') ? SystemBarsStyle.Light : SystemBarsStyle.Default;
+    if (style === last) return;
+    last = style;
+    void SystemBars.setStyle({ style }).catch(() => {});
+  };
+  new MutationObserver(apply).observe(html, { attributes: true, attributeFilter: ['class'] });
+  apply();
+}
+
 /** Mobile host: vaults sit in Documents/Tessera (Files-visible on iOS) or, on Android, in a shared folder. */
 export function createCapacitorHost(): VaultHost {
-  const where = platform.isIOS ? 'On My iPhone > Tessera' : 'Documents/Tessera';
+  if (Capacitor.isNativePlatform()) followThemeWithSystemBars();
+  // On iOS the app's Documents folder appears in Files as a folder named after the app, holding Tessera/.
+  const where = platform.isIOS ? `On My ${/iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone'} > Tessera > Tessera` : 'Documents/Tessera';
   const info = (e: Entry): VaultInfo => ({ id: e.id, name: e.name, location: e.absolute ?? `${where} > ${e.name}`, lastOpened: e.lastOpened });
 
   /** Folders that appeared in Documents/Tessera (copied in with the Files app) join the registry. */
@@ -121,17 +146,12 @@ export function createCapacitorHost(): VaultHost {
 
   if (Capacitor.getPlatform() === 'android') {
     /**
-     * Registers a folder in shared storage as a vault. Needs "all files access": when it is missing,
-     * this opens the system settings page and returns null; call again after the user grants it.
+     * Registers a folder in shared storage as a vault. Asks for "all files access" first when it is
+     * missing, because without it Android hides files that other apps put in the folder.
      */
     host.pickFolder = async () => {
-      const { granted } = await AllFilesAccess.isGranted();
-      if (!granted) {
-        await AllFilesAccess.openSettings();
-        return null;
-      }
-      const input = window.prompt('Path of the vault folder in shared storage', '/storage/emulated/0/Documents/Notes');
-      const absolute = input?.trim().replace(/\/+$/, '');
+      const { path } = await AllFilesAccess.pickFolder();
+      const absolute = path?.trim().replace(/\/+$/, '');
       if (!absolute?.startsWith('/')) return null;
       const reg = await loadRegistry();
       const existing = reg.vaults.find((v) => v.absolute === absolute);

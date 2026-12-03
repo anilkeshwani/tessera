@@ -10,6 +10,8 @@ export interface LiveContext {
   resolve(linkpath: string): string | null;
   properties(): 'visible' | 'hidden' | 'source';
   showInlineTitle(): boolean;
+  /** Show the note's backlinks under it. */
+  backlinksInDocument?(): boolean;
 }
 
 const NULL_CONTEXT: LiveContext = {

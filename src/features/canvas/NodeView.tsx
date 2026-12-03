@@ -230,6 +230,8 @@ function FileBody(props: { c: CanvasController; ctx: CanvasContext; node: Access
     >
       {kind() === 'markdown' ? (
         <NoteBody ctx={props.ctx} c={props.c} file={file} subpath={subpath} version={version} header={header} />
+      ) : /\.base$/i.test(file()) ? (
+        <BaseBody ctx={props.ctx} c={props.c} file={file} subpath={subpath} header={header} />
       ) : kind() === 'image' || kind() === 'audio' || kind() === 'video' || kind() === 'pdf' ? (
         <MediaBody ctx={props.ctx} file={file} kind={kind} version={version} header={header} />
       ) : (
@@ -266,6 +268,33 @@ function NoteBody(props: {
         <Show when={text.state === 'ready'} fallback={<div class="cv-placeholder">Loading</div>}>
           <MarkdownBlock ctx={props.ctx} text={section} sourcePath={props.file()} />
         </Show>
+      </div>
+    </div>
+  );
+}
+
+function BaseBody(props: { ctx: CanvasContext; c: CanvasController; file: Accessor<string>; subpath: Accessor<string | undefined>; header: unknown }) {
+  let host!: HTMLDivElement;
+  createEffect(
+    on([props.file, props.subpath], ([file, subpath]) => {
+      let dispose: (() => void) | null = null;
+      let gone = false;
+      onCleanup(() => {
+        gone = true;
+        dispose?.();
+      });
+      void import('@/features/bases').then(({ renderBaseEmbed }) => {
+        if (gone) return;
+        const view = (subpath ?? '').replace(/^#/, '').trim();
+        dispose = renderBaseEmbed(props.ctx.app, host, { path: file, view: view || undefined, sourcePath: props.c.path });
+      });
+    }),
+  );
+  return (
+    <div class="cv-note cv-base">
+      {props.header as Element}
+      <div class="cv-scroll">
+        <div ref={host} />
       </div>
     </div>
   );

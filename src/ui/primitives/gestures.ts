@@ -17,6 +17,7 @@ export function longPress(fn: (at: { x: number; y: number }) => void, ms = 480) 
       timer = setTimeout(() => {
         fired = true;
         navigator.vibrate?.(8);
+        swallowNextClick();
         fn(start);
       }, ms);
     },
@@ -34,4 +35,32 @@ export function longPress(fn: (at: { x: number; y: number }) => void, ms = 480) 
       }
     },
   };
+}
+
+/**
+ * The click that follows lifting the finger lands on whatever the long press opened (a sheet's
+ * backdrop, say) and would close it at once. Drop a click that arrives right after the finger
+ * lifts; later taps on the opened menu go through.
+ */
+function swallowNextClick(): void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const stop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    done();
+  };
+  const done = () => {
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerup', lifted, true);
+    window.removeEventListener('pointercancel', lifted, true);
+    clearTimeout(t);
+  };
+  const lifted = () => {
+    clearTimeout(t);
+    t = setTimeout(done, 300);
+  };
+  window.addEventListener('click', stop, true);
+  window.addEventListener('pointerup', lifted, true);
+  window.addEventListener('pointercancel', lifted, true);
+  t = setTimeout(done, 10_000);
 }

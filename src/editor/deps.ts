@@ -5,3 +5,8 @@
 export { fuzzyMatch } from '@/core/search/fuzzy';
 export { parseLinktext, resolveSubpath } from '@/core/links';
 export { updateFrontmatter } from '@/core/frontmatter';
+
+// Feature modules are loaded on first use so the editor bundle does not pull them in.
+export const loadBases = () => import('@/features/bases');
+export const loadCanvas = () => import('@/features/canvas');
+export const loadPanes = () => import('@/features/panes');

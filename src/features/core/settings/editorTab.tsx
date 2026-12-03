@@ -36,6 +36,7 @@ export default function EditorTab(props: { app: App }) {
       <SettingHeading>Display</SettingHeading>
       {toggle('lineNumbers', 'Line numbers')}
       {toggle('showIndentGuides', 'Indentation guides')}
+      {toggle('backlinksInDocument', 'Backlinks in document', 'Show the notes that link here at the bottom of each note.')}
       {toggle('foldHeadings', 'Fold headings')}
       {toggle('foldIndent', 'Fold indented lines')}
       <SettingHeading>Behavior</SettingHeading>

@@ -3,7 +3,7 @@ import { joinPath, normalizePath } from '@/core/path';
 import { SettingRow, TextInput } from '@/ui/primitives/controls';
 import { formatDate } from '../shared/dates';
 import { createNoteAt, reportError } from '../shared/vaultUtils';
-import { applyTemplate } from '../templates/applyTemplate';
+import { applyTemplate } from '../templates/templateVars';
 import { uniqueNoteName } from './uniqueName';
 
 const cfg = (app: App) => app.settings.store.uniqueNote;

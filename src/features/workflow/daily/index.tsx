@@ -4,7 +4,7 @@ import { normalizePath, stem } from '@/core/path';
 import { IconButton, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
 import { dayjs, type Dayjs } from '../shared/dates';
 import { createNoteAt, reportError } from '../shared/vaultUtils';
-import { applyTemplate } from '../templates/applyTemplate';
+import { applyTemplate } from '../templates/templateVars';
 import { adjacentDay, dailyNotePath, indexDailyNotes, monthGrid, parseDailyPath } from './dailyLogic';
 
 const cfg = (app: App) => app.settings.store.dailyNotes;

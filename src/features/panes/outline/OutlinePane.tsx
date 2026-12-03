@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { stripHeadingForLink } from '@/core/links';
-import { parseMarkdown } from '@/core/metadata';
+import { parseMarkdown } from '@/core/metadata/parse';
 import type { HeadingRef } from '@/core/metadata/types';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';

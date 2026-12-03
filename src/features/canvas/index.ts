@@ -3,6 +3,8 @@ import type { App, Feature } from '@/core/app';
 import type { CanvasContext } from './context';
 import { createMarkdownLoader } from './markdown';
 
+export { renderCanvasEmbed, type CanvasEmbedOptions } from './embed';
+
 const NEW_CANVAS = '{\n\t"nodes":[],\n\t"edges":[]\n}';
 
 export const canvasFeature: Feature = {

@@ -1,5 +1,5 @@
 import { splitFrontmatter, updateFrontmatter } from '@/core/frontmatter';
-import { parseMarkdown } from '@/core/metadata';
+import { parseMarkdown } from '@/core/metadata/parse';
 
 export type TagSort = 'name-asc' | 'name-desc' | 'count-desc' | 'count-asc';
 

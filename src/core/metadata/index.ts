@@ -5,10 +5,10 @@ import { basename, dirname, isMarkdown, joinPath, normalizePath } from '../path'
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
 import type { ParseRequest, ParseResponse } from './indexer.worker';
-import { PARSER_VERSION, parseMarkdown } from './parse';
+import { PARSER_VERSION } from './parserVersion';
 import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, MetadataEvents, PropertyType } from './types';
 
-export { parseMarkdown, PARSER_VERSION } from './parse';
+export { PARSER_VERSION } from './parserVersion';
 
 const BATCH = 200;
 const PARSE_DEBOUNCE_MS = 30;
@@ -72,6 +72,8 @@ function inThreadPool(stats: IndexStats): ParsePool {
   return {
     parse: async (texts) => {
       stats.mainThreadParsed += texts.length;
+      // The parser and its YAML library stay out of the startup bundle; workers parse normally.
+      const { parseMarkdown } = await import('./parse');
       return texts.map(parseMarkdown);
     },
     dispose() {},
@@ -86,8 +88,9 @@ function createParsePool(stats: IndexStats): ParsePool {
   } catch {
     return inThreadPool(stats);
   }
-  const inThread = (texts: string[]) => {
+  const inThread = async (texts: string[]) => {
     stats.mainThreadParsed += texts.length;
+    const { parseMarkdown } = await import('./parse');
     return texts.map(parseMarkdown);
   };
   let seq = 0;
@@ -98,7 +101,7 @@ function createParsePool(stats: IndexStats): ParsePool {
     worker = null;
     for (const [id, p] of pending) {
       pending.delete(id);
-      p.resolve(inThread(p.texts));
+      void inThread(p.texts).then(p.resolve);
     }
   };
   worker.onmessage = (ev: MessageEvent<ParseResponse>) => {
@@ -108,12 +111,12 @@ function createParsePool(stats: IndexStats): ParsePool {
     if ('caches' in ev.data) {
       stats.workerParsed += ev.data.caches.length;
       p.resolve(ev.data.caches);
-    } else p.resolve(inThread(p.texts));
+    } else void inThread(p.texts).then(p.resolve);
   };
   worker.onerror = fallBack;
   return {
     parse(texts) {
-      if (!worker) return Promise.resolve(inThread(texts));
+      if (!worker) return inThread(texts);
       const id = ++seq;
       return new Promise((resolve) => {
         pending.set(id, { texts, resolve });

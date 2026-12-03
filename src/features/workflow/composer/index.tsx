@@ -1,12 +1,10 @@
 import type { App, Feature } from '@/core/app';
-import { parseYaml, splitFrontmatter, updateFrontmatter } from '@/core/frontmatter';
 import { linkpathFor } from '@/core/links';
 import { basename, isMarkdown, sanitizeFileName, stem } from '@/core/path';
 import { Select, SettingRow, Toggle } from '@/ui/primitives/controls';
 import { pickNote } from '../shared/pickers';
 import { createNoteAt, errorMessage, reportError } from '../shared/vaultUtils';
-import { mergeProperties } from '../templates/applyTemplate';
-import { appendBlock, applyExtractTemplate, redirectLinks, replaceLines, sectionAtLine, sectionBody } from './composerLogic';
+import { appendBlock, applyExtractTemplate, rebaseRelativeLinks, redirectLinks, replaceLines, sectionAtLine, sectionBody } from './composerLogic';
 
 interface ComposerSettings {
   /** What stays behind where text was extracted. */
@@ -53,11 +51,12 @@ async function mergeInto(app: App, source: string, target: string): Promise<void
     let srcText = await currentText(app, source);
     const selfRefs = backlinks.find((b) => b.source === source)?.refs ?? [];
     if (selfRefs.length) srcText = redirectLinks(srcText, selfRefs, pathFor(target)).text;
+    const [{ parseYaml, splitFrontmatter, updateFrontmatter }, { mergeProperties }] = await Promise.all([import('@/core/frontmatter'), import('../templates/templateVars')]);
     const split = splitFrontmatter(srcText);
     const incoming = split.yaml === null ? null : parseYaml(split.yaml);
 
     await app.vault.process(target, (t) => {
-      let next = appendBlock(t, split.body);
+      let next = appendBlock(t, rebaseRelativeLinks(split.body, source, target));
       if (incoming && Object.keys(incoming).length) {
         try {
           next = updateFrontmatter(next, (fm) => mergeProperties(fm, incoming));

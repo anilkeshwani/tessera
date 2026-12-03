@@ -17,7 +17,8 @@ export interface VaultEntry {
 export type VaultEvents = {
   create: [entry: VaultEntry];
   modify: [entry: VaultEntry];
-  delete: [entry: VaultEntry];
+  /** `external` is true when the file vanished outside the app (watcher, sync), not through `delete`. */
+  delete: [entry: VaultEntry, external?: boolean];
   rename: [entry: VaultEntry, oldPath: string];
   /** Fired once after the initial listing and again after a full reload. */
   loaded: [];
@@ -37,6 +38,11 @@ export class Vault extends Emitter<VaultEvents> {
   private stopWatch?: () => void;
   /** Stats of our own recent writes, used to ignore the watcher echo. */
   private ownWrites = new Map<string, number>();
+  /**
+   * Set by the editor's document registry. True for a path whose open buffer has unsaved edits
+   * that outlive an external delete, so views keep their tabs open instead of closing them.
+   */
+  retainOnExternalDelete?: (path: string) => boolean;
 
   constructor(readonly fs: VaultFS) {
     super();
@@ -257,11 +263,11 @@ export class Vault extends Emitter<VaultEvents> {
     this.dropSubtree(path);
   }
 
-  private dropSubtree(path: string): void {
+  private dropSubtree(path: string, external = false): void {
     const gone = this.subtree(path).sort((a, b) => b.path.length - a.path.length);
     for (const e of gone) {
       this.untrack(e.path);
-      this.emit('delete', e);
+      this.emit('delete', e, external);
     }
   }
 
@@ -286,7 +292,7 @@ export class Vault extends Emitter<VaultEvents> {
     for (const ev of events) {
       if (ev.path.split('/').some((s) => s.startsWith('.'))) continue;
       if (ev.type === 'delete') {
-        if (this.entries.has(ev.path)) this.dropSubtree(ev.path);
+        if (this.entries.has(ev.path)) this.dropSubtree(ev.path, true);
         continue;
       }
       const own = this.ownWrites.get(ev.path);

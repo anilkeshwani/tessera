@@ -1,7 +1,7 @@
 import { createComponent } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { stripHeadingForLink } from '@/core/links';
-import { parseMarkdown } from '@/core/metadata';
+import { parseMarkdown } from '@/core/metadata/parse';
 import { Icon } from '@/ui/Icon';
 import { searchState } from '../search/state';
 import { headingAtLine } from '../outline/section';

@@ -12,7 +12,6 @@ interface Doc {
   mtime: number;
   ctime: number;
   text: string | null;
-  lower: string | null;
   lineStarts?: Int32Array;
   cache?: FileCache | null;
   tags?: string[];
@@ -76,6 +75,19 @@ function compileRegex(source: string, cs: boolean): RegExp {
 export class SearchCore {
   private docs = new Map<string, Doc>();
   private regexCache = new Map<string, RegExp>();
+  // The lowercase text of the doc being evaluated. Only the original is stored, which halves the
+  // index; lowering one doc per query costs about 1 ms per MB of text.
+  private lowerFor: Doc | null = null;
+  private lowerText = '';
+
+  private lower(d: Doc): string | null {
+    if (d.text === null) return null;
+    if (this.lowerFor !== d) {
+      this.lowerText = lowerSameLength(d.text);
+      this.lowerFor = d;
+    }
+    return this.lowerText;
+  }
 
   get size(): number {
     return this.docs.size;
@@ -92,7 +104,7 @@ export class SearchCore {
         const name = baseName(it.path);
         d = {
           path: it.path, name, lowerPath: lowerSameLength(it.path), lowerName: lowerSameLength(name),
-          mtime: it.mtime, ctime: it.ctime, text: null, lower: null,
+          mtime: it.mtime, ctime: it.ctime, text: null,
         };
         this.docs.set(it.path, d);
       }
@@ -100,7 +112,6 @@ export class SearchCore {
       d.ctime = it.ctime || d.ctime;
       if (it.text !== undefined) {
         d.text = it.text;
-        d.lower = it.text === null ? null : lowerSameLength(it.text);
         d.lineStarts = undefined;
         d.cache = undefined;
         d.tags = undefined;
@@ -129,16 +140,22 @@ export class SearchCore {
     const excluded = (opts.excluded ?? []).filter(Boolean);
     const out: SearchResult[] = [];
     const hitsOf = new Map<SearchResult, [number, number][]>();
-    for (const doc of this.docs.values()) {
-      if (excluded.length && excluded.some((p) => doc.path.startsWith(p))) continue;
-      const hits: [number, number][] = [];
-      const ctx: Ctx = {
-        doc, cs: !!opts.matchCase, target: 'default', start: 0, end: doc.text?.length ?? 0, values: [], hits, cap, nameHit: { v: false },
-      };
-      if (!this.evaluate(ast, ctx)) continue;
-      const r: SearchResult = { path: doc.path, score: (ctx.nameHit.v ? 20 : 0) + Math.min(hits.length, cap), nameMatch: ctx.nameHit.v, matches: [] };
-      hitsOf.set(r, hits);
-      out.push(r);
+    try {
+      for (const doc of this.docs.values()) {
+        if (excluded.length && excluded.some((p) => doc.path.startsWith(p))) continue;
+        const hits: [number, number][] = [];
+        const ctx: Ctx = {
+          doc, cs: !!opts.matchCase, target: 'default', start: 0, end: doc.text?.length ?? 0, values: [], hits, cap, nameHit: { v: false },
+        };
+        if (!this.evaluate(ast, ctx)) continue;
+        const r: SearchResult = { path: doc.path, score: (ctx.nameHit.v ? 20 : 0) + Math.min(hits.length, cap), nameMatch: ctx.nameHit.v, matches: [] };
+        hitsOf.set(r, hits);
+        out.push(r);
+      }
+    } finally {
+      // Drop the last lowered text so no copy outlives the query, and none goes stale after set().
+      this.lowerFor = null;
+      this.lowerText = '';
     }
     const sort = opts.sort ?? 'relevance';
     const byName = (a: SearchResult, b: SearchResult) => a.path.localeCompare(b.path);
@@ -322,7 +339,7 @@ export class SearchCore {
 
   private content(word: string | null, source: string | null, ctx: Ctx): boolean {
     const d = ctx.doc;
-    const hay = ctx.cs ? d.text : d.lower;
+    const hay = ctx.cs ? d.text : this.lower(d);
     if (hay === null) return false;
     const { start, end, hits } = ctx;
     if (word !== null) {

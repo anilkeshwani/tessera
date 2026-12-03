@@ -7,8 +7,11 @@ export interface VirtualListHandle {
 
 export interface VirtualListProps<T> {
   items: T[];
-  /** Fixed row height in px. Every row must render at exactly this height. */
-  rowHeight: number;
+  /**
+   * Row height in px. A number applies to every row; a function gives each row its own height.
+   * Every row must render at exactly its height.
+   */
+  rowHeight: number | ((item: T, index: number) => number);
   children: (item: T, index: () => number) => JSX.Element;
   /** Extra rows rendered above and below the viewport. */
   overscan?: number;
@@ -35,10 +38,44 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
   const pad = () => props.padding ?? 0;
   const overscan = () => props.overscan ?? 8;
 
-  const range = createMemo(() => {
+  // Prefix sums of the row heights, for variable heights only: offsets[i] is the top of row i.
+  const offsets = createMemo(() => {
     const h = props.rowHeight;
-    const start = Math.max(0, Math.floor((scrollTop() - pad()) / h) - overscan());
-    const end = Math.min(props.items.length, Math.ceil((scrollTop() - pad() + height()) / h) + overscan());
+    if (typeof h === 'number') return null;
+    const items = props.items;
+    const out = new Float64Array(items.length + 1);
+    for (let i = 0; i < items.length; i++) out[i + 1] = out[i] + h(items[i], i);
+    return out;
+  });
+  const top = (i: number) => offsets()?.[i] ?? i * (props.rowHeight as number);
+  const heightOf = (i: number) => {
+    const o = offsets();
+    return o ? o[i + 1] - o[i] : (props.rowHeight as number);
+  };
+  /** The row at offset `y` from the top of the first row. */
+  const rowAt = (o: Float64Array, y: number) => {
+    let lo = 0;
+    let hi = o.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (o[mid] <= y) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+
+  const range = createMemo(() => {
+    const o = offsets();
+    const y = scrollTop() - pad();
+    if (o) {
+      if (props.items.length === 0) return { start: 0, end: 0 };
+      const start = Math.max(0, rowAt(o, y) - overscan());
+      const end = Math.min(props.items.length, rowAt(o, y + height()) + 1 + overscan());
+      return { start, end };
+    }
+    const h = props.rowHeight as number;
+    const start = Math.max(0, Math.floor(y / h) - overscan());
+    const end = Math.min(props.items.length, Math.ceil((y + height()) / h) + overscan());
     return { start, end };
   });
   // Rows are keyed by item identity, so a row's DOM survives while it stays in view, also across
@@ -84,13 +121,13 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
     props.ref?.({
       element: el,
       scrollToIndex(index, align = 'auto') {
-        const h = props.rowHeight;
-        const top = pad() + index * h;
+        const h = heightOf(index);
+        const at = pad() + top(index);
         const view = el.clientHeight;
-        if (align === 'start') el.scrollTop = top;
-        else if (align === 'center') el.scrollTop = top - view / 2 + h / 2;
-        else if (top < el.scrollTop) el.scrollTop = top;
-        else if (top + h > el.scrollTop + view) el.scrollTop = top + h - view;
+        if (align === 'start') el.scrollTop = at;
+        else if (align === 'center') el.scrollTop = at - view / 2 + h / 2;
+        else if (at < el.scrollTop) el.scrollTop = at;
+        else if (at + h > el.scrollTop + view) el.scrollTop = at + h - view;
         setScrollTop(el.scrollTop);
       },
     });
@@ -106,13 +143,13 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
       onKeyDown={props.onKeyDown}
       aria-label={props['aria-label']}
     >
-      <div class="vlist-sizer" style={{ height: `${props.items.length * props.rowHeight + pad() * 2}px` }}>
+      <div class="vlist-sizer" style={{ height: `${top(props.items.length) + pad() * 2}px` }}>
         <For each={rows()}>
           {(row) => {
             // Reading rows() re-evaluates the position when the window shifts.
             const index = () => (rows(), row.index);
             return (
-              <div class="vlist-row" style={{ transform: `translateY(${pad() + index() * props.rowHeight}px)`, height: `${props.rowHeight}px` }}>
+              <div class="vlist-row" style={{ transform: `translateY(${pad() + top(index())}px)`, height: `${heightOf(index())}px` }}>
                 {props.children(row.item, index)}
               </div>
             );

@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, onMount, Show, Switch, type Accessor, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
+import { propertyTypes } from '@/core/metadata/propertyTypes';
 import type { PropertyType } from '@/core/metadata/types';
 import type { MenuItem } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
@@ -41,8 +42,12 @@ interface Ctx {
   sourcePath: Accessor<string>;
   readOnly: boolean;
   keys: Accessor<string[]>;
+  /** Types pinned in this widget only (new and renamed rows), keyed by exact name. */
   overrides: Accessor<Record<string, PropertyType>>;
   setOverride: (name: string, type: PropertyType | null) => void;
+  /** Vault-wide type from `.tessera/types.json`, shared with the properties panes. Reactive. */
+  sharedType: (name: string) => PropertyType | undefined;
+  setSharedType: (name: string, type: PropertyType) => void;
   mutate: (fn: (fm: Record<string, unknown>) => void) => void;
   nameSuggestions: () => string[];
   focusAfterMount: { key: string | null };
@@ -417,6 +422,7 @@ function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Eleme
   const nested = () => isNestedValue(p.value());
   const type = createMemo<PropertyType>(
     () =>
+      ctx.sharedType(p.name) ??
       ctx.overrides()[p.name] ??
       inferType(p.name, p.value(), ctx.app.metadata.propertyNames().get(p.name)?.type),
   );
@@ -459,6 +465,7 @@ function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Eleme
   const changeType = (next: PropertyType) => {
     const name = p.name;
     ctx.setOverride(name, next);
+    ctx.setSharedType(name, next);
     ctx.mutate(fm => {
       if (name in fm) fm[name] = coerceValue(fm[name], next);
     });
@@ -623,6 +630,7 @@ export function Properties(props: PropertiesProps): JSX.Element {
   const [collapsed, setCollapsed] = createSignal(false);
   const [draft, setDraft] = createSignal(false);
   const [overrides, setOverrides] = createSignal<Record<string, PropertyType>>({});
+  const shared = propertyTypes(props.app);
 
   const parsed = createMemo(() => parseYamlObject(props.yaml()));
   const keys = createMemo<string[]>(() => Object.keys(parsed().data ?? {}), [], {
@@ -635,6 +643,8 @@ export function Properties(props: PropertiesProps): JSX.Element {
     readOnly: !!props.readOnly,
     keys,
     overrides,
+    sharedType: name => shared.get(name),
+    setSharedType: (name, type) => void shared.set(name, type),
     setOverride: (name, type) =>
       setOverrides(prev => {
         const next = { ...prev };

@@ -38,6 +38,8 @@ export interface Settings {
     strictLineBreaks: boolean;
     vimMode: boolean;
     showIndentGuides: boolean;
+    /** Show the note's backlinks under it in live preview and reading view. */
+    backlinksInDocument: boolean;
   };
   files: {
     newFileLocation: 'root' | 'current' | 'folder';
@@ -74,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
     defaultMode: 'live', lineNumbers: false, spellcheck: true, autoPairBrackets: true, autoPairMarkdown: true,
     smartLists: true, foldHeadings: true, foldIndent: true, indentWithTabs: true, tabSize: 4,
     properties: 'visible', strictLineBreaks: false, vimMode: false, showIndentGuides: true,
+    backlinksInDocument: false,
   },
   files: {
     newFileLocation: 'root', newFileFolder: '', newLinkFormat: 'shortest', useWikilinks: true,

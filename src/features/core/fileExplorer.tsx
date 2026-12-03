@@ -286,6 +286,11 @@ function ExplorerRow(props: { app: App; st: ExplorerState; row: Row; rowHeight: 
       onClick={(ev) => {
         if (st.renaming() === e().path) return;
         if (ev.shiftKey) return st.select(e().path, 'range');
+        // Mod-click opens a file in a new tab (Mod-Alt to the right); Alt-click toggles selection.
+        if ((ev.metaKey || ev.ctrlKey) && !e().isFolder) {
+          st.select(e().path, 'single');
+          return void app.workspace.openFile(e().path, { target: ev.altKey ? 'split-right' : 'tab' });
+        }
         if (ev.metaKey || ev.ctrlKey || ev.altKey) return st.select(e().path, 'toggle');
         st.select(e().path, 'single');
         open();

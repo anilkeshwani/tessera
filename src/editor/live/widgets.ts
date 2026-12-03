@@ -189,7 +189,8 @@ export class EmbedWidget extends WidgetType {
     this.handle = null;
   }
   ignoreEvent(e: Event): boolean {
-    return e.type !== 'mousedown' || !!(e.target as HTMLElement).closest('a, button, input, video, audio, iframe, .md-callout-title');
+    // Base and canvas embeds are interactive surfaces; clicks there must not move the cursor into the source.
+    return e.type !== 'mousedown' || !!(e.target as HTMLElement).closest('a, button, input, video, audio, iframe, .md-callout-title, .md-embed-base, .md-embed-canvas');
   }
 }
 

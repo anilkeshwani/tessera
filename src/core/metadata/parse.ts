@@ -1,8 +1,7 @@
 import { parseYaml, splitFrontmatter } from '../frontmatter';
 import type { FileCache, FootnoteRef, LinkRef, Pos, SectionRef, SectionType } from './types';
 
-/** Bumped whenever parser output changes, so persisted caches from older versions are reparsed. */
-export const PARSER_VERSION = 2;
+export { PARSER_VERSION } from './parserVersion';
 
 interface Item {
   indent: number;
