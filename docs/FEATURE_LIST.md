@@ -149,6 +149,18 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) |
 
+### Instant vault search
+
+Status: Planned, requested by the owner on 2026-12-03. Not started.
+
+- One central search window, opened by a single shortcut, that searches every file in the vault as the user types, in the style of ripgrep and television in a terminal.
+- Results stream in while typing, with the first screen of matches in under 50 ms on a 10,000-note vault and no blocked keystrokes on a 100,000-note vault.
+- Channels in the same window, switched by a prefix or a key: file names (fuzzy), file contents (literal, regex, case and whole-word toggles), headings, tags, properties and commands.
+- A preview pane shows the match in context with highlighting; arrow keys move through results without opening tabs, Enter opens, a modifier opens in a split.
+- Matching covers all text files in the vault, not only Markdown, and honors the excluded-files setting. Accent-insensitive matching and relevance ranking come from roadmap item R4.
+- The macOS app runs content search in native code (a ripgrep-class engine in the main process or a WebAssembly build); the web build uses the worker index. Both feed the same window.
+- The existing search pane, quick switcher and in-file find keep working and share the engine.
+
 ### Encryption for files and folders
 
 Status: Planned, requested by the owner on 2026-12-03. Not started.
