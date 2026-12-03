@@ -44,6 +44,14 @@ const api: TesseraNative = {
   onCommand: (cb) => subscribe('tessera:command', cb),
   onOpenUrl: (cb) => subscribe('tessera:open-url', cb),
   openExternal: (url) => invoke('shell:open-external', url),
+  // --- sync (electron/net.ts) ---
+  sync: {
+    setCredentials: (id, remoteUrl, username, token, allowPlaintext) => invoke('sync:set-credentials', id, remoteUrl, username, token, allowPlaintext),
+    credentialsInfo: (id) => invoke('sync:credentials-info', id),
+    clearCredentials: (id) => invoke('sync:clear-credentials', id),
+    request: (id, req) => invoke('sync:request', id, req),
+  },
+  // --- end sync ---
 };
 
 contextBridge.exposeInMainWorld('tesseraNative', api);

@@ -58,6 +58,32 @@ export interface TesseraNative {
   /** `tessera://open?vault=&file=` links, delivered to the window that shows the vault. */
   onOpenUrl(cb: (req: OpenUrlRequest) => void): () => void;
   openExternal(url: string): Promise<void>;
+  // --- sync (git over HTTPS); see electron/net.ts ---
+  /** Credentials stay in the main process (safeStorage); requests are authenticated there. */
+  sync?: {
+    /** Fails with "ENCRYPTION_UNAVAILABLE" when the OS has no secure storage and `allowPlaintext` is false. */
+    setCredentials(id: string, remoteUrl: string, username: string, token: string, allowPlaintext: boolean): Promise<{ encrypted: boolean }>;
+    credentialsInfo(id: string): Promise<{ remoteUrl: string; username: string; encrypted: boolean } | null>;
+    clearCredentials(id: string): Promise<void>;
+    /** Only https requests to the smart-HTTP endpoints of the repository saved under `id`. */
+    request(id: string, req: NativeSyncRequest): Promise<NativeSyncResponse>;
+  };
+  // --- end sync ---
+}
+
+export interface NativeSyncRequest {
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: Uint8Array;
+}
+
+export interface NativeSyncResponse {
+  url: string;
+  statusCode: number;
+  statusMessage: string;
+  headers: Record<string, string>;
+  body: Uint8Array;
 }
 
 declare global {

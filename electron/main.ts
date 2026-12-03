@@ -9,6 +9,7 @@ import { mimeOf } from '../src/core/fs/memory';
 import type { NativeVault } from '../src/platform/tesseraNative';
 import * as ops from './fsOps';
 import { buildMenu } from './menu';
+import { registerSyncIpc } from './net'; // sync
 import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
 import { watchVault } from './watcher';
@@ -399,6 +400,7 @@ void app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'));
   registerProtocols();
   registerIpc();
+  registerSyncIpc(handle, userData); // sync: git HTTP channel and credentials, see electron/net.ts
   Menu.setApplicationMenu(
     buildMenu({
       openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
