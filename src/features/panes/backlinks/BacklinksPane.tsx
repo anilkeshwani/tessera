@@ -1,10 +1,12 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '@/ui/Icon';
 import { Button, IconButton } from '@/ui/primitives/controls';
 import { createTextCache, debounce, EmptyState, FileLabel, FilterBox, SectionHeader, Skeleton, useMetadataVersion, type TextCache } from '../shared/common';
 import { arrangeBacklinks, BACKLINK_SORTS, LinkedMentions, ContextLine, type BacklinkSort } from './LinkedMentions';
-import { findUnlinkedMentions, linkMentions, type UnlinkedFile } from './unlinked';
+import { VirtualList } from '@/ui/primitives';
+import { findUnlinkedMentions, flattenUnlinked, linkMentions, unlinkedRowHeight, type UnlinkedFile, type UnlinkedRow } from './unlinked';
+import './mentionsList.css';
 import { stem } from '@/core/path';
 
 export function BacklinksPane(props: { app: App }) {
@@ -113,6 +115,39 @@ function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; ope
     }
   }
 
+  const cache = new WeakMap<object, UnlinkedRow>();
+  const rows = createMemo(() => flattenUnlinked(visible(), cache));
+  const mobile = () => app.workspace.isMobile();
+  const heightOf = (row: UnlinkedRow) => unlinkedRowHeight(row, mobile(), props.more);
+  const totalHeight = createMemo(() => {
+    let n = 0;
+    for (const r of rows()) n += heightOf(r);
+    return n;
+  });
+
+  const FileRow = (p: { f: UnlinkedFile }) => (
+    <div class="bl-file is-open bl-urow">
+      <div class="bl-file-head">
+        <div class="bl-file-toggle is-static">
+          <FileLabel path={p.f.path} />
+          <span class="ps-count">{p.f.mentions.length}</span>
+        </div>
+        <Show when={p.f.mentions.length > 1}>
+          <Button variant="ghost" class="bl-link-all" onClick={() => void link(p.f, p.f.mentions)}>Link all</Button>
+        </Show>
+      </div>
+    </div>
+  );
+
+  const MentionRow = (p: { f: UnlinkedFile; m: UnlinkedFile['mentions'][number] }) => (
+    <div class="bl-ref bl-unlinked bl-urow">
+      <button type="button" class="bl-ref-main" onClick={() => void app.workspace.openFile(p.f.path, { state: { select: { from: p.m.start, to: p.m.end } } })}>
+        <ContextLine texts={props.texts} path={p.f.path} start={p.m.start} end={p.m.end} line={p.m.line} fallback={p.m.matched} more={props.more} />
+      </button>
+      <Button class="bl-link-btn" onClick={() => void link(p.f, [p.m])}>Link</Button>
+    </div>
+  );
+
   return (
     <>
       <SectionHeader title="Unlinked mentions" count={total()} open={props.open} onToggle={props.onToggle}>
@@ -123,34 +158,10 @@ function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; ope
       <Show when={props.open}>
         <Show when={files() !== null || !loading()} fallback={<Skeleton rows={3} />}>
           <Show when={visible().length > 0} fallback={<div class="ps-note">{files() === null ? 'Searching…' : 'No unlinked mentions found.'}</div>}>
-            <div class="bl-list">
-              <For each={visible()}>
-                {(f) => (
-                  <div class="bl-file is-open">
-                    <div class="bl-file-head">
-                      <div class="bl-file-toggle is-static">
-                        <FileLabel path={f.path} />
-                        <span class="ps-count">{f.mentions.length}</span>
-                      </div>
-                      <Show when={f.mentions.length > 1}>
-                        <Button variant="ghost" class="bl-link-all" onClick={() => void link(f, f.mentions)}>Link all</Button>
-                      </Show>
-                    </div>
-                    <div class="bl-refs">
-                      <For each={f.mentions}>
-                        {(m) => (
-                          <div class="bl-ref bl-unlinked">
-                            <button type="button" class="bl-ref-main" onClick={() => void app.workspace.openFile(f.path, { state: { select: { from: m.start, to: m.end } } })}>
-                              <ContextLine texts={props.texts} path={f.path} start={m.start} end={m.end} line={m.line} fallback={m.matched} more={props.more} />
-                            </button>
-                            <Button class="bl-link-btn" onClick={() => void link(f, [m])}>Link</Button>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </div>
-                )}
-              </For>
+            <div class="bl-list bl-vlist-wrap bl-uvlist-wrap" style={{ height: `min(${totalHeight()}px, 70vh)` }} data-files={visible().length}>
+              <VirtualList items={rows()} rowHeight={heightOf} class="bl-vlist bl-uvlist" overscan={6} aria-label="Unlinked mentions">
+                {(row) => (row.kind === 'file' ? <FileRow f={row.f} /> : <MentionRow f={row.f} m={row.m} />)}
+              </VirtualList>
             </div>
           </Show>
         </Show>

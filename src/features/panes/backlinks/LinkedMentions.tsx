@@ -6,6 +6,7 @@ import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList } from '@/ui/primitives';
 import { copyToClipboard, FileLabel, isMod, openFileFor, type TextCache } from '../shared/common';
 import { lineContext } from './mentions';
+import './mentionsList.css';
 
 export type BacklinkSort = 'name-asc' | 'name-desc' | 'mtime-desc' | 'count-desc';
 

@@ -1,0 +1,61 @@
+/*
+ * The linked and unlinked mention lists are virtualized, so every row renders at exactly the
+ * height `mentionRowHeight` and `unlinkedRowHeight` give it (28px, 40px on phones; +34px when
+ * "more context" shows the neighboring lines; +6px after the last mention of a file).
+ */
+.bl-vlist-wrap {
+  position: relative;
+  min-height: 0;
+}
+
+.bl-vlist {
+  height: 100%;
+}
+
+.bl-vlist .bl-file,
+.bl-vlist .bl-urow,
+.bl-vlist .bl-ref-row {
+  box-sizing: border-box;
+  height: 100%;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.bl-vlist .bl-file-head {
+  height: 100%;
+}
+
+.bl-vlist .bl-file-toggle {
+  min-height: 0;
+  height: 100%;
+}
+
+.bl-vlist .bl-ref-row,
+.bl-vlist .bl-ref.bl-urow {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.bl-vlist .bl-ref-row.is-last {
+  padding-bottom: 6px;
+}
+
+.bl-vlist .bl-ref {
+  min-height: 0;
+  height: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.bl-vlist .bl-ref.bl-urow {
+  width: auto;
+  align-items: center;
+  border-radius: 0 6px 6px 0;
+}
+
+.bl-vlist .bl-context-line,
+.bl-vlist .bl-context-near {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}

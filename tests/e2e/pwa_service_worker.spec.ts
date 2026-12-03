@@ -19,5 +19,7 @@ test('registers the service worker with a light precache', async ({ app: page },
   expect(urls.some((u) => u === '/index.html')).toBe(true);
   expect(urls.some((u) => /^\/assets\/index-.*\.js$/.test(u))).toBe(true);
   expect(urls.filter((u) => u.startsWith('/assets/lazy/') || u.includes('KaTeX_'))).toEqual([]);
-  expect(urls.length).toBeLessThan(80);
+  // First-party feature chunks (panes, Bases, workflow, settings tabs) are precached so every feature
+  // works offline; the cap catches a library chunk leaking out of assets/lazy/.
+  expect(urls.length).toBeLessThan(130);
 });

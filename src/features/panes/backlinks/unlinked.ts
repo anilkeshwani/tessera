@@ -64,3 +64,32 @@ export async function linkMentions(app: App, source: string, target: string, men
   });
   return linked;
 }
+
+/** One row of the flattened unlinked list: a file heading, or one of its mentions. */
+export type UnlinkedRow = { kind: 'file'; f: UnlinkedFile } | { kind: 'ref'; f: UnlinkedFile; m: Mention; last: boolean };
+
+/**
+ * Flattens files into list rows. Row objects are reused per file and mention, since the virtual
+ * list keys row DOM by item identity.
+ */
+export function flattenUnlinked(files: UnlinkedFile[], cache: WeakMap<object, UnlinkedRow> = new WeakMap()): UnlinkedRow[] {
+  const out: UnlinkedRow[] = [];
+  for (const f of files) {
+    let head = cache.get(f);
+    if (!head) cache.set(f, (head = { kind: 'file', f }));
+    out.push(head);
+    f.mentions.forEach((m, i) => {
+      let row = cache.get(m);
+      if (!row || row.f !== f || (row.kind === 'ref' && row.last !== (i === f.mentions.length - 1))) cache.set(m, (row = { kind: 'ref', f, m, last: i === f.mentions.length - 1 }));
+      out.push(row);
+    });
+  }
+  return out;
+}
+
+/** Row heights in px; `mentionsList.css` renders rows at exactly these heights. */
+export function unlinkedRowHeight(row: UnlinkedRow, mobile: boolean, more: boolean): number {
+  const base = mobile ? 40 : 28;
+  if (row.kind === 'file') return base;
+  return (more ? base + 34 : base) + (row.last ? 6 : 0);
+}

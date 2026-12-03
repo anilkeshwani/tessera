@@ -2,38 +2,12 @@ import type { App } from '@/core/app';
 import { dirname } from '@/core/path';
 import { BaseView } from './BaseView';
 import { newBaseText } from './engine';
-import { renderBaseEmbed } from './embed';
+import { registerBaseCodeBlock } from './codeblock';
 
 export const INSERT_TEMPLATE = '```base\nfilters:\n  and:\n    - file.hasTag("tag")\nviews:\n  - type: table\n    name: Table\n    order:\n      - file.name\n```\n';
 
-type CodeBlockModule = {
-  registerCodeBlockProcessor?: (lang: string, fn: (source: string, el: HTMLElement, ctx: { app: App; sourcePath: string; addCleanup(fn: () => void): void }) => void) => () => void;
-};
-
-// Globs resolve at build time and yield nothing when the module is absent, so a missing editor
-// export skips the registration instead of breaking the build.
-const editorModules = import.meta.glob('/src/editor/index.ts');
-const registryModules = import.meta.glob('/src/editor/render/registry.ts');
-
-async function registerCodeBlock(app: App): Promise<(() => void) | null> {
-  for (const loader of [...Object.values(editorModules), ...Object.values(registryModules)]) {
-    try {
-      const mod = (await loader()) as CodeBlockModule;
-      if (typeof mod.registerCodeBlockProcessor === 'function') {
-        return mod.registerCodeBlockProcessor('base', (source, el, ctx) => {
-          el.classList.add('bs-codeblock');
-          ctx.addCleanup(renderBaseEmbed(ctx.app ?? app, el, { source, sourcePath: ctx.sourcePath }));
-        });
-      }
-    } catch (e) {
-      console.warn('bases: could not load the editor module', e);
-    }
-  }
-  return null;
-}
-
 /** Registers the "base" view, commands and the ```base block processor. Returns a teardown function. */
-export function setupBases(app: App): () => void {
+export function setupBases(app: App, opts: { codeBlock?: boolean } = {}): () => void {
   const offs: (() => void)[] = [];
   offs.push(
     app.workspace.registerView({
@@ -80,15 +54,10 @@ export function setupBases(app: App): () => void {
     }),
   );
 
-  let disposed = false;
-  void registerCodeBlock(app).then((off) => {
-    if (!off) return;
-    if (disposed) off();
-    else offs.push(off);
-  });
+  // The lazy feature registers the block processor eagerly, so it can skip it here.
+  if (opts.codeBlock !== false) offs.push(registerBaseCodeBlock(app));
 
   return () => {
-    disposed = true;
     for (const off of offs.splice(0)) off();
   };
 }

@@ -1,7 +1,6 @@
 import type { App, Feature } from '@/core/app';
 import { normalizePath, sanitizeFileName } from '@/core/path';
 import { copyText } from '@/ui/shell/leafMenu';
-import { openDailyNote } from '../daily';
 import { reportError } from '../shared/vaultUtils';
 import { buildOpenUri, parseTesseraUri, type UriAction } from './parseUri';
 
@@ -53,7 +52,7 @@ export async function handleUriAction(app: App, action: UriAction): Promise<void
         app.workspace.revealPane('search');
         return;
       case 'daily':
-        await openDailyNote(app);
+        await (await import('../daily')).openDailyNote(app);
         return;
     }
   } catch (err) {

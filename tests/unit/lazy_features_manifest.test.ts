@@ -1,0 +1,132 @@
+// @vitest-environment happy-dom
+import { describe, expect, test } from 'vitest';
+import type { Feature } from '@/core/app';
+import { FEATURES } from '@/features';
+
+/**
+ * Every lazy feature in `src/features/lazyFeatures.ts` stands in for a real feature until the user
+ * needs it. These tests run both against a recording app and compare what they register, so a
+ * command renamed in the real feature cannot drift from its stub.
+ */
+
+function permissive(): any {
+  const f: any = function () {};
+  return new Proxy(f, {
+    get: (_t, k) => (k === 'then' || k === Symbol.toPrimitive ? undefined : k === Symbol.iterator ? function* () {} : permissive()),
+    apply: () => permissive(),
+    construct: () => permissive(),
+    has: () => true,
+  });
+}
+
+interface Recorded {
+  commands: Record<string, unknown>[];
+  views: Record<string, unknown>[];
+  panes: Record<string, unknown>[];
+  ribbon: Record<string, unknown>[];
+  status: Record<string, unknown>[];
+  tabs: Record<string, unknown>[];
+  fileMenus: number;
+  error?: string;
+}
+
+function record(feature: Feature): Recorded {
+  const out: Recorded = { commands: [], views: [], panes: [], ribbon: [], status: [], tabs: [], fileMenus: 0 };
+  const base = permissive();
+  const noop = () => () => {};
+  const workspace = new Proxy(base, {
+    get(_t, k: string) {
+      switch (k) {
+        case 'registerView': return (d: any) => (out.views.push({ type: d.type, extensions: d.extensions, icon: d.icon, hasTitle: !!d.title }), noop());
+        case 'registerPane': return (d: any) => (out.panes.push({ id: d.id, title: d.title, icon: d.icon, side: d.side, order: d.order }), noop());
+        case 'registerRibbonAction': return (d: any) => (out.ribbon.push({ id: d.id, title: d.title, icon: d.icon, order: d.order }), noop());
+        case 'registerStatusBarItem': return (d: any) => (out.status.push({ id: d.id, order: d.order }), noop());
+        case 'registerSettingsTab': return (d: any) => (out.tabs.push({ id: d.id, title: d.title, icon: d.icon, section: d.section, order: d.order }), noop());
+        case 'registerFileMenu': return () => (out.fileMenus++, noop());
+        default: return base[k];
+      }
+    },
+  });
+  const commands = new Proxy(base, {
+    get(_t, k: string) {
+      if (k === 'register') return (c: any) => (out.commands.push({ id: c.id, name: c.name, icon: c.icon, hotkeys: c.hotkeys, hidden: c.hidden, conditional: !!c.check }), noop());
+      return base[k];
+    },
+  });
+  const app = new Proxy(base, { get: (_t, k: string) => (k === 'workspace' ? workspace : k === 'commands' ? commands : base[k]) });
+  let teardown: void | (() => void) = undefined;
+  try {
+    teardown = feature.setup(app);
+  } catch (err) {
+    out.error = String(err);
+  }
+  if (typeof teardown === 'function') teardown();
+  const byId = (a: any, b: any) => String(a.id ?? a.type).localeCompare(String(b.id ?? b.type));
+  for (const k of ['commands', 'views', 'panes', 'ribbon', 'status', 'tabs'] as const) out[k].sort(byId);
+  return out;
+}
+
+// The real features, loaded the way the stubs load them.
+const REAL: Record<string, () => Promise<Feature>> = {
+  search: async () => (await import('@/features/panes/search')).searchFeature,
+  bookmarks: async () => (await import('@/features/panes/bookmarks')).bookmarksFeature,
+  backlinks: async () => (await import('@/features/panes/backlinks')).backlinksFeature,
+  'outgoing-links': async () => (await import('@/features/panes/outgoing')).outgoingLinksFeature,
+  'tags-view': async () => (await import('@/features/panes/tags')).tagsFeature,
+  outline: async () => (await import('@/features/panes/outline')).outlineFeature,
+  'properties-view': async () => (await import('@/features/panes/properties')).propertiesFeature,
+  'footnotes-view': async () => (await import('@/features/panes/footnotes')).footnotesFeature,
+  bases: async () => (await import('@/features/bases')).basesLazyImpl,
+  canvas: async () => (await import('@/features/canvas')).canvasFeature,
+  sync: async () => (await import('@/features/sync')).syncFeature,
+  'daily-notes': async () => (await import('@/features/workflow/daily')).dailyNotesFeature,
+  templates: async () => (await import('@/features/workflow/templates')).templatesFeature,
+  'unique-note': async () => (await import('@/features/workflow/unique')).uniqueNoteFeature,
+  'note-composer': async () => (await import('@/features/workflow/composer')).noteComposerFeature,
+  'random-note': async () => (await import('@/features/workflow/random')).randomNoteFeature,
+  'file-recovery': async () => (await import('@/features/workflow/recovery')).fileRecoveryFeature,
+  workspaces: async () => (await import('@/features/workflow/workspaces')).workspacesFeature,
+  slides: async () => (await import('@/features/workflow/slides')).slidesFeature,
+  'audio-recorder': async () => (await import('@/features/workflow/audio')).audioRecorderFeature,
+  'web-viewer': async () => (await import('@/features/workflow/webviewer')).webViewerFeature,
+  'import-export': async () => (await import('@/features/workflow/importexport')).importExportFeature,
+  plugins: async () => (await import('@/features/customize/plugins')).pluginsFeature,
+  'obsidian-import': async () => (await import('@/features/customize/obsidianImport')).obsidianImportFeature,
+};
+
+describe('lazy feature stubs', () => {
+  test('every lazy feature id appears once in FEATURES', () => {
+    const ids = FEATURES.map((f) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of Object.keys(REAL)) expect(ids, id).toContain(id);
+  });
+
+  for (const [id, load] of Object.entries(REAL)) {
+    test(`${id} stub matches the real feature`, async () => {
+      const real = await load();
+      const stub = FEATURES.find((f) => f.id === id)!;
+      expect({ name: stub.name, description: stub.description, defaultOn: stub.defaultOn, core: stub.core }).toEqual({
+        name: real.name,
+        description: real.description,
+        defaultOn: real.defaultOn,
+        core: real.core,
+      });
+      const r = record(real);
+      const s = record(stub);
+      expect(s.error).toBeUndefined();
+      if (id === 'plugins') {
+        // The real setup needs a working vault before it registers anything, so check the stub against the known list.
+        expect(s.commands.map((c) => c.id)).toEqual(['plugins:open-folder', 'plugins:reload']);
+        expect(s.tabs).toEqual([{ id: 'plugins', title: 'Plugins', icon: 'puzzle', section: 'options', order: 33 }]);
+        return;
+      }
+      expect(s.commands).toEqual(r.commands);
+      expect(s.views).toEqual(r.views);
+      expect(s.panes).toEqual(r.panes);
+      expect(s.ribbon).toEqual(r.ribbon);
+      expect(s.status).toEqual(r.status);
+      expect(s.tabs).toEqual(r.tabs);
+      expect(s.fileMenus).toBe(r.fileMenus);
+    });
+  }
+});
