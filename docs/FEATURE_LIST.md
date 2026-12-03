@@ -68,8 +68,9 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Light and dark mode, accent color, font sizes | Built | |
-| Built-in themes | Partial | Three ship; Flexoki, GitHub, Bearded Theme Arc, Catppuccin and Border are in progress |
-| Bundled fonts (Fira Code, JetBrains Mono, Inter, a serif) | Planned | In progress |
+| Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors) and Border; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
+| Bundled fonts | Built | Inter, Source Serif 4, Fira Code and JetBrains Mono, with a ligatures toggle; loaded on first use, no network |
+| VS Code-style keyboard shortcuts and shortcut editor | Planned | Defaults follow VS Code; searchable editor with key recording, conflict warnings and `.tessera/keybindings.json`; scheme in `docs/KEYBOARD_SHORTCUTS.md` |
 | User themes and CSS snippets | Built | CSS is sanitized: no remote loads |
 | Plugins | Partial | Tessera's own plugin API with per-device trust and hash approval; Obsidian plugins do not run |
 
