@@ -12,6 +12,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 |---|---|---|
 | Obsidian-format vaults (Markdown, wikilinks, embeds, tags, frontmatter, block ids) | Built | Reads and writes the same files; Tessera's own config lives in `.tessera/` |
 | File explorer: create, rename, move, delete, drag and drop, multi-select, sort | Built | Virtualized list |
+| Manual order in the file explorer (R2) | Built | Sort mode "Manual": drag rows to reorder within a folder or into another one, with an insertion line; Alt+Up and Alt+Down move the selection; "Reset manual order" in a folder's menu. Stored in `.tessera/explorer-order.json`; new items go to the bottom or top (Settings, Files and links) |
 | Sticky folders in the file explorer | Built | Open folder and its parents stay pinned while scrolling inside them, up to 7 levels; toggle in Settings, Files and links |
 | Link updates on rename and move | Built | |
 | File recovery (snapshots) | Built | |
@@ -39,6 +40,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Tabs, splits, stacked panes, pinned tabs, workspaces | Built | Pop-out windows are not built |
+| Link and tab behavior (R3) | Built | "Open links in" and "Open files from the explorer in": current tab, new tab or new tab in the background. "Reuse a tab that already shows the note" (on by default) focuses the open tab and scrolls to the heading or block. Cmd+click, middle click and the "Open in new tab" and "Open to the right" entries always open a new tab or split; pinned tabs are never replaced |
 | Quick switcher and command palette | Built | Fuzzy matching |
 | Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker |
 | Backlinks, outgoing links, unlinked mentions | Built | |
@@ -94,17 +96,17 @@ Obsidian Publish, hosted Obsidian Sync, the Obsidian community plugin directory 
 
 These seven requests are committed. They are the most-voted open requests on the Obsidian forum (likes in brackets).
 
-**Gate:** work on them starts only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. Until then every item here is Planned and no code for it is written.
+**Gate:** the remaining items start only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. R2 and R3 are built; the others stay Planned until then.
 
-| # | Feature | What it does | Backlog row |
-|---|---|---|---|
-| R1 | Edit embedded notes in place (1.1k) | Edit an embedded note, heading or block where it appears, with the change saved to the source file | 16 |
-| R2 | Manual order in the file explorer (984) | Drag files and folders into a custom order that persists | 3 |
-| R3 | Open links in a new tab by default (918) | A setting for link clicks, plus switching to a note that is already open | 2 |
-| R4 | Accent-insensitive search with relevance ranking (840) | "resume" finds "résumé" in search, the quick switcher and link suggestions; best matches first | 1 |
-| R5 | Typed links (823) | Links carry a type such as "supports" that shows in backlinks and the graph | 20 |
-| R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 |
-| R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 |
+| # | Feature | What it does | Backlog row | Status |
+|---|---|---|---|---|
+| R1 | Edit embedded notes in place (1.1k) | Edit an embedded note, heading or block where it appears, with the change saved to the source file | 16 | Planned |
+| R2 | Manual order in the file explorer (984) | Drag files and folders into a custom order that persists | 3 | Built |
+| R3 | Open links in a new tab by default (918) | A setting for link clicks, plus switching to a note that is already open | 2 | Built |
+| R4 | Accent-insensitive search with relevance ranking (840) | "resume" finds "résumé" in search, the quick switcher and link suggestions; best matches first | 1 | Planned |
+| R5 | Typed links (823) | Links carry a type such as "supports" that shows in backlinks and the graph | 20 | Planned |
+| R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 | Planned |
+| R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 | Planned |
 
 ## Backlog from user research
 
