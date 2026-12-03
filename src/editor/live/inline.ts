@@ -17,11 +17,16 @@ const MARK_CLASS: Record<string, string> = {
   InlineCode: 'lp-code',
 };
 
+/** Inline HTML tags that live preview renders. Attributes are ignored, so nothing here can run code or load anything. */
+const HTML_INLINE = new Set(['sub', 'sup', 'u', 'i', 'b', 'em', 'strong', 'mark', 'kbd', 's', 'del', 'ins', 'small', 'code', 'abbr', 'cite', 'q', 'var', 'samp']);
+const HTML_TAG_RE = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?:\s[^>]*)?>$/;
+
 const MARK_CHILD = new Set(['EmphasisMark', 'StrikethroughMark', 'HighlightMark', 'CodeMark']);
 
 function linkHref(raw: string): string {
   let href = raw.trim();
   if (href.startsWith('<') && href.endsWith('>')) href = href.slice(1, -1);
+  href = href.replace(/\\([!-\/:-@[-`{-~])/g, '$1');
   if (isExternalUrl(href)) return href;
   try {
     return decodeURI(href);
@@ -74,6 +79,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
   };
 
   for (const { from: rFrom, to: rTo } of ranges) {
+    const htmlOpen: { tag: string; from: number; to: number }[] = [];
     tree.iterate({
       from: rFrom,
       to: rTo,
@@ -373,6 +379,32 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             if (blockWidgetShown(state, node)) return false;
             eachLine(from, to, rFrom, rTo, (lf) => lineClass(lf, 'lp-frontmatter-line'));
             return false;
+          case 'HTMLTag': {
+            const m = HTML_TAG_RE.exec(doc.sliceString(from, to));
+            const tag = m?.[2].toLowerCase();
+            if (!m || !tag || !HTML_INLINE.has(tag)) return false;
+            // Tags pair only inside one paragraph.
+            const top = htmlOpen[htmlOpen.length - 1];
+            if (top && /\n[ \t]*\n/.test(doc.sliceString(top.to, from))) htmlOpen.length = 0;
+            if (!m[1]) {
+              htmlOpen.push({ tag, from, to });
+              return false;
+            }
+            let i = htmlOpen.length - 1;
+            while (i >= 0 && htmlOpen[i].tag !== tag) i--;
+            if (i < 0) return false;
+            const open = htmlOpen[i];
+            htmlOpen.length = i;
+            if (from > open.to) add(Decoration.mark({ tagName: tag, class: 'lp-html-inline' }).range(open.to, from));
+            if (touches(state, open.from, to)) {
+              add(Decoration.mark({ class: 'lp-formatting' }).range(open.from, open.to));
+              add(Decoration.mark({ class: 'lp-formatting' }).range(from, to));
+            } else {
+              hide(open.from, open.to);
+              hide(from, to);
+            }
+            return false;
+          }
           case 'HTMLBlock':
           case 'LinkReference':
             return false;
