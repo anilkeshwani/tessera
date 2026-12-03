@@ -32,10 +32,9 @@ jobs:
       - name: Create or update the Android project
         run: node scripts/setup_native_projects.mjs android
       - run: npx cap sync android
-      - name: Install Android platform 37
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37"
+      # Gradle downloads the compile SDK platform itself once the licenses are accepted.
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Build the debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
