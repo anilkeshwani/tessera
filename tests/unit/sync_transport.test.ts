@@ -34,7 +34,7 @@ vi.mock('@capacitor/core', () => ({
   },
 }));
 
-const { capacitorHttp, electronHttp, b64decode, b64encode } = await import('../../src/features/sync/transport');
+const { capacitorHttp, electronHttp, webHttp, b64decode, b64encode } = await import('../../src/features/sync/transport');
 
 const remotes: BareRemote[] = [];
 afterEach(() => {
@@ -91,6 +91,24 @@ describe.skipIf(!gitAvailable())('transports against the real git backend', () =
     expect(calls.map((c) => c.url)).not.toContain('https://attacker.example/steal/info/refs?service=git-upload-pack');
   });
 
+  it('never sends Capacitor credentials to another host, another path or plain http', async () => {
+    const r = makeBareRemote();
+    remotes.push(r);
+    backend = r.http;
+    const http = capacitorHttp(REMOTE_URL, async () => basicAuth(USER, TOKEN));
+    const start = `${REMOTE_URL}/info/refs?service=git-upload-pack`;
+    for (const target of ['https://attacker.example/me/notes.git/info/refs?service=git-upload-pack', 'https://git.example.test/other/repo.git/info/refs?service=git-upload-pack', 'http://git.example.test/me/notes.git/info/refs?service=git-upload-pack']) {
+      calls.length = 0;
+      redirectOnce = target;
+      await expect(http.request({ url: start, method: 'GET' })).rejects.toThrow(/not the configured repository/);
+      expect(calls.map((c) => c.url)).toEqual([start]);
+    }
+    for (const url of ['https://attacker.example/me/notes.git/git-upload-pack', 'https://git.example.test/other/repo.git/git-upload-pack', 'http://git.example.test/me/notes.git/git-upload-pack']) {
+      await expect(http.request({ url, method: 'POST' })).rejects.toThrow(/configured repository/);
+    }
+    expect(calls.map((c) => c.url)).toEqual([start]);
+  });
+
   it('sends Electron requests to the main process without credentials and with a flat body', async () => {
     const r = makeBareRemote();
     remotes.push(r);
@@ -118,6 +136,57 @@ describe.skipIf(!gitAvailable())('transports against the real git backend', () =
       expect(seen.every((s) => s.id === 'cred-1234567890' && !s.auth && s.body)).toBe(true);
     } finally {
       delete (globalThis as { window?: unknown }).window;
+    }
+  });
+});
+
+describe('browser transport through a CORS proxy', () => {
+  const fetched: { url: string; init: RequestInit }[] = [];
+  let reply: () => Promise<Response> = async () => new Response('ok');
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fetched.length = 0;
+    reply = async () => new Response('ok');
+  });
+  const http = () => {
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      fetched.push({ url, init });
+      return reply();
+    });
+    return webHttp(REMOTE_URL, 'https://proxy.example/cors/', async () => basicAuth(USER, TOKEN));
+  };
+
+  it('wraps repository URLs, authenticates them and refuses redirects', async () => {
+    const res = await http().request({ url: `${REMOTE_URL}/info/refs?service=git-upload-pack`, method: 'GET' });
+    expect(res.statusCode).toBe(200);
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0].url).toBe('https://proxy.example/cors/git.example.test/me/notes.git/info/refs?service=git-upload-pack');
+    expect(fetched[0].init.redirect).toBe('error');
+    expect(fetched[0].init.credentials).toBe('omit');
+    expect((fetched[0].init.headers as Record<string, string>).Authorization).toMatch(/^Basic /);
+  });
+
+  it('turns a refused redirect into a readable error without the token', async () => {
+    const client = http();
+    reply = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const err = (await client.request({ url: `${REMOTE_URL}/git-upload-pack`, method: 'POST' }).catch((e) => e)) as Error;
+    expect(err.message).toMatch(/redirected the request, use the final URL/);
+    expect(err.message).not.toContain(TOKEN);
+  });
+
+  it('never sends credentials to another host, another path or plain http', async () => {
+    const client = http();
+    for (const url of ['https://attacker.example/me/notes.git/git-upload-pack', 'https://git.example.test/other/repo.git/git-upload-pack', 'http://git.example.test/me/notes.git/git-upload-pack']) {
+      await expect(client.request({ url, method: 'POST' })).rejects.toThrow(/configured repository/);
+    }
+    expect(fetched).toHaveLength(0);
+  });
+
+  it('accepts only a plain https proxy', () => {
+    for (const proxy of ['http://proxy.example', 'https://u:p@proxy.example', 'https://proxy.example/?x=1', 'ftp://proxy.example', 'not a url']) {
+      expect(() => webHttp(REMOTE_URL, proxy, async () => ''), proxy).toThrow(/CORS proxy/);
     }
   });
 });

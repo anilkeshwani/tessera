@@ -39,6 +39,7 @@ export function electronHttp(credentialId: string): GitHttpClient {
 export function capacitorHttp(remoteUrl: string, auth: () => Promise<string>): GitHttpClient {
   return {
     async request(req: GitHttpRequest): Promise<GitHttpResponse> {
+      assertRepoUrl(remoteUrl, req.url);
       const { CapacitorHttp } = await import('@capacitor/core');
       const body = await collectBody(req.body);
       const headers = { ...filterRequestHeaders(req.headers), Authorization: await auth() };
@@ -76,24 +77,44 @@ export function capacitorHttp(remoteUrl: string, auth: () => Promise<string>): G
   };
 }
 
+/** Every transport checks this itself before it attaches credentials, wrapped or not. */
+function assertRepoUrl(remoteUrl: string, url: string): void {
+  if (!isGitRequestFor(remoteUrl, url)) throw new Error('Blocked a request that does not go to the configured repository.');
+}
+
 /**
  * Browser: fetch through a CORS proxy, using isomorphic-git's convention of
  * `<proxy>/<host>/<path>`. Without a proxy the browser blocks git hosts, so sync is unavailable.
+ * The upstream URL is checked before it is wrapped. Redirects are refused: a browser hides the
+ * target of a redirect, so following one could carry the token to a host nobody checked.
  */
-function webHttp(proxy: string, auth: () => Promise<string>): GitHttpClient {
-  const base = proxy.replace(/\/+$/, '');
+export function webHttp(remoteUrl: string, proxy: string, auth: () => Promise<string>): GitHttpClient {
+  let p: URL;
+  try {
+    p = new URL(proxy.trim());
+  } catch {
+    throw new Error('The CORS proxy address is not valid.');
+  }
+  if (p.protocol !== 'https:' || p.username || p.password || p.search || p.hash) throw new Error('The CORS proxy must be a plain https:// address.');
+  const base = `${p.origin}${p.pathname.replace(/\/+$/, '')}`;
   return {
     async request(req: GitHttpRequest): Promise<GitHttpResponse> {
+      assertRepoUrl(remoteUrl, req.url);
       const body = await collectBody(req.body);
       const url = `${base}/${req.url.replace(/^https:\/\//, '')}`;
-      const res = await fetch(url, {
-        method: req.method ?? 'GET',
-        headers: { ...filterRequestHeaders(req.headers), Authorization: await auth() },
-        body: body as BodyInit | undefined,
-        credentials: 'omit',
-        cache: 'no-store',
-        redirect: 'follow',
-      });
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method: req.method ?? 'GET',
+          headers: { ...filterRequestHeaders(req.headers), Authorization: await auth() },
+          body: body as BodyInit | undefined,
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+        });
+      } catch (err) {
+        throw new Error(`The request through the CORS proxy failed. If the remote or proxy redirected the request, use the final URL of the repository and proxy. (${(err as Error)?.message ?? err})`);
+      }
       return {
         url: req.url,
         method: req.method,
@@ -118,7 +139,7 @@ export function makeHttp(platform: Platform, config: SyncConfig, store: Credenti
   else if (platform.shell === 'capacitor') inner = capacitorHttp(config.remoteUrl, auth);
   else {
     if (!config.corsProxy) throw new Error('Sync in a browser needs a CORS proxy. Add one in sync settings, or use the desktop or mobile app.');
-    inner = webHttp(config.corsProxy, auth);
+    inner = webHttp(config.remoteUrl, config.corsProxy, auth);
   }
   return restrictToRemote(config.remoteUrl, inner);
 }

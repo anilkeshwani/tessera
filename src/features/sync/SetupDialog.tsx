@@ -182,7 +182,7 @@ export function SetupDialog(props: { app: App; ctl: SyncController; close: () =>
         </SettingRow>
       </Show>
       <Show when={isWeb}>
-        <SettingRow name="CORS proxy" description="Browsers block direct requests to git hosts. Without a proxy, sync is unavailable here. The proxy sees your token and notes: only use one you run yourself.">
+        <SettingRow name="CORS proxy" description="Browsers block direct requests to git hosts, so sync here needs a CORS proxy. Whoever runs the proxy can read your token and every note. Only use a proxy you run yourself.">
           <TextInput value={proxy()} live placeholder="https://cors.example.com" onChange={setProxy} />
         </SettingRow>
       </Show>
