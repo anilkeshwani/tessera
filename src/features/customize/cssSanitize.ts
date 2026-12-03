@@ -19,35 +19,31 @@ export function canSanitize(): boolean {
   return typeof CSSStyleSheet !== 'undefined' && typeof CSSStyleSheet.prototype?.replaceSync === 'function';
 }
 
-const FETCH_FUNCTIONS = /(?:^|[^\w-])(?:-webkit-)?(?:image-set|image|src|cross-fade|element)\s*\(/i;
-
-/** Resolves CSS escapes and drops comments, so `u\72l(` and `ur/**\/l` forms read as written by the parser. */
+/** Resolves CSS escapes and drops comments. Used only to count `@import` in the raw text for the report. */
 function normalize(value: string): string {
   return value
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\\([0-9a-f]{1,6})[ \t\n\r\f]?/gi, (_, hex: string) => {
       const cp = parseInt(hex, 16);
-      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '�';
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '\ufffd';
     })
     .replace(/\\([^\n])/g, '$1');
 }
 
-const isData = (s: string) => /^data:/i.test(s.trim().replace(/^["']|["']$/g, ''));
+// The exact form browsers serialize a data URL in. Nothing else that can fetch is accepted.
+const SAFE_DATA_URL = /url\("data:[^"\\\n]*"\)/gi;
+const FETCH_SYNTAX = /url\s*\(|image-set\s*\(|(?:^|[^\w-])(?:src|image|cross-fade|element)\s*\(/i;
 
-/** The first unsafe reference in a value, or null. */
+/**
+ * The first unsafe reference in a serialized value, or null. Fails closed: after removing data URLs
+ * in their canonical form, any remaining fetch function is unsafe, and so is any value that mixes a
+ * backslash escape with a function call, since an escape can spell `url(` where this check cannot see it.
+ */
 export function unsafeReference(rawValue: string): string | null {
-  const v = normalize(rawValue);
-  for (const m of v.matchAll(/url\(\s*("[^"]*"|'[^']*'|[^)]*)\)/gi)) {
-    if (!isData(m[1])) return `url(${m[1].trim()})`;
-  }
-  const fn = FETCH_FUNCTIONS.exec(v);
-  if (fn) {
-    // These functions take strings, or var()/env() that could build one, so any non-data string is unsafe.
-    if (/\b(?:var|env|attr)\s*\(/i.test(v)) return v.slice(fn.index, fn.index + 60).trim();
-    const strings = [...v.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2] ?? '');
-    const bad = strings.find((s) => !isData(s));
-    if (bad !== undefined) return `${fn[0].replace(/[^\w-]/g, '')}("${bad}")`;
-  }
+  const rest = rawValue.replace(SAFE_DATA_URL, ' ');
+  const hit = FETCH_SYNTAX.exec(rest);
+  if (hit) return rest.slice(hit.index, hit.index + 60).trim();
+  if (rest.includes('\\') && rest.includes('(')) return rest.slice(0, 60).trim();
   return null;
 }
 
