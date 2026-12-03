@@ -85,9 +85,25 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 
 Obsidian Publish, hosted Obsidian Sync, the Obsidian community plugin directory and real-time collaboration.
 
+## Roadmap: next features
+
+These seven requests are committed. They are the most-voted open requests on the Obsidian forum (likes in brackets).
+
+**Gate:** work on them starts only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. Until then every item here is Planned and no code for it is written.
+
+| # | Feature | What it does | Backlog row |
+|---|---|---|---|
+| R1 | Edit embedded notes in place (1.1k) | Edit an embedded note, heading or block where it appears, with the change saved to the source file | 16 |
+| R2 | Manual order in the file explorer (984) | Drag files and folders into a custom order that persists | 3 |
+| R3 | Open links in a new tab by default (918) | A setting for link clicks, plus switching to a note that is already open | 2 |
+| R4 | Accent-insensitive search with relevance ranking (840) | "resume" finds "résumé" in search, the quick switcher and link suggestions; best matches first | 1 |
+| R5 | Typed links (823) | Links carry a type such as "supports" that shows in backlinks and the graph | 20 |
+| R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 |
+| R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 |
+
 ## Backlog from user research
 
-Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. Work on these starts after the macOS app, performance and graph goals are met. Order is the build order.
+Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. The seven roadmap items above come first, behind their performance gate. The rest follow in the order listed.
 
 ### Tier 1: frequent requests that fit the current architecture
 
