@@ -70,7 +70,7 @@ async function scanFolder(fs: VaultFS, folder: string, source: Exclude<ThemeSour
 /** Built-in themes, then vault themes, then read-only themes from the Obsidian config folder. */
 export async function discoverThemes(fs: VaultFS): Promise<ThemeInfo[]> {
   const builtin: ThemeInfo[] = BUILTIN_THEMES.map((t) => ({
-    key: `builtin:${t.id}`, name: t.name, source: 'builtin', description: t.description, load: async () => t.css,
+    key: `builtin:${t.id}`, name: t.name, source: 'builtin', description: t.description, load: t.load,
   }));
   const [vault, obsidian] = await Promise.all([
     scanFolder(fs, THEMES_DIR, 'vault', true),

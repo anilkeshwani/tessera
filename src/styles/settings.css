@@ -406,3 +406,13 @@ body:has(.is-mobile) .setting-row-control {
   max-width: 100%;
   flex-wrap: wrap;
 }
+
+.swatch-theme {
+  position: relative;
+  background: linear-gradient(135deg, var(--bg-tertiary) 50%, var(--accent) 50%);
+}
+
+.swatch-theme-mark {
+  position: absolute;
+  inset: 0;
+}

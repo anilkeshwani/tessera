@@ -3,8 +3,34 @@ import type { App } from '@/core/app';
 import { Button, SettingHeading, SettingRow } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/Icon';
 import { canOpenFolder, openFolder, THEMES_DIR } from '../shared';
+import { builtinThemeMeta } from '@/ui/themeCatalog';
 import { themeController } from './controller';
 import { SOURCE_LABEL, type ThemeInfo } from './themes';
+
+function Swatch(props: { themeKey: string }) {
+  const meta = () => (props.themeKey.startsWith('builtin:') ? builtinThemeMeta(props.themeKey.slice(8)) : undefined);
+  return (
+    <Show when={meta()}>
+      {(m) => (
+        <span class="cz-swatch" data-modes={m().modes.join(',')} aria-hidden="true">
+          <For each={m().modes}>
+            {(mode) => {
+              const [chrome, surface, text, accent] = m().swatch[mode]!;
+              return (
+                <span class="cz-swatch-half" style={{ background: chrome }}>
+                  <span class="cz-swatch-surface" style={{ background: surface }}>
+                    <i style={{ background: text }} />
+                    <i style={{ background: accent }} />
+                  </span>
+                </span>
+              );
+            }}
+          </For>
+        </span>
+      )}
+    </Show>
+  );
+}
 
 export default function ThemesTab(props: { app: App }) {
   const c = themeController(props.app)!;
@@ -35,6 +61,7 @@ export default function ThemesTab(props: { app: App }) {
               <SettingRow
                 name={
                   <>
+                    <Swatch themeKey={t.key} />
                     {t.name}
                     <Show when={t.source}>
                       <span class="cz-badge">{SOURCE_LABEL[t.source!]}</span>

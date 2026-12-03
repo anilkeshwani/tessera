@@ -20,7 +20,7 @@ Choose a theme under Settings, Themes. Hovering a theme previews it, and "Use" k
 
 | Source | Location | Stored name | Label in the picker |
 | --- | --- | --- | --- |
-| Built-in | In the app | `builtin:paper`, `builtin:contrast`, `builtin:dusk` | Built-in |
+| Built-in | In the app | `builtin:<id>`, listed under "Built-in themes" below | Built-in |
 | Vault | `.tessera/themes/<name>/theme.css` or `.tessera/themes/<name>.css` | `<name>` | Vault theme |
 | Obsidian config | `.obsidian/themes/<name>/theme.css` | `obsidian:<name>` | From Obsidian config |
 
@@ -31,6 +31,23 @@ Tessera never writes to `.obsidian/`. An optional `manifest.json` next to `theme
 ```
 
 Tessera re-reads theme files when the window regains focus and on the command "Themes: reload themes". Vault change events do not fire for dot folders, so edits to `.tessera/` appear after one of those two. "Themes: open themes folder" opens the folder on desktop.
+
+### Built-in themes
+
+Each theme is a small token file that sets the variables in `tokens.css` for the schemes it defines. The picker shows a preview swatch per theme (one mini window per scheme). Hovering applies the theme without saving it. A theme loads when first shown, so unused themes cost nothing at startup. Sources and licenses are in `docs/THIRD_PARTY_THEMES_AND_FONTS.md`.
+
+| Id | Name | Schemes |
+| --- | --- | --- |
+| `paper`, `contrast`, `dusk` | Warm paper, High contrast, Soft dusk | light and dark |
+| `flexoki` | Flexoki | light and dark |
+| `github` | GitHub | light and dark |
+| `github-dark-dimmed` | GitHub Dark Dimmed | dark only |
+| `bearded-arc`, `bearded-arc-eolstorm`, `bearded-arc-blueberry`, `bearded-arc-eggplant`, `bearded-arc-reversed` | Bearded Arc and four variants | dark only |
+| `catppuccin` | Catppuccin: Latte in light, Mocha in dark | light and dark |
+| `catppuccin-frappe`, `catppuccin-macchiato` | Catppuccin Frappé, Macchiato | dark only |
+| `border` | Border: rounded cards with visible borders, Inter font | light and dark |
+
+A theme that defines both schemes follows the base color scheme setting. A dark-only theme forces dark, also while hovered, and the base color scheme control is disabled while it is selected.
 
 ### Writing a theme
 
@@ -52,12 +69,37 @@ Rules for a theme:
 - Override variables first and add selectors only where a variable does not exist.
 - Set the chrome tokens (`--chrome-bg`, `--tile-border`, `--tab-active-bg`) together with the surfaces. The stock schemes give them literal colors, so changing `--bg-secondary` alone does not recolor the sidebar.
 - Keep text at 4.5:1 contrast against the surface it sits on. The built-in themes are tested for this in both schemes, against every accent hue.
-- `--text-accent` should derive from the user's accent hue, as in `hsl(var(--accent-h) 60% 25%)`, so the accent setting still tints links.
+- `--text-accent` should follow the user's accent: either derive it from the hue, as in `hsl(var(--accent-h) 60% 25%)`, or write `var(--accent-link, #hex)` so an explicit accent tints links and the theme's color applies otherwise.
 - Do not load remote resources. Themes and snippets cannot: see "Remote resources" below.
 
-### Variables set inline by the appearance settings
+### Accent and fonts: theme default, user override
 
-Settings, Appearance writes these onto `<html>` as inline styles, which a stylesheet cannot override: `--accent-h`, `--accent-s`, `--accent-l`, `--font-size-text`, and `--font-interface`, `--font-text` and `--font-mono` when the matching font field is filled in. Use the settings for those. Themes can still set `--accent` itself, and the font variables when the font fields are empty.
+A theme supplies its own accent and fonts by setting `--accent`, `--accent-hover`, `--accent-soft`, `--on-accent`, `--font-interface`, `--font-text` and `--font-mono`. Settings, Appearance writes these onto `<html>` and `<body>` as inline styles only when the user made a choice, and an inline value wins over any theme:
+
+- Accent: `settings.appearance.accent` is `""` by default, which means the theme decides. A hex value sets `--accent-h`, `--accent-s`, `--accent-l`, `--accent`, `--accent-hover`, `--accent-soft`, `--accent-link` and `--on-accent`. The former default `#6c5ce7` also counts as unset, so existing settings files follow themes.
+- Fonts: `interfaceFont`, `textFont` and `monoFont` are empty by default, which leaves the variable to the theme (and then to the system stack). A value sets the variable to `<value>, <system stack>`.
+- `--font-size-text` is always set from the font size setting.
+
+Theme files write the link color as `--text-accent: var(--accent-link, #hex)`, so an explicit accent still tints links while the theme's own link color applies otherwise.
+
+The theme classes are mirrored onto `<body>`, so `.theme-dark { --accent: ... }` also matches `<body>`. That is why user choices are set on both elements.
+
+## Syntax colors
+
+Code in fenced blocks (live preview, source mode and reading view) takes its colors from these tokens, which default to the extended colors: `--syntax-keyword`, `--syntax-string`, `--syntax-number`, `--syntax-atom`, `--syntax-regexp`, `--syntax-comment`, `--syntax-function`, `--syntax-property`, `--syntax-type`, `--syntax-tag`, `--syntax-attr`, `--syntax-attrval`, `--syntax-variable`, `--syntax-operator` and `--syntax-special`. `--on-error` and `--toggle-knob` set the text on destructive buttons and the toggle and slider knob.
+
+## Fonts
+
+Settings, Appearance offers bundled fonts for the interface, text and monospace roles, plus a custom font-family list. The default for every role is "System default".
+
+| Family | Roles | Notes |
+| --- | --- | --- |
+| Inter | interface, text | Variable weight 100 to 900, upright and italic |
+| Source Serif 4 | text | Variable weight 200 to 900, upright and italic |
+| Fira Code | monospace | Variable weight 300 to 700, programming ligatures |
+| JetBrains Mono | monospace | Variable weight 100 to 800, upright and italic, ligatures |
+
+The files are woff2 under `src/assets/fonts/` with their SIL Open Font License texts, latin and latin-ext subsets. Each family has a stylesheet in `src/styles/fonts/` that the app imports when the family is first selected (or a theme asks for it), and the browser fetches a font file only when text in that family renders. Nothing is requested from the network, and the Electron policy allows `font-src 'self'`. The "Font ligatures" setting (`appearance.monoLigatures`, on by default) turns programming ligatures off in code when cleared.
 
 ## Remote resources
 

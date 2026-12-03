@@ -1,5 +1,7 @@
+import { BUILTIN_THEME_META } from '@/ui/themeCatalog';
+
 /**
- * Built-in themes, shipped as CSS strings. Each one overrides the token variables for both color
+ * Built-in themes. The first three are CSS strings; the palette themes live in `palettes/*.css`. Each one overrides the token variables for both color
  * schemes. `--text-accent` is derived from the user's accent hue (`--accent-h`), with a fixed
  * saturation and lightness per scheme chosen so the link color keeps AA contrast for every hue.
  */
@@ -7,7 +9,8 @@ export interface BuiltinTheme {
   id: string;
   name: string;
   description: string;
-  css: string;
+  /** Resolves to the stylesheet. Palette themes import their file on first use, so unused themes cost nothing at startup. */
+  load: () => Promise<string>;
 }
 
 const PAPER = `/* Warm paper: cream surfaces, ink-brown text, serif note text. */
@@ -179,8 +182,26 @@ const DUSK = `/* Soft dusk: muted indigo surfaces and low-glare text, with a lav
 }
 `;
 
-export const BUILTIN_THEMES: BuiltinTheme[] = [
-  { id: 'paper', name: 'Warm paper', description: 'Cream surfaces, ink-brown text and a serif reading font.', css: PAPER },
-  { id: 'contrast', name: 'High contrast', description: 'Black and white surfaces with strong borders. Meets AAA text contrast.', css: CONTRAST },
-  { id: 'dusk', name: 'Soft dusk', description: 'Muted indigo surfaces with low-glare text.', css: DUSK },
-];
+const PALETTES: Record<string, () => Promise<{ default: string }>> = {
+  flexoki: () => import('./palettes/flexoki.css?raw'),
+  github: () => import('./palettes/github.css?raw'),
+  'github-dark-dimmed': () => import('./palettes/github-dark-dimmed.css?raw'),
+  'bearded-arc': () => import('./palettes/bearded-arc.css?raw'),
+  'bearded-arc-eolstorm': () => import('./palettes/bearded-arc-eolstorm.css?raw'),
+  'bearded-arc-blueberry': () => import('./palettes/bearded-arc-blueberry.css?raw'),
+  'bearded-arc-eggplant': () => import('./palettes/bearded-arc-eggplant.css?raw'),
+  'bearded-arc-reversed': () => import('./palettes/bearded-arc-reversed.css?raw'),
+  catppuccin: () => import('./palettes/catppuccin.css?raw'),
+  'catppuccin-frappe': () => import('./palettes/catppuccin-frappe.css?raw'),
+  'catppuccin-macchiato': () => import('./palettes/catppuccin-macchiato.css?raw'),
+  border: () => import('./palettes/border.css?raw'),
+};
+
+const INLINE: Record<string, string> = { paper: PAPER, contrast: CONTRAST, dusk: DUSK };
+
+export const BUILTIN_THEMES: BuiltinTheme[] = BUILTIN_THEME_META.map((m) => ({
+  id: m.id,
+  name: m.name,
+  description: m.description,
+  load: INLINE[m.id] !== undefined ? async () => INLINE[m.id] : async () => (await PALETTES[m.id]()).default,
+}));
