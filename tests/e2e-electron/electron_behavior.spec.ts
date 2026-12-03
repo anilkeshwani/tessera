@@ -157,12 +157,38 @@ test.describe('behavior in the real window', () => {
     await l.page.waitForTimeout(4000);
     const ed = await typedText(l.page);
     const disk = readFileSync(join(vault, 'Gamma.md'), 'utf8');
-    // Whatever the policy, the editor and the disk must agree and at least one side's text must survive.
-    expect(ed.includes('LOCAL-UNSAVED') || ed.includes('EXTERNAL-WHILE-DIRTY')).toBe(true);
-    expect(disk.includes('LOCAL-UNSAVED') || disk.includes('EXTERNAL-WHILE-DIRTY')).toBe(true);
-    console.log(`dirty-external policy: editor local=${ed.includes('LOCAL-UNSAVED')} external=${ed.includes('EXTERNAL-WHILE-DIRTY')}; disk local=${disk.includes('LOCAL-UNSAVED')} external=${disk.includes('EXTERNAL-WHILE-DIRTY')}`);
+    // The two edits overlap, so the local text stays in the note and the outside text goes to a conflict copy.
+    const everywhere = readdirSync(vault, { recursive: true })
+      .map(String)
+      .filter((f) => f.endsWith('.md') && !f.startsWith('.tessera'))
+      .map((f) => readFileSync(join(vault, f), 'utf8'))
+      .join('\n');
+    expect(ed).toContain('LOCAL-UNSAVED');
+    expect(everywhere).toContain('LOCAL-UNSAVED');
+    expect(everywhere).toContain('EXTERNAL-WHILE-DIRTY');
     expect(ed.includes('LOCAL-UNSAVED')).toBe(disk.includes('LOCAL-UNSAVED'));
     expect(ed.includes('EXTERNAL-WHILE-DIRTY')).toBe(disk.includes('EXTERNAL-WHILE-DIRTY'));
+    await l.app.close();
+  });
+
+  test('a non-overlapping external edit merges with unsaved typing', async () => {
+    const vault = makeQaVault(20);
+    const l = await launch({ vault });
+    await waitForWorkspace(l.page);
+    await open(l.page, 'Gamma.md', 'live');
+    const before = readFileSync(join(vault, 'Gamma.md'), 'utf8');
+    await l.page.locator('.cm-content').first().click();
+    await l.page.keyboard.press('Meta+ArrowDown');
+    await l.page.keyboard.type(' LOCAL-TAIL');
+    // The outside edit touches only the top of the file; the typing is at the end.
+    writeFileSync(join(vault, 'Gamma.md'), `EXTERNAL-HEAD line\n\n${before}`);
+    await l.page.waitForTimeout(4000);
+    const disk = readFileSync(join(vault, 'Gamma.md'), 'utf8');
+    const ed = await typedText(l.page);
+    for (const text of [disk, ed]) {
+      expect(text).toContain('EXTERNAL-HEAD');
+      expect(text).toContain('LOCAL-TAIL');
+    }
     await l.app.close();
   });
 
