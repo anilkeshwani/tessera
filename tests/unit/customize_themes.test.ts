@@ -89,10 +89,10 @@ describe('stylesheet preparation', () => {
   });
 
   it('classifies references the way the parser reads them', () => {
-    for (const bad of ['url(https://x.test/a.png)', 'url("//x.test/a")', "url('rel/a.png')", 'u\\72l(https://x.test)', 'url(/* c */https://x.test)', 'image-set("a.png" 1x)', 'image-set(var(--u) 1x)', 'src("https://x")', 'url(blob:abc)', 'url(data:image/png;base64,AAAA)', 'image-set("data:image/png;base64,AAAA" 1x)', `image-set("'data:x' https://x.test/a" 1x)`, 'url("data:x") url("https://x.test")', 'url("https://x.test/*") /* */', 'var(--a) u\\72l("https://x.test")']) {
+    for (const bad of ['url(https://x.test/a.png)', 'url("//x.test/a")', "url('rel/a.png')", 'u\\72l(https://x.test)', 'url(/* c */https://x.test)', 'image-set("a.png" 1x)', 'image-set(var(--u) 1x)', 'src("https://x")', 'url(blob:abc)', 'url(data:image/png;base64,AAAA)', 'image-set("data:image/png;base64,AAAA" 1x)', `image-set("'data:x' https://x.test/a" 1x)`, 'url("data:x") url("https://x.test")', 'url("https://x.test/*") /* */', 'var(--a) u\\72l("https://x.test")', `'url("data:' url(https://x.test/a) '")'`, `"url('data:" url("https://x.test")`, 'URL("https://x.test")', 'url( "data:x")', '/* url("data: */ url(https://x.test) /* ") */', '-webkit-image-set(url("data:x") 1x)']) {
       expect(unsafeReference(bad), bad).not.toBeNull();
     }
-    for (const ok of ['url("data:font/woff2;base64,AAAA")', 'url("data:image/png;base64,AAAA") no-repeat, url("data:image/png;base64,BBBB")', 'red', '"a \\201c quote"', 'var(--x)', 'calc(1px + 2px)']) {
+    for (const ok of ['url("data:font/woff2;base64,AAAA")', 'url("data:image/png;base64,AAAA") no-repeat, url("data:image/png;base64,BBBB")', 'red', `"url(https://not-a-fetch.test)"`, `'image-set(x)' "y"`, 'my-url(1px)', 'curl(2)', 'URL("data:image/png;base64,AA")', 'var(--x)', 'calc(1px + 2px)']) {
       expect(unsafeReference(ok), ok).toBeNull();
     }
   });
