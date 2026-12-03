@@ -4,25 +4,12 @@ import { snippetController } from '../snippets/controller';
 import { themeController } from '../themes/controller';
 import { ImportSummary } from './ImportSummary';
 import { isEmptyResult, mapObsidianConfig, mergeBookmarks, type BookmarkImport, type ImportInput, type ImportResult } from './map';
+import { hasObsidianFolder, remember } from './state';
 
-const STATE_KEY = 'obsidianImport';
 const BOOKMARKS_FILE = '.tessera/bookmarks.json';
-
-interface ImportState {
-  answered?: 'imported' | 'declined';
-  at?: string;
-}
 
 // The bookmarks pane owns its file; load its store when the module exists, without a hard dependency.
 const bookmarkModules = import.meta.glob<{ bookmarkStore?: (app: App) => { update(fn: (items: BookmarkImport[]) => BookmarkImport[]): void; flush(): Promise<void> } | undefined }>('/src/features/panes/bookmarks/store.ts');
-
-export async function hasObsidianFolder(app: App): Promise<boolean> {
-  try {
-    return !!(await app.fs.stat(OBSIDIAN_DIR));
-  } catch {
-    return false;
-  }
-}
 
 /** Reads the config files (read-only) and maps them. */
 export async function previewImport(app: App): Promise<ImportResult> {
@@ -69,10 +56,6 @@ export async function applyImport(app: App, r: ImportResult): Promise<void> {
   await s.flush();
   // Pick up themes and snippets that exist only on the Obsidian side of the vault.
   await Promise.all([snippetController(app)?.reload(), themeController(app)?.reload()]);
-}
-
-export function remember(app: App, answered: ImportState['answered']): void {
-  app.settings.setData(STATE_KEY, { answered, at: new Date().toISOString() } satisfies ImportState);
 }
 
 function showSummary(app: App, result: ImportResult, note?: string): void {

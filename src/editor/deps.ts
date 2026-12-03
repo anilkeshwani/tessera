@@ -6,7 +6,8 @@ export { fuzzyMatch } from '@/core/search/fuzzy';
 export { parseLinktext, resolveSubpath } from '@/core/links';
 export { updateFrontmatter } from '@/core/frontmatter';
 
-// Feature modules are loaded on first use so the editor bundle does not pull them in.
+// Dynamic imports keep the editor free of static edges to these features. They do not split the
+// bundle while `src/features/index.ts` imports the same modules statically for FEATURES.
 export const loadBases = () => import('@/features/bases');
 export const loadCanvas = () => import('@/features/canvas');
 export const loadPanes = () => import('@/features/panes');

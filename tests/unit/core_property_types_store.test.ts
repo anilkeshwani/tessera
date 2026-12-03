@@ -81,3 +81,16 @@ describe('shared property type store', () => {
     expect(JSON.parse(await fs.readText(TYPES_FILE)).types.odd).toBe('future-type');
   });
 });
+
+describe('Bases reads assigned property types', () => {
+  it('prefers the shared assignment over the inferred type', async () => {
+    const { createVaultSource } = await import('@/features/bases/vaultSource');
+    const { app } = fakeApp({ [TYPES_FILE]: JSON.stringify({ types: { due: 'date' } }) });
+    const inferred = new Map([['due', { type: 'text' }], ['rating', { type: 'number' }]]);
+    Object.assign(app, { vault: { files: () => [], get: () => undefined }, metadata: { propertyNames: () => inferred } });
+    await propertyTypes(app).loaded;
+    const source = createVaultSource(app);
+    expect(source.propertyType?.('Due')).toBe('date');
+    expect(source.propertyType?.('rating')).toBe('number');
+  });
+});

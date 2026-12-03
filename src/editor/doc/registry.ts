@@ -84,16 +84,22 @@ export class DocModel {
   private diskText = '';
   /** The file was deleted outside the app while the buffer had unsaved edits; the next save re-creates it. */
   missingOnDisk = false;
-  /** Set when an overlapping external change could not be copied aside; saving would destroy it. */
-  private saveBlocked = false;
+  /**
+   * Disk text that conflicted with the buffer and still needs its conflict copy. Saves wait for the
+   * copy, because writing the buffer first would destroy the only version of that text on disk.
+   */
+  private pendingCopy: string | null = null;
   private held = false;
   private version = 0;
   private savedVersion = 0;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private eventTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Serializes every disk read-merge-write of this note, so a save never races a merge. */
   private saving: Promise<void> = Promise.resolve();
-  /** Writes in flight; vault `modify` events during them are our own echo. */
+  /** Writes in flight; vault `modify` events during them may be our own echo. */
   private writing = 0;
+  /** A `modify` event arrived during a write; the disk is checked again once the write ends. */
+  private recheck = false;
   disposed = false;
 
   constructor(private app: App, public path: string) {
@@ -151,7 +157,7 @@ export class DocModel {
   flush(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    if (!this.dirty || this.loadError || this.saveBlocked || this.held) return this.saving;
+    if (!this.dirty || this.loadError || this.held) return this.saving;
     this.saving = this.saving.then(() => this.write()).catch((err) => {
       console.error('save failed', err);
       this.app.ui.notice(`Could not save "${this.path}": ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
@@ -159,30 +165,58 @@ export class DocModel {
     return this.saving;
   }
 
+  private async readDisk(): Promise<string | null> {
+    try {
+      return await this.app.vault.read(this.path);
+    } catch {
+      return null;
+    }
+  }
+
   private async write(): Promise<void> {
     if (!this.dirty) return;
-    const version = this.version;
-    const text = this.text();
     this.writing++;
     try {
+      // The watcher reports external writes late (and a sync only after its whole run), so the
+      // disk is compared with the merge base right before overwriting it.
+      const disk = await this.readDisk();
+      const merged = disk !== null && disk !== this.diskText;
+      if (merged) {
+        await this.mergeExternal(disk);
+        if (!this.dirty) return;
+      }
+      // After a merge the copy was just attempted; retrying at once would only repeat its notice.
+      if (this.pendingCopy !== null && (merged || !(await this.saveConflictCopy()))) return;
+      const version = this.version;
+      const text = this.text();
       await this.app.vault.modify(this.path, text);
       this.diskText = text;
       this.missingOnDisk = false;
       this.savedVersion = Math.max(this.savedVersion, version);
     } finally {
       this.writing--;
+      if (this.writing === 0 && this.recheck) {
+        this.recheck = false;
+        void this.onModify();
+      }
     }
   }
 
   /** Vault reported a modification of this path. */
-  async onModify(): Promise<void> {
-    if (this.writing > 0 || this.disposed) return;
-    let text: string;
-    try {
-      text = await this.app.vault.read(this.path);
-    } catch {
-      return;
+  onModify(): Promise<void> {
+    if (this.disposed) return this.saving;
+    if (this.writing > 0) {
+      this.recheck = true;
+      return this.saving;
     }
+    this.saving = this.saving.then(() => this.syncFromDisk()).catch((err) => console.error('reload failed', err));
+    return this.saving;
+  }
+
+  private async syncFromDisk(): Promise<void> {
+    if (this.disposed || this.loadError) return;
+    const text = await this.readDisk();
+    if (text === null) return;
     if (text === this.diskText) return;
     const current = this.text();
     if (text === current) {
@@ -229,19 +263,26 @@ export class DocModel {
       else this.scheduleSave();
       return;
     }
+    this.pendingCopy = theirs;
+    if (await this.saveConflictCopy()) this.scheduleSave();
+  }
+
+  /** Writes `pendingCopy` beside the note. False when that failed; saves stay paused until it works. */
+  private async saveConflictCopy(): Promise<boolean> {
+    const theirs = this.pendingCopy;
+    if (theirs === null) return true;
     const path = this.path;
     const copy = editorConflictPath(path, new Date(), (p) => !!this.app.vault.findCaseInsensitive(p));
     try {
       await this.app.vault.create(copy, theirs);
-      this.app.ui.notice(`"${path}" changed on disk while you were editing and the changes overlap. Your version stays open; the version on disk was saved as "${copy}".`, { timeout: 10000 });
     } catch (err) {
-      // Without the copy, saving the buffer would overwrite the only remaining disk version.
-      this.saveBlocked = true;
       clearTimeout(this.saveTimer);
-      this.app.ui.notice(`"${path}" changed on disk and could not be merged or copied: ${err instanceof Error ? err.message : String(err)}. Autosave is paused for this note.`, { kind: 'error' });
-      return;
+      this.app.ui.notice(`"${path}" changed on disk and could not be merged or copied: ${err instanceof Error ? err.message : String(err)}. Your edits are not saved. Keep the note open: each save tries the copy again.`, { kind: 'error' });
+      return false;
     }
-    this.scheduleSave();
+    if (this.pendingCopy === theirs) this.pendingCopy = null;
+    this.app.ui.notice(`"${path}" changed on disk while you were editing and the changes overlap. Your version stays open; the version on disk was saved as "${copy}".`, { timeout: 10000 });
+    return true;
   }
 
   /** The file was deleted outside the app while the buffer had unsaved edits. */
@@ -292,7 +333,7 @@ export class DocRegistry {
         this.docs.delete(e.path);
         for (const p of [...rec.model.peers]) p.onDelete?.();
       }),
-      app.vault.on('create', (e: VaultEntry) => void this.matchRename(e)),
+      app.vault.on('create', (e: VaultEntry) => this.onCreate(e)),
     );
     app.vault.retainOnExternalDelete = (path) => this.retains(path);
     this.offs.push(() => {
@@ -338,8 +379,24 @@ export class DocRegistry {
     model.holdSaves(false);
   }
 
+  private onCreate(e: VaultEntry): void {
+    const model = this.docs.get(e.path)?.model;
+    if (!model) return void this.matchRename(e);
+    // The open note's own path came back (an atomic save, or a sync that deleted and re-wrote it):
+    // merge what is there now instead of treating the note as deleted.
+    const w = this.orphans.get(model);
+    if (w) {
+      clearTimeout(w.timer);
+      this.orphans.delete(model);
+      model.holdSaves(false);
+    }
+    void model.onModify();
+  }
+
   private async matchRename(e: VaultEntry): Promise<void> {
     if (e.isFolder || !this.orphans.size || this.docs.has(e.path)) return;
+    // An empty file says nothing about where a note went; new notes start empty.
+    if (![...this.orphans.values()].some((w) => w.text !== '')) return;
     let text: string;
     try {
       text = await this.app.vault.read(e.path);
@@ -347,7 +404,7 @@ export class DocRegistry {
       return;
     }
     for (const [model, w] of this.orphans) {
-      if (w.text !== text || this.docs.get(model.path)?.model !== model || this.docs.has(e.path)) continue;
+      if (!w.text || w.text !== text || this.docs.get(model.path)?.model !== model || this.docs.has(e.path)) continue;
       clearTimeout(w.timer);
       this.orphans.delete(model);
       this.onRename(e.path, model.path);

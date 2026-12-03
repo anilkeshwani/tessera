@@ -1,19 +1,9 @@
 import type { App, Feature } from '@/core/app';
 import { lazyTab } from '../lazyTab';
-import { OBSIDIAN_DIR } from '../shared';
-
-const STATE_KEY = 'obsidianImport';
+import { STATE_KEY, hasObsidianFolder, remember, type ImportState } from './state';
 
 // The mapping, summary dialog and bookmark merge load only when an import runs.
 const run = () => import('./run');
-
-async function hasObsidianFolder(app: App): Promise<boolean> {
-  try {
-    return !!(await app.fs.stat(OBSIDIAN_DIR));
-  } catch {
-    return false;
-  }
-}
 
 export async function runImportCommand(app: App): Promise<void> {
   return (await run()).runImportCommand(app);
@@ -21,7 +11,7 @@ export async function runImportCommand(app: App): Promise<void> {
 
 /** Asks once, shortly after the vault opens, when `.obsidian/` exists and the question was never answered. */
 async function promptOnce(app: App, cancelled: () => boolean): Promise<void> {
-  if (app.settings.data<{ answered?: string }>(STATE_KEY, {}).answered) return;
+  if (app.settings.data<ImportState>(STATE_KEY, {}).answered) return;
   if (!(await hasObsidianFolder(app)) || cancelled()) return;
   const ui = app.ui as App['ui'] & { hasModal?: () => boolean };
   // Wait for any open dialog instead of stacking on it.
@@ -33,7 +23,8 @@ async function promptOnce(app: App, cancelled: () => boolean): Promise<void> {
     confirmLabel: 'Import',
   });
   if (cancelled()) return;
-  if (!yes) return (await run()).remember(app, 'declined');
+  // Stored the moment the dialog closes, without waiting for the import chunk to load.
+  if (!yes) return remember(app, 'declined');
   await runImportCommand(app);
 }
 

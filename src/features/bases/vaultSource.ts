@@ -1,5 +1,6 @@
 import type { App } from '@/core/app';
 import { dirname } from '@/core/path';
+import { propertyTypes } from '@/core/metadata/propertyTypes';
 import type { LinkRef } from '@/core/metadata/types';
 import type { BaseDataSource, FileRecord, RawLink } from './engine';
 
@@ -9,6 +10,7 @@ const toRaw = (l: LinkRef): RawLink => ({ path: l.path, subpath: l.subpath, disp
 export function createVaultSource(app: App): BaseDataSource {
   const { vault, metadata } = app;
   let types: Map<string, { type: string }> | null = null;
+  const assigned = propertyTypes(app);
   const record = (e: { path: string; name: string; stem: string; ext: string; stat: { size: number; ctime: number; mtime: number } }): FileRecord => ({
     path: e.path,
     name: e.name,
@@ -36,6 +38,7 @@ export function createVaultSource(app: App): BaseDataSource {
     linkTargets: (p) => metadata.resolvedLinks.get(p)?.keys() ?? [],
     backlinks: (p) => metadata.backlinks(p).map((b) => b.source),
     resolve: (text, from) => metadata.resolve(text, from),
-    propertyType: (name) => (types ??= metadata.propertyNames()).get(name)?.type,
+    // A type assigned in the properties editor wins over the one inferred from values.
+    propertyType: (name) => assigned.get(name) ?? (types ??= metadata.propertyNames()).get(name)?.type,
   };
 }

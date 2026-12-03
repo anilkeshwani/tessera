@@ -34,6 +34,8 @@ export interface EditorHandle {
   hasFocus(): boolean;
   undo(): void;
   redo(): void;
+  /** Saves unsaved edits through the open document, which merges any newer disk text first. */
+  save?(): Promise<void>;
 }
 
 export type MarkdownMode = 'live' | 'source' | 'reading';
