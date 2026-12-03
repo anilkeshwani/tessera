@@ -13,9 +13,11 @@ import { bodyText, countWords, type EditorFeatureContext } from './context';
 import { renderMarkdown } from '../render/render';
 import type { RenderHandle } from '../render/types';
 import { MobileToolbar } from '../mobile/Toolbar';
+import { LazyBacklinksInDocument } from '../live/backlinksFooter';
 import { findSubpathOffset } from './subpath';
 import { installHoverPreview } from '../render/hover';
 import { stem } from '@/core/path';
+import { normalizeCssClasses } from '../cssClasses';
 
 const remote = Annotation.define<boolean>();
 
@@ -53,6 +55,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     resolve: (linkpath) => app.metadata.resolve(linkpath, path()),
     properties: () => app.settings.store.editor.properties,
     showInlineTitle: () => app.settings.store.appearance.showInlineTitle,
+    backlinksInDocument: () => app.settings.store.editor.backlinksInDocument,
   };
 
   // Throttled persistence of scroll and cursor into the tab's view state.
@@ -276,11 +279,30 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   });
   createEffect(() => {
     const s = app.settings.store;
-    void [s.editor.properties, s.appearance.showInlineTitle];
+    void [s.editor.properties, s.appearance.showInlineTitle, s.editor.backlinksInDocument];
     const v = cmView();
     if (v) v.dispatch({ effects: refreshLive.of(null) });
     readingStale = true;
     untrack(scheduleReadingRefresh);
+  });
+
+  // `cssclasses` frontmatter becomes classes on the view container, in every mode.
+  const [cssTick, setCssTick] = createSignal(0);
+  onMount(() => {
+    const bump = (p?: string) => {
+      if (p === undefined || p === file()) setCssTick((n) => n + 1);
+    };
+    const offs = [app.metadata.on('changed', bump), app.metadata.on('resolved', () => bump())];
+    onCleanup(() => offs.forEach((f) => f()));
+  });
+  let appliedClasses: string[] = [];
+  createEffect(() => {
+    void cssTick();
+    const next = normalizeCssClasses(app.metadata.getCache(file())?.frontmatter?.cssclasses);
+    if (next.join(' ') === appliedClasses.join(' ')) return;
+    root.classList.remove(...appliedClasses);
+    root.classList.add(...next);
+    appliedClasses = next;
   });
 
   onMount(() => onCleanup(installHoverPreview(app, readingScroll, path)));
@@ -318,6 +340,9 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
             <div class="lp-inline-title md-reading-title">{stem(file())}</div>
           </Show>
           <div class={`md-rendered${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`} ref={readingHost} />
+          <Show when={app.settings.store.editor.backlinksInDocument && mode() === 'reading' && file()}>
+            {(p) => <div class="md-backlinks-in-doc"><LazyBacklinksInDocument app={app} path={p()} /></div>}
+          </Show>
         </div>
       </div>
       <Show when={showToolbar()}>

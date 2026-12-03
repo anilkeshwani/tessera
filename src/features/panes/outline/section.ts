@@ -1,4 +1,4 @@
-import { parseMarkdown } from '@/core/metadata';
+import { parseMarkdown } from '@/core/metadata/parse';
 import type { HeadingRef } from '@/core/metadata/types';
 
 export interface SectionRange {

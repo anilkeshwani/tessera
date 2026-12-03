@@ -127,6 +127,9 @@ export class OpfsFS implements VaultFS {
   private touched: Set<string> | null = null;
   private watchers = new Set<(events: FsEvent[]) => void>();
   private unsent: FsEvent[] = [];
+  /** Pending while the background walk checks a cached listing; true once its changes reached the watchers. */
+  private settled: Promise<boolean> | null = null;
+  private settle: ((ok: boolean) => void) | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(readonly name: string, private root: Dir, private rootSegments: string[] = []) {}
@@ -227,6 +230,7 @@ export class OpfsFS implements VaultFS {
       if (cached && !this.listing) {
         this.listing = cached;
         this.touched = new Set();
+        this.settled = new Promise((resolve) => (this.settle = resolve));
         void this.verifyListing();
         return [...cached].map(([path, stat]) => ({ path, stat: { ...stat } }));
       }
@@ -250,6 +254,7 @@ export class OpfsFS implements VaultFS {
     } catch (err) {
       console.warn('could not list the vault', err);
       this.touched = null;
+      this.finishSettle(false);
       return;
     }
     const listing = this.listing!;
@@ -262,9 +267,26 @@ export class OpfsFS implements VaultFS {
       else listing.set(ev.path, { ...ev.stat });
     }
     this.saveListing();
-    if (!events.length) return;
-    if (this.watchers.size) for (const w of this.watchers) w(events);
-    else this.unsent.push(...events);
+    if (events.length && !this.watchers.size) {
+      // Settles when watch() delivers these.
+      this.unsent.push(...events);
+      return;
+    }
+    if (events.length) for (const w of this.watchers) w(events);
+    this.finishSettle(true);
+  }
+
+  private finishSettle(ok: boolean): void {
+    this.settle?.(ok);
+    this.settle = null;
+  }
+
+  /**
+   * Resolves once the background check of a cached listing has finished and its changes went out
+   * through `watch`: true on success, false when the walk failed. Null when no check is pending.
+   */
+  listingSettled(): Promise<boolean> | null {
+    return this.settle ? this.settled : null;
   }
 
   /** Reports differences between the cached listing returned by `listAll` and the files in storage. */
@@ -273,7 +295,10 @@ export class OpfsFS implements VaultFS {
     if (this.unsent.length) {
       const events = this.unsent;
       this.unsent = [];
-      queueMicrotask(() => onEvents(events));
+      queueMicrotask(() => {
+        onEvents(events);
+        this.finishSettle(true);
+      });
     }
     return () => this.watchers.delete(onEvents);
   }

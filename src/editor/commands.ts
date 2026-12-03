@@ -14,6 +14,8 @@ import { indentListItems, outdentListItems } from './cm/lists';
 import { addProperty } from './live/header';
 import { linkAt, openLinkFromEvent } from './live';
 import { requestReplace } from './cm/searchPanel';
+import { replaceHotkeys } from './replaceHotkeys';
+import { platform } from '@/platform/platform';
 import { markdownToHtml } from './render/render';
 import type { EditorFeatureContext } from './view/context';
 
@@ -165,7 +167,7 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     ec('replace', 'Search and replace in current file', (v) => {
       requestReplace(v);
       openSearchPanel(v);
-    }, { hotkeys: ['Mod+Alt+f', 'Mod+h'], icon: 'replace' }),
+    }, { hotkeys: replaceHotkeys(platform.isApple), icon: 'replace' }),
     {
       id: 'editor:export-pdf',
       name: 'Export to PDF',

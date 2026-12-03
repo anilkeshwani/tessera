@@ -1,4 +1,4 @@
-import { parseMarkdown } from '@/core/metadata';
+import { parseMarkdown } from '@/core/metadata/parse';
 import { maskedRanges, overlapsMasked } from '../backlinks/mentions';
 
 export interface FootnoteItem {

@@ -3,6 +3,7 @@ import type { App } from '@/core/app';
 import { IconButton } from '../primitives/controls';
 import { Ribbon, Sidebar, StatusBar } from './Chrome';
 import { LayoutView } from './Layout';
+import { startAndroidBack } from './androidBack';
 import { wsOf } from './leafMenu';
 
 const MobileShell = lazy(() => import('./MobileShell'));
@@ -11,6 +12,7 @@ const MobileShell = lazy(() => import('./MobileShell'));
 export function Shell(props: { app: App }) {
   const ws = wsOf(props.app);
   onMount(() => document.body.classList.add('has-vault'));
+  onCleanup(startAndroidBack(props.app));
   // Body carries is-mobile so portaled modals, sheets and menus can match it too.
   createEffect(() => document.body.classList.toggle('is-mobile', ws.isMobile()));
   onCleanup(() => document.body.classList.remove('is-mobile'));

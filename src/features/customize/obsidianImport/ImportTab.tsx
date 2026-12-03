@@ -1,7 +1,7 @@
 import { createSignal, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { Button, SettingHeading, SettingRow } from '@/ui/primitives/controls';
-import { runImportCommand } from './index';
+import { runImportCommand } from './run';
 
 export default function ImportTab(props: { app: App }) {
   const [busy, setBusy] = createSignal(false);

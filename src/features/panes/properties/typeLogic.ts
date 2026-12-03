@@ -1,7 +1,7 @@
-import { splitFrontmatter } from '@/core/frontmatter';
+import { splitFrontmatter } from '@/core/frontmatterSplit';
 import type { PropertyType } from '@/core/metadata/types';
 
-export const TYPES_FILE = '.tessera/types.json';
+export { TYPES_FILE, parseTypeOverrides, serializeTypeOverrides, type TypeOverrides } from '@/core/metadata/propertyTypes';
 
 export const PROPERTY_TYPES: PropertyType[] = ['text', 'multitext', 'number', 'checkbox', 'date', 'datetime', 'tags', 'aliases'];
 
@@ -32,33 +32,6 @@ export function inferType(name: string, value: unknown): PropertyType {
     if (DATETIME_RE.test(s) && !Number.isNaN(Date.parse(s.replace(' ', 'T')))) return 'datetime';
   }
   return 'text';
-}
-
-/** Reads `.tessera/types.json` leniently. Unknown keys and type ids are kept in `rest` and `unknown`. */
-export interface TypeOverrides {
-  types: Record<string, string>;
-  rest: Record<string, unknown>;
-}
-
-export function parseTypeOverrides(text: string | null): TypeOverrides {
-  const empty: TypeOverrides = { types: {}, rest: {} };
-  if (!text) return empty;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown>;
-    if (!raw || typeof raw !== 'object') return empty;
-    const { types, ...rest } = raw;
-    const out: Record<string, string> = {};
-    if (types && typeof types === 'object') {
-      for (const [k, v] of Object.entries(types as Record<string, unknown>)) if (typeof v === 'string') out[k.toLowerCase()] = v;
-    }
-    return { types: out, rest };
-  } catch {
-    return empty;
-  }
-}
-
-export function serializeTypeOverrides(o: TypeOverrides): string {
-  return JSON.stringify({ ...o.rest, types: o.types }, null, 2);
 }
 
 export function isPropertyType(v: string): v is PropertyType {

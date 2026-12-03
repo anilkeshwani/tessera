@@ -5,17 +5,17 @@ import { buildOpenUri, parseTesseraUri } from '@/features/workflow/uri/parseUri'
 
 describe('splitSlides', () => {
   it('splits on --- lines and drops empty slides', () => {
-    expect(splitSlides('# One\n\ntext\n\n---\n\n## Two\n---\n---\nThree\n')).toEqual(['# One\n\ntext', '## Two', 'Three']);
+    expect(splitSlides('# One\n\ntext\n\n---\n\n## Two\n\n---\n---\nThree\n')).toEqual(['# One\n\ntext', '## Two', 'Three']);
   });
   it('ignores frontmatter', () => {
-    expect(splitSlides('---\ntitle: x\n---\nA\n---\nB')).toEqual(['A', 'B']);
+    expect(splitSlides('---\ntitle: x\n---\nA\n\n---\nB')).toEqual(['A', 'B']);
   });
   it('ignores --- inside fenced code', () => {
     const src = 'A\n```md\n---\ninside\n```\n---\n~~~~\n---\n~~~~\nB';
     expect(splitSlides(src)).toEqual(['A\n```md\n---\ninside\n```', '~~~~\n---\n~~~~\nB']);
   });
   it('handles CRLF and a note without separators', () => {
-    expect(splitSlides('a\r\n---\r\nb')).toEqual(['a', 'b']);
+    expect(splitSlides('a\r\n\r\n---\r\nb')).toEqual(['a', 'b']);
     expect(splitSlides('just text')).toEqual(['just text']);
     expect(splitSlides('')).toEqual([]);
   });

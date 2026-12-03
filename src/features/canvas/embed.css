@@ -1,0 +1,65 @@
+/* Read-only canvas preview for ![[file.canvas]] embeds. */
+.cv-embed {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg-secondary);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  color: var(--text-normal);
+  min-height: 60px;
+}
+.cv-embed-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.cv-embed-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.cv-embed-edge path {
+  fill: none;
+  stroke: var(--cv-embed-c, var(--text-muted));
+  stroke-width: 2;
+}
+.cv-embed-edge polygon {
+  fill: var(--cv-embed-c, var(--text-muted));
+}
+.cv-embed-node {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+}
+.cv-embed-card {
+  border: 2px solid var(--cv-embed-c, var(--border-strong));
+  background: var(--bg-primary);
+  padding: var(--space-2) var(--space-3);
+}
+.cv-embed-group {
+  border: 2px solid var(--cv-embed-c, var(--border));
+  background: color-mix(in srgb, var(--cv-embed-c, var(--text-faint)) 8%, transparent);
+}
+.cv-embed-group-label {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.cv-embed-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cv-embed-file {
+  font-weight: 600;
+  word-break: break-word;
+}
+.cv-embed-message {
+  padding: var(--space-3);
+  color: var(--text-muted);
+}

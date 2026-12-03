@@ -16,6 +16,11 @@ const CHUNK_BYTES = 3 * 1024 * 1024;
  */
 export type CapacitorRoot = { directory: Directory; path: string } | { directory?: undefined; absolute: string };
 
+export interface CapacitorFSOptions {
+  /** Bytes per bridge call for binary reads and writes. Rounded down to a multiple of 3. */
+  chunkBytes?: number;
+}
+
 function b64encode(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -29,19 +34,28 @@ function b64decode(b64: string): Uint8Array {
   return out;
 }
 
-const isMissing = (e: unknown): boolean => /not exist|no such|not found|couldn.t be opened|0008|ENOENT/i.test(String((e as Error)?.message ?? e));
+// OS-PLUG-FILE-0008 is the plugin's "does not exist" code on both platforms.
+const isMissing = (e: unknown): boolean =>
+  (e as { code?: unknown })?.code === 'OS-PLUG-FILE-0008' || /not exist|no such|not found|couldn.t be opened|ENOENT/i.test(String((e as Error)?.message ?? e));
+
+/** Percent-encodes each segment so names with `#`, `?` or `%` survive as a URL path. */
+const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 
 /** VaultFS over `@capacitor/filesystem`. There is no watcher: `watch` re-lists the vault when the app resumes. */
 export class CapacitorFS implements VaultFS {
   readonly kind = 'capacitor';
   private snapshot: Map<string, FileStat> | null = null;
+  private readonly chunk: number;
 
-  constructor(readonly name: string, private root: CapacitorRoot) {}
+  constructor(readonly name: string, private root: CapacitorRoot, options: CapacitorFSOptions = {}) {
+    this.chunk = Math.max(3, Math.floor((options.chunkBytes ?? CHUNK_BYTES) / 3) * 3);
+  }
 
   private target(path: string): { path: string; directory?: Directory } {
     const p = normalizePath(path);
     if (this.root.directory) return { path: [this.root.path, p].filter(Boolean).join('/'), directory: this.root.directory };
-    return { path: `file://${this.root.absolute}${p ? '/' + p : ''}` };
+    // A bare path, not a file:// URL: the Android plugin URL-parses file:// input, which cuts names at `#` or `?`.
+    return { path: `${this.root.absolute}${p ? '/' + p : ''}` };
   }
 
   private toStat(f: Pick<FileInfo, 'type' | 'size' | 'mtime' | 'ctime'>): FileStat {
@@ -93,8 +107,10 @@ export class CapacitorFS implements VaultFS {
     if (p === '') return { type: 'folder', size: 0, mtime: 0, ctime: 0 };
     try {
       return this.toStat(await Filesystem.stat(this.target(p)));
-    } catch {
-      return null;
+    } catch (e) {
+      // Only a missing path is "no such file"; a permission error must not look like a free name to rename onto.
+      if (isMissing(e)) return null;
+      throw e;
     }
   }
 
@@ -117,14 +133,18 @@ export class CapacitorFS implements VaultFS {
     const t = this.target(path);
     const st = await this.stat(path);
     if (!st) throw new Error(`ENOENT: ${path}`);
-    if (st.size <= CHUNK_BYTES) {
+    const whole = async () => {
       const r = await Filesystem.readFile(t);
       return typeof r.data === 'string' ? b64decode(r.data) : new Uint8Array(await (r.data as Blob).arrayBuffer());
-    }
+    };
+    // offset and length are native-only; the web implementation returns the whole file.
+    if (st.size <= this.chunk || !Capacitor.isNativePlatform()) return whole();
     const out = new Uint8Array(st.size);
-    for (let offset = 0; offset < st.size; offset += CHUNK_BYTES) {
-      const r = await Filesystem.readFile({ ...t, offset, length: Math.min(CHUNK_BYTES, st.size - offset) });
-      out.set(b64decode(r.data as string), offset);
+    for (let offset = 0; offset < st.size; offset += this.chunk) {
+      const r = await Filesystem.readFile({ ...t, offset, length: Math.min(this.chunk, st.size - offset) });
+      const part = b64decode(r.data as string);
+      if (part.length !== Math.min(this.chunk, st.size - offset)) throw new Error(`EIO: ${path} changed while it was read`);
+      out.set(part, offset);
     }
     return out;
   }
@@ -143,10 +163,10 @@ export class CapacitorFS implements VaultFS {
 
   async writeBinary(path: string, data: Uint8Array): Promise<FileStat> {
     const t = this.target(path);
-    const first = data.subarray(0, CHUNK_BYTES);
+    const first = data.subarray(0, this.chunk);
     await Filesystem.writeFile({ ...t, data: b64encode(first), recursive: true });
-    for (let offset = CHUNK_BYTES; offset < data.length; offset += CHUNK_BYTES) {
-      await Filesystem.appendFile({ ...t, data: b64encode(data.subarray(offset, offset + CHUNK_BYTES)) });
+    for (let offset = this.chunk; offset < data.length; offset += this.chunk) {
+      await Filesystem.appendFile({ ...t, data: b64encode(data.subarray(offset, offset + this.chunk)) });
     }
     return this.afterWrite(path);
   }
@@ -191,7 +211,8 @@ export class CapacitorFS implements VaultFS {
 
   async resourceUrl(path: string): Promise<string> {
     const t = this.target(path);
-    const uri = t.directory ? (await Filesystem.getUri({ path: t.path, directory: t.directory })).uri : t.path;
+    // getUri returns an encoded file:// URL; a bare absolute path needs the same encoding.
+    const uri = t.directory ? (await Filesystem.getUri({ path: t.path, directory: t.directory })).uri : `file://${encodePath(t.path)}`;
     return Capacitor.convertFileSrc(uri);
   }
 

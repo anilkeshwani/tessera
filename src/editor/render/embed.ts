@@ -1,6 +1,6 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
-import { parseLinktext, resolveSubpath } from '@/editor/deps';
+import { loadBases, loadCanvas, parseLinktext, resolveSubpath } from '@/editor/deps';
 import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
 import { lucideIcon } from './icons';
 import { renderMarkdown } from './render';
@@ -52,6 +52,7 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
   const depth = opts.depth ?? 1;
   const visited = opts.visited ?? new Set([sourcePath]);
   let child: RenderHandle | null = null;
+  let unmount: (() => void) | null = null;
   let disposed = false;
 
   const run = async (): Promise<void> => {
@@ -107,6 +108,24 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
         if (media instanceof HTMLVideoElement && size?.width) media.width = size.width;
         if (media instanceof HTMLVideoElement && size?.height) media.height = size.height;
         container.replaceChildren(media);
+      }
+      return;
+    }
+
+    const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase();
+    if (kind === 'other' && (ext === 'base' || ext === 'canvas')) {
+      container.classList.add(`mod-${ext}`);
+      const host = el(doc, 'div', `md-embed-${ext}`);
+      container.replaceChildren(host);
+      if (ext === 'base') {
+        const { renderBaseEmbed } = await loadBases();
+        if (disposed) return;
+        const view = subpath.replace(/^#/, '').trim();
+        unmount = renderBaseEmbed(app, host, { path: target, view: view || undefined, sourcePath });
+      } else {
+        const { renderCanvasEmbed } = await loadCanvas();
+        if (disposed) return;
+        unmount = renderCanvasEmbed(app, host, { path: target });
       }
       return;
     }
@@ -173,6 +192,8 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     dispose() {
       disposed = true;
       child?.dispose();
+      unmount?.();
+      unmount = null;
     },
   };
 }

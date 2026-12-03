@@ -1,4 +1,4 @@
-import { splitFrontmatter } from '@/core/frontmatter';
+import { splitFrontmatter } from '@/core/frontmatterSplit';
 import { encodeMarkdownLinkPath, linkPathSpan } from '@/core/links';
 import type { LinkRef } from '@/core/metadata/types';
 import { formatDate } from '../shared/dates';
@@ -139,4 +139,57 @@ export function redirectLinks(text: string, refs: LinkRef[], pathFor: (ref: Link
   let out = text;
   for (const e of edits) out = out.slice(0, e.start) + e.insert + out.slice(e.end);
   return { text: out, count: edits.length };
+}
+
+const dirOf = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+
+/** Rewrites one path-relative link target so it resolves to the same file from `toDir`. Returns null when it is not relative. */
+function rebasePath(raw: string, fromDir: string, toDir: string, wiki: boolean): string | null {
+  if (!raw || raw.startsWith('/') || raw.startsWith('#') || raw.startsWith('?') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
+  if (wiki && !raw.startsWith('./') && !raw.startsWith('../')) return null;
+  const abs: string[] = fromDir ? fromDir.split('/') : [];
+  for (const seg of raw.split('/')) {
+    if (seg === '.' || seg === '') continue;
+    if (seg === '..') {
+      if (!abs.length) return null;
+      abs.pop();
+    } else abs.push(seg);
+  }
+  const base = toDir ? toDir.split('/') : [];
+  let i = 0;
+  while (i < base.length && i < abs.length - 1 && base[i] === abs[i]) i++;
+  const rel = [...base.slice(i).map(() => '..'), ...abs.slice(i)].join('/');
+  return raw.startsWith('./') && !rel.startsWith('../') ? `./${rel}` : rel;
+}
+
+/** Blanks fenced and inline code so link scanning skips it; offsets stay aligned with `text`. */
+function maskCode(text: string): string {
+  const blank = (m: string) => m.replace(/[^\n]/g, ' ');
+  return text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)/gm, blank).replace(/(`+)[^`\n][^\n]*?\1(?!`)/g, blank);
+}
+
+/**
+ * Rewrites path-relative links (Markdown links, embeds, `[[./x]]` and `[[../x]]` wikilinks) in text
+ * moved from the note at `fromPath` to the note at `toPath`, so they still reach the same files.
+ * Absolute vault paths, bare wikilinks, URLs and anchors are left alone, as is URL-encoding.
+ */
+export function rebaseRelativeLinks(text: string, fromPath: string, toPath: string): string {
+  const fromDir = dirOf(fromPath);
+  const toDir = dirOf(toPath);
+  if (fromDir === toDir) return text;
+  const masked = maskCode(text);
+  const edits: { start: number; end: number; insert: string }[] = [];
+  const re = /!?\[\[[^\]\n]*\]\]|!?\[(?:[^\[\]\\\n]|\\.)*\]\(/g;
+  for (let m = re.exec(masked); m; m = re.exec(masked)) {
+    const wiki = m[0].includes('[[');
+    const original = wiki ? m[0] : masked.slice(m.index, m.index + m[0].length + 2048).split('\n')[0];
+    const span = linkPathSpan(original, !wiki);
+    if (!span) continue;
+    const next = rebasePath(original.slice(span.start, span.end), fromDir, toDir, wiki);
+    if (next === null) continue;
+    edits.push({ start: m.index + span.start, end: m.index + span.end, insert: next });
+  }
+  let out = text;
+  for (const e of edits.reverse()) out = out.slice(0, e.start) + e.insert + out.slice(e.end);
+  return out;
 }

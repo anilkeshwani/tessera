@@ -6,7 +6,6 @@ import { fuzzy } from '@/ui/primitives/fuzzy';
 import { formatDate } from '../shared/dates';
 import { filesInFolder } from '../shared/pickers';
 import { reportError } from '../shared/vaultUtils';
-import { applyTemplate, mapStrings, propertiesEdit, splitTemplate } from './applyTemplate';
 
 const cfg = (app: App) => app.settings.store.templates;
 
@@ -19,7 +18,7 @@ export async function insertTemplate(app: App, templatePath: string): Promise<vo
   }
   try {
     const c = cfg(app);
-    const raw = await app.vault.read(templatePath);
+    const [raw, { applyTemplate, mapStrings, propertiesEdit, splitTemplate }] = await Promise.all([app.vault.read(templatePath), import('./applyTemplate')]);
     const { properties, body } = splitTemplate(raw);
     const expand = (t: string) => applyTemplate(t, { title: stem(editor.path), now: new Date(), dateFormat: c.dateFormat, timeFormat: c.timeFormat });
     editor.replaceSelection(expand(body));

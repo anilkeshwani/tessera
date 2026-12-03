@@ -1,6 +1,5 @@
 import type { App } from './app';
 import type { FileManager } from './files';
-import { updateFrontmatter } from './frontmatter';
 import { encodeMarkdownLinkPath, linkPathSpan } from './links';
 import { metadataIdle } from './metadata';
 import type { LinkRef } from './metadata/types';
@@ -228,6 +227,7 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
     },
 
     async processFrontmatter(path, fn) {
+      const { updateFrontmatter } = await import('./frontmatter');
       await vault.process(path, (text) => updateFrontmatter(text, fn));
     },
   };

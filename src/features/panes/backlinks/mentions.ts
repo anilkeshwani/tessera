@@ -1,4 +1,4 @@
-import { splitFrontmatter } from '@/core/frontmatter';
+import { splitFrontmatter } from '@/core/frontmatterSplit';
 
 export interface Range {
   start: number;

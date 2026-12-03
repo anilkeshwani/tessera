@@ -1,6 +1,8 @@
 import { ChangeSet, Text } from '@codemirror/state';
 import type { App } from '@/core/app';
 import type { VaultEntry } from '@/core/vault';
+import { basename, dirname, joinPath } from '@/core/path';
+import { diffLines, merge3, splitLines } from '@/core/sync/diff3';
 
 /** A consumer of a shared document: an editor view or a reading view. */
 export interface DocPeer {
@@ -14,6 +16,41 @@ export interface DocPeer {
 
 const SAVE_DELAY = 1000;
 const CHANGED_EVENT_DELAY = 300;
+/** How long an externally deleted dirty note waits for a matching create, which marks a rename. */
+export const RENAME_WINDOW = 1500;
+
+/**
+ * Changes that turn `a` into `b`, one replacement per differing run of lines (each trimmed to its
+ * smallest character range), so a merge leaves cursors and selections outside the edits in place.
+ */
+export function lineChanges(a: string, b: string): { from: number; to: number; insert: string }[] {
+  const A = splitLines(a);
+  const B = splitLines(b);
+  const offA = [0];
+  for (const l of A) offA.push(offA[offA.length - 1] + l.length);
+  const out: { from: number; to: number; insert: string }[] = [];
+  for (const h of diffLines(A, B)) {
+    const from = offA[h.aStart];
+    const to = offA[h.aEnd];
+    const c = minimalChange(a.slice(from, to), B.slice(h.bStart, h.bEnd).join(''));
+    if (c) out.push({ from: from + c.from, to: from + c.to, insert: c.insert });
+  }
+  return out;
+}
+
+/** "Note (conflict 2026-12-03 1405).md" beside `path`, numbered when that name is taken. */
+export function editorConflictPath(path: string, when: Date, exists: (p: string) => boolean): string {
+  const name = basename(path);
+  const dot = name.lastIndexOf('.');
+  const stemPart = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}${pad(when.getMinutes())}`;
+  const base = joinPath(dirname(path), `${stemPart} (conflict ${stamp})`);
+  let candidate = base + ext;
+  for (let i = 2; exists(candidate); i++) candidate = `${base} ${i}${ext}`;
+  return candidate;
+}
 
 /** Smallest single replacement that turns `a` into `b`, so reloads keep cursors and scroll stable. */
 export function minimalChange(a: string, b: string): { from: number; to: number; insert: string } | null {
@@ -43,8 +80,13 @@ export class DocModel {
   readonly loaded: Promise<void>;
   loadError: Error | null = null;
   private lineSep = '\n';
-  /** Text last read from or written to disk. */
+  /** Text last read from or written to disk: the base of a three-way merge with an external change. */
   private diskText = '';
+  /** The file was deleted outside the app while the buffer had unsaved edits; the next save re-creates it. */
+  missingOnDisk = false;
+  /** Set when an overlapping external change could not be copied aside; saving would destroy it. */
+  private saveBlocked = false;
+  private held = false;
   private version = 0;
   private savedVersion = 0;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -109,7 +151,7 @@ export class DocModel {
   flush(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    if (!this.dirty || this.loadError) return this.saving;
+    if (!this.dirty || this.loadError || this.saveBlocked || this.held) return this.saving;
     this.saving = this.saving.then(() => this.write()).catch((err) => {
       console.error('save failed', err);
       this.app.ui.notice(`Could not save "${this.path}": ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
@@ -125,6 +167,7 @@ export class DocModel {
     try {
       await this.app.vault.modify(this.path, text);
       this.diskText = text;
+      this.missingOnDisk = false;
       this.savedVersion = Math.max(this.savedVersion, version);
     } finally {
       this.writing--;
@@ -148,10 +191,7 @@ export class DocModel {
       return;
     }
     if (this.dirty) {
-      // Keep the buffer: the user's unsaved typing wins, and the next save overwrites the disk copy.
-      this.diskText = text;
-      this.app.ui.notice(`"${this.path}" changed on disk. Your unsaved edits were kept.`);
-      this.scheduleSave();
+      await this.mergeExternal(text);
       return;
     }
     const change = minimalChange(this.doc.toString(), text.replace(/\r\n/g, '\n'));
@@ -165,6 +205,64 @@ export class DocModel {
     this.changed();
   }
 
+  /**
+   * Three-way merge of an external change into a dirty buffer, with the last known disk text as
+   * base. A clean merge goes into the editor as ordinary remote changes, which keep cursor,
+   * selection and undo history. Overlapping edits keep the buffer and save the disk version as a
+   * conflict copy beside the note, so neither side's text is lost.
+   */
+  private async mergeExternal(theirs: string): Promise<void> {
+    const norm = (t: string) => t.replace(/\r\n/g, '\n');
+    const ours = this.doc.toString();
+    const result = merge3(norm(this.diskText), ours, norm(theirs));
+    this.diskText = theirs;
+    if (result.clean) {
+      const spec = lineChanges(ours, result.text);
+      if (spec.length) {
+        const changes = ChangeSet.of(spec, this.doc.length);
+        this.doc = changes.apply(this.doc);
+        this.version++;
+        for (const p of this.peers) p.applyReload(changes);
+        this.changed();
+      }
+      if (this.doc.toString() === norm(theirs)) this.savedVersion = this.version;
+      else this.scheduleSave();
+      return;
+    }
+    const path = this.path;
+    const copy = editorConflictPath(path, new Date(), (p) => !!this.app.vault.findCaseInsensitive(p));
+    try {
+      await this.app.vault.create(copy, theirs);
+      this.app.ui.notice(`"${path}" changed on disk while you were editing and the changes overlap. Your version stays open; the version on disk was saved as "${copy}".`, { timeout: 10000 });
+    } catch (err) {
+      // Without the copy, saving the buffer would overwrite the only remaining disk version.
+      this.saveBlocked = true;
+      clearTimeout(this.saveTimer);
+      this.app.ui.notice(`"${path}" changed on disk and could not be merged or copied: ${err instanceof Error ? err.message : String(err)}. Autosave is paused for this note.`, { kind: 'error' });
+      return;
+    }
+    this.scheduleSave();
+  }
+
+  /** The file was deleted outside the app while the buffer had unsaved edits. */
+  keepAfterDelete(): void {
+    this.missingOnDisk = true;
+    this.diskText = '';
+    this.app.ui.notice(`"${this.path}" was deleted outside Tessera. Your unsaved edits are still open and the note will be re-created when it saves.`, { timeout: 10000 });
+  }
+
+  /** Holds autosave while a deleted note waits to learn whether it was renamed. */
+  holdSaves(on: boolean): void {
+    this.held = on;
+    if (on) clearTimeout(this.saveTimer);
+    else if (this.dirty) this.scheduleSave();
+  }
+
+  /** Text last known on disk, for rename detection. */
+  get lastDiskText(): string {
+    return this.diskText;
+  }
+
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.saveTimer);
@@ -176,19 +274,32 @@ export class DocModel {
 export class DocRegistry {
   private docs = new Map<string, { model: DocModel; refs: number }>();
   private offs: (() => void)[] = [];
+  /** Dirty notes deleted outside the app, waiting briefly for a create that marks a rename. */
+  private orphans = new Map<DocModel, { text: string; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(private app: App) {
     this.offs.push(
       app.vault.on('modify', (e: VaultEntry) => void this.docs.get(e.path)?.model.onModify()),
       app.vault.on('rename', (e: VaultEntry, oldPath: string) => this.onRename(e.path, oldPath)),
-      app.vault.on('delete', (e: VaultEntry) => {
+      app.vault.on('delete', (e: VaultEntry, external?: boolean) => {
         const rec = this.docs.get(e.path);
         if (!rec) return;
+        if (external && this.retains(e.path)) {
+          this.awaitRename(rec.model);
+          return;
+        }
         rec.model.dispose();
         this.docs.delete(e.path);
         for (const p of [...rec.model.peers]) p.onDelete?.();
       }),
+      app.vault.on('create', (e: VaultEntry) => void this.matchRename(e)),
     );
+    app.vault.retainOnExternalDelete = (path) => this.retains(path);
+    this.offs.push(() => {
+      if (app.vault.retainOnExternalDelete) app.vault.retainOnExternalDelete = undefined;
+      for (const w of this.orphans.values()) clearTimeout(w.timer);
+      this.orphans.clear();
+    });
     const onHide = () => {
       if (document.visibilityState === 'hidden') void this.flushAll();
     };
@@ -198,6 +309,51 @@ export class DocRegistry {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onHide);
     });
+  }
+
+  private retains(path: string): boolean {
+    const model = this.docs.get(path)?.model;
+    return !!model && model.dirty && !model.loadError && !model.disposed;
+  }
+
+  /**
+   * A watcher reports a rename as a delete plus a create. While a dirty note waits here its saves
+   * are held, so a create with its last disk text moves it to the new path; otherwise it stays
+   * open and the next save re-creates the old file.
+   */
+  private awaitRename(model: DocModel): void {
+    const text = model.lastDiskText;
+    model.holdSaves(true);
+    const timer = setTimeout(() => this.settleOrphan(model), RENAME_WINDOW);
+    this.orphans.set(model, { text, timer });
+  }
+
+  /** Stops waiting for a rename: the note was deleted, and its edits save to the old path. */
+  private settleOrphan(model: DocModel): void {
+    const w = this.orphans.get(model);
+    if (!w) return;
+    clearTimeout(w.timer);
+    this.orphans.delete(model);
+    model.keepAfterDelete();
+    model.holdSaves(false);
+  }
+
+  private async matchRename(e: VaultEntry): Promise<void> {
+    if (e.isFolder || !this.orphans.size || this.docs.has(e.path)) return;
+    let text: string;
+    try {
+      text = await this.app.vault.read(e.path);
+    } catch {
+      return;
+    }
+    for (const [model, w] of this.orphans) {
+      if (w.text !== text || this.docs.get(model.path)?.model !== model || this.docs.has(e.path)) continue;
+      clearTimeout(w.timer);
+      this.orphans.delete(model);
+      this.onRename(e.path, model.path);
+      model.holdSaves(false);
+      return;
+    }
   }
 
   private onRename(path: string, oldPath: string): void {
@@ -226,6 +382,7 @@ export class DocRegistry {
     if (!rec || rec.model !== model) return;
     rec.refs--;
     if (rec.refs > 0) return;
+    this.settleOrphan(model);
     void model.flush().finally(() => {
       const now = this.docs.get(model.path);
       if (now && now.model === model && now.refs <= 0) {
@@ -236,6 +393,7 @@ export class DocRegistry {
   }
 
   flushAll(): Promise<void> {
+    for (const model of [...this.orphans.keys()]) this.settleOrphan(model);
     return Promise.all([...this.docs.values()].map((r) => r.model.flush())).then(() => undefined);
   }
 
