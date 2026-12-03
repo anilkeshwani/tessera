@@ -12,9 +12,9 @@ export interface Settings {
     interfaceFont: string;
     textFont: string;
     monoFont: string;
-    /** File name (without .css) of the active theme in `.tessera/themes`, or "" for the built-in one. */
+    /** Active theme: "" for the default, "builtin:<id>", "<name>" from `.tessera/themes` or "obsidian:<name>". */
     themeName: string;
-    /** Enabled CSS snippet names from `.tessera/snippets`. */
+    /** Enabled CSS snippets: "<name>" from `.tessera/snippets` or "obsidian:<name>". */
     snippets: string[];
     readableLineLength: boolean;
     showInlineTitle: boolean;

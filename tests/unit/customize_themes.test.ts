@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+import { MemoryFS } from '@/core/fs/memory';
+import { BUILTIN_THEMES } from '@/features/customize/themes/builtin';
+import { COMPAT_CSS, bridgeFor, VAR_PAIRS } from '@/features/customize/themes/compat';
+import { discoverThemes, prepareCss } from '@/features/customize/themes/themes';
+import { declaredVars, isSafeName, stripRemoteImports } from '@/features/customize/shared';
+
+// WCAG 2.x relative luminance and contrast ratio.
+function lum([r, g, b]: number[]): number {
+  const f = (v: number) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+const ratio = (a: number[], b: number[]) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+function hslToRgb(h: number, s: number, l: number): number[] {
+  s /= 100; l /= 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
+}
+function parseColor(value: string, hue: number): number[] | null {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value);
+  if (hex) return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+  const hsl = /^hsl\(var\(--accent-h\) (\d+)% (\d+)%\)$/.exec(value);
+  if (hsl) return hslToRgb(hue, Number(hsl[1]), Number(hsl[2]));
+  return null;
+}
+function block(css: string, selector: string): Record<string, string> {
+  const m = new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css);
+  const out: Record<string, string> = {};
+  for (const d of (m?.[1] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[d[1]] = d[2].trim();
+  return out;
+}
+
+// The accent hues offered by the appearance tab's swatches, plus a sweep of the color wheel.
+const HUES = [248, 218, 181, 144, 34, 4, 330, 220, ...Array.from({ length: 24 }, (_, i) => i * 15)];
+
+describe('built-in themes: WCAG AA contrast', () => {
+  for (const theme of BUILTIN_THEMES) {
+    for (const scheme of ['.theme-light', '.theme-dark'] as const) {
+      it(`${theme.name} ${scheme}`, () => {
+        const vars = block(theme.css, scheme);
+        const min = theme.id === 'contrast' ? 7 : 4.5;
+        for (const hue of HUES) {
+          const color = (name: string) => {
+            const rgb = parseColor(vars[name] ?? '', hue);
+            expect(rgb, `${name} must be a hex or accent-hue hsl color`).not.toBeNull();
+            return rgb!;
+          };
+          for (const bgName of ['--bg-primary', '--bg-secondary', '--code-bg']) {
+            const bg = color(bgName);
+            for (const fg of ['--text-normal', '--text-muted', '--text-accent', '--text-error', '--text-success', '--text-warning']) {
+              const need = theme.id === 'contrast' && fg !== '--text-normal' && fg !== '--text-muted' ? 4.5 : fg === '--text-muted' || fg === '--text-normal' ? min : 4.5;
+              expect(ratio(color(fg), bg), `${fg} on ${bgName} at hue ${hue}`).toBeGreaterThanOrEqual(need);
+            }
+          }
+          // Faint text is for placeholders and disabled labels, which WCAG exempts; keep it at 3:1.
+          for (const bgName of ['--bg-primary', '--bg-secondary']) expect(ratio(color('--text-faint'), color(bgName)), `--text-faint on ${bgName}`).toBeGreaterThanOrEqual(3);
+        }
+      });
+    }
+  }
+  it('high contrast also keeps the extended colors readable', () => {
+    const t = BUILTIN_THEMES.find((x) => x.id === 'contrast')!;
+    for (const scheme of ['.theme-light', '.theme-dark']) {
+      const vars = block(t.css, scheme);
+      const bgc = parseColor(vars['--bg-primary'], 0)!;
+      for (const name of ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink']) {
+        expect(ratio(parseColor(vars[`--color-${name}`], 0)!, bgc), `${scheme} --color-${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('every theme defines the full text and surface set for both schemes', () => {
+    const need = ['--bg-primary', '--bg-secondary', '--bg-tertiary', '--text-normal', '--text-muted', '--text-faint', '--text-accent', '--border', '--code-bg', '--chrome-bg', '--tile-border', '--tab-active-bg'];
+    for (const t of BUILTIN_THEMES) for (const s of ['.theme-light', '.theme-dark']) for (const n of need) expect(block(t.css, s)[n], `${t.id} ${s} ${n}`).toBeTruthy();
+  });
+});
+
+describe('stylesheet preparation', () => {
+  it('removes remote @import rules in every syntax and keeps local ones', () => {
+    const css = [
+      '@import url("https://fonts.example.com/a.css");',
+      "@import 'http://x.test/b.css' screen;",
+      '@import url(//cdn.example.com/c.css);',
+      '@import "local.css";',
+      'body { color: red; }',
+    ].join('\n');
+    const { css: out, removed } = stripRemoteImports(css);
+    expect(removed).toEqual(['https://fonts.example.com/a.css', 'http://x.test/b.css', '//cdn.example.com/c.css']);
+    expect(out).toContain('@import "local.css";');
+    expect(out).toContain('body { color: red; }');
+    expect(out).not.toMatch(/@import url\(/);
+    expect(out.match(/@import/g)).toHaveLength(1 + 3); // one kept, three commented out
+  });
+
+  it('finds declared custom properties and ignores comments and uses', () => {
+    const vars = declaredVars('/* --old: 1 */ .a { --one: 1; color: var(--two); } .b{--three :2}');
+    expect([...vars].sort()).toEqual(['--one', '--three']);
+  });
+
+  it('accepts plain names only', () => {
+    expect(isSafeName('My theme')).toBe(true);
+    for (const bad of ['', '.hidden', 'a/b', '../x', 'a\\b', ' pad']) expect(isSafeName(bad)).toBe(false);
+  });
+});
+
+describe('Obsidian variable compatibility', () => {
+  it('aliases the common Obsidian names to Tessera tokens on :root', () => {
+    for (const name of ['--background-primary', '--background-secondary', '--text-muted', '--interactive-accent', '--font-text-size', '--color-base-00', '--size-4-4']) {
+      if (name === '--text-muted') continue; // shared name, needs no alias
+      expect(COMPAT_CSS, name).toContain(`${name}:`);
+    }
+    expect(COMPAT_CSS).toContain('--background-primary: var(--bg-primary);');
+    expect(COMPAT_CSS).toContain('--interactive-accent: var(--accent);');
+    expect(COMPAT_CSS).toContain('--font-text-size: var(--font-size-text);');
+  });
+
+  it('never makes a name reference itself or its partner on the same element', () => {
+    // Forward aliases live on :root; reverse bridges live on body.theme-*. A bridge is only emitted for
+    // names the stylesheet declares, so the two sets cannot both define one pair on one element.
+    const root = COMPAT_CSS.slice(COMPAT_CSS.indexOf(':root'));
+    for (const p of VAR_PAIRS) expect(root).not.toContain(`${p.tessera}: var(${p.obsidian})`);
+    expect(bridgeFor('.theme-dark { --text-normal: #fff; }')).toBe('');
+  });
+
+  it('bridges only the declared Obsidian variables, back onto Tessera tokens', () => {
+    const bridge = bridgeFor('.theme-dark { --background-primary: #111; --interactive-accent: #f0f; --font-text-size: 20px; }');
+    expect(bridge).toContain('body.theme-dark');
+    expect(bridge).toContain('--bg-primary: var(--background-primary);');
+    expect(bridge).toContain('--accent: var(--interactive-accent);');
+    expect(bridge).not.toContain('--bg-secondary');
+    // --font-text-size is set inline by the appearance settings, so it only maps forward.
+    expect(bridge).not.toContain('--font-size-text');
+  });
+
+  it('bridges the neutral ramp onto surfaces and text', () => {
+    const bridge = bridgeFor(':root { --color-base-00: #101010; --color-base-100: #eee; }');
+    expect(bridge).toContain('--bg-primary: var(--color-base-00);');
+    expect(bridge).toContain('--text-normal: var(--color-base-100);');
+  });
+
+  it('prepareCss strips remote imports and appends the bridge', () => {
+    const { css, removed } = prepareCss('@import url(https://e.test/x.css);\n.theme-light{--background-primary:#fff}');
+    expect(removed).toHaveLength(1);
+    expect(css).toContain('--bg-primary: var(--background-primary);');
+  });
+});
+
+describe('theme discovery', () => {
+  const files = {
+    '.tessera/themes/Folder theme/theme.css': '.theme-dark{--bg-primary:#000}',
+    '.tessera/themes/Folder theme/manifest.json': JSON.stringify({ name: 'Folder theme', version: '1.2.0', author: 'Ada' }),
+    '.tessera/themes/Flat.css': '.theme-dark{--bg-primary:#111}',
+    '.tessera/themes/Broken/manifest.json': '{not json',
+    '.tessera/themes/Broken/theme.css': 'body{}',
+    '.obsidian/themes/Minimal/theme.css': '.theme-dark{--background-primary:#222}',
+    '.obsidian/themes/Minimal/manifest.json': JSON.stringify({ name: 'Minimal', version: '9.9.9' }),
+    '.obsidian/themes/Nocss/manifest.json': '{}',
+  };
+
+  it('lists built-ins, vault themes and read-only Obsidian themes with source keys', async () => {
+    const themes = await discoverThemes(new MemoryFS('t', files));
+    expect(themes.filter((t) => t.source === 'builtin').map((t) => t.key)).toEqual(['builtin:paper', 'builtin:contrast', 'builtin:dusk']);
+    const byKey = Object.fromEntries(themes.map((t) => [t.key, t]));
+    expect(byKey['Folder theme']).toMatchObject({ source: 'vault', author: 'Ada', version: '1.2.0' });
+    expect(byKey['Flat'].source).toBe('vault');
+    expect(byKey['Broken'].source).toBe('vault'); // unreadable manifest is ignored, the stylesheet still loads
+    expect(byKey['obsidian:Minimal']).toMatchObject({ source: 'obsidian', version: '9.9.9' });
+    expect(byKey['obsidian:Nocss']).toBeUndefined();
+    expect(await byKey['Folder theme'].load()).toContain('#000');
+    expect(await byKey['obsidian:Minimal'].load()).toContain('--background-primary');
+  });
+
+  it('returns only built-ins for a vault without theme folders', async () => {
+    const themes = await discoverThemes(new MemoryFS('empty'));
+    expect(themes).toHaveLength(BUILTIN_THEMES.length);
+  });
+});
