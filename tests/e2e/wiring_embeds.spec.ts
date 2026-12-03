@@ -85,7 +85,7 @@ test.describe('wiring: embeds and backlinks in document', () => {
     await open(page, 'Wiring/Board.canvas');
     const card = page.locator('.cv-node[data-node-id="b1"]');
     await expect(card.locator('.cv-base .bs-root')).toBeAttached({ timeout: 15_000 });
-    await expect(card.locator('.bs-table')).toBeAttached({ timeout: 15_000 });
+    await expect(card.locator('.db-scroll[role=grid]')).toBeAttached({ timeout: 15_000 });
     await expect(card.locator('.cv-other')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/wiring/canvas-base-card.png' });
   });

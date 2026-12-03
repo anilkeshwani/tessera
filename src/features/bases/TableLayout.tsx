@@ -1,277 +1,908 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
-import type { App } from '@/core/app';
-import type { MenuItem } from '@/ui/api';
-import { Icon, VirtualList } from '@/ui/primitives';
-import { CellValue, FileNameCell } from './cell';
-import type { BaseController } from './controller';
-import { BUILTIN_SUMMARIES, toStr, type Column, type EvalResult, type ResultGroup, type ResultRow, type SummaryResult } from './engine';
-import { CellEditor, isEditable, rawValue, writeProperty } from './editors';
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { Icon } from '@/ui/primitives';
+import { deletePaths } from '@/features/core/fileActions';
+import { CellValue, Chip, FileNameCell } from './cell';
+import { toStr, type Column, type ResultGroup, type ResultRow, type SummaryResult } from './engine';
+import { CellEditor, isEditable, parseForType, rawText, rawValue } from './editors';
+import { HeaderMenu } from './HeaderMenu';
+import { BulkEditPopover } from './panels';
+import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
+import { calcShortLabel, calcsFor, columnWidths, editTessera, rowHeightOf, sameProperty, setCalculation, tesseraOptions, TYPE_ICONS } from './viewOptions';
 
-const ROW_HEIGHTS: Record<string, number> = { short: 28, medium: 36, tall: 52, 'extra tall': 72 };
-const DEFAULT_WIDTH = 160;
-const FIRST_WIDTH = 240;
+const GUTTER = 34;
+const HEAD_H = 34;
+const FOOT_H = 34;
+const NEW_ROW_H = 34;
+const GROUP_H = 42;
+const MIN_W = 72;
 
-type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow };
-
-export interface LayoutProps {
-  app: App;
-  ctl: BaseController;
-  result: EvalResult;
-  sourcePath: string;
-  embed?: boolean;
+function defaultWidth(info: ColumnInfo): number {
+  if (info.index === 0) return 280;
+  switch (info.type) {
+    case 'checkbox': return 130;
+    case 'number': return 130;
+    case 'date': return 150;
+    case 'datetime': return 190;
+    default: return 190;
+  }
 }
 
-export function summaryText(s: SummaryResult | undefined): string {
-  if (!s || s.value === null) return '';
-  return typeof s.value === 'number' ? String(Math.round(s.value * 1000) / 1000) : toStr(s.value);
+type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean; key: string } | { kind: 'row'; row: ResultRow };
+type CellPos = { path: string; col: string };
+
+/** Writes several properties of one note in a single frontmatter update. */
+function writeProps(app: LayoutProps['app'], path: string, values: Record<string, unknown>): Promise<void> {
+  return app.files.processFrontmatter(path, (fm) => {
+    for (const [k, v] of Object.entries(values)) {
+      if (v === undefined) delete fm[k];
+      else fm[k] = v;
+    }
+  });
 }
 
+/**
+ * Spreadsheet-style table. One scroller holds a sticky header, a sticky first column and a body
+ * that renders only the rows and columns in view, so 10,000 rows cost the same as 40.
+ */
 export function TableLayout(props: LayoutProps) {
-  const [editing, setEditing] = createSignal<{ path: string; col: string } | null>(null);
-  const [collapsed, setCollapsed] = createSignal<Set<string>>(new Set());
+  let scroller!: HTMLDivElement;
+  const [scrollTop, setScrollTop] = createSignal(0);
+  const [scrollLeft, setScrollLeft] = createSignal(0);
+  const [viewH, setViewH] = createSignal(600);
+  const [viewW, setViewW] = createSignal(1000);
+  const [focus, setFocus] = createSignal<CellPos | null>(null);
+  const [anchor, setAnchor] = createSignal<CellPos | null>(null);
+  const [editing, setEditing] = createSignal<(CellPos & { initial?: string }) | null>(null);
+  const [selected, setSelected] = createSignal<Set<string>>(new Set());
   const [dragWidth, setDragWidth] = createSignal<{ id: string; w: number } | null>(null);
-  const [dropTarget, setDropTarget] = createSignal<string | null>(null);
+  const [dragCol, setDragCol] = createSignal<string | null>(null);
+  const [dropBefore, setDropBefore] = createSignal<string | null>(null);
+  const [headerMenu, setHeaderMenu] = createSignal<{ info: ColumnInfo | null; el: HTMLElement } | null>(null);
+  const [bulkEdit, setBulkEdit] = createSignal<HTMLElement | null>(null);
+  const [pendingTitle, setPendingTitle] = createSignal<string | null>(null);
 
   const view = () => props.ctl.view();
-  const rowHeight = () => {
-    const h = view()?.rowHeight;
-    return typeof h === 'number' ? h : (ROW_HEIGHTS[String(h)] ?? ROW_HEIGHTS.medium);
-  };
-  const columns = () => props.result.columns;
+  const rowH = () => rowHeightOf(view());
+  const infos = createMemo(() => columnInfos(props));
+  const wrapSet = createMemo(() => new Set(tesseraOptions(view()).wrap ?? []));
+  const collapsedSet = createMemo(() => new Set(tesseraOptions(view()).collapsed ?? []));
+
   const widths = createMemo(() => {
-    const sizes = (view()?.columnSize ?? {}) as Record<string, number>;
+    const sizes = columnWidths(view());
     const drag = dragWidth();
-    return columns().map((c, i) => (drag?.id === c.id ? drag.w : (sizes[c.id] ?? (i === 0 ? FIRST_WIDTH : DEFAULT_WIDTH))));
+    return infos().map((info) => (drag?.id === info.col.id ? drag.w : Math.max(MIN_W, sizes[info.col.id] ?? defaultWidth(info))));
   });
-  const template = () => widths().map((w) => `${w}px`).join(' ');
-  const totalWidth = () => widths().reduce((a, b) => a + b, 0);
+  /** Left edge of each column, measured from the end of the gutter. */
+  const lefts = createMemo(() => {
+    const w = widths();
+    const out = new Array<number>(w.length + 1);
+    out[0] = 0;
+    for (let i = 0; i < w.length; i++) out[i + 1] = out[i] + w[i];
+    return out;
+  });
+  const totalW = () => GUTTER + lefts()[widths().length] + 120;
 
   const items = createMemo<Item[]>(() => {
     const r = props.result;
     if (!r.groups) return r.rows.map((row) => ({ kind: 'row', row }));
     const out: Item[] = [];
-    const closed = collapsed();
+    const closed = collapsedSet();
     for (const g of r.groups) {
       const isClosed = closed.has(g.label);
-      out.push({ kind: 'group', group: g, collapsed: isClosed });
+      out.push({ kind: 'group', group: g, collapsed: isClosed, key: g.label });
       if (!isClosed) for (const row of g.rows) out.push({ kind: 'row', row });
     }
     return out;
   });
+  const offsets = createMemo(() => {
+    const list = items();
+    const out = new Float64Array(list.length + 1);
+    const h = rowH();
+    for (let i = 0; i < list.length; i++) out[i + 1] = out[i] + (list[i].kind === 'group' ? GROUP_H : h);
+    return out;
+  });
+  const bodyH = () => offsets()[items().length];
+  const rowIndex = createMemo(() => {
+    const m = new Map<string, number>();
+    items().forEach((it, i) => it.kind === 'row' && m.set(it.row.path, i));
+    return m;
+  });
+  const rowPaths = createMemo(() => items().flatMap((it) => (it.kind === 'row' ? [it.row.path] : [])));
+  const colIds = createMemo(() => infos().map((i) => i.col.id));
 
-  const hasSummaries = () => props.result.summaries.some((s) => s !== undefined);
-  const sortRule = () => view()?.sort?.[0];
+  const range = createMemo(() => {
+    const o = offsets();
+    const n = items().length;
+    if (!n) return { start: 0, end: 0 };
+    const y0 = Math.max(0, scrollTop() - HEAD_H);
+    const y1 = y0 + viewH();
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (o[mid] <= y0) lo = mid;
+      else hi = mid - 1;
+    }
+    let end = lo;
+    while (end < n && o[end] < y1) end++;
+    return { start: Math.max(0, lo - 6), end: Math.min(n, end + 6) };
+  });
+  const visibleItems = createMemo(() => {
+    const { start, end } = range();
+    const list = items();
+    const out: { item: Item; index: number }[] = [];
+    for (let i = start; i < end; i++) out.push({ item: list[i], index: i });
+    return out;
+  });
+  /** Columns after the first that intersect the viewport, plus a few on each side. */
+  const colRange = createMemo(() => {
+    const l = lefts();
+    const n = widths().length;
+    if (n <= 1) return { start: 1, end: n };
+    const x0 = scrollLeft();
+    const x1 = x0 + viewW();
+    let start = 1;
+    while (start < n && l[start + 1] < x0) start++;
+    let end = start;
+    while (end < n && l[end] < x1) end++;
+    return { start: Math.max(1, start - 2), end: Math.min(n, end + 2) };
+  });
+  const visibleCols = createMemo(() => infos().slice(colRange().start, colRange().end));
+  const leadSpace = () => lefts()[colRange().start] - lefts()[1];
+  const firstW = () => widths()[0] ?? 0;
 
-  const order = (): string[] => columns().map((c) => c.id);
-  const setSort = (id: string, direction: 'ASC' | 'DESC') => props.ctl.editView((v) => (v.sort = [{ property: id, direction }]));
+  onMount(() => {
+    const measure = () => {
+      setViewH(scroller.clientHeight);
+      setViewW(scroller.clientWidth);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        batch(() => {
+          setScrollTop(scroller.scrollTop);
+          setScrollLeft(scroller.scrollLeft);
+        });
+      });
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    const onCopy = (e: ClipboardEvent) => {
+      if (!scroller.contains(document.activeElement) || editing() || !focus()) return;
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', copyText());
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (!scroller.contains(document.activeElement) || editing() || !focus()) return;
+      const text = e.clipboardData?.getData('text/plain');
+      if (text === undefined) return;
+      e.preventDefault();
+      void paste(text);
+    };
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('paste', onPaste);
+    onCleanup(() => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+      scroller.removeEventListener('scroll', onScroll);
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('paste', onPaste);
+    });
+  });
+
+  // Rows come back as new objects after every write, so focus and selection are kept by path and
+  // column id. A focused row that leaves the view drops the focus.
+  createEffect(
+    on(rowIndex, (idx) => {
+      const f = focus();
+      if (f && !idx.has(f.path)) setFocus(null);
+      const sel = selected();
+      if ([...sel].some((p) => !idx.has(p))) setSelected(new Set([...sel].filter((p) => idx.has(p))));
+      const pending = pendingTitle();
+      if (pending && idx.has(pending)) {
+        setPendingTitle(null);
+        const first = colIds()[0];
+        if (first === 'file.name') {
+          setFocus({ path: pending, col: first });
+          scrollToCell({ path: pending, col: first });
+          setEditing({ path: pending, col: first });
+        }
+      }
+    }),
+  );
+
+  const cellEl = (p: CellPos) => scroller?.querySelector<HTMLElement>(`[data-path="${CSS.escape(p.path)}"] [data-col="${CSS.escape(p.col)}"]`) ?? null;
+  const infoOf = (id: string) => infos().find((i) => i.col.id === id);
+  const rowOf = (path: string): ResultRow | undefined => {
+    const i = rowIndex().get(path);
+    const it = i === undefined ? undefined : items()[i];
+    return it?.kind === 'row' ? it.row : undefined;
+  };
+
+  const scrollToCell = (p: CellPos) => {
+    const i = rowIndex().get(p.path);
+    if (i === undefined) return;
+    const top = offsets()[i] + HEAD_H;
+    const bottom = offsets()[i + 1] + HEAD_H;
+    const visTop = scroller.scrollTop + HEAD_H;
+    const visBottom = scroller.scrollTop + scroller.clientHeight - FOOT_H;
+    if (top < visTop) scroller.scrollTop = top - HEAD_H;
+    else if (bottom > visBottom) scroller.scrollTop = bottom - scroller.clientHeight + FOOT_H;
+    const c = colIds().indexOf(p.col);
+    if (c > 0) {
+      const sticky = GUTTER + firstW();
+      const left = GUTTER + lefts()[c];
+      const right = GUTTER + lefts()[c + 1];
+      if (left - sticky < scroller.scrollLeft) scroller.scrollLeft = left - sticky;
+      else if (right > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = right - scroller.clientWidth;
+    } else if (c === 0) scroller.scrollLeft = 0;
+  };
+
+  const moveFocus = (dr: number, dc: number, extend = false) => {
+    const f = focus();
+    const paths = rowPaths();
+    const ids = colIds();
+    if (!paths.length || !ids.length) return;
+    if (!f) {
+      setFocus({ path: paths[0], col: ids[0] });
+      setAnchor(null);
+      return;
+    }
+    let r = paths.indexOf(f.path);
+    let c = ids.indexOf(f.col);
+    c += dc;
+    if (c >= ids.length) {
+      c = dc > 0 && !extend && Math.abs(dc) === 1 && dr === 0 ? 0 : ids.length - 1;
+      if (c === 0) r += 1;
+    } else if (c < 0) {
+      c = 0;
+    }
+    r = Math.max(0, Math.min(paths.length - 1, r + dr));
+    const next = { path: paths[r], col: ids[c] };
+    if (extend) {
+      if (!anchor()) setAnchor(f);
+    } else setAnchor(null);
+    setFocus(next);
+    scrollToCell(next);
+  };
+
+  /** Row and column index bounds of the selected range, or of the focused cell alone. */
+  const rangeBounds = createMemo(() => {
+    const f = focus();
+    if (!f) return null;
+    const a = anchor() ?? f;
+    const paths = rowPaths();
+    const ids = colIds();
+    const r0 = paths.indexOf(a.path);
+    const r1 = paths.indexOf(f.path);
+    const c0 = ids.indexOf(a.col);
+    const c1 = ids.indexOf(f.col);
+    if (r0 < 0 || r1 < 0 || c0 < 0 || c1 < 0) return null;
+    return { r0: Math.min(r0, r1), r1: Math.max(r0, r1), c0: Math.min(c0, c1), c1: Math.max(c0, c1) };
+  });
+  const rangePaths = createMemo(() => {
+    const b = rangeBounds();
+    return b && anchor() ? new Set(rowPaths().slice(b.r0, b.r1 + 1)) : null;
+  });
+  const inRange = (path: string, colIdx: number) => {
+    const b = rangeBounds();
+    const set = rangePaths();
+    return !!b && !!set && set.has(path) && colIdx >= b.c0 && colIdx <= b.c1;
+  };
+
+  const cellCopyText = (row: ResultRow, info: ColumnInfo): string => {
+    if (info.type === 'title') return row.file.rec.basename;
+    if (info.col.kind === 'note') return rawText(rawValue(row, info.col.name));
+    return toStr(row.cells[info.index]);
+  };
+  const copyText = (): string => {
+    const b = rangeBounds();
+    if (!b) return '';
+    const paths = rowPaths().slice(b.r0, b.r1 + 1);
+    const cols = infos().slice(b.c0, b.c1 + 1);
+    return paths.map((p) => cols.map((info) => cellCopyText(rowOf(p)!, info).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+  };
+
+  const paste = async (text: string) => {
+    const f = focus();
+    if (!f || !props.ctl.writable()) return;
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
+    const paths = rowPaths();
+    const ids = colIds();
+    const r0 = paths.indexOf(f.path);
+    const c0 = ids.indexOf(f.col);
+    // A single copied value fills the whole selected range, as in spreadsheets.
+    const b = rangeBounds();
+    const single = lines.length === 1 && lines[0].length === 1 && b && anchor();
+    const rows = single ? b!.r1 - b!.r0 + 1 : lines.length;
+    const cols = single ? b!.c1 - b!.c0 + 1 : Math.max(...lines.map((l) => l.length));
+    const startR = single ? b!.r0 : r0;
+    const startC = single ? b!.c0 : c0;
+    let skipped = 0;
+    const writes: Promise<void>[] = [];
+    for (let i = 0; i < rows && startR + i < paths.length; i++) {
+      const row = rowOf(paths[startR + i]);
+      if (!row) continue;
+      const values: Record<string, unknown> = {};
+      for (let j = 0; j < cols && startC + j < ids.length; j++) {
+        const info = infos()[startC + j];
+        const t = single ? lines[0][0] : (lines[i]?.[j] ?? '');
+        if (info.type === 'title' || !isEditable(info.col, row, info.type)) {
+          skipped++;
+          continue;
+        }
+        const v = parseForType(info.type, t);
+        if (v === null) skipped++;
+        else values[info.col.name] = v;
+      }
+      if (Object.keys(values).length) writes.push(writeProps(props.app, row.path, values));
+    }
+    try {
+      await Promise.all(writes);
+    } catch (e) {
+      props.app.ui.notice(`Could not paste: ${(e as Error).message}`, { kind: 'error' });
+    }
+    if (skipped) props.app.ui.notice(`${skipped} ${skipped === 1 ? 'cell was' : 'cells were'} read-only or did not fit the property type`);
+  };
+
+  const clearRange = async () => {
+    const b = rangeBounds();
+    if (!b || !props.ctl.writable()) return;
+    const paths = rowPaths().slice(b.r0, b.r1 + 1);
+    const cols = infos().slice(b.c0, b.c1 + 1);
+    await Promise.all(
+      paths.map((p) => {
+        const row = rowOf(p)!;
+        const values: Record<string, unknown> = {};
+        for (const info of cols) if (info.type !== 'title' && isEditable(info.col, row, info.type)) values[info.col.name] = undefined;
+        return Object.keys(values).length ? writeProps(props.app, p, values) : Promise.resolve();
+      }),
+    ).catch((e: Error) => props.app.ui.notice(`Could not clear: ${e.message}`, { kind: 'error' }));
+  };
+
+  const toggleCheckbox = (row: ResultRow, info: ColumnInfo) => {
+    const cur = rawValue(row, info.col.name) === true;
+    void writeProps(props.app, row.path, { [info.col.name]: !cur }).catch((e: Error) => props.app.ui.notice(`Could not save: ${e.message}`, { kind: 'error' }));
+  };
+
+  const startEdit = (p: CellPos, initial?: string) => {
+    const row = rowOf(p.path);
+    const info = infoOf(p.col);
+    if (!row || !info || !props.ctl.writable()) return;
+    if (!isEditable(info.col, row, info.type)) return;
+    if (info.type === 'checkbox') return toggleCheckbox(row, info);
+    scrollToCell(p);
+    setEditing({ ...p, initial });
+  };
+
+  const finishEdit = (move?: 'right' | 'left' | 'down' | null) => {
+    setEditing(null);
+    scroller.focus({ preventScroll: true });
+    if (move === 'right') moveFocus(0, 1);
+    else if (move === 'left') moveFocus(0, -1);
+    else if (move === 'down') moveFocus(1, 0);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (editing() || e.defaultPrevented) return;
+    if ((e.target as HTMLElement).closest('input, textarea, select, button, a')) {
+      if (!(e.target as HTMLElement).classList.contains('db-row-check')) return;
+    }
+    const mod = e.metaKey || e.ctrlKey;
+    const f = focus();
+    switch (e.key) {
+      case 'ArrowDown': e.preventDefault(); return moveFocus(mod ? 1e9 : 1, 0, e.shiftKey);
+      case 'ArrowUp': e.preventDefault(); return moveFocus(mod ? -1e9 : -1, 0, e.shiftKey);
+      case 'ArrowRight': e.preventDefault(); return moveFocus(0, mod ? 1e9 : 1, e.shiftKey);
+      case 'ArrowLeft': e.preventDefault(); return moveFocus(0, mod ? -1e9 : -1, e.shiftKey);
+      case 'Tab':
+        if (!f) return;
+        e.preventDefault();
+        return moveFocus(0, e.shiftKey ? -1 : 1);
+      case 'Enter':
+        if (!f) return;
+        e.preventDefault();
+        if (e.shiftKey || mod) return props.peek(f.path);
+        return startEdit(f);
+      case 'Escape':
+        if (anchor()) {
+          e.preventDefault();
+          e.stopPropagation();
+          setAnchor(null);
+        } else if (selected().size) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSelected(new Set<string>());
+        }
+        return;
+      case 'Backspace':
+      case 'Delete':
+        if (!f) return;
+        e.preventDefault();
+        return void clearRange();
+      case ' ':
+        if (!f) return;
+        if (infoOf(f.col)?.type === 'checkbox') {
+          e.preventDefault();
+          return startEdit(f);
+        }
+        if (e.shiftKey) {
+          e.preventDefault();
+          return props.peek(f.path);
+        }
+    }
+    if (f && !mod && !e.altKey && e.key.length === 1) {
+      const t = infoOf(f.col)?.type;
+      if (t && t !== 'checkbox' && t !== 'date' && t !== 'datetime') {
+        e.preventDefault();
+        startEdit(f, e.key);
+      }
+    }
+  };
+
+  const onCellDown = (e: MouseEvent, p: CellPos) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('a, button, input, .db-check')) return;
+    const f = focus();
+    if (e.shiftKey && f) {
+      if (!anchor()) setAnchor(f);
+      setFocus(p);
+    } else {
+      setAnchor(null);
+      if (f && f.path === p.path && f.col === p.col && !editing()) {
+        e.preventDefault();
+        scroller.focus({ preventScroll: true });
+        startEdit(p);
+        return;
+      }
+      setFocus(p);
+    }
+    e.preventDefault();
+    scroller.focus({ preventScroll: true });
+  };
+
+  // ---- columns ----
+
   const moveColumn = (id: string, before: string | null) => {
-    const ids = order().filter((x) => x !== id);
+    const ids = colIds().filter((x) => x !== id);
     const at = before === null ? ids.length : ids.indexOf(before);
     ids.splice(at < 0 ? ids.length : at, 0, id);
     props.ctl.editView((v) => (v.order = ids));
   };
 
-  const headerMenu = (col: Column, ev: MouseEvent) => {
-    const ids = order();
-    const i = ids.indexOf(col.id);
-    const customs = Object.keys(props.ctl.def().summaries);
-    const summaryItems: MenuItem[] = [
-      { label: 'None', checked: !col.summary, onClick: () => props.ctl.editView((v) => { if (v.summaries) delete v.summaries[col.id]; }) },
-      ...[...BUILTIN_SUMMARIES, ...customs].map((name) => ({
-        label: name,
-        checked: col.summary === name,
-        onClick: () => props.ctl.editView((v) => ((v.summaries ??= {})[col.id] = name)),
-      })),
-    ];
-    props.app.ui.menu(
-      [
-        { label: 'Sort ascending', icon: 'sort-asc', onClick: () => setSort(col.id, 'ASC') },
-        { label: 'Sort descending', icon: 'sort-desc', onClick: () => setSort(col.id, 'DESC') },
-        { type: 'separator' },
-        { label: 'Group by this property', icon: 'layers', onClick: () => props.ctl.editView((v) => (v.groupBy = { property: col.id, direction: 'ASC' })) },
-        { label: 'Summary', icon: 'sliders-horizontal', submenu: summaryItems },
-        { type: 'separator' },
-        { label: 'Move left', icon: 'arrow-left', disabled: i <= 0, onClick: () => moveColumn(col.id, ids[i - 1]) },
-        { label: 'Move right', icon: 'arrow-right', disabled: i >= ids.length - 1, onClick: () => moveColumn(col.id, ids[i + 2] ?? null) },
-        { label: 'Hide property', icon: 'eye-off', onClick: () => props.ctl.editView((v) => (v.order = ids.filter((x) => x !== col.id))) },
-      ],
-      ev,
-    );
-  };
-
-  const startResize = (col: Column, idx: number, ev: PointerEvent) => {
+  const startResize = (info: ColumnInfo, ev: PointerEvent) => {
     ev.preventDefault();
     ev.stopPropagation();
     const target = ev.currentTarget as HTMLElement;
     target.setPointerCapture(ev.pointerId);
     const startX = ev.clientX;
-    const startW = widths()[idx];
-    const move = (e: PointerEvent) => setDragWidth({ id: col.id, w: Math.max(60, Math.round(startW + e.clientX - startX)) });
+    const startW = widths()[info.index];
+    const move = (e: PointerEvent) => setDragWidth({ id: info.col.id, w: Math.max(MIN_W, Math.round(startW + e.clientX - startX)) });
     const up = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
       const w = dragWidth();
       setDragWidth(null);
-      if (w) props.ctl.editView((v) => (v.columnSize = { ...((v.columnSize as Record<string, number>) ?? {}), [col.id]: w.w }));
+      if (w && w.w !== startW) props.ctl.editView((v) => (v.columnSize = { ...columnWidths(v), [info.col.id]: w.w }));
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
   };
 
-  const toggleCheck = (row: ResultRow, col: Column, next: boolean) => void writeProperty(props.app, row.path, col.name, next);
+  const sortOf = (id: string) => view()?.sort?.find((s) => s.property === id);
 
-  const renderCell = (row: ResultRow, col: Column, idx: number) => {
-    const isEditing = () => editing()?.path === row.path && editing()?.col === col.id;
-    const editable = isEditable(col, row);
-    const value = () => row.cells[idx];
+  // ---- selection ----
+
+  const allSelected = () => rowPaths().length > 0 && selected().size === rowPaths().length;
+  const toggleRow = (path: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(path)) n.delete(path);
+      else n.add(path);
+      return n;
+    });
+  const toggleAll = () => setSelected(allSelected() ? new Set<string>() : new Set(rowPaths()));
+  const deleteSelected = async () => {
+    const paths = [...selected()];
+    if (!paths.length) return;
+    if (paths.length === 1 || !props.app.settings.store.files.confirmDelete) {
+      if (paths.length > 1 && !(await props.app.ui.confirm({ title: `Delete ${paths.length} pages?`, confirmLabel: 'Delete', danger: true }))) return;
+    }
+    await deletePaths(props.app, paths);
+    setSelected(new Set<string>());
+  };
+
+  const toggleGroup = (key: string) =>
+    props.ctl.editView((v) =>
+      editTessera(v, (t) => {
+        const s = new Set(t.collapsed ?? []);
+        if (s.has(key)) s.delete(key);
+        else s.add(key);
+        t.collapsed = [...s];
+      }),
+    );
+
+  const calcMenu = (info: ColumnInfo, e: MouseEvent) => {
+    const current = info.col.summary;
+    props.app.ui.menu(
+      [
+        { label: 'None', checked: !current, onClick: () => props.ctl.edit((d) => { const v = d.views[props.ctl.viewIndex()]; if (v) setCalculation(d, v, info.col.id, null); }) },
+        { type: 'separator' },
+        ...calcsFor(info.type).map((c) => ({
+          label: c.label,
+          checked: current === c.name,
+          onClick: () => props.ctl.edit((d) => { const v = d.views[props.ctl.viewIndex()]; if (v) setCalculation(d, v, info.col.id, c.name); }),
+        })),
+      ],
+      e,
+    );
+  };
+
+  const newRow = async () => {
+    const path = await props.ctl.createNote();
+    if (!path) return;
+    setPendingTitle(path);
+    // A page that does not match the view's filters never shows up here; show it in the peek instead.
+    setTimeout(() => {
+      if (pendingTitle() === path) {
+        setPendingTitle(null);
+        props.app.ui.notice('The new page does not match the filters of this view');
+        props.peek(path);
+      }
+    }, 2000);
+  };
+
+  // ---- rendering ----
+
+  const sumCell = (s: SummaryResult | undefined, info: ColumnInfo) => (
+    <Show when={s && s.value !== null}>
+      <span class="db-calc-label">{calcShortLabel(s!.name)}</span>
+      <span class="db-calc-value">{summaryText(s, info)}</span>
+    </Show>
+  );
+
+  const Cell = (p: { row: ResultRow; info: ColumnInfo; sticky?: boolean }) => {
+    const id = p.info.col.id;
+    const pos = { path: p.row.path, col: id };
+    const isFocused = () => focus()?.path === p.row.path && focus()?.col === id;
+    const isEditing = () => editing()?.path === p.row.path && editing()?.col === id;
+    const editable = () => props.ctl.writable() && isEditable(p.info.col, p.row, p.info.type);
+    let el!: HTMLDivElement;
+    const t = p.info.type;
     return (
       <div
-        class="bs-cell"
-        classList={{ 'is-editing': isEditing(), 'is-editable': editable, 'is-first': idx === 0 }}
-        role="gridcell"
-        tabIndex={0}
-        onDblClick={() => editable && col.id !== 'file.name' && setEditing({ path: row.path, col: col.id })}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && editable && !isEditing()) {
-            e.preventDefault();
-            setEditing({ path: row.path, col: col.id });
-          }
+        ref={el}
+        class={`db-td is-${t}`}
+        classList={{
+          'is-first': p.sticky,
+          'is-focused': isFocused(),
+          'is-editing': isEditing(),
+          'is-in-range': inRange(p.row.path, p.info.index),
+          'is-wrap': wrapSet().has(id),
+          'is-readonly': !editable() && t !== 'title',
         }}
+        role="gridcell"
+        data-col={id}
+        aria-selected={isFocused()}
+        style={{ width: `${widths()[p.info.index]}px` }}
+        onMouseDown={(e) => onCellDown(e, pos)}
+        onDblClick={() => !isEditing() && startEdit(pos)}
       >
         <Show
-          when={!isEditing()}
-          fallback={<CellEditor app={props.app} ctl={props.ctl} row={row} column={col} onDone={() => setEditing(null)} />}
+          when={!(isEditing() && (t === 'text' || t === 'number' || t === 'url' || t === 'title'))}
+          fallback={<CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={finishEdit} />}
         >
-          <Show
-            when={col.id !== 'file.name'}
-            fallback={<FileNameCell file={row.file} app={props.app} />}
-          >
+          <Show when={t === 'title'} fallback={
             <Show
-              when={editable && typeof rawValue(row, col.name) === 'boolean'}
-              fallback={<CellValue value={value()} app={props.app} sourcePath={props.sourcePath} columnId={col.id} />}
+              when={t === 'checkbox' && editable()}
+              fallback={<div class="db-cell-content"><CellValue value={p.row.cells[p.info.index]} app={props.app} sourcePath={props.sourcePath} type={t} numberFormat={p.info.numberFormat} color={p.info.color} /></div>}
             >
-              <input type="checkbox" class="bs-check" checked={rawValue(row, col.name) === true} onChange={(e) => toggleCheck(row, col, e.currentTarget.checked)} />
+              <button
+                type="button"
+                class="db-check"
+                classList={{ 'is-on': rawValue(p.row, p.info.col.name) === true }}
+                role="checkbox"
+                aria-checked={rawValue(p.row, p.info.col.name) === true}
+                aria-label={p.info.col.label}
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleCheckbox(p.row, p.info);
+                }}
+              >
+                <Show when={rawValue(p.row, p.info.col.name) === true}><Icon name="check" size={12} strokeWidth={3} /></Show>
+              </button>
             </Show>
+          }>
+            <div class="db-title-cell">
+              <Icon name="file-text" size={15} class="db-title-icon" />
+              <FileNameCell file={p.row.file} app={props.app} onOpen={(path) => props.peek(path)} />
+              <button
+                type="button"
+                class="db-open-btn"
+                tabIndex={-1}
+                title="Open in side peek (Cmd-click opens a new tab)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (e.metaKey || e.ctrlKey) void props.app.workspace.openFile(p.row.path, { target: 'tab' });
+                  else props.peek(p.row.path);
+                }}
+              >
+                <Icon name="panel-right-open" size={13} />
+                <span>Open</span>
+              </button>
+            </div>
+          </Show>
+          <Show when={isEditing() && (t === 'date' || t === 'datetime' || t === 'select' || t === 'multiselect' || t === 'tags')}>
+            <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={finishEdit} />
           </Show>
         </Show>
       </div>
     );
   };
 
-  const summaryCells = (summaries: (SummaryResult | undefined)[]) => (
-    <For each={columns()}>
-      {(col, i) => (
-        <div class="bs-cell bs-summary-cell" classList={{ 'is-first': i() === 0 }} title={summaries[i()]?.name}>
-          <Show when={summaries[i()]}>
-            <span class="bs-summary-name">{summaries[i()]!.name}</span> {summaryText(summaries[i()])}
-          </Show>
+  const RowView = (p: { row: ResultRow }) => {
+    const isSel = () => selected().has(p.row.path);
+    const first = () => infos()[0];
+    return (
+      <div class="db-tr" classList={{ 'is-selected': isSel() }} role="row" data-path={p.row.path} style={{ height: `${rowH()}px`, width: `${totalW()}px` }}>
+        <div class="db-gutter" classList={{ 'is-visible': isSel() || selected().size > 0 }}>
+          <button type="button" class="db-check db-row-check" classList={{ 'is-on': isSel() }} role="checkbox" aria-checked={isSel()} aria-label="Select row" tabIndex={-1} onClick={() => toggleRow(p.row.path)}>
+            <Show when={isSel()}><Icon name="check" size={12} strokeWidth={3} /></Show>
+          </button>
         </div>
-      )}
-    </For>
-  );
+        <Show when={first()}>{(info) => <Cell row={p.row} info={info()} sticky />}</Show>
+        <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
+        <For each={visibleCols()}>{(info) => <Cell row={p.row} info={info} />}</For>
+      </div>
+    );
+  };
+
+  const GroupRow = (p: { item: Extract<Item, { kind: 'group' }> }) => {
+    const g = p.item.group;
+    const groupInfo = () => {
+      const id = view()?.groupBy?.property;
+      return infos().find((i) => sameProperty(i.col.id, id));
+    };
+    const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '');
+    return (
+      <div class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
+        <div class="db-group-head" style={{ width: `${GUTTER + firstW()}px` }}>
+          <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(p.item.key)}>
+            <Icon name="chevron-right" size={14} class={`db-group-chevron${!p.item.collapsed ? ' is-open' : ''}`} />
+            <Show when={chipLike() && g.key !== null} fallback={<span class="db-group-label">{g.label}</span>}>
+              <Chip label={g.label} color={groupInfo()?.color(g.label) ?? 'gray'} />
+            </Show>
+            <span class="db-group-count">{g.rows.length}</span>
+          </button>
+        </div>
+        <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
+        <For each={visibleCols()}>
+          {(info) => (
+            <div class="db-td db-group-calc" style={{ width: `${widths()[info.index]}px` }}>
+              {sumCell(g.summaries[info.index], info)}
+            </div>
+          )}
+        </For>
+      </div>
+    );
+  };
+
+  const hasCalcs = () => props.result.summaries.some((s) => s !== undefined) || !props.embed;
+  const embedHeight = () => {
+    const content = HEAD_H + bodyH() + (props.ctl.writable() ? NEW_ROW_H : 0) + (hasCalcs() ? FOOT_H : 0) + 2;
+    return Math.min(content, 460);
+  };
 
   return (
-    <div
-      class="bs-table-scroll"
-      classList={{ 'is-embed': props.embed }}
-      onScroll={(e) => e.currentTarget.style.setProperty('--bs-sx', `${e.currentTarget.scrollLeft}px`)}
-    >
-      <div class="bs-table" role="grid" style={{ 'min-width': `${totalWidth()}px` }}>
-        <div class="bs-row bs-header" role="row" style={{ 'grid-template-columns': template(), height: '34px' }}>
-          <For each={columns()}>
-            {(col, i) => (
-              <div
-                class="bs-cell bs-head-cell"
-                classList={{ 'is-first': i() === 0, 'is-drop': dropTarget() === col.id }}
-                role="columnheader"
-                draggable={true}
-                onDragStart={(e) => e.dataTransfer?.setData('text/bases-column', col.id)}
-                onDragOver={(e) => {
-                  if (e.dataTransfer?.types.includes('text/bases-column')) {
-                    e.preventDefault();
-                    setDropTarget(col.id);
-                  }
-                }}
-                onDragLeave={() => setDropTarget(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDropTarget(null);
-                  const id = e.dataTransfer?.getData('text/bases-column');
-                  if (id && id !== col.id) moveColumn(id, col.id);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  headerMenu(col, e);
-                }}
+    <div class="db-table-wrap" classList={{ 'is-embed': props.embed }}>
+      <div
+        ref={scroller}
+        class="db-scroll"
+        classList={{ 'is-scrolled-x': scrollLeft() > 0 }}
+        role="grid"
+        aria-rowcount={rowPaths().length}
+        aria-colcount={infos().length}
+        aria-label="Database table"
+        tabIndex={0}
+        style={{ height: props.embed ? `${embedHeight()}px` : undefined }}
+        onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          if (e.target === scroller && !focus() && rowPaths().length) setFocus({ path: rowPaths()[0], col: colIds()[0] });
+        }}
+      >
+        <div class="db-grid" style={{ width: `${totalW()}px` }}>
+          <div class="db-thead" role="row" style={{ height: `${HEAD_H}px`, width: `${totalW()}px` }}>
+            <div class="db-gutter is-head" classList={{ 'is-visible': selected().size > 0 }}>
+              <button type="button" class="db-check db-row-check" classList={{ 'is-on': allSelected(), 'is-mixed': selected().size > 0 && !allSelected() }} role="checkbox" aria-checked={allSelected()} aria-label="Select all rows" tabIndex={-1} onClick={toggleAll}>
+                <Show when={selected().size > 0}><Icon name={allSelected() ? 'check' : 'minus'} size={12} strokeWidth={3} /></Show>
+              </button>
+            </div>
+            <For each={[...(infos()[0] ? [infos()[0]] : []), ...visibleCols()]}>
+              {(info) => {
+                const id = info.col.id;
+                return (
+                  <>
+                    <Show when={info.index > 0 && info.index === colRange().start}>
+                      <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
+                    </Show>
+                    <div
+                      class="db-th"
+                      classList={{
+                        'is-first': info.index === 0,
+                        'is-drop-before': dropBefore() === id && dragCol() !== id,
+                        'is-dragging': dragCol() === id,
+                        'is-resizing': dragWidth()?.id === id,
+                        'is-number': info.type === 'number',
+                      }}
+                      role="columnheader"
+                      data-col={id}
+                      aria-sort={sortOf(id) ? (sortOf(id)!.direction === 'ASC' ? 'ascending' : 'descending') : undefined}
+                      style={{ width: `${widths()[info.index]}px` }}
+                      draggable={props.ctl.writable() && info.index > 0}
+                      onDragStart={(e) => {
+                        e.dataTransfer?.setData('text/x-tessera-column', id);
+                        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                        setDragCol(id);
+                      }}
+                      onDragEnd={() => {
+                        setDragCol(null);
+                        setDropBefore(null);
+                      }}
+                      onDragOver={(e) => {
+                        if (!dragCol() || info.index === 0) return;
+                        e.preventDefault();
+                        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        const after = e.clientX > r.left + r.width / 2;
+                        setDropBefore(after ? (colIds()[info.index + 1] ?? '__end') : id);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const moving = dragCol();
+                        const before = dropBefore();
+                        setDragCol(null);
+                        setDropBefore(null);
+                        if (moving && before && before !== moving) moveColumn(moving, before === '__end' ? null : before);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        class="db-th-btn"
+                        aria-haspopup="dialog"
+                        onClick={(e) => setHeaderMenu({ info, el: e.currentTarget.parentElement as HTMLElement })}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setHeaderMenu({ info, el: e.currentTarget.parentElement as HTMLElement });
+                        }}
+                      >
+                        <Icon name={TYPE_ICONS[info.type]} size={14} class="db-th-icon" />
+                        <span class="db-th-label">{info.col.label}</span>
+                        <Show when={sortOf(id)}>
+                          <Icon name={sortOf(id)!.direction === 'DESC' ? 'arrow-down' : 'arrow-up'} size={12} class="db-th-sort" />
+                        </Show>
+                      </button>
+                      <Show when={props.ctl.writable()}>
+                        <div
+                          class="db-resize"
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={`Resize ${info.col.label}`}
+                          onPointerDown={(e) => startResize(info, e)}
+                          onDblClick={() => props.ctl.editView((v) => {
+                            const s = { ...columnWidths(v) };
+                            delete s[id];
+                            if (Object.keys(s).length) v.columnSize = s;
+                            else delete v.columnSize;
+                          })}
+                        />
+                      </Show>
+                    </div>
+                  </>
+                );
+              }}
+            </For>
+            <Show when={props.ctl.writable()}>
+              <button
+                type="button"
+                class="db-th-add"
+                aria-label="Add a property"
+                classList={{ 'is-drop-before': dropBefore() === '__end' }}
+                onClick={(e) => setHeaderMenu({ info: null, el: e.currentTarget })}
               >
-                <button
-                  type="button"
-                  class="bs-head-label"
-                  title={`Sort by ${col.label}`}
-                  onClick={() => setSort(col.id, sortRule()?.property === col.id && sortRule()?.direction === 'ASC' ? 'DESC' : 'ASC')}
-                >
-                  <span class="bs-head-text">{col.label}</span>
-                  <Show when={sortRule()?.property === col.id}>
-                    <Icon name={sortRule()?.direction === 'DESC' ? 'arrow-down' : 'arrow-up'} size={12} />
-                  </Show>
-                </button>
-                <button type="button" class="bs-head-menu" aria-label={`${col.label} options`} onClick={(e) => headerMenu(col, e)}>
-                  <Icon name="chevron-down" size={12} />
-                </button>
-                <div class="bs-resize" onPointerDown={(e) => startResize(col, i(), e)} onDblClick={() => props.ctl.editView((v) => { if (v.columnSize) delete (v.columnSize as Record<string, number>)[col.id]; })} />
-              </div>
-            )}
-          </For>
-        </div>
-        <Show when={items().length > 0} fallback={<div class="bs-empty">No results</div>}>
-          <div class="bs-body-wrap" style={{ height: props.embed ? `${Math.min(items().length * rowHeight(), 420)}px` : undefined }}>
-          <VirtualList<Item> items={items()} rowHeight={rowHeight()} class="bs-body" overscan={10}>
-            {(item) =>
-              item.kind === 'group' ? (
-                <div class="bs-row bs-group-row" role="row" style={{ 'grid-template-columns': template() }}>
-                  <div class="bs-cell bs-group-cell is-first">
+                <Icon name="plus" size={14} />
+              </button>
+            </Show>
+          </div>
+
+          <div class="db-tbody" role="rowgroup" style={{ height: `${bodyH()}px` }}>
+            <For each={visibleItems()}>
+              {(v) => (
+                <div class="db-row-pos" style={{ transform: `translateY(${offsets()[v.index]}px)` }}>
+                  {v.item.kind === 'group' ? <GroupRow item={v.item} /> : <RowView row={v.item.row} />}
+                </div>
+              )}
+            </For>
+          </div>
+
+          <Show when={props.ctl.writable()}>
+            <div class="db-new-row" style={{ width: `${totalW()}px` }}>
+              <button type="button" class="db-new-row-btn" style={{ width: `${viewW()}px` }} onClick={() => void newRow()}>
+                <Icon name="plus" size={14} />
+                <span>New page</span>
+              </button>
+            </div>
+          </Show>
+
+          <Show when={hasCalcs()}>
+            <div class="db-tfoot" role="row" style={{ height: `${FOOT_H}px`, width: `${totalW()}px` }}>
+              <div class="db-gutter is-foot" />
+              <For each={[...(infos()[0] ? [infos()[0]] : []), ...visibleCols()]}>
+                {(info) => (
+                  <>
+                    <Show when={info.index > 0 && info.index === colRange().start}>
+                      <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
+                    </Show>
                     <button
                       type="button"
-                      class="bs-group-toggle"
-                      onClick={() =>
-                        setCollapsed((s) => {
-                          const n = new Set(s);
-                          if (n.has(item.group.label)) n.delete(item.group.label);
-                          else n.add(item.group.label);
-                          return n;
-                        })
-                      }
+                      class="db-calc"
+                      classList={{ 'is-first': info.index === 0, 'is-set': !!props.result.summaries[info.index], 'is-number': info.type === 'number' }}
+                      style={{ width: `${widths()[info.index]}px` }}
+                      disabled={!props.ctl.writable()}
+                      aria-label={`Calculate ${info.col.label}`}
+                      onClick={(e) => calcMenu(info, e)}
                     >
-                      <Icon name={item.collapsed ? 'chevron-right' : 'chevron-down'} size={14} />
-                      <span class="bs-group-label">{item.group.label}</span>
-                      <span class="bs-group-count">{item.group.rows.length}</span>
+                      <Show when={props.result.summaries[info.index]} fallback={<span class="db-calc-hint">Calculate <Icon name="chevron-down" size={11} /></span>}>
+                        {sumCell(props.result.summaries[info.index], info)}
+                      </Show>
                     </button>
-                  </div>
-                  <For each={columns().slice(1)}>
-                    {(col, i) => (
-                      <div class="bs-cell bs-summary-cell" title={item.group.summaries[i() + 1]?.name}>
-                        <Show when={item.group.summaries[i() + 1]}>
-                          <span class="bs-summary-name">{item.group.summaries[i() + 1]!.name}</span> {summaryText(item.group.summaries[i() + 1])}
-                        </Show>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              ) : (
-                <div class="bs-row" role="row" style={{ 'grid-template-columns': template() }}>
-                  <For each={columns()}>{(col, i) => renderCell(item.row, col, i())}</For>
-                </div>
-              )
-            }
-          </VirtualList>
-          </div>
-        </Show>
-        <Show when={hasSummaries()}>
-          <div class="bs-row bs-footer" role="row" style={{ 'grid-template-columns': template(), height: '34px' }}>
-            {summaryCells(props.result.summaries)}
-          </div>
-        </Show>
+                  </>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
       </div>
+
+      <Show when={selected().size > 0}>
+        <div class="db-bulk" role="toolbar" aria-label="Selected pages">
+          <span class="db-bulk-count">{selected().size} selected</span>
+          <span class="db-bulk-sep" />
+          <button type="button" class="db-btn is-ghost" onClick={(e) => setBulkEdit(e.currentTarget)}>
+            <Icon name="pencil" size={14} /> Edit property
+          </button>
+          <button type="button" class="db-btn is-ghost is-danger" onClick={() => void deleteSelected()}>
+            <Icon name="trash-2" size={14} /> Delete
+          </button>
+          <button type="button" class="db-icon-btn" aria-label="Clear selection" onClick={() => setSelected(new Set<string>())}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      </Show>
+
+      <Show when={bulkEdit()}>
+        {(el) => (
+          <BulkEditPopover
+            app={props.app}
+            ctl={props.ctl}
+            anchor={el()}
+            paths={[...selected()]}
+            infos={infos()}
+            onClose={() => setBulkEdit(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={headerMenu()}>
+        {(m) => <HeaderMenu app={props.app} ctl={props.ctl} info={m().info} anchor={m().el} infos={infos()} addFilter={props.addFilter} onClose={() => setHeaderMenu(null)} />}
+      </Show>
     </div>
   );
 }
+
+export type { Column };

@@ -105,10 +105,15 @@ export function columnLabel(def: BaseDefinition, id: string): string {
   const cfg = def.properties[id] ?? def.properties[parsePropertyId(id).name];
   if (cfg && typeof cfg.displayName === 'string' && cfg.displayName) return cfg.displayName;
   const { kind, name } = parsePropertyId(id);
-  if (id === 'file.name') return 'Name';
-  if (kind === 'file') return `file ${name}`;
+  if (kind === 'file') return FILE_LABELS[name] ?? `file ${name}`;
   return name;
 }
+
+/** Readable names for `file.*` properties, used as column headers. */
+export const FILE_LABELS: Record<string, string> = {
+  name: 'Name', basename: 'Base name', path: 'Path', folder: 'Folder', ext: 'Extension', size: 'Size',
+  ctime: 'Created', mtime: 'Modified', tags: 'File tags', links: 'Links', embeds: 'Embeds', backlinks: 'Backlinks', properties: 'Properties',
+};
 
 export function viewColumns(def: BaseDefinition, view: ViewDef): Column[] {
   const ids = view.order?.length ? view.order : view.order ? [] : ['file.name'];
