@@ -40,6 +40,20 @@ export function Tooltip(props: { text: string; children: JSX.Element }) {
   );
 }
 
+/** Shifts a tooltip sideways so the window edge never cuts it off. */
+function keepInView(el: HTMLElement): void {
+  if (!el.isConnected) return;
+  const margin = 6;
+  const r = el.getBoundingClientRect();
+  const over = r.right - (window.innerWidth - margin);
+  const under = margin - r.left;
+  const shift = under > 0 ? under : over > 0 ? -Math.min(over, r.left - margin) : 0;
+  if (shift) el.style.left = `${parseFloat(el.style.left) + shift}px`;
+  const vOver = r.bottom - (window.innerHeight - margin);
+  if (vOver > 0) el.style.top = `${parseFloat(el.style.top) - vOver}px`;
+  else if (r.top < margin) el.style.top = `${parseFloat(el.style.top) + margin - r.top}px`;
+}
+
 /** Mounted once by the UI layer. */
 export function TooltipLayer() {
   return (
@@ -51,6 +65,7 @@ export function TooltipLayer() {
             classList={{ 'is-below': t().below }}
             style={{ left: `${t().x}px`, top: `${t().y}px` }}
             role="tooltip"
+            ref={(el) => requestAnimationFrame(() => keepInView(el))}
           >
             {t().text}
           </div>
