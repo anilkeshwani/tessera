@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, on, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import type { JSX } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { dirname, isInside, joinPath } from '@/core/path';
 import type { VaultEntry } from '@/core/vault';
@@ -13,6 +14,7 @@ import type { UiImpl } from '@/ui/primitives/ui';
 import {
   deletePaths, displayName, duplicate, importFiles, moveInto, newFolder, newNote, pickFolderAndMove, revealInOs,
 } from './fileActions';
+import { buildStickyModel, computeStickyStack, MAX_STICKY } from './stickyFolders';
 
 type SortKey = 'name-asc' | 'name-desc' | 'mtime-desc' | 'mtime-asc' | 'ctime-desc' | 'ctime-asc';
 
@@ -244,7 +246,15 @@ async function createFolderInline(app: App, st: ExplorerState, parent: string) {
   st.setRenaming(e.path);
 }
 
-function ExplorerRow(props: { app: App; st: ExplorerState; row: Row; rowHeight: number; dropTarget: string | null; setDropTarget: (p: string | null) => void }) {
+/** Padding of the explorer's virtual list; the sticky math must match it. */
+const LIST_PADDING = 4;
+
+function ExplorerRow(props: {
+  app: App; st: ExplorerState; row: Row; rowHeight: number; dropTarget: string | null; setDropTarget: (p: string | null) => void;
+  /** Row is a pinned copy in the sticky layer. */
+  sticky?: boolean;
+  onStickyToggle?: (path: string) => void;
+}) {
   const app = props.app;
   const st = props.st;
   const e = () => props.row.entry;
@@ -255,7 +265,11 @@ function ExplorerRow(props: { app: App; st: ExplorerState; row: Row; rowHeight: 
   const name = () => displayName(e(), app.settings.store.files.showAllExtensions);
 
   const open = () => {
-    if (e().isFolder) return st.toggle(e().path);
+    if (e().isFolder) {
+      st.toggle(e().path);
+      if (props.sticky) props.onStickyToggle?.(e().path);
+      return;
+    }
     void app.workspace.openFile(e().path);
   };
 
@@ -270,6 +284,7 @@ function ExplorerRow(props: { app: App; st: ExplorerState; row: Row; rowHeight: 
     <div
       class="fx-row"
       classList={{
+        'is-sticky': props.sticky,
         'is-folder': e().isFolder,
         'is-active': active(),
         'is-selected': isSel(),
@@ -313,7 +328,7 @@ function ExplorerRow(props: { app: App; st: ExplorerState; row: Row; rowHeight: 
         </Show>
       </span>
       <Show
-        when={st.renaming() === e().path}
+        when={st.renaming() === e().path && !props.sticky}
         fallback={
           <>
             <span class="fx-name">{name()}</span>
@@ -372,6 +387,43 @@ function RenameInput(props: { app: App; st: ExplorerState; entry: VaultEntry }) 
   );
 }
 
+/** Walks up to the first opaque background, so the stack matches the sidebar in every theme (Border draws cards). */
+function backdropOf(el: HTMLElement): string {
+  for (let n = el.parentElement; n; n = n.parentElement) {
+    const c = getComputedStyle(n).backgroundColor;
+    const alpha = /\/\s*([\d.]+%?)\s*\)$/.exec(c)?.[1] ?? /^rgba\(.*,\s*([\d.]+)\)$/.exec(c)?.[1];
+    if (c !== 'transparent' && (alpha === undefined || parseFloat(alpha) >= 1)) return c;
+  }
+  return '';
+}
+
+function StickyLayer(props: { height: number; children: JSX.Element }) {
+  let el!: HTMLDivElement;
+  onMount(() => {
+    let raf = 0;
+    const sync = () => el.style.setProperty('--fx-sticky-bg', backdropOf(el));
+    const later = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(sync);
+    };
+    sync();
+    // Theme switches rewrite the theme stylesheet and the body classes.
+    const mo = new MutationObserver(later);
+    mo.observe(document.head, { childList: true, subtree: true, characterData: true });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+    onCleanup(() => {
+      mo.disconnect();
+      cancelAnimationFrame(raf);
+    });
+  });
+  return (
+    <div class="fx-sticky" ref={el} aria-hidden="true" data-testid="fx-sticky" style={{ height: `${props.height}px` }}>
+      {props.children}
+    </div>
+  );
+}
+
 function FileExplorerPane(props: { app: App; st: ExplorerState }) {
   const app = props.app;
   const st = props.st;
@@ -381,14 +433,60 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
   let list: VirtualListHandle | undefined;
   let tree!: HTMLDivElement;
 
+  const stickyOn = () => app.settings.store.files.stickyFolders;
+  const stickyModel = createMemo(() => buildStickyModel(Int32Array.from(st.rows(), (r) => r.depth)));
+  /** Height of the sticky stack a row gets once scrolled to the top: its own ancestors. */
+  const inset = (i: number) => (stickyOn() ? Math.min(st.rows()[i]?.depth ?? 0, MAX_STICKY) * rowHeight() : 0);
+  const reveal = (i: number, align: 'auto' | 'center' | 'start') => list?.scrollToIndex(i, align, inset(i));
+
   createEffect(
     on(st.scrollReq, (req) => {
       if (!req || !list) return;
       const i = st.rows().findIndex((r) => r.entry.path === req.path);
-      if (i >= 0) list.scrollToIndex(i, req.align);
+      if (i >= 0) reveal(i, req.align);
       st.setScrollReq(null);
     }),
   );
+
+  // The rename input lives in the real row, which can be far above a sticky copy.
+  createEffect(
+    on(st.renaming, (path) => {
+      if (!path) return;
+      const i = st.rows().findIndex((r) => r.entry.path === path);
+      if (i >= 0) reveal(i, 'auto');
+    }),
+  );
+
+  const stickyLayer = (scrollTop: () => number) => {
+    const items = createMemo(() => (stickyOn() ? computeStickyStack(stickyModel(), scrollTop(), rowHeight(), LIST_PADDING) : []));
+    const rows = createMemo(
+      () => items().map((it) => st.rows()[it.index]),
+      [],
+      { equals: (a, b) => a.length === b.length && a.every((r, i) => r === b[i]) },
+    );
+    const height = () => {
+      const last = items()[items().length - 1];
+      return last ? last.top + rowHeight() : 0;
+    };
+    // After collapsing a pinned folder, keep its own row on screen below its ancestors.
+    const afterToggle = (path: string) => {
+      const i = st.rows().findIndex((r) => r.entry.path === path);
+      if (i >= 0) reveal(i, 'start');
+    };
+    return (
+      <Show when={rows().length}>
+        <StickyLayer height={height()}>
+          <For each={rows()}>
+            {(row, i) => (
+              <div class="fx-sticky-row" style={{ transform: `translateY(${items()[i()]?.top ?? 0}px)`, height: `${rowHeight()}px` }}>
+                <ExplorerRow app={app} st={st} row={row} rowHeight={rowHeight()} dropTarget={dropTarget()} setDropTarget={setDropTarget} sticky onStickyToggle={afterToggle} />
+              </div>
+            )}
+          </For>
+        </StickyLayer>
+      </Show>
+    );
+  };
 
   const sortMenu = (ev: MouseEvent) => {
     const opts: [SortKey, string][] = [
@@ -434,7 +532,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
       const r = rows[Math.max(0, Math.min(rows.length - 1, n))];
       if (!r) return;
       st.select(r.entry.path, ev.shiftKey ? 'range' : 'single');
-      list?.scrollToIndex(rows.indexOf(r));
+      reveal(rows.indexOf(r), 'auto');
     };
     const e = rows[i]?.entry;
     switch (ev.key) {
@@ -520,7 +618,8 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
           <VirtualList
             items={st.rows()}
             rowHeight={rowHeight()}
-            padding={4}
+            padding={LIST_PADDING}
+            overlay={stickyLayer}
             class="fx-list"
             role="tree"
             aria-label="Files"
