@@ -255,7 +255,9 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       if (st.scroll !== undefined && readingScroll.scrollTop === 0) readingScroll.scrollTop = st.scroll;
     } else {
       view.dispatch({ effects: compartments.mode.reconfigure(modeExtension(m)) });
-      leaf.editor = createEditorHandle(view, path);
+      const handle = createEditorHandle(view, path);
+      handle.save = () => model?.flush() ?? Promise.resolve();
+      leaf.editor = handle;
       view.requestMeasure();
       if (leaf.active()) requestAnimationFrame(() => view?.focus());
     }

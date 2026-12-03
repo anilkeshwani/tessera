@@ -8,6 +8,7 @@ import {
 } from './engine';
 import { newNoteDefaults } from './engine/filterModel';
 import { createVaultSource } from './vaultSource';
+import { propertyTypes } from '@/core/metadata/propertyTypes';
 
 export interface BaseControllerOptions {
   app: App;
@@ -148,6 +149,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     app.vault.on('create', () => evalDebounced.run()),
     app.vault.on('delete', () => evalDebounced.run()),
     app.vault.on('rename', () => evalDebounced.run()),
+    propertyTypes(app).subscribe(() => evalDebounced.run()),
   ];
   onCleanup(() => {
     disposed = true;
@@ -187,7 +189,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       });
     },
     refresh: evaluate,
-    propertyType: (name) => app.metadata.propertyNames().get(name)?.type,
+    propertyType: (name) => propertyTypes(app).get(name) ?? app.metadata.propertyNames().get(name)?.type,
     availableProperties() {
       const out: { id: string; label: string; kind: 'file' | 'note' | 'formula' }[] = FILE_PROPERTIES.map((n) => ({ id: `file.${n}`, label: `file.${n}`, kind: 'file' }));
       const notes = [...app.metadata.propertyNames().keys()].sort((a, b) => a.localeCompare(b));

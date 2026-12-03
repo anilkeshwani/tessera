@@ -171,8 +171,13 @@ export class SyncController {
     for (const leaf of this.app.workspace.leaves()) {
       const ed = leaf.editor;
       if (!ed || !this.app.vault.exists(ed.path)) continue;
-      const text = ed.getValue();
       try {
+        // The open document merges disk text the watcher has not reported yet; a raw write would not.
+        if (ed.save) {
+          await ed.save();
+          continue;
+        }
+        const text = ed.getValue();
         if ((await this.app.vault.read(ed.path)) !== text) await this.app.vault.modify(ed.path, text);
       } catch (err) {
         console.warn('sync: could not save an open note before syncing', err);
