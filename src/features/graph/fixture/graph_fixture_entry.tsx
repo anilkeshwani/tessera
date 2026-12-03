@@ -12,10 +12,14 @@ import type { MetadataCache, MetadataEvents } from '@/core/metadata/types';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
 import { platform } from '@/platform/platform';
-import type { MenuItem, UiApi, Workspace } from '@/ui/api';
+import type { Leaf, MenuItem, UiApi, Workspace } from '@/ui/api';
 import { fallbackSearch } from '@/ui/fallbacks';
 import { GraphSurface, LocalGraph } from '../GraphView';
+import { GraphSettingsPane } from '../GraphSettingsPane';
+import { GraphSettingsHub } from '../settingsHub';
 import '@/styles/tokens.css';
+import '@/styles/primitives.css';
+import '@/styles/panes.css';
 
 interface SyntheticVault {
   files: Record<string, string>;
@@ -179,7 +183,10 @@ export async function createApp(v: SyntheticVault) {
   const metadata = mockMetadata(v);
   const [active, setActive] = createSignal<string | null>(null);
   const opened: string[] = [];
+  const revealed: string[] = [];
   const workspace = {
+    revealPane: (id: string) => void revealed.push(id),
+    openView: (type: string) => void opened.push(`view:${type}`),
     activeFile: active,
     isMobile: () => document.body.classList.contains('is-mobile'),
     openFile: async (path: string) => {
@@ -198,7 +205,7 @@ export async function createApp(v: SyntheticVault) {
     ui: mockUi(),
     files: {} as App['files'],
   } as App;
-  return { app, setActive, opened, metadata };
+  return { app, setActive, opened, revealed, metadata };
 }
 
 const STYLE = `
@@ -207,9 +214,11 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); }
 #main { flex: 1; position: relative; min-width: 0; }
 #side { width: 300px; position: relative; border-left: 1px solid var(--border); display: none; }
 body.with-side #side { display: block; }
+#settings { width: 300px; position: relative; border-left: 1px solid var(--border); background: var(--bg-secondary); display: none; overflow: hidden; }
+body.with-settings #settings { display: block; }
 `;
 
-async function mount(opts: { kind: 'clustered' | 'random'; n: number; edges?: number; dark?: boolean; noWebGL?: boolean; renderer?: 'webgl' | 'canvas'; side?: boolean; mobile?: boolean }) {
+async function mount(opts: { kind: 'clustered' | 'random'; n: number; edges?: number; dark?: boolean; noWebGL?: boolean; renderer?: 'webgl' | 'canvas'; side?: boolean; mobile?: boolean; settings?: boolean }) {
   if (opts.noWebGL) {
     const orig = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
@@ -222,17 +231,23 @@ async function mount(opts: { kind: 'clustered' | 'random'; n: number; edges?: nu
   document.documentElement.classList.toggle('theme-dark', !!opts.dark);
   document.body.classList.toggle('is-mobile', !!opts.mobile);
   document.body.classList.toggle('with-side', !!opts.side);
+  document.body.classList.toggle('with-settings', !!opts.settings);
   const style = document.createElement('style');
   style.textContent = STYLE;
   document.head.appendChild(style);
-  document.body.innerHTML = '<div id="root"><div id="main"></div><div id="side"></div></div>';
+  document.body.innerHTML = '<div id="root"><div id="main"></div><div id="side"></div><div id="settings"></div></div>';
   const v = opts.kind === 'clustered' ? clusteredVault(opts.n) : randomVault(opts.n, opts.edges ?? opts.n * 3);
   const env = await createApp(v);
-  render(() => <GraphSurface app={env.app} mode="global" />, document.getElementById('main')!);
+  const hub = new GraphSettingsHub(env.app);
+  const [mainActive, setMainActive] = createSignal(true);
+  const leaf = { id: 'fixture-main', active: mainActive } as unknown as Leaf;
+  render(() => <GraphSurface app={env.app} mode="global" leaf={opts.settings ? leaf : undefined} hub={opts.settings ? hub : undefined} />, document.getElementById('main')!);
   if (opts.side) {
     env.setActive(Object.keys(v.files).find((p) => p.endsWith('/Cognition.md')) ?? null);
-    render(() => <LocalGraph app={env.app} compact />, document.getElementById('side')!);
+    render(() => <LocalGraph app={env.app} compact hub={opts.settings ? hub : undefined} />, document.getElementById('side')!);
   }
+  if (opts.settings) render(() => <GraphSettingsPane app={env.app} hub={hub} />, document.getElementById('settings')!);
+  Object.assign(env, { hub, setMainActive });
   (window as unknown as { __env: unknown }).__env = env;
   return { files: Object.keys(v.files).length };
 }

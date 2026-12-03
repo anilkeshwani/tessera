@@ -1,0 +1,152 @@
+/* Graph settings pane in the right sidebar. Section headers and the filter box come from panes.css. */
+.gs-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: var(--font-size-ui);
+  color: var(--text-normal);
+}
+
+.gs-target {
+  flex: none;
+  padding: 6px 12px 8px;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  font-weight: 500;
+}
+
+.gs-scroll {
+  padding-top: 0;
+}
+
+.gs-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px 10px;
+}
+
+.gs-body > .ps-filter {
+  margin: 0 0 6px;
+}
+
+.gs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 28px;
+}
+
+.gs-label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.gs-range {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 6px;
+}
+
+.gs-range .slider-wrap {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+}
+
+.gs-range .slider {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.gs-range .slider-value {
+  flex: none;
+  min-width: 40px;
+}
+
+.gs-range-ends {
+  display: flex;
+  justify-content: space-between;
+  padding-right: 48px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.gs-error {
+  margin: 0 0 6px;
+  color: var(--text-error, var(--color-red));
+  font-size: var(--font-size-ui-small);
+}
+
+.gs-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+}
+
+.gs-group .gs-group-query {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+}
+
+.gs-group .icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.gs-swatch {
+  flex: none;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--gs-swatch);
+  cursor: pointer;
+}
+
+.gs-swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.gs-add {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.gs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.gs-empty-action {
+  margin-top: var(--space-3);
+}
+
+.is-mobile .gs-row {
+  min-height: 40px;
+}
+
+.is-mobile .gs-group .icon-btn {
+  width: 36px;
+  height: 36px;
+}
+
+.is-mobile .gs-swatch {
+  width: 32px;
+  height: 32px;
+}

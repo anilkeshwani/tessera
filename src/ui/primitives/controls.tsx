@@ -88,7 +88,7 @@ export function Select<T extends string>(props: { value: T; options: { value: T;
   );
 }
 
-export function Slider(props: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; format?: (v: number) => string; 'aria-label'?: string }) {
+export function Slider(props: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; /** Fires on every input event while dragging, before `onChange`. */ onInput?: (v: number) => void; format?: (v: number) => string; 'aria-label'?: string }) {
   const [local, setLocal] = createSignal<number | null>(null);
   const shown = () => local() ?? props.value;
   return (
@@ -102,7 +102,10 @@ export function Slider(props: { value: number; min: number; max: number; step?: 
         value={shown()}
         aria-label={props['aria-label']}
         style={{ '--fill': `${((shown() - props.min) / (props.max - props.min)) * 100}%` }}
-        onInput={(e) => setLocal(Number(e.currentTarget.value))}
+        onInput={(e) => {
+          setLocal(Number(e.currentTarget.value));
+          props.onInput?.(Number(e.currentTarget.value));
+        }}
         onChange={(e) => {
           setLocal(null);
           props.onChange(Number(e.currentTarget.value));
