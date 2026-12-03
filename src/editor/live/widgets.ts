@@ -7,6 +7,8 @@ import type { RenderHandle } from '../render/types';
 import { embedKind, isExternalUrl, type EmbedSize } from '../syntax/patterns';
 import { toggleTaskAt } from '../cm/formatting';
 import { ctxOf } from './context';
+import { brokenImagePlaceholder, watchImageErrors } from '../render/images';
+import { UNSUPPORTED_DIAGRAMS } from '../render/plugins/fence';
 
 export class BulletWidget extends WidgetType {
   constructor(readonly depth: number) {
@@ -81,6 +83,11 @@ export class CodeHeaderWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement('span');
     el.className = 'lp-code-header';
+    if (UNSUPPORTED_DIAGRAMS.has(this.lang.toLowerCase())) {
+      const note = el.appendChild(document.createElement('span'));
+      note.className = 'md-code-note';
+      note.textContent = 'Diagram type not supported';
+    }
     if (this.lang) {
       const label = el.appendChild(document.createElement('span'));
       label.className = 'lp-code-lang';
@@ -122,14 +129,22 @@ export class MathWidget extends WidgetType {
   eq(other: MathWidget): boolean {
     return other.tex === this.tex && other.display === this.display;
   }
+  /** Rows times the height of a row with fractions or limits, plus the block padding; KaTeX loads lazily, so this reserves the space. */
   get estimatedHeight(): number {
-    return this.display ? 48 : -1;
+    if (!this.display) return -1;
+    const rows = this.tex.split(/\\\\/).length;
+    const tall = /\\(?:c?frac|dfrac|sum|int|prod|begin)|[_^]/.test(this.tex);
+    return Math.round(28 + rows * (tall ? 50 : 30));
   }
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement(this.display ? 'div' : 'span');
     el.className = this.display ? 'lp-math lp-math-block md-math md-math-block' : 'lp-math md-math';
     el.textContent = this.tex;
-    void renderMath(this.tex, el, this.display).then(() => view.requestMeasure());
+    if (this.display) el.style.minHeight = `${this.estimatedHeight}px`;
+    void renderMath(this.tex, el, this.display).then(() => {
+      el.style.minHeight = '';
+      view.requestMeasure();
+    });
     return el;
   }
   ignoreEvent(): boolean {
@@ -215,18 +230,24 @@ export class ImageWidget extends WidgetType {
     if (this.size?.width) img.width = this.size.width;
     if (this.size?.height) img.height = this.size.height;
     img.addEventListener('load', () => view.requestMeasure());
+    watchImageErrors(img, () => view.requestMeasure());
     const ctx = ctxOf(view.state);
     if (isExternalUrl(this.src) || this.src.startsWith('data:')) {
       img.src = this.src;
     } else if (ctx.app) {
       const target = decodeURI(this.src.replace(/^<|>$/g, ''));
       const path = ctx.resolve(target) ?? target;
-      void ctx.app.vault.resourceUrl(path).then((url) => (img.src = url)).catch(() => wrap.classList.add('is-unresolved'));
+      void ctx.app.vault.resourceUrl(path).then((url) => (img.src = url)).catch(() => {
+        wrap.classList.add('is-unresolved');
+        img.replaceWith(brokenImagePlaceholder(document, this.src, this.alt));
+        view.requestMeasure();
+      });
     }
     return wrap;
   }
-  ignoreEvent(): boolean {
-    return false;
+  ignoreEvent(e: Event): boolean {
+    // A click on a rendered image opens it larger; clicking beside it places the cursor.
+    return !this.revealed && (e.type === 'mousedown' || e.type === 'click') && (e.target as HTMLElement).tagName === 'IMG';
   }
 }
 

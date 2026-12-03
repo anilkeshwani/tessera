@@ -35,8 +35,9 @@ function searchResult(r: EvalResult, q: string): EvalResult {
     return words.every((w) => text.includes(w));
   };
   const rows = r.rows.filter(hit);
-  const groups = r.groups ? r.groups.map((g) => ({ ...g, rows: g.rows.filter(hit) })).filter((g) => g.rows.length) : null;
-  return { ...r, rows, groups };
+  const sum = r.summarizeRows;
+  const groups = r.groups ? r.groups.map((g) => { const gr = g.rows.filter(hit); return { ...g, rows: gr, summaries: sum ? sum(gr) : g.summaries }; }).filter((g) => g.rows.length) : null;
+  return { ...r, rows, groups, summaries: sum ? sum(rows) : r.summaries };
 }
 
 /** Title, tabs, toolbar, pills and the active layout. Shared by the tab view, embeds and code blocks. */

@@ -43,6 +43,8 @@ export interface EvalResult {
   rows: ResultRow[];
   groups: ResultGroup[] | null;
   summaries: (SummaryResult | undefined)[];
+  /** Recomputes the column summaries over a subset of the rows, for example the rows that match a search. */
+  summarizeRows?: (rows: ResultRow[]) => (SummaryResult | undefined)[];
   /** Rows matching the filters before `limit`. */
   total: number;
   errors: string[];
@@ -225,7 +227,7 @@ export function evaluateBase(def: BaseDefinition, viewName: string | number | nu
   if (groups) for (const g of groups) g.summaries = computeFor(g.rows);
 
   errors.push(...scope.errors);
-  return { view, columns, rows: resultRows, groups, summaries, total, errors };
+  return { view, columns, rows: resultRows, groups, summaries, summarizeRows: computeFor, total, errors };
 }
 
 export type { CompiledExpr };

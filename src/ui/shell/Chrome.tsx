@@ -1,4 +1,4 @@
-import { createMemo, ErrorBoundary, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { App } from '@/core/app';
 import type { PaneDefinition } from '../api';
@@ -20,14 +20,56 @@ export function PaneHost(props: { pane: PaneDefinition }) {
   );
 }
 
-/** Icon tab strip that switches between the panes registered for one side. */
+/** Icon tab strip that switches between the panes registered for one side; panes that do not fit move into a "more" menu. */
 export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: boolean }) {
   const ws = wsOf(props.app);
   const current = createMemo(() => activePane(props.app, props.side));
+  const panes = () => ws.sidePanes(props.side);
+  const [fit, setFit] = createSignal(Infinity);
+  let strip: HTMLDivElement | undefined;
+  // Icons that fit in the head next to its other children, one slot kept for the menu button when some do not.
+  const measure = () => {
+    const head = strip?.parentElement;
+    const btn = strip?.querySelector('.icon-btn');
+    if (!head || !btn) return;
+    const cs = getComputedStyle(head);
+    const gap = parseFloat(cs.columnGap) || 0;
+    let room = head.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - gap;
+    for (const c of head.children) if (c !== strip && !c.classList.contains('ws-sidebar-head-fill')) room -= c.getBoundingClientRect().width + gap;
+    const slot = btn.getBoundingClientRect().width + 2;
+    const all = Math.floor((room + 2) / slot);
+    setFit(all >= panes().length ? Infinity : Math.max(1, all - 1));
+  };
+  const attach = (el: HTMLDivElement) => {
+    strip = el;
+    const ro = new ResizeObserver(measure);
+    queueMicrotask(() => el.parentElement && ro.observe(el.parentElement));
+    onCleanup(() => ro.disconnect());
+  };
+  // A changed pane count shows every icon again, then re-measures.
+  createEffect(() => {
+    panes().length;
+    setFit(Infinity);
+    queueMicrotask(measure);
+  });
+  const shown = createMemo(() => {
+    const all = panes();
+    const n = fit();
+    if (n >= all.length) return all;
+    const head = all.slice(0, n);
+    const a = current();
+    if (a && !head.includes(a)) head[n - 1] = a;
+    return head;
+  });
+  const openMore = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const rest = panes().filter((p) => !shown().includes(p));
+    props.app.ui.menu(rest.map((p) => ({ label: p.title, icon: p.icon, onClick: () => ws.setSidebarPane(props.side, p.id) })), { x: r.left, y: r.bottom + 4 });
+  };
   return (
-    <Show when={ws.sidePanes(props.side).length > 1} fallback={<span class="ws-pane-title">{current()?.title}</span>}>
-    <div class="ws-pane-tabs" role="tablist">
-      <For each={ws.sidePanes(props.side)}>
+    <Show when={panes().length > 1} fallback={<span class="ws-pane-title">{current()?.title}</span>}>
+    <div class="ws-pane-tabs" role="tablist" ref={attach}>
+      <For each={shown()}>
         {(p) => (
           <IconButton
             icon={p.icon}
@@ -41,6 +83,9 @@ export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: bool
           />
         )}
       </For>
+      <Show when={shown().length < panes().length}>
+        <IconButton class="ws-pane-more" icon="chevron-down" label="More panes" size={props.large ? 20 : 16} aria-haspopup="menu" onClick={openMore} />
+      </Show>
     </div>
     </Show>
   );
