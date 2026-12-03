@@ -115,6 +115,12 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => (t = setTimeout(() => rej(new Error(`${what} took longer than ${Math.round(ms / 1000)} seconds`)), ms)))]).finally(() => clearTimeout(t));
 }
 
+/** SHA-256 hex digests of the files an approval covers. */
+export interface PluginHashes {
+  main: string;
+  manifest: string;
+}
+
 export interface PluginManager {
   records: Accessor<PluginRecord[]>;
   /** True when plugins may run (safe mode off). */
@@ -124,12 +130,16 @@ export interface PluginManager {
   /** False when the device has no storage for trust decisions, so plugins cannot be enabled. */
   readonly canTrust: boolean;
   /** Details to show before approving, or null when the current files are already approved. */
-  needsApproval(id: string): Promise<{ name: string; version: string; size: number } | null>;
+  needsApproval(id: string): Promise<{ name: string; version: string; size: number; hashes: PluginHashes } | null>;
   /** Reads the plugins folder, then loads every plugin the user turned on when safe mode is off. */
   init(): Promise<void>;
   scan(): Promise<void>;
   setPluginsEnabled(on: boolean): Promise<void>;
-  enable(id: string): Promise<void>;
+  /**
+   * Turns a plugin on. Code that is not already approved on this device needs `reviewed`, the hashes
+   * `needsApproval` returned for the dialog the user confirmed. Fails when the files changed since.
+   */
+  enable(id: string, reviewed?: PluginHashes): Promise<void>;
   disable(id: string): Promise<void>;
   reload(id: string): Promise<void>;
   /** Writes manifest.json and main.js (from picked files or a sample) and rescans. Returns the plugin id. */
@@ -263,7 +273,7 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
       const files = await readFiles(id);
       const a = readTrust().approved[id];
       if (a && a.main === files.main && a.manifest === files.manifest) return null;
-      return { name: rec?.manifest?.name ?? id, version: rec?.manifest?.version ?? '?', size: new TextEncoder().encode(files.code).length };
+      return { name: rec?.manifest?.name ?? id, version: rec?.manifest?.version ?? '?', size: new TextEncoder().encode(files.code).length, hashes: { main: files.main, manifest: files.manifest } };
     },
     async init() {
       await scan();
@@ -278,10 +288,13 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
       await Promise.all(readTrust().on.map((id) => queue(id, () => (on ? loadNow(id) : unloadNow(id)))));
     },
     /** Approves the current files of the plugin (the caller has asked the user) and turns it on. */
-    async enable(id) {
+    async enable(id, reviewed) {
       if (!trust.available) throw new Error('This device has no storage for plugin approvals, so plugins stay off');
       const files = await readFiles(id);
       const t = readTrust();
+      const same = (h?: PluginHashes) => !!h && h.main === files.main && h.manifest === files.manifest;
+      // Approval covers exactly the code the user was shown, so files swapped during the dialog are refused.
+      if (!same(t.approved[id]) && !same(reviewed)) throw new Error(`${id} changed since it was reviewed. Review it again before enabling.`);
       writeTrust({ ...t, on: t.on.includes(id) ? t.on : [...t.on, id], approved: { ...t.approved, [id]: { main: files.main, manifest: files.manifest } } });
       if (pluginsEnabled()) await queue(id, () => loadNow(id));
     },

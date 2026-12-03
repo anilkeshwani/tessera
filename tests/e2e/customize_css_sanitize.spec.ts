@@ -52,12 +52,14 @@ test('sanitizeCss removes every external reference and keeps ordinary CSS', asyn
   expect((await run(hostile['nested @media'])).css).toMatch(/@media[^{]*\{[^}]*color: red/);
   expect((await run(hostile['custom property'])).css).toContain('--keep: 1');
 
-  // data: URLs survive in url(), image-set() and @font-face.
-  const data = await run('a { background: url("data:image/png;base64,iVBORw0KGgo="); } @font-face { font-family: F; src: url(data:font/woff2;base64,AAAA) format("woff2"); } b { background-image: image-set("data:image/png;base64,AAAA" 1x); }');
+  // data: URLs survive in url() and @font-face. image-set() is always dropped: the check fails closed.
+  const data = await run('a { background: url("data:image/png;base64,iVBORw0KGgo="); } @font-face { font-family: F; src: url(data:font/woff2;base64,AAAA) format("woff2"); }');
   expect(data.removed).toEqual([]);
   expect(data.css).toContain('data:image/png;base64,iVBORw0KGgo=');
   expect(data.css).toContain('data:font/woff2;base64,AAAA');
-  expect(data.css).toMatch(/image-set/);
+  const set = await run('b { color: red; background-image: image-set("data:image/png;base64,AAAA" 1x); } c { background: url("data:x") , url("https://x.test/a.png"); }');
+  expect(set.css).not.toMatch(/image-set|x\.test/);
+  expect(set.css).toContain('color: red');
 
   // Ordinary CSS and custom properties round-trip: the rule text is equivalent after re-parsing.
   const plain = '.theme-light { --bg-primary: #fbf6ec; --text-accent: hsl(var(--accent-h) 60% 25%); --font: "Iowan Old Style", serif; }\n.theme-dark { --bg-primary: #211c16; }\n@media (min-width: 700px) { .a .b > c:hover { margin: 0 auto; color: color-mix(in srgb, red 50%, blue); } }\n@layer base { p { color: var(--text-normal); } }';

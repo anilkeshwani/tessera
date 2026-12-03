@@ -39,7 +39,7 @@ export default function PluginsTab(props: { app: App }) {
         });
         if (!ok) return;
       }
-      await m.enable(id);
+      await m.enable(id, info?.hashes);
     } catch (err) {
       fail(err);
     }

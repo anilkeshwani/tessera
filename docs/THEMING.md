@@ -64,7 +64,7 @@ Settings, Appearance writes these onto `<html>` as inline styles, which a styles
 Themes and snippets cannot load remote resources, because a vault can come from someone else. Tessera parses each stylesheet with the browser's CSS parser, removes what could trigger a fetch, and applies the serialized result. It removes:
 
 - every `@import` and `@namespace` rule, however it is written (escapes and comments inside the rule do not help);
-- every declaration whose value references a resource through `url()`, `image-set()`, `src()`, `image()` or `cross-fade()`, unless the resource is a `data:` URL. Remote, protocol-relative, relative and `blob:` URLs are removed, including inside `@font-face`, `@media`, `@supports`, `@layer`, `@container` and `@keyframes`.
+- every declaration whose value contains `url()`, `image-set()`, `src()`, `image()`, `cross-fade()` or `element()`. The one exception is a plain `url()` holding a `data:` URL. A value that mixes a backslash escape with a function call is removed too. This applies inside `@font-face`, `@media`, `@supports`, `@layer`, `@container` and `@keyframes`.
 
 `data:` URLs for images and fonts work, so embed small assets that way. A notice names the theme or snippet and how many references were removed. If the browser cannot parse stylesheets this way, Tessera applies nothing and says so.
 

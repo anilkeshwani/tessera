@@ -177,7 +177,7 @@ describe('plugin lifecycle', () => {
   it('registers everything through the facade and removes it all on disable', async () => {
     const t = await boot(plugin('full', FULL), { enabled: true, wanted: [] });
     await t.manager.init();
-    await t.manager.enable('full');
+    await t.manager.enable('full', (await t.manager.needsApproval('full'))?.hashes);
     expect(rec(t, 'full').status).toBe('enabled');
 
     expect(t.commands.get('full:hello')?.name).toBe('Plugin full: Hello');
@@ -223,8 +223,8 @@ describe('plugin lifecycle', () => {
     const factory = 'module.exports = (api) => ({ onload() { api.addCommand({ id: "f", name: "F" }); } });';
     const t = await boot({ ...plugin('cls', cls), ...plugin('fac', factory) }, { enabled: true, wanted: [] });
     await t.manager.init();
-    await t.manager.enable('cls');
-    await t.manager.enable('fac');
+    await t.manager.enable('cls', (await t.manager.needsApproval('cls'))?.hashes);
+    await t.manager.enable('fac', (await t.manager.needsApproval('fac'))?.hashes);
     expect(t.commands.get('cls:c')).toBeDefined();
     expect(t.commands.get('fac:f')).toBeDefined();
     expect(rec(t, 'fac').status).toBe('enabled');
@@ -235,7 +235,7 @@ describe('plugin lifecycle', () => {
     const t = await boot(plugin('p', main), { enabled: true, wanted: [] });
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     await t.manager.init();
-    await t.manager.enable('p');
+    await t.manager.enable('p', (await t.manager.needsApproval('p'))?.hashes);
     await t.manager.disable('p');
     expect(t.commands.get('p:c')).toBeUndefined();
     expect(rec(t, 'p').status).toBe('disabled');
@@ -247,7 +247,7 @@ describe('plugin lifecycle', () => {
     const t = await boot(plugin('p', main), { enabled: true, wanted: [] });
     (globalThis as { __loads?: number }).__loads = 0;
     await t.manager.init();
-    await t.manager.enable('p');
+    await t.manager.enable('p', (await t.manager.needsApproval('p'))?.hashes);
     await t.manager.reload('p');
     expect((globalThis as { __loads?: number }).__loads).toBe(2);
     expect(t.commands.list().filter((c) => c.id === 'p:c')).toHaveLength(1);
@@ -309,7 +309,7 @@ describe('plugin data and settings', () => {
   it('persists data.json per plugin across reloads', async () => {
     const t = await boot({ ...plugin('d', MAIN), ...plugin('other', 'module.exports = { onload() {} };') }, { enabled: true, wanted: [] });
     await t.manager.init();
-    await t.manager.enable('d');
+    await t.manager.enable('d', (await t.manager.needsApproval('d'))?.hashes);
     expect((globalThis as { __data?: unknown }).__data).toBeNull();
     expect(JSON.parse(await t.fs.readText('.tessera/plugins/d/data.json'))).toEqual({ count: 1 });
     await t.manager.reload('d');
@@ -321,7 +321,7 @@ describe('plugin data and settings', () => {
   it('returns schema defaults, stores changes in settings.json and restores them on reload', async () => {
     const t = await boot(plugin('d', MAIN), { enabled: true, wanted: [] });
     await t.manager.init();
-    await t.manager.enable('d');
+    await t.manager.enable('d', (await t.manager.needsApproval('d'))?.hashes);
     const s = (globalThis as unknown as { __settings: { get(k: string): unknown; set(k: string, v: unknown): void } }).__settings;
     expect(s.get('goal')).toBe(7);
     s.set('goal', 900);
@@ -334,7 +334,7 @@ describe('plugin data and settings', () => {
   it('keeps the enabled list in the vault settings', async () => {
     const t = await boot(plugin('d', MAIN), { enabled: true, wanted: [] });
     await t.manager.init();
-    await t.manager.enable('d');
+    await t.manager.enable('d', (await t.manager.needsApproval('d'))?.hashes);
     const trust = createTrustStore(t.device, t.identity);
     expect(trust.read().on).toEqual(['d']);
     expect(Object.keys(trust.read().approved)).toEqual(['d']);
@@ -381,7 +381,7 @@ describe('sample plugins', () => {
     const t = await boot({}, { enabled: true, wanted: [] });
     t.caches.set('Note.md', { wordCount: 250 });
     const id = await t.manager.install(sampleFiles(SAMPLE_PLUGINS[0]));
-    await t.manager.enable(id);
+    await t.manager.enable(id, (await t.manager.needsApproval(id))?.hashes);
     expect(rec(t, id).status).toBe('enabled');
     const el = t.statusItems[0].component() as HTMLElement;
     expect(el.textContent).toBe('250 / 500 words (50%)');
@@ -396,7 +396,7 @@ describe('sample plugins', () => {
   it('kanban-lite renders board blocks and removes its style on unload', async () => {
     const t = await boot({}, { enabled: true, wanted: [] });
     const id = await t.manager.install(sampleFiles(SAMPLE_PLUGINS[1]));
-    await t.manager.enable(id);
+    await t.manager.enable(id, (await t.manager.needsApproval(id))?.hashes);
     const proc = t.codeBlocks.get('board')!;
     const el = document.createElement('div');
     await proc('Todo: a | b\nDone: c\nnot a column', el, { sourcePath: 'N.md', addCleanup() {}, getSectionInfo: () => null });
@@ -449,7 +449,12 @@ describe('plugin trust model', () => {
     const info = await t2.needsApproval('p');
     expect(info).toMatchObject({ name: 'Plugin p', version: '1.0.0' });
     expect(info!.size).toBeGreaterThan(MAIN.length);
-    await t2.enable('p');
+    // Files swapped while the approval dialog is open are refused: approval covers the reviewed code only.
+    await t.fs.writeText('.tessera/plugins/p/main.js', MAIN + '\n// swapped during review');
+    await expect(t2.enable('p', info!.hashes)).rejects.toThrow(/changed since it was reviewed/);
+    await expect(t2.enable('p')).rejects.toThrow(/changed since it was reviewed/);
+    expect((globalThis as { __trusted?: number }).__trusted).toBe(0);
+    await t2.enable('p', (await t2.needsApproval('p'))?.hashes);
     expect(t2.records().find((r) => r.id === 'p')?.status).toBe('enabled');
     expect(await t2.needsApproval('p')).toBeNull();
   });
@@ -479,7 +484,7 @@ describe('plugin trust model', () => {
     const id = await t.manager.install(sampleFiles(SAMPLE_PLUGINS[1]));
     expect(await t.manager.needsApproval(id)).toBeNull();
     expect(rec(t, id).status).toBe('disabled');
-    await t.manager.enable(id);
+    await t.manager.enable(id, (await t.manager.needsApproval(id))?.hashes);
     expect(rec(t, id).status).toBe('enabled');
   });
 });
