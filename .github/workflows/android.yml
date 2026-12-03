@@ -1,8 +1,8 @@
 name: Android
 
+# Manual and tag-only while work is focused on the macOS app.
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
