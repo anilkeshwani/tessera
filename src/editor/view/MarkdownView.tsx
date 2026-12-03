@@ -1,0 +1,344 @@
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
+import { Portal } from 'solid-js/web';
+import { Annotation, EditorSelection, Transaction, type ChangeSet } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import type { ViewProps } from '@/ui/api';
+import type { MarkdownMode, MarkdownViewState } from '../api';
+import type { DocModel, DocPeer } from '../doc/registry';
+import { createCompartments, createExtensions, modeExtension, reconfigureSettings } from '../cm/setup';
+import { refreshLive, type LiveContext } from '../live/context';
+import { refreshInlineTitle } from '../live/header';
+import { createEditorHandle } from './handle';
+import { bodyText, countWords, type EditorFeatureContext } from './context';
+import { renderMarkdown } from '../render/render';
+import type { RenderHandle } from '../render/types';
+import { MobileToolbar } from '../mobile/Toolbar';
+import { findSubpathOffset } from './subpath';
+import { installHoverPreview } from '../render/hover';
+import { stem } from '@/core/path';
+
+const remote = Annotation.define<boolean>();
+
+function viewMode(props: ViewProps, fx: EditorFeatureContext): MarkdownMode {
+  const st = props.leaf.viewState().state as MarkdownViewState | undefined;
+  return st?.mode ?? fx.app.settings.store.editor.defaultMode;
+}
+
+export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): JSX.Element {
+  const fx = props.fx;
+  const app = fx.app;
+  const leaf = props.leaf;
+  const file = createMemo(() => leaf.viewState().file ?? '');
+  const mode = createMemo<MarkdownMode>(() => viewMode(props, fx));
+  const [error, setError] = createSignal<string | null>(null);
+  const [focused, setFocused] = createSignal(false);
+  const [cmView, setCmView] = createSignal<EditorView | null>(null);
+
+  let root!: HTMLDivElement;
+  let editorHost!: HTMLDivElement;
+  let readingScroll!: HTMLDivElement;
+  let readingHost!: HTMLDivElement;
+
+  let model: DocModel | null = null;
+  let view: EditorView | null = null;
+  let reading: RenderHandle | null = null;
+  let readingStale = true;
+  const compartments = createCompartments();
+
+  const path = () => model?.path ?? file();
+
+  const ctx: LiveContext = {
+    app,
+    path,
+    resolve: (linkpath) => app.metadata.resolve(linkpath, path()),
+    properties: () => app.settings.store.editor.properties,
+    showInlineTitle: () => app.settings.store.appearance.showInlineTitle,
+  };
+
+  // Throttled persistence of scroll and cursor into the tab's view state.
+  let persistTimer: ReturnType<typeof setTimeout> | undefined;
+  const persist = () => {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      const patch: Record<string, unknown> = {};
+      if (mode() === 'reading') patch.scroll = readingScroll.scrollTop;
+      else if (view) {
+        patch.scroll = view.scrollDOM.scrollTop;
+        patch.cursor = view.state.selection.main.head;
+      }
+      leaf.patchState(patch);
+    }, 400);
+  };
+
+  let statsTimer: ReturnType<typeof setTimeout> | undefined;
+  const updateStats = () => {
+    if (!leaf.active()) return;
+    clearTimeout(statsTimer);
+    statsTimer = setTimeout(() => {
+      if (!model) return;
+      const sel = view && mode() !== 'reading' ? view.state.selection.ranges.filter((r) => !r.empty) : [];
+      if (sel.length) {
+        const text = sel.map((r) => view!.state.sliceDoc(r.from, r.to)).join('\n');
+        fx.setStats({ words: countWords(text), chars: text.length, selection: true });
+      } else {
+        const text = bodyText(model.text());
+        fx.setStats({ words: countWords(text), chars: text.replace(/\s/g, '').length, selection: false });
+      }
+    }, 250);
+  };
+
+  const peer: DocPeer = {
+    applyRemote(changes: ChangeSet) {
+      view?.dispatch({ changes, annotations: [remote.of(true), Transaction.addToHistory.of(false)] });
+      readingStale = true;
+      scheduleReadingRefresh();
+    },
+    applyReload(changes: ChangeSet) {
+      view?.dispatch({ changes, annotations: [remote.of(true), Transaction.addToHistory.of(false)] });
+      readingStale = true;
+      scheduleReadingRefresh();
+    },
+    onRename(newPath) {
+      const vs = leaf.viewState();
+      if (vs.file !== newPath) leaf.setViewState({ ...vs, file: newPath }, { replace: true });
+      if (view) {
+        view.dispatch({ effects: refreshLive.of(null) });
+        refreshInlineTitle(view, newPath);
+      }
+    },
+    onDelete() {
+      leaf.close();
+    },
+  };
+
+  let readingTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleReadingRefresh = () => {
+    if (mode() !== 'reading') return;
+    clearTimeout(readingTimer);
+    readingTimer = setTimeout(renderReading, 250);
+  };
+
+  const renderReading = () => {
+    if (!model || !readingStale) return;
+    readingStale = false;
+    const scroll = readingScroll.scrollTop;
+    reading?.dispose();
+    readingHost.replaceChildren();
+    const m = model;
+    reading = renderMarkdown(app, m.text(), m.path, readingHost, {
+      scrollRoot: readingScroll,
+      onTaskToggle: (line, next) => {
+        if (line + 1 > m.doc.lines) return;
+        const l = m.doc.line(line + 1);
+        const box = /\[(.)\]/.exec(l.text);
+        if (!box) return;
+        const at = l.from + box.index + 1;
+        if (view) view.dispatch({ changes: { from: at, to: at + 1, insert: next }, userEvent: 'input.toggle' });
+        else m.replace(at, at + 1, next);
+      },
+    });
+    readingScroll.scrollTop = scroll;
+  };
+
+  const createEditor = (m: DocModel) => {
+    const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
+    const editMode = mode() === 'source' ? 'source' : 'live';
+    const cursor = Math.min(st.cursor ?? 0, m.doc.length);
+    view = new EditorView({
+      parent: editorHost,
+      doc: m.doc,
+      selection: EditorSelection.cursor(cursor),
+      extensions: createExtensions(app, ctx, app.settings.store, editMode, compartments, [
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged && !u.transactions.some((tr) => tr.annotation(remote))) {
+            model?.applyLocal(peer, u.changes, u.state.doc);
+            readingStale = true;
+          }
+          if (u.docChanged || u.selectionSet) {
+            updateStats();
+            persist();
+          }
+          if (u.focusChanged) {
+            setFocused(u.view.hasFocus);
+            if (!u.view.hasFocus) void model?.flush();
+          }
+        }),
+        EditorView.domEventHandlers({ scroll: () => persist() }),
+      ]),
+    });
+    setCmView(view);
+    if (st.scroll !== undefined) {
+      const top = st.scroll;
+      requestAnimationFrame(() => view && (view.scrollDOM.scrollTop = top));
+    }
+  };
+
+  const applyNavigation = () => {
+    const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
+    if (st.line === undefined && !st.subpath && !st.select) return;
+    if (!model) return;
+    leaf.patchState({ line: undefined, subpath: undefined, select: undefined });
+    if (mode() === 'reading') {
+      const el = st.subpath ? reading?.findSubpath(st.subpath) : st.line !== undefined ? reading?.ensureLine(st.line) : null;
+      if (el) {
+        el.scrollIntoView({ block: 'start' });
+        el.classList.add('is-flashing');
+        setTimeout(() => el.classList.remove('is-flashing'), 1200);
+      }
+      return;
+    }
+    if (!view) return;
+    let anchor: number | null = null;
+    let head: number | null = null;
+    if (st.select) {
+      anchor = Math.min(st.select.from, view.state.doc.length);
+      head = Math.min(st.select.to, view.state.doc.length);
+    } else if (st.subpath) {
+      anchor = findSubpathOffset(view.state.doc.toString(), st.subpath);
+    } else if (st.line !== undefined) {
+      anchor = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, st.line + 1))).from;
+    }
+    if (anchor === null) return;
+    view.dispatch({ selection: EditorSelection.range(anchor, head ?? anchor), effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 80 }) });
+    if (leaf.active()) view.focus();
+  };
+
+  // Load the document whenever the tab shows a different file (not when ours was renamed).
+  createEffect(
+    on(file, (f) => {
+      if (model && model.path === f) return;
+      teardownDoc();
+      if (!f) return;
+      setError(null);
+      const m = fx.docs.acquire(f);
+      model = m;
+      m.peers.add(peer);
+      void m.loaded.then(() => {
+        if (model !== m) return;
+        if (m.loadError) {
+          setError(m.loadError.message);
+          return;
+        }
+        createEditor(m);
+        readingStale = true;
+        applyMode(untrack(mode));
+        applyNavigation();
+        updateStats();
+      });
+    }),
+  );
+
+  const teardownDoc = () => {
+    if (!model) return;
+    model.peers.delete(peer);
+    fx.docs.release(model);
+    model = null;
+    view?.destroy();
+    view = null;
+    setCmView(null);
+    reading?.dispose();
+    reading = null;
+    if (leaf.editor) leaf.editor = null;
+  };
+
+  const applyMode = (m: MarkdownMode) => {
+    root.dataset.mode = m;
+    if (!view || !model) return;
+    if (m === 'reading') {
+      void model.flush();
+      leaf.editor = null;
+      renderReading();
+      const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
+      if (st.scroll !== undefined && readingScroll.scrollTop === 0) readingScroll.scrollTop = st.scroll;
+    } else {
+      view.dispatch({ effects: compartments.mode.reconfigure(modeExtension(m)) });
+      leaf.editor = createEditorHandle(view, path);
+      view.requestMeasure();
+      if (leaf.active()) requestAnimationFrame(() => view?.focus());
+    }
+  };
+
+  createEffect(on(mode, (m, prev) => {
+    if (prev === undefined) return;
+    void model?.flush();
+    applyMode(m);
+  }));
+
+  // One-shot navigation targets can arrive while the tab is already open.
+  createEffect(on(() => leaf.viewState().state, () => untrack(applyNavigation), { defer: true }));
+
+  // Settings that change editor configuration.
+  createEffect(() => {
+    const s = app.settings.store;
+    void [s.editor.lineNumbers, s.editor.spellcheck, s.editor.autoPairBrackets, s.editor.autoPairMarkdown, s.editor.tabSize, s.editor.indentWithTabs, s.editor.foldHeadings, s.editor.foldIndent, s.appearance.readableLineLength];
+    const v = cmView();
+    if (v) untrack(() => reconfigureSettings(v, s, compartments));
+  });
+  createEffect(() => {
+    const s = app.settings.store;
+    void [s.editor.properties, s.appearance.showInlineTitle];
+    const v = cmView();
+    if (v) v.dispatch({ effects: refreshLive.of(null) });
+    readingStale = true;
+    untrack(scheduleReadingRefresh);
+  });
+
+  onMount(() => onCleanup(installHoverPreview(app, readingScroll, path)));
+
+  // Unresolved-link styling depends on the index; refresh after it settles.
+  onMount(() => {
+    const off = app.metadata.on('resolved', () => {
+      cmView()?.dispatch({ effects: refreshLive.of(null) });
+    });
+    onCleanup(off);
+  });
+
+  createEffect(() => {
+    if (leaf.active()) updateStats();
+  });
+
+  onCleanup(() => {
+    clearTimeout(persistTimer);
+    clearTimeout(statsTimer);
+    clearTimeout(readingTimer);
+    teardownDoc();
+  });
+
+  const showToolbar = () => app.workspace.isMobile() && mode() !== 'reading' && leaf.active() && !!cmView();
+
+  return (
+    <div class="md-view" ref={root} data-mode={untrack(mode)}>
+      <Show when={error()}>
+        <div class="md-view-error">Could not open "{file()}": {error()}</div>
+      </Show>
+      <div class="md-editor-host" ref={editorHost} />
+      <div class="md-reading-scroll" ref={readingScroll} onScroll={() => persist()}>
+        <div class={`md-reading${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`}>
+          <Show when={app.settings.store.appearance.showInlineTitle}>
+            <div class="lp-inline-title md-reading-title">{stem(file())}</div>
+          </Show>
+          <div class={`md-rendered${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`} ref={readingHost} />
+        </div>
+      </div>
+      <Show when={showToolbar()}>
+        <ToolbarMount view={cmView()!} fx={fx} focused={focused()} />
+      </Show>
+    </div>
+  );
+}
+
+function ToolbarMount(props: { view: EditorView; fx: EditorFeatureContext; focused: boolean }): JSX.Element {
+  const slot = document.getElementById('mobile-toolbar-slot');
+  if (slot) {
+    return (
+      <Portal mount={slot}>
+        <MobileToolbar view={props.view} app={props.fx.app} floating={false} />
+      </Portal>
+    );
+  }
+  return (
+    <Portal mount={document.body}>
+      <MobileToolbar view={props.view} app={props.fx.app} floating />
+    </Portal>
+  );
+}

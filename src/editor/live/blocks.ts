@@ -1,0 +1,221 @@
+import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
+import { StateEffect, StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import type { SyntaxNode, Tree } from '@lezer/common';
+import { ctxOf, refreshLive, touches } from './context';
+import { MathWidget } from './widgets';
+import { parseCalloutHeader } from '../syntax/patterns';
+import { hasCodeBlockProcessor } from '../render/registry';
+import { TableWidget } from './table';
+import { RenderedBlockWidget } from './rendered';
+import { HeaderWidget } from './header';
+
+/** Shows a table at this start position as raw Markdown until the selection leaves it. */
+export const setTableRaw = StateEffect.define<number>();
+
+type BlockKind = 'table' | 'math' | 'rendered' | 'frontmatter';
+
+const RENDERED_LANGS = new Set(['mermaid', 'query']);
+
+function fenceLang(state: EditorState, node: SyntaxNode): string {
+  const info = node.getChild('CodeInfo');
+  return info ? state.sliceDoc(info.from, info.to).trim().split(/\s/)[0].toLowerCase() : '';
+}
+
+/** Which block widget replaces a top-level node in the current state, or null when it shows as text. */
+export function blockKindOf(state: EditorState, node: SyntaxNode, rawTables: readonly number[] = state.field(blockField, false)?.rawTables ?? []): BlockKind | null {
+  if (node.parent && node.parent.parent) return null;
+  switch (node.name) {
+    case 'Frontmatter':
+      return node.from === 0 && ctxOf(state).properties() !== 'source' ? 'frontmatter' : null;
+    case 'Table': {
+      if (rawTables.includes(node.from)) return null;
+      for (const r of state.selection.ranges) if (r.from < node.to && r.to > node.from && (r.from > node.from || r.to < node.to)) return null;
+      return 'table';
+    }
+    case 'BlockMath':
+      return touches(state, node.from, node.to) ? null : 'math';
+    case 'FencedCode': {
+      const lang = fenceLang(state, node);
+      if (!lang || (!RENDERED_LANGS.has(lang) && !hasCodeBlockProcessor(lang))) return null;
+      return touches(state, node.from, node.to) ? null : 'rendered';
+    }
+    case 'Blockquote': {
+      const first = state.doc.lineAt(node.from).text.replace(/^\s*>\s?/, '');
+      if (!parseCalloutHeader(first)) return null;
+      return touches(state, node.from, node.to) ? null : 'rendered';
+    }
+    default:
+      return null;
+  }
+}
+
+/** Used by the inline plugin to skip nodes the block field already replaces. */
+export function blockWidgetShown(state: EditorState, node: SyntaxNode): boolean {
+  return blockKindOf(state, node) !== null;
+}
+
+function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[]): Range<Decoration> | null {
+  const kind = blockKindOf(state, node, rawTables);
+  if (!kind || kind === 'frontmatter') return null;
+  const from = state.doc.lineAt(node.from).from;
+  const to = state.doc.lineAt(node.to).to;
+  const text = state.sliceDoc(from, to);
+  switch (kind) {
+    case 'table':
+      return Decoration.replace({ widget: new TableWidget(text), block: true }).range(from, to);
+    case 'math': {
+      const tex = text.trim().replace(/^\$\$/, '').replace(/\$\$$/, '').trim();
+      return Decoration.replace({ widget: new MathWidget(tex, true), block: true }).range(from, to);
+    }
+    case 'rendered': {
+      const lineOffset = state.doc.lineAt(from).number - 1;
+      const cls = node.name === 'Blockquote' ? 'lp-callout' : `lp-rendered-code lp-rendered-${fenceLang(state, node)}`;
+      return Decoration.replace({ widget: new RenderedBlockWidget(text, cls, lineOffset), block: true }).range(from, to);
+    }
+  }
+}
+
+/** The inline title and the properties widget at the top of the note. */
+function headerDecoration(state: EditorState): Range<Decoration> | null {
+  const ctx = ctxOf(state);
+  const tree = syntaxTree(state);
+  const first = tree.topNode.firstChild;
+  const fm = first && first.name === 'Frontmatter' && first.from === 0 ? first : null;
+  const mode = ctx.properties();
+  const showTitle = ctx.showInlineTitle();
+  if (fm && mode !== 'source') {
+    // The YAML child is a mounted tree, so derive its range from the fence lines.
+    const contentFrom = Math.min(state.doc.lineAt(0).to + 1, fm.to);
+    const lastLine = state.doc.lineAt(fm.to);
+    const closed = lastLine.number > 1 && /^(---|\.\.\.)\s*$/.test(lastLine.text);
+    const contentTo = closed ? Math.max(contentFrom, lastLine.from - 1) : fm.to;
+    const yamlText = state.sliceDoc(contentFrom, contentTo);
+    const widget = new HeaderWidget(showTitle, mode === 'visible', yamlText);
+    return Decoration.replace({ widget, block: true }).range(0, fm.to);
+  }
+  if (!showTitle) return null;
+  return Decoration.widget({ widget: new HeaderWidget(true, false, null), block: true, side: -1 }).range(0);
+}
+
+interface BlockFieldValue {
+  decos: DecorationSet;
+  /** Parsed extent of the syntax tree when `decos` was computed. */
+  parsedTo: number;
+  tree: Tree;
+  rawTables: number[];
+}
+
+function topLevelSpan(tree: Tree, from: number, to: number): { from: number; to: number; nodes: SyntaxNode[] } {
+  const top = tree.topNode;
+  let node: SyntaxNode | null = top.childBefore(from) ?? top.firstChild;
+  const nodes: SyntaxNode[] = [];
+  let a = from;
+  let b = to;
+  for (; node && node.from <= to; node = node.nextSibling) {
+    if (node.to < from) continue;
+    nodes.push(node);
+    a = Math.min(a, node.from);
+    b = Math.max(b, node.to);
+  }
+  return { from: a, to: b, nodes };
+}
+
+function buildRange(state: EditorState, tree: Tree, from: number, to: number, rawTables: readonly number[]): { from: number; to: number; decos: Range<Decoration>[] } {
+  const span = topLevelSpan(tree, from, to);
+  const decos: Range<Decoration>[] = [];
+  for (const n of span.nodes) {
+    if (n.name === 'Frontmatter') continue;
+    const d = widgetFor(state, n, rawTables);
+    if (d) decos.push(d);
+  }
+  return { from: state.doc.lineAt(span.from).from, to: state.doc.lineAt(Math.min(span.to, state.doc.length)).to, decos };
+}
+
+/** Full build, used on creation and configuration changes. */
+export function buildBlocks(state: EditorState, rawTables: readonly number[] = []): Range<Decoration>[] {
+  const tree = syntaxTree(state);
+  const out: Range<Decoration>[] = [];
+  const header = headerDecoration(state);
+  if (header) out.push(header);
+  for (let n = tree.topNode.firstChild; n; n = n.nextSibling) {
+    if (n.name === 'Frontmatter') continue;
+    const d = widgetFor(state, n, rawTables);
+    if (d) out.push(d);
+  }
+  return out;
+}
+
+function full(state: EditorState, rawTables: number[]): BlockFieldValue {
+  const tree = syntaxTree(state);
+  return { decos: Decoration.set(buildBlocks(state, rawTables), true), parsedTo: tree.length, tree, rawTables };
+}
+
+/**
+ * Block widgets (tables, callouts, display math, diagrams, properties). Updated incrementally:
+ * edits rebuild only the top-level blocks they touch, selection moves only the blocks the old and
+ * new selection touch, and background parsing only the newly parsed tail.
+ */
+export const blockField = StateField.define<BlockFieldValue>({
+  create: (state) => full(state, []),
+  update(value, tr: Transaction) {
+    const state = tr.state;
+    let rawTables = value.rawTables;
+    let forceFull = tr.effects.some((e) => e.is(refreshLive)) || tr.reconfigured;
+    for (const e of tr.effects) {
+      if (e.is(setTableRaw)) {
+        rawTables = [...rawTables, e.value];
+        forceFull = true;
+      }
+    }
+    if (tr.docChanged) rawTables = rawTables.map((p) => tr.changes.mapPos(p));
+    // A raw table goes back to its widget once the selection leaves it.
+    if (rawTables.length && (tr.selection || tr.docChanged)) {
+      const tree = syntaxTree(state);
+      const kept = rawTables.filter((p) => {
+        const n = tree.topNode.childAfter(p);
+        return n && n.name === 'Table' && n.from === p && touches(state, n.from, n.to);
+      });
+      if (kept.length !== rawTables.length) forceFull = true;
+      rawTables = kept;
+    }
+    if (forceFull) return full(state, rawTables);
+
+    const tree = syntaxTree(state);
+    const ranges: [number, number][] = [];
+    let decos = value.decos;
+    if (tr.docChanged) {
+      decos = decos.map(tr.changes);
+      tr.changes.iterChangedRanges((_fa, _ta, fb, tb) => ranges.push([fb, tb]));
+    }
+    if (tr.selection || tr.docChanged) {
+      for (const r of tr.startState.selection.ranges) {
+        const a = tr.changes.mapPos(r.from, -1);
+        const b = tr.changes.mapPos(r.to, 1);
+        ranges.push([a, b]);
+      }
+      for (const r of state.selection.ranges) ranges.push([r.from, r.to]);
+    }
+    if (tree !== value.tree && !tr.docChanged) ranges.push([Math.max(0, Math.min(value.parsedTo, tree.length) - 1), tree.length]);
+    if (!ranges.length) return { ...value, tree, rawTables };
+
+    const headerTouched = ranges.some(([a]) => a <= (tree.topNode.firstChild?.name === 'Frontmatter' ? tree.topNode.firstChild.to : 0));
+    for (const [a, b] of ranges) {
+      const r = buildRange(state, tree, a, b, rawTables);
+      decos = decos.update({
+        filter: (f, _t, d) => (d.spec.widget instanceof HeaderWidget ? true : f < r.from || f > r.to),
+        filterFrom: r.from,
+        filterTo: r.to,
+        add: r.decos,
+        sort: true,
+      });
+    }
+    if (headerTouched || tr.docChanged || tree !== value.tree) {
+      const header = headerDecoration(state);
+      decos = decos.update({ filter: (_f, _t, d) => !(d.spec.widget instanceof HeaderWidget), filterFrom: 0, filterTo: 0 });
+      if (header) decos = decos.update({ add: [header], sort: true });
+    }
+    return { decos, parsedTo: tree.length, tree, rawTables };
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
+});

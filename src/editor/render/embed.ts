@@ -1,0 +1,182 @@
+import type { App } from '@/core/app';
+import { basename } from '@/core/path';
+import { parseLinktext, resolveSubpath } from '@/editor/deps';
+import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
+import { lucideIcon } from './icons';
+import { renderMarkdown } from './render';
+import type { RenderHandle } from './types';
+
+export const MAX_EMBED_DEPTH = 4;
+
+export interface EmbedOptions {
+  alias?: string;
+  /** Nesting depth of this embed: 1 for an embed inside a top-level note. */
+  depth?: number;
+  visited?: Set<string>;
+}
+
+export interface LinkTargetOptions extends EmbedOptions {
+  static?: boolean;
+  /** Show a header link that opens the target (embeds), or not (hover cards). */
+  header?: boolean;
+  frontmatter?: 'visible' | 'hidden' | 'source';
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = doc.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function openOnClick(app: App, link: HTMLElement, linktext: string, sourcePath: string): void {
+  link.addEventListener('click', (e) => {
+    e.preventDefault();
+    // The parent render delegates clicks on the same container; one open is enough.
+    e.stopPropagation();
+    void app.workspace.openLink(linktext, sourcePath, { target: e.metaKey || e.ctrlKey ? 'tab' : 'current' }).catch((err) => console.error(err));
+  });
+}
+
+function message(container: HTMLElement, cls: string, text: string): void {
+  container.classList.add('is-error');
+  container.replaceChildren(el(container.ownerDocument, 'div', `md-embed-message ${cls}`, text));
+}
+
+/**
+ * Renders the target of `linktext` into `container`: images, audio, video, PDFs, notes, heading
+ * sections and blocks. Used by embeds and hover cards.
+ */
+export function renderLinkTarget(app: App, linktext: string, sourcePath: string, container: HTMLElement, opts: LinkTargetOptions = {}): RenderHandle {
+  const doc = container.ownerDocument;
+  const depth = opts.depth ?? 1;
+  const visited = opts.visited ?? new Set([sourcePath]);
+  let child: RenderHandle | null = null;
+  let disposed = false;
+
+  const run = async (): Promise<void> => {
+    const { path, subpath } = parseLinktext(linktext);
+    const target = path ? app.metadata.resolve(path, sourcePath) : sourcePath;
+    const display = opts.alias && !parseEmbedSize(opts.alias) ? opts.alias : wikilinkDisplay(parseWikilinkInner(linktext));
+    container.classList.add('internal-embed');
+    if (!target) {
+      container.classList.add('is-unresolved');
+      const card = el(doc, 'div', 'md-embed-missing');
+      card.append(el(doc, 'span', 'md-embed-missing-text', `"${display}" not found.`));
+      if (!opts.static) {
+        const create = el(doc, 'a', 'internal-link is-unresolved md-embed-create', 'Create note');
+        create.dataset.href = linktext;
+        create.setAttribute('href', linktext);
+        openOnClick(app, create, linktext, sourcePath);
+        card.append(create);
+      }
+      container.replaceChildren(card);
+      return;
+    }
+    const kind = embedKind(target);
+    container.dataset.embedKind = kind;
+    container.classList.add('is-loaded', `mod-${kind}`);
+    const size = parseEmbedSize(opts.alias);
+
+    if (kind === 'image' || kind === 'audio' || kind === 'video' || kind === 'pdf') {
+      const url = await app.vault.resourceUrl(target);
+      if (disposed) return;
+      if (kind === 'image') {
+        const img = el(doc, 'img');
+        img.src = url;
+        img.alt = opts.alias && !size ? opts.alias : basename(target);
+        img.loading = 'lazy';
+        if (size?.width) img.width = size.width;
+        if (size?.height) img.height = size.height;
+        container.replaceChildren(img);
+      } else if (kind === 'pdf') {
+        const params = new URLSearchParams(subpath.replace(/^#/, ''));
+        const frame = el(doc, 'iframe', 'md-embed-pdf');
+        const page = params.get('page');
+        frame.src = page ? `${url}#page=${encodeURIComponent(page)}` : url;
+        const height = Number(params.get('height'));
+        if (height > 0) frame.style.height = `${height}px`;
+        frame.title = basename(target);
+        container.replaceChildren(frame);
+      } else {
+        const media = el(doc, kind === 'audio' ? 'audio' : 'video');
+        media.controls = true;
+        media.preload = 'metadata';
+        media.src = url;
+        if (media instanceof HTMLVideoElement && size?.width) media.width = size.width;
+        if (media instanceof HTMLVideoElement && size?.height) media.height = size.height;
+        container.replaceChildren(media);
+      }
+      return;
+    }
+
+    if (kind === 'other') {
+      const card = el(doc, 'div', 'md-embed-file');
+      card.append(lucideIcon('file'), el(doc, 'span', 'md-embed-file-name', basename(target)));
+      if (!opts.static) {
+        card.classList.add('is-clickable');
+        openOnClick(app, card, linktext, sourcePath);
+      }
+      container.replaceChildren(card);
+      return;
+    }
+
+    const key = target + subpath;
+    if (visited.has(key)) return message(container, 'md-embed-cycle', `Embed cycle: "${display}" is already shown above.`);
+    if (depth > MAX_EMBED_DEPTH) return message(container, 'md-embed-depth', 'Embeds nested too deeply.');
+
+    let text = await app.vault.read(target);
+    if (disposed) return;
+    let lineOffset = 0;
+    if (subpath) {
+      const cache = app.metadata.getCache(target);
+      const sub = cache ? resolveSubpath(cache, subpath) : null;
+      if (!sub) return message(container, 'md-embed-missing-section', `"${subpath.replace(/^#\^?/, '')}" not found in "${basename(target)}".`);
+      text = text.slice(sub.pos.start, sub.pos.end);
+      lineOffset = sub.pos.line;
+    }
+
+    const wrap = el(doc, 'div', 'md-embed');
+    if (opts.header !== false) {
+      const header = el(doc, 'div', 'md-embed-header');
+      const link = el(doc, 'a', 'internal-link md-embed-link');
+      link.dataset.href = linktext;
+      link.setAttribute('href', linktext);
+      link.append(el(doc, 'span', 'md-embed-title', display), lucideIcon('external-link', 14));
+      if (!opts.static) openOnClick(app, link, linktext, sourcePath);
+      header.append(link);
+      wrap.append(header);
+    }
+    const content = el(doc, 'div', 'md-embed-content');
+    wrap.append(content);
+    container.replaceChildren(wrap);
+    child = renderMarkdown(app, text, target, content, {
+      depth,
+      visited: new Set([...visited, key]),
+      frontmatter: opts.frontmatter ?? 'hidden',
+      lineOffset,
+      static: opts.static,
+    });
+    if (disposed) child.dispose();
+    await child.done;
+  };
+
+  const done = run().catch((err) => {
+    if (!disposed) message(container, 'md-embed-failed', `Could not load "${linktext}": ${err instanceof Error ? err.message : String(err)}`);
+  });
+
+  return {
+    done,
+    ensureLine: (line) => child?.ensureLine(line) ?? null,
+    findSubpath: (sub) => child?.findSubpath(sub) ?? null,
+    dispose() {
+      disposed = true;
+      child?.dispose();
+    },
+  };
+}
+
+/** Renders an embed `![[linktext]]` into `container` (live preview and reading view). */
+export function renderEmbed(app: App, linktext: string, sourcePath: string, container: HTMLElement, opts: EmbedOptions & { static?: boolean } = {}): RenderHandle {
+  return renderLinkTarget(app, linktext, sourcePath, container, { ...opts, header: true });
+}

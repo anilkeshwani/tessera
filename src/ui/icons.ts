@@ -22,9 +22,11 @@ import {
   Strikethrough, Sun, SunMoon, Table, Table2, Tag, Tags, Terminal, TextCursorInput, TextQuote, Timer, ToggleLeft,
   Trash, Trash2, Type, Underline, Undo2, Unlink, Upload, Vault, Video, Wand2, Waypoints, Workflow, Wrench, X, ZoomIn,
   ZoomOut,
+  Sigma, SquareCode, SquareCheck, MessageSquareQuote, Superscript, Indent, Outdent, FoldVertical, UnfoldVertical, ListPlus, ClipboardCopy, ArrowDownAZ, ArrowUpZA, Brackets, KeyboardOff, Text, Binary, Forward,
 } from 'lucide';
 
 export const ICONS: Record<string, IconNode> = {
+  'sigma': Sigma, 'square-code': SquareCode, 'square-check': SquareCheck, 'message-square-quote': MessageSquareQuote, 'superscript': Superscript, 'indent': Indent, 'outdent': Outdent, 'fold-vertical': FoldVertical, 'unfold-vertical': UnfoldVertical, 'list-plus': ListPlus, 'clipboard-copy': ClipboardCopy, 'arrow-down-a-z': ArrowDownAZ, 'arrow-up-z-a': ArrowUpZA, 'brackets': Brackets, 'keyboard-off': KeyboardOff, 'text': Text, 'binary': Binary, 'forward': Forward,
   activity: Activity, 'align-left': AlignLeft, archive: Archive, 'arrow-down': ArrowDown, 'arrow-down-up': ArrowDownUp,
   'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, 'arrow-up': ArrowUp, 'arrow-up-down': ArrowUpDown, 'at-sign': AtSign,
   'audio-lines': AudioLines, bold: Bold, book: Book, 'book-open': BookOpen, bookmark: Bookmark, 'bookmark-plus': BookmarkPlus,

@@ -1,0 +1,27 @@
+import type MarkdownIt from 'markdown-it';
+import { attrsHtml, esc, type RenderEnv } from '../env';
+
+/** Code block markup shared by fences, indented code and frontmatter shown as source. */
+export function codeBlockHtml(code: string, lang: string, env: RenderEnv | undefined, extra = ''): string {
+  const copy = env?.static ? '' : '<button type="button" class="md-copy-code" aria-label="Copy code" data-icon="copy"></button>';
+  const l = esc(lang);
+  const codeClass = lang ? ` class="language-${l}"` : '';
+  return `<div class="md-code-block" data-lang="${l}"${extra}><div class="md-code-header"><span class="md-code-lang">${l}</span>${copy}</div><pre class="md-code-pre"><code${codeClass}>${esc(code)}</code></pre></div>\n`;
+}
+
+function stripFinalNewline(s: string): string {
+  return s.endsWith('\n') ? s.slice(0, -1) : s;
+}
+
+/** Fenced and indented code as `div.md-code-block[data-lang]`; hydration adds highlighting and processors. */
+export function fencePlugin(md: MarkdownIt): void {
+  md.renderer.rules.fence = (tokens, idx, _o, env: RenderEnv) => {
+    const t = tokens[idx];
+    const lang = md.utils.unescapeAll(t.info).trim().split(/\s+/)[0] ?? '';
+    return codeBlockHtml(stripFinalNewline(t.content), lang, env, attrsHtml(t));
+  };
+  md.renderer.rules.code_block = (tokens, idx, _o, env: RenderEnv) => {
+    const t = tokens[idx];
+    return codeBlockHtml(stripFinalNewline(t.content), '', env, attrsHtml(t));
+  };
+}
