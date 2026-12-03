@@ -30,20 +30,54 @@ function normalize(value: string): string {
     .replace(/\\([^\n])/g, '$1');
 }
 
-// The exact form browsers serialize a data URL in. Nothing else that can fetch is accepted.
-const SAFE_DATA_URL = /url\("data:[^"\\\n]*"\)/gi;
-const FETCH_SYNTAX = /url\s*\(|image-set\s*\(|(?:^|[^\w-])(?:src|image|cross-fade|element)\s*\(/i;
+const FETCH_FUNCTION = /^(?:url|image-set|src|image|cross-fade|element|-webkit-image-set|-webkit-cross-fade)$/i;
 
 /**
- * The first unsafe reference in a serialized value, or null. Fails closed: after removing data URLs
- * in their canonical form, any remaining fetch function is unsafe, and so is any value that mixes a
- * backslash escape with a function call, since an escape can spell `url(` where this check cannot see it.
+ * The first unsafe reference in a serialized value, or null. Fails closed.
+ *
+ * The value is scanned token by token so that string and comment contents are never mistaken for
+ * syntax, nor syntax for string contents. Outside strings, a fetch function is unsafe unless it is
+ * exactly `url("data:...")`. A value that mixes a backslash escape with a function call is unsafe
+ * as a whole, since an escape can spell a function name this scan would not recognize.
  */
-export function unsafeReference(rawValue: string): string | null {
-  const rest = rawValue.replace(SAFE_DATA_URL, ' ');
-  const hit = FETCH_SYNTAX.exec(rest);
-  if (hit) return rest.slice(hit.index, hit.index + 60).trim();
-  if (rest.includes('\\') && rest.includes('(')) return rest.slice(0, 60).trim();
+export function unsafeReference(value: string): string | null {
+  if (value.includes('\\') && value.includes('(')) return value.slice(0, 60).trim();
+  const n = value.length;
+  let i = 0;
+  let identStart = -1;
+  const skipString = (quote: string, from: number): number => {
+    const end = value.indexOf(quote, from + 1);
+    return end < 0 ? n : end + 1;
+  };
+  while (i < n) {
+    const c = value[i];
+    if (c === '"' || c === "'") {
+      i = skipString(c, i);
+      identStart = -1;
+    } else if (c === '/' && value[i + 1] === '*') {
+      const end = value.indexOf('*/', i + 2);
+      i = end < 0 ? n : end + 2;
+      identStart = -1;
+    } else if (/[\w-]/.test(c)) {
+      if (identStart < 0) identStart = i;
+      i++;
+    } else if (c === '(' && identStart >= 0) {
+      const name = value.slice(identStart, i);
+      identStart = -1;
+      if (!FETCH_FUNCTION.test(name)) {
+        i++;
+        continue;
+      }
+      // Only url( followed directly by a double-quoted data: string and the closing parenthesis passes.
+      const close = value[i + 1] === '"' ? skipString('"', i + 1) : -1;
+      const ok = name.toLowerCase() === 'url' && close > 0 && value[close] === ')' && /^"data:/i.test(value.slice(i + 1, close));
+      if (!ok) return value.slice(i - name.length, i - name.length + 60).trim();
+      i = close + 1;
+    } else {
+      identStart = -1;
+      i++;
+    }
+  }
   return null;
 }
 
