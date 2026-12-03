@@ -18,7 +18,7 @@ Link and syntax colors that fell below 4.5:1 (links) or 3:1 (syntax) on their ba
 
 ### License note for Bearded Theme Arc
 
-The Bearded Theme repository is licensed under GPL-3.0. The values used here are hex colors and a few arithmetic formulas, not the extension's code, but whether color values carry the license is a legal question Tessera has not settled. Tessera has no license file in the repository at the time of writing. Before a public release, either confirm that GPL-3.0 attribution is acceptable or remove the five `bearded-arc*` entries from `src/ui/themeCatalog.ts` and `src/features/customize/themes/builtin.ts` and delete `src/features/customize/themes/palettes/bearded-arc*.css`.
+The Bearded Theme repository is licensed under GPL-3.0. Tessera keeps the five Arc themes and credits BeardedBear in the theme picker and in this file. The five `src/features/customize/themes/palettes/bearded-arc*.css` files are distributed under GPL-3.0, and their source ships with every build because they are plain CSS loaded as data. No other part of Tessera includes or links code from that repository. GPL-3.0 permits selling a product that contains GPL files, but it requires that those files stay under GPL-3.0 with their source available, and attribution alone does not meet it. Whether shipping the files inside a closed-source app makes the app a combined work is a legal question; get a lawyer's view or the author's written permission before a paid closed-source release. To drop the themes, remove the five `bearded-arc*` entries from `src/ui/themeCatalog.ts` and `src/features/customize/themes/builtin.ts` and delete the palette files.
 
 ## Fonts
 
