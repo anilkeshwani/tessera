@@ -56,6 +56,25 @@ if (!app.requestSingleInstanceLock()) {
 let registry: VaultRegistry;
 let windowStates: WindowStateStore;
 const windows = new Map<string, BrowserWindow>();
+const flushedWindows = new WeakSet<BrowserWindow>();
+let quitFlushed = false;
+
+/** Asks the renderer to finish pending saves. Resolves after the acknowledgement or a timeout, so a hung page cannot block quitting. */
+function flushWindow(win: BrowserWindow): Promise<void> {
+  if (win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoading()) return Promise.resolve();
+  const token = crypto.randomUUID();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      ipcMain.removeListener('tessera:flush-done', onAck);
+      resolve();
+    };
+    const onAck = (_e: Electron.IpcMainEvent, t: string) => t === token && done();
+    const timer = setTimeout(done, 5000);
+    ipcMain.on('tessera:flush-done', onAck);
+    win.webContents.send('tessera:flush', token);
+  });
+}
 const watchers = new Map<string, () => void>();
 let pendingUrl: string | null = null;
 
@@ -107,6 +126,17 @@ function createWindow(vaultId: string | null): BrowserWindow {
   if (state.maximized) win.maximize();
   if (state.fullScreen) win.setFullScreen(true);
   win.once('ready-to-show', () => win.show());
+  const sendFullscreen = () => !win.isDestroyed() && win.webContents.send('tessera:fullscreen', win.isFullScreen());
+  win.on('enter-full-screen', sendFullscreen);
+  win.on('leave-full-screen', sendFullscreen);
+  win.webContents.on('did-finish-load', sendFullscreen);
+  // Closing a window waits for the renderer's pending writes; app.quit() does the same in `before-quit`.
+  win.on('close', (e) => {
+    if (quitFlushed || flushedWindows.has(win)) return;
+    e.preventDefault();
+    flushedWindows.add(win);
+    void flushWindow(win).finally(() => !win.isDestroyed() && win.close());
+  });
 
   const wcId = win.webContents.id;
   win.on('closed', () => {
@@ -128,6 +158,19 @@ function createWindow(vaultId: string | null): BrowserWindow {
   };
   win.webContents.on('will-navigate', guardNavigation);
   win.webContents.on('will-redirect', guardNavigation);
+  // Electron shows no native context menu on its own. Editable fields and selections get clipboard items,
+  // and a misspelled word gets its suggestions. Pages that handle `contextmenu` themselves never reach this.
+  win.webContents.on('context-menu', (_e, params) => {
+    const items: Electron.MenuItemConstructorOptions[] = [];
+    if (params.misspelledWord) {
+      for (const s of params.dictionarySuggestions.slice(0, 6)) items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) });
+      if (params.dictionarySuggestions.length === 0) items.push({ label: 'No suggestions', enabled: false });
+      items.push({ label: 'Add to Dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) }, { type: 'separator' });
+    }
+    if (params.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' });
+    else if (params.selectionText) items.push({ role: 'copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -387,7 +430,13 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow(registry.lastOpenedId());
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
+  if (!quitFlushed) {
+    e.preventDefault();
+    quitFlushed = true;
+    void Promise.all(BrowserWindow.getAllWindows().map(flushWindow)).finally(() => app.quit());
+    return;
+  }
   for (const stop of watchers.values()) stop();
   watchers.clear();
 });

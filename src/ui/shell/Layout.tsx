@@ -1,4 +1,4 @@
-import { createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createEffect, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '../Icon';
 import { IconButton } from '../primitives/controls';
@@ -239,8 +239,14 @@ function Tab(props: { app: App; leaf: LeafImpl; groupId: string; active: boolean
   const ws = wsOf(app);
   const title = () => ws.leafTitle(props.leaf);
   onCleanup(hideTooltip);
+  let el!: HTMLDivElement;
+  // The strip scrolls when tabs overflow, so a newly activated tab must be brought into view.
+  createEffect(() => {
+    if (props.active) queueMicrotask(() => el?.scrollIntoView({ inline: 'nearest', block: 'nearest' }));
+  });
   return (
     <div
+      ref={el}
       class="ws-tab"
       classList={{ 'is-active': props.active, 'is-pinned': props.leaf.pinned(), 'drop-before': props.dropBefore }}
       role="tab"

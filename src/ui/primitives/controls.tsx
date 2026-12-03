@@ -166,5 +166,5 @@ export function Highlighted(props: { text: string; ranges?: [number, number][] }
     if (at < props.text.length) out.push({ t: props.text.slice(at), m: false });
     return out;
   };
-  return <For each={parts()}>{(p) => (p.m ? <mark class="fuzzy-hit">{p.t}</mark> : p.t)}</For>;
+  return <For each={parts()}>{(p) => (p.m ? <mark class="fuzzy-hit" style={{ padding: 0 }}>{p.t}</mark> : p.t)}</For>;
 }

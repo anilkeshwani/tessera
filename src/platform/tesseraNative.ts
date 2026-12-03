@@ -58,6 +58,8 @@ export interface TesseraNative {
   /** `tessera://open?vault=&file=` links, delivered to the window that shows the vault. */
   onOpenUrl(cb: (req: OpenUrlRequest) => void): () => void;
   openExternal(url: string): Promise<void>;
+  /** Registers work to finish before the window closes or the app quits (pending saves). The main process waits up to a few seconds. */
+  onFlushRequest?(cb: () => Promise<void>): () => void;
   // --- sync (git over HTTPS); see electron/net.ts ---
   /** Credentials stay in the main process (safeStorage); requests are authenticated there. */
   sync?: {
