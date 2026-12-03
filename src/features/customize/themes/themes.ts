@@ -1,5 +1,6 @@
 import type { VaultFS } from '@/core/fs/VaultFS';
-import { OBSIDIAN_DIR, THEMES_DIR, baseName, isSafeName, listEntries, readJsonOptional, readOptional, stripRemoteImports, titleCase } from '../shared';
+import { OBSIDIAN_DIR, THEMES_DIR, baseName, isSafeName, listEntries, readJsonOptional, readOptional, titleCase } from '../shared';
+import { sanitizeCss } from '../cssSanitize';
 import { bridgeFor } from './compat';
 import { BUILTIN_THEMES } from './builtin';
 
@@ -84,8 +85,13 @@ export function themeLabel(key: string, themes: ThemeInfo[]): string {
   return themes.find((t) => t.key === key)?.name ?? titleCase(key.replace(/^[a-z]+:/, ''));
 }
 
-/** Final CSS for a theme or snippet: remote imports removed, bridge for Obsidian-style variables appended. */
-export function prepareCss(raw: string): { css: string; removed: string[] } {
-  const { css, removed } = stripRemoteImports(raw);
-  return { css: css + bridgeFor(raw), removed };
+/**
+ * Final CSS for a theme or snippet: external references removed through the CSS parser, and the
+ * bridge for Obsidian-style variables appended to the sanitized text. `refused` is true when the
+ * runtime cannot sanitize, and nothing may then be applied.
+ */
+export function prepareCss(raw: string): { css: string; removed: string[]; refused: boolean } {
+  const clean = sanitizeCss(raw);
+  if (!clean) return { css: '', removed: [], refused: true };
+  return { css: clean.css + bridgeFor(clean.css), removed: clean.removed, refused: false };
 }

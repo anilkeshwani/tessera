@@ -2,11 +2,13 @@ import { createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import type { PluginApi, PluginInstance, PluginManifest, PluginSettingValue } from '@/core/pluginApi';
 import { PLUGINS_DIR, baseName, listEntries, readJsonOptional } from '../shared';
+import { createTrustStore, localDeviceStore, sha256Hex, vaultIdentity, type DeviceStore } from './deviceStore';
 import { createPluginHost, pluginDir, type EditorRegistry, type HostDeps, type PluginHost } from './api';
 
 declare const __APP_VERSION__: string | undefined;
 
-export type PluginStatus = 'disabled' | 'loading' | 'enabled' | 'error';
+/** `review`: the plugin's files differ from the ones the user approved on this device. */
+export type PluginStatus = 'disabled' | 'loading' | 'enabled' | 'error' | 'review';
 
 export interface PluginRecord {
   /** Folder name. */
@@ -18,24 +20,20 @@ export interface PluginRecord {
   error?: string;
 }
 
-interface HostState {
-  /** False is safe mode: no plugin code runs. */
-  enabled: boolean;
-  /** Ids of plugins the user turned on. */
-  plugins: string[];
-}
-
 export interface LoaderDeps {
   /** Turns the text of `main.js` into a module namespace. Defaults to a Blob URL dynamic import. */
   evaluate?: (code: string, id: string) => Promise<unknown>;
   registry?: () => Promise<EditorRegistry | null>;
   appVersion?: string;
   settingsComponent?: HostDeps['settingsComponent'];
+  /** Where trust decisions live. Defaults to localStorage. Never the vault. */
+  deviceStore?: DeviceStore;
+  /** Overrides the vault identity used as the storage key. */
+  identity?: string;
   /** Milliseconds `onload` may take before the plugin counts as failed. */
   loadTimeoutMs?: number;
 }
 
-export const PLUGIN_STATE_KEY = 'plugins';
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export function isEsmSource(code: string): boolean {
@@ -121,8 +119,12 @@ export interface PluginManager {
   records: Accessor<PluginRecord[]>;
   /** True when plugins may run (safe mode off). */
   pluginsEnabled: Accessor<boolean>;
-  /** True when the user turned this plugin on (it runs only while plugins are enabled). */
+  /** True when the user turned this plugin on (it runs only while plugins are enabled and its files are approved). */
   isWanted(id: string): boolean;
+  /** False when the device has no storage for trust decisions, so plugins cannot be enabled. */
+  readonly canTrust: boolean;
+  /** Details to show before approving, or null when the current files are already approved. */
+  needsApproval(id: string): Promise<{ name: string; version: string; size: number } | null>;
   /** Reads the plugins folder, then loads every plugin the user turned on when safe mode is off. */
   init(): Promise<void>;
   scan(): Promise<void>;
@@ -138,12 +140,15 @@ export interface PluginManager {
 
 export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginManager {
   const [records, setRecords] = createSignal<PluginRecord[]>([]);
-  const readState = (): HostState => {
-    const s = app.settings.data<Partial<HostState>>(PLUGIN_STATE_KEY, {});
-    return { enabled: s.enabled === true, plugins: Array.isArray(s.plugins) ? s.plugins.filter((x): x is string => typeof x === 'string') : [] };
+  // Trust lives on this device, keyed by vault identity. Settings inside the vault never decide what runs.
+  const trust = createTrustStore(deps.deviceStore ?? localDeviceStore(), deps.identity ?? vaultIdentity(app));
+  const [trustVersion, setTrustVersion] = createSignal(0);
+  const readTrust = () => trust.read();
+  const writeTrust = (t: ReturnType<typeof trust.read>) => {
+    trust.write(t);
+    setTrustVersion((v) => v + 1);
   };
-  const [pluginsEnabled, setPluginsEnabledSignal] = createSignal(readState().enabled);
-  const writeState = (s: HostState) => app.settings.setData(PLUGIN_STATE_KEY, s);
+  const [pluginsEnabled, setPluginsEnabledSignal] = createSignal(readTrust().enabled);
   const appVersion = deps.appVersion ?? (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0');
   const evaluate = deps.evaluate ?? ((code) => evaluateWithBlob(code));
   const timeoutMs = deps.loadTimeoutMs ?? 10_000;
@@ -163,7 +168,7 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
   async function readRecord(id: string, prev?: PluginRecord): Promise<PluginRecord> {
     const dir = pluginDir(id);
     const parsed = parseManifest(await readJsonOptional(app.fs, `${dir}/manifest.json`), id);
-    const status: PluginStatus = prev && live.has(id) ? prev.status : 'disabled';
+    const status: PluginStatus = prev && (live.has(id) || prev.status === 'review') ? prev.status : 'disabled';
     if ('error' in parsed) return { id, dir, manifest: null, status: 'error', error: parsed.error };
     return { id, dir, manifest: parsed.manifest, status, error: prev?.status === 'error' && !live.has(id) ? prev.error : undefined };
   }
@@ -174,21 +179,48 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
     setRecords(await Promise.all(folders.map((id) => readRecord(id, prev.get(id)))));
   }
 
+  /** Reads the two files that make up a plugin and hashes exactly the text that would run. */
+  async function readFiles(id: string): Promise<{ code: string; manifestText: string; main: string; manifest: string }> {
+    const dir = pluginDir(id);
+    let code: string;
+    try {
+      code = await app.fs.readText(`${dir}/main.js`);
+    } catch {
+      throw new Error('main.js is missing');
+    }
+    let manifestText: string;
+    try {
+      manifestText = await app.fs.readText(`${dir}/manifest.json`);
+    } catch {
+      throw new Error('manifest.json is missing');
+    }
+    return { code, manifestText, main: await sha256Hex(code), manifest: await sha256Hex(manifestText) };
+  }
+
   async function loadNow(id: string): Promise<void> {
     const rec = find(id);
     if (!rec?.manifest || live.has(id)) return;
-    const manifest = rec.manifest;
     patch(id, { status: 'loading', error: undefined });
     let host: PluginHost | null = null;
     try {
+      const files = await readFiles(id);
+      const approved = readTrust().approved[id];
+      if (!approved || approved.main !== files.main || approved.manifest !== files.manifest) {
+        patch(id, { status: 'review', error: 'Changed since you approved it. Review before it runs.' });
+        return;
+      }
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(files.manifestText);
+      } catch {
+        throw new Error('manifest.json is not valid JSON');
+      }
+      const parsed = parseManifest(parsedJson, id);
+      if ('error' in parsed) throw new Error(parsed.error);
+      const manifest = parsed.manifest;
       if (compareVersions(manifest.minAppVersion, appVersion) > 0) throw new Error(`needs Tessera ${manifest.minAppVersion} or newer (this is ${appVersion})`);
       if (registry === undefined) registry = (await deps.registry?.().catch(() => null)) ?? null;
-      let code: string;
-      try {
-        code = await app.fs.readText(`${rec.dir}/main.js`);
-      } catch {
-        throw new Error('main.js is missing');
-      }
+      const code = files.code;
       const mod = await evaluate(code, id);
       let initial: Record<string, PluginSettingValue> = {};
       const saved = await readJsonOptional(app.fs, `${rec.dir}/settings.json`);
@@ -218,33 +250,44 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
       entry.host.teardown();
     }
     const rec = find(id);
-    if (rec && rec.status !== 'error') patch(id, { status: 'disabled' });
+    if (rec && rec.status !== 'error' && rec.status !== 'review') patch(id, { status: 'disabled' });
   }
 
   const manager: PluginManager = {
     records,
     pluginsEnabled,
-    isWanted: (id) => readState().plugins.includes(id),
+    canTrust: trust.available,
+    isWanted: (id) => (trustVersion(), readTrust().on.includes(id)),
+    async needsApproval(id) {
+      const rec = find(id);
+      const files = await readFiles(id);
+      const a = readTrust().approved[id];
+      if (a && a.main === files.main && a.manifest === files.manifest) return null;
+      return { name: rec?.manifest?.name ?? id, version: rec?.manifest?.version ?? '?', size: new TextEncoder().encode(files.code).length };
+    },
     async init() {
       await scan();
       if (!pluginsEnabled()) return;
-      await Promise.all(readState().plugins.map((id) => queue(id, () => loadNow(id))));
+      await Promise.all(readTrust().on.map((id) => queue(id, () => loadNow(id))));
     },
     scan,
     async setPluginsEnabled(on) {
+      if (on && !trust.available) throw new Error('This device has no storage for plugin approvals, so plugins stay off');
       setPluginsEnabledSignal(on);
-      writeState({ ...readState(), enabled: on });
-      const ids = readState().plugins;
-      await Promise.all(ids.map((id) => queue(id, () => (on ? loadNow(id) : unloadNow(id)))));
+      writeTrust({ ...readTrust(), enabled: on });
+      await Promise.all(readTrust().on.map((id) => queue(id, () => (on ? loadNow(id) : unloadNow(id)))));
     },
+    /** Approves the current files of the plugin (the caller has asked the user) and turns it on. */
     async enable(id) {
-      const s = readState();
-      if (!s.plugins.includes(id)) writeState({ ...s, plugins: [...s.plugins, id] });
+      if (!trust.available) throw new Error('This device has no storage for plugin approvals, so plugins stay off');
+      const files = await readFiles(id);
+      const t = readTrust();
+      writeTrust({ ...t, on: t.on.includes(id) ? t.on : [...t.on, id], approved: { ...t.approved, [id]: { main: files.main, manifest: files.manifest } } });
       if (pluginsEnabled()) await queue(id, () => loadNow(id));
     },
     async disable(id) {
-      const s = readState();
-      writeState({ ...s, plugins: s.plugins.filter((p) => p !== id) });
+      const t = readTrust();
+      writeTrust({ ...t, on: t.on.filter((p) => p !== id) });
       await queue(id, async () => {
         await unloadNow(id);
         const rec = find(id);
@@ -255,7 +298,7 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
       await queue(id, async () => {
         await unloadNow(id);
         setRecords(await Promise.all(records().map((r) => (r.id === id ? readRecord(id) : r))));
-        if (pluginsEnabled() && readState().plugins.includes(id)) await loadNow(id);
+        if (pluginsEnabled() && readTrust().on.includes(id)) await loadNow(id);
       });
     },
     async install(files) {
@@ -276,6 +319,11 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
       const dir = pluginDir(id);
       await app.fs.writeText(`${dir}/manifest.json`, manifestFile.text);
       await app.fs.writeText(`${dir}/main.js`, main.text);
+      // The user picked these files or clicked a sample's Install button, so this is the approval.
+      if (trust.available) {
+        const t = readTrust();
+        writeTrust({ ...t, approved: { ...t.approved, [id]: { main: await sha256Hex(main.text), manifest: await sha256Hex(manifestFile.text) } } });
+      }
       await scan();
       return id;
     },
@@ -284,8 +332,9 @@ export function createPluginManager(app: App, deps: LoaderDeps = {}): PluginMana
         await unloadNow(id);
         await app.fs.remove(pluginDir(id));
       });
-      const s = readState();
-      writeState({ ...s, plugins: s.plugins.filter((p) => p !== id) });
+      const t = readTrust();
+      const { [id]: _gone, ...approved } = t.approved;
+      writeTrust({ ...t, on: t.on.filter((p) => p !== id), approved });
       await scan();
     },
     async dispose() {

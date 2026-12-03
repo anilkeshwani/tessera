@@ -44,10 +44,15 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement; c
     try {
       const prepared = prepareCss(await info.load());
       css = prepared.css;
-      if (prepared.removed.length && !warned.has(key)) {
+      if ((prepared.refused || prepared.removed.length) && !warned.has(key)) {
         warned.add(key);
-        console.warn(`theme "${info.name}": removed remote @import (${prepared.removed.join(', ')})`);
-        app.ui.notice(`Theme "${info.name}" asked to load remote styles. Tessera removed the @import rules.`, { kind: 'error' });
+        console.warn(`theme "${info.name}": ${prepared.refused ? 'refused' : `removed ${prepared.removed.length} external reference(s)`}`, prepared.removed);
+        app.ui.notice(
+          prepared.refused
+            ? `Theme "${info.name}" was not applied: this browser cannot check stylesheets for remote resources.`
+            : `Theme "${info.name}" asked to load remote or external resources. Tessera removed ${prepared.removed.length}.`,
+          { kind: 'error' },
+        );
       }
     } catch (err) {
       console.warn(`theme "${info.name}" could not be read`, err);

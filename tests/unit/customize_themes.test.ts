@@ -3,7 +3,8 @@ import { MemoryFS } from '@/core/fs/memory';
 import { BUILTIN_THEMES } from '@/features/customize/themes/builtin';
 import { COMPAT_CSS, bridgeFor, VAR_PAIRS } from '@/features/customize/themes/compat';
 import { discoverThemes, prepareCss } from '@/features/customize/themes/themes';
-import { declaredVars, isSafeName, stripRemoteImports } from '@/features/customize/shared';
+import { declaredVars, isSafeName } from '@/features/customize/shared';
+import { canSanitize, countImports, sanitizeCss, unsafeReference } from '@/features/customize/cssSanitize';
 
 // WCAG 2.x relative luminance and contrast ratio.
 function lum([r, g, b]: number[]): number {
@@ -81,20 +82,23 @@ describe('built-in themes: WCAG AA contrast', () => {
 });
 
 describe('stylesheet preparation', () => {
-  it('removes remote @import rules in every syntax and keeps local ones', () => {
-    const css = [
-      '@import url("https://fonts.example.com/a.css");',
-      "@import 'http://x.test/b.css' screen;",
-      '@import url(//cdn.example.com/c.css);',
-      '@import "local.css";',
-      'body { color: red; }',
-    ].join('\n');
-    const { css: out, removed } = stripRemoteImports(css);
-    expect(removed).toEqual(['https://fonts.example.com/a.css', 'http://x.test/b.css', '//cdn.example.com/c.css']);
-    expect(out).toContain('@import "local.css";');
-    expect(out).toContain('body { color: red; }');
-    expect(out).not.toMatch(/@import url\(/);
-    expect(out.match(/@import/g)).toHaveLength(1 + 3); // one kept, three commented out
+  it('refuses a stylesheet when the CSSOM API is missing (node has none)', () => {
+    expect(canSanitize()).toBe(false);
+    expect(sanitizeCss('a { color: red }')).toBeNull();
+    expect(prepareCss('.theme-dark { --background-primary: #000 }')).toEqual({ css: '', removed: [], refused: true });
+  });
+
+  it('classifies references the way the parser reads them', () => {
+    for (const bad of ['url(https://x.test/a.png)', 'url("//x.test/a")', "url('rel/a.png')", 'u\\72l(https://x.test)', 'url(/* c */https://x.test)', 'image-set("a.png" 1x)', 'image-set(var(--u) 1x)', 'src("https://x")', 'url(blob:abc)']) {
+      expect(unsafeReference(bad), bad).not.toBeNull();
+    }
+    for (const ok of ['url(data:image/png;base64,AAAA)', 'url("data:font/woff2;base64,AAAA")', 'image-set("data:image/png;base64,AAAA" 1x)', 'red', 'var(--x)', 'calc(1px + 2px)']) {
+      expect(unsafeReference(ok), ok).toBeNull();
+    }
+  });
+
+  it('counts escaped and comment-split @import for the warning', () => {
+    expect(countImports('@import url(a); @\\69mport "b"; @IMPORT /* x */ "c";')).toBe(3);
   });
 
   it('finds declared custom properties and ignores comments and uses', () => {
@@ -141,12 +145,6 @@ describe('Obsidian variable compatibility', () => {
     const bridge = bridgeFor(':root { --color-base-00: #101010; --color-base-100: #eee; }');
     expect(bridge).toContain('--bg-primary: var(--color-base-00);');
     expect(bridge).toContain('--text-normal: var(--color-base-100);');
-  });
-
-  it('prepareCss strips remote imports and appends the bridge', () => {
-    const { css, removed } = prepareCss('@import url(https://e.test/x.css);\n.theme-light{--background-primary:#fff}');
-    expect(removed).toHaveLength(1);
-    expect(css).toContain('--bg-primary: var(--background-primary);');
   });
 });
 
