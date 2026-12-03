@@ -1,0 +1,664 @@
+/*
+ * Desktop shell. Tab groups are tiles set into the chrome; the gap between them (the grout)
+ * holds the resize handles, so splits read as separate pieces of one surface.
+ */
+.ws-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--chrome-bg);
+}
+
+.ws-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ws-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  padding: var(--grout) var(--grout) 0 0;
+}
+
+.left-collapsed .ws-main {
+  padding-left: 0;
+}
+
+.hide-ribbon .ws-ribbon {
+  display: none;
+}
+
+.hide-ribbon .left-collapsed .ws-main,
+.hide-ribbon.left-collapsed .ws-main {
+  padding-left: var(--grout);
+}
+
+.hide-status-bar .ws-status {
+  display: none;
+}
+
+.hide-status-bar .ws-main {
+  padding-bottom: var(--grout);
+}
+
+.ws-main > .ws-split,
+.ws-main > .ws-group {
+  flex: 1;
+}
+
+/* Splits */
+.ws-split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ws-split.is-column {
+  flex-direction: column;
+}
+
+.ws-split-child {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-split-child > * {
+  flex: 1;
+}
+
+.ws-resizer {
+  position: relative;
+  flex: none;
+  z-index: 2;
+}
+
+.ws-resizer.is-col {
+  width: var(--grout);
+  cursor: col-resize;
+}
+
+.ws-resizer.is-row {
+  height: var(--grout);
+  cursor: row-resize;
+}
+
+.ws-resizer::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.ws-resizer.is-col::after {
+  top: 30%;
+  bottom: 30%;
+  left: 2px;
+  width: 2px;
+}
+
+.ws-resizer.is-row::after {
+  left: 30%;
+  right: 30%;
+  top: 2px;
+  height: 2px;
+}
+
+.ws-resizer:hover::after,
+.ws-resizer.is-dragging::after {
+  opacity: 0.6;
+  transition-delay: 150ms;
+}
+
+.ws-resizer.is-dragging::after {
+  transition-delay: 0ms;
+}
+
+/* Tiles */
+.ws-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--tile-radius);
+  border: 1px solid var(--tile-border);
+  background: var(--tile-bg);
+  overflow: hidden;
+}
+
+.ws-tabstrip {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  height: 38px;
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--chrome-bg) 45%, var(--tile-bg));
+  border-bottom: 1px solid var(--tile-border);
+}
+
+.ws-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ws-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-tabstrip-fill {
+  flex: 1;
+  height: 100%;
+}
+
+.ws-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  min-width: 64px;
+  max-width: 200px;
+  flex: 0 1 auto;
+  padding: 0 4px 0 10px;
+  border-radius: 7px;
+  color: var(--text-muted);
+  cursor: default;
+  user-select: none;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+}
+
+.ws-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-normal);
+}
+
+.ws-tab.is-active {
+  background: var(--tile-bg);
+  color: var(--text-normal);
+  box-shadow: 0 0 0 1px var(--tile-border), var(--shadow-s);
+}
+
+.ws-group.is-active .ws-tab.is-active .ws-tab-icon {
+  color: var(--text-accent);
+}
+
+.ws-tab-icon {
+  color: var(--text-faint);
+}
+
+.ws-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-faint);
+  opacity: 0;
+  flex: none;
+}
+
+.ws-tab:hover .ws-tab-close,
+.ws-tab.is-active .ws-tab-close,
+.ws-tab.is-pinned .ws-tab-close {
+  opacity: 1;
+}
+
+.ws-tab-close:hover {
+  background: var(--bg-active);
+  color: var(--text-normal);
+}
+
+.ws-tab.is-pinned {
+  min-width: 0;
+  padding-right: 2px;
+}
+
+.ws-tab.drop-before::before,
+.ws-tab-drop-end {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.ws-tab-drop-end {
+  position: relative;
+  left: 0;
+  height: 16px;
+  top: 0;
+  flex: none;
+}
+
+.ws-tab-new {
+  margin-left: 2px;
+  width: 26px;
+  height: 26px;
+}
+
+.ws-group-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-leaf {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-view-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--header-height);
+  padding: 0 8px;
+}
+
+.hide-view-header .ws-root.is-desktop .ws-view-header {
+  display: none;
+}
+
+.ws-view-nav,
+.ws-view-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.ws-view-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ws-crumb-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+  cursor: pointer;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.ws-crumb-folder:hover {
+  color: var(--text-muted);
+}
+
+.ws-crumb-sep {
+  color: var(--text-faint);
+}
+
+.ws-crumb-title {
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 70%;
+}
+
+.ws-crumb-title.is-renamable:hover {
+  background: var(--bg-hover);
+  cursor: text;
+}
+
+.ws-crumb-title[contenteditable='plaintext-only'],
+.ws-crumb-title[contenteditable='true'] {
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft);
+  text-overflow: clip;
+}
+
+.ws-leaf-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ws-drop-zone {
+  position: absolute;
+  z-index: 5;
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+  transition: inset 100ms var(--ease);
+}
+
+.ws-drop-zone.is-center { inset: 8px; }
+.ws-drop-zone.is-left { inset: 8px 50% 8px 8px; }
+.ws-drop-zone.is-right { inset: 8px 8px 8px 50%; }
+.ws-drop-zone.is-top { inset: 8px 8px 50% 8px; }
+.ws-drop-zone.is-bottom { inset: 50% 8px 8px 8px; }
+
+.ws-view-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 48px 24px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.ws-right-toggle {
+  position: absolute;
+  top: calc(var(--grout) + 6px);
+  right: calc(var(--grout) + 6px);
+  z-index: 3;
+}
+
+.ws-main .ws-group:last-child .ws-tabstrip {
+  padding-right: 6px;
+}
+
+/* Room for the floating right sidebar toggle. */
+.ws-main .ws-group.is-top-right .ws-tabstrip {
+  padding-right: 40px;
+}
+
+/* Ribbon */
+.ws-ribbon {
+  flex: none;
+  width: var(--ribbon-width);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--grout) 0 8px;
+  gap: 2px;
+}
+
+.ws-ribbon-top {
+  height: 38px;
+  display: flex;
+  align-items: center;
+}
+
+.ws-ribbon-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: 6px;
+}
+
+.ws-ribbon-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ws-ribbon .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+
+/* Sidebars */
+.ws-sidebar {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+
+.ws-sidebar.is-collapsed {
+  visibility: hidden;
+}
+
+.ws-sidebar-inner {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--grout);
+}
+
+.ws-sidebar.is-right .ws-sidebar-inner {
+  padding-left: 0;
+}
+
+.ws-sidebar-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 6px;
+  gap: 2px;
+}
+
+.ws-sidebar.is-right .ws-sidebar-head {
+  flex-direction: row-reverse;
+}
+
+.ws-pane-tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ws-pane-title {
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ws-pane-tabs .icon-btn.is-active {
+  background: var(--bg-active);
+  color: var(--text-normal);
+}
+
+.ws-sidebar-head-fill {
+  flex: 1;
+}
+
+.ws-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ws-sidebar-body > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-sidebar-empty {
+  padding: 24px 16px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.ws-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 4;
+  cursor: col-resize;
+}
+
+.ws-sidebar.is-left .ws-sidebar-resizer {
+  right: -2px;
+}
+
+.ws-sidebar.is-right .ws-sidebar-resizer {
+  left: -2px;
+}
+
+/* Status bar */
+.ws-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  height: var(--status-height);
+  padding: 0 14px;
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-status-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ws-status-item:empty {
+  display: none;
+}
+
+.status-index {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 18px;
+}
+
+.status-index .status-spinner {
+  left: 0;
+  right: auto;
+  top: 50%;
+  margin-top: -5px;
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+/* macOS Electron: room for the traffic lights and a draggable title region. */
+.is-electron-mac .ws-ribbon-top,
+.is-electron-mac .ws-sidebar-head,
+.is-electron-mac .ws-tabstrip-fill,
+.is-electron-mac .ws-ribbon {
+  -webkit-app-region: drag;
+}
+
+.is-electron-mac .ws-ribbon .icon-btn,
+.is-electron-mac .ws-sidebar-head .icon-btn,
+.is-electron-mac .ws-tab,
+.is-electron-mac .ws-tab-new {
+  -webkit-app-region: no-drag;
+}
+
+/* The traffic lights cover the ribbon's top slot, so its toggle moves below them. */
+.is-electron-mac .ws-ribbon-top {
+  margin-top: 26px;
+}
+
+.is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: calc(78px - var(--ribbon-width));
+}
+
+.is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+  padding-left: calc(78px - var(--ribbon-width));
+}
+
+.hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+  padding-left: 112px;
+}
+
+/* Left sidebar controls for when the ribbon is hidden. */
+.ws-sidebar.is-left .ws-sidebar-collapse,
+.ws-left-toggle {
+  display: none;
+}
+
+.hide-ribbon .ws-sidebar.is-left .ws-sidebar-collapse {
+  display: flex;
+}
+
+.hide-ribbon .ws-left-toggle {
+  display: flex;
+  position: absolute;
+  top: calc(var(--grout) + 6px);
+  left: calc(var(--grout) + 4px);
+  z-index: 3;
+}
+
+.hide-ribbon .is-electron-mac .ws-left-toggle {
+  left: 78px;
+}
+
+.hide-ribbon .ws-group.is-top-left .ws-tabstrip {
+  padding-left: 38px;
+}
+
+/* Fallback plain-text Markdown view */
+.md-plain {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.md-plain-text {
+  flex: 1;
+  width: 100%;
+  max-width: calc(var(--line-width) + 96px);
+  height: 100%;
+  padding: 20px 48px 40vh;
+  border: 0;
+  resize: none;
+  background: transparent;
+  font-family: var(--font-text);
+  font-size: var(--font-size-text);
+  line-height: var(--line-height-text);
+  color: var(--text-normal);
+}
+
+html:not(.readable-line-length) .md-plain-text {
+  max-width: none;
+}
+
+.md-plain-text.is-loading {
+  opacity: 0;
+}

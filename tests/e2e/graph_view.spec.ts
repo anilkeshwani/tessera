@@ -28,7 +28,9 @@ const nodePos = (page: Page, id: string) =>
     return { x: r.left + p.x, y: r.top + p.y };
   }, id);
 
-test('graph view renders, filters, highlights and opens notes', async ({ context }) => {
+test('graph view renders, filters, highlights and opens notes', async ({ context }, testInfo) => {
+  // The spec drives hover and wheel input; the phone layout of the graph has no browser test yet.
+  test.skip(testInfo.project.name === 'mobile', 'desktop pointer interactions');
   const errors: string[] = [];
   await routeGraphFixture(context, bundle);
   const page = await context.newPage();

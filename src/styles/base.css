@@ -1,0 +1,169 @@
+/* Shell variables layered on tokens.css. */
+:root {
+  --font-interface-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-text-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono-default: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+
+  /* The gap between tiles: chrome shows through it. */
+  --grout: 6px;
+  --tile-radius: 10px;
+  --row-height: 28px;
+  --header-height: 40px;
+  --titlebar-inset: 0px;
+  --sidebar-pad: 6px;
+  --drawer-width: min(86vw, 340px);
+  --keyboard-inset: 0px;
+  --mobile-topbar-height: 52px;
+  --mobile-navbar-height: 56px;
+  --focus-ring: 0 0 0 2px hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.45);
+  --chrome-bg: var(--bg-secondary);
+  --tile-bg: var(--bg-primary);
+  --tile-border: color-mix(in srgb, var(--border) 85%, transparent);
+  --tab-active-bg: color-mix(in srgb, var(--text-normal) 6%, transparent);
+  --row-hover: var(--bg-hover);
+  --row-selected: color-mix(in srgb, var(--accent) 13%, transparent);
+  --row-active: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.theme-light {
+  --chrome-bg: #eeeeeb;
+  --tile-border: #e0e0dc;
+  --tab-active-bg: #ececea;
+}
+
+.theme-dark {
+  --chrome-bg: #121315;
+  --tile-border: #26272c;
+  --tab-active-bg: #26272b;
+  --row-selected: color-mix(in srgb, var(--accent) 20%, transparent);
+  --row-active: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui);
+  line-height: 1.4;
+  color: var(--text-normal);
+  background: var(--chrome-bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  height: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: var(--text-selection);
+}
+
+:focus {
+  outline: none;
+}
+
+/* Rings only on controls; editors and lists show focus their own way. */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role='button']:focus-visible,
+[role='tab']:focus-visible,
+[role='switch']:focus-visible,
+[role='radio']:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+mark.fuzzy-hit {
+  background: none;
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.icon {
+  flex: none;
+  display: block;
+}
+
+/* Scrollbars: thin and quiet, visible on hover. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background-color: transparent;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+body.is-resizing-col,
+body.is-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing-row,
+body.is-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+.boot {
+  height: 100%;
+  background: var(--chrome-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}

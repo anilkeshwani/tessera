@@ -47,6 +47,15 @@ export interface ViewDefinition {
   component: (props: ViewProps) => JSX.Element;
   /** Extra items for the tab's "more options" menu. */
   menu?: (leaf: Leaf) => MenuItem[];
+  /** Icon buttons shown in the view header, right-aligned, before "more options". Evaluated reactively. */
+  actions?: (leaf: Leaf) => ViewAction[];
+}
+
+export interface ViewAction {
+  icon: string;
+  label: string;
+  onClick: (ev: MouseEvent) => void;
+  active?: boolean;
 }
 
 /** A panel in the left or right sidebar (file explorer, search, backlinks, outline). */
@@ -164,6 +173,19 @@ export interface Workspace {
   revealPane(id: string): void;
   toggleSidebar(side: 'left' | 'right', open?: boolean): void;
   readonly sidebarOpen: (side: 'left' | 'right') => boolean;
+
+  /** Recently opened file paths, most recent first. Persisted with the layout. */
+  readonly recentFiles: Accessor<string[]>;
+  /**
+   * Content for the phone toolbar that sits above the on-screen keyboard (the fixed
+   * `#mobile-toolbar-slot`). Shown on the mobile layout while a Markdown editor is focused.
+   */
+  registerMobileToolbar(component: () => JSX.Element): () => void;
+  /**
+   * Adds items to the context menu of files and folders (file explorer, tab menus).
+   * `paths` holds every selected path; the items appear above the delete entry.
+   */
+  registerFileMenu(fn: (paths: string[]) => MenuItem[]): () => void;
 
   /** Named layouts (the "workspaces" feature). */
   saveLayout(name: string): void;
