@@ -190,9 +190,11 @@ test.describe('Obsidian import', () => {
     await expect(summary).toContainText('Missing');
     const s = await page.evaluate(() => {
       const st = window.__tessera!.settings.store;
-      return { link: st.files.newLinkFormat, wiki: st.files.useWikilinks, att: [st.files.attachmentLocation, st.files.attachmentFolder], strict: st.editor.strictLineBreaks, theme: st.appearance.theme, accent: st.appearance.accent, size: st.appearance.fontSize, snippets: [...st.appearance.snippets], daily: [st.dailyNotes.format, st.dailyNotes.folder], tpl: st.templates.folder, bold: st.hotkeys['editor:toggle-bold'] };
+      return { link: st.files.newLinkFormat, wiki: st.files.useWikilinks, att: [st.files.attachmentLocation, st.files.attachmentFolder], strict: st.editor.strictLineBreaks, theme: st.appearance.theme, accent: st.appearance.accent, size: st.appearance.fontSize, snippets: [...st.appearance.snippets], daily: [st.dailyNotes.format, st.dailyNotes.folder], tpl: st.templates.folder, bold: window.__tessera!.commands.keybindingsFor('editor:toggle-bold').map((b) => [b.key, b.source]) };
     });
-    expect(s).toEqual({ link: 'relative', wiki: false, att: ['subfolder', 'assets'], strict: true, theme: 'light', accent: '#d0463c', size: 18, snippets: ['obsidian:wide'], daily: ['YYYY-MM-DD dddd', 'Journal'], tpl: 'Templates', bold: ['Mod+Shift+B'] });
+    expect(s).toEqual({ link: 'relative', wiki: false, att: ['subfolder', 'assets'], strict: true, theme: 'light', accent: '#d0463c', size: 18, snippets: ['obsidian:wide'], daily: ['YYYY-MM-DD dddd', 'Journal'], tpl: 'Templates', bold: [[(await page.evaluate(() => window.__tessera!.commands.os)) === 'mac' ? 'shift+meta+b' : 'ctrl+shift+b', 'user']] });
+    // The import lands in .tessera/keybindings.json, replacing the command's default keys.
+    expect(await page.evaluate(() => window.__tessera!.fs.readText('.tessera/keybindings.json'))).toContain('"key": "mod+shift+b", "command": "editor:toggle-bold"');
     await expect(page.locator('style[data-snippet="obsidian:wide"]')).toHaveCount(1);
     const bookmarks = JSON.parse(await page.evaluate(() => window.__tessera!.fs.readText('.tessera/bookmarks.json')));
     expect(bookmarks.items.map((i: { type: string }) => i.type)).toEqual(['file', 'group']);

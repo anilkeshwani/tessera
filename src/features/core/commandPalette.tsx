@@ -1,9 +1,9 @@
-import { For, Show } from 'solid-js';
+import { Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
-import { hotkeyLabel, type Command } from '@/core/commands';
+import type { Command } from '@/core/commands';
 import { fuzzy } from '@/ui/primitives/fuzzy';
-import { Kbd } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/Icon';
+import { KeyCombo } from '@/ui/KeyCombo';
 import { SuggestRow } from './suggestRows';
 
 interface PaletteData {
@@ -61,7 +61,7 @@ export function openCommandPalette(app: App): void {
             <Show when={it.pinned}>
               <Icon name="pin" size={13} class="sg-pin" />
             </Show>
-            <For each={app.commands.hotkeysFor(it.cmd.id)}>{(h) => <Kbd>{hotkeyLabel(h)}</Kbd>}</For>
+            <Show when={app.commands.primaryBinding(it.cmd.id)}>{(b) => <KeyCombo commands={app.commands} sequence={b().key} />}</Show>
           </>
         }
       />
@@ -88,7 +88,7 @@ export const commandPaletteFeature: Feature = {
   core: true,
   setup(app) {
     const offs = [
-      app.commands.register({ id: 'command-palette:open', name: 'Open command palette', icon: 'command', hotkeys: [{ modifiers: ['Mod'], key: 'p' }], run: () => openCommandPalette(app) }),
+      app.commands.register({ id: 'command-palette:open', name: 'Open command palette', icon: 'command', run: () => openCommandPalette(app) }),
       app.workspace.registerRibbonAction({ id: 'command-palette', title: 'Open command palette', icon: 'command', order: 90, onClick: () => openCommandPalette(app) }),
     ];
     return () => offs.forEach((o) => o());

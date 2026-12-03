@@ -44,9 +44,9 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Backlinks, outgoing links, unlinked mentions | Built | |
 | Tags, outline, bookmarks, file properties, all properties, footnotes panes | Built | |
 | Hover preview | Built | |
-| Hotkey editor | Built | |
+| Hotkey editor | Built | The shortcut editor in the row on keyboard shortcuts below |
 
-### Graph, canvas and Bases
+### Graph, canvas and databases
 
 | Feature | Status | Notes |
 |---|---|---|
@@ -54,8 +54,8 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Graph settings in the right sidebar | Built | A "Graph settings" pane edits the active graph tab (filters, groups with reorder, display, forces, local graph options, animate, restore defaults); sections remember their state; the pane opens by itself the first time a graph opens; the canvas keeps a settings button and zoom-to-fit; on phones the button opens the right drawer |
 | Graph colors follow the theme | Built | Nodes, links, labels and the active node read the `--gr-*` tokens and recolor when the theme or color scheme changes |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
-| Bases: table, cards and list views, filters, formulas, `.base` files and `base` code blocks | Built | Calendar and Kanban views are not built |
-| Databases: rename and Notion-style redesign | Planned | "Bases" becomes "Databases" everywhere in the UI; `.base` files and `base` code blocks keep their format so Obsidian still reads them. Redesign of table, cards and list views, property editing, filters, sorts and grouping |
+| Databases: table, board, gallery and list views over note properties, saved as `.base` files or `base` code blocks | Built | The UI says "Database"; the file format is unchanged, so Obsidian Bases reads the same files. See [DATABASES.md](DATABASES.md). Calendar view is not built |
+| Database editing: inline cell editors per property type, side peek, filter and sort pills, grouping, calculations, column resize, reorder and hide | Built | Edits write only the edited note's frontmatter. Keyboard navigation, copy and paste of cell ranges, row selection with bulk edit and delete |
 
 ### Workflow
 
@@ -73,7 +73,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Light and dark mode, accent color, font sizes | Built | |
 | Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors) and Border; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
 | Bundled fonts | Built | Inter, Source Serif 4, Fira Code and JetBrains Mono, with a ligatures toggle; loaded on first use, no network |
-| VS Code-style keyboard shortcuts and shortcut editor | Planned | Defaults follow VS Code; searchable editor with key recording, conflict warnings and `.tessera/keybindings.json`; scheme in `docs/KEYBOARD_SHORTCUTS.md` |
+| VS Code-style keyboard shortcuts and shortcut editor | Built | Defaults follow VS Code, with `Cmd+K` chords and `when` contexts; shortcut editor (`Cmd+K Cmd+S`) with key recording, conflict warnings, reset, JSON editing and a printable cheat sheet; rules in `.tessera/keybindings.json`; Obsidian keymap preset and `.obsidian/hotkeys.json` import; native menu shows the live keys. Not built: canvas and graph keys as commands, peek link, shrink selection, replace in files; see `docs/KEYBOARD_SHORTCUTS.md` section 7 |
 | User themes and CSS snippets | Built | CSS is sanitized: no remote loads |
 | Plugins | Partial | Tessera's own plugin API with per-device trust and hash approval; Obsidian plugins do not run |
 

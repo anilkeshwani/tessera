@@ -86,7 +86,7 @@ export async function openPalette(page: Page, which: 'commands' | 'switcher'): P
   } else {
     const m = await mod(page);
     await page.locator('.ws-status').click({ position: { x: 2, y: 2 } }).catch(() => {});
-    await page.keyboard.press(which === 'switcher' ? `${m}+o` : `${m}+p`);
+    await page.keyboard.press(which === 'switcher' ? `${m}+p` : `${m}+Shift+p`);
   }
   await expect(page.locator('.suggest-input')).toBeFocused();
 }

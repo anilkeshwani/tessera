@@ -1,5 +1,5 @@
-import { EditorView, keymap } from '@codemirror/view';
-import { Prec, type Extension } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import type { Extension } from '@codemirror/state';
 import { ctxOf } from '../live/context';
 import { htmlToMarkdown } from '../logic/htmlToMarkdown';
 
@@ -42,10 +42,21 @@ export function pasteText(opts: { plain: string; html: string | null; selection:
   return md.trim() ? md : null;
 }
 
+/** Editors whose next paste, within half a second, keeps the clipboard's plain text. */
+const plainNext = new WeakSet<EditorView>();
+
+/**
+ * Marks the next paste into `view` as plain text. The `editor:paste-plain` command calls this on
+ * its key and leaves the keystroke alone, so the native paste that follows carries the text.
+ */
+export function armPlainPaste(view: EditorView): boolean {
+  plainNext.add(view);
+  setTimeout(() => plainNext.delete(view), 500);
+  return true;
+}
+
 export function pasteHandling(): Extension {
-  let plainNext = false;
   return [
-    Prec.high(keymap.of([{ key: 'Mod-Shift-v', run: () => { plainNext = true; setTimeout(() => (plainNext = false), 500); return false; } }])),
     EditorView.domEventHandlers({
       paste(e, view) {
         const data = e.clipboardData;
@@ -57,8 +68,8 @@ export function pasteHandling(): Extension {
           return true;
         }
         const sel = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
-        const text = pasteText({ plain: data.getData('text/plain'), html: data.getData('text/html') || null, selection: sel, plainOnly: plainNext });
-        plainNext = false;
+        const text = pasteText({ plain: data.getData('text/plain'), html: data.getData('text/html') || null, selection: sel, plainOnly: plainNext.has(view) });
+        plainNext.delete(view);
         if (text === null) return false;
         e.preventDefault();
         view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });

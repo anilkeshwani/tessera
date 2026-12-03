@@ -59,12 +59,12 @@ test.describe('wiring: embeds and backlinks in document', () => {
       await expect(bases).toHaveCount(2, { timeout: 15_000 });
 
       // The first embed shows the base's default view, a table.
-      await expect(bases.nth(0).locator('.bs-table')).toBeVisible({ timeout: 15_000 });
-      await expect(bases.nth(0).locator('.bs-row:not(.bs-header)').first()).toBeVisible();
+      await expect(bases.nth(0).locator('.db-scroll[role=grid]')).toBeVisible({ timeout: 15_000 });
+      await expect(bases.nth(0).locator('.db-tbody .db-tr').first()).toBeVisible();
 
       // `#Open work` selects the list view and hides the others.
-      await expect(bases.nth(1).locator('.bs-list-item').first()).toBeVisible({ timeout: 15_000 });
-      await expect(bases.nth(1).locator('.bs-table')).toHaveCount(0);
+      await expect(bases.nth(1).locator('.db-list-row, .db-card, .db-lane').first()).toBeVisible({ timeout: 15_000 });
+      await expect(bases.nth(1).locator('.db-scroll[role=grid]')).toHaveCount(0);
 
       const canvas = scope.locator('.md-embed-canvas .cv-embed');
       await expect(canvas.locator('.cv-embed-node').first()).toBeVisible({ timeout: 15_000 });

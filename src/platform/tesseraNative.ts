@@ -60,6 +60,11 @@ export interface TesseraNative {
   openExternal(url: string): Promise<void>;
   /** Registers work to finish before the window closes or the app quits (pending saves). The main process waits up to a few seconds. */
   onFlushRequest?(cb: () => Promise<void>): () => void;
+  /**
+   * Accelerators for the native menu, keyed by command id ("Shift+Cmd+P"). Null means the command has
+   * no single-key binding (unbound, or a two-step chord). The main process rebuilds the menu from it.
+   */
+  setMenuKeymap?(keymap: Record<string, string | null>): void;
   // --- sync (git over HTTPS); see electron/net.ts ---
   /** Credentials stay in the main process (safeStorage); requests are authenticated there. */
   sync?: {

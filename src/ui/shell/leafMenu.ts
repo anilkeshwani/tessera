@@ -1,5 +1,4 @@
 import type { App } from '@/core/app';
-import { hotkeyLabel } from '@/core/commands';
 import type { Leaf, MenuItem } from '../api';
 import type { WorkspaceImpl } from '../workspace/workspace';
 
@@ -9,8 +8,7 @@ export function wsOf(app: App): WorkspaceImpl {
 
 /** Hotkey label for a command, for menu hints. */
 export function hk(app: App, id: string): string | undefined {
-  const h = app.commands.hotkeysFor(id)[0];
-  return h ? hotkeyLabel(h) : undefined;
+  return app.commands.keyLabel(id);
 }
 
 export async function copyText(app: App, text: string, what = 'Copied'): Promise<void> {

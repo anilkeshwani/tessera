@@ -1,0 +1,156 @@
+# Databases
+
+A database is a set of saved views over the properties of your notes. Tessera stores it in a `.base` file, or in a `base` code block inside a note, in the same YAML format that Obsidian Bases uses, so both apps open the same files. The UI calls it a database; command ids, the `.base` extension and the `base` code-block language keep the Bases names.
+
+A database holds only configuration. The data stays in each note's frontmatter, and editing a cell rewrites the frontmatter of that one note through the app's file API.
+
+## Creating and embedding
+
+- "Databases: Create new database" (`bases:new`) creates `Untitled database.base` next to the active file, or in the folder for new notes when no file is open.
+- "Databases: Insert database into note" (`bases:insert`) inserts a `base` code block at the cursor.
+- `![[Projects.base]]` embeds the first view of a database in a note; `![[Projects.base#Open work]]` embeds the view named "Open work". Embeds use the same components in a compact frame, capped at about 460px of height, and the title links to the file.
+
+## Views
+
+Each database has one or more views, shown as tabs under the title. Click the active tab for its menu (rename, layout, duplicate, delete), double-click to rename in place and drag tabs to reorder them. The `+` after the tabs adds a view.
+
+| Layout | `type` in the file | What it shows |
+|---|---|---|
+| Table | `table` | One row per note and one column per property, with a calculations footer |
+| Board | `kanban` | One lane per value of the group property; drag a card to another lane to change that property |
+| Gallery | `cards` | Cards with an optional cover image |
+| List | `list` | One line per note with its properties trailing on the right |
+
+The toolbar on the right holds Filter, Sort, Group, Properties and Search, and a New button that adds a page (or, from its menu, a view). Search narrows the rows shown on screen without changing the file; it runs 120 ms after the last keystroke over the rows the view already has.
+
+### Table
+
+- Drag a header to reorder columns, drag its right edge to resize and double-click the edge to reset the width.
+- Click a header for its menu: rename, change type, number format, edit formula, sort, filter, group by, wrap text, insert a property to the left or right and hide in this view.
+- Click a cell to focus it. Double-click, press Enter or start typing to edit it.
+- Click a page name to open it in the side peek; Cmd-click (Ctrl-click on Windows and Linux) opens it in a new tab.
+- The checkbox at the start of a row selects it. With rows selected, a bar at the bottom edits one property on all of them or deletes them.
+- The footer shows one calculation per column; click it to choose. Grouped tables show the same calculations on each group header.
+- The "New page" row creates a note with the values the view's filters imply, for example the folder and tags it filters on. If the new note still does not match, it opens in the side peek with a notice.
+
+Rows and columns are virtualized: a table renders only the rows and columns in view, so 10,000 rows scroll at the display's frame rate.
+
+### Gallery
+
+The cover of each card comes from the property chosen under Properties, then "Card cover". Without one, a card uses the first image the note embeds from the vault. Covers load lazily and only from vault files or `https` addresses that the app's request rules allow. Properties also sets the card size (small, medium or large) and whether the image fills the cover or shows whole.
+
+### Board
+
+A board needs a group property. Lanes come from the values in the notes, plus empty lanes for values that have a stored color. Dragging a card to another lane writes the lane's value to the note; for `file.folder` it moves the file. Formula, list and tag groups cannot be changed by dragging. Each lane shows 50 cards and loads more on request.
+
+## Keyboard
+
+| Keys | Action |
+|---|---|
+| Arrow keys | Move the focused cell |
+| Cmd or Ctrl with an arrow key | Jump to the first or last row or column |
+| Shift with an arrow key | Extend the selected range |
+| Tab and Shift-Tab | Move right and left |
+| Enter | Edit the focused cell; in an editor, save and move down |
+| Escape | Cancel the edit, then clear the range or row selection |
+| Any character | Start editing with that character |
+| Space | Toggle a checkbox cell |
+| Shift-Space, Shift-Enter or Cmd-Enter | Open the row in the side peek |
+| Delete or Backspace | Clear the focused cell or range |
+| Cmd-C and Cmd-V | Copy the range as tab-separated text; paste tab-separated text into a range |
+
+Popovers move through their items with the arrow keys, cycle focus with Tab and close with Escape, innermost first.
+
+## Property types
+
+Note properties take their type from the shared property type store, the same one the properties editor in a note writes, so a type change in a database applies across the vault. Two display types are per view instead, because they store plain text: Select (a single colored chip) and URL (a link). Columns named status, state, stage, priority, category, kind, type, level or phase show as Select until another type is chosen.
+
+| Type | Stored as | Editor |
+|---|---|---|
+| Text | string | In place |
+| Number | number | In place; accepts `1,250` and `$3.50`. Number formats: plain, with commas, two decimals, percent and currency |
+| Checkbox | boolean | Click or Space |
+| Date, Date and time | `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm` | Date picker with a text field, month grid, time field, Today and Clear |
+| Select | string | Option picker: search, create an option, pick a color |
+| Multi-select, Tags | list | Option picker with several values |
+| URL | string | In place; only `http` and `https` links open |
+| Formula | not stored | Read-only; edit the formula from the header menu or Properties |
+| File properties (`file.name`, `file.mtime` and others) | not stored | Read-only, except the name, which renames the file |
+
+Option colors come from nine named colors (gray, brown, orange, yellow, green, blue, purple, pink and red) defined in `tokens.css` as `--chip-<color>-bg` and `--chip-<color>-text`, so every theme sets them. A value without a stored color gets one derived from its text, so the same value has the same color in every database.
+
+## Filters, sorts and groups
+
+Active filters and sorts show as pills under the tabs. Click a pill to edit it in a popover. Filters that apply to every view (the top-level `filters` key) show with a dashed outline; the rest belong to the current view. An expression that does not parse, or that fails at run time, marks its pill in red and shows the error in the pill and in the editor.
+
+The filter editor offers a property, an operator and a value for common conditions, and switches to a raw expression with the `<>` button. Expressions use the Bases expression language, for example `effort > 4 && status != "Done"` or `file.inFolder("Projects")`.
+
+Sorts apply in order; drag them in the sort panel to change the order. Grouping takes one property and a direction. Click a group header to collapse it; the collapsed state is saved with the view.
+
+## Calculations
+
+| Calculation | Applies to | Stored as |
+|---|---|---|
+| Count all | every column | custom summary `Count: values.length` |
+| Count values, Count unique, Count empty | every column | built-in `Filled`, `Unique`, `Empty` |
+| Sum, Average, Median | numbers and formulas | built-in |
+| Min, Max, Range | numbers, formulas and dates | built-in |
+| Earliest, Latest | dates | built-in |
+| Checked, Unchecked | checkboxes | built-in |
+| Percent checked | checkboxes | custom summary; a row without the property counts as unchecked |
+
+The view's `summaries` map names the calculation per column. Custom ones also add their formula to the top-level `summaries` map once, so other apps that read the format compute the same value.
+
+## File format
+
+Tessera reads and writes the Bases format without changes. A save patches the previous text: comments, key order and keys Tessera does not know stay as they were, at the top level and inside each view.
+
+Options that only Tessera reads live under a `tessera` key in each view:
+
+| Key | Value | Meaning |
+|---|---|---|
+| `columnTypes` | map of column id to `select`, `url` or `text` | Display type for text properties in this view |
+| `wrap` | list of column ids | Columns whose cells wrap |
+| `numberFormat` | map of column id to `plain`, `commas`, `decimal2`, `percent` or `currency` | Number display |
+| `optionColors` | map of column id to a map of value to color | Chip colors chosen by hand; written to every view |
+| `collapsed` | list of group labels | Groups shown collapsed |
+
+Keys Tessera shares with Obsidian stay on the view itself: `order`, `sort`, `filters`, `groupBy`, `summaries`, `columnSize` (map of column id to width in pixels), `rowHeight`, `cardSize` (pixels), `image`, `imageFit` and `markers`.
+
+```yaml
+filters:
+  and:
+    - file.inFolder("Projects")
+    - file.ext == "md"
+formulas:
+  points: "effort * 10"
+views:
+  - type: table
+    name: All projects
+    order:
+      - file.name
+      - status
+      - effort
+      - formula.points
+    columnSize:
+      status: 160
+    summaries:
+      effort: Sum
+    tessera:
+      columnTypes:
+        status: select
+      optionColors:
+        status:
+          Blocked: red
+  - type: kanban
+    name: Board
+    groupBy:
+      property: status
+      direction: ASC
+```
+
+## Limits and safety
+
+- The expression engine's existing limits apply to every view and embed.
+- HTML from formulas passes through DOMPurify before it renders, and links open only when `isSafeExternalUrl` accepts them.
+- Typing in the search field or an editor does no work proportional to the vault size: search filters the rows the view already has, and an edit writes one note.

@@ -2,7 +2,6 @@ import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { AUDIO_EXTS, IMAGE_EXTS, PDF_EXTS, VIDEO_EXTS, basename, stem } from '@/core/path';
 import type { ViewProps } from '@/ui/api';
-import { hotkeyLabel } from '@/core/commands';
 import { Icon } from '@/ui/Icon';
 import { revealInOs } from './fileActions';
 
@@ -132,8 +131,7 @@ function UnsupportedView(props: ViewProps & { app: App }) {
 function EmptyView(props: ViewProps & { app: App }) {
   const app = props.app;
   const label = (id: string) => {
-    const h = app.commands.hotkeysFor(id)[0];
-    return h ? hotkeyLabel(h) : '';
+    return app.commands.keyLabel(id) ?? '';
   };
   const actions = [
     { id: 'app:new-note', label: 'Create new note', icon: 'square-pen' },

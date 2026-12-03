@@ -1,7 +1,6 @@
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import type { App } from '@/core/app';
-import { hotkeyLabel } from '@/core/commands';
 import { fuzzyMatch } from '../deps';
 import { ctxOf } from '../live/context';
 import { CALLOUT_TYPE_NAMES } from '../syntax/patterns';
@@ -174,11 +173,10 @@ export function slashSource(app: App): CompletionSource {
     return {
       from: slashAt,
       options: scored.map(({ c }) => {
-        const hk = app.commands.hotkeysFor(c.id)[0];
         return {
           label: '/' + c.name,
           displayLabel: c.name,
-          detail: hk ? hotkeyLabel(hk) : undefined,
+          detail: app.commands.keyLabel(c.id),
           type: 'command',
           apply: (view: EditorView, _c: Completion, from: number, to: number) => {
             view.dispatch({ changes: { from, to }, selection: { anchor: from } });

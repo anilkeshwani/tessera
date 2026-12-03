@@ -33,7 +33,8 @@ test.describe('tabs and layout (desktop)', () => {
     await expect.poll(() => activeFile(page)).toBe('Tabs/C.md');
     await page.locator('.ws-view-nav button[aria-label="Forward"]').first().click();
     await expect.poll(() => activeFile(page)).toBe('Tabs/A.md');
-    await page.keyboard.press(`${m}+Alt+ArrowLeft`);
+    // Navigate back: Ctrl+- on macOS, Alt+Left elsewhere (VS Code keys).
+    await page.keyboard.press(m === 'Meta' ? 'Control+Minus' : 'Alt+ArrowLeft');
     await expect.poll(() => activeFile(page)).toBe('Tabs/C.md');
     // Split right with the hotkey.
     await page.locator('.ws-group.is-active .ws-leaf:visible .cm-content').click();

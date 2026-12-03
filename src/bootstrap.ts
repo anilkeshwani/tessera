@@ -1,6 +1,11 @@
 import { createEffect, createRoot } from 'solid-js';
+import { reconcile } from 'solid-js/store';
 import type { App, Feature } from '@/core/app';
 import { CommandRegistry } from '@/core/commands';
+import { createContext } from '@/core/keybindings/context';
+import type { KeybindingsFile } from '@/core/keybindings/file';
+import type { KeymapPreset } from '@/core/keybindings/presetInfo';
+import type { KeybindingRule } from '@/core/keybindings/engine';
 import { createFileManager } from '@/core/fileManager';
 import type { FileManager } from '@/core/files';
 import type { VaultFS } from '@/core/fs/VaultFS';
@@ -86,6 +91,19 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   const app: App = { fs, vault, metadata, search, files: null as unknown as FileManager, commands, settings, workspace, ui, platform };
   app.files = guard('File manager', () => createFileManager(app), () => fallbackFileManager(vault, settings, ui));
   workspace.app = app;
+  commands.setContextProvider((target) =>
+    createContext(commands.os, target, {
+      modalOpen: () => ui.hasModal(),
+      sidebarVisible: (side) => workspace.sidebarOpen(side),
+      activeViewType: () => workspace.activeLeaf()?.viewState().type ?? null,
+      editorHasSelection: () => {
+        const ed = workspace.activeEditor();
+        return !!ed && ed.cm.state.selection.ranges.some((r) => !r.empty);
+      },
+      zenMode: () => document.body.classList.contains('is-zen'),
+    }),
+  );
+  const { file: keybindingsFile, presetRules } = await loadKeybindings(app);
 
   await vault.load();
   mark('vault-listed');
@@ -96,7 +114,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   createRoot((dispose) => {
     disposeRoot = dispose;
     applyAppearance(settings);
-    createEffect(() => commands.setOverrides(JSON.parse(JSON.stringify(settings.store.hotkeys))));
+    createEffect(() => commands.setPreset(presetRules(settings.store.keymapPreset), settings.store.keymapPreset));
   });
 
   const setup = (f: Feature) => {
@@ -120,15 +138,11 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
 
   for (const f of FEATURES) if (isFeatureEnabled(app, f)) setup(f);
   mark('features');
-  // Global hotkeys. Capture phase so commands win over focused widgets, but plain typing in
-  // text fields stays with the field.
+  // Global keybindings. Capture phase so commands win over focused widgets; the registry leaves
+  // plain typing in text fields alone and limits bindings to `modalOpen` ones while a dialog is up.
   const onKeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing) return;
-    if (ui.hasModal() || ui.menuState()) return;
-    const t = e.target as HTMLElement | null;
-    const editable = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    const chord = e.metaKey || e.ctrlKey || e.altKey || /^F\d{1,2}$/.test(e.key);
-    if (editable && !chord) return;
+    if (ui.menuState()) return;
     commands.handleKeydown(e);
   };
   const onUnload = () => {
@@ -138,6 +152,8 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   // Registered before the shell mounts, so a failure later in startup can still be torn down.
   teardowns.set(app, async () => {
     window.removeEventListener('keydown', onKeydown, true);
+    keybindingsFile.dispose();
+    commands.setPersister(null);
     window.removeEventListener('pagehide', onUnload);
     for (const d of disposers.reverse()) {
       try {
@@ -197,6 +213,43 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
 
   window.__tessera = app;
   return app;
+}
+
+/**
+ * Loads `.tessera/keybindings.json` into the registry, migrates the legacy `settings.hotkeys`
+ * map into it once, and keeps watching the file for edits made outside the app.
+ */
+async function loadKeybindings(app: App): Promise<{ file: KeybindingsFile; presetRules: (id: KeymapPreset) => KeybindingRule[] }> {
+  const { commands, settings, ui } = app;
+  const { DEFAULT_KEYBINDINGS, KeybindingsFile, legacyHotkeysToRules, presetRules } = await import('@/core/keybindings/startup');
+  commands.setDefaults(DEFAULT_KEYBINDINGS);
+  let warned = '';
+  const file = new KeybindingsFile(app.fs, (res) => {
+    if (res.ok) {
+      commands.setUserRules(res.rules, res.problems);
+      warned = '';
+      return;
+    }
+    const msg = `${res.line ? `Line ${res.line}: ` : ''}${res.error}`;
+    commands.setFileError(msg);
+    if (msg !== warned) ui.notice(`keybindings.json has an error and was not applied. ${msg}`, { kind: 'error', timeout: 8000 });
+    warned = msg;
+  });
+  await file.load();
+  const legacy = JSON.parse(JSON.stringify(settings.store.hotkeys ?? {})) as Record<string, string[]>;
+  if (Object.keys(legacy).length && !commands.issues().error) {
+    const rules = [...commands.userRules(), ...legacyHotkeysToRules(legacy, commands.os)];
+    try {
+      await file.save(rules);
+      commands.setUserRules(rules);
+      settings.set('hotkeys', reconcile({}));
+    } catch (err) {
+      console.error('could not migrate hotkeys to keybindings.json', err);
+    }
+  }
+  commands.setPersister((rules) => file.save(rules));
+  file.watch();
+  return { file, presetRules };
 }
 
 /** Tears down an app made by `createApp`: features, listeners, index, and saves pending state. */
