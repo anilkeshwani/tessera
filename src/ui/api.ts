@@ -1,0 +1,173 @@
+import type { Accessor, JSX } from 'solid-js';
+import type { EditorHandle } from '@/editor/api';
+
+/** What a tab shows. Serialized into the saved workspace layout, so it must be plain JSON. */
+export interface ViewState {
+  /** Registered view type: "markdown", "image", "graph", "canvas", "empty" and so on. */
+  type: string;
+  /** Vault path, for views that show a file. */
+  file?: string;
+  /** View-specific state (mode, scroll position, filters). */
+  state?: Record<string, unknown>;
+}
+
+/** One tab. */
+export interface Leaf {
+  readonly id: string;
+  readonly viewState: Accessor<ViewState>;
+  /** Replaces the view state. Pushes the previous state onto this tab's back history unless `replace` is set. */
+  setViewState(state: ViewState, opts?: { replace?: boolean }): void;
+  /** Shallow-merges into `viewState().state` without touching history. For scroll position and similar. */
+  patchState(patch: Record<string, unknown>): void;
+  readonly pinned: Accessor<boolean>;
+  setPinned(pinned: boolean): void;
+  /** True when this is the focused tab of the focused tab group. */
+  readonly active: Accessor<boolean>;
+  canGoBack(): boolean;
+  canGoForward(): boolean;
+  goBack(): void;
+  goForward(): void;
+  close(): void;
+  /** Set by Markdown views while mounted in an editing mode. */
+  editor: EditorHandle | null;
+}
+
+export interface ViewProps {
+  leaf: Leaf;
+}
+
+export interface ViewDefinition {
+  type: string;
+  /** Lowercase file extensions this view opens by default. */
+  extensions?: string[];
+  /** Lucide icon name for the tab. */
+  icon: string;
+  /** Tab title. Defaults to the file stem or the view type. */
+  title?: (state: ViewState) => string;
+  component: (props: ViewProps) => JSX.Element;
+  /** Extra items for the tab's "more options" menu. */
+  menu?: (leaf: Leaf) => MenuItem[];
+}
+
+/** A panel in the left or right sidebar (file explorer, search, backlinks, outline). */
+export interface PaneDefinition {
+  id: string;
+  title: string;
+  icon: string;
+  side: 'left' | 'right';
+  /** Sort order within the sidebar's tab strip. Lower comes first. */
+  order?: number;
+  component: () => JSX.Element;
+}
+
+export interface RibbonAction {
+  id: string;
+  title: string;
+  icon: string;
+  order?: number;
+  onClick: (ev: MouseEvent) => void;
+}
+
+export interface StatusBarItem {
+  id: string;
+  order?: number;
+  component: () => JSX.Element;
+}
+
+export type MenuItem =
+  | { type?: 'item'; label: string; icon?: string; hotkey?: string; checked?: boolean; disabled?: boolean; danger?: boolean; onClick?: () => void; submenu?: MenuItem[] }
+  | { type: 'separator' };
+
+export interface OpenOptions {
+  /** Where to open. Default "current" reuses the active tab unless it is pinned. */
+  target?: 'current' | 'tab' | 'split-right' | 'split-down' | 'window';
+  /** Merged into the view state's `state`. */
+  state?: Record<string, unknown>;
+  /** Give the tab focus. Default true. */
+  focus?: boolean;
+}
+
+export interface SettingsTab {
+  id: string;
+  title: string;
+  icon?: string;
+  /** "options" for built-in groups, "features" for feature settings. */
+  section?: 'options' | 'features';
+  order?: number;
+  component: () => JSX.Element;
+}
+
+export interface SuggestOptions<T> {
+  placeholder?: string;
+  /** Returns the items to show for the current input. May be async. */
+  items: (query: string) => T[] | Promise<T[]>;
+  render: (item: T, query: string) => JSX.Element;
+  onChoose: (item: T, ev: { mod: boolean; alt: boolean; shift: boolean }) => void;
+  /** Footer hints such as "↵ to open". */
+  instructions?: { key: string; label: string }[];
+  emptyText?: string;
+  initialQuery?: string;
+}
+
+export interface ModalHandle {
+  close(): void;
+}
+
+/** Dialogs, menus and toasts. Implemented by the shell; available as `app.ui`. */
+export interface UiApi {
+  notice(message: string, opts?: { timeout?: number; kind?: 'info' | 'error' }): void;
+  /** Opens a context menu at a pointer event or screen position. */
+  menu(items: MenuItem[], at: MouseEvent | { x: number; y: number }): void;
+  confirm(opts: { title: string; message?: string; confirmLabel?: string; danger?: boolean }): Promise<boolean>;
+  prompt(opts: { title: string; value?: string; placeholder?: string; confirmLabel?: string }): Promise<string | null>;
+  /** Fuzzy picker dialog in the style of a command palette. */
+  suggest<T>(opts: SuggestOptions<T>): ModalHandle;
+  /** Arbitrary dialog content. */
+  modal(opts: { title?: string; class?: string; content: (close: () => void) => JSX.Element }): ModalHandle;
+  openSettings(tabId?: string): void;
+}
+
+/** Tabs, splits, sidebars and navigation. Available as `app.workspace`. */
+export interface Workspace {
+  registerView(def: ViewDefinition): () => void;
+  registerPane(def: PaneDefinition): () => void;
+  registerRibbonAction(action: RibbonAction): () => void;
+  registerStatusBarItem(item: StatusBarItem): () => void;
+  registerSettingsTab(tab: SettingsTab): () => void;
+
+  /** Focused tab, or null when no tab is open. */
+  readonly activeLeaf: Accessor<Leaf | null>;
+  /** File shown by the focused tab. Stays on the last file while a sidebar has focus. */
+  readonly activeFile: Accessor<string | null>;
+  /** Editor of the focused tab when it is a Markdown view in an editing mode. */
+  readonly activeEditor: Accessor<EditorHandle | null>;
+  /** All open tabs across groups. */
+  readonly leaves: Accessor<Leaf[]>;
+  /** Phone layout (drawers, bottom toolbar). True below ~700px width or on a phone. */
+  readonly isMobile: Accessor<boolean>;
+
+  /** Opens a vault file with the view registered for its extension. */
+  openFile(path: string, opts?: OpenOptions): Promise<Leaf>;
+  /**
+   * Opens a link as written in a note ("Note#Heading", "folder/img.png"). Resolves it against
+   * `sourcePath`; creates the note when it does not exist yet.
+   */
+  openLink(linktext: string, sourcePath: string, opts?: OpenOptions): Promise<Leaf | null>;
+  /** Opens a non-file view such as the graph. Reuses an existing tab of that type unless `target` says otherwise. */
+  openView(type: string, opts?: OpenOptions): Leaf;
+  setActiveLeaf(leaf: Leaf): void;
+  closeLeaf(leaf: Leaf): void;
+  /** Leaves currently showing a file. */
+  leavesForFile(path: string): Leaf[];
+
+  /** Shows a sidebar pane, expanding its sidebar when collapsed. */
+  revealPane(id: string): void;
+  toggleSidebar(side: 'left' | 'right', open?: boolean): void;
+  readonly sidebarOpen: (side: 'left' | 'right') => boolean;
+
+  /** Named layouts (the "workspaces" feature). */
+  saveLayout(name: string): void;
+  loadLayout(name: string): void;
+  deleteLayout(name: string): void;
+  layoutNames(): string[];
+}

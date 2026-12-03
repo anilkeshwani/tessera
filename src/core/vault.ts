@@ -1,0 +1,268 @@
+import { Emitter } from './events';
+import type { FileStat, FsEvent, VaultFS } from './fs/VaultFS';
+import { basename, dirname, extname, isInside, joinPath, normalizePath, stem } from './path';
+
+export interface VaultEntry {
+  path: string;
+  /** File name with extension. */
+  name: string;
+  /** File name without extension. Equal to `name` for folders. */
+  stem: string;
+  /** Lowercase extension without the dot. "" for folders. */
+  ext: string;
+  isFolder: boolean;
+  stat: FileStat;
+}
+
+export type VaultEvents = {
+  create: [entry: VaultEntry];
+  modify: [entry: VaultEntry];
+  delete: [entry: VaultEntry];
+  rename: [entry: VaultEntry, oldPath: string];
+  /** Fired once after the initial listing and again after a full reload. */
+  loaded: [];
+};
+
+export type TrashMode = 'system' | 'vault' | 'permanent';
+
+/**
+ * The in-memory file tree of one vault and the only write path to storage.
+ * Everything else (metadata cache, search index, UI) observes its events.
+ */
+export class Vault extends Emitter<VaultEvents> {
+  private entries = new Map<string, VaultEntry>();
+  private children = new Map<string, Set<string>>();
+  private stopWatch?: () => void;
+  /** Stats of our own recent writes, used to ignore the watcher echo. */
+  private ownWrites = new Map<string, number>();
+
+  constructor(readonly fs: VaultFS) {
+    super();
+  }
+
+  get name(): string {
+    return this.fs.name;
+  }
+
+  async load(): Promise<void> {
+    this.entries.clear();
+    this.children.clear();
+    this.children.set('', new Set());
+    for (const e of await this.fs.listAll()) this.track(e.path, e.stat);
+    this.stopWatch?.();
+    this.stopWatch = this.fs.watch?.((events) => this.onFsEvents(events));
+    this.emit('loaded');
+  }
+
+  dispose(): void {
+    this.stopWatch?.();
+  }
+
+  private track(path: string, stat: FileStat): VaultEntry {
+    const isFolder = stat.type === 'folder';
+    const name = basename(path);
+    const entry: VaultEntry = { path, name, stem: isFolder ? name : stem(path), ext: isFolder ? '' : extname(path), isFolder, stat };
+    this.entries.set(path, entry);
+    const parent = dirname(path);
+    if (parent && !this.entries.has(parent)) this.track(parent, { type: 'folder', size: 0, mtime: stat.mtime, ctime: stat.ctime });
+    let set = this.children.get(parent);
+    if (!set) this.children.set(parent, (set = new Set()));
+    set.add(path);
+    if (isFolder && !this.children.has(path)) this.children.set(path, new Set());
+    return entry;
+  }
+
+  private untrack(path: string): void {
+    this.entries.delete(path);
+    this.children.delete(path);
+    this.children.get(dirname(path))?.delete(path);
+  }
+
+  get(path: string): VaultEntry | undefined {
+    return this.entries.get(path);
+  }
+
+  exists(path: string): boolean {
+    return path === '' || this.entries.has(path);
+  }
+
+  /** Case-insensitive lookup, for link resolution on case-preserving file systems. */
+  findCaseInsensitive(path: string): VaultEntry | undefined {
+    const direct = this.entries.get(path);
+    if (direct) return direct;
+    const lower = path.toLowerCase();
+    for (const e of this.entries.values()) if (e.path.toLowerCase() === lower) return e;
+    return undefined;
+  }
+
+  all(): IterableIterator<VaultEntry> {
+    return this.entries.values();
+  }
+
+  files(): VaultEntry[] {
+    const out: VaultEntry[] = [];
+    for (const e of this.entries.values()) if (!e.isFolder) out.push(e);
+    return out;
+  }
+
+  markdownFiles(): VaultEntry[] {
+    const out: VaultEntry[] = [];
+    for (const e of this.entries.values()) if (!e.isFolder && (e.ext === 'md' || e.ext === 'markdown')) out.push(e);
+    return out;
+  }
+
+  folders(): VaultEntry[] {
+    const out: VaultEntry[] = [];
+    for (const e of this.entries.values()) if (e.isFolder) out.push(e);
+    return out;
+  }
+
+  /** Direct children of a folder ("" is the root), unsorted. */
+  childrenOf(folder: string): VaultEntry[] {
+    const out: VaultEntry[] = [];
+    for (const p of this.children.get(folder) ?? []) {
+      const e = this.entries.get(p);
+      if (e) out.push(e);
+    }
+    return out;
+  }
+
+  read(path: string): Promise<string> {
+    return this.fs.readText(path);
+  }
+
+  readBinary(path: string): Promise<Uint8Array> {
+    return this.fs.readBinary(path);
+  }
+
+  resourceUrl(path: string): Promise<string> {
+    return this.fs.resourceUrl(path);
+  }
+
+  async create(path: string, data: string | Uint8Array = ''): Promise<VaultEntry> {
+    path = normalizePath(path);
+    if (this.entries.has(path)) throw new Error(`"${path}" already exists`);
+    const stat = typeof data === 'string' ? await this.fs.writeText(path, data) : await this.fs.writeBinary(path, data);
+    return this.applyWrite(path, stat);
+  }
+
+  /** Overwrites a file, creating it when missing. */
+  async modify(path: string, data: string | Uint8Array): Promise<VaultEntry> {
+    const stat = typeof data === 'string' ? await this.fs.writeText(path, data) : await this.fs.writeBinary(path, data);
+    return this.applyWrite(path, stat);
+  }
+
+  /** Atomic read-modify-write of a text file. */
+  async process(path: string, fn: (text: string) => string): Promise<string> {
+    const next = fn(await this.read(path));
+    await this.modify(path, next);
+    return next;
+  }
+
+  private applyWrite(path: string, stat: FileStat): VaultEntry {
+    this.ownWrites.set(path, stat.mtime);
+    const existing = this.entries.get(path);
+    if (existing) {
+      existing.stat = stat;
+      this.emit('modify', existing);
+      return existing;
+    }
+    const missingParents: string[] = [];
+    for (let p = dirname(path); p && !this.entries.has(p); p = dirname(p)) missingParents.unshift(p);
+    const entry = this.track(path, stat);
+    for (const p of missingParents) this.emit('create', this.entries.get(p)!);
+    this.emit('create', entry);
+    return entry;
+  }
+
+  async createFolder(path: string): Promise<VaultEntry> {
+    path = normalizePath(path);
+    const existing = this.entries.get(path);
+    if (existing) return existing;
+    await this.fs.mkdir(path);
+    const now = Date.now();
+    return this.applyWrite(path, { type: 'folder', size: 0, mtime: now, ctime: now });
+  }
+
+  /** Moves or renames a file or folder. Does not rewrite links; see FileManager for that. */
+  async rename(path: string, newPath: string): Promise<VaultEntry> {
+    newPath = normalizePath(newPath);
+    const entry = this.entries.get(path);
+    if (!entry) throw new Error(`"${path}" does not exist`);
+    if (path === newPath) return entry;
+    const caseOnly = path.toLowerCase() === newPath.toLowerCase();
+    if (this.entries.has(newPath) && !caseOnly) throw new Error(`"${newPath}" already exists`);
+    if (entry.isFolder && isInside(newPath, path)) throw new Error('Cannot move a folder into itself');
+    const parent = dirname(newPath);
+    if (parent && !this.entries.has(parent)) await this.createFolder(parent);
+    if (caseOnly) {
+      const tmp = `${path}.tessera-rename-${Date.now()}`;
+      await this.fs.rename(path, tmp);
+      await this.fs.rename(tmp, newPath);
+    } else {
+      await this.fs.rename(path, newPath);
+    }
+    const moved = [...this.entries.values()].filter((e) => isInside(e.path, path)).sort((a, b) => a.path.length - b.path.length);
+    for (const e of moved) this.untrack(e.path);
+    const renamed: [VaultEntry, string][] = [];
+    for (const e of moved) {
+      const old = e.path;
+      const next = this.track(newPath + old.slice(path.length), e.stat);
+      renamed.push([next, old]);
+    }
+    for (const [e, old] of renamed) this.emit('rename', e, old);
+    return this.entries.get(newPath)!;
+  }
+
+  async delete(path: string, mode: TrashMode = 'system'): Promise<void> {
+    const entry = this.entries.get(path);
+    if (!entry) return;
+    if (mode === 'system' && this.fs.systemTrash) {
+      await this.fs.systemTrash(path);
+    } else if (mode === 'permanent') {
+      await this.fs.remove(path);
+    } else {
+      let dest = joinPath('.trash', entry.name);
+      for (let i = 2; await this.fs.stat(dest); i++) dest = joinPath('.trash', entry.isFolder ? `${entry.name} ${i}` : `${entry.stem} ${i}.${entry.ext}`);
+      await this.fs.mkdir('.trash');
+      await this.fs.rename(path, dest);
+    }
+    this.dropSubtree(path);
+  }
+
+  private dropSubtree(path: string): void {
+    const gone = [...this.entries.values()].filter((e) => isInside(e.path, path)).sort((a, b) => b.path.length - a.path.length);
+    for (const e of gone) {
+      this.untrack(e.path);
+      this.emit('delete', e);
+    }
+  }
+
+  /** A path that does not exist yet: "Untitled.md", "Untitled 1.md" and so on. */
+  availablePath(folder: string, baseName: string, ext: string): string {
+    const suffix = ext ? `.${ext}` : '';
+    let candidate = joinPath(folder, baseName + suffix);
+    for (let i = 1; this.findCaseInsensitive(candidate); i++) candidate = joinPath(folder, `${baseName} ${i}${suffix}`);
+    return candidate;
+  }
+
+  private onFsEvents(events: FsEvent[]): void {
+    for (const ev of events) {
+      if (ev.path.split('/').some((s) => s.startsWith('.'))) continue;
+      if (ev.type === 'delete') {
+        if (this.entries.has(ev.path)) this.dropSubtree(ev.path);
+        continue;
+      }
+      const own = this.ownWrites.get(ev.path);
+      if (own !== undefined && own >= ev.stat.mtime) continue;
+      this.ownWrites.delete(ev.path);
+      const existing = this.entries.get(ev.path);
+      if (!existing) {
+        this.emit('create', this.track(ev.path, ev.stat));
+      } else if (!existing.isFolder && (existing.stat.mtime !== ev.stat.mtime || existing.stat.size !== ev.stat.size)) {
+        existing.stat = ev.stat;
+        this.emit('modify', existing);
+      }
+    }
+  }
+}
