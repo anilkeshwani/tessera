@@ -1,0 +1,66 @@
+import type { App } from '@/core/app';
+import { isMarkdown, stem } from '@/core/path';
+import type { TextCache } from '../shared/common';
+import { nextTick } from '../shared/common';
+import { applyReplacements, findMentions, relocate, type Mention } from './mentions';
+
+export interface UnlinkedFile {
+  path: string;
+  mentions: Mention[];
+}
+
+/** Names a note answers to: its file name and its frontmatter aliases. */
+export function namesOf(app: App, path: string): string[] {
+  return [...new Set([stem(path), ...app.metadata.aliases(path)].map((n) => n.trim()).filter((n) => n.length > 0))];
+}
+
+/** A search term that matches any name as an exact phrase. */
+export function phraseQuery(names: string[]): string {
+  return names.map((n) => `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(' OR ');
+}
+
+/**
+ * Notes that mention `target` by name or alias without linking to it. The search worker narrows
+ * the candidates, so the main thread only scans the files that contain the phrase.
+ */
+export async function findUnlinkedMentions(
+  app: App,
+  texts: TextCache,
+  target: string,
+  cancelled: () => boolean,
+  limit = 300,
+): Promise<UnlinkedFile[]> {
+  const names = namesOf(app, target);
+  if (!names.length) return [];
+  const hits = await app.search.search(phraseQuery(names), { limit, maxMatchesPerFile: 1 });
+  const out: UnlinkedFile[] = [];
+  let n = 0;
+  for (const r of hits) {
+    if (cancelled()) return out;
+    if (r.path === target || !isMarkdown(r.path)) continue;
+    const mentions = findMentions(await texts.read(r.path), names);
+    if (mentions.length) out.push({ path: r.path, mentions });
+    if (++n % 12 === 0) await nextTick();
+  }
+  return out;
+}
+
+/** Wraps mentions in links inside `source`. Returns how many were linked. */
+export async function linkMentions(app: App, source: string, target: string, mentions: Mention[]): Promise<number> {
+  const targetStem = stem(target);
+  let linked = 0;
+  await app.vault.process(source, (text) => {
+    const reps = [];
+    const taken: [number, number][] = [];
+    for (const m of mentions) {
+      const r = relocate(text, m.matched, m.start);
+      if (!r || taken.some(([s, e]) => r.start < e && r.end > s)) continue;
+      taken.push([r.start, r.end]);
+      const alias = m.matched === targetStem ? undefined : m.matched;
+      reps.push({ start: r.start, end: r.end, text: app.metadata.generateLink(target, source, '', alias) });
+    }
+    linked = reps.length;
+    return reps.length ? applyReplacements(text, reps) : text;
+  });
+  return linked;
+}

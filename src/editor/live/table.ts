@@ -1,3 +1,4 @@
+import { openExternalUrl } from '@/core/urls';
 import { WidgetType, type EditorView } from '@codemirror/view';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
@@ -236,7 +237,7 @@ export class TableWidget extends WidgetType {
         const app = ctxOf(view.state).app;
         const href = link.dataset.href ?? link.getAttribute('href') ?? '';
         if (link.classList.contains('internal-link')) void app?.workspace.openLink(href, ctxOf(view.state).path(), { target: e.metaKey || e.ctrlKey ? 'tab' : 'current' });
-        else window.open(href, '_blank', 'noopener');
+        else openExternalUrl(href);
       });
       return cellEl;
     };

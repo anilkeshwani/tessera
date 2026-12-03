@@ -1,3 +1,4 @@
+import { openExternalUrl } from '@/core/urls';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { Extension, Range } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
@@ -15,7 +16,8 @@ export function isModEvent(e: MouseEvent | KeyboardEvent): boolean {
 /** Opens a link as written in a note, honoring modifier keys for the target. */
 export function openLinkFromEvent(app: App, href: string, sourcePath: string, e: MouseEvent | null): void {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) {
-    window.open(href, '_blank', 'noopener,noreferrer');
+    // A note is untrusted input: only web and mail links leave the app.
+    openExternalUrl(href);
     return;
   }
   const mod = !!e && isModEvent(e);

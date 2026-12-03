@@ -1,0 +1,182 @@
+import { createMemo, createSignal, onCleanup, Show } from 'solid-js';
+import type { App } from '@/core/app';
+import { Icon } from '@/ui/Icon';
+import { IconButton } from '@/ui/primitives/controls';
+import { longPress } from '@/ui/primitives/gestures';
+import { VirtualList } from '@/ui/primitives/VirtualList';
+import { copyToClipboard, EmptyState, FilterBox, isMod, useMetadataVersion } from '../shared/common';
+import { renameTagInVault, searchTag } from './tagActions';
+import { buildTagTree, flatTags, visibleRows, type TagNode, type TagRow, type TagSort } from './tagLogic';
+
+interface SavedTags {
+  sort: TagSort;
+  flat: boolean;
+  expanded: string[];
+}
+
+const SORT_LABELS: Record<TagSort, string> = {
+  'name-asc': 'Name (A to Z)',
+  'name-desc': 'Name (Z to A)',
+  'count-desc': 'Frequency (high to low)',
+  'count-asc': 'Frequency (low to high)',
+};
+
+export function TagsPane(props: { app: App }) {
+  const app = props.app;
+  const saved = app.settings.data<Partial<SavedTags>>('tags-pane', {});
+  const version = useMetadataVersion(app);
+  const [sort, setSort] = createSignal<TagSort>(saved.sort ?? 'name-asc');
+  const [flat, setFlat] = createSignal(saved.flat ?? false);
+  const [expanded, setExpanded] = createSignal(new Set(saved.expanded ?? []), { equals: false });
+  const [filter, setFilter] = createSignal('');
+  const [selected, setSelected] = createSignal<string | null>(null);
+
+  const persist = () => app.settings.setData('tags-pane', { sort: sort(), flat: flat(), expanded: [...expanded()] } satisfies SavedTags);
+  onCleanup(persist);
+
+  const counts = createMemo(() => (version(), app.metadata.tagCounts()));
+  const roots = createMemo(() => (flat() ? flatTags(counts(), sort()) : buildTagTree(counts(), sort())));
+  const rows = createMemo(() => visibleRows(roots(), expanded(), filter()));
+
+  const toggle = (full: string) => {
+    setExpanded((s) => {
+      s.has(full) ? s.delete(full) : s.add(full);
+      return s;
+    });
+    persist();
+  };
+  const allParents = (): string[] => {
+    const out: string[] = [];
+    const walk = (list: TagNode[]) => list.forEach((n) => n.children.length && (out.push(n.full), walk(n.children)));
+    walk(roots());
+    return out;
+  };
+  const anyExpanded = () => expanded().size > 0;
+
+  const rowMenu = (node: TagNode, at: MouseEvent | { x: number; y: number }) =>
+    app.ui.menu(
+      [
+        { label: 'Search for tag', icon: 'search', onClick: () => searchTag(app, node.full) },
+        { label: 'Add to current search', icon: 'plus', onClick: () => searchTag(app, node.full, true) },
+        { type: 'separator' },
+        { label: 'Rename tag...', icon: 'pencil', onClick: () => void renameTagInVault(app, node.full) },
+        { label: 'Copy tag', icon: 'clipboard', onClick: () => void copyToClipboard(app, node.full, 'Tag copied') },
+      ],
+      at,
+    );
+
+  const sortMenu = (e: MouseEvent) =>
+    app.ui.menu(
+      (Object.keys(SORT_LABELS) as TagSort[]).map((s) => ({ label: SORT_LABELS[s], checked: sort() === s, onClick: () => (setSort(s), persist()) })),
+      e,
+    );
+
+  function onKey(e: KeyboardEvent): void {
+    const rs = rows();
+    const idx = rs.findIndex((r) => r.node.full === selected());
+    const move = (i: number) => setSelected(rs[Math.max(0, Math.min(rs.length - 1, i))]?.node.full ?? null);
+    const r = rs[idx];
+    if (e.key === 'ArrowDown') (e.preventDefault(), move(idx + 1));
+    else if (e.key === 'ArrowUp') (e.preventDefault(), move(idx < 0 ? 0 : idx - 1));
+    else if (e.key === 'ArrowRight' && r?.hasChildren && !r.expanded) (e.preventDefault(), toggle(r.node.full));
+    else if (e.key === 'ArrowLeft' && r?.hasChildren && r.expanded) (e.preventDefault(), toggle(r.node.full));
+    else if (e.key === 'Enter' && r) (e.preventDefault(), searchTag(app, r.node.full, isMod(e)));
+    else if (e.key === 'F2' && r) (e.preventDefault(), void renameTagInVault(app, r.node.full));
+  }
+
+  return (
+    <div class="tg">
+      <div class="ps-toolbar">
+        <IconButton
+          icon={flat() ? 'list' : 'list-tree'}
+          label={flat() ? 'Show nested tags' : 'Show flat list'}
+          active={flat()}
+          onClick={() => (setFlat(!flat()), persist())}
+        />
+        <Show when={!flat()}>
+          <IconButton
+            icon={anyExpanded() ? 'chevrons-down-up' : 'chevrons-up-down'}
+            label={anyExpanded() ? 'Collapse all' : 'Expand all'}
+            onClick={() => {
+              setExpanded(new Set(anyExpanded() ? [] : allParents()));
+              persist();
+            }}
+          />
+        </Show>
+        <span class="ps-toolbar-fill" />
+        <IconButton icon="arrow-up-down" label="Sort order" onClick={sortMenu} />
+      </div>
+      <FilterBox value={filter()} onInput={setFilter} placeholder="Filter tags" />
+      <Show
+        when={rows().length > 0}
+        fallback={
+          <EmptyState icon="tags" title={counts().size ? 'No tags match' : 'No tags yet'}>
+            {counts().size ? 'Try a different filter.' : 'Add #tags to the text of a note, or a tags list to its properties, and they appear here.'}
+          </EmptyState>
+        }
+      >
+        <VirtualList<TagRow>
+          items={rows()}
+          rowHeight={app.workspace.isMobile() ? 40 : 28}
+          class="tg-list"
+          padding={2}
+          tabIndex={0}
+          role="tree"
+          aria-label="Tags"
+          onKeyDown={onKey}
+        >
+          {(row) => {
+            const n = row.node;
+            const menu = (at: MouseEvent | { x: number; y: number }) => (setSelected(n.full), rowMenu(n, at));
+            return (
+              <div
+                class="tg-row"
+                classList={{ 'is-selected': selected() === n.full }}
+                role="treeitem"
+                aria-expanded={row.hasChildren ? row.expanded : undefined}
+                style={{ '--depth': row.depth }}
+                onClick={(e) => {
+                  setSelected(n.full);
+                  searchTag(app, n.full, isMod(e));
+                }}
+                onContextMenu={(e) => { e.preventDefault(); menu(e); }}
+                {...longPress(menu)}
+              >
+                <span class="tg-indent" />
+                <button
+                  type="button"
+                  class="tg-chevron"
+                  tabIndex={-1}
+                  aria-label={row.expanded ? 'Collapse' : 'Expand'}
+                  style={{ visibility: row.hasChildren && !flat() ? 'visible' : 'hidden' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggle(n.full);
+                  }}
+                >
+                  <Icon name="chevron-right" size={14} class={`ps-chevron${row.expanded ? ' is-open' : ''}`} />
+                </button>
+                <span class="tg-name">
+                  <span class="tg-hash">#</span>
+                  {flat() ? n.full.slice(1) : n.name}
+                </span>
+                <span class="ps-count">{n.count}</span>
+                <button
+                  type="button"
+                  class="icon-btn tg-more"
+                  aria-label={`Options for #${n.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    menu(e);
+                  }}
+                >
+                  <Icon name="ellipsis" size={14} />
+                </button>
+              </div>
+            );
+          }}
+        </VirtualList>
+      </Show>
+    </div>
+  );
+}

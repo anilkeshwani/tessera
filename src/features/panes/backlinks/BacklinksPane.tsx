@@ -1,0 +1,205 @@
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
+import type { App } from '@/core/app';
+import { Icon } from '@/ui/Icon';
+import { Button, IconButton } from '@/ui/primitives/controls';
+import { createTextCache, debounce, EmptyState, FileLabel, FilterBox, SectionHeader, Skeleton, useMetadataVersion, type TextCache } from '../shared/common';
+import { arrangeBacklinks, BACKLINK_SORTS, LinkedMentions, ContextLine, type BacklinkSort } from './LinkedMentions';
+import { findUnlinkedMentions, linkMentions, type UnlinkedFile } from './unlinked';
+import { stem } from '@/core/path';
+
+export function BacklinksPane(props: { app: App }) {
+  const app = props.app;
+  const texts = createTextCache(app);
+  onCleanup(() => texts.dispose());
+  const version = useMetadataVersion(app);
+
+  const [sort, setSort] = createSignal<BacklinkSort>('name-asc');
+  const [filter, setFilter] = createSignal('');
+  const [collapseAll, setCollapseAll] = createSignal(false);
+  const [more, setMore] = createSignal(false);
+  const [linkedOpen, setLinkedOpen] = createSignal(true);
+  const [unlinkedOpen, setUnlinkedOpen] = createSignal(false);
+
+  const active = () => app.workspace.activeFile();
+  const backlinks = createMemo(() => {
+    version();
+    const p = active();
+    return p ? app.metadata.backlinks(p) : [];
+  });
+  const shown = createMemo(() => arrangeBacklinks(app, backlinks(), sort(), filter()));
+
+  const sortMenu = (e: MouseEvent) =>
+    app.ui.menu(BACKLINK_SORTS.map((s) => ({ label: s.label, checked: sort() === s.value, onClick: () => setSort(s.value) })), e);
+
+  return (
+    <div class="bl">
+      <div class="ps-toolbar">
+        <IconButton icon="chevrons-down-up" label="Collapse results" active={collapseAll()} onClick={() => setCollapseAll(!collapseAll())} />
+        <IconButton icon="align-left" label="Show more context" active={more()} onClick={() => setMore(!more())} />
+        <span class="ps-toolbar-fill" />
+        <IconButton icon="arrow-up-down" label="Sort order" onClick={sortMenu} />
+      </div>
+      <FilterBox value={filter()} onInput={setFilter} placeholder="Filter backlinks" />
+      <Show when={active()} fallback={<EmptyState icon="link" title="No note open">Open a note to see which notes link to it.</EmptyState>}>
+        {(path) => (
+          <div class="ps-scroll">
+            <SectionHeader title="Linked mentions" count={backlinks().length} open={linkedOpen()} onToggle={() => setLinkedOpen(!linkedOpen())} />
+            <Show when={linkedOpen()}>
+              <Show
+                when={shown().length > 0}
+                fallback={
+                  <div class="ps-note">{backlinks().length ? 'No backlinks match the filter.' : 'No backlinks found. Link to this note from another note with [[' + stem(path()) + ']].'}</div>
+                }
+              >
+                <LinkedMentions app={app} texts={texts} backlinks={shown()} collapseAll={collapseAll()} more={more()} />
+              </Show>
+            </Show>
+            <UnlinkedMentions app={app} texts={texts} path={path()} open={unlinkedOpen()} onToggle={() => setUnlinkedOpen(!unlinkedOpen())} filter={filter()} more={more()} />
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; open: boolean; onToggle: () => void; filter: string; more: boolean }) {
+  const app = props.app;
+  const version = useMetadataVersion(app, 1500);
+  const [files, setFiles] = createSignal<UnlinkedFile[] | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  let seq = 0;
+
+  async function load(): Promise<void> {
+    const my = ++seq;
+    setLoading(true);
+    try {
+      const res = await findUnlinkedMentions(app, props.texts, props.path, () => my !== seq);
+      if (my === seq) setFiles(res);
+    } catch (err) {
+      console.error('unlinked mentions failed', err);
+      if (my === seq) setFiles([]);
+    } finally {
+      if (my === seq) setLoading(false);
+    }
+  }
+  const reload = debounce(() => void load(), 200);
+  onCleanup(() => {
+    reload.cancel();
+    seq++;
+  });
+  // The search runs when the section is open and the note or the index changed. The old list stays until the new one arrives.
+  createEffect(on([() => props.open, () => props.path, version], ([open]) => open && reload(), { defer: false }));
+  createEffect(on(() => props.path, () => setFiles(null), { defer: true }));
+
+  const visible = createMemo(() => {
+    const q = props.filter.trim().toLowerCase();
+    const list = files() ?? [];
+    return q ? list.filter((f) => f.path.toLowerCase().includes(q)) : list;
+  });
+  const total = () => (files() ? visible().length : undefined);
+
+  async function link(f: UnlinkedFile, mentions: UnlinkedFile['mentions']): Promise<void> {
+    try {
+      const n = await linkMentions(app, f.path, props.path, mentions);
+      if (!n) app.ui.notice('The text changed, so nothing was linked', { kind: 'error' });
+      setFiles((cur) =>
+        (cur ?? [])
+          .map((x) => (x.path === f.path ? { ...x, mentions: x.mentions.filter((m) => !mentions.includes(m)) } : x))
+          .filter((x) => x.mentions.length > 0),
+      );
+    } catch (err) {
+      console.error('linking failed', err);
+      app.ui.notice('Could not link the mention', { kind: 'error' });
+    }
+  }
+
+  return (
+    <>
+      <SectionHeader title="Unlinked mentions" count={total()} open={props.open} onToggle={props.onToggle}>
+        <Show when={props.open}>
+          <IconButton icon="refresh-cw" label="Refresh unlinked mentions" size={14} class={loading() ? 'is-spinning' : ''} onClick={() => void load()} />
+        </Show>
+      </SectionHeader>
+      <Show when={props.open}>
+        <Show when={files() !== null || !loading()} fallback={<Skeleton rows={3} />}>
+          <Show when={visible().length > 0} fallback={<div class="ps-note">{files() === null ? 'Searching…' : 'No unlinked mentions found.'}</div>}>
+            <div class="bl-list">
+              <For each={visible()}>
+                {(f) => (
+                  <div class="bl-file is-open">
+                    <div class="bl-file-head">
+                      <div class="bl-file-toggle is-static">
+                        <FileLabel path={f.path} />
+                        <span class="ps-count">{f.mentions.length}</span>
+                      </div>
+                      <Show when={f.mentions.length > 1}>
+                        <Button variant="ghost" class="bl-link-all" onClick={() => void link(f, f.mentions)}>Link all</Button>
+                      </Show>
+                    </div>
+                    <div class="bl-refs">
+                      <For each={f.mentions}>
+                        {(m) => (
+                          <div class="bl-ref bl-unlinked">
+                            <button type="button" class="bl-ref-main" onClick={() => void app.workspace.openFile(f.path, { state: { select: { from: m.start, to: m.end } } })}>
+                              <ContextLine texts={props.texts} path={f.path} start={m.start} end={m.end} line={m.line} fallback={m.matched} more={props.more} />
+                            </button>
+                            <Button class="bl-link-btn" onClick={() => void link(f, [m])}>Link</Button>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </Show>
+      </Show>
+    </>
+  );
+}
+
+/** Backlinks list for the editor to mount under a note ("Backlinks in document"). */
+export function BacklinksInDocument(props: { app: App; path: string }) {
+  const app = props.app;
+  const texts = createTextCache(app);
+  onCleanup(() => texts.dispose());
+  const version = useMetadataVersion(app, 300);
+  const [open, setOpen] = createSignal(true);
+  const list = createMemo(() => {
+    version();
+    return arrangeBacklinks(app, app.metadata.backlinks(props.path), 'name-asc', '');
+  });
+  return (
+    <section class="bl bl-in-doc" aria-label="Backlinks">
+      <SectionHeader title="Backlinks" count={list().length} open={open()} onToggle={() => setOpen(!open())} />
+      <Show when={open()}>
+        <Show when={list().length} fallback={<div class="ps-note">No backlinks found.</div>}>
+          <LinkedMentions app={app} texts={texts} backlinks={list()} />
+        </Show>
+      </Show>
+    </section>
+  );
+}
+
+/** Status bar entry: references to the active note. */
+export function BacklinkStatus(props: { app: App }) {
+  const app = props.app;
+  const version = useMetadataVersion(app, 300);
+  const count = createMemo(() => {
+    version();
+    const p = app.workspace.activeFile();
+    if (!p) return null;
+    let n = 0;
+    for (const b of app.metadata.backlinks(p)) n += b.refs.length;
+    return n;
+  });
+  return (
+    <Show when={count() !== null}>
+      <button type="button" class="bl-status" title="Show backlinks" onClick={() => app.workspace.revealPane('backlinks')}>
+        <Icon name="link" size={12} />
+        {count()} {count() === 1 ? 'backlink' : 'backlinks'}
+      </button>
+    </Show>
+  );
+}
