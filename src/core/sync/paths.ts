@@ -38,10 +38,51 @@ export const LIMITS = {
 };
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** Code points HFS+ ignores in file names (git's is_hfs_dotgit list), plus the BOM. */
+const HFS_IGNORABLE = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+
+/**
+ * Spellings a file system may treat as the same name: with HFS-ignorable code points removed,
+ * under NFC, NFD and NFKC, lowercased and without trailing dots and spaces (NTFS drops them).
+ */
+export function nameFolds(seg: string): Set<string> {
+  const base = seg.replace(HFS_IGNORABLE, '');
+  const out = new Set<string>();
+  for (const form of ['NFC', 'NFD', 'NFKC', 'NFKD'] as const) {
+    out.add(base.normalize(form).replace(HFS_IGNORABLE, '').toLowerCase().replace(/[. ]+$/, ''));
+  }
+  return out;
+}
+
+/** Names git itself protects. `exactOk`: the canonical spelling is allowed, only aliases are refused. */
+const RESERVED: { name: string; short: RegExp; exactOk: boolean }[] = [
+  { name: '.git', short: /^git~\d+$/, exactOk: false },
+  { name: '.gitmodules', short: /^gitmod~\d+$/, exactOk: false },
+  { name: '.gitattributes', short: /^gitatt~\d+$/, exactOk: true },
+  { name: '.gitignore', short: /^gitign~\d+$/, exactOk: true },
+];
+
+/** Why one path segment is unsafe on some file system git or Tessera runs on, or null. */
+function unsafeSegment(seg: string): string | null {
+  if (seg === '' || seg === '.' || seg === '..') return 'empty, "." or ".." segment';
+  if (seg.length > LIMITS.maxSegmentLength) return 'file name too long';
+  if (CONTROL.test(seg)) return 'control character in path';
+  if (seg.includes('\\')) return 'backslash in path';
+  // NTFS alternate data streams (".git::$INDEX_ALLOCATION") and drive letters.
+  if (seg.includes(':')) return 'colon in file name';
+  for (const folded of nameFolds(seg)) {
+    for (const r of RESERVED) {
+      if (r.short.test(folded)) return `alias of ${r.name}`;
+      if (folded === r.name && !(r.exactOk && seg === r.name)) return r.name === '.git' ? 'path inside a .git folder' : `alias of ${r.name}`;
+    }
+  }
+  return null;
+}
 
 /**
  * Why a path from the remote must not be written, or null when it is acceptable. Paths are checked
  * as given: normalizing first would silently turn `a/../../x` into something harmless-looking.
+ * Segment checks follow git's verify_path (is_hfs_dotgit, is_ntfs_dotgit).
  */
 export function unsafeRemotePath(path: string): string | null {
   if (!path) return 'empty path';
@@ -50,11 +91,8 @@ export function unsafeRemotePath(path: string): string | null {
   if (path.includes('\\')) return 'backslash in path';
   if (path.startsWith('/') || /^[a-zA-Z]:/.test(path)) return 'absolute path';
   for (const seg of path.split('/')) {
-    if (seg === '' || seg === '.' || seg === '..') return 'empty, "." or ".." segment';
-    if (seg.length > LIMITS.maxSegmentLength) return 'file name too long';
-    // Windows and macOS treat ".git " and ".GIT" as ".git"; NTFS also maps "git~1".
-    const lower = seg.toLowerCase().replace(/[. ]+$/, '');
-    if (lower === '.git' || lower === 'git~1') return 'path inside a .git folder';
+    const why = unsafeSegment(seg);
+    if (why) return why;
   }
   return null;
 }

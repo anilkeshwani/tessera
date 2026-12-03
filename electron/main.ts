@@ -22,7 +22,8 @@ const START_KEY = 'start';
 
 const cspFor = (scriptHashes: string[]): string => [
   "default-src 'self'",
-  `script-src 'self' 'wasm-unsafe-eval'${scriptHashes.map((h) => ` 'sha256-${h}'`).join('')}`,
+  // blob: lets approved plugins load. The plugin loader imports their code from a Blob URL after a hash check.
+  `script-src 'self' blob: 'wasm-unsafe-eval'${scriptHashes.map((h) => ` 'sha256-${h}'`).join('')}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' vault: blob: data: https:",
   "media-src 'self' vault: blob: data: https:",

@@ -264,7 +264,7 @@ describe.skipIf(!gitAvailable())('sync between two devices through a real git sm
     expect(String(err.message)).not.toContain(TOKEN);
   });
 
-  it('refuses a remote that tries to write inside .git or outside the vault', async () => {
+  it.each(['.GIT', '.g\u200cit', '.git\u200d', 'git~1', '\uff0egit', '.git.'])('refuses a remote tree with a %j folder', async (name) => {
     const r = remote();
     const work = path.join(r.root, 'evil');
     nodeFs.mkdirSync(work);
@@ -272,7 +272,7 @@ describe.skipIf(!gitAvailable())('sync between two devices through a real git sm
     g('init', '-q', '-b', 'main');
     const blob = execFileSync('git', ['-C', work, 'hash-object', '-w', '--stdin'], { input: 'pwned' }).toString().trim();
     const inner = execFileSync('git', ['-C', work, 'mktree'], { input: `100644 blob ${blob}\tconfig\n` }).toString().trim();
-    const root = execFileSync('git', ['-C', work, 'mktree'], { input: `040000 tree ${inner}\t.GIT\n100644 blob ${blob}\tok.md\n` }).toString().trim();
+    const root = execFileSync('git', ['-C', work, 'mktree'], { input: `040000 tree ${inner}\t${name}\n100644 blob ${blob}\tok.md\n` }).toString().trim();
     const commit = g('commit-tree', root, '-m', 'evil').trim();
     g('update-ref', 'refs/heads/main', commit);
     g('push', '-q', r.repo, 'main');

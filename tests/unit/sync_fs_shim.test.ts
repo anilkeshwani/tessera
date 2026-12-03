@@ -192,8 +192,21 @@ describe('unsafe remote paths', () => {
     }
   });
 
+  it('rejects every spelling a file system may alias to .git or .gitmodules', () => {
+    const bypasses = [
+      '.g\u200cit', '.GIT', '.git.', '.git ', '.git. . ', 'git~1', 'GIT~2', '.git::$INDEX_ALLOCATION', '.git\u200d', '\ufeff.git',
+      '\uff0egit', '.\uff47\uff49\uff54', '\uff0e\uff27\uff29\uff34', '.gi\u0074\u202e',
+      '.gitmodules', '.GitModules', '.gitmodules.', '.git\u200cmodules', 'gitmod~1', 'GITMOD~4', '.\uff47itmodules',
+      '.GITATTRIBUTES', 'gitatt~1', '.GITIGNORE ', 'gitign~2',
+      'a:b', 'x\u0001', 'x\u007f',
+    ];
+    for (const seg of bypasses) {
+      for (const p of [seg, `${seg}/config`, `sub/${seg}/hooks/x`]) expect(unsafeRemotePath(p), JSON.stringify(p)).not.toBeNull();
+    }
+  });
+
   it('accepts ordinary vault paths', () => {
-    for (const p of ['Note.md', 'Folder/Sub/Note with spaces.md', '.tessera/settings.json', '.gitignore', 'Ünïcödé/日本語.md', '.github/x.md']) {
+    for (const p of ['Note.md', 'Folder/Sub/Note with spaces.md', '.tessera/settings.json', '.gitignore', '.gitattributes', 'sub/.gitignore', 'Ünïcödé/日本語.md', '.github/x.md', '.gitkeep', 'git~notes.md', '.obsidian/plugins/git/main.js', 'gitmodules.md']) {
       expect(unsafeRemotePath(p), p).toBeNull();
     }
   });

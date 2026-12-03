@@ -96,4 +96,16 @@ describe('electron/net.ts sync channel', () => {
     await expect(call('sync:request', ID, { url: `${REMOTE}/git-upload-pack`, method: 'POST', body: new Uint8Array([1]) })).rejects.toThrow(/redirected to evil.com/);
     expect(fetched.map((f) => f.url)).toEqual([`${REMOTE}/git-upload-pack`]);
   });
+
+  it('never forwards credentials to another path on the same host or over plain http', async () => {
+    const { call } = setup();
+    await call('sync:set-credentials', ID, REMOTE, 'me', TOKEN, false);
+    const start = `${REMOTE}/git-upload-pack`;
+    for (const location of [`https://${new URL(REMOTE).host}/other/repo.git/git-upload-pack`, start.replace('https:', 'http:'), 'https://evil.com/me/notes.git/git-upload-pack']) {
+      fetched.length = 0;
+      respond = () => new Response(null, { status: 302, headers: { location } });
+      await expect(call('sync:request', ID, { url: start, method: 'POST', body: new Uint8Array([1]) })).rejects.toThrow(/redirected/);
+      expect(fetched.map((f) => f.url)).toEqual([start]);
+    }
+  });
 });
