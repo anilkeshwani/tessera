@@ -50,6 +50,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Global and local graph with filters, groups and depth | Built | Layout in a worker, WebGL2 renderer with a Canvas fallback |
+| Graph settings in the right sidebar | Planned | Filters, groups, display and forces move out of the overlay on the graph into a right sidebar pane; built with the graph performance work |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
 | Bases: table, cards and list views, filters, formulas, `.base` files and `base` code blocks | Built | Calendar and Kanban views are not built |
 
