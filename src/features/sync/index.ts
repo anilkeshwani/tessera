@@ -1,0 +1,1 @@
+export { syncFeature } from './feature';

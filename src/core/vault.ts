@@ -32,6 +32,8 @@ export type TrashMode = 'system' | 'vault' | 'permanent';
 export class Vault extends Emitter<VaultEvents> {
   private entries = new Map<string, VaultEntry>();
   private children = new Map<string, Set<string>>();
+  /** Lowercase path to the paths that have it, for case-insensitive lookups. */
+  private lowerIndex = new Map<string, Set<string>>();
   private stopWatch?: () => void;
   /** Stats of our own recent writes, used to ignore the watcher echo. */
   private ownWrites = new Map<string, number>();
@@ -47,6 +49,7 @@ export class Vault extends Emitter<VaultEvents> {
   async load(): Promise<void> {
     this.entries.clear();
     this.children.clear();
+    this.lowerIndex.clear();
     this.children.set('', new Set());
     for (const e of await this.fs.listAll()) this.track(e.path, e.stat);
     this.stopWatch?.();
@@ -63,6 +66,10 @@ export class Vault extends Emitter<VaultEvents> {
     const name = basename(path);
     const entry: VaultEntry = { path, name, stem: isFolder ? name : stem(path), ext: isFolder ? '' : extname(path), isFolder, stat };
     this.entries.set(path, entry);
+    const lower = path.toLowerCase();
+    let same = this.lowerIndex.get(lower);
+    if (!same) this.lowerIndex.set(lower, (same = new Set()));
+    same.add(path);
     const parent = dirname(path);
     if (parent && !this.entries.has(parent)) this.track(parent, { type: 'folder', size: 0, mtime: stat.mtime, ctime: stat.ctime });
     let set = this.children.get(parent);
@@ -74,6 +81,12 @@ export class Vault extends Emitter<VaultEvents> {
 
   private untrack(path: string): void {
     this.entries.delete(path);
+    const lower = path.toLowerCase();
+    const same = this.lowerIndex.get(lower);
+    if (same) {
+      same.delete(path);
+      if (!same.size) this.lowerIndex.delete(lower);
+    }
     this.children.delete(path);
     this.children.get(dirname(path))?.delete(path);
   }
@@ -90,9 +103,23 @@ export class Vault extends Emitter<VaultEvents> {
   findCaseInsensitive(path: string): VaultEntry | undefined {
     const direct = this.entries.get(path);
     if (direct) return direct;
-    const lower = path.toLowerCase();
-    for (const e of this.entries.values()) if (e.path.toLowerCase() === lower) return e;
+    const same = this.lowerIndex.get(path.toLowerCase());
+    if (!same) return undefined;
+    for (const p of same) return this.entries.get(p);
     return undefined;
+  }
+
+  /** The entry at `path` and everything below it, found through the children index. */
+  private subtree(path: string): VaultEntry[] {
+    const out: VaultEntry[] = [];
+    const visit = (p: string) => {
+      const e = this.entries.get(p);
+      if (!e) return;
+      out.push(e);
+      if (e.isFolder) for (const c of this.children.get(p) ?? []) visit(c);
+    };
+    visit(path);
+    return out;
   }
 
   all(): IterableIterator<VaultEntry> {
@@ -202,7 +229,7 @@ export class Vault extends Emitter<VaultEvents> {
     } else {
       await this.fs.rename(path, newPath);
     }
-    const moved = [...this.entries.values()].filter((e) => isInside(e.path, path)).sort((a, b) => a.path.length - b.path.length);
+    const moved = this.subtree(path).sort((a, b) => a.path.length - b.path.length);
     for (const e of moved) this.untrack(e.path);
     const renamed: [VaultEntry, string][] = [];
     for (const e of moved) {
@@ -231,7 +258,7 @@ export class Vault extends Emitter<VaultEvents> {
   }
 
   private dropSubtree(path: string): void {
-    const gone = [...this.entries.values()].filter((e) => isInside(e.path, path)).sort((a, b) => b.path.length - a.path.length);
+    const gone = this.subtree(path).sort((a, b) => b.path.length - a.path.length);
     for (const e of gone) {
       this.untrack(e.path);
       this.emit('delete', e);
@@ -244,6 +271,15 @@ export class Vault extends Emitter<VaultEvents> {
     let candidate = joinPath(folder, baseName + suffix);
     for (let i = 1; this.findCaseInsensitive(candidate); i++) candidate = joinPath(folder, `${baseName} ${i}${suffix}`);
     return candidate;
+  }
+
+  /**
+   * Reports writes made to `fs` outside this class (sync, bulk import) so the tree and every
+   * observer catch up. Same handling as watcher events: dot paths are skipped and duplicates of
+   * what the watcher already reported change nothing.
+   */
+  applyExternalChanges(events: FsEvent[]): void {
+    this.onFsEvents(events);
   }
 
   private onFsEvents(events: FsEvent[]): void {
