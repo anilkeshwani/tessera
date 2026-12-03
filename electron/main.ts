@@ -61,7 +61,8 @@ let quitFlushed = false;
 
 /** Asks the renderer to finish pending saves. Resolves after the acknowledgement or a timeout, so a hung page cannot block quitting. */
 function flushWindow(win: BrowserWindow): Promise<void> {
-  if (win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoading()) return Promise.resolve();
+  // isLoading() is also true while a lazy chunk downloads, so only a page that has not loaded at all is skipped.
+  if (win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) return Promise.resolve();
   const token = crypto.randomUUID();
   return new Promise((resolve) => {
     const done = () => {
