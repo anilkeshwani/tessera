@@ -46,6 +46,9 @@ export const markdownFeature: Feature = {
     const onUnload = () => void fx.docs.flushAll();
     window.addEventListener('beforeunload', onUnload);
     offs.push(() => window.removeEventListener('beforeunload', onUnload));
+    const onFlushRequest = (e: Event) => (e as CustomEvent<Promise<unknown>[]>).detail.push(fx.docs.flushAll());
+    window.addEventListener('tessera:flush', onFlushRequest);
+    offs.push(() => window.removeEventListener('tessera:flush', onFlushRequest));
 
     return () => {
       for (const off of offs.reverse()) off();

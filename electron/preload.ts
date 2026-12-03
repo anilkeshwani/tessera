@@ -10,6 +10,12 @@ function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => voi
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
+const flushHandlers = new Set<() => Promise<void>>();
+// The main process asks every window to finish pending writes before it closes; the ack always goes back, even with no handler.
+ipcRenderer.on('tessera:flush', (_e, token: string) => {
+  void Promise.allSettled([...flushHandlers].map((h) => h())).then(() => ipcRenderer.send('tessera:flush-done', token));
+});
+
 const api: TesseraNative = {
   platform: process.platform,
   vaults: {
@@ -44,6 +50,10 @@ const api: TesseraNative = {
   onCommand: (cb) => subscribe('tessera:command', cb),
   onOpenUrl: (cb) => subscribe('tessera:open-url', cb),
   openExternal: (url) => invoke('shell:open-external', url),
+  onFlushRequest: (cb) => {
+    flushHandlers.add(cb);
+    return () => void flushHandlers.delete(cb);
+  },
   // --- sync (electron/net.ts) ---
   sync: {
     setCredentials: (id, remoteUrl, username, token, allowPlaintext) => invoke('sync:set-credentials', id, remoteUrl, username, token, allowPlaintext),
@@ -55,6 +65,13 @@ const api: TesseraNative = {
 };
 
 contextBridge.exposeInMainWorld('tesseraNative', api);
+
+// Fullscreen hides the traffic lights, so the stylesheet's inset rules must switch off ('native' is the non-inset layout).
+const applyFullscreen = (full: boolean) => {
+  document.documentElement.dataset.titlebar = process.platform === 'darwin' && !full ? 'inset' : 'native';
+  document.documentElement.classList.toggle('is-fullscreen', full);
+};
+ipcRenderer.on('tessera:fullscreen', (_e, full: boolean) => applyFullscreen(full));
 
 // Lets the stylesheet reserve room for the traffic lights under the hiddenInset title bar.
 window.addEventListener('DOMContentLoaded', () => {

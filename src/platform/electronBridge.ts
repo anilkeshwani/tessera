@@ -7,11 +7,22 @@ import type { App } from '@/core/app';
 export function installElectronBridge(app: App): () => void {
   const native = window.tesseraNative;
   if (app.platform.shell !== 'electron' || !native) return () => {};
-  return native.onCommand((id) => {
+  const offFlush = native.onFlushRequest?.(async () => {
+    // Editors listen for this event and push their pending saves into `detail`.
+    const pending: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
+    pending.push(app.settings.flush(), (app.workspace as unknown as { flush?: () => Promise<void> }).flush?.() ?? Promise.resolve());
+    await Promise.allSettled(pending);
+  });
+  const offCommand = native.onCommand((id) => {
     if (typeof id !== 'string' || !app.commands.get(id)) {
       console.warn(`menu command "${id}" is not registered`);
       return;
     }
     app.commands.execute(id);
   });
+  return () => {
+    offFlush?.();
+    offCommand();
+  };
 }
