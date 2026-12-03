@@ -1,0 +1,86 @@
+import type { DirEntry, FileStat, FsEvent, VaultFS } from './VaultFS';
+import { normalizePath } from '../path';
+import type { NativeVault, TesseraNative } from '@/platform/tesseraNative';
+
+export function nativeApi(): TesseraNative {
+  const api = window.tesseraNative;
+  if (!api) throw new Error('window.tesseraNative is missing: not running inside the Electron shell');
+  return api;
+}
+
+/** VaultFS over a real folder, through the IPC API the Electron preload exposes. */
+export class ElectronFS implements VaultFS {
+  readonly kind = 'electron';
+  readonly name: string;
+  private api = nativeApi();
+
+  constructor(private vault: NativeVault) {
+    this.name = vault.name;
+  }
+
+  listAll(): Promise<DirEntry[]> {
+    return this.api.fs.listAll(this.vault.id);
+  }
+  list(folder: string): Promise<DirEntry[]> {
+    return this.api.fs.list(this.vault.id, normalizePath(folder));
+  }
+  stat(path: string): Promise<FileStat | null> {
+    return this.api.fs.stat(this.vault.id, normalizePath(path));
+  }
+  readText(path: string): Promise<string> {
+    return this.api.fs.readText(this.vault.id, normalizePath(path));
+  }
+  readTextMany(paths: string[]): Promise<(string | null)[]> {
+    return this.api.fs.readTextMany(this.vault.id, paths.map(normalizePath));
+  }
+  readBinary(path: string): Promise<Uint8Array> {
+    return this.api.fs.readBinary(this.vault.id, normalizePath(path));
+  }
+  writeText(path: string, data: string): Promise<FileStat> {
+    return this.api.fs.writeText(this.vault.id, normalizePath(path), data);
+  }
+  writeBinary(path: string, data: Uint8Array): Promise<FileStat> {
+    return this.api.fs.writeBinary(this.vault.id, normalizePath(path), data);
+  }
+  mkdir(path: string): Promise<void> {
+    return this.api.fs.mkdir(this.vault.id, normalizePath(path));
+  }
+  rename(from: string, to: string): Promise<void> {
+    return this.api.fs.rename(this.vault.id, normalizePath(from), normalizePath(to));
+  }
+  remove(path: string): Promise<void> {
+    return this.api.fs.remove(this.vault.id, normalizePath(path));
+  }
+  systemTrash(path: string): Promise<void> {
+    return this.api.fs.trash(this.vault.id, normalizePath(path));
+  }
+
+  /** Served by the main process through the `vault://` scheme, with range support for audio and video. */
+  async resourceUrl(path: string): Promise<string> {
+    const p = normalizePath(path);
+    return `vault://${this.vault.id}/${p.split('/').map(encodeURIComponent).join('/')}`;
+  }
+
+  watch(onEvents: (events: FsEvent[]) => void): () => void {
+    const id = this.vault.id;
+    const off = this.api.fs.onEvents((vaultId, events) => {
+      if (vaultId === id) onEvents(events);
+    });
+    void this.api.fs.watchStart(id);
+    return () => {
+      off();
+      void this.api.fs.watchStop(id);
+    };
+  }
+
+  absolutePath(path: string): string {
+    const p = normalizePath(path);
+    return p ? `${this.vault.path}/${p}` : this.vault.path;
+  }
+
+  /** Reveals a file in Finder. */
+  reveal(path: string): Promise<void> {
+    return this.api.fs.reveal(this.vault.id, normalizePath(path));
+  }
+}
+

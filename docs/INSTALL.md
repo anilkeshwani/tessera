@@ -1,0 +1,90 @@
+# Installing Tessera
+
+Tessera runs as a macOS app, an Android app, an iOS app and a web app. Builds come from GitHub Actions on the private repository `anilkeshwani/tessera`. Open the **Actions** tab, pick a run and download its artifact, or open the **Releases** page for tagged versions (`v*`).
+
+## macOS
+
+1. Download `Tessera-<version>-arm64.dmg` (Apple Silicon) or `Tessera-<version>-x64.dmg` (Intel) from the `tessera-macos` artifact of the "macOS" workflow, or from a release. A `.zip` with the same app is published next to each dmg.
+2. Open the dmg and drag Tessera to Applications.
+3. The app is ad-hoc signed and not notarized, so Gatekeeper refuses it on first launch ("Tessera is damaged"). Remove the quarantine flag once:
+
+   ```sh
+   xattr -cr /Applications/Tessera.app
+   ```
+
+   Alternatively right-click the app and choose Open, or use System Settings, Privacy & Security, Open Anyway.
+4. Updates are manual: download the new dmg and replace the app.
+
+Build it yourself with `npm ci && npm run electron:dist`. The output lands in `release/`. Apps built on the same Mac carry no quarantine flag.
+
+## Android
+
+1. Download `Tessera-<version>-debug.apk` from the `tessera-debug-apk` artifact of the "Android" workflow, or from a release.
+2. Copy it to the phone and open it. Android asks to allow installs from that source (Files, Chrome or whichever app opened it). Allow it for this install.
+3. The APK is a debug build signed with a throwaway key. Installing a build signed with a different key over it fails; uninstall first, which deletes app-managed vaults (see below).
+
+## iPhone
+
+iOS has no sideload channel for a private app, so there are two routes.
+
+### Build and install with Xcode and a free Apple ID
+
+You need a Mac with Xcode 27, the repository checked out and Node 24.
+
+1. Run `npm ci && npm run cap:sync`. This builds the web bundle in Capacitor mode, applies the native customizations and copies everything into `ios/`.
+2. Run `npx cap open ios`. Xcode opens `ios/App/App.xcodeproj`.
+3. In Xcode, open Settings, Accounts and add your Apple ID. Xcode creates a Personal Team for it.
+4. Select the App target, open Signing & Capabilities, tick "Automatically manage signing" and choose the Personal Team. Change the bundle identifier from `io.keshwani.tessera` to something unique such as `io.<yourname>.tessera`, because bundle IDs are global.
+5. On the iPhone, enable Settings, Privacy & Security, Developer Mode, then restart the phone.
+6. Connect the iPhone by cable and unlock it. Choose it as the run destination in Xcode and press Run.
+7. On first launch iOS blocks the app. Open Settings, General, VPN & Device Management, tap your Apple ID and choose Trust.
+
+A free profile expires after about 7 days. Run from Xcode again to renew it. Free accounts cannot use iCloud, push notifications or TestFlight.
+
+The "iOS" workflow produces a simulator build (`tessera-ios-simulator-app`) that runs in the Xcode simulator only. It cannot be installed on a device.
+
+### Web app on the home screen
+
+1. Open the hosted Tessera URL in Safari.
+2. Tap Share, then Add to Home Screen.
+3. Open Tessera from the home screen icon. Installed web apps get more durable storage than Safari tabs.
+
+The web app stores vaults inside the browser (see below), so export anything you cannot lose.
+
+## Where vaults live and how to sync them
+
+A vault is a folder of Markdown files plus attachments. Tessera reads and writes the Obsidian layout, so `.obsidian/` settings stay compatible.
+
+| Platform | Storage | Visible to other apps | Sync options |
+| --- | --- | --- | --- |
+| macOS | Any folder you pick. Demo and new vaults default to `~/Documents/Tessera/<name>` | Yes, it is a normal folder | iCloud Drive, Syncthing, git or any file sync tool |
+| iOS (app) | `Documents/Tessera/<name>` inside the app | Yes: Files app, On My iPhone, Tessera | Move the folder in Files, or use a Files provider that mirrors it |
+| Android (app) | `Documents/Tessera/<name>` by default, or a shared folder you choose | Yes for shared folders | Syncthing or any tool that watches the folder |
+| Web or PWA | Origin Private File System in the browser | No | Export and import only |
+
+### macOS
+
+Open an existing folder with Open Vault, or create a new one. Tessera watches the folder, so edits made by another editor or a sync tool appear within about a second. Put the vault in iCloud Drive or a Syncthing share and the app picks up remote changes as they arrive. For git, keep the `.git` folder in the vault root; Tessera ignores dot folders when it lists notes. Avoid syncing `.obsidian/workspace*.json` between machines to prevent layout conflicts.
+
+### iOS
+
+New vaults and the demo vault live under Documents/Tessera and show up in the Files app under On My iPhone, Tessera. You can copy a vault folder in from iCloud Drive and Tessera lists it the next time the vault picker opens. iOS has no folder watcher for apps, so Tessera compares file times when you return to the app and reports what changed. Edits made in another app while Tessera runs appear after you switch back.
+
+### Android
+
+By default vaults live in `Documents/Tessera/<name>`. On Android 11 and later an app sees only the files it created there, so notes copied in by hand or by another app stay invisible, and a reinstall loses access to the old files. Use the shared-folder mode when you need a plain folder that Syncthing or a file manager can reach:
+
+1. Choose Open Folder in the vault picker. The first time, Android opens the "All files access" settings page for Tessera. Switch it on and return to the app.
+2. Choose Open Folder again and enter the folder path, for example `/storage/emulated/0/Documents/Notes`.
+
+This mode relies on the `MANAGE_EXTERNAL_STORAGE` permission, declared in `android/app/src/main/AndroidManifest.xml`. Google Play restricts that permission, which does not matter for a sideloaded APK. As on iOS, changes made by other apps are detected when Tessera comes back to the foreground.
+
+### Web
+
+The browser keeps each vault in its private file system. Clearing site data deletes it, and Safari may evict storage for sites you have not opened in a while unless the app is on the home screen. Tessera asks the browser to mark the storage persistent. Keep a copy of important notes elsewhere.
+
+## Building and debugging the native shells
+
+- `scripts/setup_native_projects.mjs` creates `ios/` and `android/` with `cap add` when they are missing and re-applies the customizations (file sharing keys, URL scheme, permissions, icons). It changes nothing on a second run.
+- `npm run icons` regenerates every icon from the mosaic mark in `scripts/build_icons.mjs`. It needs macOS (`sips`, `iconutil`).
+- macOS and iOS workflows run only on tags and manual dispatch because macOS runner minutes cost about ten times Linux minutes.

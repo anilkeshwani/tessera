@@ -1,0 +1,38 @@
+name: macOS
+
+# macOS minutes cost about ten times Linux minutes on private repos, so this runs on demand and on tags only.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  electron-dmg:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build -- --mode electron
+      - run: npm run electron:build-main
+      - name: Package dmg and zip for arm64 and x64 (ad-hoc signed)
+        run: npx electron-builder --mac --arm64 --x64 --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tessera-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+      - uses: softprops/action-gh-release@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: |
+            release/*.dmg
+            release/*.zip

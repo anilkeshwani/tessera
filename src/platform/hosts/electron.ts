@@ -1,0 +1,44 @@
+import { ElectronFS, nativeApi } from '@/core/fs/electron';
+import type { NativeVault } from '../tesseraNative';
+import type { VaultHost, VaultInfo } from '../vaults';
+import { DEMO_VAULT_NAME, writeDemoVault } from './common';
+
+const info = (v: NativeVault): VaultInfo => ({ id: v.id, name: v.name, location: v.path, lastOpened: v.lastOpened });
+
+/** Desktop host: vaults are real folders; the registry lives in the main process (userData/vaults.json). */
+export function createElectronHost(): VaultHost {
+  const api = nativeApi();
+  return {
+    async list() {
+      return (await api.vaults.list()).map(info);
+    },
+    async open(id) {
+      const v = await api.vaults.get(id);
+      if (!v) throw new Error(`Unknown vault: ${id}`);
+      await api.vaults.markOpened(id);
+      return new ElectronFS(v);
+    },
+    async create(name) {
+      const v = await api.vaults.create(name);
+      return v && info(v);
+    },
+    async pickFolder() {
+      const v = await api.vaults.pick();
+      return v && info(v);
+    },
+    async createDemo() {
+      const v = await api.vaults.createInDocuments(DEMO_VAULT_NAME);
+      await writeDemoVault(new ElectronFS(v));
+      return info(v);
+    },
+    async remove(id, deleteFiles) {
+      await api.vaults.remove(id, deleteFiles === true);
+    },
+    async lastOpenedId() {
+      // A window opened for one vault carries its id in the URL; otherwise fall back to the last one used.
+      const fromUrl = new URLSearchParams(location.search).get('vault');
+      if (fromUrl && (await api.vaults.get(fromUrl))) return fromUrl;
+      return api.vaults.lastOpenedId();
+    },
+  };
+}
