@@ -5,16 +5,26 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label
+        default: macos-27
 
 permissions:
   contents: read
 
 jobs:
   simulator-build:
-    # Capacitor 9 needs Xcode 27; only this runner image carries it.
-    runs-on: xcode-27
+    # Capacitor 9 needs Xcode 27. The runner label is an input so a different image can be tried without a commit.
+    runs-on: ${{ inputs.runner || 'macos-27' }}
     timeout-minutes: 45
     steps:
+      - name: Select the newest Xcode 27
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcodebuild -version
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
