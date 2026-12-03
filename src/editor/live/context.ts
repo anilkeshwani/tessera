@@ -1,0 +1,45 @@
+import { Facet, StateEffect, type EditorState } from '@codemirror/state';
+import type { App } from '@/core/app';
+
+/** What live preview needs from the outside world. Provided per editor through a facet. */
+export interface LiveContext {
+  app: App | null;
+  /** Vault path of the note being edited. */
+  path(): string;
+  /** Resolved vault path of a link target (no subpath), or null when unresolved. */
+  resolve(linkpath: string): string | null;
+  properties(): 'visible' | 'hidden' | 'source';
+  showInlineTitle(): boolean;
+}
+
+const NULL_CONTEXT: LiveContext = {
+  app: null,
+  path: () => '',
+  resolve: () => '',
+  properties: () => 'visible',
+  showInlineTitle: () => false,
+};
+
+export const liveContext = Facet.define<LiveContext, LiveContext>({
+  combine: (values) => values[0] ?? NULL_CONTEXT,
+});
+
+/** Signals that something outside the document (settings, file name, resolved links) changed. */
+export const refreshLive = StateEffect.define<null>();
+
+export function ctxOf(state: EditorState): LiveContext {
+  return state.facet(liveContext);
+}
+
+/** True when any selection range touches [from, to], ends included. */
+export function touches(state: EditorState, from: number, to: number): boolean {
+  for (const r of state.selection.ranges) if (r.from <= to && r.to >= from) return true;
+  return false;
+}
+
+/** True when any selection range overlaps the lines spanned by [from, to]. */
+export function touchesLines(state: EditorState, from: number, to: number): boolean {
+  const a = state.doc.lineAt(from).from;
+  const b = state.doc.lineAt(to).to;
+  return touches(state, a, b);
+}

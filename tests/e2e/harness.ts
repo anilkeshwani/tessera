@@ -17,6 +17,8 @@ const TYPES: Record<string, string> = {
  */
 export const test = base.extend<{ app: Page }>({
   app: async ({ context, page }, use) => {
+    // Tests never touch the network: embedded web pages and remote images are blocked.
+    await context.route(/^https?:\/\/(?!localhost:4173\/)/, (route) => route.abort());
     await context.route(`${ORIGIN}/**`, async (route) => {
       const url = new URL(route.request().url());
       let file = decodeURIComponent(url.pathname);
