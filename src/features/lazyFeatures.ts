@@ -124,15 +124,15 @@ export const footnotesLazyFeature = lazyFeature(
 );
 
 export const basesLazyFeature = lazyFeature(
-  { id: 'bases', name: 'Bases', description: 'Database views over notes, stored as .base files and ```base code blocks.', defaultOn: true },
+  { id: 'bases', name: 'Databases', description: 'Table, board, gallery and list views over the properties of your notes, saved as .base files or base code blocks.', defaultOn: true },
   () => import('./bases').then((m) => m.basesLazyImpl),
   {
     commands: [
-      { id: 'bases:new', name: 'Bases: Create new base', icon: 'table-2' },
-      { id: 'bases:insert', name: 'Bases: Insert new base', icon: 'table-2', available: hasEditor },
+      { id: 'bases:new', name: 'Databases: Create new database', icon: 'table-2' },
+      { id: 'bases:insert', name: 'Databases: Insert database into note', icon: 'table-2', available: hasEditor },
     ],
     views: [{ type: 'base', extensions: ['base'], icon: 'table-2' }],
-    // The block processor is a few lines; the Bases engine loads when the first block renders.
+    // The block processor is a few lines; the database engine loads when the first block renders.
     eager: (app) => {
       let off: (() => void) | null = null;
       let disposed = false;

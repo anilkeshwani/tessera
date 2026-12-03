@@ -50,6 +50,7 @@ const api: TesseraNative = {
   onCommand: (cb) => subscribe('tessera:command', cb),
   onOpenUrl: (cb) => subscribe('tessera:open-url', cb),
   openExternal: (url) => invoke('shell:open-external', url),
+  setMenuKeymap: (keymap) => ipcRenderer.send('tessera:menu-keymap', keymap),
   onFlushRequest: (cb) => {
     flushHandlers.add(cb);
     return () => void flushHandlers.delete(cb);

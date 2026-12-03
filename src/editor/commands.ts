@@ -1,10 +1,17 @@
 import type { EditorView } from '@codemirror/view';
 import type { StateCommand } from '@codemirror/state';
-import { copyLineDown, deleteLine, indentLess, indentMore, moveLineDown, moveLineUp } from '@codemirror/commands';
+import { EditorSelection } from '@codemirror/state';
+import {
+  addCursorAbove, addCursorBelow, copyLineDown, copyLineUp, cursorMatchingBracket, deleteLine, indentLess, indentMore, insertBlankLine,
+  moveLineDown, moveLineUp, selectLine, selectParentSyntax, undoSelection,
+} from '@codemirror/commands';
 import { foldAll, foldCode, unfoldAll, unfoldCode, foldedRanges } from '@codemirror/language';
-import { openSearchPanel } from '@codemirror/search';
+import {
+  SearchQuery, findNext, findPrevious, getSearchQuery, gotoLine, openSearchPanel, searchPanelOpen, selectMatches, selectNextOccurrence,
+  selectSelectionMatches, setSearchQuery,
+} from '@codemirror/search';
 import type { App } from '@/core/app';
-import type { Command, Hotkey, Modifier } from '@/core/commands';
+import type { Command } from '@/core/commands';
 import type { MarkdownMode, MarkdownViewState } from './api';
 import {
   cycleChecklist, cycleHeading, insertCallout, insertCodeBlock, insertFootnote, insertHorizontalRule, insertMarkdownLink, insertTable,
@@ -14,23 +21,20 @@ import { indentListItems, outdentListItems } from './cm/lists';
 import { addProperty } from './live/header';
 import { linkAt, openLinkFromEvent } from './live';
 import { requestReplace } from './cm/searchPanel';
-import { replaceHotkeys } from './replaceHotkeys';
-import { platform } from '@/platform/platform';
+import { armPlainPaste } from './cm/paste';
+import { openHeadingPicker } from './headingPicker';
 import { markdownToHtml } from './render/render';
 import type { EditorFeatureContext } from './view/context';
 
-const hk = (spec: string): Hotkey => {
-  const parts = spec.split('+');
-  const key = parts.pop()!;
-  return { modifiers: parts as Modifier[], key };
-};
+type EditorCommandOpts = { icon?: string; hidden?: boolean; allowDefault?: boolean };
 
-function editorCommand(app: App, id: string, name: string, run: (view: EditorView) => unknown, opts: { hotkeys?: string[]; icon?: string } = {}): Command {
+function editorCommand(app: App, id: string, name: string, run: (view: EditorView) => unknown, opts: EditorCommandOpts = {}): Command {
   return {
     id: `editor:${id}`,
     name,
     icon: opts.icon,
-    hotkeys: opts.hotkeys?.map(hk),
+    hidden: opts.hidden,
+    allowDefault: opts.allowDefault,
     check(checking) {
       const ed = app.workspace.activeEditor();
       if (!ed) return false;
@@ -44,6 +48,44 @@ function editorCommand(app: App, id: string, name: string, run: (view: EditorVie
 }
 
 const state = (cmd: StateCommand) => (v: EditorView) => cmd({ state: v.state, dispatch: v.dispatch });
+
+/** Inserts an empty line above each cursor's line and moves the cursor onto it. */
+const insertLineAbove = (v: EditorView) => {
+  const tr = v.state.changeByRange((r) => {
+    const line = v.state.doc.lineAt(r.head);
+    const indent = /^\s*/.exec(line.text)![0];
+    return { changes: { from: line.from, insert: indent + v.state.lineBreak }, range: EditorSelection.cursor(line.from + indent.length) };
+  });
+  v.dispatch(v.state.update(tr, { scrollIntoView: true, userEvent: 'input' }));
+  return true;
+};
+
+/** A cursor at the end of every line the selection touches. */
+const cursorsAtLineEnds = (v: EditorView) => {
+  const ranges: ReturnType<typeof EditorSelection.cursor>[] = [];
+  for (const r of v.state.selection.ranges) {
+    const first = v.state.doc.lineAt(r.from).number;
+    const last = v.state.doc.lineAt(r.to).number;
+    for (let n = first; n <= last; n++) ranges.push(EditorSelection.cursor(v.state.doc.line(n).to));
+  }
+  if (!ranges.length) return false;
+  v.dispatch({ selection: EditorSelection.create(ranges), scrollIntoView: true });
+  return true;
+};
+
+/** Selects the word under the cursor when nothing is selected, then every occurrence of it. */
+const selectAllOccurrencesOfWord = (v: EditorView) => {
+  if (v.state.selection.main.empty) selectNextOccurrence(v);
+  return selectSelectionMatches(v);
+};
+
+/** Flips one option of the find query; the panel's toggle buttons follow the query. */
+const toggleSearchOption = (opt: 'caseSensitive' | 'regexp' | 'wholeWord') => (v: EditorView) => {
+  if (!searchPanelOpen(v.state)) return false;
+  const q = getSearchQuery(v.state);
+  v.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: q.search, replace: q.replace, caseSensitive: q.caseSensitive, regexp: q.regexp, wholeWord: q.wholeWord, [opt]: !q[opt] })) });
+  return true;
+};
 
 function activeMarkdownLeaf(app: App) {
   const leaf = app.workspace.activeLeaf();
@@ -103,7 +145,19 @@ async function copyAsHtml(app: App, path: string, text: string): Promise<void> {
 }
 
 export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
-  const ec = (id: string, name: string, run: (v: EditorView) => unknown, opts?: { hotkeys?: string[]; icon?: string }) => editorCommand(app, id, name, run, opts);
+  const ec = (id: string, name: string, run: (v: EditorView) => unknown, opts?: EditorCommandOpts) => editorCommand(app, id, name, run, opts);
+  // Find commands run in the find panel too, so they must not move focus back to the text.
+  const panelCommand = (id: string, name: string, run: (v: EditorView) => unknown, icon?: string): Command => ({
+    id: `editor:${id}`,
+    name,
+    icon,
+    check(checking) {
+      const ed = app.workspace.activeEditor();
+      if (!ed) return false;
+      if (!checking) run(ed.cm);
+      return true;
+    },
+  });
   const noteText = (): { path: string; text: string } | null => {
     const leaf = activeMarkdownLeaf(app);
     const path = leaf?.viewState().file;
@@ -118,23 +172,23 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     openLinkFromEvent(app, href, app.workspace.activeEditor()?.path ?? '', target === 'current' ? null : fake);
   };
   const cmds: Command[] = [
-    { id: 'editor:toggle-reading', name: 'Toggle reading view', icon: 'book-open', hotkeys: [hk('Mod+e')], check: setMode(app, (m) => (m === 'reading' ? app.settings.store.editor.defaultMode === 'reading' ? 'live' : app.settings.store.editor.defaultMode : 'reading')) },
+    { id: 'editor:toggle-reading', name: 'Toggle reading view', icon: 'book-open', check: setMode(app, (m) => (m === 'reading' ? app.settings.store.editor.defaultMode === 'reading' ? 'live' : app.settings.store.editor.defaultMode : 'reading')) },
     { id: 'editor:toggle-source', name: 'Toggle live preview and source mode', icon: 'code', check: setMode(app, (m) => (m === 'source' ? 'live' : 'source')) },
     { id: 'editor:set-mode-live', name: 'Switch to live preview', icon: 'pencil', hidden: true, check: setMode(app, () => 'live') },
-    ec('toggle-bold', 'Toggle bold', state(toggleWrap('**')), { hotkeys: ['Mod+b'], icon: 'bold' }),
-    ec('toggle-italic', 'Toggle italic', state(toggleWrap('*')), { hotkeys: ['Mod+i'], icon: 'italic' }),
-    ec('toggle-strikethrough', 'Toggle strikethrough', state(toggleWrap('~~')), { hotkeys: ['Mod+Shift+x'], icon: 'strikethrough' }),
-    ec('toggle-highlight', 'Toggle highlight', state(toggleWrap('==')), { hotkeys: ['Mod+Shift+h'], icon: 'highlighter' }),
-    ec('toggle-code', 'Toggle inline code', state(toggleWrap('`')), { hotkeys: ['Mod+Shift+e'], icon: 'code' }),
+    ec('toggle-bold', 'Toggle bold', state(toggleWrap('**')), { icon: 'bold' }),
+    ec('toggle-italic', 'Toggle italic', state(toggleWrap('*')), { icon: 'italic' }),
+    ec('toggle-strikethrough', 'Toggle strikethrough', state(toggleWrap('~~')), { icon: 'strikethrough' }),
+    ec('toggle-highlight', 'Toggle highlight', state(toggleWrap('==')), { icon: 'highlighter' }),
+    ec('toggle-code', 'Toggle inline code', state(toggleWrap('`')), { icon: 'code' }),
     ec('toggle-math', 'Toggle inline math', state(toggleWrap('$')), { icon: 'sigma' }),
     ec('insert-codeblock', 'Insert code block', state(insertCodeBlock), { icon: 'square-code' }),
-    ec('toggle-comment', 'Toggle comment', state(toggleWrap('%%')), { hotkeys: ['Mod+/'], icon: 'message-square' }),
-    ec('insert-link', 'Insert Markdown link', state(insertMarkdownLink), { hotkeys: ['Mod+k'], icon: 'link' }),
+    ec('toggle-comment', 'Toggle comment', state(toggleWrap('%%')), { icon: 'message-square' }),
+    ec('insert-link', 'Insert Markdown link', state(insertMarkdownLink), { icon: 'link' }),
     ec('insert-wikilink', 'Insert internal link', state(insertWikilink), { icon: 'link-2' }),
     ec('toggle-bullet-list', 'Toggle bullet list', state(toggleList('bullet')), { icon: 'list' }),
     ec('toggle-numbered-list', 'Toggle numbered list', state(toggleList('ordered')), { icon: 'list-ordered' }),
     ec('toggle-checklist', 'Toggle checklist', state(toggleList('task')), { icon: 'list-checks' }),
-    ec('toggle-checklist-status', 'Toggle checkbox status', state(cycleChecklist), { hotkeys: ['Mod+l'], icon: 'square-check' }),
+    ec('toggle-checklist-status', 'Toggle checkbox status', state(cycleChecklist), { icon: 'square-check' }),
     ec('cycle-heading', 'Cycle heading level', state(cycleHeading), { icon: 'heading' }),
     ...[1, 2, 3, 4, 5, 6].map((n) => ec(`set-heading-${n}`, `Set heading ${n}`, state(setHeading(n)), { icon: `heading-${n}` })),
     ec('set-paragraph', 'Remove heading', state(setHeading(0)), { icon: 'pilcrow' }),
@@ -143,12 +197,30 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     ec('insert-table', 'Insert table', state(insertTable), { icon: 'table' }),
     ec('insert-hr', 'Insert horizontal rule', state(insertHorizontalRule), { icon: 'minus' }),
     ec('insert-footnote', 'Insert footnote', state(insertFootnote), { icon: 'superscript' }),
-    ec('indent', 'Indent list', (v) => indentListItems(v) || indentMore(v), { hotkeys: ['Mod+]'], icon: 'indent' }),
-    ec('outdent', 'Unindent list', (v) => outdentListItems(v) || indentLess(v), { hotkeys: ['Mod+['], icon: 'outdent' }),
-    ec('move-line-up', 'Move line up', moveLineUp, { hotkeys: ['Alt+ArrowUp'], icon: 'arrow-up' }),
-    ec('move-line-down', 'Move line down', moveLineDown, { hotkeys: ['Alt+ArrowDown'], icon: 'arrow-down' }),
-    ec('duplicate-line', 'Duplicate line', copyLineDown, { hotkeys: ['Shift+Alt+ArrowDown'], icon: 'copy' }),
-    ec('delete-line', 'Delete line', deleteLine, { hotkeys: ['Mod+Shift+k'], icon: 'trash-2' }),
+    ec('indent', 'Indent list', (v) => indentListItems(v) || indentMore(v), { icon: 'indent' }),
+    ec('outdent', 'Unindent list', (v) => outdentListItems(v) || indentLess(v), { icon: 'outdent' }),
+    ec('move-line-up', 'Move line up', moveLineUp, { icon: 'arrow-up' }),
+    ec('move-line-down', 'Move line down', moveLineDown, { icon: 'arrow-down' }),
+    ec('duplicate-line', 'Copy line down', copyLineDown, { icon: 'copy' }),
+    ec('copy-line-up', 'Copy line up', copyLineUp, { icon: 'copy' }),
+    ec('delete-line', 'Delete line', deleteLine, { icon: 'trash-2' }),
+    ec('insert-line-below', 'Insert line below', insertBlankLine, { icon: 'between-horizontal-end' }),
+    ec('insert-line-above', 'Insert line above', insertLineAbove, { icon: 'between-horizontal-start' }),
+    ec('fold', 'Fold at cursor', foldCode, { icon: 'chevrons-down-up' }),
+    ec('unfold', 'Unfold at cursor', unfoldCode, { icon: 'chevrons-up-down' }),
+    ec('paste-plain', 'Paste without formatting', armPlainPaste, { icon: 'clipboard-paste', allowDefault: true, hidden: true }),
+    ec('select-next-occurrence', 'Add selection to next match', selectNextOccurrence, { icon: 'text-cursor' }),
+    ec('select-all-occurrences', 'Select all occurrences of selection', selectSelectionMatches, { icon: 'text-select' }),
+    ec('select-all-occurrences-word', 'Select all occurrences of current word', selectAllOccurrencesOfWord, { icon: 'text-select' }),
+    ec('add-cursor-above', 'Add cursor above', addCursorAbove, { icon: 'arrow-up' }),
+    ec('add-cursor-below', 'Add cursor below', addCursorBelow, { icon: 'arrow-down' }),
+    ec('add-cursors-line-ends', 'Add cursor at end of each selected line', cursorsAtLineEnds, { icon: 'text-cursor' }),
+    ec('select-line', 'Select current line', selectLine, { icon: 'text-select' }),
+    ec('undo-selection', 'Undo last cursor operation', undoSelection, { icon: 'undo-2' }),
+    ec('expand-selection', 'Expand selection', selectParentSyntax, { icon: 'expand' }),
+    ec('jump-to-bracket', 'Jump to matching bracket', cursorMatchingBracket, { icon: 'brackets' }),
+    ec('go-to-line', 'Go to line', gotoLine, { icon: 'arrow-down-to-line' }),
+    panelCommand('go-to-heading', 'Go to heading', (v) => openHeadingPicker(app, v), 'heading'),
     ec('fold-all', 'Fold all headings and lists', foldAll, { icon: 'fold-vertical' }),
     ec('unfold-all', 'Unfold all headings and lists', unfoldAll, { icon: 'unfold-vertical' }),
     ec('toggle-fold', 'Toggle fold at cursor', (v) => {
@@ -159,15 +231,35 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
       });
       return folded ? unfoldCode(v) : foldCode(v);
     }, { icon: 'chevrons-down-up' }),
-    ec('add-property', 'Add file property', addProperty, { hotkeys: ['Mod+;'], icon: 'list-plus' }),
-    ec('follow-link', 'Follow link under cursor', followLink('current'), { hotkeys: ['Alt+Enter'], icon: 'external-link' }),
-    ec('follow-link-new-tab', 'Open link under cursor in new tab', followLink('tab'), { hotkeys: ['Mod+Alt+Enter'], icon: 'external-link' }),
+    ec('add-property', 'Add file property', addProperty, { icon: 'list-plus' }),
+    ec('follow-link', 'Follow link under cursor', followLink('current'), { icon: 'external-link' }),
+    ec('follow-link-new-tab', 'Open link under cursor in new tab', followLink('tab'), { icon: 'external-link' }),
     ec('follow-link-split', 'Open link under cursor to the right', followLink('split-right'), { icon: 'columns-2' }),
-    ec('find', 'Search current file', (v) => openSearchPanel(v), { hotkeys: ['Mod+f'], icon: 'search' }),
+    ec('find', 'Search current file', (v) => openSearchPanel(v), { icon: 'search' }),
     ec('replace', 'Search and replace in current file', (v) => {
       requestReplace(v);
       openSearchPanel(v);
-    }, { hotkeys: replaceHotkeys(platform.isApple), icon: 'replace' }),
+    }, { icon: 'replace' }),
+    panelCommand('find-next', 'Find next', (v) => (searchPanelOpen(v.state) ? findNext(v) : (openSearchPanel(v), true)), 'arrow-down'),
+    panelCommand('find-previous', 'Find previous', (v) => (searchPanelOpen(v.state) ? findPrevious(v) : (openSearchPanel(v), true)), 'arrow-up'),
+    panelCommand('find-toggle-case', 'Find: toggle match case', toggleSearchOption('caseSensitive'), 'case-sensitive'),
+    panelCommand('find-toggle-regex', 'Find: toggle regular expression', toggleSearchOption('regexp'), 'regex'),
+    panelCommand('find-toggle-word', 'Find: toggle whole word', toggleSearchOption('wholeWord'), 'whole-word'),
+    panelCommand('find-select-all', 'Find: select all matches', (v) => {
+      selectMatches(v);
+      v.focus();
+    }, 'text-select'),
+    {
+      id: 'editor:toggle-reading-side',
+      name: 'Open reading view to the side',
+      icon: 'book-open',
+      check(checking) {
+        const leaf = activeMarkdownLeaf(app);
+        if (!leaf) return false;
+        if (!checking) void app.workspace.openFile(leaf.viewState().file!, { target: 'split-right', state: { mode: 'reading' } });
+        return true;
+      },
+    },
     {
       id: 'editor:export-pdf',
       name: 'Export to PDF',

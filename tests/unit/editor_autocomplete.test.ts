@@ -19,7 +19,7 @@ const app = {
     resolve: (p: string) => (p === 'Alpha' ? 'Projects/Alpha.md' : null),
     getCache: () => ({ headings: [{ heading: 'Budget', level: 2 }], blocks: { abc: {} }, sections: [] }),
   },
-  commands: { available: () => [{ id: 'editor:insert-table', name: 'Insert table' }, { id: 'x:y', name: 'Toggle bold' }], hotkeysFor: () => [] },
+  commands: { available: () => [{ id: 'editor:insert-table', name: 'Insert table' }, { id: 'x:y', name: 'Toggle bold' }], hotkeysFor: () => [], keyLabel: () => undefined },
 } as unknown as App;
 
 function complete(source: (c: CompletionContext) => CompletionResult | null | Promise<CompletionResult | null>, doc: string) {

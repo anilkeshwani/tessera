@@ -24,7 +24,7 @@ const LAZY_MARKERS: Record<string, string> = {
   bookmarks: 'The cursor is not under a heading',
   backlinks: 'No backlinks found',
   'search pane': 'Try fewer words, a different operator',
-  bases: 'Could not create the base',
+  bases: 'Could not create the database',
   canvas: 'cv-viewport',
   daily: 'There is no earlier daily note',
   'web viewer': 'Only http and https addresses can be opened',
@@ -192,7 +192,7 @@ test('lazy commands are listed before they load and run on first use', async ({ 
   test.skip(info.project.name !== 'desktop', 'command registry behavior is shared by both layouts');
   await boot(page);
   const names: string[] = await page.evaluate(() => window.__tessera!.commands.available().map((c) => c.name));
-  for (const n of ['Bases: Create new base', 'Create new canvas', "Daily notes: Open today's daily note", 'Search: search in all files', 'Slides: Start presentation']) {
+  for (const n of ['Databases: Create new database', 'Create new canvas', "Daily notes: Open today's daily note", 'Search: search in all files', 'Slides: Start presentation']) {
     expect(names, n).toContain(n);
   }
   await page.evaluate(() => window.__tessera!.commands.execute('bases:new'));

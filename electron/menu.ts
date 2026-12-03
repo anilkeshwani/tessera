@@ -1,36 +1,21 @@
 import { app, Menu, type MenuItemConstructorOptions, type BrowserWindow } from 'electron';
+import { MENU_COMMANDS } from '../src/platform/menuCommands';
 
-/** Command ids the native menu sends to the renderer over `tessera:command`. The core registers handlers under these ids. */
-export const MENU_COMMANDS = {
-  newNote: 'app:new-note',
-  newFolder: 'file-explorer:new-folder',
-  closeTab: 'workspace:close',
-  quickSwitcher: 'switcher:open',
-  commandPalette: 'command-palette:open',
-  settings: 'app:open-settings',
-  search: 'global-search:open',
-  findInNote: 'editor:find',
-  toggleLeftSidebar: 'app:toggle-left-sidebar',
-  toggleRightSidebar: 'app:toggle-right-sidebar',
-  graph: 'graph:open',
-  switchVault: 'app:switch-vault',
-  openDaily: 'daily-notes:open-today',
-  toggleReading: 'editor:toggle-reading',
-  zoomIn: 'window:zoom-in',
-  zoomOut: 'window:zoom-out',
-  resetZoom: 'window:reset-zoom',
-} as const;
+export { MENU_COMMANDS };
 
 export interface MenuActions {
   openVaultInNewWindow(): void;
   focusedWindow(): BrowserWindow | null;
 }
 
-export function buildMenu(actions: MenuActions): Menu {
+/** Accelerator per command id, sent by the focused window from its resolved keymap. Missing or null shows none. */
+export type MenuKeymap = Record<string, string | null | undefined>;
+
+export function buildMenu(actions: MenuActions, keymap: MenuKeymap = {}): Menu {
   // Accelerators are shown but not registered: the web keymap owns every shortcut here so user overrides keep working and nothing fires twice.
-  const cmd = (label: string, id: string, accelerator?: string): MenuItemConstructorOptions => ({
+  const cmd = (label: string, id: string): MenuItemConstructorOptions => ({
     label,
-    accelerator,
+    accelerator: keymap[id] ?? undefined,
     registerAccelerator: false,
     click: (_item, win) => ((win as BrowserWindow | undefined) ?? actions.focusedWindow())?.webContents.send('tessera:command', id),
   });
@@ -40,7 +25,8 @@ export function buildMenu(actions: MenuActions): Menu {
       submenu: [
         { role: 'about' },
         { type: 'separator' },
-        cmd('Settings...', MENU_COMMANDS.settings, 'Cmd+,'),
+        cmd('Settings...', MENU_COMMANDS.settings),
+        cmd('Keyboard Shortcuts', MENU_COMMANDS.keyboardShortcuts),
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
@@ -54,16 +40,16 @@ export function buildMenu(actions: MenuActions): Menu {
     {
       label: 'File',
       submenu: [
-        cmd('New Note', MENU_COMMANDS.newNote, 'Cmd+N'),
+        cmd('New Note', MENU_COMMANDS.newNote),
         cmd('New Folder', MENU_COMMANDS.newFolder),
         { type: 'separator' },
         cmd('Open Today\'s Daily Note', MENU_COMMANDS.openDaily),
-        cmd('Quick Switcher...', MENU_COMMANDS.quickSwitcher, 'Cmd+O'),
+        cmd('Go to File...', MENU_COMMANDS.quickSwitcher),
         { type: 'separator' },
         cmd('Switch Vault...', MENU_COMMANDS.switchVault),
         { label: 'Open Vault in New Window...', click: () => actions.openVaultInNewWindow() },
         { type: 'separator' },
-        cmd('Close Tab', MENU_COMMANDS.closeTab, 'Cmd+W'),
+        cmd('Close Tab', MENU_COMMANDS.closeTab),
         // Cmd+W belongs to the web keymap (close tab), so closing the window takes Shift.
         { role: 'close', label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W' },
       ],
@@ -72,18 +58,20 @@ export function buildMenu(actions: MenuActions): Menu {
     {
       label: 'View',
       submenu: [
-        cmd('Command Palette...', MENU_COMMANDS.commandPalette, 'Cmd+P'),
-        cmd('Search in Vault', MENU_COMMANDS.search, 'Cmd+Shift+F'),
-        cmd('Find in Note', MENU_COMMANDS.findInNote, 'Cmd+F'),
-        cmd('Toggle Reading View', MENU_COMMANDS.toggleReading, 'Cmd+E'),
+        cmd('Command Palette...', MENU_COMMANDS.commandPalette),
+        cmd('Search in Vault', MENU_COMMANDS.search),
+        cmd('Find in Note', MENU_COMMANDS.findInNote),
+        cmd('Find Next', MENU_COMMANDS.findNext),
+        cmd('Toggle Reading View', MENU_COMMANDS.toggleReading),
         { type: 'separator' },
         cmd('Toggle Left Sidebar', MENU_COMMANDS.toggleLeftSidebar),
         cmd('Toggle Right Sidebar', MENU_COMMANDS.toggleRightSidebar),
+        cmd('Zen Mode', MENU_COMMANDS.zenMode),
         cmd('Graph View', MENU_COMMANDS.graph),
         { type: 'separator' },
-        cmd('Actual Size', MENU_COMMANDS.resetZoom, 'Cmd+0'),
-        cmd('Zoom In', MENU_COMMANDS.zoomIn, 'Cmd+='),
-        cmd('Zoom Out', MENU_COMMANDS.zoomOut, 'Cmd+-'),
+        cmd('Actual Size', MENU_COMMANDS.resetZoom),
+        cmd('Zoom In', MENU_COMMANDS.zoomIn),
+        cmd('Zoom Out', MENU_COMMANDS.zoomOut),
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ type: 'separator' }, { role: 'toggleDevTools' }, { role: 'reload' }] as MenuItemConstructorOptions[])),

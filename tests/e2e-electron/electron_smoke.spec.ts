@@ -207,7 +207,7 @@ test('window.tesseraNative exposes no Node primitives', async () => {
     };
   });
   expect(probe.globals).toEqual([]);
-  expect(probe.keys.sort()).toEqual(['fs', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'platform', 'sync', 'vaults']);
+  expect(probe.keys.sort()).toEqual(['fs', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'platform', 'setMenuKeymap', 'sync', 'vaults']);
   expect(probe.shape.every((s) => /:(function|string)$/.test(s))).toBe(true);
   // Path traversal through the IPC surface is refused in the main process.
   const escape = await page.evaluate(async () => {
@@ -233,19 +233,24 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
     return out;
   });
   const ids = await page.evaluate(() => window.__tessera!.commands.list().map((c) => c.id));
-  const menuSrc = readFileSync(join(ROOT, 'electron/menu.ts'), 'utf8');
+  const menuSrc = readFileSync(join(ROOT, 'src/platform/menuCommands.ts'), 'utf8');
   const used = [...menuSrc.matchAll(/^\s+\w+: '([a-z-]+:[a-z-]+)',$/gm)].map((m) => m[1]);
   expect(used.length).toBeGreaterThan(10);
   expect(used.filter((id) => !ids.includes(id))).toEqual([]);
-  // Natively registered accelerators must not collide with web hotkeys.
+  // Natively registered accelerators must not collide with the resolved web keymap.
   console.log('native accelerators:', missing.join(', '));
-  const webKeys = await page.evaluate(() => window.__tessera!.commands.list().flatMap((c) => (c.hotkeys ?? []).map((h) => [...h.modifiers, h.key].join('+').toLowerCase())));
-  const clashes = missing.filter((m) => {
-    const acc = m.split('=')[1].toLowerCase().replace('cmdorctrl', 'mod').replace('command', 'mod').replace('cmd', 'mod');
-    return webKeys.includes(acc);
-  });
-  // Cmd+H stays macOS "Hide"; the web keymap's Mod+H (replace) is shadowed on the Mac, and Mod+Alt+F still opens replace.
-  expect(clashes.filter((c) => !c.startsWith('hide='))).toEqual([]);
+  const webKeys = await page.evaluate(() => window.__tessera!.commands.resolved().filter((b) => b.command && b.chords.length === 1).map((b) => b.key));
+  const MOD: Record<string, string> = { cmdorctrl: 'meta', commandorcontrol: 'meta', cmd: 'meta', command: 'meta', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', option: 'alt', shift: 'shift' };
+  const canonical = (acc: string) => {
+    const parts = acc.toLowerCase().split('+');
+    const key = parts.pop()!;
+    const mods = new Set(parts.map((p) => MOD[p] ?? p));
+    return [...['ctrl', 'shift', 'alt', 'meta'].filter((m) => mods.has(m)), key === 'plus' ? '=' : key].join('+');
+  };
+  const clashes = missing.filter((m) => webKeys.includes(canonical(m.slice(m.indexOf('=') + 1))));
+  // Cmd+H stays macOS "Hide". Paste and Match Style is the native half of editor:paste-plain, which
+  // lets the event through. Close Window (Shift+Cmd+W) is the role's own key.
+  expect(clashes.filter((c) => !/^(hide|pasteAndMatchStyle|close)=/.test(c))).toEqual([]);
 
   await page.evaluate(() => {
     const w = window as unknown as { __fired: string[] };
@@ -254,8 +259,8 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
   });
   const cases: [string, string][] = [
     ['Meta+n', 'app:new-note'],
-    ['Meta+o', 'switcher:open'],
-    ['Meta+p', 'command-palette:open'],
+    ['Meta+p', 'switcher:open'],
+    ['Meta+Shift+p', 'command-palette:open'],
     ['Meta+t', 'workspace:new-tab'],
     ['Meta+,', 'app:open-settings'],
     ['Meta+w', 'workspace:close'],

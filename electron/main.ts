@@ -8,7 +8,7 @@ import type { FsEvent } from '../src/core/fs/VaultFS';
 import { mimeOf } from '../src/core/fs/memory';
 import type { NativeVault } from '../src/platform/tesseraNative';
 import * as ops from './fsOps';
-import { buildMenu } from './menu';
+import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
 import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
@@ -452,13 +452,37 @@ void app.whenReady().then(() => {
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData); // sync: git HTTP channel and credentials, see electron/net.ts
-  Menu.setApplicationMenu(
-    buildMenu({
-      openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
-      // Falls back to any window so menu commands still land when the app is not frontmost (automation, Dock menu).
-      focusedWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null,
-    }),
-  );
+  const menuActions = {
+    openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
+    // Falls back to any window so menu commands still land when the app is not frontmost (automation, Dock menu).
+    focusedWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null,
+  };
+  // Each window sends the accelerators of its vault's keymap; the shared menu shows the focused window's.
+  const keymaps = new Map<number, MenuKeymap>();
+  let shownFor: number | null = null;
+  const showMenuFor = (id: number | null) => {
+    shownFor = id;
+    try {
+      Menu.setApplicationMenu(buildMenu(menuActions, (id !== null && keymaps.get(id)) || {}));
+    } catch (err) {
+      console.error('could not build the menu with the window keymap', err);
+      Menu.setApplicationMenu(buildMenu(menuActions));
+    }
+  };
+  ipcMain.on('tessera:menu-keymap', (e, keymap: unknown) => {
+    if (!keymap || typeof keymap !== 'object') return;
+    const clean: MenuKeymap = {};
+    for (const [k, v] of Object.entries(keymap as Record<string, unknown>)) if (typeof v === 'string' || v === null) clean[k] = v;
+    const id = e.sender.id;
+    if (!keymaps.has(id)) e.sender.once('destroyed', () => keymaps.delete(id));
+    keymaps.set(id, clean);
+    const focused = BrowserWindow.getFocusedWindow();
+    if (!focused || focused.webContents.id === id || shownFor === null) showMenuFor(id);
+  });
+  app.on('browser-window-focus', (_e, win) => {
+    if (win.webContents.id !== shownFor && keymaps.has(win.webContents.id)) showMenuFor(win.webContents.id);
+  });
+  showMenuFor(null);
 
   const launchUrl = pendingUrl ?? process.argv.find((a) => a.startsWith('tessera://')) ?? null;
   const testVault = process.env[TEST_VAULT_ENV];

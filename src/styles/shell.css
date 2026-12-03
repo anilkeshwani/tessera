@@ -169,7 +169,7 @@
   align-items: center;
   gap: 7px;
   height: 28px;
-  min-width: 64px;
+  min-width: 96px;
   max-width: 200px;
   flex: 0 1 auto;
   padding: 0 4px 0 10px;
@@ -480,6 +480,10 @@
   scrollbar-width: none;
 }
 
+.ws-pane-tabs .icon-btn {
+  flex: none;
+}
+
 .ws-pane-title {
   padding: 0 6px;
   color: var(--text-muted);
@@ -605,6 +609,19 @@
 
 .hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
   padding-left: 112px;
+}
+
+/* Fullscreen has no traffic lights, so the insets that make room for them go away. */
+.is-fullscreen .is-electron-mac .ws-ribbon-top,
+.is-fullscreen.is-electron-mac .ws-ribbon-top {
+  margin-top: 0;
+}
+
+.is-fullscreen .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head,
+.is-fullscreen .is-electron-mac .ws-group.is-top-left .ws-tabstrip,
+.is-fullscreen.is-electron-mac .ws-sidebar.is-left .ws-sidebar-head,
+.is-fullscreen.is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+  padding-left: 6px;
 }
 
 /* Left sidebar controls for when the ribbon is hidden. */

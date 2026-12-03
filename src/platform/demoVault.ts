@@ -268,7 +268,7 @@ Every note in this vault is sample content. Edit it, delete it or break it: noth
 - [[Diagrams and footnotes]]: Mermaid charts and notes at the bottom of a page
 - [[Writing tips]]: comments, highlights, strikethrough and code
 - [[Templates and daily notes]]: reusable starting points
-- [[Canvas and bases]]: spatial boards and database views
+- [[Canvas and databases]]: spatial boards and database views
 
 ### Projects
 
@@ -484,7 +484,7 @@ External images take a size in the alt text: ![Placeholder|100x60](https://examp
 
 ## Other embeds
 
-A base can be embedded with an optional view name:
+A database can be embedded with an optional view name:
 
 ![[Projects.base#Open work]]
 
@@ -842,14 +842,14 @@ The [[Daily note]] template uses all of them. Today's note, [[${today}]], came f
 Also try the [[Project template]] when you add a note under [[Projects Overview]].
 `;
 
-  files['Guides/Canvas and bases.md'] = md`---
+  files['Guides/Canvas and databases.md'] = md`---
 tags:
   - demo/guide
   - canvas
-  - bases
+  - databases
 ---
 
-# Canvas and bases
+# Canvas and databases
 
 ## Canvas
 
@@ -857,13 +857,13 @@ A canvas is an infinite board. Cards can be text, notes, web pages or groups, an
 
 ![[Tessera map.canvas]]
 
-## Bases
+## Databases
 
-A base is a saved set of views over your notes. It stores only configuration, while the data stays in each note's properties.
+A database is a saved set of views over your notes, stored in a ${'`.base`'} file. It holds only configuration, while the data stays in each note's properties.
 
 ![[Projects.base#Priority board]]
 
-The base filters the Projects folder by tag, adds formulas such as an overdue flag and offers three views: a grouped table, cards and a list. Read the sample data in [[Rooftop garden build]] to see which properties it uses.
+The database filters the Projects folder by tag, adds formulas such as an overdue flag and offers three views: a grouped table, a gallery and a list. Read the sample data in [[Rooftop garden build]] to see which properties it uses.
 
 Back to [[Start here]].
 `;
@@ -875,7 +875,7 @@ tags:
 
 # Projects Overview
 
-Six sample projects live in this folder. Each carries properties such as status, priority, due date and effort. The base below reads them.
+Six sample projects live in this folder. Each carries properties such as status, priority, due date and effort. The database below reads them.
 
 ![[Projects.base#All projects]]
 
@@ -885,7 +885,7 @@ Six sample projects live in this folder. Each carries properties such as status,
 - Priority is a number from 1 to 3, where 3 is the most urgent.
 - Add your own project from the [[Project template]].
 
-Return to [[Start here]] or open the [[Canvas and bases]] guide.
+Return to [[Start here]] or open the [[Canvas and databases]] guide.
 `;
 
   files['Projects/Rooftop garden build.md'] = md`---
@@ -968,7 +968,7 @@ A folded one-page map of local shops, benches and shortcuts.
 - [ ] Draw the final map
 - [ ] Print fifty copies
 
-The due date has passed, so the base flags this project as overdue. Add the kiosk from [[Community library kiosk]] to the legend.
+The due date has passed, so the database flags this project as overdue. Add the kiosk from [[Community library kiosk]] to the legend.
 `;
 
   files['Projects/Tool shed inventory.md'] = md`---
@@ -1100,14 +1100,14 @@ Alias
 Backlink
 : a link that points at the current note from another note.
 
-Base
-: a saved set of views over notes. See [[Canvas and bases]].
-
 Block id
 : a short label at the end of a paragraph, written as a space, a caret and letters, such as ${'` ^link-rule`'}.
 
 Canvas
 : an infinite board of cards and edges.
+
+Database
+: a saved set of views over notes, stored in a ${'`.base`'} file. See [[Canvas and databases]].
 
 Frontmatter
 : the property block at the top of a note.

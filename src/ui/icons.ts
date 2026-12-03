@@ -23,9 +23,11 @@ import {
   Trash, Trash2, Type, Underline, Undo2, Unlink, Upload, Vault, Video, Wand2, Waypoints, Workflow, Wrench, X, ZoomIn,
   ZoomOut,
   Sigma, SquareCode, SquareCheck, MessageSquareQuote, Superscript, Indent, Outdent, FoldVertical, UnfoldVertical, ListPlus, ClipboardCopy, ArrowDownAZ, ArrowUpZA, Brackets, KeyboardOff, Text, Binary, Forward,
+  TriangleAlert, Ban, FileJson, CaseSensitive, Regex, WholeWord, TextCursor, TextSelect, BetweenHorizontalEnd, BetweenHorizontalStart, ArrowDownToLine, ArrowRightToLine, ArrowLeftToLine, ClipboardPaste, Maximize,
 } from 'lucide';
 
 export const ICONS: Record<string, IconNode> = {
+  'triangle-alert': TriangleAlert, 'ban': Ban, 'file-json': FileJson, 'case-sensitive': CaseSensitive, 'regex': Regex, 'whole-word': WholeWord, 'text-cursor': TextCursor, 'text-select': TextSelect, 'between-horizontal-end': BetweenHorizontalEnd, 'between-horizontal-start': BetweenHorizontalStart, 'arrow-down-to-line': ArrowDownToLine, 'arrow-right-to-line': ArrowRightToLine, 'arrow-left-to-line': ArrowLeftToLine, 'clipboard-paste': ClipboardPaste, 'maximize': Maximize,
   'sigma': Sigma, 'square-code': SquareCode, 'square-check': SquareCheck, 'message-square-quote': MessageSquareQuote, 'superscript': Superscript, 'indent': Indent, 'outdent': Outdent, 'fold-vertical': FoldVertical, 'unfold-vertical': UnfoldVertical, 'list-plus': ListPlus, 'clipboard-copy': ClipboardCopy, 'arrow-down-a-z': ArrowDownAZ, 'arrow-up-z-a': ArrowUpZA, 'brackets': Brackets, 'keyboard-off': KeyboardOff, 'text': Text, 'binary': Binary, 'forward': Forward,
   activity: Activity, 'align-left': AlignLeft, archive: Archive, 'arrow-down': ArrowDown, 'arrow-down-up': ArrowDownUp,
   'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, 'arrow-up': ArrowUp, 'arrow-up-down': ArrowUpDown, 'at-sign': AtSign,

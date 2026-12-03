@@ -261,10 +261,7 @@ test.describe('behavior in the real window', () => {
     expect(full.dragRegions).toBeGreaterThan(0);
     expect(full.badButtons).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.classList.contains('is-fullscreen'))).toBe(true);
-    // The class is the hook; src/styles/shell.css must use it to drop the 78px traffic-light inset.
-    if (JSON.stringify(full.topLeftPad) === JSON.stringify(windowed.topLeftPad)) {
-      test.info().annotations.push({ type: 'open-defect', description: 'fullscreen keeps the traffic-light inset: shell.css has no .is-fullscreen rule' });
-    }
+    expect(full.topLeftPad).not.toEqual(windowed.topLeftPad);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(false));
     await page.waitForTimeout(1500);
     await app.close();
@@ -279,8 +276,8 @@ test.describe('behavior in the real window', () => {
     await open(page, 'Alpha.md', 'live');
     const keys: [string, string, (p: Page) => Promise<boolean>][] = [
       ['Meta+n', 'app:new-note', async () => true],
-      ['Meta+p', 'command-palette:open', async (p) => (await p.locator('.suggest').count()) > 0],
-      ['Meta+o', 'switcher:open', async (p) => (await p.locator('.suggest').count()) > 0],
+      ['Meta+Shift+p', 'command-palette:open', async (p) => (await p.locator('.suggest').count()) > 0],
+      ['Meta+p', 'switcher:open', async (p) => (await p.locator('.suggest').count()) > 0],
       ['Meta+Shift+f', 'global-search:open', async (p) => (await p.locator('.suggest-input, input[type=search], .search-input, input').count()) > 0],
       ['Meta+,', 'app:open-settings', async (p) => (await p.locator('.modal-settings').count()) > 0],
       ['Meta+t', 'workspace:new-tab', async () => true],
@@ -297,13 +294,13 @@ test.describe('behavior in the real window', () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
-    // Cmd+E toggles reading view.
+    // Cmd+Shift+V toggles reading view.
     await open(page, 'Alpha.md', 'live');
     await page.locator('.cm-content').first().click();
-    await page.keyboard.press('Meta+e');
+    await page.keyboard.press('Meta+Shift+v');
     await page.waitForTimeout(600);
     expect(await page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.viewState().state?.mode)).toBe('reading');
-    await page.keyboard.press('Meta+e');
+    await page.keyboard.press('Meta+Shift+v');
     await page.waitForTimeout(600);
     expect(await page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.viewState().state?.mode)).toBe('live');
 
@@ -329,7 +326,8 @@ test.describe('behavior in the real window', () => {
     await page.keyboard.press('Control+Tab');
     await page.waitForTimeout(200);
     expect(await active()).toBe('Gamma.md');
-    await page.keyboard.press('Meta+1');
+    // Ctrl+1 picks the first tab (Cmd+1 focuses the first editor group).
+    await page.keyboard.press('Control+1');
     await page.waitForTimeout(200);
     expect(await active()).not.toBe('Gamma.md');
 

@@ -78,7 +78,7 @@ test.describe('desktop shell', () => {
     await boot(page);
     const m = await mod(page);
     await page.locator('body').click({ position: { x: 600, y: 400 } });
-    await page.keyboard.press(`${m}+p`);
+    await page.keyboard.press(`${m}+Shift+p`);
     await expect(page.locator('.suggest-input')).toBeFocused();
     await page.keyboard.type('split right');
     await expect(page.locator('.suggest-item').first()).toContainText('Split right');
@@ -91,7 +91,7 @@ test.describe('desktop shell', () => {
     await seed(page, { 'Projects/Zebra crossing.md': 'z' });
     const m = await mod(page);
     await page.locator('body').click({ position: { x: 600, y: 400 } });
-    await page.keyboard.press(`${m}+o`);
+    await page.keyboard.press(`${m}+p`);
     await page.keyboard.type('zebcro');
     await expect(page.locator('.suggest-item').first()).toContainText('Zebra crossing');
     await page.keyboard.press('Enter');
@@ -152,12 +152,12 @@ test.describe('desktop shell', () => {
     await expect(page.locator('.ws-group')).toHaveCount(2);
   });
 
-  test('shifted bracket hotkey toggles the left sidebar', async ({ app: page }) => {
+  test('Cmd+B toggles the left sidebar outside the editor', async ({ app: page }) => {
     await boot(page);
     const open = () => page.evaluate(() => !document.querySelector('.ws-sidebar.is-left')!.classList.contains('is-collapsed'));
     const before = await open();
-    await page.locator('.ws-group-body').first().click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('ControlOrMeta+Shift+BracketLeft');
+    await page.locator('.ws-status').click({ position: { x: 2, y: 2 } });
+    await page.keyboard.press('ControlOrMeta+b');
     await expect.poll(open).toBe(!before);
   });
 
@@ -178,12 +178,14 @@ test.describe('desktop shell', () => {
     await expect(page.locator('.modal')).toHaveCount(0);
   });
 
-  test('pinned commands from the hotkeys tab lead the palette', async ({ app: page }) => {
+  test('pinned commands from the shortcut editor lead the palette', async ({ app: page }) => {
     await boot(page);
-    await page.evaluate(() => window.__tessera!.ui.openSettings('hotkeys'));
-    await page.locator('.hk-row[data-command="workspace:split-down"] .hk-pin').click();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('ControlOrMeta+p');
+    await page.evaluate(() => window.__tessera!.commands.execute('app:open-hotkeys'));
+    await page.locator('.kb-search-input').fill('split down');
+    await page.locator('.kb-row[data-command="workspace:split-down"]').first().click({ button: 'right' });
+    await page.locator('.menu-item', { hasText: 'Pin to command palette' }).click();
+    await page.locator('.ws-status').click({ position: { x: 2, y: 2 } });
+    await page.keyboard.press('ControlOrMeta+Shift+p');
     await expect(page.locator('.suggest-item').first()).toContainText('Split down');
   });
 
@@ -233,14 +235,14 @@ test.describe('desktop shell', () => {
       await shot(page, `desktop-${theme}`);
     }
     await setTheme(page, 'light');
-    await page.keyboard.press('ControlOrMeta+p');
+    await page.keyboard.press('ControlOrMeta+Shift+p');
     await shot(page, 'desktop-palette-light');
     await page.keyboard.press('Escape');
     await page.locator('.fx-row').first().click({ button: 'right' });
     await shot(page, 'desktop-menu-light');
     await page.keyboard.press('Escape');
     await setTheme(page, 'dark');
-    await page.keyboard.press('ControlOrMeta+o');
+    await page.keyboard.press('ControlOrMeta+p');
     await shot(page, 'desktop-switcher-dark');
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__tessera!.ui.openSettings('appearance'));
@@ -248,7 +250,7 @@ test.describe('desktop shell', () => {
     await shot(page, 'desktop-settings-dark');
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__tessera!.ui.openSettings('hotkeys'));
-    await page.waitForSelector('.hk-row');
+    await page.waitForSelector('.kb-settings');
     await setTheme(page, 'light');
     await shot(page, 'desktop-hotkeys-light');
     await page.keyboard.press('Escape');

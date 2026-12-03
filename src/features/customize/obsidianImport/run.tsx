@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import { legacyHotkeysToRules } from '@/core/keybindings/file';
 import { OBSIDIAN_DIR, baseName, listEntries, readJsonOptional } from '../shared';
 import { snippetController } from '../snippets/controller';
 import { themeController } from '../themes/controller';
@@ -51,7 +52,9 @@ export async function applyImport(app: App, r: ImportResult): Promise<void> {
   const { snippets, ...appearance } = r.patch.appearance;
   for (const [k, v] of Object.entries(appearance)) set('appearance', k, v);
   if (snippets) set('appearance', 'snippets', [...new Set([...(s.store.appearance.snippets as string[]), ...snippets])]);
-  for (const [id, keys] of Object.entries(r.hotkeys)) set('hotkeys', id, keys);
+  // Each imported command's keys replace its defaults, as rules in .tessera/keybindings.json.
+  const rules = legacyHotkeysToRules(r.hotkeys, app.commands.os);
+  if (rules.length) await app.commands.updateUserRules((current) => [...current, ...rules]);
   if (r.bookmarks.length) await saveBookmarks(app, r.bookmarks);
   await s.flush();
   // Pick up themes and snippets that exist only on the Obsidian side of the vault.

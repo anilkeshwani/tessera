@@ -4,6 +4,7 @@ import { wsOf } from '@/ui/shell/leafMenu';
 import { commandPaletteFeature } from './commandPalette';
 import { coreCommandsFeature } from './coreCommands';
 import { fileExplorerFeature } from './fileExplorer';
+import { keybindingsFeature } from './keybindings';
 import { quickSwitcherFeature } from './quickSwitcher';
 import { settingsFeature } from './settings';
 import { viewersFeature } from './viewers';
@@ -43,5 +44,6 @@ export const CORE_FEATURES: Feature[] = [
   fileExplorerFeature,
   quickSwitcherFeature,
   commandPaletteFeature,
+  keybindingsFeature,
   indexStatusFeature,
 ];

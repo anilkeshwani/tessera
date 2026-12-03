@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeCssClasses } from '@/editor/cssClasses';
-import { replaceHotkeys } from '@/editor/replaceHotkeys';
+import { DEFAULT_KEYBINDINGS } from '@/core/keybindings/defaults';
+import { resolveRules } from '@/core/keybindings/engine';
 import { mermaidThemeVariables } from '@/ui/mermaidTheme';
 
 describe('normalizeCssClasses', () => {
@@ -13,9 +14,11 @@ describe('normalizeCssClasses', () => {
   });
 });
 
-describe('replaceHotkeys', () => {
-  it('omits Mod+H on Apple platforms', () => expect(replaceHotkeys(true)).toEqual(['Mod+Alt+f']));
-  it('keeps Mod+H elsewhere', () => expect(replaceHotkeys(false)).toEqual(['Mod+Alt+f', 'Mod+h']));
+describe('replace keys', () => {
+  const keys = (os: 'mac' | 'windows') => resolveRules([{ source: 'default', rules: DEFAULT_KEYBINDINGS }], os).bindings.filter((b) => b.command === 'editor:replace').map((b) => b.key);
+  // Cmd+H is Hide on macOS, so Apple platforms bind replace to Cmd+Option+F only.
+  it('omits Mod+H on Apple platforms', () => expect(keys('mac')).toEqual(['alt+meta+f']));
+  it('adds Ctrl+H elsewhere', () => expect(keys('windows')).toEqual(['ctrl+alt+f', 'ctrl+h']));
 });
 
 describe('mermaidThemeVariables', () => {
