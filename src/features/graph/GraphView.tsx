@@ -1,0 +1,227 @@
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
+import { createStore, unwrap } from 'solid-js/store';
+import type { App } from '@/core/app';
+import type { MenuItem, ViewProps } from '@/ui/api';
+import { Icon } from '@/ui/Icon';
+import { GraphController } from './controller';
+import { assignGroups, QueryRunner, sourceFromApp } from './data';
+import { buildGraph, localGraph, NodeKind, type GraphModel } from './model';
+import { GraphPanel } from './panel';
+import { DEFAULT_GRAPH_OPTIONS, DEFAULT_LOCAL_OPTIONS, loadOptions, saveOptions, type LocalGraphOptions } from './settings';
+import './graph.css';
+
+export interface GraphSurfaceProps {
+  app: App;
+  mode: 'global' | 'local';
+  /** Local graph center; ignored in global mode. */
+  center?: () => string | null;
+  /** Smaller chrome for the sidebar pane. */
+  compact?: boolean;
+}
+
+const fmt = new Intl.NumberFormat();
+
+/** A full graph surface: canvases, settings panel, zoom controls and status line. */
+export function GraphSurface(props: GraphSurfaceProps) {
+  const app = props.app;
+  const local = props.mode === 'local';
+  const scope = local ? 'local' : 'global';
+  const [opts, setOpts] = createStore<LocalGraphOptions>(local ? loadOptions(app, 'local') : ({ ...DEFAULT_LOCAL_OPTIONS, ...loadOptions(app, 'global') } as LocalGraphOptions));
+  const [counts, setCounts] = createSignal({ nodes: 0, links: 0 });
+  const [ready, setReady] = createSignal(false);
+  const [searchError, setSearchError] = createSignal<string | null>(null);
+  const runner = new QueryRunner(app);
+  let model: GraphModel | null = null;
+  let full: { key: string; model: GraphModel } | null = null;
+  let host!: HTMLDivElement;
+
+  const isMod = (e: MouseEvent) => (app.platform.isApple ? e.metaKey : e.ctrlKey);
+
+  const openNode = (i: number, target: 'current' | 'tab' | 'split-right') => {
+    const m = model;
+    if (!m) return;
+    const id = m.ids[i];
+    const kind = m.kinds[i];
+    if (kind === NodeKind.Tag) {
+      set('search', `tag:${m.labels[i]}`);
+      return;
+    }
+    if (kind === NodeKind.Unresolved) void app.workspace.openLink(m.labels[i], '', { target });
+    else void app.workspace.openFile(id, { target });
+  };
+
+  const controller = new GraphController({
+    onOpen: (i, e) => openNode(i, isMod(e) ? 'tab' : 'current'),
+    onMenu: (i, at, ev) => {
+      const m = model;
+      if (!m) return;
+      const id = m.ids[i];
+      const kind = m.kinds[i];
+      const items: MenuItem[] = [];
+      if (kind === NodeKind.Tag) {
+        items.push({ label: `Show only ${m.labels[i]}`, icon: 'filter', onClick: () => set('search', `tag:${m.labels[i]}`) });
+      } else if (kind === NodeKind.Unresolved) {
+        items.push({ label: 'Create note', icon: 'file-plus', onClick: () => openNode(i, 'current') });
+      } else {
+        items.push(
+          { label: 'Open', icon: 'file-text', onClick: () => openNode(i, 'current') },
+          { label: 'Open in new tab', icon: 'file-plus', onClick: () => openNode(i, 'tab') },
+          { label: 'Open to the right', icon: 'split-square-horizontal', onClick: () => openNode(i, 'split-right') },
+        );
+      }
+      items.push(
+        { type: 'separator' },
+        { label: 'Center on node', icon: 'maximize-2', onClick: () => controller.focusNode(id) },
+      );
+      if (kind !== NodeKind.Tag) items.push({ label: 'Copy name', icon: 'copy', onClick: () => void navigator.clipboard?.writeText(m.labels[i]) });
+      app.ui.menu(items, ev ?? at);
+    },
+  });
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const set = <K extends keyof LocalGraphOptions>(key: K, value: LocalGraphOptions[K]) => {
+    setOpts(key as never, (typeof value === 'object' && value !== null ? structuredClone(value) : value) as never);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveOptions(app, scope, unwrap(opts)), 400);
+  };
+  const reset = () => {
+    const defaults = local ? DEFAULT_LOCAL_OPTIONS : { ...DEFAULT_LOCAL_OPTIONS, ...DEFAULT_GRAPH_OPTIONS };
+    for (const k of Object.keys(defaults) as (keyof LocalGraphOptions)[]) {
+      if (k === 'panelOpen' || k === 'collapsed') continue;
+      set(k, defaults[k] as never);
+    }
+  };
+
+  // ---- model building ----
+  let buildToken = 0;
+  let rebuildTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleRebuild = (ms: number) => {
+    clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(() => void rebuild(), ms);
+  };
+
+  async function rebuild(): Promise<void> {
+    const token = ++buildToken;
+    const o = unwrap(opts);
+    const q = o.search.trim();
+    let error: string | null = null;
+    try {
+      error = q && app.search ? app.search.validate(q) : null;
+    } catch {
+      error = null;
+    }
+    setSearchError(error);
+    const match = q && !error ? await runner.matcher(q) : null;
+    if (token !== buildToken) return;
+    const filter = { showTags: o.showTags, showAttachments: o.showAttachments, existingOnly: o.existingOnly, showOrphans: local ? true : o.showOrphans, excluded: app.settings.store.files.excluded, match };
+    let next: GraphModel;
+    if (local) {
+      const key = JSON.stringify([filter.showTags, filter.showAttachments, filter.existingOnly, q, filter.excluded]);
+      if (!full || full.key !== key) full = { key, model: buildGraph(sourceFromApp(app), filter) };
+      const center = props.center?.() ?? null;
+      next = (center && localGraph(full.model, center, { depth: o.depth, incoming: o.incoming, outgoing: o.outgoing, neighborLinks: o.neighborLinks })) || emptyModel(center, app);
+      controller.setFocus(center);
+    } else {
+      next = buildGraph(sourceFromApp(app), filter);
+    }
+    const groups = await assignGroups(next, o.groups, runner);
+    if (token !== buildToken) return;
+    model = next;
+    controller.setModel(next, groups);
+    setCounts({ nodes: next.ids.length, links: next.linkCount });
+    setReady(true);
+  }
+
+  // Data-affecting options rebuild the model; display and force options do not.
+  createEffect(
+    on(
+      () => [opts.search, opts.showTags, opts.showAttachments, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), props.center?.()],
+      () => scheduleRebuild(ready() ? 30 : 0),
+    ),
+  );
+  createEffect(() => controller.setDisplay({ arrows: opts.showArrows, textFade: opts.textFade, nodeSize: opts.nodeSize, linkThickness: opts.linkThickness }));
+  createEffect(() => controller.setForces({ center: opts.centerForce, repel: opts.repelForce, linkStrength: opts.linkForce, linkDistance: opts.linkDistance }));
+
+  const invalidate = () => {
+    runner.invalidate();
+    full = null;
+    scheduleRebuild(400);
+  };
+  const offs = [
+    app.metadata.on('resolved', invalidate),
+    app.vault.on('create', (e) => !e.isFolder && invalidate()),
+    app.vault.on('delete', invalidate),
+    app.vault.on('rename', invalidate),
+  ];
+
+  onMount(() => {
+    host.prepend(controller.el);
+    controller.attach();
+    (host as unknown as { __graph: GraphController }).__graph = controller;
+  });
+  onCleanup(() => {
+    clearTimeout(rebuildTimer);
+    clearTimeout(saveTimer);
+    saveOptions(app, scope, unwrap(opts));
+    for (const off of offs) off();
+    controller.dispose();
+  });
+
+  return (
+    <div ref={host} class="gr-view" classList={{ 'is-local': local, 'is-compact': !!props.compact }}>
+      <GraphPanel opts={opts} set={set} local={local} onReset={reset} onAnimate={() => controller.playTimelapse()} searchError={searchError()} />
+      <div class="gr-hud" onPointerDown={(e) => e.stopPropagation()}>
+        <button type="button" class="gr-hud-btn" aria-label="Zoom in" title="Zoom in" onClick={() => controller.zoomBy(1.4)}>
+          <Icon name="zoom-in" size={16} />
+        </button>
+        <button type="button" class="gr-hud-btn" aria-label="Zoom out" title="Zoom out" onClick={() => controller.zoomBy(1 / 1.4)}>
+          <Icon name="zoom-out" size={16} />
+        </button>
+        <button type="button" class="gr-hud-btn" aria-label="Fit graph" title="Fit graph" onClick={() => controller.fit(true)}>
+          <Icon name="maximize-2" size={15} />
+        </button>
+      </div>
+      <Show when={ready()}>
+        <div class="gr-status" aria-live="polite">
+          {fmt.format(counts().nodes)} {counts().nodes === 1 ? 'node' : 'nodes'} · {fmt.format(counts().links)} {counts().links === 1 ? 'link' : 'links'}
+        </div>
+      </Show>
+      <Show when={ready() && counts().nodes === 0}>
+        <div class="gr-empty">
+          <Icon name="waypoints" size={28} />
+          <p>{local ? 'Open a note to see its connections.' : opts.search ? 'No files match this filter.' : 'Notes and the links between them will appear here.'}</p>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** A one-node model for a local graph whose center has no links. */
+function emptyModel(center: string | null, app: App): GraphModel {
+  if (!center || !app.vault.get(center)) {
+    return { ids: [], labels: [], kinds: new Uint8Array(0), ctimes: new Float64Array(0), links: new Uint32Array(0), linkCount: 0, degree: new Uint32Array(0), index: new Map() };
+  }
+  const label = center.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '');
+  return {
+    ids: [center], labels: [label], kinds: new Uint8Array([NodeKind.Note]), ctimes: new Float64Array([0]),
+    links: new Uint32Array(0), linkCount: 0, degree: new Uint32Array(1), index: new Map([[center, 0]]),
+  };
+}
+
+export function GlobalGraphView(props: ViewProps & { app: App }) {
+  void props.leaf;
+  return <GraphSurface app={props.app} mode="global" />;
+}
+
+/** Local graph that follows the active file, keeping the last one while a non-file view has focus. */
+export function LocalGraph(props: { app: App; compact?: boolean; fixed?: string | null }) {
+  const [center, setCenter] = createSignal<string | null>(props.fixed ?? props.app.workspace.activeFile());
+  createEffect(() => {
+    if (props.fixed) return setCenter(props.fixed);
+    const f = props.app.workspace.activeFile();
+    if (f) setCenter(f);
+  });
+  return <GraphSurface app={props.app} mode="local" center={center} compact={props.compact} />;
+}
+
+export default GraphSurface;

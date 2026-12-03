@@ -1,0 +1,74 @@
+import type { App } from '@/core/app';
+import { substringMatcher, type GraphModel, type GraphSource } from './model';
+import type { GroupColoring } from './controller';
+import type { GraphGroup } from './settings';
+
+export function sourceFromApp(app: App): GraphSource {
+  const files = app.vault.files().map((f) => ({ path: f.path, ext: f.ext, ctime: f.stat.ctime }));
+  return {
+    files,
+    resolvedLinks: app.metadata.resolvedLinks,
+    unresolvedLinks: app.metadata.unresolvedLinks,
+    tagsOf: (p) => app.metadata.allTags(p),
+  };
+}
+
+/**
+ * Runs graph filter and group queries through the search engine one at a time, because a newer
+ * `search()` call cancels an older one. Results are cached per query until the index changes.
+ */
+export class QueryRunner {
+  private cache = new Map<string, Promise<((path: string) => boolean) | null>>();
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(private app: App) {}
+
+  invalidate(): void {
+    this.cache.clear();
+  }
+
+  matcher(query: string): Promise<((path: string) => boolean) | null> {
+    const q = query.trim();
+    if (!q) return Promise.resolve(null);
+    let hit = this.cache.get(q);
+    if (!hit) {
+      hit = this.chain.then(() => this.run(q));
+      this.chain = hit.catch(() => undefined);
+      this.cache.set(q, hit);
+    }
+    return hit;
+  }
+
+  private async run(q: string): Promise<((path: string) => boolean) | null> {
+    const search = this.app.search;
+    try {
+      if (!search || search.validate(q) !== null) return substringMatcher(q);
+      let results = await search.search(q, { limit: 1_000_000, maxMatchesPerFile: 1 });
+      // A concurrent search elsewhere may have superseded ours; one retry tells the two apart.
+      if (results.length === 0) results = await search.search(q, { limit: 1_000_000, maxMatchesPerFile: 1 });
+      const set = new Set(results.map((r) => r.path));
+      return (p) => set.has(p);
+    } catch {
+      return substringMatcher(q);
+    }
+  }
+}
+
+/** Assigns each node to the first group whose query matches it. Tags and unresolved links match by label. */
+export async function assignGroups(model: GraphModel, groups: GraphGroup[], runner: QueryRunner): Promise<GroupColoring | null> {
+  const active = groups.filter((g) => g.query.trim());
+  if (!active.length) return null;
+  const matchers = await Promise.all(active.map((g) => runner.matcher(g.query)));
+  const assign = new Int16Array(model.ids.length).fill(-1);
+  for (let i = 0; i < model.ids.length; i++) {
+    const id = model.ids[i];
+    for (let g = 0; g < matchers.length; g++) {
+      const m = matchers[g];
+      if (m && m(id)) {
+        assign[i] = g;
+        break;
+      }
+    }
+  }
+  return { colors: active.map((g) => g.color), assign };
+}
