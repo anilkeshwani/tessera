@@ -15,7 +15,10 @@
     "electron:build-main": "node scripts/build_electron_main.mjs",
     "electron:dev": "npm run build -- --mode electron && npm run electron:build-main && electron .",
     "electron:dist": "npm run build -- --mode electron && npm run electron:build-main && electron-builder --mac",
-    "cap:sync": "npm run build -- --mode capacitor && cap sync"
+    "electron:pack": "npm run build -- --mode electron && npm run electron:build-main && electron-builder --mac --dir",
+    "cap:setup": "node scripts/setup_native_projects.mjs",
+    "cap:sync": "npm run build -- --mode capacitor && node scripts/setup_native_projects.mjs && cap sync",
+    "icons": "node scripts/build_icons.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",
@@ -45,6 +48,7 @@
     "katex": "^0.19.1",
     "lucide": "^1.87.0",
     "markdown-it": "^14.3.3",
+    "mermaid": "^12.4.1",
     "solid-js": "^1.9.20",
     "yaml": "^2.9.1"
   },
@@ -58,6 +62,7 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.8",
+    "happy-dom": "^21.0.4",
     "typescript": "~5.9",
     "vite": "^7.3.8",
     "vite-plugin-pwa": "^2.0.0",

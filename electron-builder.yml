@@ -1,0 +1,31 @@
+appId: io.keshwani.tessera
+productName: Tessera
+copyright: Copyright (c) Tessera contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  - "!node_modules/**/*"
+asar: true
+protocols:
+  - name: Tessera link
+    schemes: [tessera]
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  # Ad-hoc signature: Apple Silicon refuses unsigned native code, and no paid certificate is needed.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  target:
+    - { target: dmg, arch: [arm64, x64] }
+    - { target: zip, arch: [arm64, x64] }
+  extendInfo:
+    NSMicrophoneUsageDescription: Tessera uses the microphone only when you record audio notes.
+dmg:
+  title: Tessera
+artifactName: ${productName}-${version}-${arch}.${ext}

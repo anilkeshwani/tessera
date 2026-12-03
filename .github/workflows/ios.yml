@@ -1,0 +1,48 @@
+name: iOS
+
+# macOS minutes cost about ten times Linux minutes on private repos, so this runs on demand and on tags only.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  simulator-build:
+    # Capacitor 9 needs Xcode 27; only this runner image carries it.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build -- --mode capacitor
+      - name: Create or update the iOS project
+        run: node scripts/setup_native_projects.mjs ios
+      - run: npx cap sync ios
+      - name: Build for the simulator without signing
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Zip the app bundle
+        run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/App.app Tessera-ios-simulator.app.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tessera-ios-simulator-app
+          path: Tessera-ios-simulator.app.zip
+      - uses: softprops/action-gh-release@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: Tessera-ios-simulator.app.zip

@@ -1,7 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Chromium's own sandbox cannot start inside the macOS Seatbelt sandbox used for local runs.
-const launchOptions = { args: ['--no-sandbox', '--disable-gpu', '--single-process', '--no-zygote'] };
+// Chromium's own sandbox cannot start inside the macOS Seatbelt sandbox used for local agent runs.
+// Single-process mode cannot run a second test in the same worker, so those runs use one worker per file.
+const sandboxed = process.env.TESSERA_SANDBOX === '1';
+const launchOptions = sandboxed ? { args: ['--no-sandbox', '--disable-gpu', '--single-process', '--no-zygote'] } : {};
 
 export default defineConfig({
   testDir: 'tests/e2e',

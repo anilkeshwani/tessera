@@ -27,7 +27,7 @@ Target a 10,000-note vault. Never do work proportional to vault size on the main
 
 - `npx tsc --noEmit` must pass.
 - `npx vitest run <your test files>` for unit tests. Put them in `tests/unit/`.
-- The sandbox blocks binding local ports, so `vite dev` and `vite preview` do not work here. Browser tests load the built `dist/` through Playwright request interception: see `tests/e2e/harness.ts`. Run `npm run build` first, then `PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test <file>`.
+- The sandbox blocks binding local ports, so `vite dev` and `vite preview` do not work here. Browser tests load the built `dist/` through Playwright request interception: see `tests/e2e/harness.ts`. Run `npm run build` first, then `TESSERA_SANDBOX=1 PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test <file>`.
 - npm needs a writable cache: `export npm_config_cache=$TMPDIR/npm-cache`.
 
 ## Writing
