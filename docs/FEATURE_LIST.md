@@ -144,9 +144,21 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) |
 | 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) |
 | 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) |
-| 28 | Encrypted notes and locked folders | Password-protected folders, encryption on disk | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) |
+| 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) |
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) |
+
+### Encryption for files and folders
+
+Status: Planned, requested by the owner on 2026-12-03. Not started.
+
+- Encrypt a single file or a whole folder, chosen from the file explorer or the command palette.
+- Each file or folder can have its own password, with an optional hint shown at the unlock prompt. The hint is stored unencrypted, and the prompt says so.
+- Unlocking asks for the password once and keeps the item open until the vault closes, the app locks or a timeout set by the user passes. Unlock with Touch ID through the macOS keychain is optional.
+- A standard, audited library does the cryptography; nothing is hand-written. The candidates are the `age` file format (through its maintained TypeScript implementation) and libsodium. Keys come from the password through a memory-hard function (scrypt or Argon2id), and content uses authenticated encryption, so a tampered file fails to open.
+- Encrypted files stay ordinary files in the vault with their own extension, so sync and backup tools carry them unchanged, and a documented format lets the user decrypt them without Tessera.
+- Decrypted text never touches the disk: no search index entry, no recovery snapshot, no cache. Search and the graph show locked items by name only, or hide them if the user chooses to encrypt file names too.
+- There is no password recovery. The setup screen states this and offers a printable recovery key.
 
 ### Pain points to beat
 
