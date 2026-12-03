@@ -803,7 +803,8 @@
 }
 
 /* Virtual list */
-.vlist {
+/* KaTeX uses a .vlist class of its own inside .katex, so the app's list rules must not reach it. */
+.vlist:not(.katex *) {
   position: relative;
   overflow-y: auto;
   overflow-x: hidden;
@@ -855,7 +856,7 @@
 
 .modal:focus-visible,
 .menu:focus-visible,
-.vlist:focus-visible {
+.vlist:not(.katex *):focus-visible {
   box-shadow: var(--shadow-l);
   border-radius: var(--radius-l);
 }
@@ -865,6 +866,6 @@
   border-radius: var(--radius-m);
 }
 
-.vlist:focus-visible {
+.vlist:not(.katex *):focus-visible {
   box-shadow: none;
 }
