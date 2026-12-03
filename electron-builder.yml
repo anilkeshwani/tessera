@@ -9,7 +9,10 @@ files:
   - dist-electron/**
   - package.json
   - "!node_modules/**/*"
+  - "!**/*.map"
 asar: true
+npmRebuild: false
+electronLanguages: [en, en_US]
 protocols:
   - name: Tessera link
     schemes: [tessera]

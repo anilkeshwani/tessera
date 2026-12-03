@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,26 +15,35 @@ import { watchVault } from './watcher';
 import { WindowStateStore } from './windowState';
 
 const APP_ORIGIN = 'app://tessera';
+const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
+const TEST_PICK_ENV = 'TESSERA_TEST_PICK_FOLDER';
 const START_KEY = 'start';
 
-const CSP = [
+const cspFor = (scriptHashes: string[]): string => [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  `script-src 'self' 'wasm-unsafe-eval'${scriptHashes.map((h) => ` 'sha256-${h}'`).join('')}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' vault: blob: data: https:",
-  "media-src 'self' vault: blob: data:",
-  "font-src 'self' data:",
+  "media-src 'self' vault: blob: data: https:",
+  "font-src 'self' vault: data:",
   "connect-src 'self' vault: blob: https:",
-  "frame-src 'self' vault: blob:",
+  "frame-src 'self' vault: blob: https:",
   "object-src vault: blob:",
   "worker-src 'self' blob:",
   "base-uri 'self'",
   "form-action 'none'",
 ].join('; ');
 
+/** Inline scripts (the pre-paint theme snippet) are allowed by hash, so `script-src` needs no `unsafe-inline`. */
+function inlineScriptHashes(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) out.push(crypto.createHash('sha256').update(m[1]).digest('base64'));
+  return out;
+}
+
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
-  { scheme: 'vault', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'vault', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
 
 if (!app.requestSingleInstanceLock()) {
@@ -46,6 +56,17 @@ let windowStates: WindowStateStore;
 const windows = new Map<string, BrowserWindow>();
 const watchers = new Map<string, () => void>();
 let pendingUrl: string | null = null;
+
+/**
+ * Folder chooser used by every "pick a folder" flow. `TESSERA_TEST_PICK_FOLDER` stands in for the native
+ * dialog so tests can drive the rest of the flow; unset, the real macOS panel opens.
+ */
+export async function chooseFolder(win: BrowserWindow | null | undefined, options: Electron.OpenDialogOptions): Promise<string | null> {
+  const injected = process.env[TEST_PICK_ENV];
+  if (injected !== undefined) return injected === '' ? null : injected;
+  const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+}
 
 const distDir = () => path.join(app.getAppPath(), 'dist');
 
@@ -87,7 +108,7 @@ function createWindow(vaultId: string | null): BrowserWindow {
 
   const wcId = win.webContents.id;
   win.on('closed', () => {
-    windows.delete(key);
+    for (const [k, w] of windows) if (w === win) windows.delete(k);
     for (const [k, stop] of watchers) {
       if (k.startsWith(`${wcId}:`)) {
         stop();
@@ -97,12 +118,14 @@ function createWindow(vaultId: string | null): BrowserWindow {
   });
 
   // Navigation stays inside the app; links to the outside open in the default browser.
-  win.webContents.on('will-navigate', (e, url) => {
+  const guardNavigation = (e: Electron.Event, url: string) => {
     if (!url.startsWith(`${APP_ORIGIN}/`)) {
       e.preventDefault();
       if (isSafeExternalUrl(url)) void shell.openExternal(url);
     }
-  });
+  };
+  win.webContents.on('will-navigate', guardNavigation);
+  win.webContents.on('will-redirect', guardNavigation);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -115,10 +138,14 @@ function createWindow(vaultId: string | null): BrowserWindow {
 }
 
 function handleTesseraUrl(raw: string): void {
-  const req = parseTesseraUrl(raw);
-  if (!req || !registry.get(req.vault)) return;
-  const existing = windows.get(req.vault);
-  const win = existing && !existing.isDestroyed() ? existing : createWindow(req.vault);
+  const parsed = parseTesseraUrl(raw);
+  // Links built by the web app name the vault; links built elsewhere may carry the registry id.
+  const vault = parsed && (registry.get(parsed.vault) ?? registry.list().find((v) => v.name === parsed.vault));
+  if (!parsed || !vault) return;
+  // The renderer's URI feature compares `vault` with the vault's name.
+  const req = { vault: vault.name, file: parsed.file };
+  const existing = windows.get(vault.id);
+  const win = existing && !existing.isDestroyed() ? existing : createWindow(vault.id);
   win.focus();
   const send = () => win.webContents.send('tessera:open-url', req);
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
@@ -152,21 +179,26 @@ function registerIpc(): void {
   handle('vaults:list', () => registry.list());
   handle('vaults:get', (_e, id: string) => registry.get(str(id, 'id')));
   handle('vaults:last-opened', () => registry.lastOpenedId());
-  handle('vaults:mark-opened', (_e, id: string) => registry.markOpened(str(id, 'id')));
+  handle('vaults:mark-opened', (e, id: string) => {
+    registry.markOpened(str(id, 'id'));
+    // A window can switch vaults without reloading, so the window table follows the vault it shows now.
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || !registry.get(id)) return;
+    for (const [k, w] of windows) if (w === win) windows.delete(k);
+    windows.set(id, win);
+  });
 
   handle('vaults:pick', async (e) => {
-    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-    const r = await dialog.showOpenDialog(win!, { title: 'Open folder as vault', properties: ['openDirectory', 'createDirectory'] });
-    return r.canceled || !r.filePaths[0] ? null : registry.add(r.filePaths[0]);
+    const folder = await chooseFolder(BrowserWindow.fromWebContents(e.sender), { title: 'Open folder as vault', properties: ['openDirectory', 'createDirectory'] });
+    return folder ? registry.add(folder) : null;
   });
 
   handle('vaults:create', async (e, name: string) => {
     const clean = str(name, 'name').replace(/[\\/:*?"<>|]/g, ' ').trim();
     if (!clean) throw new Error('EINVAL: empty vault name');
-    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-    const r = await dialog.showOpenDialog(win!, { title: 'Choose where to create the vault', buttonLabel: 'Create vault here', properties: ['openDirectory', 'createDirectory'] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const folder = path.join(r.filePaths[0], clean);
+    const parent = await chooseFolder(BrowserWindow.fromWebContents(e.sender), { title: 'Choose where to create the vault', buttonLabel: 'Create vault here', properties: ['openDirectory', 'createDirectory'] });
+    if (!parent) return null;
+    const folder = path.join(parent, clean);
     await fs.promises.mkdir(folder, { recursive: true });
     return registry.add(folder, clean);
   });
@@ -258,12 +290,13 @@ function registerProtocols(): void {
       if (path.extname(abs)) return new Response('not found', { status: 404 });
       abs = path.join(distDir(), 'index.html');
     }
+    if (abs.endsWith('.html')) {
+      const html = await fs.promises.readFile(abs, 'utf8');
+      return new Response(html, { status: 200, headers: { 'Content-Security-Policy': cspFor(inlineScriptHashes(html)), 'Content-Type': 'text/html; charset=utf-8' } });
+    }
     const res = await net.fetch(pathToFileURL(abs).toString());
     const headers = new Headers(res.headers);
-    if (abs.endsWith('.html')) {
-      headers.set('Content-Security-Policy', CSP);
-      headers.set('Content-Type', 'text/html; charset=utf-8');
-    } else if (abs.endsWith('.wasm')) headers.set('Content-Type', 'application/wasm');
+    if (abs.endsWith('.wasm')) headers.set('Content-Type', 'application/wasm');
     else if (abs.endsWith('.webmanifest')) headers.set('Content-Type', 'application/manifest+json');
     return new Response(res.body, { status: res.status, headers });
   });
@@ -290,6 +323,9 @@ function registerProtocols(): void {
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
+      // Lets the app page fetch attachments (and read them into canvas or workers) across the scheme boundary.
+      'Access-Control-Allow-Origin': APP_ORIGIN,
+      'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
     };
     const range = parseRange(req.headers.get('range'), st.size);
     if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...base, 'Content-Range': `bytes */${st.size}` } });
@@ -309,16 +345,17 @@ async function openVaultInNewWindowDialog(): Promise<void> {
   const vaults = registry.list();
   const focused = BrowserWindow.getFocusedWindow() ?? undefined;
   if (vaults.length === 0) {
-    const r = await dialog.showOpenDialog(focused!, { title: 'Open folder as vault', properties: ['openDirectory'] });
-    if (!r.canceled && r.filePaths[0]) createWindow(registry.add(r.filePaths[0]).id);
+    const folder = await chooseFolder(focused, { title: 'Open folder as vault', properties: ['openDirectory'] });
+    if (folder) createWindow(registry.add(folder).id);
     return;
   }
   const buttons = [...vaults.map((v) => v.name), 'Choose folder...', 'Cancel'];
-  const r = await dialog.showMessageBox(focused!, { type: 'question', message: 'Open vault in new window', buttons, cancelId: buttons.length - 1, defaultId: 0 });
+  const box: Electron.MessageBoxOptions = { type: 'question', message: 'Open vault in new window', buttons, cancelId: buttons.length - 1, defaultId: 0 };
+  const r = focused ? await dialog.showMessageBox(focused, box) : await dialog.showMessageBox(box);
   if (r.response < vaults.length) createWindow(vaults[r.response].id);
   else if (r.response === vaults.length) {
-    const pick = await dialog.showOpenDialog(focused!, { title: 'Open folder as vault', properties: ['openDirectory'] });
-    if (!pick.canceled && pick.filePaths[0]) createWindow(registry.add(pick.filePaths[0]).id);
+    const folder = await chooseFolder(focused, { title: 'Open folder as vault', properties: ['openDirectory'] });
+    if (folder) createWindow(registry.add(folder).id);
   }
 }
 
@@ -365,11 +402,13 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(
     buildMenu({
       openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
-      focusedWindow: () => BrowserWindow.getFocusedWindow(),
+      // Falls back to any window so menu commands still land when the app is not frontmost (automation, Dock menu).
+      focusedWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null,
     }),
   );
 
   const launchUrl = pendingUrl ?? process.argv.find((a) => a.startsWith('tessera://')) ?? null;
-  createWindow(registry.lastOpenedId());
+  const testVault = process.env[TEST_VAULT_ENV];
+  createWindow(testVault ? registry.add(testVault).id : registry.lastOpenedId());
   if (launchUrl) handleTesseraUrl(launchUrl);
 });

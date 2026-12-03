@@ -2,19 +2,23 @@ import { app, Menu, type MenuItemConstructorOptions, type BrowserWindow } from '
 
 /** Command ids the native menu sends to the renderer over `tessera:command`. The core registers handlers under these ids. */
 export const MENU_COMMANDS = {
-  newNote: 'file:new-note',
-  newFolder: 'file:new-folder',
+  newNote: 'app:new-note',
+  newFolder: 'file-explorer:new-folder',
+  closeTab: 'workspace:close',
   quickSwitcher: 'switcher:open',
   commandPalette: 'command-palette:open',
   settings: 'app:open-settings',
   search: 'global-search:open',
-  findInNote: 'editor:open-search',
+  findInNote: 'editor:find',
   toggleLeftSidebar: 'app:toggle-left-sidebar',
   toggleRightSidebar: 'app:toggle-right-sidebar',
   graph: 'graph:open',
-  switchVault: 'app:open-vault-switcher',
+  switchVault: 'app:switch-vault',
   openDaily: 'daily-notes:open-today',
-  toggleReading: 'markdown:toggle-preview',
+  toggleReading: 'editor:toggle-reading',
+  zoomIn: 'window:zoom-in',
+  zoomOut: 'window:zoom-out',
+  resetZoom: 'window:reset-zoom',
 } as const;
 
 export interface MenuActions {
@@ -23,12 +27,12 @@ export interface MenuActions {
 }
 
 export function buildMenu(actions: MenuActions): Menu {
-  // Accelerators are shown but not registered: the renderer owns hotkeys so user overrides keep working.
+  // Accelerators are shown but not registered: the web keymap owns every shortcut here so user overrides keep working and nothing fires twice.
   const cmd = (label: string, id: string, accelerator?: string): MenuItemConstructorOptions => ({
     label,
     accelerator,
     registerAccelerator: false,
-    click: () => actions.focusedWindow()?.webContents.send('tessera:command', id),
+    click: (_item, win) => ((win as BrowserWindow | undefined) ?? actions.focusedWindow())?.webContents.send('tessera:command', id),
   });
   const template: MenuItemConstructorOptions[] = [
     {
@@ -59,7 +63,9 @@ export function buildMenu(actions: MenuActions): Menu {
         cmd('Switch Vault...', MENU_COMMANDS.switchVault),
         { label: 'Open Vault in New Window...', click: () => actions.openVaultInNewWindow() },
         { type: 'separator' },
-        { role: 'close' },
+        cmd('Close Tab', MENU_COMMANDS.closeTab, 'Cmd+W'),
+        // Cmd+W belongs to the web keymap (close tab), so closing the window takes Shift.
+        { role: 'close', label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W' },
       ],
     },
     { role: 'editMenu' },
@@ -75,9 +81,9 @@ export function buildMenu(actions: MenuActions): Menu {
         cmd('Toggle Right Sidebar', MENU_COMMANDS.toggleRightSidebar),
         cmd('Graph View', MENU_COMMANDS.graph),
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        cmd('Actual Size', MENU_COMMANDS.resetZoom, 'Cmd+0'),
+        cmd('Zoom In', MENU_COMMANDS.zoomIn, 'Cmd+='),
+        cmd('Zoom Out', MENU_COMMANDS.zoomOut, 'Cmd+-'),
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ type: 'separator' }, { role: 'toggleDevTools' }, { role: 'reload' }] as MenuItemConstructorOptions[])),
