@@ -1,0 +1,146 @@
+# Tessera feature list
+
+This file lists what Tessera does, how each feature compares with Obsidian, and what is queued to build. Update it in the same commit as any feature change.
+
+Status values: **Built** (works and has tests), **Partial** (works with the gaps named), **Planned** (in the backlog below), **Not planned**.
+
+## Features
+
+### Vault and files
+
+| Feature | Status | Notes |
+|---|---|---|
+| Obsidian-format vaults (Markdown, wikilinks, embeds, tags, frontmatter, block ids) | Built | Reads and writes the same files; Tessera's own config lives in `.tessera/` |
+| File explorer: create, rename, move, delete, drag and drop, multi-select, sort | Built | Virtualized list |
+| Link updates on rename and move | Built | |
+| File recovery (snapshots) | Built | |
+| External edits merged into open notes | Built | Three-way merge; under review |
+| Attachments: images, audio, video, PDF viewers | Built | No PDF annotation |
+| Import from an Obsidian vault's `.obsidian` (themes, snippets, hotkeys, settings) | Built | Asks once per vault |
+| Import and export (Markdown, HTML, PDF print) | Partial | PDF export goes through the system print dialog |
+| `tessera://` and `obsidian://` URI actions | Built | |
+
+### Editor
+
+| Feature | Status | Notes |
+|---|---|---|
+| Live preview, source mode and reading view | Built | CodeMirror 6 |
+| Tables, task lists, callouts, footnotes, math (KaTeX), Mermaid, code highlighting | Built | KaTeX and Mermaid load on demand |
+| Note, heading and block embeds; image embeds with size | Built | Embeds are read-only |
+| Properties editor with typed values | Built | Flat properties only |
+| Link, tag, heading and block autocomplete | Built | |
+| Slash commands and formatting toolbar (mobile) | Built | |
+| Vim key bindings | Planned | |
+| Spellcheck | Built | Uses the system spellchecker in the macOS app |
+
+### Navigation and panes
+
+| Feature | Status | Notes |
+|---|---|---|
+| Tabs, splits, stacked panes, pinned tabs, workspaces | Built | Pop-out windows are not built |
+| Quick switcher and command palette | Built | Fuzzy matching |
+| Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker |
+| Backlinks, outgoing links, unlinked mentions | Built | |
+| Tags, outline, bookmarks, file properties, all properties, footnotes panes | Built | |
+| Hover preview | Built | |
+| Hotkey editor | Built | |
+
+### Graph, canvas and Bases
+
+| Feature | Status | Notes |
+|---|---|---|
+| Global and local graph with filters, groups and depth | Built | Layout in a worker, WebGL2 renderer with a Canvas fallback |
+| Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
+| Bases: table, cards and list views, filters, formulas, `.base` files and `base` code blocks | Built | Calendar and Kanban views are not built |
+
+### Workflow
+
+| Feature | Status | Notes |
+|---|---|---|
+| Daily notes, templates, unique notes, note composer, random note | Built | |
+| Slides | Built | |
+| Audio recorder | Built | |
+| Web viewer | Built | |
+
+### Customization
+
+| Feature | Status | Notes |
+|---|---|---|
+| Light and dark mode, accent color, font sizes | Built | |
+| Built-in themes | Partial | Three ship; Flexoki, GitHub, Bearded Theme Arc, Catppuccin and Border are in progress |
+| Bundled fonts (Fira Code, JetBrains Mono, Inter, a serif) | Planned | In progress |
+| User themes and CSS snippets | Built | CSS is sanitized: no remote loads |
+| Plugins | Partial | Tessera's own plugin API with per-device trust and hash approval; Obsidian plugins do not run |
+
+### Sync and platforms
+
+| Feature | Status | Notes |
+|---|---|---|
+| Sync through any Git remote, with three-way merge | Built | Free and self-hostable; no hosted service |
+| macOS app (Electron, Apple silicon and Intel) | Built | Unsigned build |
+| Web app (PWA) | Built | Paused while the macOS app is finished |
+| iOS and Android (Capacitor) | Partial | Paused; Android APK builds in CI, iOS build is unverified |
+
+## Not in Tessera
+
+Obsidian Publish, hosted Obsidian Sync, the Obsidian community plugin directory and real-time collaboration.
+
+## Backlog from user research
+
+Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. Work on these starts after the macOS app, performance and graph goals are met. Order is the build order.
+
+### Tier 1: frequent requests that fit the current architecture
+
+| # | Item | What users want | Source |
+|---|---|---|---|
+| 1 | Search ranked by relevance | Best matches first, fuzzy and accent-insensitive matching | [forum](https://forum.obsidian.md/t/global-search-sort-search-results-by-relevance-and-what-relevance-is/5933?page=2), [forum](https://forum.obsidian.md/t/ignore-accents-diacritics-in-link-suggestion-quick-switcher-find-in-file/1655) |
+| 2 | Tab behavior settings | Open links in a new tab by default; switch to a note that is already open | [forum](https://forum.obsidian.md/t/click-links-files-to-open-in-new-tab-by-default/7347), [forum](https://forum.obsidian.md/t/ide-style-navigation-tab-reuse-on-link-opening-tab-management-switch-to-already-open-note/46671) |
+| 3 | Manual order in the file explorer | Drag files and folders into a custom order | [forum](https://forum.obsidian.md/t/file-explorer-custom-sort/1602) |
+| 4 | Bulk tag editing | Rename, merge and delete a tag across the vault | [forum](https://forum.obsidian.md/t/tag-mass-action-add-rename-and-delete-a-tag-in-multiple-files-tag-wrangler/567) |
+| 5 | Bulk property editing and date formats | Rename or remove a property everywhere; choose the date display format | [forum](https://forum.obsidian.md/t/properties-wrangler-add-a-way-to-insert-rename-and-remove-properties-and-values-in-all-files/63806), [forum](https://forum.obsidian.md/t/properties-let-the-user-customize-the-way-dates-times-are-displayed-independently-from-os/64139) |
+| 6 | Vault-wide find and replace | Replace across every note, with a preview | [forum](https://forum.obsidian.md/t/global-mass-vault-wise-search-replace/4395) |
+| 7 | Default templates | Apply a template to new notes by folder, and to notes created from a Base | [forum](https://forum.obsidian.md/t/default-template-for-new-note-cltr-n-click-to-non-existing-note/10332) |
+| 8 | Display titles | Show the H1 or a `title` property in place of the file name | [forum](https://forum.obsidian.md/t/use-h1-or-yaml-property-title-instead-of-or-in-addition-to-filename-as-display-name/687) |
+| 9 | Graph presets and pinned positions | Saved filter presets and node positions that persist | [forum](https://forum.obsidian.md/t/save-node-positions-in-graph-view/1423) |
+| 10 | Attachment management | Find unused attachments, per-note attachment folders, rename on paste | [forum](https://forum.obsidian.md/t/remove-unused-orphan-attachments/4856) |
+| 11 | Stable live preview | No text shift when the cursor reveals syntax; code blocks inside lists | [forum](https://forum.obsidian.md/t/live-preview-better-support-of-code-blocks-in-lists/31352) |
+| 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) |
+| 13 | Periodic notes and a calendar pane | Weekly, monthly and quarterly notes with a sidebar calendar | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1i0orrr/whats_the_1_feature_you_want_to_see_on_obsidian/) |
+| 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) |
+| 15 | Start page | A home view with recent notes and pinned items for new users | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1hjdwqq/my_critique_of_the_app_as_an_obsidian_beginner/) |
+
+### Tier 2: larger features
+
+| # | Item | What users want | Source |
+|---|---|---|---|
+| 16 | Edit embeds in place | Edit an embedded note or block where it appears (top open request, 1.1k likes) | [forum](https://forum.obsidian.md/t/edit-transcluded-embedded-notes-blocks-in-place-likely-requires-wyswyg-first/15339) |
+| 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) |
+| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) |
+| 19 | Nested properties | Multi-level YAML in properties and Bases | [forum](https://forum.obsidian.md/t/properties-bases-support-multi-level-yaml-mapping-of-mappings-nested-attributes-nested-properties/63826) |
+| 20 | Typed links | Links that carry a type and show in the graph | [forum](https://forum.obsidian.md/t/add-support-for-link-types-link-info-link-metadata/6994) |
+| 21 | Bases calendar and Kanban views | Calendar view, manual card order, quick column filters | [forum](https://forum.obsidian.md/t/base-calendar-view/104383) |
+| 22 | Canvas completion | Card links counted as backlinks and in the graph, readable canvas embeds, hotkeys | [forum](https://forum.obsidian.md/t/canvas-links-in-cards-and-outgoing-arrows-in-graph-view/49697) |
+| 23 | PDF annotation and PDF text search | Highlight and annotate PDFs; find text inside them | [forum](https://forum.obsidian.md/t/highlighting-annotation-of-pdfs-as-a-core-feature-of-obsidian-annotate/31015) |
+| 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) |
+| 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) |
+| 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) |
+| 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) |
+| 28 | Encrypted notes and locked folders | Password-protected folders, encryption on disk | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) |
+| 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) |
+| 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) |
+
+### Pain points to beat
+
+These are complaints about Obsidian that Tessera should measurably avoid. Each needs a benchmark or test before it is claimed.
+
+| Pain point | Reported behavior | Tessera target |
+|---|---|---|
+| Large vaults | Moving a folder with thousands of notes freezes the app for minutes (forum and Reddit reports) | Folder move of 5,000 notes without blocking input |
+| Memory | About 500 MB for a notes app is a common complaint | Lower idle memory than Obsidian on the same vault |
+| Graph view | Freezes on very large vaults; impractical above about 25k files | Interactive at 25k nodes |
+| Search | Least relevant hits first, no relevance sort | Backlog item 1 |
+| Live preview | Text jumps when syntax is revealed; long pages re-render while editing | Backlog item 11 |
+| Table editor | Hides raw Markdown and cannot be turned off | Backlog item 17 |
+| Sync with file services | `.obsidian` rewrites its files and causes conflicts | `.tessera/` files are written only when a setting changes |
+| Plugin safety | Plugins have full file, network and shell access | Backlog item 26 |
+| Mobile startup | 5 to 15 seconds on Android | Out of scope until mobile work resumes |
