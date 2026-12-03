@@ -15,7 +15,19 @@ Tessera runs as a macOS app, an Android app, an iOS app and a web app. Builds co
    Alternatively right-click the app and choose Open, or use System Settings, Privacy & Security, Open Anyway.
 4. Updates are manual: download the new dmg and replace the app.
 
-Build it yourself with `npm ci && npm run electron:dist`. The output lands in `release/`. Apps built on the same Mac carry no quarantine flag.
+### Build it yourself
+
+```sh
+npm ci
+node node_modules/electron/install.js   # when node_modules/electron/dist is missing (install scripts were skipped)
+npm run electron:dist                   # dmg and zip for arm64 and x64 in release/
+npm run electron:pack                   # or: an unpacked .app only, no dmg or zip
+```
+
+
+`electron:dist` builds the web bundle in `electron` mode, bundles the main process with esbuild, then runs electron-builder. Both downloads (the Electron binary and electron-builder's helper tools) need network access to github.com. The output is `release/Tessera-<version>-<arch>.dmg` and `.zip` (about 115 MB and 113 MB for arm64) and the unpacked apps in `release/mac-arm64/` and `release/mac/`. The app code is a single 10 MB `app.asar` holding `dist/` and `dist-electron/` with no `node_modules`. `codesign -dv release/mac-arm64/Tessera.app` reports `Signature=adhoc`. Apps built on the same Mac carry no quarantine flag, so they open without the `xattr` step.
+
+To run from source without packaging: `npm run electron:dev`. To test the built app: `npm run test:electron`, or point `TESSERA_APP_BINARY` at `release/mac-arm64/Tessera.app/Contents/MacOS/Tessera` and run `npm run test:electron -- -g packaged`. Setting `TESSERA_TEST_VAULT=<folder>` when launching the app opens that folder as the vault without dialogs.
 
 ## Android
 

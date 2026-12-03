@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:electron": "playwright test -c tests/e2e-electron/playwright.electron.config.ts",
     "electron:build-main": "node scripts/build_electron_main.mjs",
     "electron:dev": "npm run build -- --mode electron && npm run electron:build-main && electron .",
     "electron:dist": "npm run build -- --mode electron && npm run electron:build-main && electron-builder --mac",
