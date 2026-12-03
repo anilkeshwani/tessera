@@ -158,3 +158,39 @@ describe('live preview cost', () => {
     expect(times[25]).toBeLessThan(budgetMs(8));
   });
 });
+
+describe('inline HTML and escaped link URLs', () => {
+  const doc =
+    'Given two [metric spaces](https://en.wikipedia.org/wiki/Metric_space "Metric space") (*X*, *d*<sub><i>X</i></sub>), the [metric](https://en.wikipedia.org/wiki/Metric_\\(mathematics\\) "Metric (mathematics)") and *x*<sub>1</sub>.\n\ncursor here';
+
+  it('hides paired formatting tags and marks their content', () => {
+    const out = inline(doc, doc.length);
+    const hides = out.filter((d) => d.kind.startsWith('hide:')).map((d) => d.kind);
+    for (const tag of ['<sub>', '<i>', '</i>', '</sub>']) expect(hides).toContain(`hide:${tag}`);
+    const marks = out.filter((d) => d.kind === 'mark:lp-html-inline').map((d) => doc.slice(d.from, d.to));
+    expect(marks).toContain('<i>X</i>');
+    expect(marks).toContain('X');
+    expect(marks).toContain('1');
+  });
+
+  it('keeps the tags visible while the cursor is inside them', () => {
+    const at = doc.indexOf('<sub>1') + 5;
+    const out = inline(doc, at);
+    expect(out.some((d) => d.kind === 'hide:<sub>' && d.from === at - 5)).toBe(false);
+  });
+
+  it('unescapes parentheses in a link URL and hides the URL and title', () => {
+    const out = inline(doc, doc.length);
+    const raw = buildInline(state(doc, doc.length), [{ from: 0, to: doc.length }]).decorations;
+    const hrefs = raw.map((d) => (d.value.spec as { attributes?: Record<string, string> }).attributes?.['data-href']).filter(Boolean);
+    expect(hrefs).toContain('https://en.wikipedia.org/wiki/Metric_(mathematics)');
+    expect(out.some((d) => d.kind.startsWith('hide:](https://en.wikipedia.org/wiki/Metric_\\(mathematics\\)'))).toBe(true);
+  });
+
+  it('leaves unknown or unpaired tags as text', () => {
+    const d = 'a <script>x</script> b <sub>open only\n\nnext';
+    const out = inline(d, d.length);
+    expect(out.some((x) => x.kind === 'mark:lp-html-inline')).toBe(false);
+    expect(out.some((x) => x.kind.startsWith('hide:<'))).toBe(false);
+  });
+});
