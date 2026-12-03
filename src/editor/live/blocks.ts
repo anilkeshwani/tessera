@@ -9,6 +9,8 @@ import { hasCodeBlockProcessor } from '../render/registry';
 import { TableWidget } from './table';
 import { RenderedBlockWidget } from './rendered';
 import { HeaderWidget } from './header';
+import { firstHeadingRepeatsTitle, TITLE_SCAN_CHARS } from '../render/inlineTitle';
+import { stem } from '@/core/path';
 
 /** Shows a table at this start position as raw Markdown until the selection leaves it. */
 export const setTableRaw = StateEffect.define<number>();
@@ -45,6 +47,9 @@ export function blockKindOf(state: EditorState, node: SyntaxNode, rawTables: rea
       if (!parseCalloutHeader(first)) return null;
       return touches(state, node.from, node.to) ? null : 'rendered';
     }
+    // Raw HTML renders sanitized, like reading view, until the cursor enters it.
+    case 'HTMLBlock':
+      return touches(state, node.from, node.to) ? null : 'rendered';
     default:
       return null;
   }
@@ -70,10 +75,31 @@ function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly num
     }
     case 'rendered': {
       const lineOffset = state.doc.lineAt(from).number - 1;
-      const cls = node.name === 'Blockquote' ? 'lp-callout' : `lp-rendered-code lp-rendered-${fenceLang(state, node)}`;
+      const cls = node.name === 'Blockquote' ? 'lp-callout' : node.name === 'HTMLBlock' ? 'lp-rendered-html' : `lp-rendered-code lp-rendered-${fenceLang(state, node)}`;
       return Decoration.replace({ widget: new RenderedBlockWidget(text, cls, lineOffset), block: true }).range(from, to);
     }
   }
+}
+
+function widgetsFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[]): Range<Decoration>[] {
+  if (node.name === 'Paragraph') return paragraphMath(state, node);
+  const d = widgetFor(state, node, rawTables);
+  return d ? [d] : [];
+}
+
+/** `$$...$$` that fills whole lines inside a paragraph (no blank lines around it) renders as display math. */
+function paragraphMath(state: EditorState, node: SyntaxNode): Range<Decoration>[] {
+  const out: Range<Decoration>[] = [];
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.name !== 'InlineMath' || state.sliceDoc(c.from, c.from + 2) !== '$$') continue;
+    const first = state.doc.lineAt(c.from);
+    const last = state.doc.lineAt(c.to);
+    if (state.sliceDoc(first.from, c.from).trim() || state.sliceDoc(c.to, last.to).trim()) continue;
+    if (touches(state, first.from, last.to)) continue;
+    const tex = state.sliceDoc(c.from + 2, c.to - 2).trim();
+    out.push(Decoration.replace({ widget: new MathWidget(tex, true), block: true }).range(first.from, last.to));
+  }
+  return out;
 }
 
 /** The inline title and the properties widget at the top of the note. */
@@ -83,7 +109,7 @@ function headerDecoration(state: EditorState): Range<Decoration> | null {
   const first = tree.topNode.firstChild;
   const fm = first && first.name === 'Frontmatter' && first.from === 0 ? first : null;
   const mode = ctx.properties();
-  const showTitle = ctx.showInlineTitle();
+  const showTitle = ctx.showInlineTitle() && !firstHeadingRepeatsTitle(state.doc.sliceString(0, TITLE_SCAN_CHARS), stem(ctx.path()));
   if (fm && mode !== 'source') {
     // The YAML child is a mounted tree, so derive its range from the fence lines.
     const contentFrom = Math.min(state.doc.lineAt(0).to + 1, fm.to);
@@ -126,8 +152,7 @@ function buildRange(state: EditorState, tree: Tree, from: number, to: number, ra
   const decos: Range<Decoration>[] = [];
   for (const n of span.nodes) {
     if (n.name === 'Frontmatter') continue;
-    const d = widgetFor(state, n, rawTables);
-    if (d) decos.push(d);
+    decos.push(...widgetsFor(state, n, rawTables));
   }
   return { from: state.doc.lineAt(span.from).from, to: state.doc.lineAt(Math.min(span.to, state.doc.length)).to, decos };
 }
@@ -140,8 +165,7 @@ export function buildBlocks(state: EditorState, rawTables: readonly number[] = [
   if (header) out.push(header);
   for (let n = tree.topNode.firstChild; n; n = n.nextSibling) {
     if (n.name === 'Frontmatter') continue;
-    const d = widgetFor(state, n, rawTables);
-    if (d) out.push(d);
+    out.push(...widgetsFor(state, n, rawTables));
   }
   return out;
 }

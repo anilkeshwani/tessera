@@ -6,9 +6,39 @@
 
 /* ---------- Typography ---------- */
 
+/*
+ * One type scale for reading view, live preview and source mode. Spacing is in units of one body
+ * line (`--md-line`) because live preview separates blocks with blank lines, so the reading view
+ * matches it when blocks are one line apart.
+ */
+:root {
+  --h1-size: 1.75em;
+  --h2-size: 1.4em;
+  --h3-size: 1.2em;
+  --h4-size: 1.1em;
+  --h5-size: 1em;
+  --h6-size: 0.9em;
+  --heading-weight: 700;
+  --heading-line-height: 1.3;
+  /* Extra space above a heading, in multiples of the body font size, on top of the blank line before it. */
+  --h1-space: 0.75;
+  --h2-space: 0.6;
+  --h3-space: 0.45;
+  --h4-space: 0.3;
+  --code-size: 0.875em;
+  --code-line-height: 1.6;
+  --md-image-radius: var(--radius-m);
+}
+
+/* Declared where text is set so a theme or cssclass that changes the text size changes it too. */
+.md-rendered,
+.md-view {
+  --md-line: calc(var(--line-height-text) * var(--font-size-text));
+}
+
 .md-rendered {
-  --md-block-gap: 0.85em;
-  --md-indent: 1.6em;
+  --md-block-gap: var(--md-line);
+  --md-indent: 1.5em;
   --md-quote-border: var(--border-strong);
   --md-table-border: var(--border);
   --md-link: var(--text-accent);
@@ -36,7 +66,17 @@
   display: none;
 }
 
-.md-rendered .md-section > :first-child {
+/* A long note's sections that have not rendered yet hold their estimated height. */
+.md-rendered .md-section.is-pending {
+  overflow: hidden;
+}
+
+/* A long list split into sections reads as one list. */
+.md-rendered :is(ul, ol).md-list-split {
+  margin-bottom: 0;
+}
+
+.md-rendered .md-section:first-child > :first-child {
   margin-top: 0;
 }
 
@@ -58,54 +98,50 @@
 .md-rendered h5,
 .md-rendered h6 {
   position: relative;
-  margin: 1.6em 0 0.5em;
-  font-weight: 650;
-  line-height: 1.25;
+  margin: calc(var(--md-line) + var(--h4-space) * var(--font-size-text)) 0 var(--md-line);
+  font-weight: var(--heading-weight);
+  line-height: var(--heading-line-height);
   letter-spacing: -0.01em;
   color: var(--text-normal);
   scroll-margin-top: var(--space-6);
 }
 
-.md-rendered h1 { font-size: 1.8em; font-weight: 700; letter-spacing: -0.02em; }
-.md-rendered h2 { font-size: 1.5em; letter-spacing: -0.015em; }
-.md-rendered h3 { font-size: 1.27em; }
-.md-rendered h4 { font-size: 1.12em; }
-.md-rendered h5 { font-size: 1em; }
-.md-rendered h6 { font-size: 0.9em; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+/* Heading margins use the body size so they match the blank lines of live preview. */
+.md-rendered h1 { font-size: var(--h1-size); letter-spacing: -0.02em; margin-top: calc(var(--md-line) + var(--h1-space) * var(--font-size-text)); }
+.md-rendered h2 { font-size: var(--h2-size); letter-spacing: -0.015em; margin-top: calc(var(--md-line) + var(--h2-space) * var(--font-size-text)); }
+.md-rendered h3 { font-size: var(--h3-size); margin-top: calc(var(--md-line) + var(--h3-space) * var(--font-size-text)); }
+.md-rendered h4 { font-size: var(--h4-size); }
+.md-rendered h5 { font-size: var(--h5-size); }
+.md-rendered h6 { font-size: var(--h6-size); color: var(--text-muted); }
 
 .md-rendered > .md-section:first-child > :is(h1, h2, h3, h4, h5, h6):first-child {
-  margin-top: 0.2em;
+  margin-top: 0;
 }
 
-.md-rendered strong { font-weight: 650; }
+.md-rendered strong { font-weight: 700; }
 
-.md-rendered a {
-  color: var(--md-link);
+/* Links look the same in reading view and live preview (`.lp-link` carries the same classes). */
+.md-rendered a,
+.is-live-preview .lp-link {
+  color: var(--md-link, var(--text-accent));
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
+  text-underline-offset: 0.2em;
   transition: text-decoration-color var(--duration-fast) var(--ease);
   cursor: pointer;
 }
 
-.md-rendered a:hover {
+.md-rendered a:hover,
+.is-live-preview .lp-link:hover {
   text-decoration-color: currentColor;
 }
 
-.md-rendered a.external-link::after {
-  content: "\2197";
-  display: inline-block;
-  margin-inline-start: 0.1em;
-  font-size: 0.75em;
-  vertical-align: 0.15em;
-  color: var(--text-faint);
-  text-decoration: none;
-}
-
-.internal-link.is-unresolved {
-  opacity: 0.65;
+.md-rendered a.internal-link.is-unresolved,
+.is-live-preview .lp-link.internal-link.is-unresolved {
+  color: color-mix(in srgb, var(--md-link, var(--text-accent)) 70%, var(--text-muted));
   text-decoration-style: dashed;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
 .md-rendered ul,
@@ -114,16 +150,26 @@
 }
 
 .md-rendered li {
-  margin: 0.15em 0;
+  margin: 0;
 }
 
 .md-rendered li > ul,
 .md-rendered li > ol {
-  margin: 0.15em 0 0;
+  margin: 0;
 }
 
 .md-rendered li > p {
-  margin-bottom: 0.4em;
+  margin-bottom: 0;
+}
+
+/* A loose list (items separated by blank lines) keeps a line between items, as in the source. */
+.md-rendered li > p + :is(p, ul, ol, pre, blockquote, .md-code-block),
+.md-rendered li:has(> p) + li {
+  margin-top: var(--md-block-gap);
+}
+
+.md-rendered :is(blockquote, li, .md-callout-content) > :first-child {
+  margin-top: 0;
 }
 
 .md-rendered ul > li::marker {
@@ -145,18 +191,40 @@
   margin-bottom: 0;
 }
 
+/* A rule sits on its own line with a blank line on each side in live preview. */
 .md-rendered hr {
   height: 1px;
-  margin: 2em 0;
+  margin: calc(1.5 * var(--md-line)) 0;
   border: 0;
-  background: var(--border);
+  background: var(--border-strong);
 }
 
 .md-rendered img,
 .md-rendered video {
   max-width: 100%;
   height: auto;
-  border-radius: var(--radius-s);
+  border-radius: var(--md-image-radius);
+}
+
+/* An image alone in its paragraph is a figure: centered, at most the width of the text. */
+.md-rendered p.md-image-block {
+  text-align: center;
+}
+
+.md-rendered p.md-image-block img,
+.md-rendered p.md-image-block .internal-embed.mod-image {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.md-rendered img,
+.lp-image img,
+.internal-embed.mod-image img {
+  cursor: zoom-in;
+}
+
+.md-rendered a img {
+  cursor: pointer;
 }
 
 .md-rendered iframe {
@@ -173,11 +241,11 @@
 }
 
 .md-rendered :not(pre) > code {
-  padding: 0.12em 0.36em;
+  padding: 0.12em 0.35em;
   border-radius: var(--radius-s);
   background: var(--code-bg);
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: var(--code-size);
   color: var(--text-normal);
 }
 
@@ -209,31 +277,63 @@
 
 /* ---------- Tables ---------- */
 
+/*
+ * Tables: hairline row rules, a stronger rule under the header and no vertical lines. Wide
+ * tables scroll inside themselves and keep their first column in view. Live preview's table
+ * widget (`.lp-table`) uses the same rules.
+ */
 .md-rendered table {
   display: block;
   width: max-content;
   max-width: 100%;
   overflow-x: auto;
-  border-collapse: collapse;
-  font-size: 0.94em;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9375em;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 
 .md-rendered th,
-.md-rendered td {
-  padding: 0.4em 0.8em;
-  border: 1px solid var(--md-table-border);
+.md-rendered td,
+.lp-table th,
+.lp-table td {
+  padding: 0.45em 0.9em;
+  border: 0;
+  border-bottom: 1px solid var(--md-table-border, var(--border));
   vertical-align: top;
-}
-
-.md-rendered th {
-  background: var(--bg-secondary);
-  font-weight: 600;
   text-align: start;
 }
 
-.md-rendered tbody tr:nth-child(even) {
-  background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+.md-rendered th,
+.lp-table th {
+  border-bottom-color: var(--border-strong);
+  color: var(--text-normal);
+  font-weight: var(--font-weight-strong);
+}
+
+.md-rendered :is(th, td):first-child,
+.lp-table :is(th, td):first-child {
+  padding-inline-start: 0.25em;
+}
+
+.md-rendered tr > :first-child,
+.lp-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--bg-primary);
+}
+
+.callout tr > :first-child,
+.md-hover-card tr > :first-child {
+  position: static;
+  background: transparent;
+}
+
+.md-rendered tbody tr:last-child > *,
+.lp-table tbody tr:last-child > * {
+  border-bottom-color: var(--md-table-border, var(--border));
 }
 
 /* ---------- Heading collapse and anchors ---------- */
@@ -327,7 +427,8 @@
 
 /* ---------- Highlights ---------- */
 
-mark {
+mark,
+.lp-highlight {
   padding: 0.05em 0.15em;
   border-radius: var(--radius-s);
   background: var(--text-highlight);
@@ -345,19 +446,20 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 /* ---------- Tags ---------- */
 
+/* Tag pills, shared by reading view and live preview (`.lp-tag.tag`). */
 .tag {
-  display: inline-block;
-  padding: 0.05em 0.55em;
-  border-radius: calc(var(--radius-l) * 100);
+  display: inline;
+  padding: 0.1em 0.5em;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--text-accent);
-  font-size: 0.86em;
+  font-size: var(--code-size);
   font-weight: 500;
-  line-height: 1.5;
   white-space: nowrap;
   text-decoration: none;
-  vertical-align: 0.05em;
   cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   transition: background var(--duration-fast) var(--ease);
 }
 
@@ -472,7 +574,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 /* ---------- Code blocks ---------- */
 
 .md-code-block {
-  --md-code-header-h: 30px;
+  --md-code-header-h: 28px;
   position: relative;
   margin: 0 0 var(--md-block-gap, 0.85em);
   border: 1px solid var(--border);
@@ -493,13 +595,22 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   padding: 0 var(--space-1) 0 var(--space-2);
 }
 
-.md-code-lang {
+.md-code-lang,
+.lp-code-lang {
   font-family: var(--font-interface);
-  font-size: var(--font-size-ui-small);
+  font-size: var(--font-size-ui-xs);
+  letter-spacing: 0.01em;
   color: var(--text-faint);
-  text-transform: lowercase;
   user-select: none;
-  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.md-code-note {
+  margin-inline-end: var(--space-2);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-xs);
+  font-style: italic;
+  user-select: none;
 }
 
 .md-copy-code {
@@ -539,16 +650,23 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   opacity: 0.8;
 }
 
+/* Whole-pixel line heights keep live preview's per-line backgrounds free of seams. */
 .md-code-pre {
   margin: 0;
   padding: var(--space-3) var(--space-4);
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 0.86em;
-  line-height: 1.55;
+  font-size: var(--code-size);
+  line-height: var(--code-line-height);
+  line-height: round(calc(var(--code-line-height) * 1em), 1px);
   tab-size: 4;
   color: var(--text-normal);
-  background: transparent;
+  /* Edge shadows appear only while there is more code to scroll to. */
+  background:
+    linear-gradient(to right, var(--code-bg) 40%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--code-bg) 40%, transparent) right / 24px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text-normal) 10%, transparent), transparent) left / 12px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text-normal) 10%, transparent), transparent) right / 12px 100% no-repeat scroll;
 }
 
 .md-code-pre code {
@@ -732,23 +850,24 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 /* ---------- Footnotes ---------- */
 
-.md-footnote-ref {
+/* Footnote references: a superscript number at 0.75em in reading view and live preview. */
+.md-footnote-ref,
+.lp-footnote-ref {
   font-size: 0.75em;
   line-height: 0;
   vertical-align: super;
-}
-
-.md-rendered .md-footnote-ref a {
-  padding: 0 0.15em;
-  text-decoration: none;
   font-variant-numeric: tabular-nums;
 }
 
-.md-rendered .md-footnote-ref a::before { content: "["; color: var(--text-faint); }
-.md-rendered .md-footnote-ref a::after { content: "]"; color: var(--text-faint); }
+.md-rendered .md-footnote-ref a,
+.lp-footnote-ref {
+  padding: 0 0.1em;
+  color: var(--text-accent);
+  text-decoration: none;
+}
 
 .md-footnotes {
-  margin-top: 2.5em;
+  margin-top: calc(2 * var(--md-line));
   color: var(--text-muted);
   font-size: 0.9em;
 }
@@ -792,15 +911,40 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   color: inherit;
 }
 
-.md-math.is-error {
-  color: var(--text-error);
-  font-family: var(--font-mono);
-  font-size: 0.9em;
+.md-math-error {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5em;
+  max-width: 100%;
+  padding: 0 0.5em;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--text-error) 10%, transparent);
+  color: color-mix(in srgb, var(--text-error) 65%, var(--text-muted));
+  font-size: 0.85em;
+  line-height: 1.6;
+  vertical-align: baseline;
+  white-space: nowrap;
 }
 
+.md-math-error-label {
+  flex: none;
+  font-weight: 500;
+}
+
+.md-math-error-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  opacity: 0.8;
+}
+
+/* The padding gives tall delimiters, limits and tags room inside the overflow box, so scrolling never clips them. */
 .md-math-block {
   display: block;
   margin: 0 0 var(--md-block-gap, 0.85em);
+  padding: 1em 0;
   overflow-x: auto;
   overflow-y: hidden;
   text-align: center;
@@ -812,42 +956,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-math .katex-display {
-  margin: 0.4em 0;
-}
-
-/* ---------- Mermaid ---------- */
-
-.md-mermaid {
-  display: flex;
-  justify-content: center;
-  margin: 0 0 var(--md-block-gap, 0.85em);
-  overflow-x: auto;
-}
-
-.md-mermaid svg {
-  max-width: 100%;
-  height: auto;
-}
-
-.md-mermaid.is-error {
-  display: block;
-}
-
-.md-mermaid-source {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-m);
-  background: var(--code-bg);
-  font-family: var(--font-mono);
-  font-size: 0.86em;
-  overflow-x: auto;
-}
-
-.md-mermaid-error {
-  margin-top: var(--space-1);
-  color: var(--text-faint);
-  font-family: var(--font-interface);
-  font-size: var(--font-size-ui-small);
 }
 
 /* ---------- Query results ---------- */
@@ -925,12 +1034,10 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-properties-heading {
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-1);
   color: var(--text-muted);
   font-size: var(--font-size-ui-small);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: var(--font-weight-strong);
 }
 
 .md-rendered table.md-properties-table {
@@ -942,7 +1049,8 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 .md-rendered .md-properties-table th,
 .md-rendered .md-properties-table td {
-  padding: 3px var(--space-2);
+  position: static;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   background: transparent;
   vertical-align: baseline;
@@ -953,9 +1061,8 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-rendered .md-properties-table th {
-  width: 30%;
-  min-width: 7rem;
-  max-width: 12rem;
+  width: 140px;
+  min-width: 80px;
   padding-inline-start: 0;
   color: var(--text-muted);
   font-weight: 500;
@@ -970,7 +1077,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 .md-property-pill {
   padding: 0 var(--space-2);
-  border-radius: calc(var(--radius-l) * 100);
+  border-radius: var(--radius-pill);
   background: var(--bg-tertiary);
   line-height: 1.6;
 }
@@ -995,7 +1102,6 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 .internal-embed.mod-pdf,
 .internal-embed.mod-audio,
 .internal-embed.mod-video,
-.internal-embed.is-unresolved,
 .internal-embed.is-error {
   display: block;
   margin: 0 0 var(--md-block-gap, 0.85em);
@@ -1005,7 +1111,62 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: var(--radius-s);
+  border-radius: var(--md-image-radius);
+}
+
+/* A missing embed target reads as an unresolved link with a small badge, not a card. */
+.internal-embed.is-unresolved,
+.lp-embed.is-unresolved {
+  display: inline;
+  margin: 0;
+}
+
+.md-embed-missing {
+  display: inline;
+}
+
+.md-embed-missing-badge {
+  display: inline-block;
+  margin-inline-start: 0.4em;
+  padding: 0 0.45em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-xs);
+  line-height: 1.5;
+  vertical-align: 0.1em;
+}
+
+/* A remote image that failed to load keeps its place with a quiet placeholder. */
+.md-image-broken {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  width: min(100%, 213px);
+  height: 160px;
+  max-width: 100%;
+  padding: var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--md-image-radius);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  line-height: 1.4;
+  text-align: center;
+  vertical-align: top;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.md-image-broken-host {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .internal-embed.mod-image:not(.is-block) img {
@@ -1083,7 +1244,6 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   margin-bottom: 0;
 }
 
-.md-embed-missing,
 .md-embed-message,
 .md-embed-file {
   display: flex;
@@ -1110,30 +1270,72 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   background: var(--bg-hover);
 }
 
-.md-embed-missing .md-embed-create {
-  margin-inline-start: auto;
-}
 
 /* ---------- Hover card ---------- */
 
+/* A floating layer: medium shadow plus a hairline border, card radius. */
 .md-hover-card {
   position: fixed;
-  z-index: 60;
-  width: 420px;
+  z-index: var(--z-popover);
+  width: 460px;
   max-width: calc(100vw - 2 * var(--space-2));
-  max-height: 360px;
+  max-height: min(60vh, 520px);
   display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: var(--radius-l);
+  border-radius: var(--radius-m);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow-l);
+  box-shadow: var(--shadow-m);
   overflow: hidden;
-  animation: md-hover-in var(--duration) var(--ease);
+  animation: md-hover-in var(--duration-fast) var(--ease);
+}
+
+.md-hover-card-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+}
+
+.md-hover-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-weight: var(--font-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-hover-card-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.md-hover-card-open:hover,
+.md-hover-card-open:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-normal);
 }
 
 .md-hover-card-body {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: var(--space-4) var(--space-4) var(--space-3);
   overflow: auto;
   overscroll-behavior: contain;
@@ -1141,11 +1343,13 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-hover-card-body .md-rendered {
+  --md-line: calc(var(--line-height-text) * var(--font-size-text) * 0.9);
   font-size: inherit;
 }
 
-.md-hover-card-body .md-rendered h1 {
-  font-size: 1.45em;
+.md-hover-card-body > .md-rendered > .md-section:last-child > :last-child,
+.md-hover-card-body .internal-embed > .md-rendered > .md-section:last-child > :last-child {
+  margin-bottom: 0;
 }
 
 .md-hover-card .internal-embed,
@@ -1165,6 +1369,35 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 @keyframes md-hover-in-above {
   from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: none; }
+}
+
+/* ---------- Image lightbox ---------- */
+
+.md-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4vh 4vw;
+  background: var(--bg-overlay);
+  cursor: zoom-out;
+  outline: none;
+  animation: md-fade-in var(--duration) var(--ease);
+}
+
+.md-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--md-image-radius);
+  box-shadow: var(--shadow-l);
+  object-fit: contain;
+}
+
+@keyframes md-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* ---------- Icons ---------- */
@@ -1255,6 +1488,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .md-lightbox,
   .md-hover-card,
   .md-rendered .is-flashing {
     animation: none;

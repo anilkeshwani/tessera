@@ -1,5 +1,6 @@
 import { For } from 'solid-js';
 import { render } from 'solid-js/web';
+import { EditorView } from '@codemirror/view';
 import '@/styles/tokens.css';
 import { markdownFeature } from '@/editor';
 import { createMockApp } from './mockApp';
@@ -52,3 +53,4 @@ render(
 document.body.style.margin = '0';
 document.body.style.background = 'var(--bg-primary)';
 window.fixture = Object.assign(fx, { ready: true });
+(window as unknown as { findView: (el: Element) => EditorView | null }).findView = (el) => EditorView.findFromDOM(el as HTMLElement);

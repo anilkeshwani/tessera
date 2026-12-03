@@ -158,6 +158,36 @@
   display: none;
 }
 
+/* Edges fade out only on the side that has more tabs, driven by the scroll position. */
+@property --tabs-fade-l {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tabs-fade-r {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes tabs-fade-l {
+  to { --tabs-fade-l: 20px; }
+}
+
+@keyframes tabs-fade-r {
+  from { --tabs-fade-r: 20px; }
+  to { --tabs-fade-r: 0px; }
+}
+
+.ws-tabs {
+  scroll-padding-inline: 24px;
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--tabs-fade-l), #000 calc(100% - var(--tabs-fade-r)), transparent 100%);
+  animation: tabs-fade-l linear both, tabs-fade-r linear both;
+  animation-timeline: scroll(self inline);
+  animation-range: 0 20px, calc(100% - 20px) 100%;
+}
+
 .ws-tabstrip-fill {
   flex: 1;
   height: 100%;
@@ -476,8 +506,7 @@
   display: flex;
   gap: 2px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
 .ws-pane-tabs .icon-btn {

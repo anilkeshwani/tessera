@@ -1,3 +1,5 @@
+import { MATH_IN_PARAGRAPH_NOTE, MATH_NOTE } from './math_note';
+
 export const SAMPLE_NOTES: Record<string, string> = {
   'Welcome.md': `---
 tags:
@@ -53,5 +55,7 @@ A footnote reference[^1] points below. ^intro-block
 
 [^1]: Tiles are usually sold by the box.
 `,
+  'Math.md': MATH_NOTE,
+  'MathInParagraph.md': MATH_IN_PARAGRAPH_NOTE,
   'Projects/Alpha.md': `# Alpha\n\nThe first project.\n\n## Budget\n\nUnder control.\n`,
 };

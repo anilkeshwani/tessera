@@ -60,6 +60,12 @@ export class HeaderWidget extends WidgetType {
     return true;
   }
 
+  /** A caret inside the replaced frontmatter would be drawn as tall as the whole widget; a zero-height rect hides it. */
+  coordsAt(dom: HTMLElement): { left: number; right: number; top: number; bottom: number } {
+    const r = dom.getBoundingClientRect();
+    return { left: r.left, right: r.left, top: r.top, bottom: r.top };
+  }
+
   get estimatedHeight(): number {
     return (this.showTitle ? 60 : 0) + (this.showProps && this.yaml !== null ? 40 + this.yaml.split('\n').length * 34 : 0);
   }

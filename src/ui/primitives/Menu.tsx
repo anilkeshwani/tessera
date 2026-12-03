@@ -33,16 +33,19 @@ function MenuPanel(props: PanelProps) {
   const items = () => tidyMenu(props.items);
   const [focus, setFocus] = createSignal(-1);
   const [sub, setSub] = createSignal<{ index: number; x: number; y: number; left: number } | null>(null);
-  const [pos, setPos] = createSignal({ x: props.x, y: props.y, ready: false });
+  // Measured at the origin: a fixed box near the right or bottom edge shrinks or wraps to the space left, which hides its real size.
+  const [pos, setPos] = createSignal({ x: 0, y: 0, ready: false });
 
   onMount(() => {
-    const r = el.getBoundingClientRect();
+    // Layout size: getBoundingClientRect would include the scale of the opening animation.
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     let x = props.x;
     let y = props.y;
     if (x + r.width > vw - 8) x = props.parentLeft !== undefined ? props.parentLeft - r.width + 4 : vw - r.width - 8;
-    if (y + r.height > vh - 8) y = Math.max(8, vh - r.height - 8);
+    // A root menu opens upward from the pointer when it fits there; otherwise any menu slides up to fit.
+    if (y + r.height > vh - 8) y = props.depth === 0 && y - r.height >= 8 ? y - r.height : vh - r.height - 8;
     setPos({ x: Math.max(8, x), y: Math.max(8, y), ready: true });
     if (props.autofocus) {
       el.focus();

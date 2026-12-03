@@ -8,6 +8,8 @@ import {
 } from '../logic/tableModel';
 import { parseWikilinkInner, wikilinkDisplay } from '../syntax/patterns';
 import { lucideIcon } from '../render/icons';
+import { renderMath } from '../render/math';
+import { mathPlugin } from '../render/plugins/math';
 import { ctxOf } from './context';
 import type { MenuItem } from '@/ui/api';
 
@@ -15,7 +17,7 @@ let inlineMd: MarkdownIt | null = null;
 
 /** Inline Markdown of a cell as sanitized HTML, with wikilinks shown as link text. */
 export function renderCellHtml(text: string): string {
-  inlineMd ??= new MarkdownIt({ html: false, linkify: true });
+  inlineMd ??= new MarkdownIt({ html: false, linkify: true }).use(mathPlugin);
   const withLinks = text.replace(/(!?)\[\[([^\]]+)\]\]/g, (_m, bang: string, inner: string) => {
     const p = parseWikilinkInner(inner.replace(/\\\|/g, '|'));
     const shown = bang ? `🖼 ${p.alias ?? p.path}` : wikilinkDisplay(p);
@@ -26,7 +28,12 @@ export function renderCellHtml(text: string): string {
   const restored = html
     .replace(/&lt;a class=&quot;internal-link&quot; data-href=&quot;(.*?)&quot;&gt;(.*?)&lt;\/a&gt;/g, '<a class="internal-link" data-href="$1">$2</a>')
     .replace(/&lt;mark&gt;(.*?)&lt;\/mark&gt;/g, '<mark>$1</mark>');
-  return DOMPurify.sanitize(restored, { ALLOWED_ATTR: ['class', 'data-href', 'href', 'title'] });
+  return DOMPurify.sanitize(restored, { ALLOWED_ATTR: ['class', 'data-href', 'data-tex', 'href', 'title'] });
+}
+
+/** Typesets the `$tex$` spans of a cell and tells CodeMirror the widget height changed. */
+function typesetCell(cell: HTMLElement, view: EditorView): void {
+  for (const m of cell.querySelectorAll<HTMLElement>('.md-math[data-tex]')) void renderMath(m.dataset.tex ?? '', m, false).then(() => view.requestMeasure());
 }
 
 interface TableController {
@@ -174,6 +181,7 @@ export class TableWidget extends WidgetType {
       editor.dataset.row = String(row);
       editor.dataset.col = String(col);
       editor.innerHTML = renderCellHtml(text);
+      typesetCell(editor, view);
       editor.addEventListener('focus', () => {
         const raw = row < 0 ? ctl.model.header[col] : ctl.model.rows[row]?.[col] ?? '';
         if (editor.textContent !== raw) editor.textContent = raw;
@@ -182,6 +190,7 @@ export class TableWidget extends WidgetType {
       editor.addEventListener('blur', () => {
         const raw = row < 0 ? ctl.model.header[col] : ctl.model.rows[row]?.[col] ?? '';
         editor.innerHTML = renderCellHtml(raw);
+        typesetCell(editor, view);
         wrap.classList.remove('is-editing');
       });
       editor.addEventListener('input', () => {
