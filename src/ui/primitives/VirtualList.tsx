@@ -1,7 +1,8 @@
-import { createMemo, createSignal, For, onCleanup, onMount, type JSX } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 
 export interface VirtualListHandle {
-  scrollToIndex(index: number, align?: 'auto' | 'center' | 'start'): void;
+  /** `topInset` is the height in px of anything pinned over the top of the viewport (sticky rows). */
+  scrollToIndex(index: number, align?: 'auto' | 'center' | 'start', topInset?: number): void;
   element: HTMLDivElement;
 }
 
@@ -25,6 +26,11 @@ export interface VirtualListProps<T> {
   tabIndex?: number;
   onKeyDown?: (e: KeyboardEvent) => void;
   'aria-label'?: string;
+  /**
+   * Content pinned to the top of the viewport (`position: sticky` inside the scroller, so wheel
+   * events over it scroll the list natively). It receives the current scroll offset.
+   */
+  overlay?: (scrollTop: () => number) => JSX.Element;
 }
 
 /**
@@ -120,13 +126,13 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
     });
     props.ref?.({
       element: el,
-      scrollToIndex(index, align = 'auto') {
+      scrollToIndex(index, align = 'auto', topInset = 0) {
         const h = heightOf(index);
         const at = pad() + top(index);
         const view = el.clientHeight;
-        if (align === 'start') el.scrollTop = at;
+        if (align === 'start') el.scrollTop = at - topInset;
         else if (align === 'center') el.scrollTop = at - view / 2 + h / 2;
-        else if (at < el.scrollTop) el.scrollTop = at;
+        else if (at - topInset < el.scrollTop) el.scrollTop = at - topInset;
         else if (at + h > el.scrollTop + view) el.scrollTop = at + h - view;
         setScrollTop(el.scrollTop);
       },
@@ -144,6 +150,7 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
       aria-label={props['aria-label']}
     >
       <div class="vlist-sizer" style={{ height: `${top(props.items.length) + pad() * 2}px` }}>
+        <Show when={props.overlay}>{(overlay) => <div class="vlist-overlay">{overlay()(scrollTop)}</div>}</Show>
         <For each={rows()}>
           {(row) => {
             // Reading rows() re-evaluates the position when the window shifts.

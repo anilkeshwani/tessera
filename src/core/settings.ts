@@ -63,14 +63,21 @@ export interface Settings {
     /** Path prefixes hidden from search, graph and switcher. */
     excluded: string[];
     showAllExtensions: boolean;
+    /** Pin the open folders' rows to the top of the file explorer while scrolling inside them. */
+    stickyFolders: boolean;
   };
   dailyNotes: { format: string; folder: string; template: string; openOnStartup: boolean };
   templates: { folder: string; dateFormat: string; timeFormat: string };
   uniqueNote: { folder: string; template: string; format: string };
   /** Feature id -> enabled. Missing means the feature default. */
   features: Record<string, boolean>;
-  /** Command id -> hotkey strings ("Mod+Shift+P"). */
+  /**
+   * Legacy command id -> hotkey strings ("Mod+Shift+P"). Keybindings live in `.tessera/keybindings.json`;
+   * entries found here are migrated into that file at startup and cleared.
+   */
   hotkeys: Record<string, string[]>;
+  /** Keymap preset applied between the defaults and the user's keybindings. */
+  keymapPreset: 'tessera' | 'obsidian';
   /** Free-form per-feature data ("graph", "bookmarks", plugin ids). */
   data: Record<string, unknown>;
 }
@@ -90,13 +97,14 @@ export const DEFAULT_SETTINGS: Settings = {
   files: {
     newFileLocation: 'root', newFileFolder: '', newLinkFormat: 'shortest', useWikilinks: true,
     attachmentLocation: 'root', attachmentFolder: '', alwaysUpdateLinks: true, trash: 'system',
-    confirmDelete: true, excluded: [], showAllExtensions: false,
+    confirmDelete: true, excluded: [], showAllExtensions: false, stickyFolders: true,
   },
   dailyNotes: { format: 'YYYY-MM-DD', folder: '', template: '', openOnStartup: false },
   templates: { folder: '', dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm' },
   uniqueNote: { folder: '', template: '', format: 'YYYYMMDDHHmm' },
   features: {},
   hotkeys: {},
+  keymapPreset: 'tessera',
   data: {},
 };
 

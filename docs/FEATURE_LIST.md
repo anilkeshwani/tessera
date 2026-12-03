@@ -12,6 +12,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 |---|---|---|
 | Obsidian-format vaults (Markdown, wikilinks, embeds, tags, frontmatter, block ids) | Built | Reads and writes the same files; Tessera's own config lives in `.tessera/` |
 | File explorer: create, rename, move, delete, drag and drop, multi-select, sort | Built | Virtualized list |
+| Sticky folders in the file explorer | Built | Open folder and its parents stay pinned while scrolling inside them, up to 7 levels; toggle in Settings, Files and links |
 | Link updates on rename and move | Built | |
 | File recovery (snapshots) | Built | |
 | External edits merged into open notes | Built | Three-way merge; under review |

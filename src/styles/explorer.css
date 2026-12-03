@@ -131,6 +131,33 @@
   font-size: var(--font-size-ui);
 }
 
+/* Pinned folder rows. The overlay wrapper is `position: sticky` inside the scroller, so the wheel scrolls the list natively. */
+.fx-sticky {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+}
+
+/* Opaque card behind the rows; it reaches over the list's side padding. */
+.fx-sticky::before {
+  content: '';
+  position: absolute;
+  inset: 0 -6px;
+  z-index: -1;
+  background: var(--fx-sticky-bg, var(--chrome-bg));
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 3px 6px -3px rgb(0 0 0 / 0.18);
+}
+
+.fx-sticky-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
 .fx-empty {
   display: flex;
   flex-direction: column;

@@ -65,6 +65,9 @@ export default function FilesTab(props: { app: App }) {
       <SettingRow name="Show all file extensions" description="Markdown files always hide their extension.">
         <Toggle value={f().showAllExtensions} onChange={(v) => s.set('files', 'showAllExtensions', v)} label="Show all file extensions" />
       </SettingRow>
+      <SettingRow name="Sticky folders in file explorer" description="Keeps the open folder and its parents pinned at the top of the explorer while you scroll inside them.">
+        <Toggle value={f().stickyFolders} onChange={(v) => s.set('files', 'stickyFolders', v)} label="Sticky folders in file explorer" />
+      </SettingRow>
       <SettingRow name="Excluded files" description="Paths that rank lowest in the quick switcher and are left out of search and graph." vertical>
         <div class="settings-list">
           <For each={f().excluded}>
