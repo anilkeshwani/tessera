@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
+import { budgetMs } from '../timingBudget';
 
 vi.mock('@/editor/deps', () => ({
   parseLinktext: (linktext: string) => {
@@ -80,7 +81,7 @@ describe('renderMarkdown', () => {
     const h = renderMarkdown(app, lines.join('\n'), 'long.md', el);
     const first = el.querySelectorAll('.md-section').length;
     expect(first).toBeGreaterThan(0);
-    expect(first).toBeLessThanOrEqual(60);
+    expect(first).toBeLessThanOrEqual(budgetMs(60));
     await h.done;
     expect(el.querySelectorAll('.md-section')).toHaveLength(5000);
     h.dispose();

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // KaTeX, PDF, code-block languages) go to assets/lazy/. The service worker leaves them out of the
 // install-time precache and caches each one when it is first fetched. Chunks holding core libraries
 // stay in the precache, since the shell or the editor may import them statically.
-const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer)\//;
+const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer|@capacitor)\//;
 const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id)));
 
@@ -45,12 +45,12 @@ export default defineConfig(({ mode }) => {
             }),
           ]),
     ],
-    // Mermaid ships its own KaTeX; one copy is enough.
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
         ...(shell ? { 'virtual:pwa-register': fileURLToPath(new URL('./src/platform/pwaRegisterStub.ts', import.meta.url)) } : {}),
       },
+      // Mermaid ships its own KaTeX; one copy is enough.
       dedupe: ['katex'],
     },
     define: { __SHELL__: JSON.stringify(shell ? mode : 'web') },

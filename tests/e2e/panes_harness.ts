@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 /** PANES_DIST points at a build that includes the pane features when the lead has not registered them yet. */
-const DIST = join(process.cwd(), process.env.PANES_DIST ?? 'dist');
+const DIST = process.env.TESSERA_DIST ?? join(process.cwd(), process.env.PANES_DIST ?? 'dist');
 export const ORIGIN = 'http://localhost:4173';
 
 const TYPES: Record<string, string> = {
@@ -24,6 +24,8 @@ export const test = base.extend<{ app: Page }>({
         await route.fulfill({ status: 404, body: 'not found' });
       }
     });
+    // CPU_THROTTLE=4 slows the page's CPU to reproduce timing races seen on slower CI runners.
+    if (process.env.CPU_THROTTLE) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU_THROTTLE) });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await use(page);
@@ -47,7 +49,11 @@ export async function seed(page: Page, files: Record<string, string>): Promise<v
     for (const [p, t] of Object.entries(f)) if (!app.vault.exists(p)) await app.vault.create(p, t);
   }, files);
   // Wait for the index to see the files before panes read it.
-  await page.waitForTimeout(400);
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.metadata.ready;
+    await (app.metadata as unknown as { idle?: () => Promise<void> }).idle?.();
+  });
 }
 
 export async function reveal(page: Page, pane: string): Promise<void> {

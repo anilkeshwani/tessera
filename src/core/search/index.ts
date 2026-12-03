@@ -10,28 +10,41 @@ import type { SearchEngine, SearchOptions, SearchResult } from './types';
 
 export { parseQuery, validateQuery, type QueryNode } from './query';
 
-const BATCH = 200;
+const BATCH = 500;
 
 function hasText(path: string): boolean {
   return isMarkdown(path) || path.toLowerCase().endsWith('.canvas');
 }
 
-function connect(onReply: (r: SearchReply) => void): { send: (m: SearchRequest) => void; dispose: () => void } {
+interface Backend {
+  kind: 'worker' | 'thread';
+  send: (m: SearchRequest) => void;
+  dispose: () => void;
+}
+
+function connect(onReply: (r: SearchReply) => void, onFail: () => void): Backend {
   if (typeof Worker !== 'undefined') {
     try {
       const w = new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (ev: MessageEvent<SearchReply>) => onReply(ev.data);
-      return { send: (m) => w.postMessage(m), dispose: () => w.terminate() };
+      // A worker that fails to load would otherwise leave every query pending forever.
+      w.onerror = () => onFail();
+      return { kind: 'worker', send: (m) => w.postMessage(m), dispose: () => w.terminate() };
     } catch {
       // Fall through to the in-thread host.
     }
   }
-  const handle = createSearchHost(onReply);
-  return { send: handle, dispose() {} };
+  return inThread(onReply);
+}
+
+function inThread(onReply: (r: SearchReply) => void): Backend {
+  return { kind: 'thread', send: createSearchHost(onReply), dispose() {} };
 }
 
 class SearchEngineImpl implements SearchEngine {
-  private backend: ReturnType<typeof connect>;
+  private backend: Backend;
+  /** Read by the perf test: where queries run and how many ran. */
+  readonly stats = { backend: 'worker' as Backend['kind'], queries: 0 };
   private pending = new Map<number, (r: SearchResult[]) => void>();
   private seq = 0;
   private withText = new Set<string>();
@@ -40,13 +53,25 @@ class SearchEngineImpl implements SearchEngine {
   private shared: boolean;
 
   constructor(private vault: Vault, private metadata: MetadataCache, private settings: SettingsStore) {
-    this.backend = connect((r) => {
+    const onReply = (r: SearchReply) => {
       const resolve = this.pending.get(r.id);
       if (!resolve) return;
       this.pending.delete(r.id);
       if (r.error) console.warn('search failed', r.error);
       resolve(r.results);
+    };
+    this.backend = connect(onReply, () => {
+      console.warn('search worker failed, searching on the main thread');
+      this.backend.dispose();
+      this.backend = inThread(onReply);
+      this.stats.backend = 'thread';
+      for (const resolve of this.pending.values()) resolve([]);
+      this.pending.clear();
+      this.withText.clear();
+      this.loading = null;
+      void this.ensureLoaded();
     });
+    this.stats.backend = this.backend.kind;
     const unsubText = subscribeIndexedText(metadata, (items) => {
       const out: DocInput[] = [];
       for (const it of items) {
@@ -90,7 +115,10 @@ class SearchEngineImpl implements SearchEngine {
   }
 
   private async readInto(entries: VaultEntry[]): Promise<void> {
-    const texts = await this.vault.fs.readTextMany(entries.map((e) => e.path));
+    this.sendTexts(entries, await this.vault.fs.readTextMany(entries.map((e) => e.path)));
+  }
+
+  private sendTexts(entries: VaultEntry[], texts: (string | null)[]): void {
     const items: DocInput[] = [];
     entries.forEach((e, i) => {
       if (texts[i] === null) return;
@@ -106,10 +134,28 @@ class SearchEngineImpl implements SearchEngine {
       const files = this.vault.files();
       const items: DocInput[] = files.map((f) => ({ path: f.path, mtime: f.stat.mtime, ctime: f.stat.ctime }));
       for (let i = 0; i < items.length; i += 2000) this.backend.send({ type: 'set', items: items.slice(i, i + 2000) });
-      const missing = files.filter((f) => hasText(f.path) && !this.withText.has(f.path));
-      for (let i = 0; i < missing.length; i += BATCH) await this.readInto(missing.slice(i, i + BATCH));
+      await this.readPipelined(files.filter((f) => hasText(f.path) && !this.withText.has(f.path)));
     })();
     return this.loading;
+  }
+
+  /** Reads and sends texts in batches; the next batch is read while the current one is sent. */
+  private async readPipelined(entries: VaultEntry[]): Promise<void> {
+    const read = (i: number) => {
+      if (i >= entries.length) return null;
+      const batch = entries.slice(i, i + BATCH);
+      const mtimes = batch.map((e) => e.stat.mtime);
+      return this.vault.fs.readTextMany(batch.map((f) => f.path)).then((texts) =>
+        // A note modified meanwhile was re-read through the metadata feed; keep that newer text.
+        texts.map((t, k) => (batch[k].stat.mtime === mtimes[k] ? t : null)),
+      );
+    };
+    let next = read(0);
+    for (let i = 0; i < entries.length; i += BATCH) {
+      const texts = await next!;
+      next = read(i + BATCH);
+      this.sendTexts(entries.slice(i, i + BATCH), texts);
+    }
   }
 
   async search(query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
@@ -119,6 +165,7 @@ class SearchEngineImpl implements SearchEngine {
     if (!query.trim() || validateQuery(query) !== null) return [];
     await this.ensureLoaded();
     if (id !== this.seq) return [];
+    this.stats.queries++;
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
       this.backend.send({ type: 'query', id, query, options: { ...options, excluded: [...this.settings.store.files.excluded] } });

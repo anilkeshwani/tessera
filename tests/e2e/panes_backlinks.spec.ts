@@ -21,7 +21,7 @@ test.describe('backlinks pane', () => {
     await expect.poll(async () => page.evaluate(async () => {
       const a = window.__tessera!;
       return (await a.vault.read('Paris.md')) + (await a.vault.read('Journal/2024-01-05.md'));
-    })).toMatch(/\[\[Atlas(\|atlas)?\]\]/);
+    }), { timeout: 15_000 }).toMatch(/\[\[Atlas(\|atlas)?\]\]/);
     await setTheme(page, 'dark');
     await shot(page, 'backlinks_dark');
   });

@@ -2,7 +2,7 @@ import { parseYaml, splitFrontmatter } from '../frontmatter';
 import type { FileCache, FootnoteRef, LinkRef, Pos, SectionRef, SectionType } from './types';
 
 /** Bumped whenever parser output changes, so persisted caches from older versions are reparsed. */
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 interface Item {
   indent: number;
@@ -125,6 +125,8 @@ class Parser {
       target = inner.slice(0, inner[bar - 1] === '\\' ? bar - 1 : bar);
       display = inner.slice(bar + 1);
     }
+    // A backslash before "#" is an escape, as before "|" in table cells: "[[Note\#Heading]]".
+    target = target.replace(/\\#/g, '#');
     const hash = target.indexOf('#');
     const path = (hash < 0 ? target : target.slice(0, hash)).trim();
     const subpath = hash < 0 ? '' : target.slice(hash).trim();

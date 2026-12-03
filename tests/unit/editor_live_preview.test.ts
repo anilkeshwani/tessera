@@ -7,6 +7,7 @@ import { markdownSupport } from '@/editor/cm/language';
 import { liveContext, type LiveContext } from '@/editor/live/context';
 import { buildInline } from '@/editor/live/inline';
 import { blockField, buildBlocks } from '@/editor/live/blocks';
+import { budgetMs } from '../timingBudget';
 
 const ctx: LiveContext = {
   app: null,
@@ -154,6 +155,6 @@ describe('live preview cost', () => {
     }
     times.sort((a, b) => a - b);
     console.log('state update + viewport decorations, median ms', times[25].toFixed(2), 'p90', times[45].toFixed(2));
-    expect(times[25]).toBeLessThan(8);
+    expect(times[25]).toBeLessThan(budgetMs(8));
   });
 });

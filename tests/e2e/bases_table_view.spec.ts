@@ -43,6 +43,13 @@ const test = base.extend<{ page: import('@playwright/test').Page }>({
   },
 });
 
+// This build has no PWA plugin, so the service worker registration module gets a stub.
+const pwaStub: Plugin = {
+  name: 'pwa-register-stub',
+  resolveId: (id) => (id === 'virtual:pwa-register' ? '\0pwa-register-stub' : null),
+  load: (id) => (id === '\0pwa-register-stub' ? 'export function registerSW() { return () => Promise.resolve(); }' : null),
+};
+
 test.beforeAll(async () => {
   test.setTimeout(180_000);
   await build({
@@ -50,7 +57,7 @@ test.beforeAll(async () => {
     configFile: false,
     logLevel: 'error',
     base: '/',
-    plugins: [solid(), appendBases],
+    plugins: [solid(), appendBases, pwaStub],
     resolve: { alias: { '@': join(ROOT, 'src') } },
     define: { __SHELL__: JSON.stringify('web') },
     worker: { format: 'es' },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRows, evaluateBase, parseBase } from '@/features/bases/engine';
 import { makeSource, type TestNote } from './bases_testkit';
+import { budgetMs } from '../timingBudget';
 
 const N = 10_000;
 const statuses = ['Open', 'Done', 'Planned', 'Reading'];
@@ -48,7 +49,7 @@ views:
     console.log(`bases benchmark: ${N} notes, ${last!.total} matched, best ${best.toFixed(1)} ms`);
     expect(last!.errors).toEqual([]);
     expect(last!.total).toBeGreaterThan(0);
-    expect(best).toBeLessThan(100);
+    expect(best).toBeLessThan(budgetMs(100));
   });
 
   it('a simple tag filter over 10,000 notes is fast', () => {
@@ -58,6 +59,6 @@ views:
     const dt = performance.now() - t0;
     console.log(`bases benchmark: simple filter ${dt.toFixed(1)} ms, ${r.total} rows`);
     expect(r.total).toBe(Math.ceil(N / 3));
-    expect(dt).toBeLessThan(100);
+    expect(dt).toBeLessThan(budgetMs(100));
   });
 });

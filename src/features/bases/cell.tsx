@@ -30,7 +30,7 @@ export function VaultImage(props: { app: App; value: Value; sourcePath: string; 
       }
     },
   );
-  return <Show when={url()}>{(u) => <img class={props.class ?? 'bs-img'} src={u()} alt={props.alt ?? ''} loading="lazy" draggable={false} />}</Show>;
+  return <Show when={url()}>{(u) => <img class={props.class ?? 'bs-img'} src={u()} alt={props.alt ?? ''} loading="lazy" decoding="async" draggable={false} />}</Show>;
 }
 
 function app_resolve(app: App, target: string, from: string): string | null {

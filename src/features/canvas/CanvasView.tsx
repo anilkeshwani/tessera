@@ -180,9 +180,11 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
     document.addEventListener('paste', onPaste);
     const onKeyUp = (e: KeyboardEvent) => e.key === ' ' && setSpaceDown(false);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', () => setSpaceDown(false));
+    const onBlur = () => setSpaceDown(false);
+    window.addEventListener('blur', onBlur);
     onCleanup(() => {
       ro.disconnect();
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('copy', onCopy);
       document.removeEventListener('cut', onCut);
       document.removeEventListener('paste', onPaste);

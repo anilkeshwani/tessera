@@ -41,15 +41,10 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
     const end = Math.min(props.items.length, Math.ceil((scrollTop() - pad() + height()) / h) + overscan());
     return { start, end };
   });
-  // Rows are keyed by item identity, so a row's DOM survives while it stays in view.
-  // Primitive items (which may repeat) get a fresh row per render.
-  let rowCache = new WeakMap<object, { item: T; index: number }>();
-  let lastItems: T[] | null = null;
+  // Rows are keyed by item identity, so a row's DOM survives while it stays in view, also across
+  // a new items array that reuses item objects. Primitive items (which may repeat) get a fresh row per render.
+  const rowCache = new WeakMap<object, { item: T; index: number }>();
   const rows = createMemo(() => {
-    if (props.items !== lastItems) {
-      rowCache = new WeakMap();
-      lastItems = props.items;
-    }
     const { start, end } = range();
     const out: { item: T; index: number }[] = [];
     for (let i = start; i < end; i++) {

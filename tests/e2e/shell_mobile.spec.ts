@@ -50,14 +50,19 @@ test.describe('mobile shell', () => {
   test('marks the body and lifts the toolbar above the keyboard inset', async ({ app: page }) => {
     await boot(page);
     await expect(page.locator('body')).toHaveClass(/is-mobile/);
-    const bottom = () => page.evaluate(() => {
+    // One synchronous measurement: a visualViewport resize between two round trips (the emulated
+    // viewport settling after boot, common on slower runners) would reset the inset to 0.
+    const lift = await page.evaluate(() => {
       const slot = document.getElementById('mobile-toolbar-slot')!;
+      const root = document.querySelector('.ws-root') as HTMLElement;
       slot.classList.add('is-visible');
-      return slot.getBoundingClientRect().bottom;
+      const before = slot.getBoundingClientRect().bottom;
+      root.style.setProperty('--keyboard-inset', '300px');
+      const after = slot.getBoundingClientRect().bottom;
+      root.style.setProperty('--keyboard-inset', '0px');
+      return before - after;
     });
-    const before = await bottom();
-    await page.evaluate(() => (document.querySelector('.ws-root') as HTMLElement).style.setProperty('--keyboard-inset', '300px'));
-    expect(before - (await bottom())).toBeCloseTo(300, 0);
+    expect(lift).toBeCloseTo(300, 0);
   });
 
   test('left drawer opens from the top bar and opens a file', async ({ app: page }) => {
