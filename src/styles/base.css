@@ -15,7 +15,7 @@
   --keyboard-inset: 0px;
   --mobile-topbar-height: 52px;
   --mobile-navbar-height: 56px;
-  --focus-ring: 0 0 0 2px hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.45);
+  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
   --chrome-bg: var(--bg-secondary);
   --tile-bg: var(--bg-primary);
   --tile-border: color-mix(in srgb, var(--border) 85%, transparent);
@@ -166,4 +166,9 @@ body.is-resizing-row * {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
   }
+}
+
+/* Programming ligatures are off when the setting is. Fonts without ligatures are unaffected either way. */
+html.mono-ligatures-off :is(code, pre, kbd, samp, .cmt-code, .cmt-math, .cmt-frontmatter, .lp-code-line, .lp-math-src, .lp-math-src-line, .lp-table-raw, .bs-raw, .md-code-block, .md-code-block *) {
+  font-variant-ligatures: none;
 }

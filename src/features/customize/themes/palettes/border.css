@@ -1,0 +1,115 @@
+/* Border: original bordered-card theme. Palette values chosen by Tessera; the layout idea follows the community theme Border by Akifyss (MIT, https://github.com/Akifyss/obsidian-border). No CSS copied. */
+.theme-light {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f7f8fd;
+  --bg-tertiary: #eef1fa;
+  --bg-elevated: #ffffff;
+  --bg-hover: color-mix(in srgb, var(--text-normal) 7%, transparent);
+  --bg-active: color-mix(in srgb, var(--text-normal) 12%, transparent);
+  --bg-overlay: rgb(30 35 60 / 0.3);
+  --border: #e1e6f3;
+  --border-strong: #c3cbe3;
+  --text-normal: #1f2330;
+  --text-muted: #565c72;
+  --text-faint: #8b91a8;
+  --text-accent: var(--accent-link, #4a5adb);
+  --text-error: #c92e45;
+  --text-success: #1b7f4c;
+  --text-warning: #a35f00;
+  --text-selection: rgb(79 95 224 / 0.2);
+  --text-highlight: rgb(255 200 0 / 0.4);
+  --code-bg: #f3f5fc;
+  --accent: #4f5fe0;
+  --accent-hover: color-mix(in srgb, var(--accent) 84%, var(--text-normal));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --on-accent: #ffffff;
+  --chrome-bg: #e8edf9;
+  --tile-bg: var(--bg-primary);
+  --tile-border: #cdd5ea;
+  --tab-active-bg: #eef1fa;
+  --color-red: #c92e45;
+  --color-orange: #b85a12;
+  --color-yellow: #936c00;
+  --color-green: #1b7f4c;
+  --color-cyan: #117a8a;
+  --color-blue: #2b66d9;
+  --color-purple: #7048d0;
+  --color-pink: #c2377f;
+  --syntax-comment: #565c72;
+  --shadow-s: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-m: 0 4px 16px rgb(0 0 0 / 0.12);
+  --shadow-l: 0 12px 40px rgb(0 0 0 / 0.2);
+  --grout: 10px;
+  --tile-radius: 14px;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+}
+.theme-dark {
+  --bg-primary: #1a1d27;
+  --bg-secondary: #171a23;
+  --bg-tertiary: #252a39;
+  --bg-elevated: #20242f;
+  --bg-hover: color-mix(in srgb, var(--text-normal) 7%, transparent);
+  --bg-active: color-mix(in srgb, var(--text-normal) 12%, transparent);
+  --bg-overlay: rgb(0 0 0 / 0.55);
+  --border: #2a2f3f;
+  --border-strong: #3f465c;
+  --text-normal: #e4e7f2;
+  --text-muted: #9ba2ba;
+  --text-faint: #6f768f;
+  --text-accent: var(--accent-link, #93a1ff);
+  --text-error: #ff7a8a;
+  --text-success: #5fd394;
+  --text-warning: #e5b25d;
+  --text-selection: rgb(124 140 248 / 0.3);
+  --text-highlight: rgb(230 190 80 / 0.28);
+  --code-bg: #14161e;
+  --accent: #7c8cf8;
+  --accent-hover: color-mix(in srgb, var(--accent) 84%, var(--text-normal));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --on-accent: #101320;
+  --chrome-bg: #11131a;
+  --tile-bg: var(--bg-primary);
+  --tile-border: #323849;
+  --tab-active-bg: #252a39;
+  --color-red: #ff7a8a;
+  --color-orange: #f0a05c;
+  --color-yellow: #e6c05a;
+  --color-green: #5fd394;
+  --color-cyan: #4ccfdc;
+  --color-blue: #6aa2ff;
+  --color-purple: #a98cff;
+  --color-pink: #f08bc3;
+  --syntax-comment: #9ba2ba;
+  --shadow-s: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-m: 0 4px 16px rgb(0 0 0 / 0.45);
+  --shadow-l: 0 12px 40px rgb(0 0 0 / 0.6);
+  --grout: 10px;
+  --tile-radius: 14px;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+}
+:root {
+  --font-interface: Inter, var(--font-interface-default);
+  --font-text: Inter, var(--font-text-default);
+}
+
+/* Sidebars become cards like the note tiles. */
+.ws-sidebar-inner {
+  box-sizing: border-box;
+  height: calc(100% - var(--grout));
+  margin-top: var(--grout);
+  padding-top: 0;
+  border: 1px solid var(--tile-border);
+  border-radius: var(--tile-radius);
+  background: var(--tile-bg);
+  overflow: hidden;
+}
+.ws-sidebar.is-right .ws-sidebar-inner {
+  margin-right: var(--grout);
+}
+.ws-status {
+  background: transparent;
+}

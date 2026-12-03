@@ -35,6 +35,25 @@
   --accent-hover: hsl(var(--accent-h) var(--accent-s) calc(var(--accent-l) + 5%));
   --accent-soft: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.14);
   --on-accent: #fff;
+  --on-error: #fff;
+  --toggle-knob: #fff;
+
+  /* Code colors. Themes set these for their own syntax palette; the defaults follow the extended colors. */
+  --syntax-keyword: var(--color-purple);
+  --syntax-string: var(--color-green);
+  --syntax-number: var(--color-orange);
+  --syntax-atom: var(--color-orange);
+  --syntax-regexp: var(--color-cyan);
+  --syntax-comment: var(--text-faint);
+  --syntax-function: var(--color-blue);
+  --syntax-property: var(--color-cyan);
+  --syntax-type: var(--color-yellow);
+  --syntax-tag: var(--color-red);
+  --syntax-attr: var(--color-orange);
+  --syntax-attrval: var(--color-green);
+  --syntax-variable: var(--text-normal);
+  --syntax-operator: var(--text-muted);
+  --syntax-special: var(--color-pink);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

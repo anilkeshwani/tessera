@@ -1,3 +1,4 @@
+import { createSignal, type Accessor } from 'solid-js';
 import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/store';
 import type { VaultFS } from './fs/VaultFS';
 import type { TrashMode } from './vault';
@@ -5,13 +6,21 @@ import type { TrashMode } from './vault';
 export interface Settings {
   appearance: {
     theme: 'system' | 'light' | 'dark';
-    /** CSS color for the accent, e.g. "#7c5cff". */
+    /**
+     * Explicit accent as a hex color, e.g. "#7c5cff". Empty means the theme supplies the accent.
+     * "#6c5ce7", the former default, is also treated as unset so old settings files follow themes.
+     */
     accent: string;
     /** Base font size in px for note text. */
     fontSize: number;
+    /** CSS font-family list for the interface. Empty means the theme or system default. */
     interfaceFont: string;
+    /** Same for note text in editing and reading views. */
     textFont: string;
+    /** Same for code. */
     monoFont: string;
+    /** Programming ligatures in monospace text, for fonts that have them (Fira Code, JetBrains Mono). */
+    monoLigatures: boolean;
     /** Active theme: "" for the default, "builtin:<id>", "<name>" from `.tessera/themes` or "obsidian:<name>". */
     themeName: string;
     /** Enabled CSS snippets: "<name>" from `.tessera/snippets` or "obsidian:<name>". */
@@ -68,7 +77,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   appearance: {
-    theme: 'system', accent: '#6c5ce7', fontSize: 16, interfaceFont: '', textFont: '', monoFont: '',
+    theme: 'system', accent: '', fontSize: 16, interfaceFont: '', textFont: '', monoFont: '', monoLigatures: true,
     themeName: '', snippets: [], readableLineLength: true, showInlineTitle: true, showRibbon: true,
     showStatusBar: true, showTabTitleBar: true,
   },
@@ -112,7 +121,17 @@ export class SettingsStore {
   readonly store: Settings;
   private setStore: SetStoreFunction<Settings>;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** True once a setting changed since the last write, so opening a vault never rewrites an untouched file. */
+  private dirty = false;
   private listeners = new Set<() => void>();
+  private previewSignal = createSignal<string | null>(null);
+
+  /** Theme key shown by hover preview, not saved. `null` when no preview is active. */
+  readonly themePreview: Accessor<string | null> = this.previewSignal[0];
+
+  setThemePreview(key: string | null): void {
+    this.previewSignal[1](key);
+  }
 
   constructor(private fs: VaultFS, private file = `${CONFIG_DIR}/settings.json`) {
     [this.store, this.setStore] = createStore<Settings>(structuredClone(DEFAULT_SETTINGS));
@@ -151,6 +170,7 @@ export class SettingsStore {
   }
 
   private scheduleSave(): void {
+    this.dirty = true;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 400);
   }
@@ -158,6 +178,8 @@ export class SettingsStore {
   async flush(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
+    if (!this.dirty) return;
+    this.dirty = false;
     try {
       await this.fs.writeText(this.file, JSON.stringify(unwrap(this.store), null, 2));
     } catch (err) {

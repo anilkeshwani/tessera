@@ -1,5 +1,7 @@
 import { createEffect, createSignal, untrack, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
+import { loadBundledFont } from '@/ui/fonts';
+import { builtinThemeMeta } from '@/ui/themeCatalog';
 import { COMPAT_CSS } from './compat';
 import { discoverThemes, prepareCss, type ThemeInfo } from './themes';
 
@@ -66,6 +68,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement; c
     await ready;
     const css = await cssFor(key);
     if (disposed || t !== token) return;
+    for (const family of builtinThemeMeta(key.replace(/^builtin:/, ''))?.fonts ?? []) if (key.startsWith('builtin:')) void loadBundledFont(family);
     if (el.theme.textContent !== css) el.theme.textContent = css;
   }
 
@@ -102,14 +105,17 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement; c
     },
     apply(key) {
       previewing = null;
+      app.settings.setThemePreview(null);
       app.settings.set('appearance', 'themeName', key);
     },
     preview(key) {
       previewing = key;
+      app.settings.setThemePreview(key);
       void show(key ?? untrack(active));
     },
     dispose() {
       disposed = true;
+      app.settings.setThemePreview(null);
       window.removeEventListener('focus', onFocus);
       el.theme.textContent = '';
       el.compat.textContent = '';

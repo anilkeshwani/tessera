@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BUILTIN_THEME_META } from '@/ui/themeCatalog';
 import { MemoryFS } from '@/core/fs/memory';
 import { BUILTIN_THEMES } from '@/features/customize/themes/builtin';
 import { COMPAT_CSS, bridgeFor, VAR_PAIRS } from '@/features/customize/themes/compat';
@@ -39,11 +40,15 @@ function block(css: string, selector: string): Record<string, string> {
 // The accent hues offered by the appearance tab's swatches, plus a sweep of the color wheel.
 const HUES = [248, 218, 181, 144, 34, 4, 330, 220, ...Array.from({ length: 24 }, (_, i) => i * 15)];
 
+// The palette themes are checked against their own colors in tests/e2e/themes_fonts.spec.ts.
+const ACCENT_TINTED = new Set(['paper', 'contrast', 'dusk']);
+const cssOf = async (id: string) => BUILTIN_THEMES.find((t) => t.id === id)!.load();
+
 describe('built-in themes: WCAG AA contrast', () => {
-  for (const theme of BUILTIN_THEMES) {
+  for (const theme of BUILTIN_THEMES.filter((t) => ACCENT_TINTED.has(t.id))) {
     for (const scheme of ['.theme-light', '.theme-dark'] as const) {
-      it(`${theme.name} ${scheme}`, () => {
-        const vars = block(theme.css, scheme);
+      it(`${theme.name} ${scheme}`, async () => {
+        const vars = block(await theme.load(), scheme);
         const min = theme.id === 'contrast' ? 7 : 4.5;
         for (const hue of HUES) {
           const color = (name: string) => {
@@ -64,10 +69,10 @@ describe('built-in themes: WCAG AA contrast', () => {
       });
     }
   }
-  it('high contrast also keeps the extended colors readable', () => {
-    const t = BUILTIN_THEMES.find((x) => x.id === 'contrast')!;
+  it('high contrast also keeps the extended colors readable', async () => {
+    const css = await cssOf('contrast');
     for (const scheme of ['.theme-light', '.theme-dark']) {
-      const vars = block(t.css, scheme);
+      const vars = block(css, scheme);
       const bgc = parseColor(vars['--bg-primary'], 0)!;
       for (const name of ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink']) {
         expect(ratio(parseColor(vars[`--color-${name}`], 0)!, bgc), `${scheme} --color-${name}`).toBeGreaterThanOrEqual(4.5);
@@ -75,9 +80,13 @@ describe('built-in themes: WCAG AA contrast', () => {
     }
   });
 
-  it('every theme defines the full text and surface set for both schemes', () => {
+  it('every theme defines the full text and surface set for each scheme it supports', async () => {
     const need = ['--bg-primary', '--bg-secondary', '--bg-tertiary', '--text-normal', '--text-muted', '--text-faint', '--text-accent', '--border', '--code-bg', '--chrome-bg', '--tile-border', '--tab-active-bg'];
-    for (const t of BUILTIN_THEMES) for (const s of ['.theme-light', '.theme-dark']) for (const n of need) expect(block(t.css, s)[n], `${t.id} ${s} ${n}`).toBeTruthy();
+    for (const t of BUILTIN_THEMES) {
+      const css = await t.load();
+      const meta = BUILTIN_THEME_META.find((m) => m.id === t.id)!;
+      for (const mode of meta.modes) for (const n of need) expect(block(css, `.theme-${mode}`)[n], `${t.id} ${mode} ${n}`).toBeTruthy();
+    }
   });
 });
 
@@ -162,7 +171,7 @@ describe('theme discovery', () => {
 
   it('lists built-ins, vault themes and read-only Obsidian themes with source keys', async () => {
     const themes = await discoverThemes(new MemoryFS('t', files));
-    expect(themes.filter((t) => t.source === 'builtin').map((t) => t.key)).toEqual(['builtin:paper', 'builtin:contrast', 'builtin:dusk']);
+    expect(themes.filter((t) => t.source === 'builtin').map((t) => t.key)).toEqual(BUILTIN_THEME_META.map((m) => `builtin:${m.id}`));
     const byKey = Object.fromEntries(themes.map((t) => [t.key, t]));
     expect(byKey['Folder theme']).toMatchObject({ source: 'vault', author: 'Ada', version: '1.2.0' });
     expect(byKey['Flat'].source).toBe('vault');

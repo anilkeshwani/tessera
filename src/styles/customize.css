@@ -137,3 +137,41 @@ body.is-mobile .cz-toolbar .btn {
 body.is-mobile .cz-item .setting-row {
   min-height: 48px;
 }
+
+/* Theme preview swatch: one mini window per color scheme the theme defines. */
+.cz-swatch {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+
+.cz-swatch-half {
+  display: block;
+  width: 30px;
+  height: 20px;
+  padding: 3px;
+}
+
+.cz-swatch-surface {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: 0 3px;
+  border-radius: 2px;
+}
+
+.cz-swatch-surface i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.cz-swatch-surface i:last-child {
+  width: 40%;
+}
