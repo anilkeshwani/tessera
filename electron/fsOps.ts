@@ -33,6 +33,36 @@ export function toFileStat(s: fs.Stats): FileStat {
 const norm = (rel: string) => rel.split(path.sep).join('/').normalize('NFC');
 
 /**
+ * Like `resolveInside`, and also refuses paths that leave the vault through a symlink.
+ * Returns the real path. For a path that does not exist yet, the nearest existing ancestor
+ * decides. With `leaf: 'entry'` the last segment is not followed, for operations that act on
+ * the directory entry itself (rename, delete), so a symlink can still be moved or removed.
+ */
+export async function resolveReal(root: string, rel: string, leaf: 'follow' | 'entry' = 'follow'): Promise<string> {
+  const lexical = resolveInside(root, rel);
+  const realRoot = await fs.promises.realpath(root);
+  if (lexical === path.resolve(root)) return realRoot;
+  let existing = leaf === 'entry' ? path.dirname(lexical) : lexical;
+  const tail: string[] = leaf === 'entry' ? [path.basename(lexical)] : [];
+  let real: string;
+  for (;;) {
+    try {
+      real = await fs.promises.realpath(existing);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      // A dangling symlink has no real path but would still be written through.
+      const isLink = await fs.promises.lstat(existing).then((s) => s.isSymbolicLink(), () => false);
+      if (isLink) throw new Error(`EACCES: dangling symlink: ${rel}`);
+      tail.unshift(path.basename(existing));
+      existing = path.dirname(existing);
+    }
+  }
+  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new Error(`EACCES: path leaves the vault through a symlink: ${rel}`);
+  return path.join(real, ...tail);
+}
+
+/**
  * Recursive listing with `fs.promises.opendir`. Directories fan out in parallel and stats run under
  * a global concurrency limit. Dot entries and their subtrees are skipped. Symlinked folders are listed
  * but not entered, which avoids cycles.
@@ -93,7 +123,7 @@ export async function listAll(root: string): Promise<DirEntry[]> {
 }
 
 export async function list(root: string, folder: string): Promise<DirEntry[]> {
-  const abs = resolveInside(root, folder);
+  const abs = await resolveReal(root, folder);
   let names: string[];
   try {
     names = await fs.promises.readdir(abs);
@@ -114,7 +144,7 @@ export async function list(root: string, folder: string): Promise<DirEntry[]> {
 
 export async function stat(root: string, rel: string): Promise<FileStat | null> {
   try {
-    return toFileStat(await fs.promises.stat(resolveInside(root, rel)));
+    return toFileStat(await fs.promises.stat(await resolveReal(root, rel)));
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR') return null;
@@ -123,11 +153,11 @@ export async function stat(root: string, rel: string): Promise<FileStat | null> 
 }
 
 export async function readBinary(root: string, rel: string): Promise<Uint8Array> {
-  return new Uint8Array(await fs.promises.readFile(resolveInside(root, rel)));
+  return new Uint8Array(await fs.promises.readFile(await resolveReal(root, rel)));
 }
 
 export async function readText(root: string, rel: string): Promise<string> {
-  return fs.promises.readFile(resolveInside(root, rel), 'utf8');
+  return fs.promises.readFile(await resolveReal(root, rel), 'utf8');
 }
 
 export async function readTextMany(root: string, rels: string[]): Promise<(string | null)[]> {
@@ -142,15 +172,10 @@ export async function readTextMany(root: string, rels: string[]): Promise<(strin
 
 /** Writes via a dot-prefixed temp file in the same folder, then renames over the target. */
 export async function writeAtomic(root: string, rel: string, data: string | Uint8Array): Promise<FileStat> {
-  let abs = resolveInside(root, rel);
-  if (abs === path.resolve(root)) throw new Error('EISDIR: vault root');
+  if (resolveInside(root, rel) === path.resolve(root)) throw new Error('EISDIR: vault root');
+  // A symlinked note keeps its link: the write goes to the real file, which must be inside the vault.
+  const abs = await resolveReal(root, rel);
   await fs.promises.mkdir(path.dirname(abs), { recursive: true });
-  // A symlinked note keeps its link: write through to the real file.
-  try {
-    abs = await fs.promises.realpath(abs);
-  } catch {
-    // Target does not exist yet.
-  }
   const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.tessera-tmp-${crypto.randomBytes(4).toString('hex')}`);
   try {
     await fs.promises.writeFile(tmp, data);
@@ -163,13 +188,13 @@ export async function writeAtomic(root: string, rel: string, data: string | Uint
 }
 
 export async function mkdir(root: string, rel: string): Promise<void> {
-  await fs.promises.mkdir(resolveInside(root, rel), { recursive: true });
+  await fs.promises.mkdir(await resolveReal(root, rel), { recursive: true });
 }
 
 export async function rename(root: string, from: string, to: string): Promise<void> {
-  const a = resolveInside(root, from);
-  const b = resolveInside(root, to);
-  if (a === path.resolve(root) || b === path.resolve(root)) throw new Error('EINVAL: cannot move the vault root');
+  if (resolveInside(root, from) === path.resolve(root) || resolveInside(root, to) === path.resolve(root)) throw new Error('EINVAL: cannot move the vault root');
+  const a = await resolveReal(root, from, 'entry');
+  const b = await resolveReal(root, to, 'entry');
   if (b.startsWith(a + path.sep)) throw new Error(`EINVAL: cannot move ${from} into itself`);
   await fs.promises.lstat(a);
   const exists = await fs.promises.lstat(b).then(() => true, () => false);
@@ -180,8 +205,8 @@ export async function rename(root: string, from: string, to: string): Promise<vo
 }
 
 export async function remove(root: string, rel: string): Promise<void> {
-  const abs = resolveInside(root, rel);
-  if (abs === path.resolve(root)) throw new Error('EINVAL: cannot remove the vault root');
+  if (resolveInside(root, rel) === path.resolve(root)) throw new Error('EINVAL: cannot remove the vault root');
+  const abs = await resolveReal(root, rel, 'entry');
   await fs.promises.rm(abs, { recursive: true, force: true });
 }
 

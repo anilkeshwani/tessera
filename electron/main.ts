@@ -209,12 +209,12 @@ function registerIpc(): void {
   handle('fs:remove', (_e, id: string, p: string) => ops.remove(vaultOf(id).path, str(p, 'path')));
   handle('fs:trash', async (_e, id: string, p: string) => {
     const root = vaultOf(id).path;
-    const abs = resolveInside(root, str(p, 'path'));
-    if (abs === path.resolve(root)) throw new Error('EINVAL: cannot trash the vault root');
+    if (resolveInside(root, str(p, 'path')) === path.resolve(root)) throw new Error('EINVAL: cannot trash the vault root');
+    const abs = await ops.resolveReal(root, str(p, 'path'), 'entry');
     await shell.trashItem(abs);
   });
-  handle('fs:reveal', (_e, id: string, p: string) => {
-    shell.showItemInFolder(resolveInside(vaultOf(id).path, str(p, 'path')));
+  handle('fs:reveal', async (_e, id: string, p: string) => {
+    shell.showItemInFolder(await ops.resolveReal(vaultOf(id).path, str(p, 'path'), 'entry'));
   });
 
   handle('fs:watch-start', (e, id: string) => {
@@ -274,7 +274,7 @@ function registerProtocols(): void {
     if (!parsed || !vault) return new Response('not found', { status: 404 });
     let abs: string;
     try {
-      abs = resolveInside(vault.path, parsed.rel);
+      abs = await ops.resolveReal(vault.path, parsed.rel);
     } catch {
       return new Response('forbidden', { status: 403 });
     }
