@@ -1,0 +1,118 @@
+import type { App, Feature } from '@/core/app';
+import { normalizePath, sanitizeFileName } from '@/core/path';
+import { copyText } from '@/ui/shell/leafMenu';
+import { openDailyNote } from '../daily';
+import { reportError } from '../shared/vaultUtils';
+import { buildOpenUri, parseTesseraUri, type UriAction } from './parseUri';
+
+/** Finds the note a `file` (link text) or `path` parameter names. */
+function resolveTarget(app: App, action: Extract<UriAction, { action: 'open' }>): string | null {
+  const candidates = [action.path, action.file].filter((x): x is string => !!x).map((x) => normalizePath(x));
+  for (const c of candidates) {
+    for (const p of [c, `${c}.md`]) if (app.vault.get(p) && !app.vault.get(p)!.isFolder) return p;
+  }
+  for (const c of candidates) {
+    const hit = app.metadata.resolve(c.replace(/\.md$/i, ''), '');
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export async function handleUriAction(app: App, action: UriAction): Promise<void> {
+  if (action.vault && action.vault !== app.vault.name) {
+    app.ui.notice(`This link is for the vault "${action.vault}". The open vault is "${app.vault.name}".`, { kind: 'error' });
+    return;
+  }
+  try {
+    switch (action.action) {
+      case 'open': {
+        const hash = (action.file ?? '').indexOf('#');
+        const target = resolveTarget(app, hash < 0 ? action : { ...action, file: action.file!.slice(0, hash) });
+        if (!target) {
+          app.ui.notice(`The note "${action.path ?? action.file}" was not found.`, { kind: 'error' });
+          return;
+        }
+        await app.workspace.openFile(target, hash < 0 ? undefined : { state: { subpath: action.file!.slice(hash) } });
+        return;
+      }
+      case 'new': {
+        const name = sanitizeFileName(action.name.replace(/\.md$/i, '')) || 'Untitled';
+        const existing = [`${name}.md`].find((p) => app.vault.get(p));
+        if (action.append && existing) {
+          await app.files.append(existing, action.content);
+          await app.workspace.openFile(existing);
+        } else {
+          const entry = await app.files.createNote({ name, content: action.content });
+          await app.workspace.openFile(entry.path);
+        }
+        return;
+      }
+      case 'search':
+        // The search pane listens for this event (see features/panes/search).
+        window.dispatchEvent(new CustomEvent('tessera:search', { detail: { query: action.query } }));
+        app.workspace.revealPane('search');
+        return;
+      case 'daily':
+        await openDailyNote(app);
+        return;
+    }
+  } catch (err) {
+    reportError(app, 'Could not follow the link', err);
+  }
+}
+
+/** Handles a raw `tessera://` URL. Unknown or malformed links are reported and ignored. */
+export function handleUri(app: App, url: string): void {
+  const action = parseTesseraUri(url);
+  if (!action) {
+    app.ui.notice('This Tessera link is not supported.', { kind: 'error' });
+    return;
+  }
+  void handleUriAction(app, action);
+}
+
+export const uriFeature: Feature = {
+  id: 'uri',
+  name: 'URI handling',
+  description: 'Handles tessera:// links that open, create or search notes, and copies links to notes.',
+  defaultOn: true,
+  setup(app) {
+    const offs: (() => void)[] = [];
+    let disposed = false;
+
+    const native = window.tesseraNative;
+    if (native?.onOpenUrl) {
+      offs.push(native.onOpenUrl((req) => {
+        if (req.vault && req.vault !== app.vault.name) return;
+        if (req.file) void handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
+      }));
+    }
+    if (app.platform.shell === 'capacitor') {
+      void import('@capacitor/app')
+        .then(async ({ App: CapApp }) => {
+          const handle = await CapApp.addListener('appUrlOpen', (ev: { url: string }) => handleUri(app, ev.url));
+          if (disposed) void handle.remove();
+          else offs.push(() => void handle.remove());
+        })
+        .catch((err) => console.warn('uri: the Capacitor app plugin is unavailable', err));
+    }
+
+    offs.push(
+      app.commands.register({
+        id: 'uri:copy-link',
+        name: 'URI: Copy link to this note',
+        icon: 'link',
+        check: (checking) => {
+          const f = app.workspace.activeFile();
+          if (!f) return false;
+          if (!checking) void copyText(app, buildOpenUri(app.vault.name, f), 'Link copied');
+          return true;
+        },
+      }),
+    );
+    return () => {
+      disposed = true;
+      offs.forEach((o) => o());
+    };
+  },
+};
