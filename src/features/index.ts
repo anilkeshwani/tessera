@@ -1,12 +1,71 @@
 import type { Feature } from '@/core/app';
-import { basesFeature } from './bases';
-import { canvasFeature } from './canvas';
+import '@/styles/customize.css';
 import { CORE_FEATURES } from './core';
-import { customizeFeatures } from './customize';
+import { snippetsFeature } from './customize/snippets';
+import { themesFeature } from './customize/themes';
 import { graphFeature } from './graph';
-import { paneFeatures } from './panes';
-import { syncFeature } from './sync';
-import { workflowFeatures } from './workflow';
+import {
+  audioLazyFeature,
+  backlinksLazyFeature,
+  basesLazyFeature,
+  bookmarksLazyFeature,
+  canvasLazyFeature,
+  composerLazyFeature,
+  dailyLazyFeature,
+  footnotesLazyFeature,
+  importExportLazyFeature,
+  obsidianImportLazyFeature,
+  outgoingLazyFeature,
+  outlineLazyFeature,
+  pluginsLazyFeature,
+  propertiesLazyFeature,
+  randomNoteLazyFeature,
+  recoveryLazyFeature,
+  searchLazyFeature,
+  slidesLazyFeature,
+  syncLazyFeature,
+  tagsLazyFeature,
+  templatesLazyFeature,
+  uniqueNoteLazyFeature,
+  webViewerLazyFeature,
+  workspacesLazyFeature,
+} from './lazyFeatures';
+import { uriFeature } from './workflow/uri';
 
-/** Every built-in feature, in setup order. */
-export const FEATURES: Feature[] = [...CORE_FEATURES, ...paneFeatures, graphFeature, canvasFeature, basesFeature, ...workflowFeatures, ...customizeFeatures, syncFeature];
+/**
+ * Every built-in feature, in setup order. Panes, Bases, canvas, sync, the workflow features
+ * (except the URI handler) and plugins are lazy stubs that load their code on first use; see
+ * `lazyFeature.tsx`. The real features are still exported from their directories.
+ */
+export const FEATURES: Feature[] = [
+  ...CORE_FEATURES,
+  searchLazyFeature,
+  bookmarksLazyFeature,
+  backlinksLazyFeature,
+  outgoingLazyFeature,
+  tagsLazyFeature,
+  outlineLazyFeature,
+  propertiesLazyFeature,
+  footnotesLazyFeature,
+  graphFeature,
+  canvasLazyFeature,
+  basesLazyFeature,
+  dailyLazyFeature,
+  templatesLazyFeature,
+  uniqueNoteLazyFeature,
+  composerLazyFeature,
+  randomNoteLazyFeature,
+  recoveryLazyFeature,
+  workspacesLazyFeature,
+  slidesLazyFeature,
+  audioLazyFeature,
+  webViewerLazyFeature,
+  importExportLazyFeature,
+  uriFeature,
+  // Themes first: they create the style container the snippets use.
+  themesFeature,
+  snippetsFeature,
+  pluginsLazyFeature,
+  obsidianImportLazyFeature,
+  syncLazyFeature,
+];

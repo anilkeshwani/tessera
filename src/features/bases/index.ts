@@ -11,3 +11,6 @@ export const basesFeature: Feature = {
   defaultOn: true,
   setup: setupBases,
 };
+
+/** The feature without the block processor, which the eager stub in `features/lazyFeatures.ts` registers. */
+export const basesLazyImpl: Feature = { ...basesFeature, setup: (app) => setupBases(app, { codeBlock: false }) };

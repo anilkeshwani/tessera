@@ -4,7 +4,7 @@ import { isMarkdown } from '../path';
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
 import type { DocInput } from './core';
-import { createSearchHost, type SearchReply, type SearchRequest } from './host';
+import type { SearchReply, SearchRequest } from './host';
 import { validateQuery } from './query';
 import type { SearchEngine, SearchOptions, SearchResult } from './types';
 
@@ -37,8 +37,24 @@ function connect(onReply: (r: SearchReply) => void, onFail: () => void): Backend
   return inThread(onReply);
 }
 
+// The in-thread host pulls in the search core and the Markdown parser, so it loads only when the worker is missing.
 function inThread(onReply: (r: SearchReply) => void): Backend {
-  return { kind: 'thread', send: createSearchHost(onReply), dispose() {} };
+  let host: ((m: SearchRequest) => void) | null = null;
+  let queued: SearchRequest[] | null = [];
+  void import('./host').then((m) => {
+    if (!queued) return;
+    host = m.createSearchHost(onReply);
+    for (const msg of queued) host(msg);
+    queued = null;
+  });
+  return {
+    kind: 'thread',
+    send: (msg) => (host ? host(msg) : queued?.push(msg)),
+    dispose() {
+      host = null;
+      queued = null;
+    },
+  };
 }
 
 class SearchEngineImpl implements SearchEngine {
