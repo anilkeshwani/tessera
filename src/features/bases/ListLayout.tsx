@@ -1,55 +1,125 @@
 import { createMemo, For, Show } from 'solid-js';
-import { VirtualList } from '@/ui/primitives';
-import { CellValue, FileNameCell } from './cell';
-import type { LayoutProps } from './TableLayout';
+import { Icon, VirtualList } from '@/ui/primitives';
+import { CellValue, Chip, fileTitle } from './cell';
 import { toStr, type ResultGroup, type ResultRow } from './engine';
+import { columnInfos, summaryText, type LayoutProps } from './layout';
+import { calcShortLabel, editTessera, sameProperty, tesseraOptions } from './viewOptions';
 
-type Item = { kind: 'group'; group: ResultGroup } | { kind: 'row'; row: ResultRow; n: number };
+type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow; n: number } | { kind: 'new' };
 
-/** List layout: the first property is the item, the rest follow it joined by the separator (default ", "). */
+const ROW_H = 40;
+const GROUP_H = 44;
+
+/** Compact list: the page title on the left and the view's other properties trailing on the right. */
 export function ListLayout(props: LayoutProps) {
   const view = () => props.ctl.view();
-  const markers = () => (view()?.markers === 'numbers' ? 'numbers' : view()?.markers === 'none' ? 'none' : 'bullets');
-  const separator = () => (typeof view()?.separator === 'string' ? (view()!.separator as string) : ', ');
+  const markers = () => (view()?.markers === 'numbers' ? 'numbers' : view()?.markers === 'bullets' ? 'bullets' : 'none');
+  const infos = createMemo(() => columnInfos(props));
+  const collapsed = createMemo(() => new Set(tesseraOptions(view()).collapsed ?? []));
+  const groupInfo = () => infos().find((i) => sameProperty(i.col.id, view()?.groupBy?.property));
 
   const items = createMemo<Item[]>(() => {
     const r = props.result;
-    if (!r.groups) return r.rows.map((row, i) => ({ kind: 'row', row, n: i + 1 }));
-    return r.groups.flatMap<Item>((g) => [{ kind: 'group', group: g }, ...g.rows.map<Item>((row, i) => ({ kind: 'row', row, n: i + 1 }))]);
+    const tail: Item[] = props.ctl.writable() ? [{ kind: 'new' }] : [];
+    if (!r.groups) return [...r.rows.map<Item>((row, i) => ({ kind: 'row', row, n: i + 1 })), ...tail];
+    return [
+      ...r.groups.flatMap<Item>((g) => {
+        const closed = collapsed().has(g.label);
+        return [{ kind: 'group', group: g, collapsed: closed }, ...(closed ? [] : g.rows.map<Item>((row, i) => ({ kind: 'row', row, n: i + 1 })))];
+      }),
+      ...tail,
+    ];
   });
+  const toggle = (label: string) =>
+    props.ctl.editView((v) =>
+      editTessera(v, (t) => {
+        const s = new Set(t.collapsed ?? []);
+        if (s.has(label)) s.delete(label);
+        else s.add(label);
+        t.collapsed = [...s];
+      }),
+    );
+  const open = (row: ResultRow, e: MouseEvent | KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey) void props.app.workspace.openFile(row.path, { target: 'tab' });
+    else props.peek(row.path);
+  };
+  const heightOf = (it: Item) => (it.kind === 'group' ? GROUP_H : ROW_H);
+  const embedHeight = () => Math.min(items().reduce((n, it) => n + heightOf(it), 0) + 8, 440);
 
   return (
-    <Show when={items().length > 0} fallback={<div class="bs-empty">No results</div>}>
-      <div class="bs-body-wrap" style={{ height: props.embed ? `${Math.min(items().length * 30, 420)}px` : undefined }}>
-      <VirtualList<Item> items={items()} rowHeight={30} class="bs-list-body" overscan={10}>
-        {(item) =>
-          item.kind === 'group' ? (
-            <div class="bs-list-group">
-              {item.group.label} <span class="bs-group-count">{item.group.rows.length}</span>
-            </div>
-          ) : (
-            <div class="bs-list-item">
-              <span class="bs-list-marker">{markers() === 'bullets' ? '•' : markers() === 'numbers' ? `${item.n}.` : ''}</span>
-              <span class="bs-list-primary">
-                <Show when={props.result.columns[0]?.id === 'file.name'} fallback={<CellValue value={item.row.cells[0] ?? null} app={props.app} sourcePath={props.sourcePath} />}>
-                  <FileNameCell file={item.row.file} app={props.app} />
+    <div class="db-list-wrap" style={{ height: props.embed ? `${embedHeight()}px` : undefined }}>
+      <VirtualList<Item> items={items()} rowHeight={(it) => heightOf(it)} class="db-list" overscan={10} padding={4}>
+        {(item) => {
+          if (item.kind === 'new') {
+            return (
+              <button type="button" class="db-list-new" onClick={() => props.newPage()}>
+                <Icon name="plus" size={14} />
+                <span>New page</span>
+              </button>
+            );
+          }
+          if (item.kind === 'group') {
+            const g = item.group;
+            return (
+              <div class="db-list-group">
+                <button type="button" class="db-section-head" aria-expanded={!item.collapsed} onClick={() => toggle(g.label)}>
+                  <Icon name="chevron-right" size={14} class={`db-group-chevron${!item.collapsed ? ' is-open' : ''}`} />
+                  <Show when={g.key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label">{g.label}</span>}>
+                    <Chip label={g.label} color={groupInfo()!.color(g.label)} />
+                  </Show>
+                  <span class="db-group-count">{g.rows.length}</span>
+                </button>
+                <span class="db-spacer" />
+                <For each={infos()}>
+                  {(info) => (
+                    <Show when={g.summaries[info.index]}>
+                      <span class="db-list-calc">
+                        <span class="db-calc-label">{info.col.label} {calcShortLabel(g.summaries[info.index]!.name)}</span>
+                        <span class="db-calc-value">{summaryText(g.summaries[info.index], info)}</span>
+                      </span>
+                    </Show>
+                  )}
+                </For>
+              </div>
+            );
+          }
+          const row = item.row;
+          return (
+            <div
+              class="db-list-row"
+              role="button"
+              tabIndex={0}
+              data-path={row.path}
+              onClick={(e) => open(row, e)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') open(row, e);
+              }}
+            >
+              <Show when={markers() !== 'none'}>
+                <span class="db-list-marker">{markers() === 'numbers' ? `${item.n}.` : '•'}</span>
+              </Show>
+              <Icon name="file-text" size={15} class="db-list-icon" />
+              <span class="db-list-title bs-filename">
+                <Show when={infos()[0]?.type === 'title'} fallback={<CellValue value={row.cells[0] ?? null} app={props.app} sourcePath={props.sourcePath} />}>
+                  {fileTitle(row.file)}
                 </Show>
               </span>
-              <For each={props.result.columns.slice(1)}>
-                {(col, i) => (
-                  <Show when={item.row.cells[i() + 1] !== null && toStr(item.row.cells[i() + 1]) !== ''}>
-                    <span class="bs-list-sep">{separator()}</span>
-                    <span class="bs-list-prop" title={col.label}>
-                      <CellValue value={item.row.cells[i() + 1]} app={props.app} sourcePath={props.sourcePath} columnId={col.id} />
-                    </span>
-                  </Show>
-                )}
-              </For>
+              <span class="db-spacer" />
+              <span class="db-list-props">
+                <For each={infos().slice(1)}>
+                  {(info) => (
+                    <Show when={row.cells[info.index] !== null && toStr(row.cells[info.index]) !== ''}>
+                      <span class="db-list-prop" classList={{ [`is-${info.type}`]: true }} title={info.col.label}>
+                        <CellValue value={row.cells[info.index]} app={props.app} sourcePath={props.sourcePath} type={info.type} numberFormat={info.numberFormat} color={info.color} />
+                      </span>
+                    </Show>
+                  )}
+                </For>
+              </span>
             </div>
-          )
-        }
+          );
+        }}
       </VirtualList>
-      </div>
-    </Show>
+    </div>
   );
 }

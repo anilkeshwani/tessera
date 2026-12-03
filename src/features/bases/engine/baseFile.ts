@@ -133,7 +133,7 @@ export function parseBase(yamlText: string): BaseDefinition {
   }
   if (raw === null || raw === undefined) return def;
   if (!isObj(raw)) {
-    def.errors.push('A base must be a YAML mapping');
+    def.errors.push('A database file must be a YAML mapping');
     return def;
   }
   const f = normalizeFilter(raw.filters, 'filters', def.errors);

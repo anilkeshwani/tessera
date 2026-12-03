@@ -1,9 +1,9 @@
 import { batch, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { stringifyFrontmatter } from '@/core/frontmatter';
-import { joinPath } from '@/core/path';
+import { dirname, joinPath } from '@/core/path';
 import {
-  createRows, emptyBase, evaluateBase, parseBase, serializeBase,
+  columnLabel, createRows, emptyBase, evaluateBase, FILE_LABELS, parseBase, serializeBase,
   type BaseDefinition, type EvalResult, type ViewDef,
 } from './engine';
 import { newNoteDefaults } from './engine/filterModel';
@@ -12,8 +12,8 @@ import { propertyTypes } from '@/core/metadata/propertyTypes';
 
 export interface BaseControllerOptions {
   app: App;
-  /** Vault path of a `.base` file. Edits are written back to it. */
-  path?: string;
+  /** Vault path of a `.base` file, read on every use so a rename is followed. Edits are written back to it. */
+  path?: string | (() => string);
   /** Inline base text (a ```base block). Edits stay in memory. */
   source?: string;
   /** File that `this` refers to. */
@@ -39,7 +39,15 @@ export interface BaseController {
   editView(mutate: (view: ViewDef) => void): void;
   refresh(): void;
   propertyType(name: string): string | undefined;
-  createNote(): Promise<void>;
+  /**
+   * Creates a note that satisfies the view's simple filters where it can (folder, tags and equality
+   * conditions), plus `props`. Returns its path, or null when creation failed.
+   */
+  createNote(props?: Record<string, unknown>): Promise<string | null>;
+  /** Renames the `.base` file to `name` (without extension) in the same folder. */
+  rename(name: string): Promise<void>;
+  /** Current file path, or undefined for a code block. */
+  currentPath(): string | undefined;
   /** Property ids available for columns, filters and sorting: file props, note props, formulas. */
   availableProperties(): { id: string; label: string; kind: 'file' | 'note' | 'formula' }[];
   readonly path?: string;
@@ -83,6 +91,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   let lastText = '';
   let disposed = false;
   let viewChosen = false;
+  const pathOf = (): string | undefined => (typeof opts.path === 'function' ? opts.path() : opts.path);
 
   const evaluate = () => {
     if (disposed) return;
@@ -92,23 +101,24 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       const idx = Math.min(viewIndex(), Math.max(0, d.views.length - 1));
       setResult(evaluateBase(d, idx, createRows(source), { source, thisPath: opts.thisPath() }));
     } catch (e) {
-      setError(`Could not evaluate the base: ${(e as Error).message}`);
+      setError(`Could not evaluate the database: ${(e as Error).message}`);
     }
   };
   const evalDebounced = debounce(evaluate, 200);
 
   const write = debounce(() => {
-    if (!opts.path || !writable()) return;
+    const path = pathOf();
+    if (!path || !writable()) return;
     const text = serializeBase(def(), lastText);
     if (text === lastText) return;
     lastText = text;
-    app.vault.modify(opts.path, text).catch((e: Error) => app.ui.notice(`Could not save the base: ${e.message}`, { kind: 'error' }));
+    app.vault.modify(path, text).catch((e: Error) => app.ui.notice(`Could not save the database: ${e.message}`, { kind: 'error' }));
   }, 400);
 
   const load = (text: string) => {
     lastText = text;
     const parsed = parseBase(text);
-    const fatal = parsed.errors.find((e) => e.startsWith('Invalid YAML') || e.startsWith('A base must be'));
+    const fatal = parsed.errors.find((e) => e.startsWith('Invalid YAML') || e.startsWith('A database file must be'));
     batch(() => {
       setDef(parsed);
       setWritable(!fatal);
@@ -124,8 +134,8 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   };
 
   if (opts.source !== undefined) load(opts.source);
-  else if (opts.path) {
-    const path = opts.path;
+  else if (pathOf()) {
+    const path = pathOf()!;
     app.vault
       .read(path)
       .then(load)
@@ -134,8 +144,8 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
         setLoading(false);
       });
     const off = app.vault.on('modify', (entry) => {
-      if (entry.path !== path) return;
-      app.vault.read(path).then((t) => {
+      if (entry.path !== pathOf()) return;
+      app.vault.read(entry.path).then((t) => {
         if (t !== lastText && !disposed) load(t);
       });
     });
@@ -175,7 +185,10 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     error,
     loading,
     writable,
-    path: opts.path,
+    get path() {
+      return pathOf();
+    },
+    currentPath: pathOf,
     setViewIndex(i) {
       setViewIndexRaw(i);
       viewChosen = true;
@@ -191,24 +204,42 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     refresh: evaluate,
     propertyType: (name) => propertyTypes(app).get(name) ?? app.metadata.propertyNames().get(name)?.type,
     availableProperties() {
-      const out: { id: string; label: string; kind: 'file' | 'note' | 'formula' }[] = FILE_PROPERTIES.map((n) => ({ id: `file.${n}`, label: `file.${n}`, kind: 'file' }));
+      const out: { id: string; label: string; kind: 'file' | 'note' | 'formula' }[] = FILE_PROPERTIES.map((n) => ({ id: `file.${n}`, label: FILE_LABELS[n] ?? `file.${n}`, kind: 'file' }));
       const notes = [...app.metadata.propertyNames().keys()].sort((a, b) => a.localeCompare(b));
       for (const n of notes) out.push({ id: `note.${n}`, label: n, kind: 'note' });
-      for (const n of Object.keys(def().formulas)) out.push({ id: `formula.${n}`, label: `formula.${n}`, kind: 'formula' });
+      for (const n of Object.keys(def().formulas)) out.push({ id: `formula.${n}`, label: columnLabel(def(), `formula.${n}`), kind: 'formula' });
       return out;
     },
-    async createNote() {
+    async createNote(extra) {
       const view = controller.view();
       const d = newNoteDefaults([def().filters, view?.filters]);
-      const fm: Record<string, unknown> = { ...d.props };
-      if (d.tags.length) fm.tags = d.tags;
+      const fm: Record<string, unknown> = { ...d.props, ...(extra ?? {}) };
+      if (d.tags.length) fm.tags = [...new Set([...(Array.isArray(fm.tags) ? (fm.tags as string[]) : []), ...d.tags])];
       const folder = d.folder !== undefined ? joinPath(d.folder) : app.files.newNoteFolder(opts.thisPath());
       try {
         const entry = await app.files.createNote({ folder, content: stringifyFrontmatter(fm), sourcePath: opts.thisPath() });
         evaluate();
-        await app.workspace.openFile(entry.path);
+        return entry.path;
       } catch (e) {
         app.ui.notice(`Could not create the note: ${(e as Error).message}`, { kind: 'error' });
+        return null;
+      }
+    },
+    async rename(name) {
+      const path = pathOf();
+      const clean = name.trim().replace(/[\\/:]/g, '-');
+      if (!path || !clean) return;
+      const next = joinPath(dirname(path), `${clean}.base`);
+      if (next === path) return;
+      if (app.vault.get(next)) {
+        app.ui.notice(`A file named "${clean}.base" already exists`, { kind: 'error' });
+        return;
+      }
+      write.flush();
+      try {
+        await app.files.rename(path, next);
+      } catch (e) {
+        app.ui.notice(`Could not rename the database: ${(e as Error).message}`, { kind: 'error' });
       }
     },
   };

@@ -6,8 +6,8 @@ export * from './engine';
 
 export const basesFeature: Feature = {
   id: 'bases',
-  name: 'Bases',
-  description: 'Database views over notes, stored as .base files and ```base code blocks.',
+  name: 'Databases',
+  description: 'Table, board, gallery and list views over the properties of your notes, saved as .base files or base code blocks.',
   defaultOn: true,
   setup: setupBases,
 };

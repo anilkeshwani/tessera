@@ -21,17 +21,17 @@ export function setupBases(app: App, opts: { codeBlock?: boolean } = {}): () => 
   offs.push(
     app.commands.register({
       id: 'bases:new',
-      name: 'Bases: Create new base',
+      name: 'Databases: Create new database',
       icon: 'table-2',
       run: async () => {
         const active = app.workspace.activeFile();
         const folder = active ? dirname(active) : app.files.newNoteFolder(null);
-        const path = app.vault.availablePath(folder, 'Untitled', 'base');
+        const path = app.vault.availablePath(folder, 'Untitled database', 'base');
         try {
           await app.vault.create(path, newBaseText());
           await app.workspace.openFile(path);
         } catch (e) {
-          app.ui.notice(`Could not create the base: ${(e as Error).message}`, { kind: 'error' });
+          app.ui.notice(`Could not create the database: ${(e as Error).message}`, { kind: 'error' });
         }
       },
     }),
@@ -40,7 +40,7 @@ export function setupBases(app: App, opts: { codeBlock?: boolean } = {}): () => 
   offs.push(
     app.commands.register({
       id: 'bases:insert',
-      name: 'Bases: Insert new base',
+      name: 'Databases: Insert database into note',
       icon: 'table-2',
       check(checking) {
         const ed = app.workspace.activeEditor();

@@ -96,24 +96,24 @@
   --color-pink: #d6499b;
 
   /* Option chips in databases: nine named colors derived from the theme's palette, tuned per scheme for contrast. */
-  --chip-gray-bg: color-mix(in srgb, var(--text-muted) 14%, var(--bg-primary));
-  --chip-gray-text: color-mix(in srgb, var(--text-muted) 40%, var(--text-normal));
-  --chip-brown-bg: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 14%, var(--bg-primary));
-  --chip-brown-text: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 40%, var(--text-normal));
-  --chip-orange-bg: color-mix(in srgb, var(--color-orange) 14%, var(--bg-primary));
-  --chip-orange-text: color-mix(in srgb, var(--color-orange) 40%, var(--text-normal));
-  --chip-yellow-bg: color-mix(in srgb, var(--color-yellow) 14%, var(--bg-primary));
-  --chip-yellow-text: color-mix(in srgb, var(--color-yellow) 40%, var(--text-normal));
-  --chip-green-bg: color-mix(in srgb, var(--color-green) 14%, var(--bg-primary));
-  --chip-green-text: color-mix(in srgb, var(--color-green) 40%, var(--text-normal));
-  --chip-blue-bg: color-mix(in srgb, var(--color-blue) 14%, var(--bg-primary));
-  --chip-blue-text: color-mix(in srgb, var(--color-blue) 40%, var(--text-normal));
-  --chip-purple-bg: color-mix(in srgb, var(--color-purple) 14%, var(--bg-primary));
-  --chip-purple-text: color-mix(in srgb, var(--color-purple) 40%, var(--text-normal));
-  --chip-pink-bg: color-mix(in srgb, var(--color-pink) 14%, var(--bg-primary));
-  --chip-pink-text: color-mix(in srgb, var(--color-pink) 40%, var(--text-normal));
-  --chip-red-bg: color-mix(in srgb, var(--color-red) 14%, var(--bg-primary));
-  --chip-red-text: color-mix(in srgb, var(--color-red) 40%, var(--text-normal));
+  --chip-gray-bg: color-mix(in srgb, var(--text-muted) 12%, var(--bg-primary));
+  --chip-gray-text: color-mix(in srgb, var(--text-muted) 28%, var(--text-normal));
+  --chip-brown-bg: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 12%, var(--bg-primary));
+  --chip-brown-text: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 28%, var(--text-normal));
+  --chip-orange-bg: color-mix(in srgb, var(--color-orange) 12%, var(--bg-primary));
+  --chip-orange-text: color-mix(in srgb, var(--color-orange) 28%, var(--text-normal));
+  --chip-yellow-bg: color-mix(in srgb, var(--color-yellow) 12%, var(--bg-primary));
+  --chip-yellow-text: color-mix(in srgb, var(--color-yellow) 28%, var(--text-normal));
+  --chip-green-bg: color-mix(in srgb, var(--color-green) 12%, var(--bg-primary));
+  --chip-green-text: color-mix(in srgb, var(--color-green) 28%, var(--text-normal));
+  --chip-blue-bg: color-mix(in srgb, var(--color-blue) 12%, var(--bg-primary));
+  --chip-blue-text: color-mix(in srgb, var(--color-blue) 28%, var(--text-normal));
+  --chip-purple-bg: color-mix(in srgb, var(--color-purple) 12%, var(--bg-primary));
+  --chip-purple-text: color-mix(in srgb, var(--color-purple) 28%, var(--text-normal));
+  --chip-pink-bg: color-mix(in srgb, var(--color-pink) 12%, var(--bg-primary));
+  --chip-pink-text: color-mix(in srgb, var(--color-pink) 28%, var(--text-normal));
+  --chip-red-bg: color-mix(in srgb, var(--color-red) 12%, var(--bg-primary));
+  --chip-red-text: color-mix(in srgb, var(--color-red) 28%, var(--text-normal));
 }
 
 .theme-dark {
@@ -150,22 +150,22 @@
   --color-pink: #f06fb5;
 
   /* Option chips in databases, dark scheme. */
-  --chip-gray-bg: color-mix(in srgb, var(--text-muted) 20%, var(--bg-primary));
-  --chip-gray-text: color-mix(in srgb, var(--text-muted) 50%, var(--text-normal));
-  --chip-brown-bg: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 20%, var(--bg-primary));
-  --chip-brown-text: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 50%, var(--text-normal));
-  --chip-orange-bg: color-mix(in srgb, var(--color-orange) 20%, var(--bg-primary));
-  --chip-orange-text: color-mix(in srgb, var(--color-orange) 50%, var(--text-normal));
-  --chip-yellow-bg: color-mix(in srgb, var(--color-yellow) 20%, var(--bg-primary));
-  --chip-yellow-text: color-mix(in srgb, var(--color-yellow) 50%, var(--text-normal));
-  --chip-green-bg: color-mix(in srgb, var(--color-green) 20%, var(--bg-primary));
-  --chip-green-text: color-mix(in srgb, var(--color-green) 50%, var(--text-normal));
-  --chip-blue-bg: color-mix(in srgb, var(--color-blue) 20%, var(--bg-primary));
-  --chip-blue-text: color-mix(in srgb, var(--color-blue) 50%, var(--text-normal));
-  --chip-purple-bg: color-mix(in srgb, var(--color-purple) 20%, var(--bg-primary));
-  --chip-purple-text: color-mix(in srgb, var(--color-purple) 50%, var(--text-normal));
-  --chip-pink-bg: color-mix(in srgb, var(--color-pink) 20%, var(--bg-primary));
-  --chip-pink-text: color-mix(in srgb, var(--color-pink) 50%, var(--text-normal));
-  --chip-red-bg: color-mix(in srgb, var(--color-red) 20%, var(--bg-primary));
-  --chip-red-text: color-mix(in srgb, var(--color-red) 50%, var(--text-normal));
+  --chip-gray-bg: color-mix(in srgb, var(--text-muted) 18%, var(--bg-primary));
+  --chip-gray-text: color-mix(in srgb, var(--text-muted) 45%, var(--text-normal));
+  --chip-brown-bg: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 18%, var(--bg-primary));
+  --chip-brown-text: color-mix(in srgb, color-mix(in srgb, var(--color-orange) 55%, var(--text-muted)) 45%, var(--text-normal));
+  --chip-orange-bg: color-mix(in srgb, var(--color-orange) 18%, var(--bg-primary));
+  --chip-orange-text: color-mix(in srgb, var(--color-orange) 45%, var(--text-normal));
+  --chip-yellow-bg: color-mix(in srgb, var(--color-yellow) 18%, var(--bg-primary));
+  --chip-yellow-text: color-mix(in srgb, var(--color-yellow) 45%, var(--text-normal));
+  --chip-green-bg: color-mix(in srgb, var(--color-green) 18%, var(--bg-primary));
+  --chip-green-text: color-mix(in srgb, var(--color-green) 45%, var(--text-normal));
+  --chip-blue-bg: color-mix(in srgb, var(--color-blue) 18%, var(--bg-primary));
+  --chip-blue-text: color-mix(in srgb, var(--color-blue) 45%, var(--text-normal));
+  --chip-purple-bg: color-mix(in srgb, var(--color-purple) 18%, var(--bg-primary));
+  --chip-purple-text: color-mix(in srgb, var(--color-purple) 45%, var(--text-normal));
+  --chip-pink-bg: color-mix(in srgb, var(--color-pink) 18%, var(--bg-primary));
+  --chip-pink-text: color-mix(in srgb, var(--color-pink) 45%, var(--text-normal));
+  --chip-red-bg: color-mix(in srgb, var(--color-red) 18%, var(--bg-primary));
+  --chip-red-text: color-mix(in srgb, var(--color-red) 45%, var(--text-normal));
 }

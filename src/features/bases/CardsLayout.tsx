@@ -1,44 +1,101 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { CellValue, FileNameCell, VaultImage, coverKind, openPath } from './cell';
-import type { LayoutProps } from './TableLayout';
-import { summaryText } from './TableLayout';
+import { Icon } from '@/ui/primitives';
+import { CellValue, Chip, coverKind, fileTitle, firstEmbeddedImage, VaultImage } from './cell';
 import { parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
+import { columnInfos, type ColumnInfo, type LayoutProps } from './layout';
+import { editTessera, sameProperty, tesseraOptions } from './viewOptions';
 
 const PAGE = 60;
 
-/**
- * Card grid. Rows render in pages of 60 as the sentinel scrolls into view, which keeps 10,000
- * results cheap without a windowed grid.
- */
-export function CardsLayout(props: LayoutProps) {
-  const [shown, setShown] = createSignal(PAGE);
-  let sentinel!: HTMLDivElement;
-  const view = () => props.ctl.view();
-  const size = () => (typeof view()?.cardSize === 'number' ? (view()!.cardSize as number) : 220);
-  const fit = () => (view()?.imageFit === 'contain' ? 'contain' : 'cover');
-  const ratio = () => (typeof view()?.imageAspectRatio === 'number' ? (view()!.imageAspectRatio as number) : 1);
-  const imageProp = () => (typeof view()?.image === 'string' ? (view()!.image as string) : '');
-
-  onMount(() => {
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE);
-    }, { rootMargin: '400px' });
-    io.observe(sentinel);
-    onCleanup(() => io.disconnect());
-  });
-
-  const cover = (row: ResultRow): Value => {
-    const id = imageProp();
-    if (!id) return null;
-    const { kind, name } = parsePropertyId(id);
+/** Value used as a card's cover: the view's image property, else the first image the note embeds. */
+export function coverValue(props: LayoutProps, row: ResultRow, imageProp: string): Value {
+  if (imageProp) {
+    const { kind, name } = parsePropertyId(imageProp);
     if (kind === 'file') return row.file.fileProp(name);
     if (kind === 'formula') {
-      const i = props.result.columns.findIndex((c) => c.id === id);
+      const i = props.result.columns.findIndex((c) => c.id === imageProp);
       return i >= 0 ? row.cells[i] : null;
     }
     const v = row.file.note(name);
     return Array.isArray(v) ? (v[0] ?? null) : v;
+  }
+  return firstEmbeddedImage(props.app, row.path);
+}
+
+/** One card: cover, title and the view's properties. Shared by the gallery and the board. */
+export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[]; cover: boolean; imageProp: string; draggable?: boolean; onDragStart?: (e: DragEvent) => void }) {
+  const props = p.props;
+  const c = () => (p.cover ? coverValue(props, p.row, p.imageProp) : null);
+  const fit = () => (props.ctl.view()?.imageFit === 'contain' ? 'contain' : 'cover');
+  const fields = () => p.infos.filter((i) => i.index > 0 && i.col.id !== p.imageProp && !(p.row.cells[i.index] === null || toStr(p.row.cells[i.index]) === ''));
+  const open = (e: MouseEvent | KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey) void props.app.workspace.openFile(p.row.path, { target: 'tab' });
+    else props.peek(p.row.path);
   };
+  return (
+    <article
+      class="db-card"
+      tabIndex={0}
+      role="button"
+      aria-label={fileTitle(p.row.file)}
+      draggable={p.draggable}
+      onDragStart={p.onDragStart}
+      onClick={open}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open(e);
+        }
+      }}
+    >
+      <Show when={p.cover}>
+        <div class="db-card-cover" classList={{ 'is-contain': fit() === 'contain' }}>
+          <Show when={coverKind(c()) === 'color'}>
+            <div class="db-card-color" style={{ background: toStr(c()) }} />
+          </Show>
+          <Show when={coverKind(c()) === 'image'}>
+            <VaultImage app={props.app} value={c()} sourcePath={props.sourcePath} class="db-card-img" />
+          </Show>
+        </div>
+      </Show>
+      <div class="db-card-body">
+        <div class="db-card-title">
+          <Icon name="file-text" size={14} class="db-card-icon" />
+          <span class="bs-filename">{fileTitle(p.row.file)}</span>
+        </div>
+        <For each={fields()}>
+          {(info) => (
+            <div class="db-card-field" title={info.col.label}>
+              <CellValue value={p.row.cells[info.index]} app={props.app} sourcePath={props.sourcePath} type={info.type} numberFormat={info.numberFormat} color={info.color} />
+            </div>
+          )}
+        </For>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Gallery of cards in a responsive grid. Cards render in pages of 60 as the end of the list
+ * scrolls into view, which keeps 10,000 results cheap without a windowed grid.
+ */
+export function CardsLayout(props: LayoutProps) {
+  const [shown, setShown] = createSignal(PAGE);
+  let sentinel!: HTMLDivElement;
+  let scroller!: HTMLDivElement;
+  const view = () => props.ctl.view();
+  const size = () => (typeof view()?.cardSize === 'number' ? Math.max(140, Math.min(600, view()!.cardSize as number)) : 240);
+  const imageProp = () => (typeof view()?.image === 'string' ? (view()!.image as string) : '');
+  const infos = createMemo(() => columnInfos(props));
+  const collapsed = createMemo(() => new Set(tesseraOptions(view()).collapsed ?? []));
+
+  onMount(() => {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE);
+    }, { root: scroller, rootMargin: '600px' });
+    io.observe(sentinel);
+    onCleanup(() => io.disconnect());
+  });
 
   const sections = createMemo<{ group: ResultGroup | null; rows: ResultRow[] }[]>(() => {
     const r = props.result;
@@ -48,79 +105,54 @@ export function CardsLayout(props: LayoutProps) {
       budget -= out.length;
       return out;
     };
-    return r.groups ? r.groups.map((g) => ({ group: g, rows: take(g.rows) })).filter((s) => s.rows.length > 0) : [{ group: null, rows: take(r.rows) }];
+    return r.groups
+      ? r.groups.map((g) => ({ group: g, rows: collapsed().has(g.label) ? [] : take(g.rows) }))
+      : [{ group: null, rows: take(r.rows) }];
   });
-
-  const Card = (p: { row: ResultRow }) => {
-    const c = () => cover(p.row);
-    return (
-      <div class="bs-card" onClick={(e) => openPath(props.app, p.row.path, e)}>
-        <Show when={imageProp()}>
-          <div class="bs-card-cover" style={{ 'aspect-ratio': String(ratio()) }}>
-            <Show when={coverKind(c()) === 'color'}>
-              <div class="bs-card-color" style={{ background: toStr(c()) }} />
-            </Show>
-            <Show when={coverKind(c()) === 'image'}>
-              <VaultImage app={props.app} value={c()} sourcePath={props.sourcePath} class="bs-card-img" />
-            </Show>
-          </div>
-        </Show>
-        <div class="bs-card-body">
-          <div class="bs-card-title">
-            <FileNameCell file={p.row.file} app={props.app} />
-          </div>
-          <For each={props.result.columns.slice(1).filter((col) => col.id !== imageProp())}>
-            {(col, i) => {
-              const idx = () => props.result.columns.indexOf(col);
-              return (
-                <Show when={p.row.cells[idx()] !== null && toStr(p.row.cells[idx()]) !== ''}>
-                  <div class="bs-card-field">
-                    <span class="bs-card-label">{col.label}</span>
-                    <span class="bs-card-value">
-                      <CellValue value={p.row.cells[idx()]} app={props.app} sourcePath={props.sourcePath} columnId={col.id} />
-                    </span>
-                  </div>
-                </Show>
-              );
-            }}
-          </For>
-        </div>
-      </div>
+  // Covers show when the view names an image property, or when any card in view embeds an image.
+  const showCover = createMemo(() => !!imageProp() || sections().some((s) => s.rows.some((r) => firstEmbeddedImage(props.app, r.path) !== null)));
+  const groupInfo = () => infos().find((i) => sameProperty(i.col.id, view()?.groupBy?.property));
+  const toggle = (label: string) =>
+    props.ctl.editView((v) =>
+      editTessera(v, (t) => {
+        const s = new Set(t.collapsed ?? []);
+        if (s.has(label)) s.delete(label);
+        else s.add(label);
+        t.collapsed = [...s];
+      }),
     );
-  };
 
   return (
-    <div class="bs-cards-scroll">
-      <Show when={props.result.rows.length > 0} fallback={<div class="bs-empty">No results</div>}>
-        <For each={sections()}>
-          {(s) => (
-            <section class="bs-card-section">
-              <Show when={s.group}>
-                <h4 class="bs-card-group">
-                  {s.group!.label} <span class="bs-group-count">{s.group!.rows.length}</span>
-                </h4>
-              </Show>
-              <div class="bs-cards" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(${size()}px, 1fr))` }}>
-                <For each={s.rows}>{(row) => <Card row={row} />}</For>
+    <div ref={scroller} class="db-gallery-scroll" classList={{ 'is-embed': props.embed }}>
+      <For each={sections()}>
+        {(s) => (
+          <section class="db-gallery-section">
+            <Show when={s.group}>
+              {(g) => (
+                <button type="button" class="db-section-head" aria-expanded={!collapsed().has(g().label)} onClick={() => toggle(g().label)}>
+                  <Icon name="chevron-right" size={14} class={`db-group-chevron${!collapsed().has(g().label) ? ' is-open' : ''}`} />
+                  <Show when={g().key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label">{g().label}</span>}>
+                    <Chip label={g().label} color={groupInfo()!.color(g().label)} />
+                  </Show>
+                  <span class="db-group-count">{g().rows.length}</span>
+                </button>
+              )}
+            </Show>
+            <Show when={s.rows.length}>
+              <div class="db-gallery" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(${size()}px, 1fr))` }}>
+                <For each={s.rows}>{(row) => <Card props={props} row={row} infos={infos()} cover={showCover()} imageProp={imageProp()} />}</For>
+                <Show when={!s.group && props.ctl.writable() && s.rows.length === props.result.rows.length}>
+                  <button type="button" class="db-card db-card-new" onClick={() => props.newPage()}>
+                    <Icon name="plus" size={16} />
+                    <span>New page</span>
+                  </button>
+                </Show>
               </div>
-            </section>
-          )}
-        </For>
-      </Show>
-      <div ref={sentinel} class="bs-sentinel" />
-      <Show when={props.result.summaries.some(Boolean)}>
-        <div class="bs-card-summaries">
-          <For each={props.result.columns}>
-            {(c, i) => (
-              <Show when={props.result.summaries[i()]}>
-                <span class="bs-card-summary">
-                  {c.label}: {props.result.summaries[i()]!.name} {summaryText(props.result.summaries[i()])}
-                </span>
-              </Show>
-            )}
-          </For>
-        </div>
-      </Show>
+            </Show>
+          </section>
+        )}
+      </For>
+      <div ref={sentinel} class="db-sentinel" />
     </div>
   );
 }

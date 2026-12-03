@@ -120,7 +120,7 @@ describe('limit, order and labels', () => {
   it('builds columns from order with display names', () => {
     const r = run('properties:\n  price:\n    displayName: Cost\n  file.ext:\n    displayName: Ext\nviews:\n  - name: T\n    order: [file.name, price, file.ext, note.age, formula.x, file.size]\nformulas:\n  x: age + 1\n');
     expect(r.columns.map((c) => [c.kind, c.name, c.label])).toEqual([
-      ['file', 'name', 'Name'], ['note', 'price', 'Cost'], ['file', 'ext', 'Ext'], ['note', 'age', 'age'], ['formula', 'x', 'x'], ['file', 'size', 'file size'],
+      ['file', 'name', 'Name'], ['note', 'price', 'Cost'], ['file', 'ext', 'Ext'], ['note', 'age', 'age'], ['formula', 'x', 'x'], ['file', 'size', 'Size'],
     ]);
   });
   it('picks views by name, case-insensitively, falling back to the first', () => {
