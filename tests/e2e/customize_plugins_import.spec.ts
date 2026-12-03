@@ -105,25 +105,62 @@ test.describe('plugins', () => {
     expect(await hasCommand(page, 'broken-one:ping')).toBe(false);
   });
 
-  test('enabled plugins start again when the vault reopens, and stay off in safe mode', async ({ app: page }) => {
+  const PLUGIN_FILES = {
+    '.tessera/plugins/persist/manifest.json': JSON.stringify({ id: 'persist', name: 'Persist', version: '1.0.0', minAppVersion: '0.1.0', description: '', author: '' }),
+    '.tessera/plugins/persist/main.js': 'module.exports = { onload(api) { api.addCommand({ id: "here", name: "Here" }); } };',
+  };
+  const writeFiles = (page: Page, files: Record<string, string>) =>
+    page.evaluate(async (f) => {
+      for (const [p, t] of Object.entries(f)) await window.__tessera!.fs.writeText(p, t);
+    }, files);
+
+  test('approved plugins start again on this device, and a vault cannot enable plugins by itself', async ({ app: page }) => {
     await boot(page);
-    await page.evaluate(async () => {
-      const fs = window.__tessera!.fs;
-      await fs.writeText('.tessera/plugins/persist/manifest.json', JSON.stringify({ id: 'persist', name: 'Persist', version: '1.0.0', minAppVersion: '0.1.0', description: '', author: '' }));
-      await fs.writeText('.tessera/plugins/persist/main.js', 'module.exports = { onload(api) { api.addCommand({ id: "here", name: "Here" }); } };');
-      window.__tessera!.settings.setData('plugins', { enabled: true, plugins: ['persist'] });
-      await window.__tessera!.settings.flush();
-    });
+    await writeFiles(page, PLUGIN_FILES);
+    await openPlugins(page);
+    await page.getByRole('button', { name: 'Refresh list' }).click();
+    await enablePlugins(page);
+    const item = page.locator('.cz-item[data-plugin-id=persist]');
+    await item.getByRole('switch').click();
+    // First enable of files that were copied in asks for approval.
+    await page.locator('.modal').getByRole('button', { name: 'Approve and enable' }).click();
+    await expect(item).toHaveAttribute('data-status', 'enabled');
+    await page.evaluate(() => window.__tessera!.settings.flush());
     await page.reload();
     await page.waitForFunction(() => !!window.__tessera?.commands.get('persist:here'), null, { timeout: 15_000 });
-    await page.evaluate(async () => {
-      window.__tessera!.settings.setData('plugins', { enabled: false, plugins: ['persist'] });
-      await window.__tessera!.settings.flush();
+
+    // The settings file in the vault claims everything is enabled, but the device store decides.
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith('tessera:plugin-trust:')) localStorage.removeItem(k);
+      window.__tessera!.settings.setData('plugins', { enabled: true, plugins: ['persist'] });
     });
+    await page.evaluate(() => window.__tessera!.settings.flush());
     await page.reload();
     await page.waitForSelector('.ws-root');
     await page.waitForTimeout(1500);
     expect(await hasCommand(page, 'persist:here')).toBe(false);
+  });
+
+  test('a plugin whose code changed after approval waits for review', async ({ app: page }) => {
+    await boot(page);
+    await writeFiles(page, PLUGIN_FILES);
+    await openPlugins(page);
+    await page.getByRole('button', { name: 'Refresh list' }).click();
+    await enablePlugins(page);
+    const item = page.locator('.cz-item[data-plugin-id=persist]');
+    await item.getByRole('switch').click();
+    await page.locator('.modal').getByRole('button', { name: 'Approve and enable' }).click();
+    await expect(item).toHaveAttribute('data-status', 'enabled');
+    await writeFiles(page, { '.tessera/plugins/persist/main.js': 'module.exports = { onload(api) { api.addCommand({ id: "here", name: "Changed" }); } };' });
+    await item.getByRole('button', { name: 'Reload persist' }).click();
+    await expect(item).toHaveAttribute('data-status', 'review');
+    await expect(item).toContainText('Changed, needs review');
+    expect(await hasCommand(page, 'persist:here')).toBe(false);
+    await item.getByRole('button', { name: 'Approve and enable' }).click();
+    await expect(page.locator('.modal').last()).toContainText('KB of code');
+    await page.locator('.modal').last().getByRole('button', { name: 'Approve and enable' }).click();
+    await expect(item).toHaveAttribute('data-status', 'enabled');
+    expect(await page.evaluate(() => window.__tessera!.commands.get('persist:here')?.name)).toBe('Persist: Changed');
   });
 });
 

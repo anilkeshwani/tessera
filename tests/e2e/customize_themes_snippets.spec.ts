@@ -36,7 +36,7 @@ test.describe('themes', () => {
       await setSetting(page, 'appearance', 'themeName', 'builtin:contrast');
       await expect.poll(() => cssVar(page, '--text-normal')).not.toBe(textBefore);
       expect(await bg(page, 'body')).not.toBe(before);
-      expect(await page.locator('style#tessera-theme').textContent()).toContain('High contrast');
+      expect(await page.locator('style#tessera-theme').textContent()).toContain('--border-strong');
       // Pure black or white surface in the high-contrast theme.
       expect(await cssVar(page, '--bg-primary')).toBe(s === 'light' ? '#ffffff' : '#000000');
       await setSetting(page, 'appearance', 'themeName', '');
@@ -107,7 +107,7 @@ test.describe('themes', () => {
     await expect.poll(() => cssVar(page, '--bg-primary')).toBe('rgb(9, 9, 9)');
     const css = (await page.locator('style#tessera-theme').textContent()) ?? '';
     expect(css).not.toMatch(/@import\s+url/);
-    await expect(page.locator('.notice, .toast, [role=status]').filter({ hasText: 'remote styles' }).first()).toBeVisible();
+    await expect(page.locator('.notice, .toast, [role=status]').filter({ hasText: 'remote or external' }).first()).toBeVisible();
   });
 
   test('maps Obsidian variable names onto Tessera tokens in both directions', async ({ app: page }) => {

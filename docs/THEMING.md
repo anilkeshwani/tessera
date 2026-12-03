@@ -53,11 +53,20 @@ Rules for a theme:
 - Set the chrome tokens (`--chrome-bg`, `--tile-border`, `--tab-active-bg`) together with the surfaces. The stock schemes give them literal colors, so changing `--bg-secondary` alone does not recolor the sidebar.
 - Keep text at 4.5:1 contrast against the surface it sits on. The built-in themes are tested for this in both schemes, against every accent hue.
 - `--text-accent` should derive from the user's accent hue, as in `hsl(var(--accent-h) 60% 25%)`, so the accent setting still tints links.
-- Do not `@import` remote stylesheets. Tessera removes every `@import` of an `http:`, `https:`, `data:` or protocol-relative URL from themes and snippets and shows a warning. Bundle fonts and images next to the theme or use system fonts.
+- Do not load remote resources. Themes and snippets cannot: see "Remote resources" below.
 
 ### Variables set inline by the appearance settings
 
 Settings, Appearance writes these onto `<html>` as inline styles, which a stylesheet cannot override: `--accent-h`, `--accent-s`, `--accent-l`, `--font-size-text`, and `--font-interface`, `--font-text` and `--font-mono` when the matching font field is filled in. Use the settings for those. Themes can still set `--accent` itself, and the font variables when the font fields are empty.
+
+## Remote resources
+
+Themes and snippets cannot load remote resources, because a vault can come from someone else. Tessera parses each stylesheet with the browser's CSS parser, removes what could trigger a fetch, and applies the serialized result. It removes:
+
+- every `@import` and `@namespace` rule, however it is written (escapes and comments inside the rule do not help);
+- every declaration whose value references a resource through `url()`, `image-set()`, `src()`, `image()` or `cross-fade()`, unless the resource is a `data:` URL. Remote, protocol-relative, relative and `blob:` URLs are removed, including inside `@font-face`, `@media`, `@supports`, `@layer`, `@container` and `@keyframes`.
+
+`data:` URLs for images and fonts work, so embed small assets that way. A notice names the theme or snippet and how many references were removed. If the browser cannot parse stylesheets this way, Tessera applies nothing and says so.
 
 ## Tokens
 

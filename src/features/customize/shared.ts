@@ -63,23 +63,6 @@ export function canOpenFolder(app: App): boolean {
   return !!fs.absolutePath && typeof fs.reveal === 'function';
 }
 
-/**
- * Removes `@import` rules that point at remote URLs, so a stylesheet never triggers a network
- * request. Local `@import` rules are kept. Returns the removed URLs for a warning.
- */
-export function stripRemoteImports(css: string): { css: string; removed: string[] } {
-  const removed: string[] = [];
-  const out = css.replace(/@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s)"';]+))\s*\)?[^;]*;?/gi, (m, a, b, c) => {
-    const url = (a ?? b ?? c ?? '').trim();
-    if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || /^(?:https?|ftp|data):/i.test(url)) {
-      removed.push(url);
-      return `/* removed remote @import: ${url.replace(/\*\//g, '')} */`;
-    }
-    return m;
-  });
-  return { css: out, removed };
-}
-
 /** Names of custom properties a stylesheet declares ("--background-primary: ..."). */
 export function declaredVars(css: string): Set<string> {
   const out = new Set<string>();

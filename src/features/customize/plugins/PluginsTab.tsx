@@ -5,7 +5,7 @@ import { canOpenFolder, openFolder, PLUGINS_DIR } from '../shared';
 import { pluginManager } from './index';
 import { SAMPLE_PLUGINS, sampleFiles } from './samples';
 
-const STATUS_LABEL = { disabled: 'Off', loading: 'Loading', enabled: 'Running', error: 'Failed' } as const;
+const STATUS_LABEL = { disabled: 'Off', loading: 'Loading', enabled: 'Running', error: 'Failed', review: 'Changed, needs review' } as const;
 
 export default function PluginsTab(props: { app: App }) {
   const app = props.app;
@@ -17,13 +17,32 @@ export default function PluginsTab(props: { app: App }) {
     if (on) {
       const ok = await app.ui.confirm({
         title: 'Enable plugins?',
-        message: 'Plugins are JavaScript that runs inside Tessera with full access to every note and attachment in this vault, and to the network. A malicious plugin can read, change or delete your files. Only enable plugins you wrote or have read.',
+        message: 'Plugins are JavaScript that runs inside Tessera with full access to every note and attachment in this vault, and to the network. A malicious plugin can read, change or delete your files. This choice is stored on this device only, never in the vault, and each plugin must be approved separately. Only enable plugins you wrote or have read.',
         confirmLabel: 'Enable plugins',
         danger: true,
       });
       if (!ok) return;
     }
-    await m.setPluginsEnabled(on);
+    await m.setPluginsEnabled(on).catch(fail);
+  };
+
+  /** Asks before running files that were not approved on this device, or that changed since. */
+  const approveAndEnable = async (id: string) => {
+    try {
+      const info = await m.needsApproval(id);
+      if (info) {
+        const ok = await app.ui.confirm({
+          title: `Approve and enable ${info.name}?`,
+          message: `Version ${info.version}, ${(info.size / 1024).toFixed(1)} KB of code. It will run with full access to this vault. Only approve code you trust.`,
+          confirmLabel: 'Approve and enable',
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      await m.enable(id);
+    } catch (err) {
+      fail(err);
+    }
   };
 
   const pickFiles = async () => {
@@ -51,11 +70,11 @@ export default function PluginsTab(props: { app: App }) {
       </p>
       <Show when={!m.pluginsEnabled()}>
         <div class="settings-callout cz-warning" role="note">
-          Safe mode is on: no plugin code runs. Plugins have full access to your vault when enabled.
+          Safe mode is on: no plugin code runs. Plugins have full access to your vault when enabled. Your choice is kept on this device, not in the vault.
         </div>
       </Show>
       <SettingRow name="Enable plugins" description="Allow plugins you have turned on below to run. Off is safe mode.">
-        <Toggle value={m.pluginsEnabled()} onChange={(v) => void turnOn(v)} label="Enable plugins" />
+        <Toggle value={m.pluginsEnabled()} disabled={!m.canTrust} onChange={(v) => void turnOn(v)} label="Enable plugins" />
       </SettingRow>
       <div class="cz-toolbar">
         <Button icon="refresh-cw" onClick={() => void m.scan()}>Refresh list</Button>
@@ -95,11 +114,14 @@ export default function PluginsTab(props: { app: App }) {
                   <div class="settings-inline">
                     <Button variant="ghost" icon="refresh-cw" aria-label={`Reload ${r.id}`} disabled={!r.manifest} onClick={() => void m.reload(r.id)} />
                     <Button variant="ghost" icon="trash-2" aria-label={`Delete ${r.id}`} onClick={() => void uninstall(r.id, r.manifest?.name ?? r.id)} />
+                    <Show when={r.status === 'review'}>
+                      <Button variant="primary" onClick={() => void approveAndEnable(r.id)}>Approve and enable</Button>
+                    </Show>
                     <Toggle
-                      value={m.isWanted(r.id)}
+                      value={m.isWanted(r.id) && r.status !== 'review'}
                       disabled={!r.manifest}
                       label={`Enable ${r.manifest?.name ?? r.id}`}
-                      onChange={(v) => void (v ? m.enable(r.id) : m.disable(r.id))}
+                      onChange={(v) => void (v ? approveAndEnable(r.id) : m.disable(r.id))}
                     />
                   </div>
                 </SettingRow>

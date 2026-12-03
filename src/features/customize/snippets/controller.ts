@@ -83,11 +83,16 @@ export function createSnippetController(app: App, host: HTMLElement): SnippetCon
       wanted.map(async (s) => {
         if (!cache.has(s.key)) {
           const raw = (await readOptional(app.fs, s.path)) ?? '';
-          const { css, removed } = prepareCss(raw);
-          if (removed.length && !warned.has(s.key)) {
+          const { css, removed, refused } = prepareCss(raw);
+          if ((refused || removed.length) && !warned.has(s.key)) {
             warned.add(s.key);
-            console.warn(`snippet "${s.name}": removed remote @import (${removed.join(', ')})`);
-            app.ui.notice(`Snippet "${s.name}" asked to load remote styles. Tessera removed the @import rules.`, { kind: 'error' });
+            console.warn(`snippet "${s.name}": ${refused ? 'refused' : `removed ${removed.length} external reference(s)`}`, removed);
+            app.ui.notice(
+              refused
+                ? `Snippet "${s.name}" was not applied: this browser cannot check stylesheets for remote resources.`
+                : `Snippet "${s.name}" asked to load remote or external resources. Tessera removed ${removed.length}.`,
+              { kind: 'error' },
+            );
           }
           cache.set(s.key, css);
         }

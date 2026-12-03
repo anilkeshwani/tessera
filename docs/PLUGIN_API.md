@@ -9,9 +9,26 @@ The types are in `src/core/pluginApi.ts`. Read that file for exact signatures.
 A plugin is JavaScript that runs inside Tessera with the same access as Tessera itself: every note and attachment in the vault, the network, and the page. Tessera does not sandbox plugins. Install only plugins you wrote or have read.
 
 - Plugins are off by default (safe mode). Settings, Plugins, "Enable plugins" turns them on after a confirmation that repeats this warning.
-- Each plugin has its own toggle. With plugins enabled, only the plugins you turned on run.
+- Each plugin has its own toggle. With plugins enabled, only the plugins you turned on and approved run.
 - A plugin that throws while loading is marked "Failed" with the message, its partial registrations are removed, and the other plugins and the app keep running.
 - A plugin whose `onload` has not finished after 10 seconds counts as failed.
+
+## Trust model
+
+A vault can come from someone else (a shared folder, git sync, a zip), so nothing stored in the vault counts as your consent. Tessera keeps every trust decision on the device, in `localStorage` under the keys `tessera:plugin-trust:<vault identity>`. The vault identity is the storage adapter, the vault name and, on desktop, the absolute path. The same plugin folder opened as a different vault has no approval.
+
+The device store holds three things per vault:
+
+- The "Enable plugins" switch.
+- The ids of the plugins you turned on.
+- For each plugin, the SHA-256 hashes of the `main.js` and `manifest.json` text you approved.
+
+A plugin loads only when the switch is on, you turned the plugin on, and both current hashes equal the approved ones. Anything in `.tessera/settings.json` or elsewhere in the vault about plugins is ignored.
+
+- Turning a plugin on for the first time, or after its files changed, asks for approval and shows its name, version and code size. Approving records the hashes.
+- Installing from files or installing a sample plugin counts as approval of those files. The plugin still stays off until you turn it on.
+- If the files change after approval, for example because a sync brought a new version, Tessera skips the plugin. Its row shows "Changed, needs review" with an "Approve and enable" button. Editing your own plugin during development therefore needs a re-approval after each change.
+- If the device has no usable storage, plugins stay off and cannot be enabled.
 
 Plugin code loads from a Blob URL through a dynamic `import()`. A content security policy that omits `blob:` from `script-src` blocks it, and the plugin then fails with a message that names the policy.
 

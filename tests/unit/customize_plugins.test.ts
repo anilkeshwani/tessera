@@ -6,6 +6,7 @@ import { MemoryFS } from '@/core/fs/memory';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
 import type { EditorRegistry } from '@/features/customize/plugins/api';
+import { createTrustStore, memoryDeviceStore, sha256Hex, type DeviceStore } from '@/features/customize/plugins/deviceStore';
 import { compareVersions, createPluginManager, isEsmSource, parseManifest, toEsm } from '@/features/customize/plugins/loader';
 import { SAMPLE_PLUGINS, sampleFiles } from '@/features/customize/plugins/samples';
 
@@ -82,11 +83,24 @@ const plugin = (id: string, main: string, extra: Record<string, unknown> = {}) =
   [`.tessera/plugins/${id}/main.js`]: main,
 });
 
-async function boot(files: Record<string, string>, opts: { enabled?: boolean; wanted?: string[] } = {}) {
+/** Writes what the user would have approved on this device: switch state, enabled ids and file hashes. */
+async function seedTrust(device: DeviceStore, identity: string, fs: MemoryFS, enabled: boolean, wanted: string[]) {
+  const approved: Record<string, { main: string; manifest: string }> = {};
+  for (const id of wanted) {
+    const main = await fs.readText(`.tessera/plugins/${id}/main.js`).catch(() => null);
+    const man = await fs.readText(`.tessera/plugins/${id}/manifest.json`).catch(() => null);
+    if (main !== null && man !== null) approved[id] = { main: await sha256Hex(main), manifest: await sha256Hex(man) };
+  }
+  createTrustStore(device, identity).write({ enabled, on: wanted, approved });
+}
+
+async function boot(files: Record<string, string>, opts: { enabled?: boolean; wanted?: string[]; device?: DeviceStore; identity?: string } = {}) {
   const h = await fakeApp(files);
-  if (opts.enabled !== undefined || opts.wanted) h.settings.setData('plugins', { enabled: opts.enabled ?? false, plugins: opts.wanted ?? [] });
-  const manager = createPluginManager(h.app, { evaluate, registry: async () => h.registry, appVersion: '0.1.0', loadTimeoutMs: 200 });
-  return { ...h, manager };
+  const device = opts.device ?? memoryDeviceStore();
+  const identity = opts.identity ?? 'memory|t|';
+  if (opts.enabled !== undefined || opts.wanted) await seedTrust(device, identity, h.fs, opts.enabled ?? false, opts.wanted ?? []);
+  const manager = createPluginManager(h.app, { evaluate, registry: async () => h.registry, appVersion: '0.1.0', loadTimeoutMs: 200, deviceStore: device, identity });
+  return { ...h, manager, device, identity };
 }
 const rec = (m: { manager: ReturnType<typeof createPluginManager> }, id: string) => m.manager.records().find((r) => r.id === id)!;
 
@@ -321,9 +335,13 @@ describe('plugin data and settings', () => {
     const t = await boot(plugin('d', MAIN), { enabled: true, wanted: [] });
     await t.manager.init();
     await t.manager.enable('d');
-    expect(t.settings.data('plugins', { plugins: [] as string[] }).plugins).toEqual(['d']);
+    const trust = createTrustStore(t.device, t.identity);
+    expect(trust.read().on).toEqual(['d']);
+    expect(Object.keys(trust.read().approved)).toEqual(['d']);
     await t.manager.disable('d');
-    expect(t.settings.data('plugins', { plugins: ['x'] }).plugins).toEqual([]);
+    expect(trust.read().on).toEqual([]);
+    // Nothing about plugins is written into the vault's settings.
+    expect(t.settings.data('plugins', null)).toBeNull();
   });
 });
 
@@ -389,5 +407,79 @@ describe('sample plugins', () => {
     await t.manager.disable(id);
     expect(t.codeBlocks.has('board')).toBe(false);
     expect(document.head.querySelectorAll('style')).toHaveLength(0);
+  });
+});
+
+describe('plugin trust model', () => {
+  const MAIN = 'globalThis.__trusted = (globalThis.__trusted || 0) + 1; module.exports = { onload(api) { api.addCommand({ id: "c", name: "C" }); } };';
+
+  it('loads nothing from a vault whose settings.json claims plugins are enabled, on a fresh device', async () => {
+    const claim = JSON.stringify({ data: { plugins: { enabled: true, plugins: ['p'] } } });
+    const t = await boot({ ...plugin('p', MAIN), '.tessera/settings.json': claim });
+    await t.settings.load();
+    (globalThis as { __trusted?: number }).__trusted = 0;
+    await t.manager.init();
+    expect(rec(t, 'p').status).toBe('disabled');
+    expect((globalThis as { __trusted?: number }).__trusted).toBe(0);
+    expect(t.manager.pluginsEnabled()).toBe(false);
+    expect(t.manager.isWanted('p')).toBe(false);
+  });
+
+  it('stays off when the device has no storage', async () => {
+    const none: DeviceStore = { available: false, get: () => null, set() {}, remove() {} };
+    const t = await boot(plugin('p', MAIN), { device: none });
+    await t.manager.init();
+    expect(t.manager.canTrust).toBe(false);
+    await expect(t.manager.setPluginsEnabled(true)).rejects.toThrow(/no storage/);
+    await expect(t.manager.enable('p')).rejects.toThrow(/no storage/);
+    expect(rec(t, 'p').status).toBe('disabled');
+  });
+
+  it('does not load changed main.js until it is approved again', async () => {
+    const t = await boot(plugin('p', MAIN), { enabled: true, wanted: ['p'] });
+    await t.manager.init();
+    expect(rec(t, 'p').status).toBe('enabled');
+    await t.manager.dispose();
+    await t.fs.writeText('.tessera/plugins/p/main.js', MAIN + '\n// synced from elsewhere');
+    (globalThis as { __trusted?: number }).__trusted = 0;
+    const t2 = createPluginManager(t.app, { evaluate, registry: async () => t.registry, appVersion: '0.1.0', deviceStore: t.device, identity: t.identity });
+    await t2.init();
+    expect(t2.records().find((r) => r.id === 'p')?.status).toBe('review');
+    expect((globalThis as { __trusted?: number }).__trusted).toBe(0);
+    const info = await t2.needsApproval('p');
+    expect(info).toMatchObject({ name: 'Plugin p', version: '1.0.0' });
+    expect(info!.size).toBeGreaterThan(MAIN.length);
+    await t2.enable('p');
+    expect(t2.records().find((r) => r.id === 'p')?.status).toBe('enabled');
+    expect(await t2.needsApproval('p')).toBeNull();
+  });
+
+  it('treats a changed manifest as a change too', async () => {
+    const t = await boot(plugin('p', MAIN), { enabled: true, wanted: ['p'] });
+    await t.fs.writeText('.tessera/plugins/p/manifest.json', manifest('p', { description: 'now different' }));
+    await t.manager.init();
+    expect(rec(t, 'p').status).toBe('review');
+  });
+
+  it('approval is per vault identity', async () => {
+    const device = memoryDeviceStore();
+    const a = await boot(plugin('p', MAIN), { enabled: true, wanted: ['p'], device, identity: 'opfs|Vault A|' });
+    await a.manager.init();
+    expect(rec(a, 'p').status).toBe('enabled');
+    // The same files and the same device, opened as a different vault.
+    const b = await boot(plugin('p', MAIN), { device, identity: 'opfs|Vault B|' });
+    await b.manager.init();
+    expect(b.manager.pluginsEnabled()).toBe(false);
+    expect(rec(b, 'p').status).toBe('disabled');
+    expect(b.manager.isWanted('p')).toBe(false);
+  });
+
+  it('records approval when files are installed from the tab, but still needs the toggle', async () => {
+    const t = await boot({}, { enabled: true, wanted: [] });
+    const id = await t.manager.install(sampleFiles(SAMPLE_PLUGINS[1]));
+    expect(await t.manager.needsApproval(id)).toBeNull();
+    expect(rec(t, id).status).toBe('disabled');
+    await t.manager.enable(id);
+    expect(rec(t, id).status).toBe('enabled');
   });
 });
