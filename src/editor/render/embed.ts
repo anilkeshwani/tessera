@@ -86,6 +86,7 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
         img.src = url;
         img.alt = opts.alias && !size ? opts.alias : basename(target);
         img.loading = 'lazy';
+        img.decoding = 'async';
         if (size?.width) img.width = size.width;
         if (size?.height) img.height = size.height;
         container.replaceChildren(img);

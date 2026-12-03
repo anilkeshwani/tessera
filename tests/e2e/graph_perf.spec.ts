@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { bundleGraphFixture, ORIGIN, routeGraphFixture, type FixtureBundle } from '../../src/features/graph/fixture/bundle';
+import { budgetMs } from '../timingBudget';
 
 let bundle: FixtureBundle;
 const SHOTS = process.env.GRAPH_SHOTS_DIR;
@@ -66,5 +67,5 @@ test('10,000 nodes and 30,000 links stay interactive', async ({ context }) => {
 
   expect(after.stats.layoutInWorker).toBe(true);
   // Main-thread cost per frame must leave room for 60 fps; wall-clock fps depends on the GPU.
-  expect(after.stats.meanFrameMs).toBeLessThan(12);
+  expect(after.stats.meanFrameMs).toBeLessThan(budgetMs(12));
 });

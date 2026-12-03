@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fuzzyMatch, fuzzyMatchPrepared, prepareFuzzy, prepareFuzzyQuery } from '@/core/search/fuzzy';
+import { budgetMs } from '../timingBudget';
 
 function score(q: string, t: string): number {
   const r = fuzzyMatch(q, t);
@@ -104,6 +105,6 @@ describe('fuzzyMatch performance', () => {
     const ms = performance.now() - t0;
     console.log(`fuzzy 10k names, 3-char query: ${ms.toFixed(2)} ms (${hits} hits)`);
     expect(hits).toBeGreaterThan(0);
-    expect(ms).toBeLessThan(40);
+    expect(ms).toBeLessThan(budgetMs(40));
   });
 });

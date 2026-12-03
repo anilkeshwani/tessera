@@ -29,7 +29,8 @@ const nodePos = (page: Page, id: string) =>
   }, id);
 
 test('graph view renders, filters, highlights and opens notes', async ({ context }, testInfo) => {
-  // The spec drives hover and wheel input; the phone layout of the graph has no browser test yet.
+  // The spec drives hover and wheel input with a 300 px side panel, which leaves a phone 111 px of graph.
+  // graph_mobile.spec.ts covers the phone layout.
   test.skip(testInfo.project.name === 'mobile', 'desktop pointer interactions');
   const errors: string[] = [];
   await routeGraphFixture(context, bundle);

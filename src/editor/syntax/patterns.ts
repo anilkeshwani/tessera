@@ -33,7 +33,8 @@ export function parseWikilinkInner(inner: string): ParsedWikilink {
     target = inner.slice(0, m.index);
     alias = inner.slice(m.index + m[0].length);
   }
-  target = target.trim();
+  // A backslash before "#" is an escape, as before "|" in table cells.
+  target = target.trim().replace(/\\#/g, '#');
   const hash = target.indexOf('#');
   const path = hash < 0 ? target : target.slice(0, hash);
   const subpath = hash < 0 ? '' : target.slice(hash);

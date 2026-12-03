@@ -165,8 +165,14 @@ test.describe('desktop shell', () => {
     await boot(page);
     await seed(page, { 'Alpha.md': 'a', 'Beta.md': 'b' });
     await page.evaluate(() => window.__tessera!.workspace.openFile('Alpha.md'));
+    // Clicking a file opens it, and the editor takes focus once the note loads, which on a slow
+    // machine lands after any focus the test sets. Wait for the editor, then focus the tree.
     await page.locator('.fx-row[data-path="Beta.md"]').click();
-    await page.locator('.fx-row[data-path="Beta.md"]').focus();
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Beta.md');
+    await expect(page.locator('.ws-leaf-content .cm-content').first()).toContainText('b');
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.cm-editor'))).toBe(true);
+    await page.locator('.fx-list').focus();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.fx-list'))).toBe(true);
     await page.keyboard.press('F2');
     await expect(page.locator('.fx-row[data-path="Beta.md"] input')).toBeVisible();
     await expect(page.locator('.modal')).toHaveCount(0);

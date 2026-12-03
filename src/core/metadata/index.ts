@@ -1,4 +1,4 @@
-import { createStore, delMany, entries, setMany, type UseStore } from 'idb-keyval';
+import { createStore, delMany, promisifyRequest, setMany, type UseStore } from 'idb-keyval';
 import { Emitter } from '../events';
 import { formatLink } from '../links';
 import { basename, dirname, isMarkdown, joinPath, normalizePath } from '../path';
@@ -14,6 +14,17 @@ const BATCH = 200;
 const PARSE_DEBOUNCE_MS = 30;
 const RESOLVE_DEBOUNCE_MS = 100;
 const PERSIST_DEBOUNCE_MS = 1000;
+/** Persisted entries read per IndexedDB request; each read is deserialized in one task. */
+const LOAD_CHUNK = 1000;
+/** Longest stretch of synchronous index work before yielding to input and rendering. */
+const SLICE_MS = 12;
+
+/** Resolves after other tasks had a chance to run when `since` is older than SLICE_MS; returns the new slice start. */
+async function yieldAfterSlice(since: number): Promise<number> {
+  if (performance.now() - since < SLICE_MS) return since;
+  await new Promise((r) => setTimeout(r, 0));
+  return performance.now();
+}
 
 export interface IndexedText {
   path: string;
@@ -23,6 +34,7 @@ export interface IndexedText {
 type TextListener = (items: IndexedText[]) => void;
 
 const textListeners = new WeakMap<MetadataCache, Set<TextListener>>();
+
 const idleWaiters = new WeakMap<MetadataCache, () => Promise<void>>();
 
 /**
@@ -49,18 +61,35 @@ interface ParsePool {
   dispose(): void;
 }
 
-function inThreadPool(): ParsePool {
-  return { parse: async (texts) => texts.map(parseMarkdown), dispose() {} };
+/** Where notes were parsed and how many came from the persisted cache. Read by the perf test. */
+export interface IndexStats {
+  workerParsed: number;
+  mainThreadParsed: number;
+  restored: number;
 }
 
-function createParsePool(): ParsePool {
-  if (typeof Worker === 'undefined') return inThreadPool();
+function inThreadPool(stats: IndexStats): ParsePool {
+  return {
+    parse: async (texts) => {
+      stats.mainThreadParsed += texts.length;
+      return texts.map(parseMarkdown);
+    },
+    dispose() {},
+  };
+}
+
+function createParsePool(stats: IndexStats): ParsePool {
+  if (typeof Worker === 'undefined') return inThreadPool(stats);
   let worker: Worker | null;
   try {
     worker = new Worker(new URL('./indexer.worker.ts', import.meta.url), { type: 'module' });
   } catch {
-    return inThreadPool();
+    return inThreadPool(stats);
   }
+  const inThread = (texts: string[]) => {
+    stats.mainThreadParsed += texts.length;
+    return texts.map(parseMarkdown);
+  };
   let seq = 0;
   const pending = new Map<number, { texts: string[]; resolve: (c: FileCache[]) => void }>();
   const fallBack = () => {
@@ -69,19 +98,22 @@ function createParsePool(): ParsePool {
     worker = null;
     for (const [id, p] of pending) {
       pending.delete(id);
-      p.resolve(p.texts.map(parseMarkdown));
+      p.resolve(inThread(p.texts));
     }
   };
   worker.onmessage = (ev: MessageEvent<ParseResponse>) => {
     const p = pending.get(ev.data.id);
     if (!p) return;
     pending.delete(ev.data.id);
-    p.resolve('caches' in ev.data ? ev.data.caches : p.texts.map(parseMarkdown));
+    if ('caches' in ev.data) {
+      stats.workerParsed += ev.data.caches.length;
+      p.resolve(ev.data.caches);
+    } else p.resolve(inThread(p.texts));
   };
   worker.onerror = fallBack;
   return {
     parse(texts) {
-      if (!worker) return Promise.resolve(texts.map(parseMarkdown));
+      if (!worker) return Promise.resolve(inThread(texts));
       const id = ++seq;
       return new Promise((resolve) => {
         pending.set(id, { texts, resolve });
@@ -209,6 +241,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private store: UseStore | null;
   readonly textListeners = new Set<TextListener>();
 
+  readonly stats: IndexStats = { workerParsed: 0, mainThreadParsed: 0, restored: 0 };
+
   private caches = new Map<string, FileCache>();
   private pathIndex = new Map<string, string>();
   private nameIndex = new Map<string, string[]>();
@@ -249,7 +283,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private async init(onProgress?: (p: IndexProgress) => void): Promise<void> {
-    this.pool = createParsePool();
+    this.pool = createParsePool(this.stats);
     const v = this.vault;
     const handle = (ev: QueuedEvent) => (this.initializing ? this.queued.push(ev) : this.apply(ev));
     this.unsubs.push(
@@ -284,10 +318,16 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       for (const f of files) this.addFile(f.path, false);
       const md = files.filter((f) => isMarkdown(f.path));
       const persisted = await this.loadPersisted();
+      if (this.disposed) return;
       const toParse: VaultEntry[] = [];
+      let slice = performance.now();
       for (const f of md) {
+        slice = await yieldAfterSlice(slice);
         const p = persisted.get(f.path);
-        if (p && p.v === PARSER_VERSION && p.m === f.stat.mtime && p.s === f.stat.size) this.setCache(f.path, p.c, false);
+        if (p && p.v === PARSER_VERSION && p.m === f.stat.mtime && p.s === f.stat.size) {
+          this.setCache(f.path, p.c, false);
+          this.stats.restored++;
+        }
         else toParse.push(f);
       }
       const total = md.length;
@@ -320,7 +360,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       const present = new Set(md.map((f) => f.path));
       for (const key of persisted.keys()) if (!present.has(key)) this.persistQueue.set(key, null);
       this.dirty.clear();
-      for (const source of this.caches.keys()) this.resolveSource(source);
+      slice = performance.now();
+      for (const source of [...this.caches.keys()]) {
+        slice = await yieldAfterSlice(slice);
+        if (this.disposed) return;
+        this.resolveSource(source);
+      }
       this.emit('resolved');
       void this.flushPersist();
     } finally {
@@ -341,7 +386,20 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     const out = new Map<string, Persisted>();
     if (!this.store) return out;
     try {
-      for (const [k, v] of await entries<string, Persisted>(this.store)) if (v && typeof v === 'object' && v.c) out.set(k, v);
+      // Chunked so no single task deserializes the whole cache.
+      let after: IDBValidKey | null = null;
+      for (;;) {
+        const range: IDBKeyRange | null = after === null ? null : IDBKeyRange.lowerBound(after, true);
+        const [keys, values]: [IDBValidKey[], unknown[]] = await this.store('readonly', (s): Promise<[IDBValidKey[], unknown[]]> =>
+          Promise.all([promisifyRequest(s.getAllKeys(range, LOAD_CHUNK)), promisifyRequest(s.getAll(range, LOAD_CHUNK))]),
+        );
+        keys.forEach((k, i) => {
+          const v = values[i] as Persisted;
+          if (v && typeof v === 'object' && v.c) out.set(k as string, v);
+        });
+        if (keys.length < LOAD_CHUNK) break;
+        after = keys[keys.length - 1];
+      }
     } catch {
       this.store = null;
     }
@@ -802,6 +860,7 @@ export function isLinkNameUnique(cache: MetadataCache, targetPath: string): bool
 export function createMetadataCache(vault: Vault, settings: SettingsStore): MetadataCache {
   const cache = new MetadataCacheImpl(vault, settings);
   textListeners.set(cache, cache.textListeners);
+
   idleWaiters.set(cache, () => cache.idle());
   return cache;
 }

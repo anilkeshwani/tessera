@@ -288,7 +288,7 @@ function MediaBody(props: { ctx: CanvasContext; file: Accessor<string>; kind: Ac
       <Show when={url()}>
         {(u) =>
           props.kind() === 'image' ? (
-            <img src={u()} alt={basename(props.file())} draggable={false} />
+            <img src={u()} alt={basename(props.file())} draggable={false} decoding="async" loading="lazy" />
           ) : props.kind() === 'audio' ? (
             <audio src={u()} controls preload="metadata" />
           ) : props.kind() === 'video' ? (

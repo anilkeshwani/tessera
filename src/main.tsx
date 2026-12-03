@@ -3,6 +3,7 @@ import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { getVaultHost } from '@/platform/host';
 import { platform } from '@/platform/platform';
+import { registerServiceWorker } from '@/platform/pwa';
 import { createApp, disposeApp } from './bootstrap';
 import { applyPlatformClasses, applySystemTheme } from './ui/appearance';
 import { UiImpl, UiLayer } from './ui/primitives/ui';
@@ -18,6 +19,7 @@ declare global {
   }
 }
 
+performance.mark('tessera:main-start');
 const host = getVaultHost();
 const ui = new UiImpl();
 
@@ -43,15 +45,21 @@ function Root() {
     try {
       await close();
       const fs = await host.open(id);
-      const a = await createApp(fs, { ui });
-      (a.workspace as WorkspaceImpl).onSwitchVault = () => void close();
-      stopSystemTheme?.();
-      stopSystemTheme = null;
-      setVaultId(id);
-      setApp(a);
-      document.title = `${a.vault.name} - Tessera`;
+      const show = (a: App) => {
+        (a.workspace as WorkspaceImpl).onSwitchVault = () => void close();
+        stopSystemTheme?.();
+        stopSystemTheme = null;
+        setVaultId(id);
+        setApp(a);
+        document.title = `${a.vault.name} - Tessera`;
+      };
+      const a = await createApp(fs, { ui, onShell: show });
+      performance.mark('tessera:app-created');
+      show(a);
     } catch (err) {
       console.error('could not open vault', err);
+      // The shell may already show a half-opened vault; close it so the start screen returns.
+      await close().catch(() => {});
       ui.notice(`Could not open the vault: ${(err as Error).message}`, { kind: 'error' });
     } finally {
       setBusy(null);
@@ -96,3 +104,16 @@ function Root() {
 }
 
 render(() => <Root />, document.getElementById('app')!);
+
+// Web shell only (registerServiceWorker checks); after load, so installing never competes with startup.
+window.addEventListener(
+  'load',
+  () =>
+    void registerServiceWorker({
+      onUpdateReady: (apply) =>
+        void ui
+          .confirm({ title: 'Update ready', message: 'A new version of Tessera is installed. Reload now to use it?', confirmLabel: 'Reload' })
+          .then((ok) => ok && apply()),
+    }).catch((err) => console.warn('service worker registration failed', err)),
+  { once: true },
+);

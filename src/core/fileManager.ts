@@ -6,6 +6,9 @@ import { metadataIdle } from './metadata';
 import type { LinkRef } from './metadata/types';
 import { basename, dirname, isInside, isMarkdown, joinPath, normalizePath, relativePath, stripExt } from './path';
 import type { VaultEntry } from './vault';
+import { mapLimit } from '@/platform/concurrency';
+
+const REWRITE_CONCURRENCY = 8;
 
 interface PendingLink {
   ref: LinkRef;
@@ -142,7 +145,8 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
       await vault.rename(path, newPath);
 
       let count = 0;
-      for (const [oldSource, items] of work) {
+      // Each source file is rewritten once, so the writes can overlap.
+      await mapLimit([...work], REWRITE_CONCURRENCY, async ([oldSource, items]) => {
         const source = moved.get(oldSource) ?? oldSource;
         const edits: { ref: LinkRef; from: string; to: string }[] = [];
         for (const { ref, target } of items) {
@@ -152,7 +156,7 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
           const e = linkEdit(ref, lp);
           if (e && e.from !== e.to) edits.push({ ref, ...e });
         }
-        if (!edits.length || !vault.get(source)) continue;
+        if (!edits.length || !vault.get(source)) return;
         let changed = false;
         await vault.process(source, (text) => {
           const next = applyEdits(text, edits);
@@ -160,7 +164,7 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
           return next;
         });
         if (changed) count++;
-      }
+      });
       return count;
     },
 

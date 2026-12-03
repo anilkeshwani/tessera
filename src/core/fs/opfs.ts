@@ -1,13 +1,15 @@
-import type { DirEntry, FileStat, VaultFS } from './VaultFS';
+import { createStore, del, get, set, type UseStore } from 'idb-keyval';
+import type { DirEntry, FileStat, FsEvent, VaultFS } from './VaultFS';
 import { mimeOf } from './memory';
 import { basename, dirname, isInside, normalizePath } from '../path';
 import { mapLimit } from '@/platform/concurrency';
 import { LRU } from '@/platform/lru';
+import { diffSnapshots } from '@/platform/snapshotDiff';
 
 const enc = new TextEncoder();
 
 const WALK_CONCURRENCY = 24;
-const READ_CONCURRENCY = 16;
+const READ_CONCURRENCY = 32;
 const URL_CACHE_SIZE = 200;
 
 type Dir = FileSystemDirectoryHandle;
@@ -70,6 +72,46 @@ class WriterWorker {
 
 let sharedWriter: WriterWorker | null = null;
 
+// ---- cached listing ----
+// Listing 10,000 OPFS files costs one getFile() per file (about 400 ms), which would hold back the
+// first paint. The last known listing is kept per vault and returned at once; a background walk then
+// reports any difference through `watch`.
+
+type ListingRow = [path: string, folder: 0 | 1, size: number, mtime: number];
+
+const LISTING_PERSIST_MS = 400;
+const latestListing = new Map<string, Map<string, FileStat>>();
+let listingStore: UseStore | null | undefined;
+
+function getListingStore(): UseStore | null {
+  if (listingStore === undefined) {
+    try {
+      listingStore = typeof indexedDB === 'undefined' ? null : createStore('tessera-listing', 'listings');
+    } catch {
+      listingStore = null;
+    }
+  }
+  return listingStore;
+}
+
+async function loadListing(key: string): Promise<Map<string, FileStat> | null> {
+  const mem = latestListing.get(key);
+  if (mem) return new Map(mem);
+  const store = getListingStore();
+  if (!store) return null;
+  try {
+    const rows = await get<ListingRow[]>(key, store);
+    if (!Array.isArray(rows)) return null;
+    const out = new Map<string, FileStat>();
+    for (const [path, folder, size, mtime] of rows) out.set(path, folder ? { type: 'folder', size: 0, mtime: 0, ctime: 0 } : { type: 'file', size, mtime, ctime: mtime });
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+const isHiddenPath = (path: string) => path.split('/').some((s) => s.startsWith('.'));
+
 /**
  * VaultFS over the Origin Private File System. Each vault is a directory under `vaults/`.
  * OPFS has no change events and no creation time, so `ctime` equals `mtime` and `watch` is absent.
@@ -79,6 +121,13 @@ export class OpfsFS implements VaultFS {
   private dirs = new Map<string, Dir>();
   private urls = new LRU<string, string>(URL_CACHE_SIZE, (_k, url) => URL.revokeObjectURL(url));
   private writer = new WriterWorker();
+  /** Known non-hidden entries, kept in step with our own writes. Null until the first listing. */
+  private listing: Map<string, FileStat> | null = null;
+  /** Paths written while the background walk runs; the walk may have missed them. */
+  private touched: Set<string> | null = null;
+  private watchers = new Set<(events: FsEvent[]) => void>();
+  private unsent: FsEvent[] = [];
+  private persistTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(readonly name: string, private root: Dir, private rootSegments: string[] = []) {}
 
@@ -93,6 +142,10 @@ export class OpfsFS implements VaultFS {
 
   /** Deletes the directory of a vault. Used by the web host when a vault is removed. */
   static async destroy(id: string): Promise<void> {
+    const key = `vaults/${id}`;
+    latestListing.delete(key);
+    const store = getListingStore();
+    if (store) await del(key, store).catch(() => {});
     const top = await navigator.storage.getDirectory();
     try {
       const vaults = await top.getDirectoryHandle('vaults');
@@ -163,10 +216,101 @@ export class OpfsFS implements VaultFS {
     if (recursive) await Promise.all(folders.map((p) => this.walk(p, includeHidden, true, out)));
   }
 
+  private get listingKey(): string {
+    return this.rootSegments.join('/');
+  }
+
+  /** The first call answers from the last known listing when there is one and checks it in the background. */
   async listAll(): Promise<DirEntry[]> {
+    if (!this.listing) {
+      const cached = await loadListing(this.listingKey);
+      if (cached && !this.listing) {
+        this.listing = cached;
+        this.touched = new Set();
+        void this.verifyListing();
+        return [...cached].map(([path, stat]) => ({ path, stat: { ...stat } }));
+      }
+    }
+    const out = await this.walkAll();
+    this.listing = new Map(out.map((e) => [e.path, { ...e.stat }]));
+    this.saveListing();
+    return out;
+  }
+
+  private async walkAll(): Promise<DirEntry[]> {
     const out: DirEntry[] = [];
     await this.walk('', false, true, out);
     return out;
+  }
+
+  private async verifyListing(): Promise<void> {
+    let fresh: DirEntry[];
+    try {
+      fresh = await this.walkAll();
+    } catch (err) {
+      console.warn('could not list the vault', err);
+      this.touched = null;
+      return;
+    }
+    const listing = this.listing!;
+    const touched = this.touched!;
+    this.touched = null;
+    const skip = (p: string) => [...touched].some((t) => isInside(p, t) || isInside(t, p));
+    const events = diffSnapshots(listing, fresh).filter((ev) => !touched.size || !skip(ev.path));
+    for (const ev of events) {
+      if (ev.type === 'delete') listing.delete(ev.path);
+      else listing.set(ev.path, { ...ev.stat });
+    }
+    this.saveListing();
+    if (!events.length) return;
+    if (this.watchers.size) for (const w of this.watchers) w(events);
+    else this.unsent.push(...events);
+  }
+
+  /** Reports differences between the cached listing returned by `listAll` and the files in storage. */
+  watch(onEvents: (events: FsEvent[]) => void): () => void {
+    this.watchers.add(onEvents);
+    if (this.unsent.length) {
+      const events = this.unsent;
+      this.unsent = [];
+      queueMicrotask(() => onEvents(events));
+    }
+    return () => this.watchers.delete(onEvents);
+  }
+
+  private saveListing(): void {
+    if (!this.listing) return;
+    latestListing.set(this.listingKey, this.listing);
+    clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => void this.persistListing(), LISTING_PERSIST_MS);
+  }
+
+  private async persistListing(): Promise<void> {
+    this.persistTimer = undefined;
+    const store = getListingStore();
+    if (!store || !this.listing) return;
+    const rows: ListingRow[] = [];
+    for (const [path, st] of this.listing) rows.push([path, st.type === 'folder' ? 1 : 0, st.size, st.mtime]);
+    try {
+      await set(this.listingKey, rows, store);
+    } catch {
+      // The walk on the next start still finds everything.
+    }
+  }
+
+  private noteEntry(path: string, stat: FileStat): void {
+    if (!this.listing || isHiddenPath(path)) return;
+    this.touched?.add(path);
+    for (let p = dirname(path); p && !this.listing.has(p); p = dirname(p)) this.listing.set(p, { type: 'folder', size: 0, mtime: 0, ctime: 0 });
+    this.listing.set(path, { ...stat });
+    this.saveListing();
+  }
+
+  private noteRemoved(path: string): void {
+    if (!this.listing) return;
+    this.touched?.add(path);
+    for (const k of [...this.listing.keys()]) if (isInside(k, path)) this.listing.delete(k);
+    this.saveListing();
   }
 
   async list(folder: string): Promise<DirEntry[]> {
@@ -206,8 +350,25 @@ export class OpfsFS implements VaultFS {
     }
   }
 
+  /**
+   * Reads a file's content. A File snapshot taken just before a write commits fails with
+   * NotReadableError or NotFoundError when read, so the read is retried on a fresh snapshot.
+   * A missing file fails in readFile with ENOENT and is not retried.
+   */
+  private async readContent<T>(path: string, read: (f: File) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await read(await this.readFile(path));
+      } catch (e) {
+        const name = (e as DOMException)?.name;
+        if ((name !== 'NotReadableError' && name !== 'NotFoundError') || attempt >= 4) throw e;
+        await new Promise((r) => setTimeout(r, 5 * (attempt + 1)));
+      }
+    }
+  }
+
   async readText(path: string): Promise<string> {
-    return (await this.readFile(path)).text();
+    return this.readContent(path, (f) => f.text());
   }
 
   async readTextMany(paths: string[]): Promise<(string | null)[]> {
@@ -221,7 +382,7 @@ export class OpfsFS implements VaultFS {
   }
 
   async readBinary(path: string): Promise<Uint8Array> {
-    return new Uint8Array(await (await this.readFile(path)).arrayBuffer());
+    return new Uint8Array(await this.readContent(path, (f) => f.arrayBuffer()));
   }
 
   private async write(path: string, data: Uint8Array): Promise<FileStat> {
@@ -243,8 +404,9 @@ export class OpfsFS implements VaultFS {
       await sharedWriter.write([...this.rootSegments, ...path.split('/')], data);
     }
     this.urls.deleteWhere((k) => k.startsWith(path + '\0'));
-    const st = await this.stat(path);
-    return st ?? { type: 'file', size: data.byteLength, mtime: Date.now(), ctime: Date.now() };
+    const st = (await this.stat(path)) ?? { type: 'file', size: data.byteLength, mtime: Date.now(), ctime: Date.now() };
+    this.noteEntry(path, st);
+    return st;
   }
 
   writeText(path: string, data: string): Promise<FileStat> {
@@ -256,7 +418,9 @@ export class OpfsFS implements VaultFS {
   }
 
   async mkdir(path: string): Promise<void> {
-    await this.dir(normalizePath(path), true);
+    path = normalizePath(path);
+    await this.dir(path, true);
+    if (path) this.noteEntry(path, { type: 'folder', size: 0, mtime: 0, ctime: 0 });
   }
 
   async rename(from: string, to: string): Promise<void> {
@@ -274,6 +438,7 @@ export class OpfsFS implements VaultFS {
       try {
         await move.call(source, destDir, basename(to));
         this.forget(from);
+        this.noteMoved(from, to);
         return;
       } catch (e) {
         // Some engines expose move() but reject it for OPFS entries; fall through to copy.
@@ -283,6 +448,15 @@ export class OpfsFS implements VaultFS {
     await this.copyTree(from, to, st.type);
     await this.removeNoForget(from);
     this.forget(from);
+    this.noteMoved(from, to);
+  }
+
+  private noteMoved(from: string, to: string): void {
+    if (!this.listing) return;
+    const moved: [string, FileStat][] = [];
+    for (const [k, st] of this.listing) if (isInside(k, from)) moved.push([to + k.slice(from.length), st]);
+    this.noteRemoved(from);
+    for (const [k, st] of moved) this.noteEntry(k, st);
   }
 
   private async copyTree(from: string, to: string, type: 'file' | 'folder'): Promise<void> {
@@ -309,6 +483,7 @@ export class OpfsFS implements VaultFS {
     path = normalizePath(path);
     await this.removeNoForget(path);
     this.forget(path);
+    this.noteRemoved(path);
   }
 
   async resourceUrl(path: string): Promise<string> {

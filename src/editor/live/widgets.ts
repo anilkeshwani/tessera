@@ -209,6 +209,8 @@ export class ImageWidget extends WidgetType {
     wrap.className = `lp-image${this.revealed ? ' is-revealed' : ''}`;
     const img = wrap.appendChild(document.createElement('img'));
     img.alt = this.alt;
+    // Decode off the main thread so scrolling past large images does not stall typing.
+    img.decoding = 'async';
     if (this.size?.width) img.width = this.size.width;
     if (this.size?.height) img.height = this.size.height;
     img.addEventListener('load', () => view.requestMeasure());

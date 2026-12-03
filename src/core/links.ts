@@ -144,7 +144,7 @@ export function linkPathSpan(original: string, markdown: boolean): { start: numb
     const start = open + 2;
     let end = start;
     while (end < original.length && original[end] !== '#' && original[end] !== '|' && original[end] !== ']') end++;
-    if (original[end] === '|' && original[end - 1] === '\\') end--;
+    if ((original[end] === '|' || original[end] === '#') && original[end - 1] === '\\') end--;
     return { start, end, angle: false };
   }
   let depth = 0;

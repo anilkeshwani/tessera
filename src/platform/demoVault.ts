@@ -688,7 +688,12 @@ Alignment comes from colons in the separator row.
 | pears | 7 | 12.25 |
 | figs | 130 | 0.75 |
 
-Inside a cell, escape a pipe. This cell holds a link with display text, [[Linking notes\|links guide]], and another with a heading, [[Markdown cheat sheet\#Lists\|lists]].
+Inside a cell, escape the pipe of a link with display text:
+
+| Link | Points to |
+| --- | --- |
+| [[Linking notes\|links guide]] | a note |
+| [[Markdown cheat sheet#Lists\|lists]] | a heading |
 
 | Syntax | Result |
 | --- | --- |

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { buildGraph, localGraph, type GraphFile } from '@/features/graph/model';
+import { budgetMs } from '../timingBudget';
 
 function synthetic(n: number, edgesPerNode: number) {
   let seed = 42;
@@ -35,12 +36,12 @@ it('builds a 10,000-node, 30,000-link graph model in under 200 ms', () => {
   }
   const median = runs.sort((a, b) => a - b)[2];
   console.log(`graph build median ${median.toFixed(1)} ms over 5 runs`);
-  expect(median).toBeLessThan(200);
+  expect(median).toBeLessThan(budgetMs(200));
 
   const full = buildGraph(src, { showTags: false, showAttachments: false, existingOnly: true, showOrphans: true });
   const t1 = performance.now();
   const local = localGraph(full, 'folder0/Note 0.md', { depth: 2, incoming: true, outgoing: true, neighborLinks: true });
   const localMs = performance.now() - t1;
   console.log(`local graph depth 2: ${local!.ids.length} nodes in ${localMs.toFixed(1)} ms`);
-  expect(localMs).toBeLessThan(100);
+  expect(localMs).toBeLessThan(budgetMs(100));
 });

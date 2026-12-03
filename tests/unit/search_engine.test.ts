@@ -7,6 +7,7 @@ import { createSearchEngine } from '@/core/search';
 import type { SearchEngine } from '@/core/search/types';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
+import { budgetMs } from '../timingBudget';
 
 const FILES: Record<string, string> = {
   'Recipes/Bread.md': '---\ntags: [food/baking]\nstatus: Draft\nduration: 3\n---\n# Bread\nMix flour and water.\nKnead the dough.\n\n## Baking\nBake at 220 degrees. #oven\n- [ ] buy flour\n- [x] call baker\n- [?] maybe email',
@@ -181,6 +182,6 @@ describe('search core performance', () => {
     const t1 = performance.now();
     core.run('lorem magna');
     console.log(`search: common two-word query in ${(performance.now() - t1).toFixed(1)} ms`);
-    expect(ms).toBeLessThan(600);
+    expect(ms).toBeLessThan(budgetMs(600));
   });
 });

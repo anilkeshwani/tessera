@@ -12,6 +12,7 @@ import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
 import { FEATURES } from '@/features';
 import { fallbackMarkdownFeature } from '@/features/core/fallbackMarkdownView';
+import { installElectronBridge } from '@/platform/electronBridge';
 import { platform } from '@/platform/platform';
 import { applyAppearance } from '@/ui/appearance';
 import { fallbackFileManager, fallbackMetadata, fallbackSearch } from '@/ui/fallbacks';
@@ -33,6 +34,11 @@ export function mobileQuery(): boolean {
   return platform.isMobileDevice && Math.min(screen.width, screen.height) < 600;
 }
 
+/** Startup stage marks, read by tests/e2e/perf_large_vault.spec.ts through the Performance API. */
+export function mark(stage: string): void {
+  performance.mark(`tessera:${stage}`);
+}
+
 function guard<T>(what: string, make: () => T, fallback: () => T): T {
   try {
     return make();
@@ -49,8 +55,12 @@ export function isFeatureEnabled(app: App, f: Feature): boolean {
 
 const teardowns = new WeakMap<App, () => Promise<void>>();
 
-/** Opens a vault: builds every service, sets up enabled features and restores the layout. */
-export async function createApp(fs: VaultFS, opts: { ui?: UiImpl } = {}): Promise<App> {
+/**
+ * Opens a vault: builds every service, sets up enabled features and restores the layout.
+ * `onShell` runs once the features are set up, before the editor chunk and the saved layout
+ * load, so the shell can paint early; tabs appear when the layout is restored.
+ */
+export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app: App) => void } = {}): Promise<App> {
   // Fetch the editor chunk while settings and the file list load.
   const editorLoader = editorModules['./editor/index.ts'];
   const editorPromise = editorLoader
@@ -64,6 +74,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl } = {}): Promis
     : Promise.resolve(undefined);
   const settings = new SettingsStore(fs);
   await settings.load();
+  mark('settings');
   const vault = new Vault(fs);
   const commands = new CommandRegistry();
   const ui = opts.ui ?? new UiImpl();
@@ -77,6 +88,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl } = {}): Promis
   workspace.app = app;
 
   await vault.load();
+  mark('vault-listed');
   workspace.attachVault();
 
   const disposers: (() => void)[] = [];
@@ -106,11 +118,8 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl } = {}): Promis
     }
   };
 
-  const editorFeature = await editorPromise;
-  if (editorFeature && !FEATURES.some((f) => f.id === editorFeature!.id)) setup(editorFeature);
   for (const f of FEATURES) if (isFeatureEnabled(app, f)) setup(f);
-  if (!workspace.viewList().some((v) => v.extensions?.includes('md'))) setup(fallbackMarkdownFeature);
-
+  mark('features');
   // Global hotkeys. Capture phase so commands win over focused widgets, but plain typing in
   // text fields stays with the field.
   const onKeydown = (e: KeyboardEvent) => {
@@ -122,28 +131,11 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl } = {}): Promis
     if (editable && !chord) return;
     commands.handleKeydown(e);
   };
-  window.addEventListener('keydown', onKeydown, true);
-
-  await workspace.restore();
-
-  // Indexing runs after first paint; the status bar shows progress.
-  const [, setProgress] = workspace.indexProgress;
-  setTimeout(() => {
-    metadata
-      .start((p) => setProgress(p.done >= p.total ? null : { ...p }))
-      .then(() => setProgress(null))
-      .catch((err) => {
-        console.error('indexing failed', err);
-        setProgress(null);
-      });
-  }, 0);
-
   const onUnload = () => {
     void settings.flush();
     void workspace.flush();
   };
-  window.addEventListener('pagehide', onUnload);
-
+  // Registered before the shell mounts, so a failure later in startup can still be torn down.
   teardowns.set(app, async () => {
     window.removeEventListener('keydown', onKeydown, true);
     window.removeEventListener('pagehide', onUnload);
@@ -162,10 +154,46 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl } = {}): Promis
     } catch {
       // A stub may throw; nothing to release then.
     }
+    // Without this every reopen leaves a search worker holding the previous vault's text.
+    (search as { dispose?: () => void }).dispose?.();
     vault.dispose();
     ui.settingsOpener = null;
     if (window.__tessera === app) delete window.__tessera;
   });
+
+  try {
+    opts.onShell?.(app);
+  } catch (err) {
+    console.error('shell failed to mount early', err);
+  }
+  // The layout needs the "markdown" view type, so restoring waits for the editor chunk.
+  const editorFeature = await editorPromise;
+  mark('editor-chunk');
+  if (editorFeature && !FEATURES.some((f) => f.id === editorFeature!.id)) setup(editorFeature);
+  if (!workspace.viewList().some((v) => v.extensions?.includes('md'))) setup(fallbackMarkdownFeature);
+
+  window.addEventListener('keydown', onKeydown, true);
+  if (platform.shell === 'electron') disposers.push(installElectronBridge(app));
+
+  await workspace.restore();
+  mark('restored');
+
+  // Indexing runs after first paint; the status bar shows progress.
+  const [, setProgress] = workspace.indexProgress;
+  setTimeout(() => {
+    metadata
+      .start((p) => setProgress(p.done >= p.total ? null : { ...p }))
+      .then(() => {
+        mark('index-ready');
+        setProgress(null);
+      })
+      .catch((err) => {
+        console.error('indexing failed', err);
+        setProgress(null);
+      });
+  }, 0);
+
+  window.addEventListener('pagehide', onUnload);
 
   window.__tessera = app;
   return app;

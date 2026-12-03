@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMarkdown } from '@/core/metadata/parse';
+import { budgetMs } from '../timingBudget';
 
 const tags = (t: string) => parseMarkdown(t).tags.map((x) => x.tag);
 const links = (t: string) => parseMarkdown(t).links.map((l) => [l.path, l.subpath, l.display ?? null]);
@@ -207,6 +208,6 @@ describe('parseMarkdown: performance', () => {
     const ms = performance.now() - t0;
     console.log(`parseMarkdown: 10,000 notes (${(notes.reduce((a, b) => a + b.length, 0) / 1e6).toFixed(1)} MB) in ${ms.toFixed(0)} ms`);
     expect(total).toBeGreaterThan(10000);
-    expect(ms).toBeLessThan(5000);
+    expect(ms).toBeLessThan(budgetMs(5000));
   });
 });

@@ -102,19 +102,27 @@ function createExplorerState(app: App) {
     app.vault.on('loaded', bump),
   ];
 
+  // Row objects are reused while their entry and depth stay the same, so the virtual list keeps
+  // the DOM of rows that are still in view when the tree changes.
+  let rowCache = new Map<string, Row>();
   const rows = createMemo<Row[]>(() => {
     version();
     const ex = expanded();
     const cmp = sorter(sort());
     const out: Row[] = [];
+    const next = new Map<string, Row>();
     const walk = (folder: string, depth: number) => {
       const kids = app.vault.childrenOf(folder).sort(cmp);
       for (const e of kids) {
-        out.push({ entry: e, depth });
+        const prev = rowCache.get(e.path);
+        const row = prev && prev.entry === e && prev.depth === depth ? prev : { entry: e, depth };
+        next.set(e.path, row);
+        out.push(row);
         if (e.isFolder && ex.has(e.path)) walk(e.path, depth + 1);
       }
     };
     walk('', 0);
+    rowCache = next;
     return out;
   });
 

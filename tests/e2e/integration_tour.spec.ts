@@ -21,6 +21,15 @@ async function open(page: Page, path: string, state?: Record<string, unknown>): 
 test('tour of the demo vault', async ({ app: page }, info) => {
   test.setTimeout(120_000);
   const tag = info.project.name;
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    // The Playwright config blocks service workers; that warning is the harness, not the app.
+    if ((m.type() === 'error' || m.type() === 'warning') && !/blocked by Playwright/.test(m.text())) problems.push(`${m.type()}: ${m.text()}`);
+  });
+  await page.exposeFunction('__tourRejection', (msg: string) => problems.push(`unhandled rejection: ${msg}`));
+  await page.addInitScript(() =>
+    window.addEventListener('unhandledrejection', (e) => (window as any).__tourRejection(String((e.reason as Error)?.stack ?? e.reason))),
+  );
   await boot(page);
   const files: string[] = await page.evaluate(() => window.__tessera!.vault.files().map((f) => f.path));
   const find = (re: RegExp) => files.find((f) => re.test(f))!;
@@ -32,6 +41,12 @@ test('tour of the demo vault', async ({ app: page }, info) => {
   await page.screenshot({ path: `${DIR}/${tag}-live.png` });
   await open(page, md, { mode: 'reading' });
   await page.screenshot({ path: `${DIR}/${tag}-reading.png`, fullPage: false });
+  // Math and diagrams load from lazy chunks (assets/lazy/), and Mermaid shares the app's KaTeX.
+  await open(page, find(/Tables and math/), { mode: 'reading' });
+  await expect(page.locator('.katex').first()).toBeAttached({ timeout: 15_000 });
+  await open(page, find(/Diagrams and footnotes/), { mode: 'reading' });
+  await expect(page.locator('.md-mermaid.is-rendered svg').first()).toBeAttached({ timeout: 15_000 });
+  await expect(page.locator('.md-mermaid.is-error')).toHaveCount(0);
   await page.evaluate(() => window.__tessera!.settings.set('appearance', 'theme', 'dark'));
   await open(page, find(/Start here/i) ?? notes[1], { mode: 'live' });
   await page.screenshot({ path: `${DIR}/${tag}-start-dark.png` });
@@ -43,6 +58,16 @@ test('tour of the demo vault', async ({ app: page }, info) => {
   await page.evaluate(() => window.__tessera!.commands.execute('graph:open'));
   await page.waitForTimeout(2500);
   await page.screenshot({ path: `${DIR}/${tag}-graph.png` });
+  const graphBox = await page.locator('.gr-view .gr-canvas').first().boundingBox();
+  expect(graphBox!.width, 'graph canvas width').toBeGreaterThan(200);
+  expect(graphBox!.height, 'graph canvas height').toBeGreaterThan(200);
+  // An escaped "\#" or "\|" must never end up in a link name (a phantom "Note\" node in the graph).
+  const badNames: string[] = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const m of window.__tessera!.metadata.unresolvedLinks.values()) for (const name of m.keys()) if (name.endsWith('\\')) out.push(name);
+    return out;
+  });
+  expect(badNames).toEqual([]);
 
   const ids: string[] = await page.evaluate(() => window.__tessera!.commands.list().map((c) => c.id));
   for (const id of ['editor:toggle-bold', 'daily-notes:open-today', 'templates:insert', 'canvas:new', 'bases:new', 'graph:open', 'switcher:open', 'command-palette:open']) {
@@ -52,4 +77,6 @@ test('tour of the demo vault', async ({ app: page }, info) => {
   expect(results.length).toBeGreaterThan(0);
   const backlinks = await page.evaluate((p) => window.__tessera!.metadata.backlinks(p).length, find(/Start here/i) ?? notes[1]);
   expect(backlinks).toBeGreaterThanOrEqual(0);
+  await page.waitForTimeout(500);
+  expect(problems, 'console errors, warnings and unhandled rejections').toEqual([]);
 });

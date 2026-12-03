@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildEditorFixture } from './fixtures/editor/build';
+import { budgetMs } from '../timingBudget';
 
 const ORIGIN = 'http://localhost:4173';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.woff': 'font/woff' };
@@ -136,7 +137,7 @@ test('typing latency in a 10,000-line note', async ({ fixturePage: page }) => {
     return { median: times[30], p90: times[54], max: times[59] };
   });
   console.log('typing latency (ms)', JSON.stringify(ms));
-  expect(ms.median).toBeLessThan(8);
+  expect(ms.median).toBeLessThan(budgetMs(8));
 });
 
 test('opening a 1 MB note stays responsive', async ({ fixturePage: page }, info) => {
@@ -148,5 +149,5 @@ test('opening a 1 MB note stays responsive', async ({ fixturePage: page }, info)
   const frame = await page.evaluate(() => new Promise<number>((r) => { const t = performance.now(); requestAnimationFrame(() => r(performance.now() - t)); }));
   console.log(`opened ${(size / 1e6).toFixed(2)} MB in ${Date.now() - t0} ms (includes 600 ms settle), next frame ${frame.toFixed(1)} ms`);
   expect(size).toBeGreaterThan(1_000_000);
-  expect(frame).toBeLessThan(100);
+  expect(frame).toBeLessThan(budgetMs(100));
 });

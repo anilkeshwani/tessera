@@ -11,7 +11,7 @@
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --grep-invert @perf",
     "test:electron": "playwright test -c tests/e2e-electron/playwright.electron.config.ts",
     "electron:build-main": "node scripts/build_electron_main.mjs",
     "electron:dev": "npm run build -- --mode electron && npm run electron:build-main && electron .",
@@ -19,7 +19,8 @@
     "electron:pack": "npm run build -- --mode electron && npm run electron:build-main && electron-builder --mac --dir",
     "cap:setup": "node scripts/setup_native_projects.mjs",
     "cap:sync": "npm run build -- --mode capacitor && node scripts/setup_native_projects.mjs && cap sync",
-    "icons": "node scripts/build_icons.mjs"
+    "icons": "node scripts/build_icons.mjs",
+    "test:perf": "playwright test tests/e2e/perf_large_vault.spec.ts --project=desktop"
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",
