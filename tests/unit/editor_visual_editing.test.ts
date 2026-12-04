@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Compartment, EditorSelection, EditorState, Transaction, type StateCommand, type TransactionSpec } from '@codemirror/state';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { history, redo, undo } from '@codemirror/commands';
-import { EditorView, showTooltip } from '@codemirror/view';
+import { EditorView, runScopeHandlers, showTooltip } from '@codemirror/view';
 import { markdownSupport } from '@/editor/cm/language';
 import { liveContext, visualBehavior, visualMode } from '@/editor/live/context';
 import { buildInline } from '@/editor/visual/previewInline';
@@ -13,7 +13,7 @@ import { visualEditing } from '@/editor/visual';
 import { deleteVisual, hiddenAt, safeCaret } from '@/editor/visual/caret';
 import { visualWrap, pendingMarks, markContinuation, createdAliases } from '@/editor/visual/marks';
 import { selectionToolbar } from '@/editor/visual/toolbar';
-import { indentVisualList, paragraphBackspace, visualEnter } from '@/editor/visual/blocks';
+import { indentVisualList, openingFence, paragraphBackspace, visualEnter } from '@/editor/visual/blocks';
 import { insertNewlineContinueList } from '@/editor/cm/lists';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
@@ -110,6 +110,15 @@ describe('visual caret ranges', () => {
     state = state.update({ selection: { anchor: 4 } }).state;
     expect(state.selection.main.head).toBe(5);
     expect(hiddenAt(state, state.selection.main.head).every((r) => state.selection.main.head <= r.from || state.selection.main.head >= r.to)).toBe(true);
+  });
+
+  it('keeps a ranged block selection within its exact source bounds', () => {
+    const code = '~~~\nvalue\n~~~';
+    const from = 7;
+    const to = from + code.length;
+    const state = create('Intro\n\n' + code + '\n\nEnd').update({ selection: { anchor: from, head: to } }).state;
+    expect(state.selection.main.from).toBe(from);
+    expect(state.selection.main.to).toBe(to);
   });
 
   it('rebuilds only the touched items in a 10,000-item list', () => {
@@ -366,6 +375,23 @@ describe('visual popover sessions', () => {
 });
 
 describe('visual lists and blocks', () => {
+  it.each(['```', '```ts', '~~~', '~~~ts', '````ts', '~~~~ts'])('pairs only the opening %s fence', (opening) => {
+    const fence = opening.replace('ts', '');
+    const state = create(opening, opening.length);
+    expect(openingFence(state)).toBe(fence);
+    expect(command(state, visualEnter).doc.toString()).toBe(opening + '\n\n' + fence + '\n');
+    const closed = opening + '\nconst a = 1;\n' + fence;
+    expect(openingFence(create(closed, closed.length))).toBeNull();
+    expect(openingFence(create(closed + '\n', closed.length + 1))).toBeNull();
+  });
+
+  it.each(['- one', '1. first', '  - nested', '  12. nested', '- [ ] task', '  - [x] nested'])('keeps the visible space after %s', (text) => {
+    const state = create(text + '\n\nEnd', text.length + 5);
+    const result = buildInline(state, [{ from: 0, to: text.length }]);
+    const space = text.lastIndexOf(' ');
+    expect(result.decorations.some((r) => r.value.spec.widget && r.from <= space && r.to > space)).toBe(false);
+    expect(result.atomic.some((r) => r.from < space && r.to === space + 1)).toBe(true);
+  });
   it('continues a formatted list without breaking its closing marks', () => {
     const state = command(create('- **word**', 8), visualEnter);
     expect(state.doc.toString()).toBe('- **word**\n- ');
@@ -391,6 +417,117 @@ describe('visual lists and blocks', () => {
     const state = command(create(prefix + 'word', prefix.length), paragraphBackspace);
     expect(state.doc.toString()).toBe('word');
     expect(state.selection.main.head).toBe(0);
+  });
+});
+
+describe('visual block boundary keys', () => {
+  const table = '| Name | Value |\n| :-- | --: |\n| Apple | 2 |';
+  const blocks = [table, '> [!note] Tide\n> Rising', '$$\nx^2\n$$', '> Quote\n> More', '<div>\nHTML\n</div>'];
+  const corpus = blocks.map((block) => 'Intro\n\n' + block + '\n\nEnd');
+  corpus.push('---\ntitle: Synthetic\n---\n\nEnd');
+  for (const fence of ['```', '~~~']) for (const language of ['', 'ts']) {
+    const code = fence + language + '\nconst a = 1;\n' + fence;
+    for (const next of ['', table, '- one\n- two', '# Heading', '```\nsecond\n```', '~~~\nsecond\n~~~']) {
+      corpus.push('Intro\n\n' + code + '\n\n' + next);
+    }
+  }
+
+  function viewFor(doc: string, pos: number) {
+    const c = createCompartments();
+    const ctx = { app: null, path: () => 'Synthetic.md', resolve: () => 'Note.md', properties: () => 'visible' as const, showInlineTitle: () => false };
+    let state = EditorState.create({ doc, selection: { anchor: pos }, extensions: [createExtensions(null, ctx, DEFAULT_SETTINGS, 'source', c), EditorState.lineSeparator.of(doc.includes('\r\n') ? '\r\n' : '\n')] });
+    state = state.update({ effects: c.mode.reconfigure(visual()) }).state;
+    state = state.update({ selection: state.selection }).state;
+    return new EditorView({ state, parent: document.body });
+  }
+
+  function press(view: EditorView, key: string, shiftKey = false) {
+    return runScopeHandlers(view, new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }), 'editor');
+  }
+
+  function paragraphCarets(doc: string): { requested: number; paragraph: number }[] {
+    const state = create(doc);
+    const positions: { requested: number; paragraph: number }[] = [];
+    for (let n = 1; n <= state.doc.lines; n++) {
+      const line = state.doc.line(n);
+      if (!line.text) positions.push({ requested: line.from, paragraph: line.from });
+    }
+    state.field(blockField).decos.between(0, doc.length, (from, to) => {
+      if (from === to) return;
+      if (from > 0 && !state.doc.lineAt(from - 1).text) positions.push({ requested: from, paragraph: from - 1 });
+      if (to < doc.length && !state.doc.lineAt(to + 1).text) positions.push({ requested: to, paragraph: to + 1 });
+    });
+    return positions;
+  }
+
+  it.each(corpus)('Enter changes only the caret line and undo restores every byte in %s', (doc) => {
+    for (const { requested, paragraph: offset } of paragraphCarets(doc)) {
+      for (const separator of ['\n', '\r\n']) {
+        const original = doc.replace(/\n/g, separator);
+        const view = viewFor(original, requested);
+        try {
+          expect(view.state.selection.main.head).toBe(offset);
+          expect(press(view, 'Enter')).toBe(true);
+          expect(view.state.sliceDoc()).toBe((doc.slice(0, offset) + '\n' + doc.slice(offset)).replace(/\n/g, separator));
+          expect(view.state.field(popup)).toBeNull();
+          expect(undo(view)).toBe(true);
+          expect(view.state.sliceDoc()).toBe(original);
+        } finally { view.destroy(); }
+      }
+    }
+  });
+
+  it.each(['Shift-Enter', 'Backspace', 'Delete', 'Tab', 'Shift-Tab', ' ', '`'])('keeps %s local at every blank block boundary', (key) => {
+    for (const doc of corpus) {
+      for (const { requested, paragraph: offset } of paragraphCarets(doc)) {
+        const view = viewFor(doc, requested);
+        try {
+          expect(view.state.selection.main.head).toBe(offset);
+          let expected = doc;
+          if (key === ' ' || key === '`') {
+            const insert = () => view.state.update(view.state.replaceSelection(key), { userEvent: 'input.type' });
+            if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, offset, offset, key, insert))) view.dispatch(insert());
+            expected = doc.slice(0, offset) + key + doc.slice(offset);
+          } else {
+            press(view, key.replace('Shift-', ''), key.startsWith('Shift-'));
+            if (key === 'Shift-Enter' || key === 'Tab') expected = doc.slice(0, offset) + (key === 'Shift-Enter' ? '\n' : '\t') + doc.slice(offset);
+            if (key === 'Backspace' && offset > 0) expected = doc.slice(0, offset - 1) + doc.slice(offset);
+            if (key === 'Delete' && offset < doc.length) expected = doc.slice(0, offset) + doc.slice(offset + 1);
+          }
+          expect(view.state.doc.toString(), `${key} at ${offset} in ${doc}`).toBe(expected);
+          expect(view.state.field(popup)).toBeNull();
+          if (expected !== doc) {
+            expect(undo(view)).toBe(true);
+            expect(view.state.doc.toString()).toBe(doc);
+          }
+        } finally { view.destroy(); }
+      }
+    }
+  });
+
+  it.each(['```', '~~~'])('Enter at the closing %s edge leaves the following blocks intact', (fence) => {
+    const code = fence + 'ts\nconst a = 1;\n' + fence;
+    for (const tail of ['', '\n', '\n\n' + table]) {
+      const doc = code + tail;
+      const view = viewFor(doc, code.length);
+      try {
+        expect(press(view, 'Enter')).toBe(true);
+        expect(view.state.doc.toString()).toBe(code + '\n' + tail);
+        expect(view.state.field(popup)).toBeNull();
+        expect(undo(view)).toBe(true);
+        expect(view.state.doc.toString()).toBe(doc);
+      } finally { view.destroy(); }
+    }
+  });
+
+  it('types beside a rendered block without extending its closing fence', () => {
+    const code = '~~~ts\nconst a = 1;\n~~~';
+    const doc = code + '\n\n' + table;
+    const view = viewFor(doc, code.length);
+    try {
+      view.dispatch(view.state.replaceSelection('`'), { userEvent: 'input.type' });
+      expect(view.state.doc.toString()).toBe(code + '\n`\n' + table);
+    } finally { view.destroy(); }
   });
 });
 

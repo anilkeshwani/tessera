@@ -325,7 +325,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
                 lineClass(line.from, `lp-list-line lp-task${status !== ' ' ? ' is-checked' : ''}`, { 'data-task': status, ...h });
                 hide(from, marker.from);
                 const end = marker.to + after.length;
-                const w = Decoration.replace({ widget: new CheckboxWidget(status) }).range(marker.from, end);
+                const w = Decoration.replace({ widget: new CheckboxWidget(status) }).range(marker.from, marker.to);
                 add(w, `c${marker.from}`);
                 atomic.push(Decoration.replace({}).range(from, end));
               }
@@ -336,13 +336,14 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             const bulletShown = list.name === 'OrderedList';
             lineClass(line.from, 'lp-list-line', hang(indent, (bulletShown ? doc.sliceString(from, to) : '0') + after));
             if (list.name === 'OrderedList') {
-              add(Decoration.replace({ widget: new TextWidget(doc.sliceString(from, to), 'lp-list-number') }).range(from, to + after.length));
+              add(Decoration.replace({ widget: new TextWidget(doc.sliceString(from, to), 'lp-list-number') }).range(from, to));
+              atomic.push(Decoration.replace({}).range(from, to + after.length));
               return false;
             }
             let depth = 0;
             for (let p = list.parent; p; p = p.parent) if (p.name === 'BulletList' || p.name === 'OrderedList') depth++;
-            add(Decoration.replace({ widget: new BulletWidget(depth) }).range(from, to + after.length), `b${from}`);
-            atomic.push(Decoration.replace({}).range(from, to));
+            add(Decoration.replace({ widget: new BulletWidget(depth) }).range(from, to), `b${from}`);
+            atomic.push(Decoration.replace({}).range(from, to + after.length));
             return false;
           }
           case 'HorizontalRule': {

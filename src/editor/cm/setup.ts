@@ -132,6 +132,7 @@ export function modeExtension(mode: 'live' | 'source' | 'visual'): Extension {
       if (alive) {
         const focused = view.hasFocus;
         view.dispatch({ effects: slot.reconfigure(visualEditing()) });
+        view.dispatch({ selection: view.state.selection });
         if (focused) view.focus();
       }
     }).catch((error: unknown) => { if (alive) ctxOfError(view, error); });

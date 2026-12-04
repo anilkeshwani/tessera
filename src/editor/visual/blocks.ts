@@ -1,7 +1,22 @@
-import { EditorSelection, type StateCommand, type Transaction } from '@codemirror/state';
+import { EditorSelection, type EditorState, type StateCommand, type Transaction } from '@codemirror/state';
 import { indentListItems, outdentListItems, parseListLine, indentColumns, listEnter } from '../cm/lists';
 import { indentUnit, syntaxTree } from '@codemirror/language';
 import { spansAt } from './marks';
+
+export function openingFence(state: EditorState): string | null {
+  const r = state.selection.main;
+  if (!r.empty || state.selection.ranges.length !== 1) return null;
+  const line = state.doc.lineAt(r.head);
+  if (r.head !== line.to) return null;
+  const fence = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line.text);
+  if (!fence || fence[1][0] === '`' && fence[2].includes('`')) return null;
+  for (let node = syntaxTree(state).resolveInner(r.head, -1); node.parent; node = node.parent) {
+    if (node.name !== 'FencedCode') continue;
+    const marks = node.getChildren('CodeMark');
+    return marks.length === 1 && state.doc.lineAt(marks[0].from).from === line.from ? fence[1] : null;
+  }
+  return null;
+}
 
 export const paragraphBackspace: StateCommand = ({ state, dispatch }) => {
   const r = state.selection.main;
@@ -58,13 +73,11 @@ export const visualEnter: StateCommand = ({ state, dispatch }) => {
     dispatch(state.update({ changes: { from: r.head, insert: '\n' }, selection: EditorSelection.cursor(r.head + 1), userEvent: 'input' }));
     return true;
   }
-  if (/^\s*```[^`]*$/.test(line.text)) {
-    const insert = '\n\n```\n';
+  const fence = openingFence(state);
+  if (fence) {
+    const insert = '\n\n' + fence + '\n';
     dispatch(state.update({ changes: { from: line.to, insert }, selection: EditorSelection.cursor(line.to + insert.length), userEvent: 'input' }));
     return true;
-  }
-  for (let node = syntaxTree(state).resolveInner(r.head, -1); node.parent; node = node.parent) {
-    if (node.name === 'FencedCode') return false;
   }
   return false;
 };
