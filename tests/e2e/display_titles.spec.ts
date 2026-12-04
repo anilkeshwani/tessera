@@ -130,6 +130,51 @@ test('renames the file with F2 and edits property and H1 titles separately', asy
   await expect(row.locator('.fx-name')).toHaveText('Renamed record');
 });
 
+for (const titleSource of ['property', 'heading'] as const) {
+  for (const overlap of [false, true]) {
+    test(`editing a closed note's ${titleSource} title ${overlap ? 'copies overlapping external edits' : 'preserves an external body edit'}`, async ({ app: page }) => {
+      await start(page);
+      await source(page, titleSource);
+      const path = 'Record 01.md';
+      const row = page.locator(`.fx-row[data-path="${path}"]`);
+      const before = NOTES[path];
+      const titleText = titleSource === 'property' ? 'Tide pool atlas' : 'Coastal **observations**';
+      const edited = before.replace(titleText, 'Coastal field guide');
+      let remote = before.replace('Shellfish surveys.', 'Newer survey from sync.');
+      if (overlap) remote = remote.replace(titleText, 'Remote field guide');
+      await expect(row.locator('.fx-name')).toHaveText(titleSource === 'property' ? 'Tide pool atlas' : 'Coastal observations');
+      expect(await page.evaluate((path) => window.__tessera!.workspace.leavesForFile(path).length, path)).toBe(0);
+      await row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Edit title', exact: true }).click();
+      const edit = page.getByRole('textbox', { name: 'Edit title', exact: true });
+      await edit.fill('Coastal field guide');
+      await page.evaluate(({ path, remote }) => {
+        const app = window.__tessera!;
+        const read = app.vault.read.bind(app.vault);
+        app.vault.read = async (target) => {
+          const snapshot = await read(target);
+          if (target === path) {
+            app.vault.read = read;
+            await app.fs.writeText(path, remote);
+          }
+          return snapshot;
+        };
+      }, { path, remote });
+      await edit.press('Enter');
+      await expect(row.locator('.fx-name')).toHaveText('Coastal field guide');
+      const saved = await page.evaluate(async (path) => {
+        const app = window.__tessera!;
+        const copies = app.vault.markdownFiles().filter((file) => file.path.startsWith('Record 01 (conflict '));
+        return { text: await app.vault.read(path), copies: await Promise.all(copies.map((file) => app.vault.read(file.path))), leaves: app.workspace.leavesForFile(path).length };
+      }, path);
+      expect(saved.leaves).toBe(0);
+      expect(saved.text).toBe(overlap ? edited : edited.replace('Shellfish surveys.', 'Newer survey from sync.'));
+      expect(saved.copies).toEqual(overlap ? [remote] : []);
+      if (overlap) await expect(page.locator('.notice').filter({ hasText: 'changes overlap' })).toBeVisible();
+    });
+  }
+}
+
 test('autocomplete uses titles and inserts an alias only when enabled', async ({ app: page }) => {
   await start(page);
   await open(page, 'Heading only.md');

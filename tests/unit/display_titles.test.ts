@@ -16,6 +16,8 @@ import { EditorState, EditorSelection } from '@codemirror/state';
 import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { linkSource } from '@/editor/complete/sources';
 import { liveContext } from '@/editor/live/context';
+import { DocRegistry } from '@/editor/doc/registry';
+import { setOpenDocs } from '@/editor/doc/openDocs';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const off of cleanups.splice(0)) off(); vi.useRealTimers(); });
@@ -36,9 +38,12 @@ async function fixture(source: 'filename' | 'property' | 'heading' | 'property-h
   const app = {
     vault, fs, settings,
     metadata: { on: events.on.bind(events), ready: Promise.resolve(), getCache: (p: string) => caches.get(p), aliases: () => [], resolve: () => undefined, unresolvedLinks: new Map(), generateLink: (p: string, _s: string, _h: string, alias?: string) => `[[${p.replace(/\.md$/, '')}${alias ? '|' + alias : ''}]]` },
-    workspace: { recentFiles: () => [], activeFile: () => null, openFile: vi.fn(), registerFileMenu: () => () => {} },
+    workspace: { recentFiles: () => [], activeFile: () => null, openFile: vi.fn(), leavesForFile: () => [], registerFileMenu: () => () => {} },
     platform: { isApple: true }, ui: { prompt: vi.fn(), notice: vi.fn() },
   } as unknown as App;
+  const docs = new DocRegistry(app);
+  setOpenDocs(app, docs);
+  cleanups.push(() => { setOpenDocs(app, null); docs.dispose(); vault.dispose(); });
   vi.useFakeTimers();
   const titles = new DisplayTitles(app);
   let active: DisplayTitles | undefined = titles;
@@ -49,7 +54,7 @@ async function fixture(source: 'filename' | 'property' | 'heading' | 'property-h
     const cache = parseMarkdown(text); caches.set(path, cache); events.emit('changed', path, cache);
     await vi.runAllTimersAsync();
   };
-  return { app, titles, events, change };
+  return { app, titles, events, change, docs };
 }
 
 describe('display title resolver', () => {
@@ -168,6 +173,90 @@ describe('title matching and editing', () => {
     vi.mocked(app.ui.prompt).mockResolvedValue('After');
     await editDisplayTitle(app, 'A.md');
     expect(await app.vault.read('A.md')).toBe('---\n# Keep\ntitle: "After" # comment\ntags: [one, two]\n---\n# Heading\nBody\n');
+  });
+
+  it.each(['property', 'heading'] as const)('preserves a concurrent body edit while loading a closed note for a %s title edit', async (source) => {
+    const before = '---\r\ntitle: Before\r\n---\r\n# Before\r\n\r\nOriginal body.\r\n';
+    const remote = before.replace('Original body.', 'Newer body from sync.');
+    const { app, docs } = await fixture(source, { 'A.md': before });
+    const read = app.vault.read.bind(app.vault);
+    vi.spyOn(app.vault, 'read').mockImplementationOnce(async (path) => {
+      const snapshot = await read(path);
+      await app.fs.writeText(path, remote);
+      return snapshot;
+    });
+    const acquire = vi.spyOn(docs, 'acquire');
+    vi.mocked(app.ui.prompt).mockResolvedValue('After');
+    expect(docs.get('A.md')).toBeUndefined();
+    await editDisplayTitle(app, 'A.md');
+    const target = source === 'property' ? 'title: Before' : '# Before';
+    expect(await read('A.md')).toBe(remote.replace(target, target.replace('Before', 'After')));
+    expect(app.vault.markdownFiles().map((file) => file.path)).toEqual(['A.md']);
+    expect(app.ui.notice).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(acquire.mock.results[0].value.disposed).toBe(true);
+    expect(docs.get('A.md')).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['property', 'heading'] as const)('saves a conflict copy when a closed note receives an overlapping %s title edit', async (source) => {
+    const before = '---\ntitle: Before\n---\n# Before\n\nOriginal body.\n';
+    const target = source === 'property' ? 'title: Before' : '# Before';
+    const remote = before.replace(target, target.replace('Before', 'Remote')).replace('Original body.', 'Newer body from sync.');
+    const { app, docs } = await fixture(source, { 'A.md': before });
+    const read = app.vault.read.bind(app.vault);
+    vi.spyOn(app.vault, 'read').mockImplementationOnce(async (path) => {
+      const snapshot = await read(path);
+      await app.fs.writeText(path, remote);
+      return snapshot;
+    });
+    vi.mocked(app.ui.prompt).mockResolvedValue('After');
+    await editDisplayTitle(app, 'A.md');
+    const copies = app.vault.markdownFiles().filter((file) => file.path !== 'A.md');
+    expect(copies).toHaveLength(1);
+    expect(copies[0].path).toMatch(/^A \(conflict .+\)\.md$/);
+    expect(await read(copies[0].path)).toBe(remote);
+    expect(await read('A.md')).toBe(before.replace(target, target.replace('Before', 'After')));
+    expect(app.ui.notice).toHaveBeenCalledWith(expect.stringContaining('changes overlap'), expect.anything());
+    await vi.runAllTimersAsync();
+    expect(docs.get('A.md')).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['read', 'heading'] as const)('releases a closed note without writing when its %s fails', async (failure) => {
+    const { app, docs } = await fixture('heading', { 'A.md': '# Before\n\nBody\n' });
+    const acquire = vi.spyOn(docs, 'acquire');
+    const modify = vi.spyOn(app.vault, 'modify');
+    if (failure === 'read') vi.spyOn(app.vault, 'read').mockRejectedValueOnce(new Error('Read failed'));
+    else await app.fs.writeText('A.md', 'Heading removed\n');
+    vi.mocked(app.ui.prompt).mockResolvedValue('After');
+    await editDisplayTitle(app, 'A.md');
+    expect(modify).not.toHaveBeenCalled();
+    expect(app.ui.notice).toHaveBeenCalledWith(`Could not edit title: ${failure === 'read' ? 'Read failed' : 'The first H1 no longer exists'}`, { kind: 'error' });
+    await vi.runAllTimersAsync();
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(acquire.mock.results[0].value.disposed).toBe(true);
+    expect(docs.get('A.md')).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps an existing shared model and its unsaved body edits', async () => {
+    const { app, docs } = await fixture('heading', { 'A.md': '# Before\n\nBody\n' });
+    const model = docs.acquire('A.md');
+    await model.loaded;
+    model.replace(model.doc.length, model.doc.length, 'Unsaved text\n');
+    vi.mocked(app.ui.prompt).mockResolvedValue('After');
+    try {
+      await editDisplayTitle(app, 'A.md');
+      await vi.runAllTimersAsync();
+      expect(await app.vault.read('A.md')).toBe('# After\n\nBody\nUnsaved text\n');
+      expect(docs.get('A.md')).toBe(model);
+      expect(model.disposed).toBe(false);
+      expect(model.dirty).toBe(false);
+    } finally {
+      docs.release(model);
+    }
   });
 
   it('edits the first ATX or setext H1 with line endings and surrounding text intact', () => {
