@@ -124,9 +124,9 @@ export function legacyHotkeysToRules(hotkeys: Record<string, string[] | undefine
 }
 
 /**
- * Reads and writes the user keybindings file. External edits are noticed by re-checking the
- * file's mtime on window focus and when the page becomes visible, because the vault watchers
- * skip dot folders.
+ * Reads and writes the user keybindings file. External edits are noticed through the file system
+ * watcher where it reports this file, and by re-checking the file's mtime on window focus and when
+ * the page becomes visible. Without a watcher that covers the file, a slow poll fills the gap.
  */
 export class KeybindingsFile {
   private mtime = -1;
@@ -194,11 +194,18 @@ export class KeybindingsFile {
     window.addEventListener('focus', run);
     document.addEventListener('visibilitychange', onVis);
     // Covers edits made while the window keeps focus (a split-screen editor, a sync pull).
-    const timer = setInterval(run, 5000);
+    let stopWatch: (() => void) | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    if (this.fs.watchesKeybindings && this.fs.watch) {
+      stopWatch = this.fs.watch((events) => {
+        if (events.some((e) => e.path === this.path)) run();
+      });
+    } else timer = setInterval(run, 5000);
     this.stops.push(() => {
       window.removeEventListener('focus', run);
       document.removeEventListener('visibilitychange', onVis);
-      clearInterval(timer);
+      stopWatch?.();
+      if (timer) clearInterval(timer);
     });
     return () => this.dispose();
   }

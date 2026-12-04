@@ -5,6 +5,7 @@ import { basename, dirname, isMarkdown, joinPath, normalizePath } from '../path'
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
 import type { ParseRequest, ParseResponse } from './indexer.worker';
+import { yieldTask } from '../yieldTask';
 import { PARSER_VERSION } from './parserVersion';
 import { nestedPaths } from './propertyPath';
 import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, MetadataEvents, PropertyType } from './types';
@@ -23,7 +24,7 @@ const SLICE_MS = 12;
 /** Resolves after other tasks had a chance to run when `since` is older than SLICE_MS; returns the new slice start. */
 async function yieldAfterSlice(since: number): Promise<number> {
   if (performance.now() - since < SLICE_MS) return since;
-  await new Promise((r) => setTimeout(r, 0));
+  await yieldTask();
   return performance.now();
 }
 
@@ -37,6 +38,7 @@ type TextListener = (items: IndexedText[]) => void;
 const textListeners = new WeakMap<MetadataCache, Set<TextListener>>();
 
 const idleWaiters = new WeakMap<MetadataCache, () => Promise<void>>();
+const drainWaiters = new WeakMap<MetadataCache, () => Promise<void>>();
 
 /**
  * Receives the text of every Markdown file the cache reads (initial pass and incremental), so the
@@ -50,15 +52,35 @@ export function subscribeIndexedText(cache: MetadataCache, fn: TextListener): ((
   return () => set.delete(fn);
 }
 
+/**
+ * Resolves after the initial index is ready and the persist flush it started has finished, which is
+ * when indexing stops allocating. Resolves at once for caches not made by `createMetadataCache`.
+ */
+export async function metadataSettled(cache: MetadataCache): Promise<void> {
+  if (!(cache instanceof MetadataCacheImpl)) return;
+  await cache.ready;
+  await cache.persisted;
+}
+
 /** Resolves once queued reparses and the debounced link resolution have run. For tests and link rewriting. */
 export function metadataIdle(cache: MetadataCache): Promise<void> {
   return idleWaiters.get(cache)?.() ?? Promise.resolve();
+}
+
+/**
+ * Resolves once vault events that arrived in a burst (a folder move) are applied to the path and name
+ * indexes. Nothing else is awaited, so link lookups by path are current afterwards.
+ */
+export function metadataEventsApplied(cache: MetadataCache): Promise<void> {
+  return drainWaiters.get(cache)?.() ?? Promise.resolve();
 }
 
 // ---- parsing pool ----
 
 interface ParsePool {
   parse(texts: string[]): Promise<FileCache[]>;
+  /** Ends the worker once its queue is empty; the next parse starts a new one. */
+  release(): void;
   dispose(): void;
 }
 
@@ -67,7 +89,12 @@ export interface IndexStats {
   workerParsed: number;
   mainThreadParsed: number;
   restored: number;
+  /** Indexer workers started so far. */
+  workersStarted?: number;
 }
+
+/** A worker idle this long after an incremental parse is ended, so its heap goes back to the OS. */
+const WORKER_IDLE_MS = 60_000;
 
 function inThreadPool(stats: IndexStats): ParsePool {
   return {
@@ -77,57 +104,88 @@ function inThreadPool(stats: IndexStats): ParsePool {
       const { parseMarkdown } = await import('./parse');
       return texts.map(parseMarkdown);
     },
+    release() {},
     dispose() {},
   };
 }
 
 function createParsePool(stats: IndexStats): ParsePool {
   if (typeof Worker === 'undefined') return inThreadPool(stats);
-  let worker: Worker | null;
-  try {
-    worker = new Worker(new URL('./indexer.worker.ts', import.meta.url), { type: 'module' });
-  } catch {
-    return inThreadPool(stats);
-  }
   const inThread = async (texts: string[]) => {
     stats.mainThreadParsed += texts.length;
     const { parseMarkdown } = await import('./parse');
     return texts.map(parseMarkdown);
   };
+  let worker: Worker | null = null;
+  let broken = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let releaseWhenIdle = false;
   let seq = 0;
   const pending = new Map<number, { texts: string[]; resolve: (c: FileCache[]) => void }>();
-  const fallBack = () => {
-    // A broken worker must not stall indexing; finish everything on this thread instead.
+  const stop = () => {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    releaseWhenIdle = false;
     worker?.terminate();
     worker = null;
+  };
+  const fallBack = () => {
+    // A broken worker must not stall indexing; finish everything on this thread instead.
+    broken = true;
+    stop();
     for (const [id, p] of pending) {
       pending.delete(id);
       void inThread(p.texts).then(p.resolve);
     }
   };
-  worker.onmessage = (ev: MessageEvent<ParseResponse>) => {
-    const p = pending.get(ev.data.id);
-    if (!p) return;
-    pending.delete(ev.data.id);
-    if ('caches' in ev.data) {
-      stats.workerParsed += ev.data.caches.length;
-      p.resolve(ev.data.caches);
-    } else void inThread(p.texts).then(p.resolve);
+  const settle = () => {
+    if (pending.size || !worker) return;
+    if (releaseWhenIdle) stop();
+    else {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(stop, WORKER_IDLE_MS);
+    }
   };
-  worker.onerror = fallBack;
+  const start = (): Worker | null => {
+    if (worker || broken) return worker;
+    try {
+      worker = new Worker(new URL('./indexer.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      broken = true;
+      return null;
+    }
+    stats.workersStarted = (stats.workersStarted ?? 0) + 1;
+    worker.onmessage = (ev: MessageEvent<ParseResponse>) => {
+      const p = pending.get(ev.data.id);
+      if (!p) return;
+      pending.delete(ev.data.id);
+      if ('caches' in ev.data) {
+        stats.workerParsed += ev.data.caches.length;
+        p.resolve(ev.data.caches);
+      } else void inThread(p.texts).then(p.resolve);
+      settle();
+    };
+    worker.onerror = fallBack;
+    return worker;
+  };
   return {
     parse(texts) {
-      if (!worker) return inThread(texts);
+      const w = start();
+      if (!w) return inThread(texts);
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+      releaseWhenIdle = false;
       const id = ++seq;
       return new Promise((resolve) => {
         pending.set(id, { texts, resolve });
-        worker!.postMessage({ id, texts } satisfies ParseRequest);
+        w.postMessage({ id, texts } satisfies ParseRequest);
       });
     },
-    dispose() {
-      worker?.terminate();
-      worker = null;
+    release() {
+      releaseWhenIdle = true;
+      settle();
     },
+    dispose: stop,
   };
 }
 
@@ -245,6 +303,29 @@ function summarize(stats: Map<string, PropStat>): Map<string, { count: number; t
   return out;
 }
 
+/**
+ * Caches arrive through structured clone, which gives every note its own copy of strings such as
+ * "paragraph", " " or a popular link target. Points repeats at the copy in `pool` (adding new ones),
+ * which saves about 0.8 KB of heap per note. Values do not change.
+ */
+export function shareCacheStrings(cache: FileCache, pool: Map<string, string>): void {
+  const one = (v: string): string => {
+    const c = pool.get(v);
+    if (c !== undefined) return c;
+    pool.set(v, v);
+    return v;
+  };
+  for (const sec of cache.sections) sec.type = one(sec.type) as typeof sec.type;
+  for (const t of cache.tasks) t.status = one(t.status);
+  for (const t of cache.tags) t.tag = one(t.tag);
+  for (const list of [cache.links, cache.embeds]) {
+    for (const l of list) {
+      l.path = one(l.path);
+      l.subpath = one(l.subpath);
+    }
+  }
+}
+
 type QueuedEvent = ['create' | 'modify' | 'delete', VaultEntry] | ['rename', VaultEntry, string];
 
 class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache {
@@ -259,6 +340,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   readonly stats: IndexStats = { workerParsed: 0, mainThreadParsed: 0, restored: 0 };
 
   private caches = new Map<string, FileCache>();
+  /** Canonical copies of strings that repeat across notes; see shareCacheStrings. */
+  private stringPool = new Map<string, string>();
   private pathIndex = new Map<string, string>();
   private nameIndex = new Map<string, string[]>();
   /** Per source: resolved target of each entry of `links` then `embeds` (null when unresolved or a self link). */
@@ -290,6 +373,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private persistQueue = new Map<string, Persisted | null>();
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private backlog: QueuedEvent[] = [];
+  private backlogPos = 0;
+  private draining: Promise<void> | null = null;
+  private burstStart = 0;
+  private resolving: Promise<void> | null = null;
 
   constructor(private vault: Vault, private settings: SettingsStore) {
     super();
@@ -305,7 +393,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private async init(onProgress?: (p: IndexProgress) => void): Promise<void> {
     this.pool = createParsePool(this.stats);
     const v = this.vault;
-    const handle = (ev: QueuedEvent) => (this.initializing ? this.queued.push(ev) : this.apply(ev));
+    const handle = (ev: QueuedEvent) => (this.initializing ? this.queued.push(ev) : this.enqueue(ev));
     this.unsubs.push(
       v.on('create', (e) => handle(['create', e])),
       v.on('modify', (e) => handle(['modify', e])),
@@ -334,6 +422,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     this.initializing = true;
     try {
       this.clear();
+      this.backlog = [];
+      this.backlogPos = 0;
       const files = this.vault.files();
       for (const f of files) this.addFile(f.path, false);
       const md = files.filter((f) => isMarkdown(f.path));
@@ -387,6 +477,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
         this.resolveSource(source);
       }
       this.emit('resolved');
+      // The initial pass leaves tens of MB of garbage in the worker's heap; ending the worker returns it at once.
+      this.pool?.release();
       void this.flushPersist();
     } finally {
       this.initializing = false;
@@ -398,7 +490,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private clear(): void {
     for (const m of [this.caches, this.pathIndex, this.nameIndex, this.targets, this.sourceKeys, this.keySources, this.resolvedLinks,
-      this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.fileTags, this.tagFiles, this.fileProps, this.propStats, this.filePaths, this.pathStats]) m.clear();
+      this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.fileTags, this.tagFiles, this.fileProps, this.propStats, this.filePaths, this.pathStats,
+      this.stringPool]) m.clear();
     this.pathSummary = null;
     this.dirty.clear();
   }
@@ -432,7 +525,16 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     this.persistTimer = setTimeout(() => void this.flushPersist(), PERSIST_DEBOUNCE_MS);
   }
 
-  private async flushPersist(): Promise<void> {
+  /** Settles when the last persist flush has finished. */
+  persisted: Promise<void> = Promise.resolve();
+
+  private flushPersist(): Promise<void> {
+    const run = this.persistNow();
+    this.persisted = run;
+    return run;
+  }
+
+  private async persistNow(): Promise<void> {
     clearTimeout(this.persistTimer);
     this.persistTimer = undefined;
     const q = this.persistQueue;
@@ -461,6 +563,39 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   // ---- incremental updates ----
+
+  /**
+   * Applies an event now, unless the events of this task have already used a slice. A folder move
+   * emits one rename per file in one loop; the rest of the burst is applied in later tasks, in order,
+   * so no frame waits for all of them.
+   */
+  private enqueue(ev: QueuedEvent): void {
+    if (this.draining) {
+      this.backlog.push(ev);
+      return;
+    }
+    const now = performance.now();
+    if (!this.burstStart) {
+      this.burstStart = now;
+      queueMicrotask(() => (this.burstStart = 0));
+    }
+    if (now - this.burstStart < SLICE_MS) {
+      this.apply(ev);
+      return;
+    }
+    this.backlog.push(ev);
+    this.draining = this.drainBacklog().finally(() => (this.draining = null));
+  }
+
+  private async drainBacklog(): Promise<void> {
+    while (this.backlogPos < this.backlog.length && !this.disposed) {
+      await yieldTask();
+      const start = performance.now();
+      while (this.backlogPos < this.backlog.length && performance.now() - start < SLICE_MS) this.apply(this.backlog[this.backlogPos++]);
+    }
+    this.backlog = [];
+    this.backlogPos = 0;
+  }
 
   private apply(ev: QueuedEvent): void {
     const entry = ev[1];
@@ -545,7 +680,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     };
     this.parsing = run().finally(() => (this.parsing = null));
     await this.parsing;
-    if (this.pendingParse.size && !this.parseTimer) this.parseTimer = setTimeout(() => void this.flushParse(), 0);
+    // flushParse serializes itself on `parsing`, so a debounce timer armed meanwhile cannot double-parse.
+    if (this.pendingParse.size && !this.parseTimer) void yieldTask().then(() => this.flushParse());
   }
 
   private scheduleResolve(): void {
@@ -554,19 +690,46 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     this.resolveTimer = setTimeout(() => this.flushResolve(), RESOLVE_DEBOUNCE_MS);
   }
 
+  /** Resolves the dirty sources in slices, so a folder move that dirtied thousands of notes does not hold one frame. */
   private flushResolve(): void {
     clearTimeout(this.resolveTimer);
     this.resolveTimer = undefined;
-    const dirty = this.dirty;
-    this.dirty = new Set();
-    for (const s of dirty) this.resolveSource(s);
-    this.emit('resolved');
+    if (this.resolving) return;
+    if (this.resolveSlice()) {
+      this.emit('resolved');
+      return;
+    }
+    this.resolving = (async () => {
+      do await yieldTask();
+      while (!this.disposed && !this.resolveSlice());
+      this.emit('resolved');
+    })().finally(() => {
+      this.resolving = null;
+      if (this.dirty.size && !this.resolveTimer) this.scheduleResolve();
+    });
+  }
+
+  /** Returns true when no dirty source is left. */
+  private resolveSlice(): boolean {
+    const start = performance.now();
+    for (const s of this.dirty) {
+      if (performance.now() - start > SLICE_MS) return false;
+      this.dirty.delete(s);
+      this.resolveSource(s);
+    }
+    return true;
+  }
+
+  async eventsApplied(): Promise<void> {
+    while (this.draining) await this.draining;
   }
 
   async idle(): Promise<void> {
     if (this.started) await this.ready;
     for (;;) {
-      if (this.parsing) await this.parsing;
+      if (this.draining) await this.draining;
+      else if (this.resolving) await this.resolving;
+      else if (this.parsing) await this.parsing;
       else if (this.pendingParse.size) await this.flushParse();
       else if (this.resolveTimer || this.dirty.size) this.flushResolve();
       else break;
@@ -606,6 +769,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private setCache(path: string, cache: FileCache, emit: boolean): void {
     if (this.caches.has(path)) this.removeContributions(path);
+    shareCacheStrings(cache, this.stringPool);
     this.caches.set(path, cache);
     const keys = new Set<string>();
     for (const l of cache.links) if (l.path) keys.add(linkKey(l.path));
@@ -906,5 +1070,6 @@ export function createMetadataCache(vault: Vault, settings: SettingsStore): Meta
   textListeners.set(cache, cache.textListeners);
 
   idleWaiters.set(cache, () => cache.idle());
+  drainWaiters.set(cache, () => cache.eventsApplied());
   return cache;
 }

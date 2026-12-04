@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import type { TesseraNative } from '../src/platform/tesseraNative';
 
 // Sandboxed preloads may only import electron and plain JS, so this file holds no logic beyond forwarding.
@@ -51,6 +51,7 @@ const api: TesseraNative = {
   onOpenUrl: (cb) => subscribe('tessera:open-url', cb),
   openExternal: (url) => invoke('shell:open-external', url),
   setMenuKeymap: (keymap) => ipcRenderer.send('tessera:menu-keymap', keymap),
+  releaseMemory: () => webFrame.clearCache(),
   onFlushRequest: (cb) => {
     flushHandlers.add(cb);
     return () => void flushHandlers.delete(cb);

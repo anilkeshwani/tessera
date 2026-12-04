@@ -89,6 +89,9 @@ describe('watchVault', () => {
     fs.writeFileSync(path.join(root, 'existing.md'), 'changed');
     fs.mkdirSync(path.join(root, '.hidden'));
     fs.writeFileSync(path.join(root, '.hidden', 'x'), 'ignored');
+    fs.mkdirSync(path.join(root, '.tessera'));
+    fs.writeFileSync(path.join(root, '.tessera', 'keybindings.json'), '[]');
+    fs.writeFileSync(path.join(root, '.tessera', 'other.json'), '{}');
     await new Promise((r) => setTimeout(r, 600));
     fs.rmSync(path.join(root, 'new.md'));
     await new Promise((r) => setTimeout(r, 600));
@@ -98,6 +101,24 @@ describe('watchVault', () => {
     expect(all.find((e) => e.path === 'existing.md' && e.type === 'modify')).toBeTruthy();
     expect(all.find((e) => e.path === 'new.md' && e.type === 'delete')).toBeTruthy();
     expect(all.some((e) => e.path.startsWith('.hidden'))).toBe(false);
+    expect(all.some((e) => e.path === '.tessera/keybindings.json')).toBe(true);
+    expect(all.some((e) => e.path === '.tessera/other.json')).toBe(false);
+  });
+
+  it.skipIf(process.env.TESSERA_SANDBOX === '1')('classifies changes against a listing it was given instead of listing again', async () => {
+    await ops.writeAtomic(root, 'listed.md', 'x');
+    await ops.writeAtomic(root, 'unlisted.md', 'x');
+    const batches: FsEvent[][] = [];
+    // The given listing names only listed.md, so a change to unlisted.md proves no second listing ran.
+    const stop = watchVault(root, (e) => batches.push(e), 50, ['listed.md']);
+    await new Promise((r) => setTimeout(r, 300));
+    fs.writeFileSync(path.join(root, 'listed.md'), 'changed');
+    fs.writeFileSync(path.join(root, 'unlisted.md'), 'changed');
+    await new Promise((r) => setTimeout(r, 600));
+    stop();
+    const all = batches.flat();
+    expect(all.find((e) => e.path === 'listed.md')?.type).toBe('modify');
+    expect(all.find((e) => e.path === 'unlisted.md')?.type).toBe('create');
   });
 });
 

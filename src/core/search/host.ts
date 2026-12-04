@@ -1,11 +1,21 @@
-import { SearchCore, type CoreQueryOptions, type DocInput } from './core';
+import { SearchCore, type CoreQueryOptions, type DocInput, type IndexSnapshot } from './core';
+import { openSnapshotStore, type SnapshotStore } from './persist';
+import type { StructureInput } from './structure';
 import type { SearchResult } from './types';
 
 export type SearchRequest =
   | { type: 'set'; items: DocInput[] }
   | { type: 'delete'; paths: string[] }
   | { type: 'rename'; from: string; to: string }
+  | { type: 'renames'; pairs: [from: string, to: string][] }
   | { type: 'clear' }
+  | { type: 'structure'; items: StructureInput[] }
+  /** Starts reading the vault's persisted index, so it is ready by the time the listing arrives. */
+  | { type: 'open'; vault: string }
+  /** Takes what the persisted index has for the listed files; the reply's `paths` need no reading. */
+  | { type: 'restore'; id: number }
+  /** Every text has been sent; the index may now be persisted. */
+  | { type: 'loaded' }
   | { type: 'query'; id: number; query: string; options: CoreQueryOptions };
 
 /** Results stream in chunks, best first; `done` marks the last reply for an id. A superseded query gets an empty done reply. */
@@ -14,7 +24,14 @@ export interface SearchReply {
   results: SearchResult[];
   done: boolean;
   error?: string;
+  /** For a restore: the files whose text came from the persisted index. */
+  paths?: string[];
 }
+
+/** Changed docs, as a share of all docs, after which the persisted index is written again; fewer are re-read at launch instead. */
+const PERSIST_SHARE = 0.02;
+const PERSIST_MIN = 20;
+const PERSIST_DELAY_MS = 1000;
 
 /** Yields to the event loop so queued messages run first. A message channel avoids the 4 ms clamp of nested timeouts. */
 function makeYield(): (fn: () => void) => void {
@@ -33,11 +50,40 @@ function makeYield(): (fn: () => void) => void {
  * milliseconds; between slices the host takes newer messages, so a newer query cancels an older one
  * mid-run and index updates are not held up by a long query.
  */
-export function createSearchHost(reply: (r: SearchReply) => void, core = new SearchCore()): (msg: SearchRequest) => void {
+export function createSearchHost(
+  reply: (r: SearchReply) => void,
+  core = new SearchCore(),
+  openStore: (vault: string) => SnapshotStore | null = openSnapshotStore,
+): (msg: SearchRequest) => void {
   let running: { id: number; steps: Generator<SearchResult[] | null, void> } | null = null;
   let next: Extract<SearchRequest, { type: 'query' }> | null = null;
   let scheduled = false;
   const defer = makeYield();
+  let store: SnapshotStore | null = null;
+  let snap: Promise<IndexSnapshot | undefined> | null = null;
+  let loaded = false;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let saving = false;
+
+  const read = () => (snap ??= store ? store.load().catch(() => undefined) : Promise.resolve(undefined));
+  const maybeSave = () => {
+    if (!store || !loaded || saveTimer || saving || core.changed < Math.max(PERSIST_MIN, core.size * PERSIST_SHARE)) return;
+    saveTimer = setTimeout(save, PERSIST_DELAY_MS);
+  };
+  const save = () => {
+    saveTimer = undefined;
+    // Snapshotting compacts the postings, which a running query still reads.
+    if (running || next) return void (saveTimer = setTimeout(save, PERSIST_DELAY_MS));
+    if (!store || !loaded) return;
+    saving = true;
+    store
+      .save(core.snapshot())
+      .catch((err) => console.warn('search index could not be persisted', err))
+      .finally(() => {
+        saving = false;
+        maybeSave();
+      });
+  };
 
   const step = () => {
     scheduled = false;
@@ -73,15 +119,52 @@ export function createSearchHost(reply: (r: SearchReply) => void, core = new Sea
     switch (msg.type) {
       case 'set':
         core.set(msg.items);
+        maybeSave();
         break;
       case 'delete':
         core.delete(msg.paths);
+        maybeSave();
         break;
       case 'rename':
         core.rename(msg.from, msg.to);
+        maybeSave();
+        break;
+      case 'renames':
+        for (const [from, to] of msg.pairs) core.rename(from, to);
+        maybeSave();
         break;
       case 'clear':
         core.clear();
+        loaded = false;
+        snap = null;
+        break;
+      case 'open':
+        store = openStore(msg.vault);
+        void read();
+        break;
+      case 'restore':
+        void read().then((s) => {
+          snap = null;
+          let paths: string[] = [];
+          // Restoring renumbers the postings under a running query; the engine runs it again once loaded.
+          if (running) {
+            reply({ id: running.id, results: [], done: true });
+            running = null;
+          }
+          try {
+            if (s) paths = core.restore(s);
+          } catch (err) {
+            console.warn('persisted search index could not be read', err);
+          }
+          reply({ id: msg.id, results: [], done: true, paths });
+        });
+        break;
+      case 'loaded':
+        loaded = true;
+        maybeSave();
+        break;
+      case 'structure':
+        core.setStructure(msg.items);
         break;
       case 'query':
         if (next) reply({ id: next.id, results: [], done: true });

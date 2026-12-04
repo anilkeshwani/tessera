@@ -321,3 +321,153 @@ The header comment of each script lists its flags; `...` stands for the `--app`,
 - Obsidian's version. An `mdls` lookup on the app failed inside the sandbox, and I did not read the bundle's files.
 - A warm second launch of Obsidian, and a Tessera black-box run with the graph open; I ran neither.
 - The new graph layout engine inside the app beyond one disturbed run. The old engine's Node figures are a single run under heavy load that cannot be repeated now that the engine is replaced.
+
+## Typing, folder move and idle changes on 2026-12-04
+
+Opportunities 4, 10 and 11 are implemented. Typing in a 1 MB paragraph went from 110 ms to 8.9 ms per key, a 5,000-note folder move no longer produces a frame over 50 ms, and two polling loops are gone.
+
+### Long paragraph (opportunity 4)
+
+`src/editor/syntax/large_paragraph.ts` adds a leaf block parser that runs after the other leaf parsers (setext headings, tables, tasks, link references keep priority). A paragraph over 50,000 characters becomes a plain `Paragraph` node without inline children, so it shows as unstyled text and Lezer skips its inline parse on every edit. Normal notes parse as before. Setting: `LARGE_PARAGRAPH_CHARS`.
+
+Method: `scripts/perf/scenarios/editing_latency.cjs`, 60 keys per case, 3 runs each on a fresh clone of a 10,000-note vault, before and after builds of the same working tree (the before build only leaves `largeParagraph` out of `src/editor/cm/language.ts`). Median key-to-frame latency, per run:
+
+| Case | Before (3 runs) | After (3 runs) |
+| --- | --- | --- |
+| Single 10,000-line paragraph (959 KB) | 104.5, 129.5, 110.3 ms (p95 112 to 153, max up to 179) | 9.0, 8.9, 8.6 ms (p95 11.8 to 12.3, max 13.0) |
+| 10,000-line note (328 KB) | 9.3, 9.4, 9.2 ms | 9.3, 9.2, 8.8 ms |
+
+In this vault the restored "typical note" and the final "typical note again" case opened the long paragraph (the generator wrote it last, so it is the most recent file), so those cases repeat the paragraph numbers (100 to 117 ms before, 8.7 to 9.6 ms after). In Node, an edit in the same paragraph costs 120 to 170 ms (parse alone, 240 ms with the transaction) before and 4 to 7 ms after. Unit test: `tests/unit/editor_large_paragraph.test.ts`.
+
+### Folder move (opportunity 10)
+
+A CPU profile of the move (`scripts/perf/scenarios/profile_folder_move.cjs`, new) showed three long tasks, all in the metadata cache and the file manager, none in the explorer, search or workspace:
+
+| Gap | Cause |
+| --- | --- |
+| About 85 ms at the start | `FileManager.rename` scans the backlinks and resolves every link of 5,000 moved notes before moving |
+| About 100 ms after the move | the 5,000 synchronous `rename` events: the metadata cache handled 82 ms of the 108 ms, search 16 ms |
+| About 108 ms at the end | `flushResolve` re-resolved all 5,000 dirty sources in one task |
+
+Changes: the metadata cache applies a burst of vault events in 12 ms slices and queues the rest in order (`enqueue` and `drainBacklog` in `src/core/metadata/index.ts`); `flushResolve` resolves dirty sources in slices; `FileManager.rename` yields during its scan and waits for the queued events (`metadataEventsApplied`) before it rewrites links; search coalesces a burst of renames into one `renames` message to its worker. The graph was not the cause, so `src/features/graph/**` is untouched. Unit test: "folder move" in `tests/unit/metadata_cache.test.ts`.
+
+Method: `profile_folder_move.cjs` (no typing, frame gaps over 50 ms from a rAF loop), 3 runs per build, alternating builds. Before: 3 to 4 gaps per run of 65 to 150 ms (one run had a 124 ms long task). After: 0 gaps in 3 runs. The move itself takes 450 to 640 ms before and 580 to 630 ms after.
+
+`vault_ops.cjs` after, 3 runs: move 521, 685 and 562 ms, worst frame gap 33, 42 and 33 ms, 0 gaps over 50 ms, typing median 8.7 to 9.1 ms (max 28 to 35 ms). The before build gave 50 to 62 gaps over 50 ms and typing medians of 80 to 87 ms in the same scenario, but that is not a clean comparison: the scenario types into the active note, which was the long paragraph here, so it measured opportunity 4 as well. The earlier table in "Vault operations" (108 ms worst gap, typing max 119 ms) used a typical active note.
+
+### Idle polling (opportunity 11)
+
+- `KeybindingsFile.watch` subscribes to the vault watcher instead of polling every 5 s. The Electron watcher (`electron/watcher.ts`) now also reports `.tessera/keybindings.json` (the vault ignores every other dot path), and `ElectronFS` reference-counts `watch` so a second subscriber does not stop the watcher of the first. `VaultFS` gains the optional flag `watchesKeybindings`; file systems without it (OPFS, Capacitor) keep the 5 s poll. Tests: `tests/unit/keybindings_file_watch.test.ts` and the keybindings case in `tests/unit/fs_electron_ops.test.ts`.
+- `OutlinePane` follows the editor through its scroll, focus and selection events (and an `IntersectionObserver` for tab switches), at most once per frame, instead of a 300 ms interval.
+
+Not measured: idle CPU and wakeups after this change. The 30 s trace in "Idle cost" attributed all 6 timer firings to the keybindings poll, so the expectation is zero timer firings with the outline pane closed.
+
+### Remaining
+
+- Text in a paragraph over 50 KB is unstyled (no emphasis, links or wikilinks); live-preview decorations for the visible part were not attempted.
+- The hot path of a keystroke in a long paragraph is now block parsing (line scan and string concatenation), which is under 10 ms at 1 MB. A 10 MB paragraph would still scale linearly.
+- The file explorer, workspace tab updates and the editor document registry still handle 5,000 rename events synchronously; together they cost under 10 ms and stay inside one frame.
+
+## Changes made on 2026-12-04: memory and hidden-window indexing
+
+Tessera's black-box footprint on the 10,000-note vault fell from 618 MB (603 to 622) to 382 MB (352 to 387), 3 runs each, without a forced GC. That meets the 450 MB target but is level with Obsidian's 387 MB (measured earlier the same way, not rerun), not clearly below it. The renderer went from 416 MB (401 to 431) to 214 MB (209 to 217). Indexing with the window hidden at launch takes 4.2 s (4.1 to 4.8, 3 runs of `hidden_window_index.cjs` on the "after" build, page time origin to index ready) instead of 39.2 s.
+
+### How it was measured
+
+Both builds came from `scripts/perf/build_perf_app.mjs` into a scratch directory outside the repo and ran through `blackbox_app_bench.mjs --target tessera --runs 3` on the synthetic 10,000-note vault (seed 1). The "before" build is the working tree at 02:07 with none of these changes. I did not investigate why it measured 618 MB against the 697 MB recorded above. The "after" build is the tree at 02:49 and includes other agents' edits made in between (search, folder move, editor), so the difference is not purely from this work. The load gate gave up waiting in two of the three "before" runs (load 22.7 and 10.1 at launch); every "after" run started under load 6.
+
+In every run of both series the script never saw its `.tessera` marker, because Tessera does not create that folder at launch on this vault. Without the marker the script waits until 15 s after launch before looking for settle, so the footprint was read about 30 s after launch, not 15 s after settle as the method describes. Before and after were read at the same point, so the comparison holds.
+
+| Black box, 10,000 notes, cold profile | Before (3 runs) | After (3 runs) |
+| --- | --- | --- |
+| Footprint, total | 618 MB (603 to 622) | 382 MB (352 to 387) |
+| of which renderer | 416 MB (401 to 431) | 214 MB (209 to 217) |
+| of which main process | 116 MB (114 to 142) | 94 MB (68 to 97) |
+| of which GPU process | 68 MB | 67 MB |
+| Launch to CPU settled | 2.86 s (2.42 to 3.23) | 2.68 s (2.66 to 3.88) |
+| CPU time to settle | 7.1 s | 6.9 s |
+| Peak RSS sum while opening | 1,089 MB | 1,093 MB |
+
+Peak RSS is unchanged: indexing allocates as much as before, and the gain comes from giving the garbage back sooner. Attribution used a scratch scenario run through `run_perf_scenario.mjs` (CDP attached, single runs): `Runtime.getHeapUsage` per isolate 15 s after index ready, first without GC and then after one, plus `vmmap --summary` of the main process.
+
+### What changed
+
+`src/core/yieldTask.ts` yields through a `MessageChannel` task, which Chromium does not throttle in hidden windows (opportunity 2). `yieldAfterSlice` and the loop that re-arms `flushParse` in `src/core/metadata/index.ts` use it, and another agent's folder-move slicing in the same file calls it too. I did not use `scheduler.yield` because its continuations may run ahead of queued IPC replies; that risk was not measured. Under Node (unit tests only) the helper uses `setImmediate`, because Node drains port messages without running timers in between, which made a folder-move test fail. The other timers in `src/core` are one-shot debounces, the keybindings poll and the OPFS read retry in `src/core/fs/opfs.ts:390`, which backs off with `setTimeout` for at most four attempts; I left that one alone because it runs only after a failed read on the web build.
+
+The metadata parse pool starts its worker on the first parse, ends it once the initial pass is done and ends it again after 60 s without work (opportunity 1). Before, the idle indexer worker held 67.8 MB of committed heap for 13.8 MB used. Now no indexer isolate exists after indexing, and a warm start with nothing to parse never starts one. Its separate contribution to the black-box figure was not measured.
+
+The preload exposes `releaseMemory()`, which calls `webFrame.clearCache()`, and `src/platform/electronBridge.ts` calls it once after the metadata index is ready, its persist flush has finished and the search index has loaded (opportunity 1). In single scenario runs the renderer's no-GC footprint was 572 MB without the call and 267 MB with it, and the search worker's committed heap fell from 127 MB to 50 MB, so the call reaches worker isolates too. No `--expose-gc` or other flag is involved.
+
+`fs:list-all` keeps the paths of its last listing for 10 s, and `fs:watch-start` seeds the watcher with them instead of listing and stat-ing the vault a second time (opportunity 9).
+
+`shareCacheStrings` points repeated `section.type`, `task.status`, `tag.tag`, `link.path` and `link.subpath` strings at one copy as each cache is stored (opportunity 5, conservative part). Values and shape do not change and `getFileCache` stays synchronous. Renderer JS heap after GC went from 81.5 MB to 73.1 MB (one scenario run each).
+
+### What the attribution showed
+
+Before the changes, the renderer's three isolates had 392 MB of committed V8 heap 15 s after index ready, against 124 MB after a forced GC: page 209.8 MB committed (164.6 MB used, 81.4 MB live), search worker 114.4 MB (60.2 used, 37.7 live), indexer worker 67.8 MB (13.8 used, 0.9 live). That garbage is the renderer's gap to the forced-GC figure. After the changes the page still holds about 38 MB of uncollected garbage (144 MB committed, 120 MB used, 82 MB live), and delaying the release call by 3 s did not change that, so `clearCache` does not reclaim all of it.
+
+The main process's growth with vault size is only partly attributed, and this work did not reduce it measurably: its 116 MB to 94 MB change is inside the run-to-run spread. Its V8 heap held 36 to 40 MB used against 10.4 MB live in a heap snapshot, so about 26 to 30 MB is uncollected garbage. Its PartitionAlloc pages (vmmap tag 255) held 93 to 98 MB at 10,000 notes against 17 MB at 40 notes. Two scratch builds, never shipped, split the PartitionAlloc part: disabling IndexedDB persistence changed nothing (139 MB against 142 MB), while replacing note text in `fs:read-text-many` replies with empty strings brought the main process to 102 MB and PartitionAlloc to 64 MB. So about 35 MB comes from moving note text over IPC, and about 45 MB is unattributed; it is not IndexedDB. Reading files into reused buffers instead of `readFile` made no measurable difference and was reverted. Smaller IPC batches were not tried. Without a debugger the main process ranged from 68 to 145 MB between runs across both "after" series.
+
+### Not done
+
+Flattening the `{ start, end, line }` position objects or dropping `task.text` would save roughly 10 MB at 10,000 notes (about 445,000 position objects), but both change the declared `FileCache` shape in `src/core/metadata/types.ts`. Its readers include `src/editor/**`, `src/core/search/core.ts`, several panes and the plugin API (`PluginMetadata.getCache`), so either change needs a decision on the plugin API first.
+
+Keeping note text out of the renderer (workers reading files themselves, or text passed as transferred `ArrayBuffer`s) needs a new `VaultFS` method in a contract file, a main-process channel and changes inside the search worker (`host.ts`, `core.ts`), which another agent owns. With the release call in place, most of the renderer garbage it would avoid is collected anyway; the remaining benefit would be the roughly 35 MB of main-process PartitionAlloc pages.
+
+Hidden-window indexing is still slower than visible indexing (1.2 to 2.1 s cold in the scenario runs). I did not trace what else waits in a hidden window; one candidate is the one-shot `setTimeout(0)` in `src/bootstrap.ts` that starts indexing, which can wait up to 1 s there.
+
+### Could not verify
+
+- What `webFrame.clearCache()` does inside Electron 45. The effect on each isolate is measured above; I did not read Electron's source.
+- How long the release call blocks the renderer's main thread. It runs once, after indexing, and I did not trace it.
+- Whether the gain holds on a warm start or after hours of use. Only cold launches were measured.
+- Run-to-run spread with more than 3 runs, and a quiet machine: other agents were building and testing throughout.
+
+## Search changes on 2026-12-04
+
+Opportunity 6 is implemented, and the search index persists between launches. On the 10,000-note vault the first `tag:` query went from 283 to 335 ms to 6 to 16 ms, the search worker heap after structured queries from 75.1 MB to 38.8 MB, and the complete result list after a warm start from 458 to 861 ms to 29 to 33 ms (medians per run, 3 runs each). Steady `lorem` queries were already near target: 7.3 to 9.1 ms before and 7.0 to 8.2 ms after.
+
+### What changed
+
+- Structured operators (`tag:`, `[property]`, `block:`, `section:`, `task:`) read the structure the metadata indexer already parsed. `src/core/search/structureFeed.ts` sends each note's tags, frontmatter and section, heading and task positions to the worker once the metadata index is ready, then each re-parsed note. Each note's positions travel as one `Int32Array` (`src/core/search/structure.ts`), and the worker interns tag names. A structure applies only when stamped with the mtime of the text the worker holds; otherwise the worker parses that one note and keeps the same compact form, never a full `FileCache`.
+- The worker persists its index in IndexedDB (`tessera-search:<vault>`, one record: texts, fold patches, per-note mtime and size, the postings and a `SNAPSHOT_VERSION`). On launch the engine sends the listing, the worker takes every note whose mtime and size match, and the engine reads only the rest. Notes that changed, were deleted or renamed keep nothing from the snapshot. The index is written 1 s after loading finishes, and again only once 2% of notes (at least 20) have changed; fewer changes are cheaper to re-read at launch than to rewrite 40 MB. Snapshot, clone and restore cost 14, 8 and 18 ms in Node; in the app the IndexedDB read takes 115 to 141 ms.
+- Words seen in four or fewer notes keep their postings in a plain array (about half the 18,000 words in the synthetic vault occur once), line starts are no longer kept per note, and the folded path is computed only for `path:` queries.
+- Ranking picks the 150 notes to re-rank and the 500 to return with a threshold on a typed array of scores instead of sorting every match twice, and re-scores only the re-ranked notes. Order and ties are unchanged.
+- The worker already held one folded copy of each note (the original is rebuilt from the fold patch) and answered word queries from postings, so the per-query lowercasing in the Search section above was gone before this work.
+
+Result equivalence: 24 queries on the synthetic vault with length-changing folds (ß, …, decomposed accents, ligatures) placed before tags, tasks, headings and sections return deep-equal results, matches and scores to the previous core, with structure fed and with the in-worker fallback. Regular expressions against property values still see the folded value, as before.
+
+### How it was measured
+
+`tests/e2e/search_relevance_timing.spec.ts` (PWA build, OPFS vault of 10,000 synthetic notes, Chromium through Playwright, `SEARCH_TIMING_ENFORCE=0`), 3 runs of the before build (the tree at 02:05 with no search changes) alternated with 3 runs of the after build. The spec now waits up to 10 s for the search index to be written before its warm runs, logs a heap reading before the first structured query and the first time of each query. The 1-minute load average was 5.9 to 8.5 during these runs (other agents were building and testing); an earlier baseline at a load of 21 gave the same picture with wider spread.
+
+| Metric (median per run) | Before | After | Target |
+| --- | --- | --- | --- |
+| First `tag:#project` query | 282.8, 334.6, 285.4 ms | 6.5, 13.0, 16.1 ms | under 30 ms |
+| Worker heap before structured queries | 36.8 MB (all runs) | 38.6 MB (all runs) | |
+| Worker heap after structured queries | 75.1 MB (all runs) | 38.8 MB (all runs) | under 40 MB |
+| `lorem`, steady | 7.3, 9.1, 8.2 ms | 7.0, 7.0, 8.2 ms | under 12 ms |
+| Complete results, first query after a warm start | 464.7, 861.4, 457.6 ms | 32.5, 29.0, 30.7 ms | under 300 ms |
+| All steady queries, median | 9.9, 11.0, 9.5 ms | 9.5, 8.7, 10.9 ms | |
+
+The worker heap is V8's used size after two forced collections; typed-array contents are outside it. The structures cost 1.8 MB of it before any structured query. The warm-start figure assumes the index was written in the previous session; a session closed within about 2 s of the first full build writes nothing, and the next launch builds again.
+
+### Bulk tag rename
+
+`src/features/panes/shared/bulk/engine.ts` applies 8 notes per batch: closed notes are read from disk in one `readTextMany` call right before their writes, and the 8 writes overlap. Each note is still read from disk before it is written, open notes still change through their editor document, and a cancel still stops between batches of 8. Slices now yield with `yieldTask` instead of `setTimeout`, which nested timeouts clamp to 4 ms.
+
+`tests/e2e/tags_bulk_perf.spec.ts`, 10,000 notes and 20,000 tags, 3 alternated runs each, load 6.2 to 11.0:
+
+| Step | Before | After |
+| --- | --- | --- |
+| Apply | 16.7, 16.7, 17.2 s | 8.7, 8.1, 8.6 s |
+| Scan (preview) | 2.2, 2.1, 2.2 s | 2.3, 2.0, 2.0 s |
+| Worst timer gap during apply | 88 to 128 ms | 73 to 86 ms |
+
+Overlapping 32 writes instead of 8 gave 7.6 s, and reading the next batch while writing the current one gave nothing measurable, so OPFS writes (`createWritable`, write, close, then a `stat` per file) set the floor in the web build. The Electron build was not measured.
+
+### Remaining
+
+- Phrase and multi-word queries that match every note still scan all text: `"dolor sit"` costs 20 to 27 ms. A positional index would fix that at the cost of memory.
+- The bulk undo still restores one note at a time.
+- The metadata cache re-reads every file the bulk apply writes; handing it the written text would save that second read, but that change belongs in `src/core/metadata/index.ts`.

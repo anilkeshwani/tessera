@@ -61,15 +61,23 @@ export class ElectronFS implements VaultFS {
     return `vault://${this.vault.id}/${p.split('/').map(encodeURIComponent).join('/')}`;
   }
 
+  readonly watchesKeybindings = true;
+  private watchers = 0;
+
+  // The main process keeps one watcher per window and vault, so it starts with the first subscriber and
+  // stops with the last.
   watch(onEvents: (events: FsEvent[]) => void): () => void {
     const id = this.vault.id;
     const off = this.api.fs.onEvents((vaultId, events) => {
       if (vaultId === id) onEvents(events);
     });
-    void this.api.fs.watchStart(id);
+    if (this.watchers++ === 0) void this.api.fs.watchStart(id);
+    let stopped = false;
     return () => {
+      if (stopped) return;
+      stopped = true;
       off();
-      void this.api.fs.watchStop(id);
+      if (--this.watchers === 0) void this.api.fs.watchStop(id);
     };
   }
 

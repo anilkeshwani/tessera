@@ -65,6 +65,11 @@ export interface TesseraNative {
    * no single-key binding (unbound, or a two-step chord). The main process rebuilds the menu from it.
    */
   setMenuKeymap?(keymap: Record<string, string | null>): void;
+  /**
+   * Asks the renderer to collect garbage and return freed memory to the OS (`webFrame.clearCache`). In
+   * measurements it shrank both the page's and the workers' heaps. Costly; call once after a burst such as indexing.
+   */
+  releaseMemory?(): void;
   // --- sync (git over HTTPS); see electron/net.ts ---
   /** Credentials stay in the main process (safeStorage); requests are authenticated there. */
   sync?: {

@@ -77,6 +77,9 @@ function flushWindow(win: BrowserWindow): Promise<void> {
   });
 }
 const watchers = new Map<string, () => void>();
+/** Paths of the last full listing per vault folder, handed to the next watcher that starts on it and then dropped. */
+const recentListings = new Map<string, { at: number; paths: string[] }>();
+const LISTING_REUSE_MS = 10_000;
 let pendingUrl: string | null = null;
 
 /**
@@ -268,7 +271,14 @@ function registerIpc(): void {
     createWindow(vaultOf(id).id);
   });
 
-  handle('fs:list-all', (_e, id: string) => ops.listAll(vaultOf(id).path));
+  handle('fs:list-all', async (_e, id: string) => {
+    const root = vaultOf(id).path;
+    const entries = await ops.listAll(root);
+    const listing = { at: Date.now(), paths: entries.map((e) => e.path) };
+    recentListings.set(root, listing);
+    setTimeout(() => recentListings.get(root) === listing && recentListings.delete(root), LISTING_REUSE_MS).unref();
+    return entries;
+  });
   handle('fs:list', (_e, id: string, folder: string) => ops.list(vaultOf(id).path, str(folder, 'folder')));
   handle('fs:stat', (_e, id: string, p: string) => ops.stat(vaultOf(id).path, str(p, 'path')));
   handle('fs:read-text', (_e, id: string, p: string) => ops.readText(vaultOf(id).path, str(p, 'path')));
@@ -300,11 +310,19 @@ function registerIpc(): void {
     const key = `${e.sender.id}:${v.id}`;
     if (watchers.has(key)) return;
     const sender = e.sender;
+    const listing = recentListings.get(v.path);
+    recentListings.delete(v.path);
+    const fresh = listing && Date.now() - listing.at < LISTING_REUSE_MS ? listing.paths : undefined;
     watchers.set(
       key,
-      watchVault(v.path, (events: FsEvent[]) => {
-        if (!sender.isDestroyed()) sender.send('tessera:fs-events', v.id, events);
-      }),
+      watchVault(
+        v.path,
+        (events: FsEvent[]) => {
+          if (!sender.isDestroyed()) sender.send('tessera:fs-events', v.id, events);
+        },
+        undefined,
+        fresh,
+      ),
     );
   });
   handle('fs:watch-stop', (e, id: string) => {

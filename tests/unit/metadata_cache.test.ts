@@ -221,3 +221,28 @@ describe('metadata cache: persistence and text sharing', () => {
     expect(seen).toEqual(['a.md:hello', 'a.md:bye']);
   });
 });
+
+describe('metadata cache: folder move', () => {
+  it('spreads a 4,000-note move over several tasks and ends in the same state', async () => {
+    const files: Record<string, string> = { 'hub.md': 'hub' };
+    for (let i = 0; i < 4000; i++) files[`Bulk/n${i}.md`] = `# n${i}\n[[hub]] [[n${(i + 1) % 4000}]] #t${i % 7}`;
+    const { vault, metadata } = await setup(files, 'move');
+    await metadataIdle(metadata);
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 0);
+    let resolved = 0;
+    metadata.on('resolved', () => resolved++);
+    await vault.rename('Bulk', 'Moved/Bulk');
+    // Applying 4,000 renames takes longer than one slice, so some are still queued here.
+    expect(metadata.getCache('Moved/Bulk/n3999.md')).toBeUndefined();
+    await metadataIdle(metadata);
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(0);
+    expect(resolved).toBeGreaterThan(0);
+    expect(metadata.getCache('Bulk/n0.md')).toBeUndefined();
+    expect(metadata.getCache('Moved/Bulk/n3999.md')?.tags).toHaveLength(1);
+    expect(metadata.backlinks('hub.md')).toHaveLength(4000);
+    expect(metadata.backlinks('Moved/Bulk/n0.md')).toHaveLength(1);
+    expect(metadata.filesWithTag('t3')).toHaveLength(571);
+  });
+});

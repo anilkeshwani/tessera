@@ -235,6 +235,8 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
   await page.goto(`${ORIGIN}/`);
   const cold = await boot(page);
   expect(cold.stats.restored).toBe(0);
+  // A warm start has nothing to parse and starts no indexer worker, so check the cold load here.
+  const coldWorkerUrls: string[] = await page.evaluate(() => (window as any).__perf.workers);
   row('cold: shell first paint after scripts', cold.shellPaint - cold.mainStart);
   row('cold: explorer interactive', cold.explorerPaint);
   row('cold: index ready', cold.indexReady);
@@ -261,9 +263,10 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
 
   // The parse and search workers must really be workers.
   const workerUrls: string[] = await page.evaluate(() => (window as any).__perf.workers);
-  expect(workerUrls.some((u) => /indexer\.worker/.test(u))).toBe(true);
+  expect(coldWorkerUrls.some((u) => /indexer\.worker/.test(u))).toBe(true);
+  expect(workerUrls.some((u) => /indexer\.worker/.test(u))).toBe(false);
   expect(workerUrls.some((u) => /search\.worker/.test(u))).toBe(true);
-  expect(page.workers().length).toBeGreaterThanOrEqual(2);
+  expect(page.workers().length).toBeGreaterThanOrEqual(1);
   expect(cold.stats.mainThreadParsed).toBe(0);
   expect(cold.stats.workerParsed).toBeGreaterThanOrEqual(md);
 
