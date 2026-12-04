@@ -106,12 +106,16 @@ for (const skin of SKINS) {
           }
         }
         const ribbonShown = !!document.querySelector('.ws-ribbon') && getComputedStyle(document.querySelector('.ws-ribbon')!).display !== 'none';
+        const views = [...document.querySelectorAll<HTMLElement>('.ws-ribbon .ws-ribbon-btn')].map((b) => b.dataset.ribbonItem);
+        const ribbonWidth = document.querySelector('.ws-ribbon')?.getBoundingClientRect().width ?? 0;
         const head = document.querySelector('.ws-sidebar.is-left .ws-pane-tabs, .ws-sidebar.is-left .ws-sidebar-head');
-        return { hits, ribbonShown, headLeft: head ? Math.round(head.getBoundingClientRect().left) : null, mac: document.body.classList.contains('is-electron-mac'), pad: document.querySelector('.ws-sidebar.is-left .ws-pane-tabs') ? getComputedStyle(document.querySelector('.ws-sidebar.is-left .ws-pane-tabs')!).paddingLeft : null };
+        return { hits, ribbonShown, views, ribbonWidth, headLeft: head ? Math.round(head.getBoundingClientRect().left) : null, mac: document.body.classList.contains('is-electron-mac'), pad: document.querySelector('.ws-sidebar.is-left .ws-pane-tabs') ? getComputedStyle(document.querySelector('.ws-sidebar.is-left .ws-pane-tabs')!).paddingLeft : null };
       });
       console.log(`traffic-light probe ${skin}: ${JSON.stringify(r)}`);
       expect(r.mac, 'macOS Electron class on <body>').toBe(true);
-      expect(r.ribbonShown, 'ribbon visibility follows the skin').toBe(skin === 'mosaic');
+      expect(r.ribbonShown, 'the ribbon shows in every skin').toBe(true);
+      expect(r.ribbonWidth).toBe(48);
+      expect(r.views).toEqual(['sidebar', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'view:git', 'graph', 'manage']);
       expect(r.hits, 'elements with content under the window buttons').toEqual([]);
     });
 

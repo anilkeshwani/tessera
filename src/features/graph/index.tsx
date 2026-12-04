@@ -76,13 +76,6 @@ export const graphFeature: Feature = {
           </Suspense>
         ),
       }),
-      app.workspace.registerRibbonAction({
-        id: 'graph:open',
-        title: 'Open graph view',
-        icon: 'waypoints',
-        order: 30,
-        onClick: (ev) => app.workspace.openView('graph', { target: app.platform.isApple ? (ev.metaKey ? 'tab' : undefined) : ev.ctrlKey ? 'tab' : undefined }),
-      }),
       app.commands.register({
         id: 'graph:open',
         name: 'Graph view: Open graph view',

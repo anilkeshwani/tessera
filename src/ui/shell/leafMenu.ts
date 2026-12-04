@@ -20,6 +20,14 @@ export async function copyText(app: App, text: string, what = 'Copied'): Promise
   }
 }
 
+/** Record or stop audio while the Audio recorder feature is on; a recording embeds in the active note. */
+function recordItems(app: App, leaf: Leaf): MenuItem[] {
+  if (!leaf.active() || !leaf.editor) return [];
+  const ids = new Set(app.commands.available().map((c) => c.id));
+  const item = (label: string, icon: string, id: string): MenuItem[] => (ids.has(id) ? [{ label, icon, onClick: () => app.commands.execute(id) }] : []);
+  return [...item('Record audio', 'mic', 'audio-recorder:start'), ...item('Stop recording', 'square', 'audio-recorder:stop')];
+}
+
 /** Items for a tab's context menu and its "more options" menu. */
 export function leafMenu(app: App, leaf: Leaf): MenuItem[] {
   const ws = wsOf(app);
@@ -41,6 +49,7 @@ export function leafMenu(app: App, leaf: Leaf): MenuItem[] {
       { label: 'Reveal in file explorer', icon: 'folder-tree', onClick: () => ws.revealInExplorer?.(file) },
       { label: 'Copy path', icon: 'clipboard', onClick: () => void copyText(app, file, 'Path copied') },
       ...ws.fileMenuItems([file]),
+      ...recordItems(app, leaf),
       { type: 'separator' },
     );
   }

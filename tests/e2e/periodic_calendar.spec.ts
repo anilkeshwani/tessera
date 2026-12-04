@@ -286,12 +286,14 @@ test('links neighbors by vault path in templates', async ({ app: page }) => {
   expect(await read(page, 'Daily/2026/12/04.md')).toBe('Back: [[Daily/2026/12/03]]. Next: [[Daily/2026/12/05]].\n');
 });
 
-test('creates nothing from the ribbon or the command when daily notes are off', async ({ app: page }, info) => {
+test('creates nothing from the command or the phone menu when daily notes are off', async ({ app: page }, info) => {
   await start(page);
   await page.evaluate(() => window.__tessera!.settings.set('periodicNotes', { ...window.__tessera!.settings.store.periodicNotes, daily: { enabled: false } }));
   const off = page.locator('.notice').filter({ hasText: 'Daily notes are off' });
-  if (info.project.name === 'desktop') {
-    await page.locator('.ws-ribbon').getByRole('button', { name: "Open today's daily note" }).click();
+  if (info.project.name === 'mobile') {
+    await page.evaluate(() => (window.__tessera!.workspace as unknown as { setMobileDrawer(v: null): void }).setMobileDrawer(null));
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.locator('.sheet .sheet-row', { hasText: "Open today's daily note" }).click();
     await expect(off).toBeVisible();
   }
   await page.evaluate(() => window.__tessera!.commands.execute('daily-notes:open-today'));

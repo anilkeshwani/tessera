@@ -133,10 +133,6 @@
 
   /* Instrument chrome: tabs without file icons, a mode bar sized by its labels, a vault row under it */
   --tab-icon-display: none;
-  --mode-bar-icons: none;
-  --mode-bar-flex: 1 0 auto;
-  --mode-bar-container: normal;
-  --mode-bar-segment-min: 48px;
   --vault-title-display: flex;
   --vault-title-flow: row;
   --vault-title-font: var(--font-interface);

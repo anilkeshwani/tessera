@@ -27,11 +27,11 @@ describe('watchModule', () => {
   it('installs on a non-default value and removes on the default', async () => {
     const stop = vi.fn();
     const install = vi.fn(() => stop);
-    const off = watchModule(app, 'ribbon', async () => install);
+    const off = watchModule(app, 'focusTile', async () => install);
     expect(install).not.toHaveBeenCalled();
-    applyLayout(mergeLayout({ ribbon: 'hidden' }));
+    applyLayout(mergeLayout({ focusTile: 'on' }));
     await flush();
-    expect(install).toHaveBeenCalledWith(app, 'hidden');
+    expect(install).toHaveBeenCalledWith(app, 'on');
     applyLayout(defaultLayout());
     expect(stop).toHaveBeenCalledTimes(1);
     off();

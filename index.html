@@ -14,7 +14,7 @@
       // Reapply the last skin layout (src/core/skin/bootCache.ts) so the start screen and the shell paint with it.
       try {
         var l = JSON.parse(localStorage.getItem('tessera:layout:last') || '{}');
-        for (var k in l) if (Object.prototype.hasOwnProperty.call(l, k) && /^[a-z][a-zA-Z]{1,30}$/.test(k) && /^[a-z][a-z-]{0,30}$/.test(l[k])) document.documentElement.dataset['layout' + k[0].toUpperCase() + k.slice(1)] = l[k];
+        for (var k in l) if (Object.prototype.hasOwnProperty.call(l, k) && /^(?!ribbon$)[a-z][a-zA-Z]{1,30}$/.test(k) && /^[a-z][a-z-]{0,30}$/.test(l[k])) document.documentElement.dataset['layout' + k[0].toUpperCase() + k.slice(1)] = l[k];
       } catch (e) {}
     </script>
   </head>

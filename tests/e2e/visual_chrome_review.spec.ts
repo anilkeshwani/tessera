@@ -122,7 +122,7 @@ test.describe('chrome visual review', () => {
       await page.locator('.ws-tabs').first().evaluate((el) => (el.scrollLeft = 0));
       await page.keyboard.press('Escape');
       await page.locator('.ws-tab').nth(1).focus();
-      await page.locator('.ws-ribbon [data-ribbon]').first().hover();
+      await page.locator('.ws-ribbon [data-ribbon-item^="view:"]').nth(1).hover();
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${DIR}/${t.name}-11-states.png` });
       await page.mouse.move(700, 500);

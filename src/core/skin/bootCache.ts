@@ -15,7 +15,8 @@ const MAX_VAULTS = 20;
 export const LAST_THEME_KEY = 'tessera:last-theme';
 
 // The same patterns as the inline script: nothing else can reach a `data-` attribute from here.
-const SAFE_KEY = /^[a-z][a-zA-Z]{1,30}$/;
+// `ribbon` was a layout option before the ribbon became the same in every skin; caches from then still hold it.
+const SAFE_KEY = /^(?!ribbon$)[a-z][a-zA-Z]{1,30}$/;
 const SAFE_VALUE = /^[a-z][a-z-]{0,30}$/;
 
 interface LayoutCache {

@@ -19,6 +19,8 @@ export const MENU_COMMANDS = {
   graph: 'graph:open',
   switchVault: 'app:switch-vault',
   openDaily: 'daily-notes:open-today',
+  randomNote: 'random-note:open',
+  manageWorkspaces: 'app:manage-workspaces',
   toggleReading: 'editor:toggle-reading',
   zoomIn: 'window:zoom-in',
   zoomOut: 'window:zoom-out',

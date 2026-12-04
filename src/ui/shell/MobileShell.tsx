@@ -10,6 +10,7 @@ import type { UiImpl } from '../primitives/ui';
 import { EMPTY_VIEW, type LeafImpl } from '../workspace/workspace';
 import { activePane, PaneHost, PaneTabs } from './Chrome';
 import { leafMenu, wsOf } from './leafMenu';
+import { ribbonActions } from './ribbonModel';
 import { LeafView } from './LeafView';
 
 const EDGE_SLOP = 10;
@@ -176,10 +177,25 @@ export default function MobileShell(props: { app: App }) {
     });
   });
 
+  // Phones have no ribbon or menu bar, so this menu carries the actions those hold on desktop. Features that are off drop out.
+  const MENU_ACTIONS: [label: string, icon: string, command: string][] = [
+    ['New note', 'square-pen', 'app:new-note'],
+    ['Quick switcher', 'file-search', 'switcher:open'],
+    ['Command palette', 'command', 'command-palette:open'],
+    ["Open today's daily note", 'calendar', 'daily-notes:open-today'],
+    ['Open random note', 'dices', 'random-note:open'],
+    ['Graph view', 'waypoints', 'graph:open'],
+    ['Record audio', 'mic', 'audio-recorder:start'],
+    ['Stop recording', 'square', 'audio-recorder:stop'],
+    ['Sync now', 'refresh-cw', 'sync:now'],
+    ['Manage workspace layouts', 'layout-list', 'app:manage-workspaces'],
+  ];
   const openMenu = () => {
-    const ribbon = [...ws.ribbonList()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+    // The layouts command is hidden from the palette but explains how to turn Workspaces on, so it always shows.
+    const runnable = new Set([...app.commands.available().map((c) => c.id), 'app:manage-workspaces']);
     const items: MenuItem[] = [
-      ...ribbon.map((r) => ({ label: r.title, icon: r.icon, onClick: () => r.onClick(new MouseEvent('click')) })),
+      ...MENU_ACTIONS.filter(([, , id]) => runnable.has(id)).map(([label, icon, id]): MenuItem => ({ label, icon, onClick: () => app.commands.execute(id) })),
+      ...ribbonActions(app).map((r): MenuItem => ({ label: r.title, icon: r.icon, onClick: () => r.onClick(new MouseEvent('click')) })),
       { type: 'separator' },
       { label: 'Settings', icon: 'settings', onClick: () => app.ui.openSettings() },
       { label: 'Switch vault', icon: 'library', onClick: () => ws.onSwitchVault?.() },

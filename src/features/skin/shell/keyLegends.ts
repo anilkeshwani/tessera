@@ -5,25 +5,18 @@ export const HOLD_MS = 500;
 
 /** Panes whose reveal command does not follow the `<pane>:open` or `<pane>:show` pattern. */
 const PANE_COMMANDS: Record<string, string> = { search: 'global-search:open', tags: 'tags-view:open', 'file-explorer': 'file-explorer:open' };
-/** Ribbon actions whose command id differs from the action id. */
-const RIBBON_COMMANDS: Record<string, string> = { 'new-note': 'app:new-note', 'daily-notes:open': 'daily-notes:open-today', switcher: 'switcher:open' };
 
 /**
  * Controls the shell renders, mapped to the commands they run. Elements may also name their
- * command directly with `data-command`. Each entry returns candidate ids; the first one with a
+ * command directly with `data-command`, as the ribbon's buttons do. Each entry returns candidate ids; the first one with a
  * binding wins.
  */
 const TARGETS: [selector: string, commands: (el: HTMLElement) => string[]][] = [
   ['[data-command]', (el) => [el.dataset.command!]],
   ['.ws-tab-new', () => ['workspace:new-tab']],
-  ['.ws-left-toggle, .ws-sidebar.is-left .ws-sidebar-collapse, .ws-ribbon-top .icon-btn', () => ['app:toggle-left-sidebar']],
+  ['.ws-left-toggle, .ws-sidebar.is-left .ws-sidebar-collapse', () => ['app:toggle-left-sidebar']],
   ['.ws-right-toggle, .ws-sidebar.is-right .ws-sidebar-collapse', () => ['app:toggle-right-sidebar']],
-  ['[data-testid="open-settings"]', () => ['app:open-settings']],
-  ['.ws-ribbon-bottom .icon-btn:not([data-testid])', () => ['app:switch-vault']],
-  ['[data-ribbon]', (el) => {
-    const id = el.dataset.ribbon!;
-    return [RIBBON_COMMANDS[id] ?? '', id, `${id}:open`].filter(Boolean);
-  }],
+  ['[data-ribbon]', (el) => [el.dataset.ribbon!, `${el.dataset.ribbon}:open`]],
   ['.ws-pane-tabs [data-pane]', (el) => {
     const id = el.dataset.pane!;
     return [PANE_COMMANDS[id] ?? '', `${id}:open`, `${id}:show`].filter(Boolean);

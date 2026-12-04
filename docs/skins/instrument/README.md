@@ -8,7 +8,6 @@ The manifest sets these layout options:
 
 | Option | Value |
 | --- | --- |
-| `ribbon` | `hidden` |
 | `focusTile` | `on` |
 | `statusBar` | `readout` |
 | `keyLegends` | `on` |

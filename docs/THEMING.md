@@ -196,9 +196,10 @@ Every default is in `src/styles/tokens.css`: scheme-independent scales first, th
 
 ### Layout
 
+The ribbon's size and spacing are fixed, so it looks the same in every theme; `--ribbon-icon`, `--ribbon-icon-active`, `--ribbon-indicator`, `--ribbon-badge-bg` and `--ribbon-badge-text` recolor it (see [SKINS.md](SKINS.md#ribbon)).
+
 | Token | Default |
 | --- | --- |
-| `--ribbon-width` | `44px` |
 | `--tab-height`, `--chrome-header-height` | `38px`: the tab strip and every sidebar header share this height, so their hairlines line up |
 | `--header-height` | `40px`, the view header with the breadcrumb |
 | `--status-height` | `24px` |

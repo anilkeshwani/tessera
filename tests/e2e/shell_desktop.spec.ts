@@ -211,7 +211,7 @@ test.describe('desktop shell', () => {
     await expect(page.locator('.ws-sidebar.is-left .ws-sidebar-collapse')).toBeVisible();
     await page.evaluate(() => window.__tessera!.settings.set('appearance', 'showRibbon', true));
     await page.evaluate(() => document.body.classList.add('is-electron-mac'));
-    await expect(page.locator('.ws-ribbon-top .icon-btn')).toBeVisible();
+    await expect(page.locator('.ws-ribbon-top .ws-ribbon-btn')).toBeVisible();
     await shot(page, 'desktop-electron-mac-light');
   });
 
@@ -256,7 +256,8 @@ test.describe('desktop shell', () => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__tessera!.workspace.openView('empty', { target: 'tab' }));
     await shot(page, 'desktop-newtab-light');
-    await page.locator('.ws-ribbon [aria-label="Switch vault"]').click();
+    await page.locator('.ws-ribbon [data-ribbon-item="manage"]').click();
+    await page.getByRole('menuitem', { name: /^Switch vault/ }).click();
     await page.waitForSelector('.start-panel');
     await shot(page, 'desktop-start-light');
     await page.emulateMedia({ colorScheme: 'dark' });

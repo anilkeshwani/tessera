@@ -138,7 +138,8 @@ export const gitFeature: Feature = {
         title: 'Source control',
         icon: 'git-branch',
         side: 'left',
-        order: 15,
+        order: 40,
+        badge: () => store.status()?.files.length ?? null,
         component: () => (
           <Suspense fallback={<div class="lazy-placeholder" />}>
             <SourceControlPane app={app} store={store} />

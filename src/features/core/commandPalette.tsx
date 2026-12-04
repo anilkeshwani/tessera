@@ -94,7 +94,6 @@ export const commandPaletteFeature: Feature = {
   setup(app) {
     const offs = [
       app.commands.register({ id: 'command-palette:open', name: 'Open command palette', icon: 'command', run: () => openCommandPalette(app) }),
-      app.workspace.registerRibbonAction({ id: 'command-palette', title: 'Open command palette', icon: 'command', order: 90, onClick: () => openCommandPalette(app) }),
     ];
     return () => {
       shell?.close();

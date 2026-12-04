@@ -1,7 +1,8 @@
 import { createEffect, lazy, Match, onCleanup, onMount, Show, Suspense, Switch } from 'solid-js';
 import type { App } from '@/core/app';
 import { IconButton } from '../primitives/controls';
-import { Ribbon, Sidebar, StatusBar } from './Chrome';
+import { Sidebar, StatusBar } from './Chrome';
+import { Ribbon } from './Ribbon';
 import { LayoutView } from './Layout';
 import { startAndroidBack } from './androidBack';
 import { wsOf } from './leafMenu';

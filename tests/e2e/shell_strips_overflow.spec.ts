@@ -47,6 +47,8 @@ test.describe('sidebar pane strip', () => {
   for (const side of ['right', 'left'] as const) {
     test(`${side} strip never clips and keeps the rest in a more menu`, async ({ app: page }, info) => {
       await boot(page);
+      // The ribbon switches left views while it is shown; the left strip is for when the user hides it.
+      if (side === 'left') await page.evaluate(() => window.__tessera!.settings.set('appearance', 'showRibbon', false));
       await registerPanes(page, side, 10);
       let prevShown = 0;
       for (const w of [200, 300, 480]) {

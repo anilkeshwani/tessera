@@ -186,7 +186,10 @@ export function CalendarPane(props: { app: App }) {
 
   // The focus follows through the reconciling effect above.
   const goMonth = (m: number) => setMonth(m);
-  const goToday = () => {
+  const showingToday = () => month() === monthOf(today()) && focus().day === today();
+  // The first press brings the calendar back to today; once it shows today, the next one opens today's note.
+  const goToday = (ev: MouseEvent) => {
+    if (showingToday()) return void open('day', today(), ev);
     batch(() => {
       setMonth(monthOf(today()));
       setFocus({ day: today(), onWeek: false });
@@ -270,7 +273,13 @@ export function CalendarPane(props: { app: App }) {
       <div class="cal-strip">
         <PeriodButton kind="year" start={head().yearStart} text={names().year(head().y)} label={names().year(head().y)} class="cal-chip cal-year" />
         <PeriodButton kind="quarter" start={head().quarterStart} text={`Q${head().q}`} label={`Quarter ${head().q}, ${names().year(head().y)}`} class="cal-chip cal-quarter" />
-        <button type="button" class="cal-today" classList={{ 'is-here': month() === monthOf(today()) && focus().day === today() }} onClick={goToday}>
+        <button
+          type="button"
+          class="cal-today"
+          classList={{ 'is-here': showingToday() }}
+          title={showingToday() && enabled('day') ? "Open today's daily note" : 'Show today'}
+          onClick={goToday}
+        >
           Today
         </button>
       </div>

@@ -14,7 +14,6 @@
       { "name": "Violet", "color": "#a55cff" }
     ],
     "layout": {
-      "ribbon": "hidden",
       "focusTile": "on",
       "statusBar": "readout",
       "keyLegends": "on",

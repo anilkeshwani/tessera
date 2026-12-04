@@ -19,7 +19,7 @@ async function boot(page: Page): Promise<void> {
 }
 
 /** Sets the user's layout overrides, as the appearance settings do; the theme controller applies them and loads the skin modules. */
-const DEFAULTS = { ribbon: 'show', focusTile: 'off', statusBar: 'standard', keyLegends: 'off', palette: 'list', startScreen: 'standard' };
+const DEFAULTS = { focusTile: 'off', statusBar: 'standard', keyLegends: 'off', palette: 'list', startScreen: 'standard' };
 
 async function setLayout(page: Page, layout: Record<string, string>): Promise<void> {
   await page.evaluate((l) => window.__tessera!.settings.set('appearance', 'layout' as never, l as never), { ...DEFAULTS, ...layout });
@@ -80,67 +80,15 @@ async function shellMarkup(page: Page): Promise<string> {
 test.describe('shell layout options', () => {
   test.skip(({ isMobile }) => !!isMobile, 'desktop only');
 
-  test('ribbon hidden: mode bar, overflow menu, every ribbon action reachable; off restores the DOM', async ({ app: page }) => {
+  test('a saved "ribbon: hidden" from older versions changes nothing: the ribbon is the same in every layout', async ({ app: page }) => {
     await boot(page);
     await seedAndOpen(page);
     await page.mouse.move(600, 400);
     const before = await shellMarkup(page);
     await expect(page.locator('.ws-ribbon')).toBeVisible();
-
     await setLayout(page, { ribbon: 'hidden' });
-    await expect(page.locator('.ws-ribbon')).toBeHidden();
-    const more = page.locator('.ws-sidebar.is-left [data-testid=ribbon-overflow]');
-    await expect(more).toBeVisible();
-    // The mode bar labels each pane.
-    const label = await page.locator('.ws-sidebar.is-left .ws-pane-tabs .icon-btn').first().evaluate((el) => getComputedStyle(el, '::after').content);
-    expect(label).toBe('"Files"');
-    await shots(page, 'ribbon-hidden');
-
-    // Every ribbon action, plus switch vault and settings, is in the overflow menu.
-    const titles = await page.evaluate(() => (window.__tessera!.workspace as unknown as { ribbonList(): { title: string }[] }).ribbonList().map((a) => a.title));
-    expect(titles.length).toBeGreaterThan(3);
-    await more.click();
-    const items = page.locator('.menu .menu-item-label');
-    await expect(items.first()).toBeVisible();
-    const labels = await items.allTextContents();
-    for (const t of [...titles, 'Switch vault', 'Settings']) expect(labels).toContain(t);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ribbon-hidden-menu-light.png` });
-    // Run one from the menu: the command palette opens.
-    await page.locator('.menu .menu-item', { hasText: 'Open command palette' }).click();
-    await expect(page.locator('.modal-suggest')).toBeVisible();
-    await page.keyboard.press('Escape');
-    // Settings from the menu.
-    await more.click();
-    await page.locator('.menu .menu-item', { hasText: 'Settings' }).click();
-    await expect(page.locator('.settings-modal, .modal-settings, [data-testid=settings-window]').first()).toBeVisible();
-    await page.keyboard.press('Escape');
-
-    // Keyboard: the overflow button is a focusable button that opens the menu.
-    await more.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.menu')).toBeVisible();
-    await page.keyboard.press('Escape');
-
-    // Collapsed sidebar: the shell's own toggle reopens it.
-    await page.locator('.ws-sidebar.is-left .ws-sidebar-collapse').click();
-    await expect(page.locator('.ws-left-toggle')).toBeVisible();
-    await page.locator('.ws-left-toggle').click();
-    await expect(more).toBeVisible();
-
-    // A narrow sidebar moves segments that do not fit at their minimum into the pane menu.
-    const fits = async () =>
-      page.locator('.ws-sidebar.is-left .ws-pane-tabs [data-pane]').evaluateAll((els) => els.every((e) => e.getBoundingClientRect().width >= 55));
-    await page.evaluate(() => (window.__tessera!.workspace as unknown as { setSidebarWidth(s: string, w: number): void }).setSidebarWidth('left', 190));
-    await page.waitForTimeout(150);
-    expect(await fits()).toBe(true);
-    await expect(page.locator('.ws-sidebar.is-left .ws-pane-more')).toHaveCount(1);
-    await page.evaluate(() => (window.__tessera!.workspace as unknown as { setSidebarWidth(s: string, w: number): void }).setSidebarWidth('left', 272));
-    await page.waitForTimeout(150);
-    expect(await fits()).toBe(true);
-
-    await setLayout(page, {});
     await expect(page.locator('.ws-ribbon')).toBeVisible();
-    await expect(page.locator('.skin-mode-more')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-layout-ribbon'))).toBe(false);
     await page.mouse.move(600, 400);
     expect(await shellMarkup(page)).toBe(before);
   });
@@ -271,16 +219,16 @@ test.describe('shell layout options', () => {
     expect(await page.locator('.start-title').evaluate((el) => getComputedStyle(el).fontSize)).toBe(plainSize);
   });
 
-  test('instrument combination: ribbon, focus tile, readout and key legends together', async ({ app: page }) => {
+  test('instrument combination: focus tile, readout and key legends together', async ({ app: page }) => {
     await boot(page);
     await seedAndOpen(page);
-    await setLayout(page, { ribbon: 'hidden', focusTile: 'on', statusBar: 'readout', keyLegends: 'on' });
+    await setLayout(page, { focusTile: 'on', statusBar: 'readout', keyLegends: 'on' });
     await page.locator('.cm-content').click();
     await page.keyboard.press('End');
     await expect(page.locator('[data-item="readout:cursor"]')).toContainText('Ln');
-    await expect(page.locator('[data-testid=ribbon-overflow]')).toHaveCount(1);
+    await expect(page.locator('.ws-ribbon')).toBeVisible();
     await shots(page, 'instrument-combined');
     await setLayout(page, {});
-    await expect(page.locator('.skin-mode-more, [data-item^="readout:"], [data-focus-within]')).toHaveCount(0);
+    await expect(page.locator('[data-item^="readout:"], [data-focus-within]')).toHaveCount(0);
   });
 });

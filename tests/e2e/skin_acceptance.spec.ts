@@ -75,23 +75,21 @@ async function nodeColors(page: Page): Promise<Record<string, string[]>> {
   });
 }
 
-const CHECKS: Record<string, Check> = {
-  async ribbon(page) {
-    await expect(page.locator('.ws-ribbon')).toBeHidden();
-    const more = page.locator('.ws-sidebar.is-left [data-testid=ribbon-overflow]');
-    await expect(more).toBeVisible();
-    const titles = await page.evaluate(() => (window.__tessera!.workspace as unknown as { ribbonList(): { title: string }[] }).ribbonList().map((a) => a.title));
-    expect(titles.length).toBeGreaterThan(3);
-    await more.click();
-    const items = page.locator('.menu .menu-item-label');
-    await expect(items.first()).toBeVisible();
-    const labels = await items.allTextContents();
-    for (const t of [...titles, 'Switch vault', 'Settings']) expect(labels, `overflow menu lists ${t}`).toContain(t);
-    await page.locator('.menu .menu-item', { hasText: 'Open command palette' }).click();
-    await expect(page.locator('.modal-suggest')).toBeVisible();
-    await closeOverlays(page);
-  },
+/** Every skin shows the same ribbon: the view switcher, with the left sidebar head naming the view instead of tabs. */
+async function ribbonCheck(page: Page): Promise<void> {
+  await openMainNote(page);
+  await expect(page.locator('.ws-ribbon')).toBeVisible();
+  const items = await page.locator('.ws-ribbon .ws-ribbon-btn').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.ribbonItem));
+  expect(items).toEqual(['sidebar', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'manage']);
+  await expect(page.locator('.ws-sidebar.is-left .ws-pane-tabs')).toBeHidden();
+  await expect(page.locator('.ws-sidebar.is-left .ws-sidebar-title')).toHaveText('Files');
+  await page.locator('.ws-ribbon [data-ribbon-item="manage"]').click();
+  await page.getByRole('menuitem', { name: /^Command palette/ }).click();
+  await expect(page.locator('.modal-suggest')).toBeVisible();
+  await closeOverlays(page);
+}
 
+const CHECKS: Record<string, Check> = {
   async margin(page) {
     await openMainNote(page, 'live');
     await expect(page.locator('.md-view[data-margin-wide]')).toHaveCount(1);
@@ -592,8 +590,9 @@ for (const skin of SKIN_IDS) {
 
       await check('fonts loaded and in use', () => fontChecks(page, ctx));
       await check('accent token applied', () => accentCheck(page, ctx));
+      await check('ribbon is the view switcher', () => ribbonCheck(page));
 
-      const order = ['margin', 'rulers', 'statusBar', 'keyLegends', 'focusTile', 'ribbon', 'folderColor', 'searchResults', 'palette', 'graphNodes', 'graphMosaic', 'graphRings', 'recede'];
+      const order = ['margin', 'rulers', 'statusBar', 'keyLegends', 'focusTile', 'folderColor', 'searchResults', 'palette', 'graphNodes', 'graphMosaic', 'graphRings', 'recede'];
       const keys = Object.keys(manifest.tessera.layout);
       for (const key of keys) {
         if (!(key in CHECKS)) failures.push(`${key}: the manifest sets this option and the acceptance spec has no check for it`);

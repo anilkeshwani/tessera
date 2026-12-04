@@ -189,6 +189,12 @@ export const coreCommandsFeature: Feature = {
         if (!c) l.setPinned(!l.pinned());
         return true;
       } },
+      // The native menu and the ribbon's gear menu offer layouts while the Workspaces feature is off, so this explains how to turn it on.
+      { id: 'app:manage-workspaces', name: 'Manage workspace layouts', icon: 'layout-list', hidden: true, run: () => {
+        if (app.commands.execute('workspaces:manage')) return;
+        app.ui.notice('Workspace layouts are off. Turn on Workspaces under Feature toggles.');
+        app.ui.openSettings('features');
+      } },
       { id: 'app:switch-vault', name: 'Switch vault', icon: 'vault', check: (c) => {
         if (!ws.onSwitchVault) return false;
         if (!c) ws.onSwitchVault();
@@ -196,9 +202,6 @@ export const coreCommandsFeature: Feature = {
       } },
     ];
     const offs = cmds.map((c) => app.commands.register(c));
-    offs.push(
-      app.workspace.registerRibbonAction({ id: 'new-note', title: 'Create new note', icon: 'square-pen', order: 5, onClick: () => void newNote(app) }),
-    );
     return () => offs.forEach((o) => o());
   },
 };

@@ -11,7 +11,6 @@ type Installer = (app: App, value: string) => () => void;
  * load with the startup CSS through `skin_shell.css`, so nothing flashes before a module arrives.
  */
 const MODULES: Partial<Record<LayoutKey, (app: App) => Promise<Installer>>> = {
-  ribbon: () => import('./ribbonMode').then((m) => m.installRibbonMode),
   statusBar: () => import('./readout').then((m) => m.installReadout),
   keyLegends: () => import('./keyLegends').then((m) => m.installKeyLegends),
   focusTile: () => import('./focusTile').then((m) => () => m.installFocusTile()),
@@ -47,7 +46,7 @@ export function installShellSkin(app: App): () => void {
       return;
     }
     stopTitle = () => {};
-    void import('./ribbonMode')
+    void import('./vaultTitle')
       .then((m) => {
         if (disposed || gen !== titleGen) return;
         stopTitle = m.installVaultTitle(app);

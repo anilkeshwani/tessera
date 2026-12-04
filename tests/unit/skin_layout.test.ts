@@ -36,7 +36,9 @@ describe('mergeLayout', () => {
     const merged = mergeLayout({ margin: 'notes', recede: 'on' }, { recede: 'off' });
     expect(merged.margin).toBe('notes');
     expect(merged.recede).toBe('off');
-    expect(merged.ribbon).toBe('show');
+    expect(merged.focusTile).toBe('off');
+    // The ribbon is the same in every skin, so it is no longer a layout option.
+    expect(merged).not.toHaveProperty('ribbon');
     expect(Object.keys(merged).sort()).toEqual([...LAYOUT_KEYS].sort());
   });
 
