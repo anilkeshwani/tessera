@@ -422,6 +422,11 @@
   background: var(--bg-hover);
 }
 
+.menu-item:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
 .menu-item.is-disabled {
   color: var(--text-faint);
 }

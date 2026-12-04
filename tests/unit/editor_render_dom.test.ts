@@ -13,7 +13,7 @@ vi.mock('@/editor/deps', () => ({
   updateFrontmatter: () => undefined,
 }));
 
-const { renderMarkdown } = await import('@/editor/render/render');
+const { renderMarkdown, markdownToHtml } = await import('@/editor/render/render');
 const { renderEmbed } = await import('@/editor/render/embed');
 const { registerCodeBlockProcessor } = await import('@/editor/render/registry');
 
@@ -60,6 +60,14 @@ describe('renderMarkdown', () => {
     expect(el.querySelectorAll('.md-image-broken, .md-embed-missing')).toHaveLength(2);
     handle.dispose();
     el.remove();
+  });
+
+  it('exports tables without interactive controls or overflow fades', async () => {
+    const { app } = fakeApp();
+    const html = await markdownToHtml(app, '| Station | Count |\n| --- | --- |\n| Amber | 2 |', 'Survey.md');
+    expect(html).toContain('<table>');
+    expect(html).toContain('Amber');
+    expect(html).not.toMatch(/lp-table|md-table-host|<button/);
   });
   it('strips scripts and event handlers', async () => {
     const { app } = fakeApp();

@@ -2,6 +2,7 @@ import { test, expect } from './harness';
 import { boot } from './skin_acceptance_support';
 
 test('table typing on a synthetic 10,000-note vault @perf', async ({ app: page, isMobile }) => {
+  test.skip(test.info().project.name === 'mobile', 'Desktop typing and mouse-wheel budget; mobile behavior is covered by table_ui_regressions.spec.ts.');
   test.setTimeout(300_000);
   await boot(page, 'light');
   await page.evaluate(async () => {
@@ -44,6 +45,30 @@ test('table typing on a synthetic 10,000-note vault @perf', async ({ app: page, 
   });
   console.log('TABLE TIMING', JSON.stringify({ near, inside, cells: await page.locator('.lp-cell').count() }));
   expect(near.median).toBeLessThan(16.7);
+  const scroller = page.locator('.lp-table-scroll');
+  await scroller.hover();
+  await scroller.evaluate(el => {
+    el.scrollLeft = 0;
+    const samples: number[] = []; let start: number | null = null;
+    const wheel = (event: Event) => { start = event.timeStamp; };
+    const scroll = () => {
+      if (start === null) return;
+      const from = start; start = null;
+      requestAnimationFrame(() => samples.push(performance.now() - from));
+    };
+    el.addEventListener('wheel', wheel, { passive: true }); el.addEventListener('scroll', scroll, { passive: true });
+    Object.assign(window, { __tableWheel: { samples, stop: () => { el.removeEventListener('wheel', wheel); el.removeEventListener('scroll', scroll); } } });
+  });
+  for (let i = 0; i < 30; i++) {
+    await page.mouse.wheel(20, 0);
+    await page.waitForFunction(n => (window as unknown as { __tableWheel: { samples: number[] } }).__tableWheel.samples.length > n, i);
+  }
+  const wheel = await page.evaluate(() => {
+    const measurement = (window as unknown as { __tableWheel: { samples: number[]; stop(): void } }).__tableWheel;
+    measurement.stop(); const times = measurement.samples.sort((a, b) => a - b);
+    return { median: times[15], p90: times[27], max: times[29] };
+  });
+  console.log('TABLE WHEEL TO FRAME', JSON.stringify(wheel));
   if (await cell.locator('.cm-content').count()) {
     // The phone profile renders at 2.6x device pixels, and cell typing p90 ranges 15.9 to 21 ms across runs there, so it gets a two-frame budget.
     expect(inside.p90).toBeLessThan(isMobile ? 33.4 : 16.7);

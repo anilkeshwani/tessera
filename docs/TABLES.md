@@ -2,7 +2,9 @@
 
 Tables in live preview keep cell contents in Markdown. Click a cell to edit its source. Only the focused cell mounts a CodeMirror editor; other cells render HTML. This shares Markdown highlighting and completion with the editor while limiting the number of editor instances.
 
-Run **Insert table** from the command palette to choose a row and column count. Paste TSV, CSV or an HTML table into a note to create a table. Paste into a cell to fill a range and expand the table when needed. CSV accepts quoted commas, doubled quotes and multiline fields. HTML row and column spans become empty covered cells.
+Type `table` in the command palette and run **Insert table** to choose a row and column count. On macOS, Cmd+Shift+P opens commands with the default keymap; Cmd+P opens notes. The Obsidian keymap uses Cmd+P for commands. The palette's **Commands** tab also switches to commands. Insertion is available in live preview and source mode, including notes without a table.
+
+Paste TSV, CSV or an HTML table into a note to create a table. Paste into a cell to fill a range and expand the table when needed. CSV accepts quoted commas, doubled quotes and multiline fields. HTML row and column spans become empty covered cells.
 
 Automatic CSV detection requires at least two rows so ordinary prose containing commas remains text.
 
@@ -30,11 +32,13 @@ Tab from the last cell and Enter from the bottom row add a row. Shift+Tab from t
 
 ## Structure and selection
 
-Row and column handles appear on hover and keyboard focus. Their menus insert, duplicate, delete, move and select rows or columns. Drag a handle to another row or column to move it. Column menus also sort ascending or descending and set alignment. Sorting compares signed decimal numbers numerically and ISO or month/day/year dates chronologically. Empty cells stay last.
+Row and column handles appear on hover and keyboard focus. Each handle menu contains actions for its own axis, grouped by purpose with dividers. Drag a handle to another row or column to move it. Column menus include submenus for sorting, alignment and widths. Sorting compares signed decimal numbers numerically and ISO or month/day/year dates chronologically. Empty cells stay last.
 
-Shift+arrows and pointer dragging select a cell range. Copy writes TSV and a `text/markdown` representation to the clipboard. The context menu also offers explicit copy actions. Every table menu action has a command whose name begins with “Table:”.
+Shift+arrows and pointer dragging select a cell range. Copy writes TSV and a `text/markdown` representation to the clipboard. The context menu also offers explicit copy actions. Every table menu action has a command whose name begins with “Table:”. These commands appear when the editor has a rendered table. Focus a cell to target that table. **Table: edit as markdown** also appears when the source caret is inside a table.
 
 ## Widths and source
+
+Wide tables span the text column in live preview and reading view. An edge fade marks each side with hidden content. Scroll horizontally with a trackpad or Shift+wheel, or focus a cell and use the arrow keys. The fades follow the scroll position through CSS and remain static between scrolls, including with reduced motion enabled. Printed and exported tables have no fades.
 
 Drag a column edge to resize it. Double-click the edge to fit its content. A focused resize control accepts Left and Right; Home fits the column. **Reset widths** restores the default widths. **Keep first column visible** pins the first column during horizontal scrolling. Long cell text wraps.
 

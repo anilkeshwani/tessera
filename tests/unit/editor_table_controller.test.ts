@@ -11,6 +11,7 @@ import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
 import { SettingsStore } from '@/core/settings';
 import type { App } from '@/core/app';
+import type { MenuItem } from '@/ui/api';
 
 const source = '| A | B |\n| --- | --- |\n| [ ] gather [x] label | 2 |';
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -115,4 +116,69 @@ describe('mounted table updates', () => {
     await Promise.resolve(); expect(resource).not.toHaveBeenCalled();
     expect(ctl.wrap.querySelector('img')?.alt).toBe('Updated pear');
   });
+});
+
+describe('table action menus', () => {
+  const labels = (items: MenuItem[]): string[] => items.flatMap(item => item.type === 'separator' ? [] : [item.label, ...labels(item.submenu ?? [])]);
+
+  it('filters handle menus by axis and groups column options in submenus', async () => {
+    const { app } = await fixture();
+    const menu = vi.fn(); app.ui.menu = menu;
+    const host: TableHost = { app, path: () => 'Table.md', position: () => 0, write: () => {}, leave: () => {}, raw: () => {}, measure: () => {} };
+    const ctl = new TableController(source, host, parseTable(source)!); document.body.append(ctl.wrap); cleanups.push(() => ctl.destroy());
+    ctl.wrap.querySelector<HTMLButtonElement>('[aria-label="Column 1 actions"]')!.click();
+    const column = menu.mock.lastCall![0] as MenuItem[];
+    expect(labels(column).filter(label => /\brow\b/.test(label))).toEqual([]);
+    expect(labels(column)).toContain('Duplicate column');
+    expect(column.filter(item => item.type === 'separator').length).toBeGreaterThan(2);
+    for (const label of ['Alignment', 'Sort', 'Widths']) expect(column.find(item => item.type !== 'separator' && item.label === label)).toHaveProperty('submenu');
+    ctl.wrap.querySelector<HTMLButtonElement>('[aria-label="Row 1 actions"]')!.click();
+    const row = labels(menu.mock.lastCall![0]);
+    expect(row).toContain('Duplicate row');
+    expect(row.filter(label => /^(Insert|Move|Duplicate|Delete|Select|Fit) column|Alignment|Sort|Widths/.test(label))).toEqual([]);
+    ctl.wrap.querySelector<HTMLElement>('.lp-cell[data-row="-1"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    const header = labels(menu.mock.lastCall![0]);
+    expect(header).not.toContain('Delete row'); expect(header).not.toContain('Insert row above'); expect(header).toContain('Insert row below');
+  });
+
+  it('keeps reading menus limited to copying and view options', async () => {
+    const { app, wrap } = await reading();
+    const menu = vi.fn(); app.ui.menu = menu;
+    wrap.querySelector<HTMLButtonElement>('[aria-label="Table actions"]')!.click();
+    expect(labels(menu.mock.lastCall![0])).toEqual(['Copy range as tab-separated text', 'Copy range as Markdown', 'Widths', 'Fit column to content', 'Reset widths', 'Keep first column visible']);
+  });
+});
+
+it('maps shifted vertical wheels only while hovered and removes listeners on disposal', async () => {
+  const { wrap } = await reading(), ctl = (wrap as HTMLElement & { tableController: TableController }).tableController;
+  const scroll = vi.spyOn(ctl.scroller, 'scrollBy').mockImplementation(() => {});
+  const wheel = (init: WheelEventInit) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+    // happy-dom's WheelEvent omits mouse modifiers.
+    Object.assign(event, { shiftKey: init.shiftKey, ctrlKey: init.ctrlKey, metaKey: init.metaKey });
+    ctl.scroller.dispatchEvent(event); return event;
+  };
+  ctl.scroller.dispatchEvent(new PointerEvent('pointerenter'));
+  expect(wheel({ deltaY: 80 }).defaultPrevented).toBe(false);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }));
+  expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(true);
+  expect(scroll).toHaveBeenLastCalledWith({ left: 80 });
+  scroll.mockClear();
+  expect(wheel({ deltaY: 80 }).defaultPrevented).toBe(false);
+  expect(wheel({ deltaX: 80, shiftKey: true }).defaultPrevented).toBe(false);
+  expect(wheel({ deltaY: 80, shiftKey: true, ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(scroll).not.toHaveBeenCalled();
+  window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift' }));
+  expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(false);
+  ctl.scroller.dispatchEvent(new PointerEvent('pointerenter', { shiftKey: true }));
+  expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(true);
+  window.dispatchEvent(new Event('blur'));
+  expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(false);
+  ctl.scroller.dispatchEvent(new Event('pointerleave'));
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }));
+  expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(false);
+  ctl.scroller.dispatchEvent(new PointerEvent('pointerenter', { shiftKey: true }));
+  ctl.destroy();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }));
+  expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(false);
 });
