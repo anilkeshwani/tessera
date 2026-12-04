@@ -35,7 +35,7 @@ async function fixture(source: 'filename' | 'property' | 'heading' | 'property-h
   settings.set('files', 'displayTitleSource', source);
   const app = {
     vault, fs, settings,
-    metadata: { on: events.on.bind(events), ready: Promise.resolve(), getCache: (p: string) => caches.get(p), aliases: () => [], unresolvedLinks: new Map(), generateLink: (p: string, _s: string, _h: string, alias?: string) => `[[${p.replace(/\.md$/, '')}${alias ? '|' + alias : ''}]]` },
+    metadata: { on: events.on.bind(events), ready: Promise.resolve(), getCache: (p: string) => caches.get(p), aliases: () => [], resolve: () => undefined, unresolvedLinks: new Map(), generateLink: (p: string, _s: string, _h: string, alias?: string) => `[[${p.replace(/\.md$/, '')}${alias ? '|' + alias : ''}]]` },
     workspace: { recentFiles: () => [], activeFile: () => null, openFile: vi.fn(), registerFileMenu: () => () => {} },
     platform: { isApple: true }, ui: { prompt: vi.fn(), notice: vi.fn() },
   } as unknown as App;
