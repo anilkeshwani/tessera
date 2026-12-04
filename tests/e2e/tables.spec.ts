@@ -126,17 +126,19 @@ test('selects and pastes ranges and copies Markdown', async ({ app: page }) => {
 });
 
 test('resizes, persists after text above and resets widths', async ({ app: page }) => {
+  const columnWidth = () => page.locator('.lp-table col').first().evaluate(el => parseFloat((el as HTMLElement).style.width));
   await start(page); const edge = page.getByRole('separator', { name: 'Resize column 1' }); const box = await edge.boundingBox();
+  const adaptive = await columnWidth();
   await page.mouse.move(box!.x + box!.width / 2, box!.y + 10); await page.mouse.down(); await page.mouse.move(box!.x + 100, box!.y + 10); await page.mouse.up();
-  const width = await page.locator('.lp-table col').first().evaluate(el => parseFloat((el as HTMLElement).style.width)); expect(width).toBeGreaterThan(220);
+  const width = await columnWidth(); expect(width).toBeGreaterThan(adaptive + 80);
   await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.dispatch({ changes: { from: 0, insert: 'Above.\n\n' } }));
   await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-reading'));
   await expect(page.locator('.md-reading .lp-table')).toBeVisible();
   expect(await page.locator('.lp-table col').first().evaluate(el => parseFloat((el as HTMLElement).style.width))).toBe(width);
   await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-reading')); await command(page, 'reset-widths');
-  expect(await page.locator('.lp-table col').first().evaluate(el => parseFloat((el as HTMLElement).style.width))).toBe(180);
+  await expect.poll(columnWidth).toBeCloseTo(adaptive, 0);
   await page.getByRole('separator', { name: 'Resize column 1' }).dblclick();
-  expect(await page.locator('.lp-table col').first().evaluate(el => parseFloat((el as HTMLElement).style.width))).toBeLessThan(180);
+  await expect.poll(columnWidth).toBeCloseTo(adaptive, 0);
   await command(page, 'sticky'); await expect(page.locator('.cm-editor .lp-table-widget').first()).toHaveClass(/lp-table-sticky/);
 });
 
@@ -148,6 +150,7 @@ test('edits a final table without adding a trailing newline', async ({ app: page
 
 test('toggles raw source and the render setting without rewriting untouched tables', async ({ app: page }) => {
   await start(page);
+  await page.locator('.lp-table-widget').hover();
   await page.getByRole('button', { name: 'Edit as Markdown', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Render table', exact: true })).toBeVisible();
   expect(await value(page)).toBe(SOURCE);

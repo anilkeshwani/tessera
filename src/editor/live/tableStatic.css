@@ -1,0 +1,30 @@
+:root {
+  --table-zero: 0px;
+  --table-prose-min: 13ch;
+  --table-static-padding: var(--space-2) var(--space-5);
+}
+.md-rendered table.md-table-static {
+  display: table;
+  width: auto;
+  max-width: 100%;
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: var(--table-zero);
+  font: inherit;
+}
+.md-rendered .md-table-static :is(th, td) {
+  position: static;
+  min-width: var(--table-cell-min, var(--table-prose-min));
+  padding: var(--table-static-padding);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: var(--border-width) solid var(--border);
+  background: var(--bg-primary);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+.md-rendered .md-table-static th { background: var(--bg-secondary); font-weight: var(--font-weight-strong); }
+.md-rendered .md-table-static .md-table-label { white-space: nowrap; }
+.md-rendered .md-table-static code { white-space: pre-wrap; overflow-wrap: anywhere; }
