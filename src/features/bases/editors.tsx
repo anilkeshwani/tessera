@@ -8,7 +8,6 @@ import { Popover, type Anchor } from './ui/Popover';
 import { getProp, isoDay, p2, parseForType, rawText, setProp } from './values';
 import { CHIP_COLORS, editTessera, optionColor, type ChipColor, type ColumnType } from './viewOptions';
 
-import { parseIsoDate } from '@/editor/properties/dateFormat';
 const DatePicker = lazy(() => import('@/editor/properties/DatePicker'));
 
 export { isoDay, parseForType, rawText };
@@ -174,7 +173,7 @@ function DateEditor(props: EditorProps) {
     <Suspense><DatePicker
       app={props.app}
       anchor={props.anchor}
-      value={parseIsoDate(raw)}
+      value={raw}
       withTime={props.type === 'datetime'}
       onChange={(d) => save(d === null ? undefined : props.type === 'datetime' ? `${isoDay(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}` : isoDay(d))}
       onClose={() => done(null)}

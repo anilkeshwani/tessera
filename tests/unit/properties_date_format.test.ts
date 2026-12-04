@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATE_EXAMPLE, DATE_PRESETS, DATE_TIME_PRESETS, displayDate, fullDate, isoDate, parseDisplayedDate, parseIsoDate, relativeDate, validateDatePattern } from '@/editor/properties/dateFormat';
+import { inferType } from '@/editor/properties/propertyTypes';
 
 const prefs = { dateFormat: 'D MMM YYYY', dateTimeFormat: 'D MMM YYYY HH:mm', relativeDates: false };
 const zone = process.env.TZ;
-afterEach(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+afterEach(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; vi.restoreAllMocks(); });
 
 describe('property date formats', () => {
   it('formats every preset independently of the system locale', () => {
@@ -38,6 +39,50 @@ describe('property date formats', () => {
     expect(fullDate('2026-02-30', false, prefs)).toBe('2026-02-30');
     expect(parseDisplayedDate('30 Feb 2026', false, prefs)).toBeNull();
     expect(parseIsoDate('2028-02-29')).not.toBeNull();
+  });
+
+  it.each([
+    ['2026-12-04T14:30:00', '2026-12-04T14:30:00.000Z'],
+    ['2026-12-04 14:30:45.123456', '2026-12-04T14:30:45.123Z'],
+    ['2026-12-04T14:30Z', '2026-12-04T14:30:00.000Z'],
+    ['2026-12-04 14:30:45.12Z', '2026-12-04T14:30:45.120Z'],
+    ['2026-12-04T14:30:45+05:30', '2026-12-04T09:00:45.000Z'],
+    ['2026-12-04T14:30-0800', '2026-12-04T22:30:00.000Z'],
+    [' 2026-12-04 14:30:00 ', '2026-12-04T14:30:00.000Z'],
+  ])('reads inferred timestamps with their precision and offset: %s', (value, expected) => {
+    process.env.TZ = 'UTC';
+    expect(inferType('meeting', value)).toBe('datetime');
+    expect(parseIsoDate(value)?.toISOString()).toBe(expected);
+  });
+
+  it.each(['2026-02-30T14:30:00Z', '2026-12-04T14:30:60', '2026-12-04T14:30+24:00', '2026-12-04T14:30-0160'])('rejects invalid timestamp fields: %s', (value) => {
+    expect(parseIsoDate(value)).toBeNull();
+  });
+
+  it('validates local DST gaps without rejecting timestamps with explicit offsets', () => {
+    process.env.TZ = 'America/New_York';
+    expect(parseIsoDate('2026-03-08T02:30:00')).toBeNull();
+    expect(parseIsoDate('2026-03-08T02:30:00-05:00')?.toISOString()).toBe('2026-03-08T07:30:00.000Z');
+  });
+
+  it.each(['th-TH', 'ar-EG', 'fa-IR', 'ko-KR', 'en-US', 'en-GB', 'en-US-u-hc-h11', 'en-US-u-hc-h24'])('round trips Gregorian system dates with Latin digits in %s', async (locale) => {
+    const NativeFormat = Intl.DateTimeFormat;
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales, options) {
+      return new NativeFormat(locales ?? locale, options);
+    });
+    vi.resetModules();
+    const dates = await import('@/editor/properties/dateFormat');
+    const system = { dateFormat: '', dateTimeFormat: '', relativeDates: false };
+    for (const withTime of [false, true]) for (const hour of [0, 9, 12, 14, 23]) {
+      const date = new Date(2026, 11, 4, hour, 30);
+      const label = dates.fullDate(date, withTime, system);
+      expect(label).toContain('2026');
+      expect(label).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9\u0e50-\u0e59]/);
+      const parsed = dates.parseDisplayedDate(label, withTime, system);
+      expect(parsed, label).not.toBeNull();
+      expect(dates.isoDate(parsed!, withTime)).toBe(dates.isoDate(date, withTime));
+      expect(dates.parseDisplayedDate(label.replace('2026', '2027'), withTime, system)?.getFullYear()).toBe(2027);
+    }
   });
 
   it.each(['', 'YYYY-MM', 'DD/MM/YY', 'YYYY-MM-DD [oops', 'YYYY-MM-DD Z', 'YYYY-MM-DD HH:mm', 'D MMMM'])('rejects incomplete or unsupported date patterns: %s', (pattern) => {

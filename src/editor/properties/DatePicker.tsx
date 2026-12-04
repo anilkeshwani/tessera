@@ -4,21 +4,23 @@ import { Icon } from '@/ui/Icon';
 import { Popover, type Anchor } from '@/features/bases/ui/Popover';
 import { localeNames, monthOf, monthWeeks, moveFocus, reconcileFocus } from '@/features/panes/calendar/calendarModel';
 import { dateFromDay, dayFromDate, ISO_WEEKS } from '@/features/workflow/periodic/periodDates';
-import { datePattern, fullDate, isoDate, parseDisplayedDate } from './dateFormat';
+import { datePattern, fullDate, isoDate, parseDisplayedDate, parseIsoDate } from './dateFormat';
 import './datePicker.css';
 
-export default function DatePicker(props: { app: App; anchor: Anchor; value: Date | null; withTime: boolean; onChange: (d: Date | null) => void; onClose: () => void }) {
-  const start = dayFromDate(props.value ?? new Date());
+export default function DatePicker(props: { app: App; anchor: Anchor; value: unknown; withTime: boolean; onChange: (d: Date | null) => void; onClose: () => void }) {
+  const value = parseIsoDate(props.value);
+  const initialText = fullDate(props.value, props.withTime, props.app.settings.store.editor);
+  const start = dayFromDate(value ?? new Date());
   const [month, setMonth] = createSignal(monthOf(start));
   const [cursor, setCursor] = createSignal(start);
-  const [text, setText] = createSignal(props.value ? fullDate(props.value, props.withTime, props.app.settings.store.editor) : '');
-  const [time, setTime] = createSignal(props.value ? isoDate(props.value, true).slice(11) : '09:00');
+  const [text, setText] = createSignal(initialText);
+  const [time, setTime] = createSignal(value ? isoDate(value, true).slice(11) : '09:00');
   const [timeChanged, setTimeChanged] = createSignal(false);
   const [error, setError] = createSignal('');
   const errorId = createUniqueId();
   const names = localeNames(undefined, ISO_WEEKS);
   const weeks = createMemo(() => monthWeeks(month(), ISO_WEEKS));
-  const selected = props.value ? dayFromDate(props.value) : null;
+  const selected = value ? dayFromDate(value) : null;
   let grid!: HTMLDivElement;
   const focusDay = () => queueMicrotask(() => grid?.querySelector<HTMLElement>('[tabindex="0"]')?.focus());
   const pick = (day: number) => {
@@ -37,6 +39,8 @@ export default function DatePicker(props: { app: App; anchor: Anchor; value: Dat
     setMonth(next);
   };
   const submit = () => {
+    // Display formats can omit stored precision, so an unchanged field must not rewrite it.
+    if (text() === initialText && !timeChanged()) return props.onClose();
     if (!text().trim()) return props.onChange(null);
     const date = parseDisplayedDate(text(), props.withTime, props.app.settings.store.editor);
     if (!date) return setError('Enter a valid date in the configured format or ISO format.');
