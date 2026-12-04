@@ -1,3 +1,4 @@
+import { foldBase, lowerFold, toOriginal, type FoldPatch } from './fold';
 import type { FuzzyMatch } from './types';
 
 const SCORE_MATCH = 16;
@@ -9,25 +10,20 @@ const BONUS_CONSECUTIVE = 6;
 const PENALTY_GAP = 3;
 /** Per text character, so the shorter of two otherwise equal names ranks first. */
 const PENALTY_LENGTH = 0.05;
+/** A whole run of the query matched with the same accents as typed ("résumé" in "Résumé"), over a folded match. */
+const BONUS_EXACT_ACCENT = 6;
 const NEG = -0x3fffffff;
 
 export interface PreparedFuzzy {
   original: string;
+  /** Accent-folded lowercase text the query is matched against. */
   lower: string;
   /** Per-character bonus for matching at that index. */
   bonus: Uint8Array;
-}
-
-// Offsets that change length under toLowerCase (for example 'İ') would break index mapping.
-function lowerSafe(s: string): string {
-  const l = s.toLowerCase();
-  if (l.length === s.length) return l;
-  let out = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i].toLowerCase();
-    out += c.length === 1 ? c : s[i];
-  }
-  return out;
+  /** Maps offsets in `lower` back to `original`; null when folding kept every offset. */
+  patch: FoldPatch | null;
+  /** Folding changed something besides case. */
+  folded: boolean;
 }
 
 function isSeparator(c: number): boolean {
@@ -35,8 +31,11 @@ function isSeparator(c: number): boolean {
   return c === 32 || c === 95 || c === 45 || c === 46 || c === 58 || c === 59 || c === 44 || c === 40 || c === 41 || c === 91 || c === 93 || c === 123 || c === 125 || c === 9;
 }
 
-export function prepareFuzzy(text: string): PreparedFuzzy {
-  const lower = lowerSafe(text);
+/** Matching ignores case and accents: "sao" finds "São Paulo" and highlights "São". */
+export function prepareFuzzy(original: string): PreparedFuzzy {
+  const f = foldBase(original);
+  const text = f.text;
+  const lower = lowerFold(text);
   const n = text.length;
   const bonus = new Uint8Array(n);
   let prevKind = 0; // 0 boundary, 1 lower, 2 upper, 3 digit, 4 other
@@ -58,23 +57,29 @@ export function prepareFuzzy(text: string): PreparedFuzzy {
     prevSlash = c === 47 || c === 92;
     prevKind = kind;
   }
-  return { original: text, lower, bonus };
+  return { original, lower, bonus, patch: f.patch && f.patch.spans.length ? f.patch : null, folded: f.patch !== null };
 }
 
 export interface PreparedQuery {
   lower: string;
+  /** The query as typed, lowercased without folding, when folding changed it. */
+  exact: string | null;
 }
 
-/** Lowercases the query and drops whitespace. */
+/** Folds the query and drops whitespace. */
 export function prepareFuzzyQuery(query: string): PreparedQuery {
-  return { lower: lowerSafe(query).replace(/\s+/g, '') };
+  const q = query.replace(/\s+/g, '');
+  const lower = lowerFold(foldBase(q).text);
+  const exact = q.toLowerCase();
+  return { lower, exact: exact === lower ? null : exact };
 }
 
 let scoreBuf = new Int32Array(1024);
 let prevBuf = new Int32Array(1024);
 
 export function fuzzyMatchPrepared(query: string | PreparedQuery, prepared: PreparedFuzzy): FuzzyMatch | null {
-  const q = (typeof query === 'string' ? prepareFuzzyQuery(query) : query).lower;
+  const pq = typeof query === 'string' ? prepareFuzzyQuery(query) : query;
+  const q = pq.lower;
   const m = q.length;
   if (m === 0) return { score: 0, ranges: [] };
   const { lower: t, bonus } = prepared;
@@ -163,7 +168,15 @@ export function fuzzyMatchPrepared(query: string | PreparedQuery, prepared: Prep
     j = k;
   }
   ranges.reverse();
-  return { score: bestScore - n * PENALTY_LENGTH, ranges };
+  let score = bestScore - n * PENALTY_LENGTH;
+  const p = prepared.patch;
+  const mapped = p ? ranges.map(([s, e]): [number, number] => [toOriginal(p, s), toOriginal(p, e, true)]) : ranges;
+  // Accents typed and found as typed beat a folded match, so "résumé" lists "Résumé" before "Resume".
+  const exact = !prepared.folded
+    ? pq.exact === null
+    : mapped.map(([s, e]) => prepared.original.slice(s, e)).join('').toLowerCase() === (pq.exact ?? q);
+  if (exact) score += BONUS_EXACT_ACCENT;
+  return { score, ranges: mapped };
 }
 
 /** Subsequence fuzzy match tuned for file names and command names. Null when `query` does not match. */

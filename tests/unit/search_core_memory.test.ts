@@ -20,7 +20,7 @@ function syntheticItems(): { path: string; mtime: number; ctime: number; text: s
 }
 
 describe('search core memory', () => {
-  it('keeps one copy of each note text on a 10,000-note vault', () => {
+  it('keeps one copy of each note text plus a compact word index on a 10,000-note vault', () => {
     const base = heapUsed();
     const items = syntheticItems();
     const chars = items.reduce((n, f) => n + f.text.length, 0);
@@ -42,7 +42,7 @@ describe('search core memory', () => {
         `"lorem" ${ms.toFixed(1)} ms, two more queries ${ms2.toFixed(1)} ms`,
     );
     expect(res.length).toBe(500);
-    // One one-byte copy of the text plus per-doc bookkeeping; a second lowercase copy would double it.
+    // One one-byte copy of the folded text, per-doc bookkeeping and the postings; a second copy would double it.
     expect(afterSet).toBeLessThan(chars * 1.5);
     expect(afterQuery).toBeLessThan(chars * 1.5);
     expect(core.size).toBe(10_000);

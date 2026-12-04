@@ -2,7 +2,7 @@
 
 export type Operator =
   | 'file' | 'path' | 'content' | 'tag' | 'line' | 'block' | 'section' | 'task' | 'task-todo' | 'task-done'
-  | 'match-case' | 'ignore-case';
+  | 'match-case' | 'ignore-case' | 'match-accents' | 'ignore-accents';
 
 export type PropValue =
   | { kind: 'null' }
@@ -13,7 +13,7 @@ export type QueryNode =
   | { type: 'and'; children: QueryNode[] }
   | { type: 'or'; children: QueryNode[] }
   | { type: 'not'; child: QueryNode }
-  /** A word or "quoted phrase"; both match as substrings. */
+  /** A word or "quoted phrase"; both match as substrings. Words ignore accents; phrases match them exactly. */
   | { type: 'term'; value: string; phrase: boolean }
   | { type: 'regex'; source: string }
   | { type: 'op'; op: Operator; child: QueryNode }
@@ -28,6 +28,7 @@ export class QuerySyntaxError extends Error {
 
 const OPERATORS = new Set<Operator>([
   'file', 'path', 'content', 'tag', 'line', 'block', 'section', 'task', 'task-todo', 'task-done', 'match-case', 'ignore-case',
+  'match-accents', 'ignore-accents',
 ]);
 const RE_OPERATOR = /([a-z-]+):/y;
 const RE_CMP = /^(<=|>=|<|>|=)\s*(-?\d+(?:\.\d+)?)$/;

@@ -8,11 +8,14 @@ import { bookmarkSearch } from '../bookmarks/store';
 import { copyToClipboard, createTextCache, debounce, EmptyState, FileLabel, isMod, openFileFor, useMetadataVersion } from '../shared/common';
 import { VarList, type VarListHandle } from '../shared/VarList';
 import {
-  applyHint, buildRows, hintsFor, resultsToText, SEARCH_SORTS, SORT_LABELS, totalMatches, trimAroundHit, type OperatorHint, type SearchRow,
+  applyHint, buildRows, hintsFor, LINES_SHOWN, resultsToText, SEARCH_SORTS, SORT_LABELS, totalMatches, trimAroundHit, trimmedRanges, type OperatorHint,
+  type SearchRow,
 } from './searchLogic';
 import { searchState } from './state';
 
-const DEBOUNCE_MS = 220;
+const DEBOUNCE_MS = 100;
+/** Files per page of results; "Show more files" asks the engine for the next page. */
+const PAGE = 500;
 
 export function SearchPane(props: { app: App }) {
   const app = props.app;
@@ -25,6 +28,8 @@ export function SearchPane(props: { app: App }) {
   const [searching, setSearching] = createSignal(false);
   const [searched, setSearched] = createSignal('');
   const [collapsed, setCollapsed] = createSignal<Set<string>>(new Set(), { equals: false });
+  const [expanded, setExpanded] = createSignal<Set<string>>(new Set(), { equals: false });
+  const [pages, setPages] = createSignal(1);
   const [selected, setSelected] = createSignal<string | null>(null);
   const [focused, setFocused] = createSignal(false);
   const [caret, setCaret] = createSignal(0);
@@ -33,13 +38,14 @@ export function SearchPane(props: { app: App }) {
   let list: VarListHandle | undefined;
 
   const error = createMemo(() => (st.query().trim() ? app.search.validate(st.query()) : null));
-  const rows = createMemo(() => buildRows(results(), collapsed(), st.collapse()));
+  const rows = createMemo(() => buildRows(results(), collapsed(), st.collapse(), st.sort() === 'relevance' ? LINES_SHOWN : Infinity, expanded()));
   const hints = createMemo(() => (focused() && st.query() ? hintsFor(st.query(), caret()) : focused() ? hintsFor('', 0) : []));
   const showHistory = () => focused() && !st.query() && st.history().length > 0;
 
   const rowHeight = (r: SearchRow): number => {
     const m = mobile();
     if (r.kind === 'file') return m ? 44 : 30;
+    if (r.kind === 'more') return m ? 40 : 24;
     return st.context() ? (m ? 92 : 74) : m ? 44 : 26;
   };
 
@@ -54,13 +60,24 @@ export function SearchPane(props: { app: App }) {
       return;
     }
     setSearching(true);
-    try {
-      const res = await app.search.search(query, { matchCase: st.matchCase(), sort: st.sort() });
+    let first = true;
+    const show = (res: SearchResult[]) => {
       // A newer search superseded this one; the engine resolves superseded calls to [].
       if (my !== seq) return;
+      if (first) {
+        first = false;
+        setSelected(null);
+        setExpanded(new Set<string>());
+      }
       setResults(res);
       setSearched(query);
-      setSelected(null);
+    };
+    try {
+      const res = await app.search.search(query, {
+        matchCase: st.matchCase(), matchAccents: st.matchAccents(), sort: st.sort(), limit: PAGE * pages(),
+        recentFiles: app.workspace.recentFiles(), onResults: show,
+      });
+      show(res);
     } catch (err) {
       console.error('search failed', err);
     } finally {
@@ -73,7 +90,7 @@ export function SearchPane(props: { app: App }) {
     seq++;
   });
 
-  createEffect(on([st.query, st.matchCase, st.sort], () => runDebounced(), { defer: false }));
+  createEffect(on([st.query, st.matchCase, st.matchAccents, st.sort], () => (setPages(1), runDebounced()), { defer: false }));
   // Results follow index changes while a query is active, without clearing them first.
   const version = useMetadataVersion(app, 800);
   createEffect(on(version, () => st.query().trim() && void run(), { defer: true }));
@@ -96,7 +113,17 @@ export function SearchPane(props: { app: App }) {
       return s;
     });
 
+  const expand = (path: string) =>
+    setExpanded((s) => {
+      s.add(path);
+      return s;
+    });
+
   function open(row: SearchRow, e: MouseEvent | KeyboardEvent | null): void {
+    if (row.kind === 'more') {
+      expand(row.result.path);
+      return;
+    }
     if (row.kind === 'file') {
       openFileFor(app, row.result.path, e);
       return;
@@ -211,7 +238,7 @@ export function SearchPane(props: { app: App }) {
     const files = rs.length;
     const f = `${files.toLocaleString()} ${files === 1 ? 'file' : 'files'}`;
     const base = n > 0 ? `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'} in ${f}` : `${f}`;
-    return files >= 500 ? `${base} (showing the first 500 files)` : base;
+    return files >= PAGE * pages() ? `${base} (showing the first ${files.toLocaleString()} files)` : base;
   });
 
   onMount(() => {
@@ -231,6 +258,17 @@ export function SearchPane(props: { app: App }) {
           onClick={() => st.setMatchCase(!st.matchCase())}
         >
           Aa
+        </button>
+        <button
+          type="button"
+          class="icon-btn ps-aa"
+          classList={{ 'is-active': st.matchAccents() }}
+          aria-label="Match accents"
+          aria-pressed={st.matchAccents()}
+          title="Match accents"
+          onClick={() => st.setMatchAccents(!st.matchAccents())}
+        >
+          á
         </button>
         <IconButton icon="chevrons-down-up" label="Collapse results" active={st.collapse()} onClick={() => st.setCollapse(!st.collapse())} />
         <IconButton icon="align-left" label="Show more context" active={st.context()} onClick={() => st.setContext(!st.context())} />
@@ -339,6 +377,11 @@ export function SearchPane(props: { app: App }) {
         >
           {(row) => <ResultRow app={app} row={row} texts={texts} selected={selected() === row.key} context={st.context()} onSelect={() => setSelected(row.key)} onToggle={toggleFile} onOpen={open} />}
         </VarList>
+        <Show when={!searching() && results().length >= PAGE * pages()}>
+          <button type="button" class="sr-more-files" onClick={() => (setPages((n) => n + 1), void run())}>
+            Show {PAGE} more files
+          </button>
+        </Show>
       </Show>
     </div>
   );
@@ -355,6 +398,22 @@ function ResultRow(props: {
   onOpen: (row: SearchRow, e: MouseEvent | KeyboardEvent | null) => void;
 }) {
   const row = props.row;
+  if (row.kind === 'more') {
+    return (
+      <div
+        class="sr-match sr-more"
+        classList={{ 'is-selected': props.selected }}
+        role="option"
+        aria-selected={props.selected}
+        onClick={(e) => {
+          props.onSelect();
+          props.onOpen(row, e);
+        }}
+      >
+        {row.hidden.toLocaleString()} more {row.hidden === 1 ? 'line' : 'lines'}
+      </div>
+    );
+  }
   const menu = (at: MouseEvent | { x: number; y: number }) => {
     props.onSelect();
     props.app.ui.menu(
@@ -446,7 +505,7 @@ function ResultRow(props: {
         <div class="sr-ctx-line">{around(-1) || ' '}</div>
       </Show>
       <div class="sr-match-line">
-        <Highlighted text={t.text} ranges={[[t.start, t.end]]} />
+        <Highlighted text={t.text} ranges={trimmedRanges(m, t)} />
       </div>
       <Show when={props.context}>
         <div class="sr-ctx-line">{around(1) || ' '}</div>

@@ -63,7 +63,7 @@ describe('search engine', () => {
   it('returns line context for matches', async () => {
     const { engine } = await setup();
     const [r] = await engine.search('knead');
-    expect(r.matches).toEqual([{ line: 7, start: 0, end: 5, text: 'Knead the dough.', offset: FILES['Recipes/Bread.md'].indexOf('Knead') }]);
+    expect(r.matches).toEqual([{ line: 7, start: 0, end: 5, text: 'Knead the dough.', offset: FILES['Recipes/Bread.md'].indexOf('Knead'), ranges: [[0, 5]] }]);
     expect(r.nameMatch).toBe(false);
     const [n] = await engine.search('file:cake');
     expect(n.nameMatch).toBe(true);

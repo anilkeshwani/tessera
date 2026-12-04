@@ -2,7 +2,7 @@ import { Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { dirname, isInside, MARKDOWN_EXTS, sanitizeFileName } from '@/core/path';
 import type { VaultEntry } from '@/core/vault';
-import { fuzzy } from '@/ui/primitives/fuzzy';
+import { fuzzyMatchPrepared, prepareFuzzy, prepareFuzzyQuery, type PreparedFuzzy } from '@/core/search/fuzzy';
 import { Kbd } from '@/ui/primitives/controls';
 import { SuggestRow } from './suggestRows';
 
@@ -12,6 +12,9 @@ type Item =
   | { kind: 'unresolved'; name: string; ranges?: [number, number][]; score: number };
 
 const MAX = 120;
+/** A match that starts at the first character of the name ("lor" in "Lorem"). */
+const BONUS_PREFIX = 25;
+const BONUS_EXACT = 60;
 
 function safe<T>(fn: () => T, fallback: T): T {
   try {
@@ -40,6 +43,28 @@ export function openQuickSwitcher(app: App): void {
     for (const m of app.metadata.unresolvedLinks.values()) for (const name of m.keys()) unresolved.add(name);
   }, undefined);
   let lastQuery = '';
+  // Prepared (folded) names are built once per open; each keystroke only scores them.
+  const prepared = new Map<string, PreparedFuzzy>();
+  const prep = (s: string) => {
+    let p = prepared.get(s);
+    if (!p) prepared.set(s, (p = prepareFuzzy(s)));
+    return p;
+  };
+  // Prepare names in small slices while the user starts typing, so the first keystroke only scores.
+  let warmAt = 0;
+  const warm = () => {
+    const t = performance.now();
+    while (warmAt < files.length && performance.now() - t < 4) {
+      const e = files[warmAt++];
+      prep(titleOf(e));
+      for (const a of aliases.get(e.path) ?? []) prep(a);
+    }
+    if (warmAt < files.length) setTimeout(warm, 0);
+  };
+  setTimeout(warm, 0);
+  // Files that matched the previous query. Typing more characters can only remove matches, so the
+  // next keystroke scores this list, which keeps typing fast on very large vaults.
+  let narrowFrom: { query: string; files: VaultEntry[]; names: string[] } | null = null;
 
   const titleOf = (e: VaultEntry) => (MARKDOWN_EXTS.has(e.ext) ? e.stem : e.name);
 
@@ -47,6 +72,7 @@ export function openQuickSwitcher(app: App): void {
     lastQuery = query;
     const q = query.trim();
     if (!q) {
+      narrowFrom = null;
       const out: Item[] = [];
       const seen = new Set<string>();
       for (const p of recent) {
@@ -60,41 +86,62 @@ export function openQuickSwitcher(app: App): void {
       for (const e of rest.slice(0, MAX - out.length)) out.push({ kind: 'file', entry: e, title: titleOf(e), score: 0 });
       return out;
     }
-    const scored: Item[] = [];
+    const scored: (Item & { score: number })[] = [];
+    const pq = prepareFuzzyQuery(q);
     const lower = q.toLowerCase();
+    const narrow = narrowFrom && q.startsWith(narrowFrom.query) ? narrowFrom : null;
+    const pool = narrow ? narrow.files : files;
+    const kept: VaultEntry[] = [];
     let exact = false;
-    for (const e of files) {
+    // Basename first, then aliases, then the folder path only when the query has a slash.
+    const scoreOf = (text: string, base: number): { score: number; ranges: [number, number][] } | null => {
+      const m = fuzzyMatchPrepared(pq, prep(text));
+      if (!m) return null;
+      let score = m.score + base;
+      if (m.ranges[0]?.[0] === 0) score += BONUS_PREFIX;
+      if (prep(text).lower === pq.lower) score += BONUS_EXACT;
+      return { score, ranges: m.ranges };
+    };
+    for (const e of pool) {
       const title = titleOf(e);
-      let m = fuzzy(q, title);
-      let score = m ? m.score + 100 : -Infinity;
+      const m = scoreOf(title, 100);
+      let score = m ? m.score : -Infinity;
       let ranges = m?.ranges;
       let alias: string | undefined;
       for (const a of aliases.get(e.path) ?? []) {
-        const am = fuzzy(q, a);
-        if (am && am.score + 90 > score) {
-          score = am.score + 90;
+        const am = scoreOf(a, 90);
+        if (am && am.score > score) {
+          score = am.score;
           alias = a;
-          ranges = undefined;
+          ranges = am.ranges;
         }
       }
       if (score === -Infinity && q.includes('/')) {
-        m = fuzzy(q, e.path);
-        if (m) score = m.score;
+        const pm = scoreOf(e.path, 0);
+        if (pm) score = pm.score;
       }
       if (score === -Infinity) continue;
+      kept.push(e);
       if (title.toLowerCase() === lower || e.path.toLowerCase() === lower || `${e.path.toLowerCase()}` === `${lower}.md`) exact = true;
       const r = recentRank.get(e.path);
       if (r !== undefined) score += 40 - Math.min(r, 30);
       if (!MARKDOWN_EXTS.has(e.ext)) score -= 15;
       if (isExcluded(e.path)) score -= 200;
-      scored.push({ kind: 'file', entry: e, title, ranges: alias ? undefined : ranges, alias, score });
+      scored.push({ kind: 'file', entry: e, title, ranges, alias, score });
     }
-    for (const name of unresolved) {
-      const m = fuzzy(q, name);
-      if (m) scored.push({ kind: 'unresolved', name, ranges: m.ranges, score: m.score + 50 });
+    const names: string[] = [];
+    for (const name of narrow ? narrow.names : unresolved) {
+      const m = scoreOf(name, 50);
+      if (!m) continue;
+      names.push(name);
+      scored.push({ kind: 'unresolved', name, ranges: m.ranges, score: m.score });
     }
-    scored.sort((a, b) => (b as { score: number }).score - (a as { score: number }).score);
-    const out = scored.slice(0, MAX);
+    narrowFrom = { query: q, files: kept, names };
+    // Ties keep a fixed order (recent first, then shorter and alphabetical names) so rows do not jump while typing.
+    const key = (it: Item) => (it.kind === 'file' ? it.entry.path : it.kind === 'unresolved' ? it.name : '');
+    const rank = (it: Item) => (it.kind === 'file' ? (recentRank.get(it.entry.path) ?? 1e9) : 1e9);
+    scored.sort((a, b) => b.score - a.score || rank(a) - rank(b) || key(a).length - key(b).length || key(a).localeCompare(key(b)));
+    const out: Item[] = scored.slice(0, MAX);
     if (!exact && sanitizeFileName(q.split('/').pop()!)) {
       if (out.length) out.push({ kind: 'create', name: q });
       else out.unshift({ kind: 'create', name: q });

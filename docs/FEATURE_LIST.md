@@ -41,10 +41,14 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 |---|---|---|
 | Tabs, splits, stacked panes, pinned tabs, workspaces | Built | Pop-out windows are not built |
 | Link and tab behavior (R3) | Built | "Open links in" and "Open files from the explorer in": current tab, new tab or new tab in the background. "Reuse a tab that already shows the note" (on by default) focuses the open tab and scrolls to the heading or block. Cmd+click, middle click and the "Open in new tab" and "Open to the right" entries always open a new tab or split; pinned tabs are never replaced |
-| Quick switcher and command palette | Built | Fuzzy matching |
-| Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker |
+| Quick switcher and command palette | Built | Fuzzy matching that ignores case and accents and highlights the original characters; the switcher prefers prefix, word-start and contiguous matches, file names over paths, then aliases, lists recent files first for an empty query and keeps tied results in a fixed order while typing |
+| Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker over an inverted index of folded words. Relevance is the default sort: BM25 over the file name and aliases (highest), headings, tags and properties, then the body, with whole words over substrings, a proximity and phrase bonus, exact-accent and exact-case tie-breakers and a mild boost for recently modified and recently opened notes. Name, modified and created sorts stay available. Words ignore case and accents ("resume" finds "résumé", "strasse" finds "Straße"); quoted phrases, `match-accents:` and the pane's Match accents toggle match accents exactly, and regular expressions are never folded. Each file lists its best lines first and counts the rest; results stream in, a newer query cancels an older one, and results page past 500 files |
 | Backlinks, outgoing links, unlinked mentions | Built | |
 | Tags, outline, bookmarks, file properties, all properties, footnotes panes | Built | |
+| Bulk tag editing (R6) | Built | The tags pane menu renames, merges, nests, copies, searches and deletes a tag across the vault, and dragging one tag onto another nests or merges it. Renames cover nested tags (`#a/b` follows `#a`), inline tags and the frontmatter `tags` list, and skip code, URLs and links. A preview lists the notes and counts and warns when the new name exists already. The apply runs in 6 ms time slices with progress and a Stop button, open notes change through the editor so unsaved edits survive, and "Undo tag rename" restores every changed note in one step. Palette commands: "Tags: Rename tag...", "Tags: Merge tags...", "Tags: Delete tag..." |
+| Bulk property editing | Built | The all-properties pane renames, deletes and changes the type of a property across the vault, with the same preview, progress and undo as tags. Paths such as `author.name` work too |
+| Nested properties (R7) | Built | Mappings and lists of mappings show as collapsible groups in the properties block and the file properties pane, with add, rename, remove, reorder, convert a value to a group and back, and numbered list items. Collapsed groups are remembered per note while the app runs; groups over 200 entries show in pages. The all-properties pane lists nested paths with counts under their parent. Databases show, filter, sort, group and edit nested paths such as `note.author.name`, and formulas read them. Files stay plain YAML |
+| Surgical frontmatter writes | Built | Every property edit rewrites only the lines of the changed key: comments, quoting, flow lists, anchors, key order and line endings stay as they were. If the patch cannot be applied, the writer falls back to re-serializing the block |
 | Hover preview | Built | |
 | Hotkey editor | Built | The shortcut editor in the row on keyboard shortcuts below |
 
@@ -96,17 +100,17 @@ Obsidian Publish, hosted Obsidian Sync, the Obsidian community plugin directory 
 
 These seven requests are committed. They are the most-voted open requests on the Obsidian forum (likes in brackets).
 
-**Gate:** the remaining items start only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. R2 and R3 are built; the others stay Planned until then.
+**Gate:** the remaining items start only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. R2, R3, R4, R6 and R7 are built; the others stay Planned until then.
 
 | # | Feature | What it does | Backlog row | Status |
 |---|---|---|---|---|
 | R1 | Edit embedded notes in place (1.1k) | Edit an embedded note, heading or block where it appears, with the change saved to the source file | 16 | Planned |
 | R2 | Manual order in the file explorer (984) | Drag files and folders into a custom order that persists | 3 | Built |
 | R3 | Open links in a new tab by default (918) | A setting for link clicks, plus switching to a note that is already open | 2 | Built |
-| R4 | Accent-insensitive search with relevance ranking (840) | "resume" finds "résumé" in search, the quick switcher and link suggestions; best matches first | 1 | Planned |
+| R4 | Accent-insensitive search with relevance ranking (840) | "resume" finds "résumé" in search, the quick switcher and link suggestions; best matches first | 1 | Built |
 | R5 | Typed links (823) | Links carry a type such as "supports" that shows in backlinks and the graph | 20 | Planned |
-| R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 | Planned |
-| R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 | Planned |
+| R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 | Built |
+| R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 | Built |
 
 ## Backlog from user research
 

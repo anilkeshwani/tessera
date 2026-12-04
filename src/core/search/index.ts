@@ -57,34 +57,49 @@ function inThread(onReply: (r: SearchReply) => void): Backend {
   };
 }
 
+interface Pending {
+  acc: SearchResult[];
+  done: (r: SearchResult[]) => void;
+  each?: (r: SearchResult[]) => void;
+}
+
 class SearchEngineImpl implements SearchEngine {
   private backend: Backend;
-  /** Read by the perf test: where queries run and how many ran. */
-  readonly stats = { backend: 'worker' as Backend['kind'], queries: 0 };
-  private pending = new Map<number, (r: SearchResult[]) => void>();
+  /** Read by the perf tests: where queries run, how many ran and how many result chunks arrived. */
+  readonly stats = { backend: 'worker' as Backend['kind'], queries: 0, chunks: 0 };
+  private pending = new Map<number, Pending>();
   private seq = 0;
+  private mid = 0;
   private withText = new Set<string>();
   private loading: Promise<void> | null = null;
+  private loaded = false;
   private unsubs: (() => void)[] = [];
   private shared: boolean;
 
   constructor(private vault: Vault, private metadata: MetadataCache, private settings: SettingsStore) {
     const onReply = (r: SearchReply) => {
-      const resolve = this.pending.get(r.id);
-      if (!resolve) return;
-      this.pending.delete(r.id);
+      const p = this.pending.get(r.id);
+      if (!p) return;
       if (r.error) console.warn('search failed', r.error);
-      resolve(r.results);
+      if (r.results.length) {
+        p.acc.push(...r.results);
+        this.stats.chunks++;
+        p.each?.(p.acc.slice());
+      }
+      if (r.done) {
+        this.pending.delete(r.id);
+        p.done(p.acc);
+      }
     };
     this.backend = connect(onReply, () => {
       console.warn('search worker failed, searching on the main thread');
       this.backend.dispose();
       this.backend = inThread(onReply);
       this.stats.backend = 'thread';
-      for (const resolve of this.pending.values()) resolve([]);
-      this.pending.clear();
+      this.cancel();
       this.withText.clear();
       this.loading = null;
+      this.loaded = false;
       void this.ensureLoaded();
     });
     this.stats.backend = this.backend.kind;
@@ -116,6 +131,7 @@ class SearchEngineImpl implements SearchEngine {
         this.backend.send({ type: 'clear' });
         this.withText.clear();
         this.loading = null;
+        this.loaded = false;
         void this.ensureLoaded();
       }),
     );
@@ -151,6 +167,7 @@ class SearchEngineImpl implements SearchEngine {
       const items: DocInput[] = files.map((f) => ({ path: f.path, mtime: f.stat.mtime, ctime: f.stat.ctime }));
       for (let i = 0; i < items.length; i += 2000) this.backend.send({ type: 'set', items: items.slice(i, i + 2000) });
       await this.readPipelined(files.filter((f) => hasText(f.path) && !this.withText.has(f.path)));
+      this.loaded = true;
     })();
     return this.loading;
   }
@@ -174,18 +191,38 @@ class SearchEngineImpl implements SearchEngine {
     }
   }
 
+  private cancel(): void {
+    for (const p of this.pending.values()) p.done([]);
+    this.pending.clear();
+  }
+
+  /**
+   * Streams results through `onResults` as the worker ranks them. While note texts are still loading
+   * (the first query after a warm start), the first answer covers what is loaded; the query then runs
+   * again over everything and `onResults` gets the complete list once.
+   */
   async search(query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
     const id = ++this.seq;
-    for (const resolve of this.pending.values()) resolve([]);
-    this.pending.clear();
+    this.cancel();
     if (!query.trim() || validateQuery(query) !== null) return [];
-    await this.ensureLoaded();
-    if (id !== this.seq) return [];
+    const { onResults, ...rest } = options;
+    const load = this.ensureLoaded();
+    const partial = !this.loaded;
+    const run = (each?: (r: SearchResult[]) => void) =>
+      new Promise<SearchResult[]>((done) => {
+        const mid = ++this.mid;
+        this.pending.set(mid, { acc: [], done, each });
+        this.backend.send({ type: 'query', id: mid, query, options: { ...rest, excluded: [...this.settings.store.files.excluded] } });
+      });
     this.stats.queries++;
-    return new Promise((resolve) => {
-      this.pending.set(id, resolve);
-      this.backend.send({ type: 'query', id, query, options: { ...options, excluded: [...this.settings.store.files.excluded] } });
-    });
+    const first = await run(onResults);
+    if (id !== this.seq || !partial) return id === this.seq ? first : [];
+    await load;
+    if (id !== this.seq) return [];
+    const full = await run();
+    if (id !== this.seq) return [];
+    onResults?.(full);
+    return full;
   }
 
   validate(query: string): string | null {

@@ -108,3 +108,22 @@ describe('fuzzyMatch performance', () => {
     expect(ms).toBeLessThan(budgetMs(40));
   });
 });
+
+describe('fuzzy matching with accents', () => {
+  it('ignores accents and highlights the original characters', async () => {
+    const { fuzzyMatch } = await import('@/core/search/fuzzy');
+    const m = fuzzyMatch('sao paulo', 'São Paulo')!;
+    expect(m).not.toBeNull();
+    expect(m.ranges.map(([s, e]) => 'São Paulo'.slice(s, e)).join('')).toBe('SãoPaulo');
+    const s = fuzzyMatch('strasse', 'Die Straße')!;
+    expect(s.ranges.map(([a, b]) => 'Die Straße'.slice(a, b)).join('')).toBe('Straße');
+    expect(fuzzyMatch('resume', 'Résumé')).not.toBeNull();
+    expect(fuzzyMatch('lodz', 'Łódź')).not.toBeNull();
+  });
+
+  it('ranks an exact-accent match above a folded one', async () => {
+    const { fuzzyMatch } = await import('@/core/search/fuzzy');
+    expect(fuzzyMatch('résumé', 'Résumé')!.score).toBeGreaterThan(fuzzyMatch('résumé', 'Resume')!.score);
+    expect(fuzzyMatch('resume', 'Resume')!.score).toBeGreaterThan(fuzzyMatch('resume', 'Résumé')!.score);
+  });
+});
