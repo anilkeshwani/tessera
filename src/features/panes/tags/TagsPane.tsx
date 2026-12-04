@@ -5,7 +5,7 @@ import { IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList } from '@/ui/primitives/VirtualList';
 import { copyToClipboard, EmptyState, FilterBox, isMod, useMetadataVersion } from '../shared/common';
-import { renameTagInVault, searchTag } from './tagActions';
+import { deleteTagInVault, mergeTagInVault, nestTagInVault, newNoteWithTag, renameTagInVault, searchTag } from './tagActions';
 import { buildTagTree, flatTags, visibleRows, type TagNode, type TagRow, type TagSort } from './tagLogic';
 
 interface SavedTags {
@@ -58,9 +58,14 @@ export function TagsPane(props: { app: App }) {
       [
         { label: 'Search for tag', icon: 'search', onClick: () => searchTag(app, node.full) },
         { label: 'Add to current search', icon: 'plus', onClick: () => searchTag(app, node.full, true) },
+        { label: 'New note with this tag', icon: 'file-plus', onClick: () => void newNoteWithTag(app, node.full) },
         { type: 'separator' },
-        { label: 'Rename tag...', icon: 'pencil', onClick: () => void renameTagInVault(app, node.full) },
-        { label: 'Copy tag', icon: 'clipboard', onClick: () => void copyToClipboard(app, node.full, 'Tag copied') },
+        { label: 'Rename...', icon: 'pencil', onClick: () => void renameTagInVault(app, node.full) },
+        { label: 'Merge into...', icon: 'tags', onClick: () => void mergeTagInVault(app, node.full) },
+        { label: 'Convert to nested...', icon: 'folder-tree', onClick: () => void nestTagInVault(app, node.full) },
+        { label: 'Copy', icon: 'clipboard', onClick: () => void copyToClipboard(app, node.full, 'Tag copied') },
+        { type: 'separator' },
+        { label: 'Delete from all notes...', icon: 'trash-2', danger: true, onClick: () => void deleteTagInVault(app, node.full) },
       ],
       at,
     );
@@ -70,6 +75,27 @@ export function TagsPane(props: { app: App }) {
       (Object.keys(SORT_LABELS) as TagSort[]).map((s) => ({ label: SORT_LABELS[s], checked: sort() === s, onClick: () => (setSort(s), persist()) })),
       e,
     );
+
+  const [dragging, setDragging] = createSignal<string | null>(null);
+  const [dropTarget, setDropTarget] = createSignal<string | null>(null);
+  const canDrop = (from: string | null, to: string) => !!from && from !== to && !to.startsWith(from + '/');
+  /** Dropping one tag on another asks whether to nest it there or merge it in; the preview dialog confirms. */
+  const onDrop = (to: TagNode, e: DragEvent) => {
+    const from = dragging();
+    setDragging(null);
+    setDropTarget(null);
+    if (!from || !canDrop(from, to.full)) return;
+    e.preventDefault();
+    const name = from.slice(1);
+    const leaf = name.split('/').pop();
+    app.ui.menu(
+      [
+        { label: `Move #${name} under #${to.full.slice(1)} (#${to.full.slice(1)}/${leaf})`, icon: 'folder-tree', onClick: () => void nestTagInVault(app, from, to.full) },
+        { label: `Merge #${name} into #${to.full.slice(1)}`, icon: 'tags', onClick: () => void mergeTagInVault(app, from, to.full) },
+      ],
+      e,
+    );
+  };
 
   function onKey(e: KeyboardEvent): void {
     const rs = rows();
@@ -131,7 +157,22 @@ export function TagsPane(props: { app: App }) {
             return (
               <div
                 class="tg-row"
-                classList={{ 'is-selected': selected() === n.full }}
+                classList={{ 'is-selected': selected() === n.full, 'is-drop-target': dropTarget() === n.full }}
+                draggable={!app.workspace.isMobile()}
+                onDragStart={(e) => {
+                  setDragging(n.full);
+                  e.dataTransfer?.setData('text/plain', n.full);
+                  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragEnd={() => (setDragging(null), setDropTarget(null))}
+                onDragOver={(e) => {
+                  if (!canDrop(dragging(), n.full)) return;
+                  e.preventDefault();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                  setDropTarget(n.full);
+                }}
+                onDragLeave={() => dropTarget() === n.full && setDropTarget(null)}
+                onDrop={(e) => onDrop(n, e)}
                 role="treeitem"
                 aria-expanded={row.hasChildren ? row.expanded : undefined}
                 style={{ '--depth': row.depth }}

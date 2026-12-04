@@ -9,6 +9,7 @@ import {
 import { newNoteDefaults } from './engine/filterModel';
 import { createVaultSource } from './vaultSource';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
+import { comparePaths, formatPath, parsePath } from '@/core/metadata/propertyPath';
 
 export interface BaseControllerOptions {
   app: App;
@@ -49,7 +50,8 @@ export interface BaseController {
   /** Current file path, or undefined for a code block. */
   currentPath(): string | undefined;
   /** Property ids available for columns, filters and sorting: file props, note props, formulas. */
-  availableProperties(): { id: string; label: string; kind: 'file' | 'note' | 'formula' }[];
+  /** Every property a column can show. Nested paths ("note.author.name") name their `parent` path for grouping. */
+  availableProperties(): { id: string; label: string; kind: 'file' | 'note' | 'formula'; parent?: string; depth?: number }[];
   readonly path?: string;
 }
 
@@ -202,11 +204,25 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       });
     },
     refresh: evaluate,
-    propertyType: (name) => propertyTypes(app).get(name) ?? app.metadata.propertyNames().get(name)?.type,
+    propertyType: (name) => propertyTypes(app).get(name) ?? app.metadata.propertyNames().get(name)?.type ?? app.metadata.propertyPaths?.().get(name)?.type,
     availableProperties() {
-      const out: { id: string; label: string; kind: 'file' | 'note' | 'formula' }[] = FILE_PROPERTIES.map((n) => ({ id: `file.${n}`, label: FILE_LABELS[n] ?? `file.${n}`, kind: 'file' }));
+      const out: { id: string; label: string; kind: 'file' | 'note' | 'formula'; parent?: string; depth?: number }[] = FILE_PROPERTIES.map((n) => ({ id: `file.${n}`, label: FILE_LABELS[n] ?? `file.${n}`, kind: 'file' }));
       const notes = [...app.metadata.propertyNames().keys()].sort((a, b) => a.localeCompare(b));
-      for (const n of notes) out.push({ id: `note.${n}`, label: n, kind: 'note' });
+      // Nested paths follow their top-level property, depth first, so a picker can indent them under it.
+      const nested = new Map<string, string[]>();
+      for (const p of app.metadata.propertyPaths?.().keys() ?? []) {
+        const top = parsePath(p)[0].toLowerCase();
+        let list = nested.get(top);
+        if (!list) nested.set(top, (list = []));
+        list.push(p);
+      }
+      for (const n of notes) {
+        out.push({ id: `note.${n}`, label: n, kind: 'note' });
+        for (const p of (nested.get(n.toLowerCase()) ?? []).sort(comparePaths)) {
+          const segs = parsePath(p);
+          out.push({ id: `note.${p}`, label: p, kind: 'note', parent: `note.${formatPath(segs.slice(0, -1))}`, depth: segs.length - 1 });
+        }
+      }
       for (const n of Object.keys(def().formulas)) out.push({ id: `formula.${n}`, label: columnLabel(def(), `formula.${n}`), kind: 'formula' });
       return out;
     },
@@ -245,3 +261,4 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   };
   return controller;
 }
+

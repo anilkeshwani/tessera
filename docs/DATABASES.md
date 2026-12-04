@@ -79,6 +79,12 @@ Note properties take their type from the shared property type store, the same on
 
 Option colors come from nine named colors (gray, brown, orange, yellow, green, blue, purple, pink and red) defined in `tokens.css` as `--chip-<color>-bg` and `--chip-<color>-text`, so every theme sets them. A value without a stored color gets one derived from its text, so the same value has the same color in every database.
 
+## Nested properties
+
+Columns, filters, sorts, groups and formulas reach into nested YAML with a dot path. `note.author.name` reads `name` inside the `author` mapping, and `note.steps.0.title` reads the first list item. A key that contains a dot or a backslash escapes it with a backslash in a property path: `note.release.v1\.2` reads the key `v1.2` inside the `release` mapping. A literal top-level key wins over a nested path with the same spelling, so a note with an `a.b` key and an `a: {b: ...}` mapping shows the `a.b` value.
+
+The property picker lists nested paths indented under their top-level property, and a search shows the full path. Nested columns take their type from the path's own entry in the property type store, then from the values in the vault. A cell edit writes only that value's line in the note, and a path that does not exist yet creates the mappings it needs.
+
 ## Filters, sorts and groups
 
 Active filters and sorts show as pills under the tabs. Click a pill to edit it in a popover. Filters that apply to every view (the top-level `filters` key) show with a dashed outline; the rest belong to the current view. An expression that does not parse, or that fails at run time, marks its pill in red and shows the error in the pill and in the editor.

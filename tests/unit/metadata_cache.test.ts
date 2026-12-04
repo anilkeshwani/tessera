@@ -144,6 +144,25 @@ describe('metadata cache: tags, properties and aliases', () => {
     expect(props.get('done')?.type).toBe('checkbox');
     expect(metadata.propertyValues('rating').sort()).toEqual(['3', '5']);
   });
+
+  it('counts nested property paths separately from top-level names and forgets them on change', async () => {
+    const { metadata, vault } = await setup({
+      'a.md': '---\nauthor:\n  name: Ada\n  born: 1815\nitems:\n  - title: One\n"v1.2":\n  ok: true\n---\n',
+      'b.md': '---\nauthor:\n  name: Grace\n---\n',
+    });
+    const paths = metadata.propertyPaths!();
+    expect(paths.get('author.name')).toEqual({ count: 2, type: 'text' });
+    expect(paths.get('author.born')).toEqual({ count: 1, type: 'number' });
+    expect(paths.get('items.0')?.count).toBe(1);
+    expect(paths.get('items.0.title')?.count).toBe(1);
+    expect(paths.get('v1\\.2.ok')).toEqual({ count: 1, type: 'checkbox' });
+    expect(metadata.propertyNames().has('author.name')).toBe(false);
+    expect(metadata.propertyValues('author.name').sort()).toEqual(['Ada', 'Grace']);
+    await vault.modify('b.md', '---\nauthor: none\n---\n');
+    await metadataIdle(metadata);
+    expect(metadata.propertyPaths!().get('author.name')?.count).toBe(1);
+    expect(metadata.propertyValues('author.name')).toEqual(['Ada']);
+  });
 });
 
 describe('metadata cache: generateLink', () => {

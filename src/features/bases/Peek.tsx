@@ -7,6 +7,7 @@ import type { BaseController } from './controller';
 import { CellEditor, isEditable, rawValue } from './editors';
 import { columnInfos, type ColumnInfo } from './layout';
 import { TYPE_ICONS } from './viewOptions';
+import { setProp } from './values';
 
 /**
  * Side peek: a sheet on the right that shows one page of the database, its properties (editable
@@ -81,7 +82,7 @@ export function Peek(props: { app: App; ctl: BaseController; path: string; sourc
       if (!rr || !editable()) return;
       if (p.info.type === 'checkbox') {
         void props.app.files.processFrontmatter(rr.path, (fm) => {
-          fm[p.info.col.name] = !(rawValue(rr, p.info.col.name) === true);
+          setProp(fm, p.info.col.name, !(rawValue(rr, p.info.col.name) === true));
         });
         return;
       }

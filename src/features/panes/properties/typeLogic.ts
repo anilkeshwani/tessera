@@ -1,4 +1,6 @@
+import { updateFrontmatter } from '@/core/frontmatter';
 import { splitFrontmatter } from '@/core/frontmatterSplit';
+import { escapeKey, renamePathKey } from '@/core/metadata/propertyPath';
 import type { PropertyType } from '@/core/metadata/types';
 
 export { TYPES_FILE, parseTypeOverrides, serializeTypeOverrides, type TypeOverrides } from '@/core/metadata/propertyTypes';
@@ -97,27 +99,15 @@ export interface RenameResult {
 }
 
 /**
- * Renames a top-level frontmatter key (case-insensitive match) on its own line, so order,
- * comments and values stay untouched. Returns `renamed: false` when the key is absent or the new
- * name already exists in the note.
+ * Renames a top-level frontmatter key (case-insensitive match) in place, so order, comments and
+ * values stay untouched. Returns `renamed: false` when the key is absent or the new name already
+ * exists in the note.
  */
 export function renameFrontmatterKey(text: string, from: string, to: string): RenameResult {
-  const split = splitFrontmatter(text);
-  if (split.yaml === null) return { text, renamed: false };
-  const keyRe = /^(["']?)([^\s:#'"][^:]*?)\1(\s*:(?:\s|$))/;
-  const lines = split.yaml.split('\n');
-  let at = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const m = keyRe.exec(lines[i]);
-    if (!m) continue;
-    const name = m[2].toLowerCase();
-    if (name === to.toLowerCase() && name !== from.toLowerCase()) return { text, renamed: false };
-    if (name === from.toLowerCase() && at < 0) at = i;
-  }
-  if (at < 0) return { text, renamed: false };
-  const q = keyRe.exec(lines[at])![1];
-  const safe = /^[\w .-]+$/.test(to) ? to : JSON.stringify(to);
-  lines[at] = lines[at].replace(keyRe, (_m, _q, _k, rest) => `${safe.startsWith('"') ? '' : q}${safe}${safe.startsWith('"') ? '' : q}${rest}`);
-  const yaml = lines.join('\n');
-  return { text: text.slice(0, split.yamlStart) + yaml + text.slice(split.yamlStart + split.yaml.length), renamed: true };
+  if (splitFrontmatter(text).yaml === null) return { text, renamed: false };
+  let renamed = false;
+  const next = updateFrontmatter(text, (fm) => {
+    renamed = renamePathKey(fm, escapeKey(from), to);
+  });
+  return renamed && next !== text ? { text: next, renamed: true } : { text, renamed: false };
 }

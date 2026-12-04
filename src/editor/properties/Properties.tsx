@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Index, Match, onMount, Show, Switch, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Index, lazy, Match, onMount, Show, Suspense, Switch, type Accessor, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
@@ -23,6 +23,8 @@ export interface PropertiesProps {
   /** Apply a mutation to the parsed frontmatter object. The caller writes YAML back to the note. Key order of the object is preserved by the caller. */
   update: (mutator: (fm: Record<string, unknown>) => void) => void;
   readOnly?: boolean;
+  /** Rows only: no "Properties" header and no "Add property" button (for hosts with their own). */
+  embedded?: boolean;
   /** Receives an imperative handle once mounted. */
   ref?: (h: PropertiesHandle) => void;
 }
@@ -37,7 +39,7 @@ const MAX_SUGGESTIONS = 8;
 const INVALID_TEXT = 'Invalid properties, edit in source mode';
 const WIKILINK_RE = /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g;
 
-interface Ctx {
+export interface Ctx {
   app: App;
   sourcePath: Accessor<string>;
   readOnly: boolean;
@@ -51,7 +53,49 @@ interface Ctx {
   mutate: (fn: (fm: Record<string, unknown>) => void) => void;
   nameSuggestions: () => string[];
   focusAfterMount: { key: string | null };
+  /** The parsed frontmatter, for nested rows that read their value by path. */
+  data: Accessor<Record<string, unknown> | null>;
 }
+
+/** Keys from the top level down to a value: strings for mapping keys, numbers for list indexes. */
+export type KeyPath = (string | number)[];
+
+export function getIn(root: unknown, path: KeyPath): unknown {
+  let cur = root;
+  for (const k of path) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string | number, unknown>)[k];
+  }
+  return cur;
+}
+
+/** The container holding the last key of `path`, or null when the path no longer exists. */
+export function parentOf(fm: Record<string, unknown>, path: KeyPath): Record<string | number, unknown> | null {
+  const parent = getIn(fm, path.slice(0, -1));
+  return parent !== null && typeof parent === 'object' && path[path.length - 1] in (parent as object) ? (parent as Record<string | number, unknown>) : null;
+}
+
+/** Rebuilds a mapping with its keys renamed or reordered in place, so the writer sees a rename or a move. */
+export function rebuild(obj: Record<string, unknown>, entries: [string, unknown][]): void {
+  for (const k of Object.keys(obj)) delete obj[k];
+  for (const [k, v] of entries) obj[k] = v;
+}
+
+/** Type store key: the plain name at the top level, the escaped dot path below it. */
+export function typeKey(path: KeyPath): string {
+  if (path.length === 1) return String(path[0]);
+  return path.map((k) => String(k).replace(/[\\.]/g, (c) => '\\' + c)).join('.');
+}
+
+/** Mappings and non-empty lists of mappings show as collapsible groups. */
+export function isGroupValue(v: unknown): boolean {
+  if (v === null || typeof v !== 'object') return false;
+  if (!Array.isArray(v)) return true;
+  return v.length > 0 && v.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x));
+}
+
+// Groups load on first use, so notes without nested properties never fetch the code.
+const NestedGroup = lazy(() => import('./NestedGroup'));
 
 function toList(value: unknown, type: PropertyType): string[] {
   return coerceValue(value, type) as string[];
@@ -84,7 +128,7 @@ interface AcInputProps {
 }
 
 /** Text input with a keyboard-navigable suggestion list. */
-function AcInput(p: AcInputProps): JSX.Element {
+export function AcInput(p: AcInputProps): JSX.Element {
   let el!: HTMLInputElement;
   let all: string[] | null = null;
   const [list, setList] = createSignal<string[]>([]);
@@ -414,67 +458,101 @@ function DateValue(p: ValueProps & { withTime: boolean }): JSX.Element {
   );
 }
 
-function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Element {
+export function Row(p: { ctx: Ctx; path: KeyPath; value: Accessor<unknown>; depth?: number }): JSX.Element {
   const { ctx } = p;
   let nameEl: HTMLInputElement | undefined;
   let valueCell!: HTMLDivElement;
 
+  const name = () => String(p.path[p.path.length - 1]);
+  const key = () => typeKey(p.path);
   const nested = () => isNestedValue(p.value());
   const type = createMemo<PropertyType>(
     () =>
-      ctx.sharedType(p.name) ??
-      ctx.overrides()[p.name] ??
-      inferType(p.name, p.value(), ctx.app.metadata.propertyNames().get(p.name)?.type),
+      ctx.sharedType(key()) ??
+      ctx.overrides()[key()] ??
+      inferType(name(), p.value(), (p.path.length === 1 ? ctx.app.metadata.propertyNames() : ctx.app.metadata.propertyPaths?.())?.get(key())?.type),
   );
 
   const setValue = (v: unknown) => {
-    const name = p.name;
+    const path = p.path;
     ctx.mutate(fm => {
-      if (name in fm) fm[name] = v;
+      const parent = parentOf(fm, path);
+      if (parent) parent[path[path.length - 1]] = v;
     });
   };
   const remove = () => {
-    const name = p.name;
-    ctx.setOverride(name, null);
+    const path = p.path;
+    ctx.setOverride(key(), null);
     ctx.mutate(fm => {
-      delete fm[name];
+      const parent = parentOf(fm, path);
+      if (!parent) return;
+      if (Array.isArray(parent)) parent.splice(path[path.length - 1] as number, 1);
+      else delete parent[path[path.length - 1]];
     });
+  };
+  const siblings = (): string[] => {
+    const parent = p.path.length === 1 ? ctx.data() : getIn(ctx.data(), p.path.slice(0, -1));
+    return parent && typeof parent === 'object' && !Array.isArray(parent) ? Object.keys(parent) : [];
   };
   const rename = (raw: string, el: HTMLInputElement) => {
     const next = raw.trim();
-    const old = p.name;
+    const old = name();
     if (!next || next === old) {
       el.value = old;
       return;
     }
-    if (hasKey(ctx.keys().filter(k => k !== old), next)) {
+    if (hasKey(siblings().filter(k => k !== old), next)) {
       ctx.app.ui.notice(`A property named "${next}" already exists`, { kind: 'error' });
       el.value = old;
       return;
     }
-    const override = ctx.overrides()[old];
-    ctx.setOverride(old, null);
-    if (override) ctx.setOverride(next, override);
+    const oldKey = key();
+    const override = ctx.overrides()[oldKey];
+    ctx.setOverride(oldKey, null);
+    if (override) ctx.setOverride(typeKey([...p.path.slice(0, -1), next]), override);
+    const path = p.path;
     ctx.mutate(fm => {
-      if (!(old in fm)) return;
-      const entries = Object.entries(fm);
-      for (const k of Object.keys(fm)) delete fm[k];
-      for (const [k, v] of entries) fm[k === old ? next : k] = v;
+      const parent = parentOf(fm, path);
+      if (!parent || Array.isArray(parent)) return;
+      rebuild(parent as Record<string, unknown>, Object.entries(parent).map(([k, v]) => [k === old ? next : k, v]));
     });
   };
   const changeType = (next: PropertyType) => {
-    const name = p.name;
-    ctx.setOverride(name, next);
-    ctx.setSharedType(name, next);
+    const k = key();
+    const path = p.path;
+    ctx.setOverride(k, next);
+    ctx.setSharedType(k, next);
     ctx.mutate(fm => {
-      if (name in fm) fm[name] = coerceValue(fm[name], next);
+      const parent = parentOf(fm, path);
+      if (parent) parent[path[path.length - 1]] = coerceValue(parent[path[path.length - 1]], next);
+    });
+  };
+  /** Moves the entry up or down among its siblings. */
+  const move = (delta: number) => {
+    const path = p.path;
+    ctx.mutate(fm => {
+      const parent = parentOf(fm, path);
+      if (!parent || Array.isArray(parent)) return;
+      const entries = Object.entries(parent);
+      const i = entries.findIndex(([k]) => k === path[path.length - 1]);
+      const j = i + delta;
+      if (i < 0 || j < 0 || j >= entries.length) return;
+      [entries[i], entries[j]] = [entries[j], entries[i]];
+      rebuild(parent as Record<string, unknown>, entries);
+    });
+  };
+  const toGroup = () => {
+    const path = p.path;
+    ctx.mutate(fm => {
+      const parent = parentOf(fm, path);
+      if (parent) parent[path[path.length - 1]] = {};
     });
   };
   const typeChoices = (): PropertyType[] => {
     const base: PropertyType[] = ['text', 'multitext', 'number', 'checkbox', 'date', 'datetime'];
-    const lower = p.name.toLowerCase();
-    if (lower === 'tags') base.push('tags');
-    if (lower === 'aliases') base.push('aliases');
+    const lower = name().toLowerCase();
+    if (p.path.length === 1 && lower === 'tags') base.push('tags');
+    if (p.path.length === 1 && lower === 'aliases') base.push('aliases');
     return base;
   };
   const openMenu = (e: MouseEvent) => {
@@ -500,20 +578,33 @@ function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Eleme
           nameEl?.select();
         }),
     });
+    const keys = siblings();
+    const at = keys.indexOf(name());
+    if (at > 0) items.push({ label: 'Move up', icon: 'arrow-up', onClick: () => move(-1) });
+    if (at >= 0 && at < keys.length - 1) items.push({ label: 'Move down', icon: 'arrow-down', onClick: () => move(1) });
+    if (!nested()) items.push({ label: 'Convert to group', icon: 'list-tree', onClick: toGroup });
     items.push({ label: 'Remove', icon: 'trash-2', danger: true, onClick: remove });
     ctx.app.ui.menu(items, e);
   };
 
   onMount(() => {
-    if (ctx.focusAfterMount.key !== p.name) return;
+    if (ctx.focusAfterMount.key !== key()) return;
     ctx.focusAfterMount.key = null;
     queueMicrotask(() => valueCell.querySelector<HTMLElement>('input, [tabindex]')?.focus());
   });
 
-  const vp = (): ValueProps => ({ ctx, name: p.name, value: p.value, set: setValue });
+  const vp = (): ValueProps => ({ ctx, name: key(), value: p.value, set: setValue });
 
   return (
-    <div class="pp-row" classList={{ 'pp-row-invalid': nested() }}>
+    <Show
+      when={!isGroupValue(p.value())}
+      fallback={
+        <Suspense>
+          <NestedGroup ctx={ctx} path={p.path} value={p.value} depth={p.depth ?? 0} actions={{ rename, remove, move, siblings }} />
+        </Suspense>
+      }
+    >
+    <div class="pp-row" classList={{ 'pp-row-invalid': nested() }} style={p.depth ? { '--pp-depth': p.depth } : undefined}>
       <Show
         when={!ctx.readOnly}
         fallback={
@@ -522,14 +613,14 @@ function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Eleme
           </span>
         }
       >
-        <button type="button" class="pp-type" aria-label={`Property type for ${p.name}`} onClick={openMenu}>
+        <button type="button" class="pp-type" aria-label={`Property type for ${key()}`} onClick={openMenu}>
           <Icon name={typeIcon(type())} size={14} />
         </button>
       </Show>
-      <Show when={!ctx.readOnly} fallback={<span class="pp-name pp-name-static">{p.name}</span>}>
+      <Show when={!ctx.readOnly} fallback={<span class="pp-name pp-name-static">{name()}</span>}>
         <AcInput
           class="pp-name"
-          value={p.name}
+          value={name()}
           items={ctx.nameSuggestions}
           ref={el => (nameEl = el)}
           onEnter={(v, el) => {
@@ -539,7 +630,7 @@ function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Eleme
           onBlur={(v, el) => rename(v, el)}
           onKey={(e, el) => {
             if (e.key === 'Escape') {
-              el.value = p.name;
+              el.value = name();
               el.blur();
             }
           }}
@@ -570,11 +661,13 @@ function Row(p: { ctx: Ctx; name: string; value: Accessor<unknown> }): JSX.Eleme
         </Show>
       </div>
     </div>
+    </Show>
   );
 }
 
-function DraftRow(p: { ctx: Ctx; onDone: () => void }): JSX.Element {
+export function DraftRow(p: { ctx: Ctx; parent?: KeyPath; depth?: number; onDone: () => void }): JSX.Element {
   const { ctx } = p;
+  const parent = p.parent ?? [];
   let done = false;
   const finish = (raw: string) => {
     if (done) return;
@@ -584,24 +677,28 @@ function DraftRow(p: { ctx: Ctx; onDone: () => void }): JSX.Element {
       p.onDone();
       return;
     }
-    if (hasKey(ctx.keys(), name)) {
+    const container = parent.length ? getIn(ctx.data(), parent) : ctx.data();
+    const taken = container && typeof container === 'object' && !Array.isArray(container) ? Object.keys(container) : ctx.keys();
+    if (hasKey(taken, name)) {
       ctx.app.ui.notice(`A property named "${name}" already exists`, { kind: 'error' });
       done = true;
       p.onDone();
       return;
     }
     done = true;
-    const known = ctx.app.metadata.propertyNames().get(name)?.type;
+    const key = typeKey([...parent, name]);
+    const known = (parent.length ? ctx.app.metadata.propertyPaths?.() : ctx.app.metadata.propertyNames())?.get(key)?.type;
     const type = inferType(name, null, known);
-    ctx.setOverride(name, type);
-    ctx.focusAfterMount.key = name;
+    ctx.setOverride(key, type);
+    ctx.focusAfterMount.key = key;
     ctx.mutate(fm => {
-      if (!(name in fm)) fm[name] = emptyValue(type);
+      const target = parent.length ? getIn(fm, parent) : fm;
+      if (target && typeof target === 'object' && !Array.isArray(target) && !(name in target)) (target as Record<string, unknown>)[name] = emptyValue(type);
     });
     p.onDone();
   };
   return (
-    <div class="pp-row">
+    <div class="pp-row" style={p.depth ? { '--pp-depth': p.depth } : undefined}>
       <span class="pp-type">
         <Icon name="text" size={14} />
       </span>
@@ -663,6 +760,7 @@ export function Properties(props: PropertiesProps): JSX.Element {
         .filter(name => !taken.includes(name.toLowerCase()));
     },
     focusAfterMount: { key: null },
+    data: () => parsed().data,
   };
 
   const handle: PropertiesHandle = {
@@ -680,15 +778,17 @@ export function Properties(props: PropertiesProps): JSX.Element {
 
   return (
     <div class="pp" classList={{ 'pp-readonly': !!props.readOnly }} ref={root}>
-      <button
-        type="button"
-        class="pp-header"
-        aria-expanded={!collapsed()}
-        onClick={() => setCollapsed(c => !c)}
-      >
-        <Icon name={collapsed() ? 'chevron-right' : 'chevron-down'} size={14} />
-        <span>Properties</span>
-      </button>
+      <Show when={!props.embedded}>
+        <button
+          type="button"
+          class="pp-header"
+          aria-expanded={!collapsed()}
+          onClick={() => setCollapsed(c => !c)}
+        >
+          <Icon name={collapsed() ? 'chevron-right' : 'chevron-down'} size={14} />
+          <span>Properties</span>
+        </button>
+      </Show>
       <Show when={!collapsed()}>
         <Show
           when={!parsed().error}
@@ -699,12 +799,12 @@ export function Properties(props: PropertiesProps): JSX.Element {
           }
         >
           <div class="pp-rows">
-            <For each={keys()}>{name => <Row ctx={ctx} name={name} value={() => parsed().data?.[name]} />}</For>
+            <For each={keys()}>{name => <Row ctx={ctx} path={[name]} value={() => parsed().data?.[name]} />}</For>
             <Show when={draft()}>
               <DraftRow ctx={ctx} onDone={() => setDraft(false)} />
             </Show>
           </div>
-          <Show when={!props.readOnly && !draft()}>
+          <Show when={!props.readOnly && !draft() && !props.embedded}>
             <button type="button" class="pp-add" onClick={() => handle.addProperty()}>
               <Icon name="plus" size={14} />
               <span>Add property</span>

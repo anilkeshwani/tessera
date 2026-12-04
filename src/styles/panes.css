@@ -1441,3 +1441,39 @@
 .is-mobile .fn-main {
   min-height: 44px;
 }
+
+.tg-row.is-drop-target {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tg-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.tg-choice-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-nested-row {
+  padding: 0 6px;
+}
+
+.pr-nested-row .pp {
+  margin: 0;
+}
+
+.pr-all-row.is-nested {
+  padding-left: calc(8px + var(--pr-depth, 1) * 16px);
+}
+
+.pr-all-row.is-nested .pr-all-name {
+  color: var(--text-muted);
+}

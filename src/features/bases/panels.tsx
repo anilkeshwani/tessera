@@ -12,6 +12,7 @@ import { PropertyPicker } from './HeaderMenu';
 import type { ColumnInfo } from './layout';
 import { PopItem, Popover } from './ui/Popover';
 import { CARD_SIZES, columnType, TYPE_ICONS, type ColumnType } from './viewOptions';
+import { setProp } from './values';
 
 type Opt = { id: string; label: string };
 
@@ -565,8 +566,7 @@ export function BulkEditPopover(props: { app: App; ctl: BaseController; anchor: 
     await Promise.all(
       props.paths.map((p) =>
         props.app.files.processFrontmatter(p, (fm) => {
-          if (v === undefined) delete fm[t.col.name];
-          else fm[t.col.name] = v;
+          setProp(fm, t.col.name, v);
         }),
       ),
     ).catch((e: Error) => props.app.ui.notice(`Could not update: ${e.message}`, { kind: 'error' }));

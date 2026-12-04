@@ -7,6 +7,7 @@ import { isoDay } from './editors';
 import { LinkValue, parsePropertyId, toStr, type ResultGroup, type Value } from './engine';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
 import { calcShortLabel, hashColor, sameProperty, tesseraOptions } from './viewOptions';
+import { setProp } from './values';
 
 const PAGE = 50;
 
@@ -75,8 +76,7 @@ export function BoardLayout(props: LayoutProps) {
       } else {
         const v = rawFor(lane.value);
         await props.app.files.processFrontmatter(path, (fm) => {
-          if (v === undefined) delete fm[k.name];
-          else fm[k.name] = v;
+          setProp(fm, k.name, v);
         });
       }
     } catch (e) {

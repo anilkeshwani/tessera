@@ -10,6 +10,7 @@ const toRaw = (l: LinkRef): RawLink => ({ path: l.path, subpath: l.subpath, disp
 export function createVaultSource(app: App): BaseDataSource {
   const { vault, metadata } = app;
   let types: Map<string, { type: string }> | null = null;
+  let paths: Map<string, { type: string }> | null = null;
   const assigned = propertyTypes(app);
   const record = (e: { path: string; name: string; stem: string; ext: string; stat: { size: number; ctime: number; mtime: number } }): FileRecord => ({
     path: e.path,
@@ -39,6 +40,6 @@ export function createVaultSource(app: App): BaseDataSource {
     backlinks: (p) => metadata.backlinks(p).map((b) => b.source),
     resolve: (text, from) => metadata.resolve(text, from),
     // A type assigned in the properties editor wins over the one inferred from values.
-    propertyType: (name) => assigned.get(name) ?? (types ??= metadata.propertyNames()).get(name)?.type,
+    propertyType: (name) => assigned.get(name) ?? (types ??= metadata.propertyNames()).get(name)?.type ?? (paths ??= metadata.propertyPaths?.() ?? new Map()).get(name)?.type,
   };
 }
