@@ -235,3 +235,20 @@ it('round-trips a view template under tessera without changing other view option
   expect(saved).toContain('# Synthetic base');
   expect(tesseraOptions(parseBase(saved).views[0])).toEqual({ template: 'Templates/Row.md', future: 7 });
 });
+
+describe('template path guard', () => {
+  it('reads only indexed Markdown notes inside the templates folder', async () => {
+    const { isTemplateNote } = await import('@/features/workflow/templates/createNote');
+    const known = new Set(['Templates/Daily.md', '.tessera/app.json', 'Templates/.hidden/x.md', 'Other/Note.md', 'Templates/data.json']);
+    const vault = { get: (p: string) => (known.has(p) ? ({ path: p } as never) : undefined) };
+    expect(isTemplateNote(vault, 'Templates', 'Templates/Daily.md')).toBe(true);
+    expect(isTemplateNote(vault, 'Templates', 'Other/Note.md')).toBe(false);
+    expect(isTemplateNote(vault, 'Templates', '.tessera/app.json')).toBe(false);
+    expect(isTemplateNote(vault, 'Templates', 'Templates/.hidden/x.md')).toBe(false);
+    expect(isTemplateNote(vault, 'Templates', 'Templates/data.json')).toBe(false);
+    expect(isTemplateNote(vault, 'Templates', 'Templates/../Other/Note.md')).toBe(false);
+    expect(isTemplateNote(vault, 'Templates', 'Templates/Missing.md')).toBe(false);
+    expect(isTemplateNote(vault, '', 'Other/Note.md')).toBe(true);
+    expect(isTemplateNote(vault, '', '.tessera/app.json')).toBe(false);
+  });
+});
