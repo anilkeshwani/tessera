@@ -169,3 +169,45 @@
   --chip-red-bg: color-mix(in srgb, var(--color-red) 18%, var(--bg-primary));
   --chip-red-text: color-mix(in srgb, var(--color-red) 45%, var(--text-normal));
 }
+
+/*
+ * Editor and reading-view additions from the design review (WP2). Values follow
+ * docs/DESIGN_REVIEW.md; the chrome package may fold them into the blocks above.
+ */
+:root {
+  --line-width: 40rem;
+  --radius-row: 6px;
+  --radius-pill: 999px;
+  --font-size-ui-xs: 11px;
+  --font-weight-strong: 600;
+  --z-sticky: 10;
+  --z-pane-overlay: 20;
+  --z-popover: 50;
+  --z-modal: 60;
+  --z-notice: 70;
+  --z-tooltip: 80;
+}
+
+/* Categorical chart palette (WP2): the extended colors over the page background, deeper in light, softer in dark. */
+:root,
+.theme-light {
+  --chart-1: color-mix(in srgb, var(--color-red) 70%, var(--bg-primary));
+  --chart-2: color-mix(in srgb, var(--color-orange) 70%, var(--bg-primary));
+  --chart-3: color-mix(in srgb, var(--color-yellow) 70%, var(--bg-primary));
+  --chart-4: color-mix(in srgb, var(--color-green) 70%, var(--bg-primary));
+  --chart-5: color-mix(in srgb, var(--color-cyan) 70%, var(--bg-primary));
+  --chart-6: color-mix(in srgb, var(--color-blue) 70%, var(--bg-primary));
+  --chart-7: color-mix(in srgb, var(--color-purple) 70%, var(--bg-primary));
+  --chart-8: color-mix(in srgb, var(--color-pink) 70%, var(--bg-primary));
+}
+
+.theme-dark {
+  --chart-1: color-mix(in srgb, var(--color-red) 55%, var(--bg-primary));
+  --chart-2: color-mix(in srgb, var(--color-orange) 55%, var(--bg-primary));
+  --chart-3: color-mix(in srgb, var(--color-yellow) 55%, var(--bg-primary));
+  --chart-4: color-mix(in srgb, var(--color-green) 55%, var(--bg-primary));
+  --chart-5: color-mix(in srgb, var(--color-cyan) 55%, var(--bg-primary));
+  --chart-6: color-mix(in srgb, var(--color-blue) 55%, var(--bg-primary));
+  --chart-7: color-mix(in srgb, var(--color-purple) 55%, var(--bg-primary));
+  --chart-8: color-mix(in srgb, var(--color-pink) 55%, var(--bg-primary));
+}
