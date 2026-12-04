@@ -14,6 +14,8 @@ it.each([
   'Before\n\n| A | B |\n| --- | --- |\n| #tag $x$ [^ref] | ==hi== |\n\nAfter',
   '> | A | B |\n> | --- | --- |\n> | 1 | *two* |',
   '- | A | B |\n  | --- | --- |\n  | 1 | 2 |',
+  '- > | A | B |\n  > | --- | --- |\n  > | value | other |',
+  '> - > | A | B |\n>   > | --- | --- |\n>   > | value | other |',
   '| A | B |\n| --- | --- |\n||\n| one |\n| too | many | cells |',
   'A | B\n---|---\nfirst | second',
   'Paragraph\nA | B\n---|---\n1 | 2',

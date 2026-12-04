@@ -61,4 +61,34 @@ test('table typing on a synthetic 10,000-note vault @perf', async ({ app: page }
     await page.getByRole('menuitem', { name: 'Keep first column visible', exact: true }).click();
     expect((await body.boundingBox())!.x).toBeGreaterThanOrEqual((await reading.boundingBox())!.x);
   }
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.vault.create('Timing pear.svg', new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>'));
+    await app.vault.create('Table image timing.md', '| Image | Value |\n| --- | --- |\n' + Array.from({ length: 10 }, (_, row) => `| ![Pear](Timing%20pear.svg) | value ${row} |`).join('\n'));
+    await app.workspace.openFile('Table image timing.md', { state: { mode: 'live' } });
+    await app.workspace.openFile('Table image timing.md', { target: 'split-right', state: { mode: 'live' } });
+  });
+  await expect(page.locator('.lp-table-widget')).toHaveCount(2);
+  await expect(page.locator('.lp-table-widget img')).toHaveCount(20);
+  const remote = page.locator('.lp-table-widget').nth(1).locator('.lp-cell[data-row="0"][data-col="1"]');
+  await remote.click(); await page.waitForTimeout(1200);
+  const split = await remote.evaluate(async el => {
+    const app = window.__tessera!, main = app.workspace.activeEditor()!.cm;
+    const nested = (main.constructor as unknown as { findFromDOM(el: HTMLElement): typeof main }).findFromDOM(el.querySelector<HTMLElement>('.cm-content')!);
+    const original = app.vault.resourceUrl, times: number[] = [];
+    let requests = 0; app.vault.resourceUrl = function(path) { requests++; return original.call(this, path); };
+    try {
+      for (let i = 0; i < 60; i++) {
+        const t = performance.now(); nested.dispatch(nested.state.replaceSelection('x'), { userEvent: 'input.type' });
+        for (const leaf of app.workspace.leavesForFile('Table image timing.md')) {
+          const view = leaf.editor!.cm; (view as unknown as { measure(): void }).measure(); void view.dom.offsetHeight;
+        }
+        times.push(performance.now() - t);
+        if (i % 10 === 9) await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      times.sort((a, b) => a - b); return { median: times[30], p90: times[54], max: times[59], resourceRequests: requests };
+    } finally { app.vault.resourceUrl = original; }
+  });
+  console.log('TABLE SPLIT TIMING', JSON.stringify(split));
+  expect(split.p90).toBeLessThan(16.7); expect(split.resourceRequests).toBe(0);
 });

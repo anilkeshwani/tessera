@@ -178,6 +178,83 @@ test('updates reading-view checkboxes and preserves CRLF on disk', async ({ app:
   const text = await page.evaluate(p => window.__tessera!.vault.read(p), NOTE); expect(text.replace(/\r\n/g, '')).not.toContain('\n');
 });
 
+test('maps reading tasks through edits in another pane without restoring stale text', async ({ app: page }) => {
+  const original = SOURCE.replace('Apple', '[ ] gather');
+  await start(page, original);
+  await page.evaluate(async p => {
+    await window.__tessera!.workspace.openFile(p, { target: 'split-right' });
+    window.__tessera!.commands.execute('editor:toggle-reading');
+  }, NOTE);
+  await expect(page.locator('.md-reading .lp-cell-task')).toHaveCount(1);
+  const result = await page.evaluate(p => {
+    const editor = window.__tessera!.workspace.leavesForFile(p).find(leaf => leaf.editor)!.editor!;
+    const checkbox = document.querySelector<HTMLInputElement>('.md-reading .lp-cell-task')!;
+    const at = editor.getValue().indexOf('Value');
+    editor.cm.dispatch({ changes: [{ from: 0, insert: 'Inserted paragraph.\n\n' }, { from: at, to: at + 5, insert: 'Quantity' }] });
+    const before = editor.getValue(); checkbox.click(); const after = editor.getValue();
+    editor.undo(); return { before, after, undone: editor.getValue() };
+  }, NOTE);
+  expect(result.before).toBe('Inserted paragraph.\n\n' + original.replace('Value', 'Quantity'));
+  expect(result.after).toBe(result.before.replace('[ ]', '[x]'));
+  expect(result.undone).toBe(result.before);
+});
+
+test('preserves mixed HTML and Markdown clipboard content', async ({ app: page, context }) => {
+  await start(page);
+  await page.evaluate(() => { const v = window.__tessera!.workspace.activeEditor()!.cm; v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus(); });
+  await paste(page, 'Introduction\nA\tB\nConclusion', '<p>Introduction</p><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><p>Conclusion</p>');
+  expect(await value(page)).toContain('Introduction'); expect(await value(page)).toContain('Conclusion');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const clipboard = '| A | B |\n| --- | --- |\n| one | two |\nKeep | this | SECRET';
+  await page.evaluate(async text => {
+    const v = window.__tessera!.workspace.activeEditor()!.cm;
+    v.dispatch({ changes: { from: v.state.doc.length, insert: '\n\n' }, selection: { anchor: v.state.doc.length + 2 } }); v.focus(); await navigator.clipboard.writeText(text);
+  }, clipboard);
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(() => value(page)).toContain(clipboard);
+});
+
+test('preserves image DOM and resources when another pane edits a cell', async ({ app: page }) => {
+  const table = '| Image | Value |\n| --- | --- |\n' + Array.from({ length: 10 }, (_, row) => `| ![Pear](Table%20image.svg) | value ${row} |`).join('\n');
+  await start(page);
+  await page.evaluate(async ({ path, table }) => {
+    const app = window.__tessera!;
+    await app.vault.create('Table image.svg', new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>'));
+    app.workspace.activeEditor()!.setValue(table);
+    await app.workspace.openFile(path, { target: 'split-right' });
+  }, { path: NOTE, table });
+  await expect(page.locator('.lp-table-widget')).toHaveCount(2);
+  await expect(page.locator('.lp-table-widget').first().locator('img')).toHaveCount(10);
+  for (const editing of [false, true]) {
+    const first = page.locator('.lp-table-widget').first();
+    if (editing) await first.locator('.lp-cell[data-row="1"][data-col="1"]').click();
+    const result = await first.evaluate(async (root, { path, editing }) => {
+      const app = window.__tessera!, original = app.vault.resourceUrl, images = [...root.querySelectorAll('img')];
+      let requests = 0; app.vault.resourceUrl = function(path) { requests++; return original.call(this, path); };
+      try {
+        const editor = app.workspace.leavesForFile(path)[1].editor!, text = editor.getValue(), at = text.indexOf(editing ? 'changed 0' : 'value 0');
+        editor.cm.dispatch({ changes: { from: at, to: at + (editing ? 9 : 7), insert: editing ? 'changed again' : 'changed 0' } });
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        return { requests, images: images.length, preserved: images.every((image, i) => root.querySelectorAll('img')[i] === image) };
+      } finally { app.vault.resourceUrl = original; }
+    }, { path: NOTE, editing });
+    expect(result.images).toBe(10); expect(result.requests).toBe(0); expect(result.preserved).toBe(true);
+    await expect(first.locator('.lp-cell[data-row="0"][data-col="1"]')).toHaveText(editing ? 'changed again' : 'changed 0');
+  }
+});
+
+test('edits blockquote tables inside list items without losing prefixes', async ({ app: page }) => {
+  await start(page, '- > | A | B |\n  > | --- | --- |\n  > | value | other |');
+  await expect(cell(page, -1, 0)).toHaveText('A'); await expect(cell(page, 0, 1)).toHaveText('other');
+  await replace(page, 0, 1, 'edited'); await page.keyboard.press('Escape');
+  await command(page, 'row-after'); await page.keyboard.press('Escape');
+  const text = await value(page);
+  expect(text.split('\n').map(line => line.slice(0, line.indexOf('|')))).toEqual(['- > ', '  > ', '  > ', '  > ']);
+  expect(text).toContain('edited');
+  await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-reading'));
+  await expect(page.locator('.md-reading .lp-cell[data-row="0"][data-col="1"]')).toHaveText('edited');
+});
+
 test('renders nested tables and preserves prefixes after edits', async ({ app: page }) => {
   await start(page, '# Nested\n\n> [!note] Fruit\n> | Name | Count |\n> | --- | --- |\n> | Pear | 2 |\n\n- | Name | Count |\n  | --- | --- |\n  | Plum | 3 |\n');
   await expect(page.locator('.lp-table-widget')).toHaveCount(2);

@@ -49,6 +49,7 @@ export interface TableHost {
   view?: EditorView;
   reading?: boolean;
   footnotes?: ReadonlyMap<string, number>;
+  toggleTask?(cell: Cell, offset: number, checked: boolean): void;
 }
 
 export function tableControllerFor(view: EditorView): TableController | undefined {
@@ -56,11 +57,18 @@ export function tableControllerFor(view: EditorView): TableController | undefine
 }
 
 export class TableWidget extends WidgetType {
-  constructor(readonly text: string) { super(); }
+  private model: TableModel | null | undefined;
+  constructor(readonly text: string, private parse = () => parseTable(text)) { super(); }
   eq(other: TableWidget): boolean { return other.text === this.text; }
   get estimatedHeight(): number { return -1; }
-  updateDOM(dom: TableElement): boolean { return dom.tableController?.update(this.text) ?? false; }
+  updateDOM(dom: TableElement): boolean {
+    if (dom.tableController?.text === this.text) return true;
+    this.model ??= this.parse();
+    return dom.tableController?.update(this.text, this.model) ?? false;
+  }
   toDOM(view: EditorView): HTMLElement {
+    this.model ??= this.parse();
+    if (!this.model) { const source = document.createElement('div'); source.textContent = this.text; return source; }
     let ctl: TableController;
     const host: TableHost = {
       app: ctxOf(view.state).app, path: () => ctxOf(view.state).path(), position: () => view.posAtDOM(ctl.wrap), view,
@@ -72,7 +80,7 @@ export class TableWidget extends WidgetType {
         view.dispatch({ selection: { anchor: before ? Math.max(0, host.position() - 1) : Math.min(end + 1, view.state.doc.length) } }); view.focus();
       },
     };
-    ctl = new TableController(this.text, host);
+    ctl = new TableController(this.text, host, this.model);
     return ctl.wrap;
   }
   destroy(dom: TableElement): void { dom.tableController?.destroy(); }
@@ -110,9 +118,10 @@ export class TableController {
   private dragging: { kind: 'row' | 'column'; at: number } | null = null;
   private selecting = false;
   private resizing: { col: number; x: number; width: number; button: HTMLElement } | null = null;
+  private imageResources = new Map<string, { stamp: number | undefined; url: Promise<string> }>();
 
-  constructor(public text: string, readonly host: TableHost) {
-    this.model = parseTable(text)!;
+  constructor(public text: string, readonly host: TableHost, model: TableModel) {
+    this.model = model;
     this.wrap.className = 'lp-table-widget'; this.wrap.tableController = this;
     this.widths = tableViewState(host.app, host.path(), 0, this.model.header);
     this.scroller.className = 'lp-table-scroll'; this.scroller.tabIndex = -1;
@@ -164,9 +173,10 @@ export class TableController {
   private cellAt({ row, col }: Cell): HTMLElement | null { return this.table.querySelector(`.lp-cell[data-row="${row}"][data-col="${col}"]`); }
   private clamp(p: Cell): Cell { return { row: Math.max(-1, Math.min(this.model.rows.length - 1, p.row)), col: Math.max(0, Math.min(this.model.header.length - 1, p.col)) }; }
 
-  update(text: string): boolean {
+  update(text: string, model = parseTable(text)): boolean {
     if (text === this.text) return true;
-    const model = parseTable(text); if (!model) return false;
+    if (!model) return false;
+    const previous = this.model;
     const shapeChanged = model.header.length !== this.model.header.length || model.rows.length !== this.model.rows.length;
     const editing = shapeChanged && this.editing && this.editor?.hasFocus ? { ...this.editing, selection: this.editor.state.selection.main, cells: this.editing.row < 0 ? this.model.header : this.model.rows[this.editing.row], header: this.model.header[this.editing.col].trim() } : null;
     this.text = text; this.model = model;
@@ -194,12 +204,14 @@ export class TableController {
         this.editor.dispatch({ changes: { from: a, to: b, insert: value.slice(a, c) }, annotations: Transaction.addToHistory.of(false) });
         this.syncing = false;
       }
-      // Keep the focused editor and refresh peers even when a remote edit touches another cell.
-      for (const cell of this.table.querySelectorAll<HTMLElement>('.lp-cell')) {
-        if (cell.contains(this.editor.dom)) continue;
-        this.fill(cell, this.value({ row: Number(cell.dataset.row), col: Number(cell.dataset.col) }));
-      }
-    } else this.render();
+    }
+    for (const cell of this.table.querySelectorAll<HTMLElement>('.lp-cell')) {
+      const p = { row: Number(cell.dataset.row), col: Number(cell.dataset.col) };
+      if (previous.aligns[p.col] !== model.aligns[p.col]) cell.parentElement!.style.textAlign = model.aligns[p.col] ?? '';
+      if (this.editor && cell.contains(this.editor.dom)) continue;
+      const old = (p.row < 0 ? previous.header : previous.rows[p.row])?.[p.col] ?? '';
+      if (old !== this.value(p)) this.fill(cell, this.value(p));
+    }
     return true;
   }
 
@@ -367,7 +379,15 @@ export class TableController {
       const source = img.dataset.src ?? img.getAttribute('src') ?? '';
       const path = this.host.app?.metadata.resolve(source, this.host.path());
       if (!path) continue;
-      void this.host.app!.vault.resourceUrl(path).then(url => {
+      const app = this.host.app!, stamp = app.vault.get(path)?.stat.mtime;
+      let resource = this.imageResources.get(path);
+      if (!resource || resource.stamp !== stamp) {
+        resource = { stamp, url: app.vault.resourceUrl(path) }; this.imageResources.set(path, resource);
+        const pending = resource;
+        void resource.url.catch(() => { if (this.imageResources.get(path) === pending) this.imageResources.delete(path); });
+        if (this.imageResources.size > 256) this.imageResources.delete(this.imageResources.keys().next().value!);
+      }
+      void resource.url.then(url => {
         if (this.dead || !cell.contains(img)) return;
         const image = document.createElement('img'); image.src = url; image.alt = img.dataset.alias ?? img.getAttribute('alt') ?? source; img.replaceWith(image);
       }).catch(() => { if (!this.dead && cell.contains(img)) img.setAttribute('title', 'Image unavailable'); });
@@ -397,6 +417,7 @@ export class TableController {
       const cb = target.closest<HTMLInputElement>('.lp-cell-task');
       if (cb) {
         e.stopPropagation(); const p = { row, col }, text = this.value(p), at = Number(cb.dataset.taskOffset) + 1;
+        if (this.host.toggleTask) { cb.checked = text[at] !== ' '; this.host.toggleTask(p, at, !cb.checked); return; }
         this.commit(setCell(this.model, row, col, text.slice(0, at) + (cb.checked ? 'x' : ' ') + text.slice(at + 1))); return;
       }
       const link = target.closest<HTMLAnchorElement>('a');
@@ -532,5 +553,6 @@ export class TableController {
   destroy(): void {
     this.dead = true; this.resizeObserver?.disconnect(); cancelAnimationFrame(this.frame); this.offSettings?.(); this.editor?.destroy(); this.editor = null;
     this.scroller.removeEventListener('scroll', this.scroll); this.wrap.tableController = undefined;
+    this.imageResources.clear();
   }
 }

@@ -1,4 +1,4 @@
-import { emptyTable, sanitizeCell, serializeTable, parseTable, type TableModel } from '../logic/tableModel';
+import { emptyTable, sanitizeCell, serializeTable, parseTable, splitRow, type TableModel } from '../logic/tableModel';
 
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
@@ -21,7 +21,12 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
 export function clipboardCells(plain: string, html = ''): string[][] | null {
   if (/<table[\s>]/i.test(html)) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const table = doc.querySelector('table');
+    const tables = doc.querySelectorAll('table'), table = tables[0];
+    // Clipboard wrappers and comments carry no content; siblings must stay on the ordinary paste path.
+    const onlyTable = (node: Node): boolean => node === table || node.nodeType === 8
+      || node.nodeType === 3 && !node.textContent?.trim()
+      || node.nodeType === 1 && (node as Element).contains(table) && [...node.childNodes].every(onlyTable);
+    if (tables.length !== 1 || !onlyTable(doc.body)) return null;
     if (table) {
       const rows: string[][] = [];
       for (const [r, tr] of [...table.rows].entries()) {
@@ -43,7 +48,14 @@ export function clipboardCells(plain: string, html = ''): string[][] | null {
     }
   }
   const markdown = plain.includes('|') ? parseTable(plain) : null;
-  if (markdown) return [markdown.header, ...markdown.rows];
+  if (markdown) {
+    const lines = plain.replace(/\r\n?/g, '\n').trimEnd().split('\n');
+    if (!lines.every((line, i) => {
+      const content = line.slice(markdown.format!.prefixes[i].length);
+      return content.includes('|') && splitRow(content).length === markdown.header.length;
+    })) return null;
+    return [markdown.header, ...markdown.rows];
+  }
   const delimiter = plain.includes('\t') ? '\t' : ',';
   const rows = parseDelimited(plain, delimiter);
   if (rows.length < 2 && delimiter !== '\t') return null;

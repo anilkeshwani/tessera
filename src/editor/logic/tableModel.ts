@@ -9,7 +9,7 @@ export interface TableModel {
   format?: { original: string; delimiters: string[]; prefixes: string[]; lineBreak: string; tail: string; edited?: boolean };
 }
 
-const PREFIX_RE = /^[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|\d+[.)])[ \t]+)?/;
+const PREFIX_RE = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d+[.)])[ \t]+)*/;
 const DELIMITER_CELL_RE = /^:?-+:?$/;
 
 /** Splits on unescaped pipes. `\|` stays in the cell text so `[[Note\|alias]]` survives a round trip. */
@@ -37,23 +37,20 @@ export function splitRow(line: string): string[] {
   return cells.map((c) => c.trim());
 }
 
-function stripPrefix(line: string): string {
-  return line.slice(PREFIX_RE.exec(line)![0].length);
-}
-
 function fit<T>(cells: T[], n: number, fill: () => T): T[] {
   const out = cells.slice(0, n);
   while (out.length < n) out.push(fill());
   return out;
 }
 
-export function parseTable(text: string): TableModel | null {
+export function parseTable(text: string, sourcePrefixes?: readonly string[]): TableModel | null {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
   if (lines.length < 2) return null;
-  const prefix = PREFIX_RE.exec(lines[0])![0];
-  const header = splitRow(stripPrefix(lines[0]));
-  const delimiter = splitRow(stripPrefix(lines[1]));
+  const prefixes = lines.map((line, i) => sourcePrefixes?.[i] ?? PREFIX_RE.exec(line)![0]);
+  const prefix = prefixes[0];
+  const header = splitRow(lines[0].slice(prefix.length));
+  const delimiter = splitRow(lines[1].slice(prefixes[1].length));
   if (delimiter.length === 0 || !delimiter.every((c) => DELIMITER_CELL_RE.test(c))) return null;
   // Without a pipe a one-column "table" is a setext heading.
   if (delimiter.length === 1 && !lines[1].includes('|')) return null;
@@ -66,10 +63,31 @@ export function parseTable(text: string): TableModel | null {
   });
   const rows = lines
     .slice(2)
-    .map(stripPrefix)
+    .map((line, i) => line.slice(prefixes[i + 2].length))
     .filter((l) => l.trim() !== '')
     .map((l) => fit(splitRow(l), cols, () => ''));
-  return { header, aligns, rows, prefix, format: { original: text, delimiters: delimiter, prefixes: lines.map(l => PREFIX_RE.exec(l)![0]), lineBreak: text.includes('\r\n') ? '\r\n' : '\n', tail: /(?:\r?\n)+$/.exec(text)?.[0] ?? '' } };
+  return { header, aligns, rows, prefix, format: { original: text, delimiters: delimiter, prefixes, lineBreak: text.includes('\r\n') ? '\r\n' : '\n', tail: /(?:\r?\n)+$/.exec(text)?.[0] ?? '' } };
+}
+
+export function tableCellRange(text: string, model: TableModel, row: number, col: number): { from: number; to: number } | null {
+  const lines = text.split('\n'), index = row < 0 ? 0 : row + 2, line = lines[index];
+  if (line === undefined) return null;
+  const base = lines.slice(0, index).reduce((n, line) => n + line.length + 1, 0);
+  let start = model.format?.prefixes[index]?.length ?? model.prefix.length;
+  while (/\s/.test(line[start] ?? '') && start < line.length) start++;
+  if (line[start] === '|') start++;
+  let column = 0;
+  for (let i = start; i <= line.length; i++) {
+    if (line[i] === '\\' && i + 1 < line.length) { i++; continue; }
+    if (i < line.length && line[i] !== '|') continue;
+    if (column++ === col) {
+      while (start < i && /\s/.test(line[start])) start++;
+      let end = i; while (end > start && /\s/.test(line[end - 1])) end--;
+      return { from: base + start, to: base + end };
+    }
+    start = i + 1;
+  }
+  return null;
 }
 
 function charWidth(cp: number): number {
@@ -134,7 +152,7 @@ export function serializeTable(m: TableModel, options: { align?: boolean; force?
   const rows = t.rows.map(r => r.map(sanitizeCell));
   const widths = header.map((h, i) => Math.max(3, displayWidth(h), t.format?.delimiters[i]?.length ?? 0));
   if (options.align !== false) for (const row of rows) row.forEach((c, i) => widths[i] = Math.max(widths[i], displayWidth(c)));
-  const continuation = t.prefix.replace(/(?:[-+*]|\d+[.)])[ \t]+$/, m => ' '.repeat(m.length));
+  const continuation = t.prefix.replace(/(?:[-+*]|\d+[.)])[ \t]+/g, m => ' '.repeat(m.length));
   const prefix = (i: number) => t.format?.prefixes[i] ?? (i ? continuation : t.prefix);
   const line = (cells: string[], i: number) => prefix(i) + '| ' + cells.map((c, j) => options.align === false ? c : padCell(c, widths[j], t.aligns[j])).join(' | ') + ' |';
   const delimiter = prefix(1) + '| ' + widths.map((w, i) => {
