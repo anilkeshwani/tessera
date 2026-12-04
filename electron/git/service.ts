@@ -165,10 +165,15 @@ export class GitService {
    */
   private async localDriverOverrides(r: Repo): Promise<string[]> {
     const cfg = path.join(r.commonDir, 'config');
-    const stamp = async (f: string) => (await fs.promises.stat(f).catch(() => null))?.mtimeMs ?? 0;
+    const stamp = async (f: string) => {
+      const st = await fs.promises.stat(f).catch(() => null);
+      return st ? `${st.dev}.${st.ino}.${st.size}.${st.mtimeMs}` : '0';
+    };
+    // Each worktree has its own config.worktree, so the list is cached per worktree.
+    const cacheKey = `${r.commonDir}\0${r.gitDir}`;
     // config.worktree applies when extensions.worktreeConfig is set; it lives in this worktree's git dir.
     const mtime = (await stamp(cfg)) + ':' + (await stamp(path.join(r.gitDir, 'config.worktree'))) + ':' + (await stamp(path.join(r.commonDir, 'config.worktree')));
-    const c = this.driverCache.get(cfg);
+    const c = this.driverCache.get(cacheKey);
     if (c && c.mtime === mtime) return c.args;
     const git = await this.need();
     const res = await git.run({
@@ -195,8 +200,8 @@ export class GitService {
     }
     const args = [...names].flatMap((n) => [`filter.${n}.clean=`, `filter.${n}.smudge=`, `filter.${n}.process=`, `filter.${n}.required=false`]);
     // An included file can change without touching the files stamped above, so such repositories are listed on every read.
-    if (includes) this.driverCache.delete(cfg);
-    else this.driverCache.set(cfg, { mtime, args });
+    if (includes) this.driverCache.delete(cacheKey);
+    else this.driverCache.set(cacheKey, { mtime, args });
     return args;
   }
 
