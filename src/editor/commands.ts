@@ -28,6 +28,7 @@ import { openHeadingPicker } from './headingPicker';
 import { markdownToHtml } from './render/render';
 import { readingFindFor, type ReadingFindHost } from './view/readingFindHost';
 import type { EditorFeatureContext } from './view/context';
+import { propertiesCollapsed, rememberProperties } from './properties/propertyDisplayState';
 
 type EditorCommandOpts = { icon?: string; hidden?: boolean; allowDefault?: boolean };
 
@@ -250,6 +251,25 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
       return folded ? unfoldCode(v) : foldCode(v);
     }, { icon: 'chevrons-down-up' }),
     ec('add-property', 'Add file property', addProperty, { icon: 'list-plus' }),
+    {
+      id: 'editor:toggle-properties', name: 'Toggle properties', icon: 'list-checks',
+      check(checking) {
+        const leaf = activeMarkdownLeaf(app);
+        if (!leaf || ((leaf.viewState().state as MarkdownViewState | undefined)?.mode ?? app.settings.store.editor.defaultMode) === 'source') return false;
+        const path = leaf.viewState().file!;
+        if (!fx.docs.get(path)?.text().startsWith('---')) return false;
+        if (!checking) {
+          const root = document.querySelector(`[data-leaf="${CSS.escape(leaf.id)}"] .pp`);
+          if (root?.classList.contains('pp-margin')) return true;
+          const mode = app.settings.store.editor.properties;
+          if (mode === 'hidden' || mode === 'source') {
+            rememberProperties(app, path, false);
+            app.settings.set('editor', 'properties', 'collapsed');
+          } else rememberProperties(app, path, !propertiesCollapsed(app, path));
+        }
+        return true;
+      },
+    },
     ec('follow-link', 'Follow link under cursor', followLink('current'), { icon: 'external-link' }),
     ec('follow-link-new-tab', 'Open link under cursor in new tab', followLink('tab'), { icon: 'external-link' }),
     ec('follow-link-split', 'Open link under cursor to the right', followLink('split-right'), { icon: 'columns-2' }),

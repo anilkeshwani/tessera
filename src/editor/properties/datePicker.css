@@ -1,0 +1,46 @@
+:where(:root) { --pp-picker-width: 288px; --pp-picker-mobile-width: 320px; }
+.pp-datepicker {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--pp-picker-width);
+  max-width: calc(100vw - var(--space-4));
+  padding: var(--space-3);
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  color: var(--text-normal);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-m);
+  font: var(--font-size-ui) var(--font-interface);
+}
+.pp-datepicker button, .pp-date-input {
+  min-width: 0;
+  min-height: var(--control-height);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: var(--space-1);
+}
+.pp-date-input { width: 100%; box-sizing: border-box; border-color: var(--border); background: var(--bg-primary); }
+.pp-datepicker button { cursor: pointer; }
+.pp-datepicker button:hover { background: var(--bg-hover); }
+.pp-datepicker :is(button, input):focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: calc(-1 * var(--focus-ring-width)); }
+.pp-date-label, .pp-cal-month { font-family: var(--font-heading); }
+.pp-cal-head, .pp-cal-foot, .pp-cal-time { display: flex; align-items: center; gap: var(--space-1); }
+.pp-cal-month { flex: 1; }
+.pp-cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
+.pp-cal-week [role='columnheader'], .pp-cal-day.is-out { color: var(--text-muted); }
+.pp-cal-week [role='columnheader'] { padding: var(--space-1) 0; font-size: var(--font-size-ui-small); }
+.pp-datepicker .pp-cal-day[aria-selected='true'] { background: var(--accent-soft); color: var(--text-normal); border-color: var(--accent); }
+.pp-cal-day[aria-current='date'] { font-weight: var(--font-weight-strong); text-decoration: underline; }
+.pp-cal-foot { justify-content: space-between; }
+.pp-date-error { color: var(--text-error); font-size: var(--font-size-ui-small); }
+.is-mobile .pp-datepicker :is(button, input) { min-height: var(--space-10); }
+.is-mobile .pp-datepicker { width: var(--pp-picker-mobile-width); padding: var(--space-2); }
+.is-mobile .pp-datepicker button { min-width: var(--space-10); }

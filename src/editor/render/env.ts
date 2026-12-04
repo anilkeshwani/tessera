@@ -10,7 +10,7 @@ export interface RenderEnv {
   resolveLink?: (path: string) => boolean;
   /** Added to every emitted `data-line`. */
   lineOffset?: number;
-  frontmatter?: 'visible' | 'hidden' | 'source';
+  frontmatter?: 'visible' | 'collapsed' | 'hidden' | 'source';
   /** No interactive affordances (copy buttons, collapse toggles, heading anchors). */
   static?: boolean;
 

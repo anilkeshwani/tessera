@@ -1,3 +1,4 @@
+import { DateText } from '@/editor/properties/DateField';
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from '@/ui/primitives';
 import { deletePaths } from '@/features/core/fileActions';
@@ -563,7 +564,7 @@ export function TableLayout(props: LayoutProps) {
   const sumCell = (s: SummaryResult | undefined, info: ColumnInfo) => (
     <Show when={s && s.value !== null}>
       <span class="db-calc-label">{calcShortLabel(s!.name)}</span>
-      <span class="db-calc-value">{summaryText(s, info)}</span>
+      <span class="db-calc-value">{summaryText(s, info, props.app)}</span>
     </Show>
   );
 
@@ -676,7 +677,7 @@ export function TableLayout(props: LayoutProps) {
         <div class="db-group-head" style={{ width: `${GUTTER + firstW()}px` }}>
           <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(p.item.key)}>
             <Icon name="chevron-right" size={14} class={`db-group-chevron${!p.item.collapsed ? ' is-open' : ''}`} />
-            <Show when={chipLike() && g.key !== null} fallback={<span class="db-group-label">{g.label}</span>}>
+            <Show when={chipLike() && g.key !== null} fallback={<span class="db-group-label"><Show when={g.key instanceof Date} fallback={g.label}><DateText app={props.app} value={g.key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
               <Chip label={g.label} color={groupInfo()?.color(g.label) ?? 'gray'} />
             </Show>
             <span class="db-group-count">{g.rows.length}</span>

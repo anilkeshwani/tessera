@@ -1,3 +1,4 @@
+import { DateText } from '@/editor/properties/DateField';
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { Icon } from '@/ui/primitives';
 import { dirname, joinPath, basename } from '@/core/path';
@@ -121,7 +122,7 @@ export function BoardLayout(props: LayoutProps) {
       >
         <header class="db-lane-head">
           <button type="button" class="db-lane-toggle" aria-expanded={isOpen()} title={isOpen() ? undefined : 'Show this group'} onClick={() => empty() && toggleLane(p.lane.key)}>
-            <Show when={chipLike() && p.lane.value !== null} fallback={<span class="db-group-label">{p.lane.label}</span>}>
+            <Show when={chipLike() && p.lane.value !== null} fallback={<span class="db-group-label"><Show when={p.lane.value instanceof Date} fallback={p.lane.label}><DateText app={props.app} value={p.lane.value} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
               <Chip label={p.lane.label} color={groupInfo()?.color(p.lane.label) ?? hashColor(p.lane.label)} />
             </Show>
             <span class="db-group-count">{rows().length}</span>
@@ -174,7 +175,7 @@ export function BoardLayout(props: LayoutProps) {
                 <Show when={p.lane.group?.summaries[info.index]}>
                   <div class="db-lane-calc">
                     <span class="db-calc-label">{info.col.label} {calcShortLabel(p.lane.group!.summaries[info.index]!.name)}</span>
-                    <span class="db-calc-value">{summaryText(p.lane.group!.summaries[info.index], info)}</span>
+                    <span class="db-calc-value">{summaryText(p.lane.group!.summaries[info.index], info, props.app)}</span>
                   </div>
                 </Show>
               )}

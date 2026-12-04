@@ -83,14 +83,15 @@ test.describe('database inline editing', () => {
   });
 
   test('date cells use the date picker', async ({ app: page }) => {
+    await page.evaluate(() => window.__tessera!.settings.set('editor', 'dateFormat', 'YYYY-MM-DD'));
     await cell(page, 'Quoted', 'due').click();
     await page.keyboard.press('Enter');
-    const input = page.locator('.db-datepicker input[aria-label="Date"]');
+    const input = page.locator('.pp-datepicker input[aria-label="Date"]');
     await expect(input).toHaveValue('2026-06-01');
     await input.fill('2026-07-04');
     await input.press('Enter');
     await expectOneLineChanged(page, /^due: 2026-07-04$/m);
-    await expect(cell(page, 'Quoted', 'due')).toContainText('Jul 4, 2026');
+    await expect(cell(page, 'Quoted', 'due')).toContainText('2026-07-04');
   });
 
   test('select cells pick or create an option', async ({ app: page }) => {

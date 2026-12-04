@@ -2,8 +2,11 @@ import { createSignal, For, Show } from 'solid-js';
 import type { PropertyType } from '@/core/metadata/types';
 import { Icon } from '@/ui/Icon';
 import { coerceValue, isListType } from './typeLogic';
+import type { App } from '@/core/app';
+import { DateField } from '@/editor/properties/DateField';
 
 interface EditorProps {
+  app: App;
   value: unknown;
   type: PropertyType;
   onCommit: (value: unknown) => void;
@@ -90,6 +93,7 @@ function ScalarEditor(props: EditorProps) {
     return asText(v);
   };
   return (
+    <Show when={props.type === 'date' || props.type === 'datetime'} fallback={
     <input
       class="pr-input"
       type={htmlType()}
@@ -100,5 +104,8 @@ function ScalarEditor(props: EditorProps) {
       onChange={(e) => props.onCommit(coerceValue(e.currentTarget.value, props.type))}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
     />
+    }>
+      <DateField app={props.app} value={props.value} withTime={props.type === 'datetime'} label={props.label} onChange={props.onCommit} />
+    </Show>
   );
 }

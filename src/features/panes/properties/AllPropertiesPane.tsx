@@ -1,7 +1,8 @@
 import { createMemo, createSignal, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import type { MenuItem } from '@/ui/api';
-import { comparePaths, escapeKey, formatPath, parsePath } from '@/core/metadata/propertyPath';
+import { comparePaths, escapeKey, formatPath, getPath, parsePath } from '@/core/metadata/propertyPath';
+import { DateText } from '@/editor/properties/DateField';
 import type { PropertyType } from '@/core/metadata/types';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';
@@ -99,6 +100,11 @@ export function AllPropertiesPane(props: { app: App }) {
   });
 
   const topCount = () => rows().filter((r) => r.top === r.name).length;
+  const activeDates = createMemo(() => {
+    version();
+    const path = app.workspace.activeFile();
+    return path ? app.metadata.getCache(path)?.frontmatter : undefined;
+  });
   const search = (name: string) => window.dispatchEvent(new CustomEvent('tessera:search', { detail: { query: `[${name}]` } }));
   const searchAndReveal = (name: string) => (search(name), app.workspace.revealPane('search'));
   /** The property as a search term: a nested row searches its full dot path, so a click on "name" under "author" finds [author.name]. */
@@ -168,6 +174,9 @@ export function AllPropertiesPane(props: { app: App }) {
             >
               <Icon name={row.group ? 'list-tree' : TYPE_ICONS[row.type]} size={15} class="pr-all-icon" />
               <span class="pr-all-name">{row.label}</span>
+              <Show when={(row.type === 'date' || row.type === 'datetime') && getPath(activeDates(), row.name)}>{(value) =>
+                <span class="pr-date-preview" aria-label={`${row.label} in active note`}><DateText app={app} value={value()} withTime={row.type === 'datetime'} /></span>
+              }</Show>
               <span class="ps-count">{row.count}</span>
               <button type="button" class="icon-btn pr-all-more" aria-label={`Options for ${row.name}`} onClick={(e) => { e.stopPropagation(); menu(row, e); }}>
                 <Icon name="ellipsis" size={14} />

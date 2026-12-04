@@ -29,7 +29,7 @@ export interface LinkTargetOptions extends EmbedOptions {
   static?: boolean;
   /** Show a header link that opens the target (embeds), or not (hover cards). */
   header?: boolean;
-  frontmatter?: 'visible' | 'hidden' | 'source';
+  frontmatter?: 'visible' | 'collapsed' | 'hidden' | 'source';
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {

@@ -8,7 +8,7 @@ export interface LiveContext {
   path(): string;
   /** Resolved vault path of a link target (no subpath), or null when unresolved. */
   resolve(linkpath: string): string | null;
-  properties(): 'visible' | 'hidden' | 'source';
+  properties(): 'visible' | 'collapsed' | 'hidden' | 'source';
   showInlineTitle(): boolean;
   /** Show the note's backlinks under it. */
   backlinksInDocument?(): boolean;

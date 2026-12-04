@@ -57,7 +57,10 @@ export interface Settings {
     indentWithTabs: boolean;
     tabSize: number;
     /** How frontmatter is shown in live preview and reading view. */
-    properties: 'visible' | 'hidden' | 'source';
+    properties: 'visible' | 'collapsed' | 'hidden' | 'source';
+    dateFormat: string;
+    dateTimeFormat: string;
+    relativeDates: boolean;
     strictLineBreaks: boolean;
     vimMode: boolean;
     showIndentGuides: boolean;
@@ -138,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
     defaultMode: 'live', lineNumbers: false, spellcheck: true, autoPairBrackets: true, autoPairMarkdown: true,
     smartLists: true, foldHeadings: true, foldIndent: true, indentWithTabs: true, tabSize: 4,
     properties: 'visible', strictLineBreaks: false, vimMode: false, showIndentGuides: true,
+    dateFormat: '', dateTimeFormat: '', relativeDates: false,
     backlinksInDocument: false, editEmbedsInPlace: true,
   },
   files: {

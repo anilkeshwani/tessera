@@ -94,6 +94,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('editor:fold-all', 'mod+k mod+0', ED),
   r('editor:unfold-all', 'mod+k mod+j', ED),
   r('editor:add-property', 'mod+;', MD),
+  r('editor:toggle-properties', 'mod+k i', MD),
   r('editor:paste-plain', 'mod+alt+shift+v', ED),
 
   // Editor: formatting

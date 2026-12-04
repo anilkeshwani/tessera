@@ -117,7 +117,7 @@ function headerDecoration(state: EditorState): Range<Decoration> | null {
     const closed = lastLine.number > 1 && /^(---|\.\.\.)\s*$/.test(lastLine.text);
     const contentTo = closed ? Math.max(contentFrom, lastLine.from - 1) : fm.to;
     const yamlText = state.sliceDoc(contentFrom, contentTo);
-    const widget = new HeaderWidget(showTitle, mode === 'visible', yamlText);
+    const widget = new HeaderWidget(showTitle, mode === 'visible' || mode === 'collapsed', yamlText);
     return Decoration.replace({ widget, block: true }).range(0, fm.to);
   }
   if (!showTitle) return null;

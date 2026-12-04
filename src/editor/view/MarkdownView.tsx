@@ -223,7 +223,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     const text = m.text();
     setReadingText(text);
     // The properties block above the note shows frontmatter, so the renderer leaves it out.
-    const propsVisible = app.settings.store.editor.properties === 'visible' && frontmatterYaml(text) !== null;
+    const propsVisible = ['visible', 'collapsed'].includes(app.settings.store.editor.properties) && frontmatterYaml(text) !== null;
     reading = renderMarkdown(app, text, m.path, readingHost, {
       scrollRoot: readingScroll,
       onEmbedEdit: app.settings.store.editor.editEmbedsInPlace ? editEmbedFromReading : undefined,
@@ -514,9 +514,9 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
           <Show when={readingTitleShown()}>
             <div class="lp-inline-title md-reading-title">{stem(file())}</div>
           </Show>
-          <Show when={app.settings.store.editor.properties === 'visible' && readingYaml() !== null}>
+          <Show when={['visible', 'collapsed'].includes(app.settings.store.editor.properties) && readingYaml() !== null}>
             <div class="md-reading-properties">
-              <Properties app={app} yaml={() => readingYaml() ?? ''} sourcePath={path} update={() => {}} readOnly />
+              <Properties document app={app} onEscape={() => { readingHost.tabIndex = -1; readingHost.focus({ preventScroll: true }); }} yaml={() => readingYaml() ?? ''} sourcePath={file} update={() => {}} readOnly />
             </div>
           </Show>
           <div class={`md-rendered${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`} ref={readingHost} />
