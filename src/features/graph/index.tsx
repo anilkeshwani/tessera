@@ -101,6 +101,13 @@ export const graphFeature: Feature = {
       }),
     );
 
+    for (const [id, name] of [['apply', 'apply preset...'], ['save', 'save current settings as preset'], ['next', 'next preset'], ['previous', 'previous preset']]) {
+      offs.push(app.commands.register({
+        id: `graph:preset-${id}`, name: `Graph: ${name}`,
+        run: async () => (await import('./presetActions')).runGraphPresetCommand(app, hub, id),
+      }));
+    }
+
     return () => {
       for (const off of offs) off();
     };

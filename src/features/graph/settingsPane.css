@@ -186,3 +186,65 @@
 .gs-legend-row.is-hidden .gs-legend-name {
   color: var(--text-muted);
 }
+
+.gs-preset-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.gs-preset-picker .select-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.gs-preset-status {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.gs-preset-layout {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  font-family: var(--font-interface);
+}
+
+.gs-preset-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.gs-preset-json {
+  min-height: calc(var(--space-12) * 4);
+  resize: vertical;
+  font-family: var(--font-mono);
+}
+
+.is-mobile .gs-preset-layout,
+.is-mobile .gs-preset-picker .select,
+.is-mobile .gs-preset-picker .icon-btn,
+.is-mobile .gs-actions .btn {
+  min-height: var(--space-10);
+}
+
+.gs-preset-picker .select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gs-preset-picker .icon-btn {
+  flex: none;
+}
+
+.gs-preset-layout input {
+  accent-color: var(--accent);
+}
+
+.gs-preset-layout input:focus-visible {
+  box-shadow: var(--focus-ring);
+}

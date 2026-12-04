@@ -1,4 +1,5 @@
 import { createSignal, type Accessor } from 'solid-js';
+import type { GraphPresetStore, GraphPresetSurface } from './presets';
 import type { App } from '@/core/app';
 import { loadPaneState, savePaneState, type GraphPaneState, type LocalGraphOptions } from './settings';
 
@@ -13,6 +14,7 @@ export interface GraphSurfaceHandle {
   /** Reactive options store of the surface. */
   opts: LocalGraphOptions;
   set<K extends keyof LocalGraphOptions>(key: K, value: LocalGraphOptions[K]): void;
+  preset?: GraphPresetSurface;
   reset(): void;
   animate(): void;
   /** Frees every node pinned by dragging. */
@@ -27,6 +29,7 @@ export interface GraphSurfaceHandle {
  * last; closing it falls back to the previous one. Created per app by the graph feature.
  */
 export class GraphSettingsHub {
+  presets?: GraphPresetStore;
   private surfaces = createSignal<GraphSurfaceHandle[]>([]);
   /** Surface ids, most recently active first. */
   private recent = createSignal<string[]>([]);

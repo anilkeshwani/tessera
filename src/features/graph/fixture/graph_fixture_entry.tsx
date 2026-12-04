@@ -242,7 +242,8 @@ async function mount(opts: { kind: 'clustered' | 'random'; n: number; edges?: nu
   const env = await createApp(v);
   const hub = new GraphSettingsHub(env.app);
   const [mainActive, setMainActive] = createSignal(true);
-  const leaf = { id: 'fixture-main', active: mainActive } as unknown as Leaf;
+  let state = {};
+  const leaf = { id: 'fixture-main', active: mainActive, viewState: () => ({ type: 'graph', state }), patchState: (patch: object) => { state = { ...state, ...patch }; } } as unknown as Leaf;
   render(() => <GraphSurface app={env.app} mode="global" leaf={opts.settings ? leaf : undefined} hub={opts.settings ? hub : undefined} />, document.getElementById('main')!);
   if (opts.side) {
     env.setActive(Object.keys(v.files).find((p) => p.endsWith('/Cognition.md')) ?? null);
