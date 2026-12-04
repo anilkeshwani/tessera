@@ -1,17 +1,34 @@
+/*
+ * Commit strip. Every theme shows it. Mosaic colors tiles by folder (`data-glaze`); other themes shade
+ * them by commit size (`data-level`, 1 to 4). A skin sets `--commit-tile-color` and `--commit-tile-radius`;
+ * it may also set any `--commit-level-*`, which otherwise mix the tile color into the pane background.
+ */
 :where(:root) {
   --commit-tile-size: 10px;
+  --commit-tile-gap: var(--space-0-5);
+  --commit-tile-color: var(--accent);
+  --commit-tile-radius: var(--radius-xs);
+  --commit-tile-edge: var(--border-strong);
+  --commit-level-1: color-mix(in srgb, var(--commit-tile-color) 24%, var(--sidebar-bg));
+  --commit-level-2: color-mix(in srgb, var(--commit-tile-color) 46%, var(--sidebar-bg));
+  --commit-level-3: color-mix(in srgb, var(--commit-tile-color) 72%, var(--sidebar-bg));
+  --commit-level-4: var(--commit-tile-color);
+  --commit-caption-font: inherit;
+  --commit-caption-style: normal;
+  --commit-caption-transform: none;
+  --commit-caption-tracking: 0;
 }
 
-html[data-layout-folder-color='on'] .cs-strip {
+.cs-strip {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-0-5);
+  gap: var(--commit-tile-gap);
   padding: var(--space-1-5) var(--space-2);
   overflow-x: auto;
 }
 
-html[data-layout-folder-color='on'] .cs-tile {
+.cs-tile {
   display: grid;
   place-items: center;
   flex: none;
@@ -21,50 +38,64 @@ html[data-layout-folder-color='on'] .cs-tile {
   min-height: var(--commit-tile-size);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--commit-tile-radius);
   background: none;
   box-shadow: none;
   cursor: pointer;
 }
 
-html[data-layout-folder-color='on'] .cs-tile::before {
+.cs-tile::before {
   content: '';
   width: var(--commit-tile-size);
   height: var(--commit-tile-size);
-  border-radius: var(--radius-xs);
+  border-radius: var(--commit-tile-radius);
   background: var(--border-strong);
 }
+
+/* A 1px edge keeps the faintest level visible on the pane background. */
+html:not([data-layout-folder-color='on']) .cs-tile::before {
+  box-shadow: inset 0 0 0 var(--border-width) var(--commit-tile-edge);
+}
+
+html:not([data-layout-folder-color='on']) .cs-tile[data-level='1']::before { background: var(--commit-level-1); }
+html:not([data-layout-folder-color='on']) .cs-tile[data-level='2']::before { background: var(--commit-level-2); }
+html:not([data-layout-folder-color='on']) .cs-tile[data-level='3']::before { background: var(--commit-level-3); }
+html:not([data-layout-folder-color='on']) .cs-tile[data-level='4']::before { background: var(--commit-level-4); }
 
 html[data-layout-folder-color='on'] .cs-tile[data-glaze]::before {
   background: var(--glaze);
 }
 
-html[data-layout-folder-color='on'] .cs-tile:hover,
-html[data-layout-folder-color='on'] .cs-tile:focus-visible {
+.cs-tile:hover,
+.cs-tile:focus-visible {
   outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: var(--border-width);
 }
 
-html[data-layout-folder-color='on'] .is-mobile .cs-tile {
+.is-mobile .cs-tile {
   min-width: var(--space-10);
   min-height: var(--space-10);
 }
 
-html[data-layout-folder-color='on'] .cs-head,
-html[data-layout-folder-color='on'] .cs-dates {
+.cs-head,
+.cs-dates {
   display: flex;
   flex: none;
   justify-content: space-between;
   gap: var(--space-2);
   padding: 0 var(--space-2);
   color: var(--text-muted);
+  font-family: var(--commit-caption-font);
   font-size: var(--font-size-ui-xs);
+  font-style: var(--commit-caption-style);
+  letter-spacing: var(--commit-caption-tracking);
+  text-transform: var(--commit-caption-transform);
 }
 
-html[data-layout-folder-color='on'] .cs-head { padding-top: var(--space-2); }
-html[data-layout-folder-color='on'] .cs-title { color: var(--text-normal); font-weight: var(--font-weight-medium); }
+.cs-head { padding-top: var(--space-2); }
+.cs-title { color: var(--text-normal); font-weight: var(--font-weight-medium); }
 
 /* The strip follows a short Changes list instead of sitting at the pane's bottom edge; a long list still scrolls. */
-html[data-layout-folder-color='on'] .gs-list.vlist {
+.gs-list.vlist {
   flex: 0 1 var(--gs-list-h, auto);
 }

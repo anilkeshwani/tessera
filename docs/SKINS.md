@@ -61,7 +61,7 @@ The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layou
 | `statusBar` | `standard`, `readout` | `readout` shows cursor figures, counts, save age and key-to-paint latency | Instrument: `readout` |
 | `keyLegends` | `off`, `on` | Shows shortcut keycaps while the Command key is held | Instrument: `on` |
 | `rulers` | `off`, `on` | Adds a character scale above the note and a heading ruler at its right edge | Instrument: `on` |
-| `folderColor` | `off`, `on` | Carries top-level folder colors into the explorer, tabs, lists, Git changes and graph; adds a recent-commit strip to source control | Mosaic: `on` |
+| `folderColor` | `off`, `on` | Carries top-level folder colors into the explorer, tabs, lists, Git changes and graph; colors the source control commit strip by folder | Mosaic: `on` |
 | `graphNodes` | `circle`, `square`, `ring` | Selects filled circles, squares or hollow rings sized by link count | Editorial: `ring`; Instrument and Mosaic: `square` |
 | `graphMosaic` | `off`, `on` | Adds a web/mosaic toggle that settles nodes into folder patches | Mosaic: `on` |
 | `graphRings` | `off`, `on` | Draws range rings around the current note in the local graph | Instrument: `on` |
@@ -498,11 +498,26 @@ These tokens apply with `folderColor: on`. Each top-level folder receives a glaz
 
 ### Commit strip
 
-With `folderColor: on`, native Git source control shows up to 30 recent commits. Each square uses the color of the top-level folder with the most changed paths in that commit. A click or Enter opens its diff.
+Every theme shows up to 30 recent commits at the bottom of native Git source control, newest first. A click or Enter opens the commit's diff, and the tooltip names the subject, the number of files and the age.
+
+Without `folderColor`, each square is shaded by commit size: one changed path, 2 to 3, 4 to 8 and 9 or more give levels 1 to 4 (`data-level`), from faint to full strength of `--commit-tile-color`. The caption reads "by files changed". Every square carries a 1px edge in `--commit-tile-edge` so the faintest level stays visible. With `folderColor: on`, each square uses the color of the top-level folder with the most changed paths in that commit and the caption reads "by folder touched".
+
+The default theme uses the accent color with softly rounded squares. Editorial uses ink (`--text-normal`) with square corners and an italic caption. Instrument uses `--signal` with square corners and an uppercase mono caption, like a bank of indicators.
 
 | Token | Default | What it does |
 | --- | --- | --- |
 | `--commit-tile-size` | `10px` | Commit square size; mobile buttons retain a `40px` minimum touch target |
+| `--commit-tile-gap` | `var(--space-0-5)` | Space between squares |
+| `--commit-tile-color` | `var(--accent)` | Hue of the size levels; unused with `folderColor: on` |
+| `--commit-tile-radius` | `var(--radius-xs)` | Square corner radius |
+| `--commit-tile-edge` | `var(--border-strong)` | 1px edge of each square outside `folderColor: on` |
+| `--commit-level-1` to `--commit-level-4` | `--commit-tile-color` mixed into `--sidebar-bg` at 24%, 46%, 72% and 100% | Fill of each size level; set one to replace a step |
+| `--commit-caption-font` | `inherit` | Font family of the caption and date row |
+| `--commit-caption-style` | `normal` | Font style of the caption and date row |
+| `--commit-caption-transform` | `none` | Text transform of the caption and date row |
+| `--commit-caption-tracking` | `0` | Letter spacing of the caption and date row |
+
+The Changes list stops growing at its content height, so the strip follows a short list and a long list scrolls above it.
 
 ### Margin notes
 

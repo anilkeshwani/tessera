@@ -256,6 +256,13 @@
   --cal-dot-radius: 0px;
   --cal-chip-radius: var(--radius-xs);
   --cal-figure-font: var(--font-mono);
+
+  /* commit strip: an indicator bank of signal-colored square tiles with mono captions */
+  --commit-tile-color: var(--signal);
+  --commit-tile-radius: 0px;
+  --commit-caption-font: var(--font-mono);
+  --commit-caption-transform: uppercase;
+  --commit-caption-tracking: 0.06em;
 }
 
 .theme-light {
