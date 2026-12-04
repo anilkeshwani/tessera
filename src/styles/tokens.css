@@ -251,6 +251,9 @@ body {
   --popover-radius: var(--radius-m);
   --popover-padding: var(--space-1);
   --popover-shadow: var(--elevation-2);
+  --ve-popover-width: 22rem;
+  --ve-popover-max-width: calc(100vw - var(--space-8));
+  --ve-source-height: 10rem;
   --modal-radius: var(--radius-l);
   --modal-padding: var(--space-6);
   --modal-shadow: var(--elevation-3);

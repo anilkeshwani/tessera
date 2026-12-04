@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Tessera's default shortcuts follow VS Code on macOS first, with the Windows and Linux column following VS Code's Windows keys. Developer shortcuts are the base: `Cmd+P` quick open, `Cmd+Shift+P` command palette, `Cmd+K` chords, `Cmd+\` split, `Cmd+Shift+E` explorer, `Cmd+Shift+F` search. Four rules settle the cases where VS Code and writing tools disagree. (1) Where a key means different things in different places, a `when` context decides: `Cmd+B` is bold while the editor has focus and toggles the left sidebar elsewhere, and `Cmd+K Cmd+B` toggles it from anywhere. (2) Universal writing conventions stay when VS Code has no equivalent: `Cmd+B` bold, `Cmd+I` italic, `Cmd+Shift+X` strikethrough, `Cmd+Shift+7`/`8`/`9` for numbered list, bullet list and checklist, `Cmd+Option+1` to `6` for headings. (3) Notes-app commands go under the `Cmd+K` chord prefix so they never take a single-key slot from VS Code (`Cmd+K D` daily note, `Cmd+K T` insert template, `Cmd+K G` local graph, `Cmd+K B` bookmark). (4) No default collides with a macOS system shortcut, an Electron menu role or a text-input basic, and no two defaults share a key in the same context (a unit test checks this on macOS, Windows and Linux). Every binding is user-editable in the shortcut editor (`Cmd+K Cmd+S`), and the "Obsidian" keymap preset restores Obsidian's keys.
+Tessera's default shortcuts follow VS Code on macOS first, with the Windows and Linux column following VS Code's Windows keys. Developer shortcuts are the base: `Cmd+P` quick open, `Cmd+Shift+P` command palette, `Cmd+K` chords, `Cmd+\` split, `Cmd+Shift+E` explorer, `Cmd+Shift+F` search. Four rules settle the cases where VS Code and writing tools disagree. (1) Where a key means different things in different places, a `when` context decides: `Cmd+B` is bold while the editor has focus and toggles the left sidebar elsewhere, and `Cmd+K Cmd+B` toggles it outside visual text. (2) Universal writing conventions stay when VS Code has no equivalent: `Cmd+B` bold, `Cmd+I` italic, `Cmd+Shift+X` strikethrough, `Cmd+Shift+7`/`8`/`9` for numbered list, bullet list and checklist, `Cmd+Option+1` to `6` for headings. (3) Notes-app commands go under the `Cmd+K` chord prefix so they never take a single-key slot from VS Code (`Cmd+K D` daily note, `Cmd+K T` insert template, `Cmd+K G` local graph, `Cmd+K B` bookmark). (4) No default collides with a macOS system shortcut, an Electron menu role or a text-input basic, and no two defaults share a key in the same context (a unit test checks this on macOS, Windows and Linux). Every binding is user-editable in the shortcut editor (`Cmd+K Cmd+S`), and the "Obsidian" keymap preset restores Obsidian's keys.
 
 Sources (fetched 2026-12-03):
 
@@ -28,6 +28,7 @@ A rule's `key` is lowercase modifiers and a key name joined by `+`, with the two
 | Key | True when |
 | --- | --- |
 | `editorTextFocus` | a CodeMirror editor's text has focus |
+| `visualEditorTextFocus` | text in a CodeMirror visual editor has focus; `Cmd+K` opens the link popover here and default `Cmd+K` chords wait until focus leaves visual text |
 | `searchPanelFocus` | the in-file find panel has focus |
 | `editorFocus` | either of the two above |
 | `inputFocus` | any other input, textarea or contenteditable has focus |
@@ -39,7 +40,7 @@ A rule's `key` is lowercase modifiers and a key name joined by `+`, with the two
 | `activeViewType` | the active tab's view type (`markdown`, `graph`, `canvas`, `base`, `keybindings` and so on), compared with `==` |
 | `isMac`, `isWindows`, `isLinux` | the platform |
 
-The seven focus keys are mutually exclusive.
+The seven primary focus keys are mutually exclusive. `visualEditorTextFocus` refines `editorTextFocus` and can be true alongside it.
 
 Dispatch runs in a capture-phase `keydown` listener in `src/bootstrap.ts`, so commands win over focused widgets. It skips events during IME composition, events another handler already cancelled and keys pressed while a menu is open. For each key press the registry:
 
@@ -209,7 +210,7 @@ Local explorer keys (arrows, `Home`, `End`, `Enter` opens, `Cmd+Enter` opens in 
 | `editor:toggle-code` | Toggle inline code | `Cmd+E` | `Ctrl+E` | `editorTextFocus` | Tessera (Notion-style inline code) |
 | `editor:toggle-math` | Toggle inline math | `Cmd+Shift+M` | `Ctrl+Shift+M` | `editorTextFocus` | Tessera (VS Code `⇧⌘M` is Show Problems, which Tessera lacks) |
 | `editor:insert-codeblock` | Insert code block | `Cmd+Shift+C` | `Ctrl+Shift+C` | `editorTextFocus` | Tessera |
-| `editor:insert-link` | Insert Markdown link | `Cmd+Option+K` | `Ctrl+Alt+K` | `editorTextFocus` | Tessera (`Cmd+K` is the chord prefix, see D1) |
+| `editor:insert-link` | Insert Markdown link | `Cmd+Option+K`, `Cmd+K` in visual text | `Ctrl+Alt+K`, `Ctrl+K` in visual text | `editorTextFocus`; the shorter key uses `visualEditorTextFocus` | Tessera (chords remain outside visual text, see D1) |
 | `editor:insert-wikilink` | Insert internal link | `Cmd+Option+L` | `Ctrl+Alt+L` | `editorTextFocus` | Tessera |
 | `editor:toggle-bullet-list` | Toggle bullet list | `Cmd+Shift+8` | `Ctrl+Shift+8` | `editorTextFocus` | Tessera (Google Docs convention) |
 | `editor:toggle-numbered-list` | Toggle numbered list | `Cmd+Shift+7` | `Ctrl+Shift+7` | `editorTextFocus` | Tessera (Google Docs convention) |
@@ -381,7 +382,7 @@ The focus contexts (`editorTextFocus`, `searchPanelFocus`, `inputFocus`, `explor
 
 ### Collision decisions
 
-- **D1. `Cmd+K` is the chord prefix, so Insert link uses `Cmd+Option+K` (`Ctrl+Alt+K`).** Keeping `Cmd+K` for links would need another chord prefix and break every VS Code chord (`Cmd+K Cmd+S`, `Cmd+K Z`, `Cmd+K V`). The Obsidian preset puts links back on `Cmd+K` and removes the chords that start with it.
+- **D1. `Cmd+K` opens the link popover in visual editor text and starts chords elsewhere.** The `visualEditorTextFocus` context separates those defaults. Insert link also uses `Cmd+Option+K` (`Ctrl+Alt+K`) in editor text. The Obsidian preset puts links on `Cmd+K` in every editing mode and removes the chords that start with it.
 - **D2. Cmd+B resolves by context.** Bold wins in the editor (the universal writing key), the sidebar wins elsewhere, and `Cmd+K Cmd+B` toggles the sidebar from anywhere. The right sidebar takes VS Code's secondary sidebar key, `Cmd+Option+B`.
 - **D3. `Cmd+Shift+V` is Reading view.** VS Code binds it to Markdown preview. Plain paste uses the macOS system key `Cmd+Option+Shift+V`.
 - **D4. `Cmd+L` is Select line (VS Code).** The checkbox toggle is `Cmd+Option+X`; the Obsidian preset puts it back on `Cmd+L`.

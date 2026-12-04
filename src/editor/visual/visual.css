@@ -1,0 +1,56 @@
+.cm-tooltip.ve-toolbar, .cm-tooltip.ve-popover {
+  border: var(--border-width) solid var(--popover-border);
+  border-radius: var(--popover-radius);
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui);
+}
+.ve-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  padding: var(--space-1);
+  gap: var(--space-0-5);
+  max-width: var(--line-width);
+}
+.ve-tool {
+  display: grid;
+  place-items: center;
+  width: var(--hit-target-l);
+  height: var(--hit-target-l);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+}
+.ve-tool svg { width: var(--icon-size-m); height: var(--icon-size-m); }
+.ve-tool:hover, .ve-tool[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-normal); }
+.ve-tool:focus-visible, .ve-block-edit:focus-visible, .ve-popover :focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
+.ve-popover {
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+  width: var(--ve-popover-width);
+  max-width: var(--ve-popover-max-width);
+}
+.ve-popover-title { font-family: var(--font-heading); font-weight: var(--font-weight-strong); }
+.ve-field { display: grid; gap: var(--space-1); color: var(--text-muted); }
+.ve-field input { width: 100%; color: var(--text-normal); }
+.ve-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.ve-source { resize: vertical; min-height: var(--ve-source-height); font-family: var(--font-mono); width: 100%; }
+.ve-suggestions { display: grid; }
+.ve-suggestion { text-align: start; justify-content: flex-start; padding: var(--space-2); font-family: var(--font-nav); border-radius: var(--radius-s); }
+.ve-suggestion:hover { background: var(--bg-hover); }
+.ve-block { position: relative; }
+.ve-block-edit {
+  display: block;
+  margin-inline-start: auto;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font: var(--font-size-ui-small) var(--font-interface);
+  border-radius: var(--radius-s);
+}
+.ve-block-edit:hover { background: var(--bg-hover); color: var(--text-normal); }
+.is-mobile .ve-tool, .is-mobile .ve-popover button, .is-mobile .ve-block-edit { min-width: var(--space-10); min-height: var(--space-10); }

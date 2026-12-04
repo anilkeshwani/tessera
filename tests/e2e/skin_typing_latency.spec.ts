@@ -2,12 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
 import { boot, openMainNote, settle } from './skin_acceptance_support';
 
-/*
- * Typing latency in a 10,000-line note with the default theme and with each skin applied (all of its
- * layout options on), measured the way editor_live_preview.spec.ts "typing latency in a 10,000-line
- * note" does: dispatch one typed character, force measure and layout, time it. Three runs per theme,
- * alternating order. Asserts only that a skin's median is within 2x the default's.
- */
+/** Alternating runs reduce order bias. Explicit caret placement prevents link popovers from taking focus. */
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 test.skip(({ isMobile }) => !!isMobile, 'desktop layouts');
@@ -20,6 +15,7 @@ const THEMES = [
 ] as const;
 
 const BIG = 'Fieldwork/Ten thousand line survey log.md';
+const MODES: ('live' | 'visual')[] = process.env.TESSERA_EDITOR_MODE === 'compare' ? ['live', 'visual'] : [process.env.TESSERA_EDITOR_MODE === 'visual' ? 'visual' : 'live'];
 
 function bigNote(): string {
   const lines: string[] = ['---', 'tags: [tide-pool]', 'site: Lantern Shoal', '---'];
@@ -34,8 +30,11 @@ function bigNote(): string {
 }
 
 async function measure(page: Page): Promise<{ median: number; p90: number }> {
-  await page.locator('.cm-content').click();
-  await page.keyboard.press('ControlOrMeta+End');
+  await page.evaluate((length) => {
+    const view = window.__tessera!.workspace.activeEditor()!.cm;
+    view.dispatch({ changes: view.state.doc.length > length ? { from: length, to: view.state.doc.length } : undefined, selection: { anchor: length }, scrollIntoView: true });
+    view.focus();
+  }, bigNote().length);
   await page.waitForTimeout(500);
   return page.evaluate(async () => {
     const view = window.__tessera!.workspace.activeEditor()!.cm;
@@ -65,28 +64,40 @@ test('typing latency per skin in a 10,000-line note', async ({ app: page }) => {
   await openMainNote(page, 'live', BIG);
   await expect(page.locator('.cm-content')).toBeVisible();
 
-  const runs: Record<string, { median: number; p90: number }[]> = Object.fromEntries(THEMES.map((t) => [t.label, []]));
+  const runs: Record<string, { median: number; p90: number }[]> = Object.fromEntries(MODES.flatMap((mode) => THEMES.map((t) => [`${mode}:${t.label}`, []])));
   const orders = [THEMES, [...THEMES].reverse(), THEMES];
-  for (const order of orders) {
+  for (const [round, order] of orders.entries()) {
     for (const t of order) {
       await page.evaluate((k) => window.__tessera!.settings.set('appearance', 'themeName', k), t.key);
       await settle(page);
       await page.waitForTimeout(300);
-      runs[t.label].push(await measure(page));
+      for (const mode of round % 2 ? [...MODES].reverse() : MODES) {
+        await page.evaluate((mode) => window.__tessera!.workspace.activeLeaf()!.patchState({ mode }), mode);
+        if (mode === 'visual') await expect(page.locator('.is-visual-mode')).toHaveAttribute('data-visual-ready', 'true');
+        runs[`${mode}:${t.label}`].push(await measure(page));
+      }
     }
   }
 
   const f = (n: number) => n.toFixed(2);
-  const rows = THEMES.map((t) => {
-    const r = runs[t.label];
-    return { label: t.label, med: median(r.map((x) => x.median)), p90: median(r.map((x) => x.p90)), r };
-  });
+  const rows = MODES.flatMap((mode) => THEMES.map((t) => {
+    const r = runs[`${mode}:${t.label}`];
+    return { mode, label: t.label, med: median(r.map((x) => x.median)), p90: median(r.map((x) => x.p90)), r };
+  }));
   const table = [
     'theme       median ms (3 runs)            p90 ms (3 runs)               median of medians / p90',
-    ...rows.map((x) => `${x.label.padEnd(11)} ${x.r.map((y) => f(y.median)).join(' ').padEnd(29)} ${x.r.map((y) => f(y.p90)).join(' ').padEnd(29)} ${f(x.med)} / ${f(x.p90)}`),
+    ...rows.map((x) => `${x.mode}:${x.label}`.padEnd(18) + ` ${x.r.map((y) => f(y.median)).join(' ').padEnd(29)} ${x.r.map((y) => f(y.p90)).join(' ').padEnd(29)} ${f(x.med)} / ${f(x.p90)}`),
   ].join('\n');
-  console.log(`LATENCY TABLE\n${table}`);
+  console.log(`LATENCY TABLE (${MODES.join(', ')})\n${table}`);
   await test.info().attach('typing-latency', { body: table, contentType: 'text/plain' });
-  const base = rows[0].med;
-  for (const x of rows.slice(1)) expect(x.med, `${x.label} median ${f(x.med)} ms vs default ${f(base)} ms`).toBeLessThanOrEqual(base * 2);
+  for (const mode of MODES) {
+    const base = rows.find((x) => x.mode === mode && x.label === 'default')!.med;
+    for (const x of rows.filter((x) => x.mode === mode)) expect(x.med, `${mode}:${x.label} median ${f(x.med)} ms vs default ${f(base)} ms`).toBeLessThanOrEqual(base * 2);
+  }
+  if (MODES.length > 1) for (const theme of THEMES) {
+    const deltas = runs[`visual:${theme.label}`].map((run, i) => run.median - runs[`live:${theme.label}`][i].median);
+    const delta = median(deltas);
+    console.log(`PAIRED ${theme.label}: ${deltas.map(f).join(' ')} ms; median ${f(delta)} ms`);
+    expect(delta, `${theme.label} median paired visual overhead ${f(delta)} ms`).toBeLessThanOrEqual(0.5);
+  }
 });

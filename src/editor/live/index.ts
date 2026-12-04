@@ -16,7 +16,7 @@ import { installImageZoom } from '../render/images';
 import { embedEditing } from '../embed/host';
 import { typedLinkLabels } from './typedLinkLabels';
 
-const imageZoom = ViewPlugin.define((view) => ({ destroy: installImageZoom(view.contentDOM, '.lp-image img, .lp-embed-image img') }));
+export const imageZoom = ViewPlugin.define((view) => ({ destroy: installImageZoom(view.contentDOM, '.lp-image img, .lp-embed-image img') }));
 
 export function isModEvent(e: MouseEvent | KeyboardEvent): boolean {
   return platform.isApple ? e.metaKey : e.ctrlKey;
@@ -92,7 +92,7 @@ const codeHover = EditorView.domEventHandlers({
   },
 });
 
-const hoverPlugin = ViewPlugin.define((view) => {
+export const hoverPlugin = ViewPlugin.define((view) => {
   const app = ctxOf(view.state).app;
   const off = app ? installHoverPreview(app, view.contentDOM, () => ctxOf(view.state).path(), { editor: true }) : () => {};
   return { destroy: off };

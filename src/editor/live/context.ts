@@ -1,4 +1,6 @@
-import { Facet, StateEffect, type EditorState } from '@codemirror/state';
+import { Facet, StateEffect, type EditorState, type Range, type StateCommand } from '@codemirror/state';
+import type { Decoration, EditorView } from '@codemirror/view';
+import type { SyntaxNode } from '@lezer/common';
 import type { App } from '@/core/app';
 
 /** What live preview needs from the outside world. Provided per editor through a facet. */
@@ -34,6 +36,17 @@ export const liveContext = Facet.define<LiveContext, LiveContext>({
 
 /** Signals that something outside the document (settings, file name, resolved links) changed. */
 export const refreshLive = StateEffect.define<null>();
+
+export const visualMode = Facet.define<boolean, boolean>({ combine: (values) => values.some(Boolean) });
+
+export interface VisualBehavior {
+  wrap(open: string, close: string): StateCommand;
+  command(id: string, view: EditorView): boolean;
+  block(state: EditorState, node: SyntaxNode): Range<Decoration> | null;
+}
+
+/** Optional behavior supplied by the visual editor's lazy module. */
+export const visualBehavior = Facet.define<VisualBehavior, VisualBehavior | null>({ combine: (values) => values[0] ?? null });
 
 export function ctxOf(state: EditorState): LiveContext {
   return state.facet(liveContext);

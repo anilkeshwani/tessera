@@ -38,7 +38,7 @@ export interface EditorHandle {
   save?(): Promise<void>;
 }
 
-export type MarkdownMode = 'live' | 'source' | 'reading';
+export type MarkdownMode = 'live' | 'source' | 'reading' | 'visual';
 
 /** View state of a Markdown tab, stored in `ViewState.state`. */
 export interface MarkdownViewState {

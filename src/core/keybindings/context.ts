@@ -36,9 +36,9 @@ export function createContext(os: OS, target: Element | null, hooks: ContextHook
     const editable = isEditableElement(el);
     const cm = el?.closest('.cm-editor') ?? null;
     const inPanel = !!cm && !!el?.closest('.cm-panels, .sp-panel');
-    const inText = !!cm && !inPanel && !!el?.closest('.cm-content') && (el as HTMLElement).classList?.contains('cm-content');
+    const inText = !!cm && !inPanel && el!.matches('.cm-content');
     f.searchPanelFocus = inPanel && editable;
-    f.editorTextFocus = !!inText;
+    f.editorTextFocus = inText;
     f.editorFocus = !!cm && (f.editorTextFocus || inPanel || !editable);
     f.inputFocus = editable && !f.editorTextFocus && !f.searchPanelFocus;
     const leafType = (el?.closest('.ws-leaf-content') as HTMLElement | null)?.dataset.type ?? null;
@@ -67,6 +67,8 @@ export function createContext(os: OS, target: Element | null, hooks: ContextHook
         return hooks.activeViewType?.() ?? undefined;
       case 'editorHasSelection':
         return !!hooks.editorHasSelection?.();
+      case 'visualEditorTextFocus':
+        return !!(el as HTMLElement | null)?.dataset.visual;
       case 'zenMode':
         return !!hooks.zenMode?.();
       default:

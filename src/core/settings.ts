@@ -46,7 +46,7 @@ export interface Settings {
     showTabTitleBar: boolean;
   };
   editor: {
-    defaultMode: 'live' | 'source' | 'reading';
+    defaultMode: 'live' | 'source' | 'reading' | 'visual';
     lineNumbers: boolean;
     spellcheck: boolean;
     autoPairBrackets: boolean;

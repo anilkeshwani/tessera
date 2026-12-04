@@ -472,7 +472,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
 }
 
 /** Measures text in the editor's font with a shared canvas; widths are cached per font. */
-function textMeasurer(view: EditorView): MeasureText | undefined {
+export function textMeasurer(view: EditorView): MeasureText | undefined {
   if (typeof document === 'undefined') return undefined;
   const ctx = (measureCanvas ??= document.createElement('canvas')).getContext('2d');
   if (!ctx) return undefined;

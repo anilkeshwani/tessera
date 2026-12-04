@@ -8,6 +8,7 @@ import { WordCount } from './status/WordCount';
 import type { EditorFeatureContext, EditorStats } from './view/context';
 import { stem } from '@/core/path';
 import { FolderNoteHeader } from './view/FolderNoteHeader';
+import { ModeSwitch } from './view/ModeSwitch';
 import './editor-styles';
 import { installTableViews } from './live/tableViews';
 import { tableCommands } from './live/tableCommands';
@@ -23,7 +24,7 @@ export type { EditorHandle, EditorPosition, MarkdownMode, MarkdownViewState } fr
 export const markdownFeature: Feature = {
   id: 'markdown',
   name: 'Markdown editor',
-  description: 'Live preview, source and reading modes for Markdown notes.',
+  description: 'Visual editing, live preview, source and reading modes for Markdown notes.',
   core: true,
   setup(app) {
     createEffect(() => {
@@ -61,6 +62,8 @@ export const markdownFeature: Feature = {
     );
     offs.push(installTableViews(app));
     for (const cmd of [...editorCommands(app, fx), ...tableCommands(app)]) offs.push(app.commands.register(cmd));
+    offs.push(app.workspace.registerHeaderItem({ id: 'editor:mode', order: 90, component: ({ leaf }) => createComponent(ModeSwitch, { app, leaf }) }));
+    offs.push(app.workspace.registerStatusBarItem({ id: 'editor:mode', order: 45, component: () => createComponent(ModeSwitch, { app, get leaf() { return app.workspace.activeLeaf(); } }) }));
     offs.push(
       app.workspace.registerStatusBarItem({
         id: 'editor:word-count',

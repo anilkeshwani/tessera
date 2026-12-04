@@ -18,12 +18,12 @@ export default function EditorTab(props: { app: App }) {
   return (
     <div class="settings-tab">
       <SettingHeading>Editing</SettingHeading>
-      <Pref app={app} group="editor" key="defaultMode" name="Default view for new tabs" description="How notes open. Live Preview shows formatting while you type.">
+      <Pref app={app} group="editor" key="defaultMode" name="Default editing mode" description="How notes open. Visual editing keeps formatting marks hidden.">
         <Select
           value={e().defaultMode}
-          options={[{ value: 'live', label: 'Live Preview' }, { value: 'source', label: 'Source mode' }, { value: 'reading', label: 'Reading view' }]}
+          options={[{ value: 'live', label: 'Live preview' }, { value: 'source', label: 'Source mode' }, { value: 'reading', label: 'Reading view' }, { value: 'visual', label: 'Visual' }]}
           onChange={(v) => s.set('editor', 'defaultMode', v)}
-          aria-label="Default view"
+          aria-label="Default editing mode"
         />
       </Pref>
       <Pref app={app} group="editor" key="properties" name="Properties in documents" description="How the frontmatter block at the top of a note is shown.">

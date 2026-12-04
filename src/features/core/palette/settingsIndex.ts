@@ -21,7 +21,7 @@ const ACCENT: SettingEntry = { tab: 'appearance', label: 'Accent color', keyword
 export const BUILTIN_SETTINGS: SettingEntry[] = [
   ...rows('general', ['Show ribbon', 'Show tab title bar', 'Show status bar', 'Zoom']),
   ...rows('editor', [
-    'Default view for new tabs', 'Properties in documents', 'Date format', 'Date and time format', 'Show relative dates', 'Spellcheck', 'Strict line breaks', 'Vim key bindings', 'Line numbers', 'Indentation guides',
+    'Default editing mode', 'Properties in documents', 'Date format', 'Date and time format', 'Show relative dates', 'Spellcheck', 'Strict line breaks', 'Vim key bindings', 'Line numbers', 'Indentation guides',
     'Backlinks in document', 'Edit embedded notes in place', 'Fold headings', 'Fold indented lines', 'Auto-pair brackets', 'Auto-pair Markdown syntax',
     'Smart lists', 'Indent with tabs', 'Tab size',
   ]),
