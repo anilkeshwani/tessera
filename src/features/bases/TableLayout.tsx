@@ -775,7 +775,10 @@ export function TableLayout(props: LayoutProps) {
                         type="button"
                         class="db-th-btn"
                         aria-haspopup="dialog"
-                        onClick={(e) => setHeaderMenu({ info, el: e.currentTarget.parentElement as HTMLElement })}
+                        onClick={(e) => {
+                          const th = e.currentTarget.parentElement as HTMLElement;
+                          setHeaderMenu(headerMenu()?.el === th ? null : { info, el: th });
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           setHeaderMenu({ info, el: e.currentTarget.parentElement as HTMLElement });
@@ -813,7 +816,7 @@ export function TableLayout(props: LayoutProps) {
                 class="db-th-add"
                 aria-label="Add a property"
                 classList={{ 'is-drop-before': dropBefore() === '__end' }}
-                onClick={(e) => setHeaderMenu({ info: null, el: e.currentTarget })}
+                onClick={(e) => setHeaderMenu(headerMenu()?.el === e.currentTarget ? null : { info: null, el: e.currentTarget })}
               >
                 <Icon name="plus" size={14} />
               </button>

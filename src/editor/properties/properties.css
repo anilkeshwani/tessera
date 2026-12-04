@@ -17,6 +17,9 @@
   --props-pill-color: var(--text-normal);
   --props-tag-color: var(--text-accent);
   --pp-date-icon-opacity: 1;
+  /* A value or name that runs past its box fades over this distance instead of stopping at the edge. */
+  --props-fade-width: 2.5em;
+  --props-fade-opaque: #000;
 }
 
 .pp {
@@ -237,3 +240,49 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
 }
 .pp-add:hover { background: var(--bg-hover); color: var(--text-normal); }
 .is-mobile .pp-add { min-height: 40px; }
+
+/* Cut-off content. overflowFade.ts sets data-overflow only on fields that do not fit, so a fitting value is never masked.
+   A mask fades alpha, so the fade works over any row background. Focus removes it: an edited value must show its caret. */
+.pp-text-field { display: grid; }
+.pp-text-field > * { grid-area: 1 / 1; min-width: 0; }
+.pp-text-field[data-overflow] > .pp-ac > .pp-input:not(:focus),
+.pp-name[data-overflow]:not(:focus),
+.pr-name[data-overflow]:not(:focus),
+.pr-input[data-overflow]:not(:focus) {
+  mask-image: linear-gradient(to right, var(--props-fade-opaque) calc(100% - var(--props-fade-width)), transparent);
+}
+
+/* Hovering a cut-off value swaps in a wrapped copy of the same text. The copy matches the input's box, so the first line
+   stays where it was and only the height grows. */
+.pp-peek {
+  display: grid;
+  grid-template-rows: 0fr;
+  align-self: start;
+  opacity: 0;
+  pointer-events: none;
+  transition: grid-template-rows var(--duration) var(--ease), opacity var(--duration-fast) var(--ease);
+}
+.pp-peek-clip { min-height: 0; overflow: hidden; }
+.pp-peek-text {
+  padding: var(--props-field-pad-y) var(--space-2);
+  border: 1px solid transparent;
+  overflow-wrap: anywhere;
+}
+.pp-text-field > .pp-ac > .pp-input { transition: opacity var(--duration-fast) var(--ease); }
+.pp-row:hover .pp-text-field[data-overflow]:not(:focus-within) > .pp-peek { grid-template-rows: 1fr; opacity: 1; }
+.pp-row:hover .pp-text-field[data-overflow]:not(:focus-within) > .pp-ac > .pp-input { opacity: 0; }
+
+/* Tag lists keep two lines; the rest fades out below them until the row is hovered or a tag field has focus. */
+.pp-pills[data-overflow] {
+  max-height: var(--pp-clamp-height);
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--props-fade-opaque) calc(100% - var(--props-fade-width) * 0.6), transparent);
+  transition: max-height var(--duration) var(--ease);
+}
+.pp-row:hover .pp-pills[data-overflow],
+.pp-pills[data-overflow]:focus-within {
+  max-height: var(--pp-full-height);
+  mask-image: none;
+}
+/* The suggestion list hangs below the field, so a focused list must not clip it. */
+.pp-pills[data-overflow]:focus-within { overflow: visible; }

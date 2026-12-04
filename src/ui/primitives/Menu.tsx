@@ -163,14 +163,34 @@ function MenuPanel(props: PanelProps) {
   );
 }
 
+/** Pressing a menu's own trigger closes the menu; the click that follows would reopen it, so it is dropped. */
+function swallowNextClick(trigger: HTMLElement) {
+  const off = () => {
+    window.removeEventListener('click', swallow, true);
+    clearTimeout(timer);
+  };
+  const swallow = (e: MouseEvent) => {
+    if (!trigger.contains(e.target as Node)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    off();
+  };
+  const timer = setTimeout(off, 800);
+  window.addEventListener('click', swallow, true);
+}
+
 /** Floating context menu with submenus, keyboard navigation and viewport clamping. */
-export function ContextMenu(props: { items: MenuItem[]; x: number; y: number; onClose: () => void }) {
+export function ContextMenu(props: { items: MenuItem[]; x: number; y: number; trigger?: HTMLElement; onClose: () => void }) {
   let root!: HTMLDivElement;
-  const prevFocus = document.activeElement as HTMLElement | null;
+  const prevFocus = props.trigger ?? (document.activeElement as HTMLElement | null);
   const close = () => props.onClose();
   onMount(() => {
+    const trigger = props.trigger;
+    trigger?.setAttribute('aria-expanded', 'true');
     const onDown = (e: PointerEvent) => {
-      if (!root.contains(e.target as Node)) close();
+      if (root.contains(e.target as Node)) return;
+      if (trigger && e.button === 0 && trigger.contains(e.target as Node)) swallowNextClick(trigger);
+      close();
     };
     const onBlur = () => close();
     // Escape closes the menu even when focus stayed on the element that opened it.
@@ -190,6 +210,7 @@ export function ContextMenu(props: { items: MenuItem[]; x: number; y: number; on
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onBlur);
+      trigger?.setAttribute('aria-expanded', 'false');
       if (prevFocus?.isConnected && document.activeElement && root.contains(document.activeElement)) prevFocus.focus();
     });
   });

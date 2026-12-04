@@ -26,6 +26,23 @@ interface ModalEntry {
 
 let nextId = 1;
 
+type MenuState = { items: MenuItem[]; x: number; y: number; title?: string; trigger?: HTMLElement };
+
+const TRIGGER = 'button, [role="button"], [aria-haspopup]';
+
+/**
+ * The button that opened a menu, so pressing it again can close the menu. Context-menu events have
+ * none. Callers often pass bare coordinates, so the dispatching event or the focused button stands in.
+ */
+function menuTrigger(at: MouseEvent | { x: number; y: number }): HTMLElement | undefined {
+  const ev = at instanceof Event ? at : (window.event as Event | undefined);
+  if (ev?.type === 'contextmenu') return undefined;
+  const fromEvent = ev?.target instanceof Element ? ev.target.closest<HTMLElement>(TRIGGER) : null;
+  if (fromEvent) return fromEvent;
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active.matches(TRIGGER) ? active : undefined;
+}
+
 /**
  * The shell's implementation of `UiApi`. One instance per window; the start screen and
  * every opened vault share it. Render `<UiLayer ui={...}/>` once.
@@ -35,8 +52,8 @@ export class UiImpl implements UiApi {
   private setNotices: (fn: (n: Notice[]) => Notice[]) => void;
   readonly modals: Accessor<ModalEntry[]>;
   private setModals: (fn: (m: ModalEntry[]) => ModalEntry[]) => void;
-  readonly menuState: Accessor<{ items: MenuItem[]; x: number; y: number; title?: string } | null>;
-  readonly setMenuState: (v: { items: MenuItem[]; x: number; y: number; title?: string } | null) => void;
+  readonly menuState: Accessor<MenuState | null>;
+  readonly setMenuState: (v: MenuState | null) => void;
   /** Mobile layout flag; the workspace replaces it with its own. */
   isMobile: Accessor<boolean> = () => window.matchMedia('(max-width: 700px)').matches;
   /** Set by the workspace once a vault is open. */
@@ -49,7 +66,7 @@ export class UiImpl implements UiApi {
     const [modals, setModals] = createSignal<ModalEntry[]>([]);
     this.modals = modals;
     this.setModals = setModals;
-    const [menu, setMenu] = createSignal<{ items: MenuItem[]; x: number; y: number; title?: string } | null>(null);
+    const [menu, setMenu] = createSignal<MenuState | null>(null);
     this.menuState = menu;
     this.setMenuState = setMenu;
   }
@@ -70,11 +87,23 @@ export class UiImpl implements UiApi {
   menu(items: MenuItem[], at: MouseEvent | { x: number; y: number }, title?: string): void {
     hideTooltip();
     if (at instanceof Event) at.preventDefault();
-    const x = 'clientX' in at ? at.clientX : at.x;
-    const y = 'clientY' in at ? at.clientY : at.y;
+    let x = 'clientX' in at ? at.clientX : at.x;
+    let y = 'clientY' in at ? at.clientY : at.y;
+    const trigger = menuTrigger(at);
+    // A menu opened at the pointer would cover its own button, so a second press could not reach it.
+    if (trigger && at instanceof Event) {
+      const r = trigger.getBoundingClientRect();
+      x = r.left;
+      y = r.bottom + 4;
+    }
+    // A second activation of the trigger that opened this menu closes it (a keyboard press can reach here while the menu is still open).
+    if (trigger && this.menuState()?.trigger === trigger) {
+      this.setMenuState(null);
+      return;
+    }
     // Close first so a second right-click re-creates the menu at the new position.
     this.setMenuState(null);
-    queueMicrotask(() => this.setMenuState({ items, x, y, title }));
+    queueMicrotask(() => this.setMenuState({ items, x, y, title, trigger }));
   }
 
   closeMenu(): void {
@@ -267,7 +296,7 @@ export function UiLayer(props: { ui: UiImpl }) {
           ui.isMobile() ? (
             <SheetMenu items={m.items} title={m.title} onClose={() => ui.closeMenu()} />
           ) : (
-            <ContextMenu items={m.items} x={m.x} y={m.y} onClose={() => ui.closeMenu()} />
+            <ContextMenu items={m.items} x={m.x} y={m.y} trigger={m.trigger} onClose={() => ui.closeMenu()} />
           )
         }
       </Show>
