@@ -29,6 +29,196 @@ async function select(page: Page, from: number, to = from) {
   }, { from, to });
 }
 
+for (const fence of ['```', '~~~']) for (const language of ['', 'ts']) {
+  test(`Enter preserves the closing ${fence}${language} fence and the next block`, async ({ app: page }) => {
+    await start(page);
+    const code = 'Intro\n\n' + fence + language + '\nconst a = 1;\n' + fence;
+    const table = '| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
+    for (const next of ['', table, '- one\n- two\n', '# Heading\n', '```\nsecond\n```\n', '~~~\nsecond\n~~~\n']) {
+      for (const pos of [code.length, code.length + 1]) {
+        const doc = code + '\n\n' + next;
+        await page.evaluate((doc) => window.__tessera!.workspace.activeEditor()!.setValue(doc), doc);
+        await select(page, pos);
+        const caret = await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.main.head);
+        expect(caret).toBe(code.length + 1);
+        await page.keyboard.press('Enter');
+        expect(await value(page)).toBe(doc.slice(0, caret) + '\n' + doc.slice(caret));
+        await expect(page.getByRole('dialog', { name: 'Edit code' })).toHaveCount(0);
+        await expect(page.locator('.cm-content')).toBeFocused();
+        if (next === table) await expect(page.locator('.lp-table-widget')).toHaveCount(1);
+        await page.keyboard.press('ControlOrMeta+z');
+        expect(await value(page)).toBe(doc);
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await page.keyboard.type('Paragraph');
+        expect(await value(page)).toBe(doc.slice(0, caret) + '\nParagraph' + doc.slice(caret));
+      }
+    }
+    await page.evaluate((doc) => window.__tessera!.workspace.activeEditor()!.setValue(doc), code);
+    await select(page, code.length);
+    await page.keyboard.press('Enter');
+    expect(await value(page)).toBe(code + '\n');
+    await expect(page.getByRole('dialog', { name: 'Edit code' })).toHaveCount(0);
+  });
+}
+
+test('typing at rendered fence edges uses the adjacent empty paragraphs', async ({ app: page }) => {
+  const code = '~~~ts\nconst a = 1;\n~~~';
+  const doc = 'Intro\n\n' + code + '\n\n| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
+  await start(page, doc);
+  for (const edge of [7, 7 + code.length]) {
+    await page.evaluate((doc) => window.__tessera!.workspace.activeEditor()!.setValue(doc), doc);
+    await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.patchState({ mode: 'source' }));
+    await expect(page.locator('.md-view')).toHaveAttribute('data-mode', 'source');
+    await select(page, edge);
+    await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.patchState({ mode: 'visual' }));
+    await expect(page.locator('.is-visual-mode')).toHaveAttribute('data-visual-ready', 'true');
+    const caret = edge === 7 ? edge - 1 : edge + 1;
+    expect(await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.main.head)).toBe(caret);
+    await page.keyboard.type('`');
+    expect(await value(page)).toBe(doc.slice(0, caret) + '`' + doc.slice(caret));
+    await expect(page.locator('.lp-rendered-code code')).toHaveText('const a = 1;\n');
+    await expect(page.locator('.lp-table-widget')).toHaveCount(1);
+    await expect(page.getByRole('dialog', { name: 'Edit code' })).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await value(page)).toBe(doc);
+  }
+});
+
+test('Enter after clicking the bottom of a rendered code block never pairs its closing fence', async ({ app: page }) => {
+  const code = 'Intro\n\n```ts\nconst a = 1;\n```';
+  const doc = code + '\n\n| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
+  await start(page, doc);
+  await select(page, code.length + 1);
+  const block = page.locator('.ve-block').first();
+  const rect = (await block.boundingBox())!;
+  await page.mouse.click(rect.x + 20, rect.y + rect.height - 2);
+  const pos = await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.main.head);
+  expect([code.length, code.length + 1]).toContain(pos);
+  await page.keyboard.press('Enter');
+  expect(await value(page)).toBe(doc.slice(0, pos) + '\n' + doc.slice(pos));
+  await expect(page.locator('.lp-table-widget')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'Edit code' })).toHaveCount(0);
+});
+
+test('document navigation reaches both ends with Control and macOS Command shortcuts', async ({ app: page }) => {
+  const doc = 'Intro\n\n```ts\nconst a = 1;\n```\n\nEnd';
+  await start(page, doc);
+  const head = () => page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.main.head);
+  for (const [key, target] of [['Control+End', doc.length], ['Control+Home', 0], ['Control+Shift+End', doc.length]] as const) {
+    await select(page, 3);
+    await page.keyboard.press(key);
+    expect(await head(), key).toBe(target);
+  }
+  if (await page.evaluate(() => /Mac/.test(navigator.platform))) {
+    for (const [key, target] of [['Meta+ArrowDown', doc.length], ['Meta+ArrowUp', 0]] as const) {
+      await select(page, 3);
+      await page.keyboard.press(key);
+      expect(await head(), key).toBe(target);
+    }
+  }
+  expect(await value(page)).toBe(doc);
+});
+
+test('status bar mode menu stays above its trigger and closes on a second click', async ({ app: page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page, 'Synthetic menu note');
+  const trigger = page.locator('.ed-mode-switch').last();
+  await trigger.click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  expect(await trigger.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })).toBe(true);
+  const buttonRect = (await trigger.boundingBox())!;
+  const menuRect = (await menu.boundingBox())!;
+  expect(menuRect.y + menuRect.height).toBeLessThanOrEqual(buttonRect.y);
+  await trigger.click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator('.md-view')).toHaveAttribute('data-mode', 'visual');
+  await expect(trigger).toBeFocused();
+});
+
+test('shared bottom menus clear event anchors and top-coordinate anchors', async ({ app: page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page, 'Synthetic menu anchors');
+  for (const anchor of ['event', 'top'] as const) {
+    await page.evaluate((anchor) => {
+      const app = window.__tessera!;
+      app.workspace.registerStatusBarItem({ id: `test:${anchor}`, order: 46, component: () => {
+        const button = document.createElement('button');
+        button.className = 'btn btn-ghost';
+        button.textContent = `Synthetic ${anchor} menu`;
+        button.onclick = async (event) => {
+          if (anchor === 'top') await Promise.resolve();
+          const rect = button.getBoundingClientRect();
+          app.ui.menu([{ label: 'First action' }, { label: 'Second action' }, { label: 'Third action' }], anchor === 'event' ? event : { x: rect.left, y: rect.top });
+        };
+        return button;
+      } });
+    }, anchor);
+    const trigger = page.getByRole('button', { name: `Synthetic ${anchor} menu` });
+    await trigger.click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    expect(await trigger.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const menu = document.querySelector('.menu')!.getBoundingClientRect();
+      return menu.bottom <= r.top && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+    await trigger.click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  }
+});
+
+test('list gaps and nested alignment match live preview in every skin and scheme', async ({ app: page }) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const doc = '- one\n  - nested bullet\n  - [ ] nested task\n\n1. first\n   1. nested number\n\n- [x] task\n\nEnd';
+  await start(page, doc);
+  for (const theme of ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic']) for (const scheme of ['light', 'dark'] as const) {
+    await page.evaluate(({ theme, scheme }) => {
+      const settings = window.__tessera!.settings;
+      settings.set('appearance', 'themeName', theme);
+      settings.set('appearance', 'theme', scheme);
+    }, { theme, scheme });
+    await settle(page);
+    const measurements: { gap: number; marker: number; text: number }[][] = [];
+    for (const mode of ['live', 'visual']) {
+      await page.evaluate((mode) => window.__tessera!.workspace.activeLeaf()!.patchState({ mode }), mode);
+      await expect(page.locator('.md-view')).toHaveAttribute('data-mode', mode);
+      if (mode === 'visual') await expect(page.locator('.is-visual-mode')).toHaveAttribute('data-visual-ready', 'true');
+      await select(page, doc.length);
+      await expect(page.locator('.lp-bullet')).toHaveCount(2);
+      measurements.push(await page.locator('.cm-content').evaluate((el) => {
+        const origin = el.getBoundingClientRect().left;
+        return [...el.querySelectorAll('.lp-bullet, .lp-list-number, .lp-task-checkbox')].map((marker) => {
+          const line = marker.closest('.cm-line')!;
+          const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          let text: Text | null = null;
+          while (walker.nextNode()) {
+            const node = walker.currentNode as Text;
+            if (!marker.contains(node) && /\w/.test(node.data)) { text = node; break; }
+          }
+          if (!text) throw new Error('Missing list text');
+          const start = text.data.search(/\S/);
+          const range = document.createRange();
+          range.setStart(text, start);
+          range.setEnd(text, start + 1);
+          const left = range.getBoundingClientRect().left;
+          const box = marker.getBoundingClientRect();
+          return { gap: left - box.right, marker: box.left - origin, text: left - origin };
+        });
+      }));
+    }
+    expect(measurements[0]).toHaveLength(6);
+    expect(measurements[1]).toHaveLength(6);
+    measurements[1].forEach((actual, i) => {
+      expect(actual.gap, `${theme} ${scheme} gap ${i}`).toBeGreaterThan(0);
+      for (const metric of ['gap', 'marker', 'text'] as const) expect(actual[metric], `${theme} ${scheme} ${metric} ${i}`).toBeCloseTo(measurements[0][i][metric], 1);
+    });
+  }
+});
+
 test('types a formatted document, keeps marks hidden and undoes a formatting action', async ({ app: page }) => {
   await start(page);
   await page.locator('.cm-content').click();

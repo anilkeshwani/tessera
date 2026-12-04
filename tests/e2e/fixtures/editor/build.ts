@@ -8,6 +8,7 @@ const SRC = fileURLToPath(new URL('../../../../src', import.meta.url));
 
 /** Bundles the standalone editor page (mock App over MemoryFS) into `outDir`. */
 export async function buildEditorFixture(outDir: string): Promise<string> {
+  if (process.env.TESSERA_EDITOR_DIST) return process.env.TESSERA_EDITOR_DIST;
   await build({
     root: ROOT,
     base: '/',

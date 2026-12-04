@@ -22,10 +22,9 @@ interface PanelProps {
   y: number;
   /** Width of the parent item, for flipping a submenu to the left side. */
   parentLeft?: number;
+  trigger?: HTMLElement;
   onDone: () => void;
   onBack?: () => void;
-  autofocus: boolean;
-  depth: number;
 }
 
 function MenuPanel(props: PanelProps) {
@@ -38,20 +37,19 @@ function MenuPanel(props: PanelProps) {
 
   onMount(() => {
     // Layout size: getBoundingClientRect would include the scale of the opening animation.
-    const r = { width: el.offsetWidth, height: el.offsetHeight };
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const margin = parseFloat(getComputedStyle(el).getPropertyValue('--menu-viewport-margin'));
     let x = props.x;
     let y = props.y;
-    if (x + r.width > vw - margin) x = props.parentLeft !== undefined ? props.parentLeft - r.width + 4 : vw - r.width - margin;
-    // A root menu opens upward from the pointer when it fits there; otherwise any menu slides up to fit.
-    if (y + r.height > vh - margin) y = props.depth === 0 && y - r.height >= margin ? y - r.height : vh - r.height - margin;
+    if (x + width > vw - margin) x = (props.parentLeft === undefined ? vw - margin : props.parentLeft + 4) - width;
+    const above = (props.trigger?.getBoundingClientRect().top ?? y) - height;
+    if (y + height > vh - margin) y = !props.onBack && above >= margin ? above : vh - height - margin;
     setPos({ x: Math.max(margin, x), y: Math.max(margin, y), ready: true });
-    if (props.autofocus) {
-      el.focus();
-      if (props.depth > 0) move(1);
-    }
+    el.focus();
+    if (props.onBack) move(1);
   });
 
   const enabledIndexes = () => items().flatMap((m, i) => (!isSep(m) && !m.disabled ? [i] : []));
@@ -151,8 +149,6 @@ function MenuPanel(props: PanelProps) {
             x={s.x}
             y={s.y}
             parentLeft={s.left}
-            depth={props.depth + 1}
-            autofocus={true}
             onDone={props.onDone}
             onBack={() => {
               setSub(null);
@@ -218,7 +214,7 @@ export function ContextMenu(props: { items: MenuItem[]; x: number; y: number; tr
   });
   return (
     <div ref={root} class="menu-layer">
-      <MenuPanel items={props.items} x={props.x} y={props.y} onDone={close} autofocus={true} depth={0} />
+      <MenuPanel items={props.items} x={props.x} y={props.y} trigger={props.trigger} onDone={close} />
     </div>
   );
 }

@@ -31,9 +31,21 @@ export function hiddenAt(state: EditorState, pos: number): HiddenRange[] {
   return ranges.sort((a, b) => a.from - b.from || b.to - a.to);
 }
 
-export function safeCaret(state: EditorState, pos: number, direction: number): number {
+export function safeCaret(state: EditorState, pos: number, direction: number, adjacentParagraph = true): number {
   for (const r of hiddenAt(state, pos)) {
-    if (pos > r.from && pos < r.to) return direction < 0 ? r.from : r.to;
+    const edge = pos > r.from && pos < r.to ? direction < 0 ? r.from : r.to : pos;
+    // Typing beside a rendered block belongs in the adjacent paragraph, clear of its hidden delimiters.
+    if (r.block && adjacentParagraph) {
+      if (edge === r.from && edge > 0) {
+        const before = state.doc.lineAt(edge - 1);
+        if (!before.text.trim()) return before.to;
+      }
+      if (edge === r.to && edge < state.doc.length) {
+        const after = state.doc.lineAt(edge + 1);
+        if (!after.text.trim()) return after.from;
+      }
+    }
+    if (edge !== pos) return edge;
     if (!r.block && pos === r.from && state.doc.lineAt(pos).from === pos) return r.to;
   }
   return pos;
@@ -46,8 +58,8 @@ export const caretFilter = EditorState.transactionFilter.of((tr) => {
   const ranges = tr.newSelection.ranges.map((r, i) => {
     const old = tr.startState.selection.ranges[i] ?? tr.startState.selection.main;
     const direction = r.head - old.head;
-    const head = safeCaret(state, r.head, direction || 1);
-    const anchor = r.empty ? head : safeCaret(state, r.anchor, r.anchor < r.head ? -1 : 1);
+    const head = safeCaret(state, r.head, direction || 1, r.empty);
+    const anchor = r.empty ? head : safeCaret(state, r.anchor, r.anchor < r.head ? -1 : 1, false);
     changed ||= head !== r.head || anchor !== r.anchor;
     return EditorSelection.range(anchor, head);
   });

@@ -4,6 +4,7 @@ import { expect, ORIGIN, test } from './harness';
 
 const BIG = 'Typing survey.md';
 const VAULT_ID = 'visual-live-typing';
+const MODE = process.env.PERF_MODE ?? 'live';
 const LIB = readFileSync(join(process.cwd(), 'scripts/synthetic_vault_lib.mjs'), 'utf8').replace(/^export /gm, '');
 
 function bigNote(): string {
@@ -49,7 +50,7 @@ onmessage = async ({ data: { id, path, text } }) => {
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 
-test('@perf live preview typing with 10,000 synthetic notes', async ({ app: page }, info) => {
+test(`@perf ${MODE} typing with 10,000 synthetic notes`, async ({ app: page }, info) => {
   test.skip(info.project.name !== 'desktop' || process.env.TESSERA_SANDBOX === '1', 'Requires desktop Chromium with worker processes');
   test.setTimeout(300_000);
   const baseline = process.env.TESSERA_BASELINE_DIST;
@@ -89,15 +90,16 @@ test('@perf live preview typing with 10,000 synthetic notes', async ({ app: page
     distribution = build.dist;
     await page.goto(ORIGIN);
     await page.waitForFunction(() => !!window.__tessera);
-    await page.evaluate(async ({ path, text }) => {
+    await page.evaluate(async ({ path, text, mode }) => {
       const app = window.__tessera!;
       await app.metadata.ready;
       app.settings.set('appearance', 'theme', 'light');
       app.settings.set('appearance', 'themeName', '');
       await app.vault.modify(path, text);
-      await app.workspace.openFile(path, { state: { mode: 'live' } });
-    }, { path: BIG, text: bigNote() });
-    await expect(page.locator('.is-live-preview .cm-content')).toBeVisible();
+      await app.workspace.openFile(path, { state: { mode } });
+    }, { path: BIG, text: bigNote(), mode: MODE });
+    await expect(page.locator('.cm-content')).toBeVisible();
+    if (MODE === 'visual') await expect(page.locator('.is-visual-mode')).toHaveAttribute('data-visual-ready', 'true');
     await page.evaluate(async () => {
       await document.fonts.ready;
       const app = window.__tessera!;
@@ -159,7 +161,7 @@ test('@perf live preview typing with 10,000 synthetic notes', async ({ app: page
       if (build.label === 'parent') parentShape = typing.shape;
       else expect(typing.shape, 'Matching editor geometry and rendered ranges').toEqual(parentShape);
     }
-    console.log('LIVE_TYPING ' + JSON.stringify({ label: baseline ? `${build.label}-${round || 'warmup'}` : build.label, ...typing }));
+    console.log('LIVE_TYPING ' + JSON.stringify({ mode: MODE, label: baseline ? `${build.label}-${round || 'warmup'}` : build.label, ...typing }));
     if (profiler) {
       const { profile } = await profiler.send('Profiler.stop');
       await info.attach('typing-profile', { body: JSON.stringify(profile), contentType: 'application/json' });

@@ -1,5 +1,6 @@
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
+import { cursorDocEnd, cursorDocStart, selectDocEnd, selectDocStart } from '@codemirror/commands';
 import { ctxOf, visualBehavior } from '../live/context';
 import { blockField } from './previewBlocks';
 import { imageZoom, hoverPlugin, isModEvent, openLinkFromEvent, searchTag } from '../live';
@@ -10,7 +11,7 @@ import { backlinksFooter } from '../live/backlinksFooter';
 import { embedEditing } from '../embed/host';
 import { caretFilter, deleteVisual, stepOverSyntax } from './caret';
 import { createdAliases, markContinuation, markInput, pendingMarks, visualWrap, wikilinkAliasInput } from './marks';
-import { indentVisualList, paragraphBackspace, visualEnter } from './blocks';
+import { indentVisualList, openingFence, paragraphBackspace, visualEnter } from './blocks';
 import { editBlock, editLink, popup, referenceTarget, setPopup } from './popover';
 import { focusToolbar, selectionToolbar } from './toolbar';
 import { visualBlocks } from './widgets';
@@ -43,6 +44,8 @@ export function visualEditing(): Extension {
     EditorView.atomicRanges.of((view) => view.state.field(blockField).decos),
     Prec.highest(visualClipboard),
     Prec.highest(keymap.of([
+      { key: 'Ctrl-Home', run: cursorDocStart, shift: selectDocStart },
+      { key: 'Ctrl-End', run: cursorDocEnd, shift: selectDocEnd },
       { key: 'ArrowRight', run: (v) => stepOverSyntax(v, 1), shift: (v) => stepOverSyntax(v, 1, true) },
       { key: 'ArrowLeft', run: (v) => stepOverSyntax(v, -1), shift: (v) => stepOverSyntax(v, -1, true) },
       { key: 'Backspace', run: (v) => paragraphBackspace(v) || deleteVisual(v, -1) },
@@ -50,7 +53,7 @@ export function visualEditing(): Extension {
       { key: 'Tab', run: indentVisualList(), shift: indentVisualList(true) },
       { key: 'Enter', run: (view) => {
         const pos = view.state.selection.main.head;
-        const fence = /^\s*```[^`]*$/.test(view.state.doc.lineAt(pos).text);
+        const fence = openingFence(view.state);
         if (!visualEnter(view)) return false;
         if (fence) editBlock(view, pos);
         return true;
