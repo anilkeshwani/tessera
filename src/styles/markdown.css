@@ -611,8 +611,13 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   font-family: var(--font-interface);
   font-size: var(--font-size-ui-xs);
   letter-spacing: 0.01em;
-  color: var(--text-faint);
+  color: var(--text-muted);
   user-select: none;
+}
+
+.md-code-lang.is-detected,
+.lp-code-lang.is-detected {
+  font-style: italic;
 }
 
 .md-code-note {

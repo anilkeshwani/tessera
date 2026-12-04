@@ -23,6 +23,8 @@ export interface RenderOptions {
   static?: boolean;
   /** Scroll container that IntersectionObserver uses for lazy sections. Default: nearest scrolling ancestor. */
   scrollRoot?: HTMLElement | null;
+  /** Editor widgets defer untagged code until it is visible; `done` does not wait for hidden code. */
+  visibleCodeOnly?: boolean;
   /** Adds an Edit button to the note embeds of this render (not nested ones); called with the embed element. */
   onEmbedEdit?: (el: HTMLElement, linktext: string) => void;
 }

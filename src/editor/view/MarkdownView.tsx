@@ -454,7 +454,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   });
   createEffect(() => {
     const s = app.settings.store;
-    void [s.editor.properties, s.appearance.showInlineTitle, s.editor.backlinksInDocument, s.editor.editEmbedsInPlace, s.editor.renderTables];
+    void [s.editor.properties, s.appearance.showInlineTitle, s.editor.backlinksInDocument, s.editor.editEmbedsInPlace, s.editor.renderTables, s.editor.detectCodeLanguage];
     const v = cmView();
     if (v) v.dispatch({ effects: refreshLive.of(null) });
     readingStale = true;

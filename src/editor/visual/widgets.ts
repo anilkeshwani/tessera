@@ -6,11 +6,12 @@ import { RenderedBlockWidget } from '../live/rendered';
 import { MathWidget } from '../live/widgets';
 import { setPopup } from './popover';
 import { parseCalloutHeader } from '../syntax/patterns';
+import { ctxOf } from '../live/context';
 
 class VisualBlockWidget extends WidgetType {
   private child: WidgetType | null = null;
-  constructor(readonly text: string, readonly kind: string, readonly line: number, readonly references: string) { super(); }
-  eq(other: VisualBlockWidget): boolean { return this.text === other.text && this.kind === other.kind && this.line === other.line && this.references === other.references; }
+  constructor(readonly text: string, readonly kind: string, readonly line: number, readonly references: string, readonly detectCodeLanguage: boolean) { super(); }
+  eq(other: VisualBlockWidget): boolean { return this.text === other.text && this.kind === other.kind && this.line === other.line && this.references === other.references && this.detectCodeLanguage === other.detectCodeLanguage; }
   get estimatedHeight(): number { return -1; }
   toDOM(view: EditorView): HTMLElement {
     const dom = document.createElement('div');
@@ -77,6 +78,6 @@ export function visualBlocks(): (state: EditorState, node: SyntaxNode) => Range<
     const to = state.doc.lineAt(node.to).to;
     const text = state.sliceDoc(from, to);
     const refs = ['Paragraph', 'ListItem', 'Blockquote'].includes(node.name) && text.includes('[') ? definitions(state, text) : '';
-    return Decoration.replace({ block: true, widget: new VisualBlockWidget(text, node.name, state.doc.lineAt(from).number - 1, refs) }).range(from, to);
+    return Decoration.replace({ block: true, widget: new VisualBlockWidget(text, node.name, state.doc.lineAt(from).number - 1, refs, ctxOf(state).app?.settings.store.editor.detectCodeLanguage !== false) }).range(from, to);
   };
 }

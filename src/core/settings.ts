@@ -70,6 +70,7 @@ export interface Settings {
     editEmbedsInPlace: boolean;
     renderTables?: boolean;
     alignTableSource?: boolean;
+    detectCodeLanguage?: boolean;
   };
   files: {
     displayTitleSource?: 'filename' | 'property' | 'heading' | 'property-heading';

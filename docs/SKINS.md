@@ -381,6 +381,30 @@ These tokens apply with `rulers: on`.
 | `--ruler-heading-dash` | `10px` | Dash width beside live-preview headings |
 | `--ruler-heading-dash-inset` | `34px` | Distance of heading dashes to the left of the text |
 
+### Code syntax
+
+Syntax colors need at least 4.5:1 contrast against `--code-bg`, including comments. Keywords, strings, numbers, functions and comments also need distinct colors. [Code highlighting](CODE_HIGHLIGHTING.md) describes detection and the palette tests.
+
+| Token | Default light / dark | Use |
+| --- | --- | --- |
+| `--code-bg` | `#f3f3f1` / `#232428` | Code block background |
+| `--syntax-keyword` | `#7c5cc0` / `var(--color-purple)` | Keywords |
+| `--syntax-string` | `#1c7d4c` / `var(--color-green)` | Strings |
+| `--syntax-number` | `#a95920` / `var(--color-orange)` | Numbers |
+| `--syntax-atom` | `var(--syntax-number)` | Booleans and null values |
+| `--syntax-regexp` | `#00798c` / `var(--color-cyan)` | Regular expressions and escapes |
+| `--syntax-comment` | `var(--text-muted)` | Comments and processing instructions |
+| `--syntax-function` | `#256ccf` / `var(--color-blue)` | Functions and definitions |
+| `--syntax-property` | `var(--syntax-regexp)` | Properties |
+| `--syntax-type` | `#936500` / `var(--color-yellow)` | Types and namespaces |
+| `--syntax-tag` | `#c53d42` / `var(--color-red)` | Markup tags and deletions |
+| `--syntax-attr` | `var(--syntax-number)` | Markup attributes |
+| `--syntax-attrval` | `var(--syntax-string)` | Attribute values |
+| `--syntax-variable` | `var(--text-normal)` | Variables |
+| `--syntax-operator` | `var(--text-muted)` | Operators and punctuation |
+| `--syntax-special` | `#bb3e85` / `var(--color-pink)` | Special values |
+| `--syntax-keyword-weight` | `normal` | Keyword weight |
+
 ### Editor and suggestion sizing
 
 These values are declared on components in `src/styles/editor.css` and `src/styles/primitives.css`. Setting them on `:root` has no effect because the component declarations take precedence over inheritance.
