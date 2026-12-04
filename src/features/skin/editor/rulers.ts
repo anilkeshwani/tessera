@@ -72,6 +72,8 @@ export class Rulers implements PluginValue {
       if (!b) return;
       this.setActiveTick(this.tickEls.indexOf(b as HTMLButtonElement));
       this.activateTick();
+      // A click hands the caret to the editor; keys stay on the ruler so arrows keep moving between ticks.
+      this.view.focus();
     });
     this.ruler.addEventListener('focusin', (e) => {
       const index = this.tickEls.indexOf(e.target as HTMLButtonElement);
@@ -142,7 +144,7 @@ export class Rulers implements PluginValue {
   private activateTick(): void {
     const from = this.headings[this.activeTick]?.from;
     if (from !== undefined && from <= this.view.state.doc.length) {
-      this.view.dispatch({ effects: EditorView.scrollIntoView(from, { y: 'start', yMargin: 24 }) });
+      this.view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'start', yMargin: 24 }) });
     }
   }
 

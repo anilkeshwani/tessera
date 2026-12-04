@@ -121,6 +121,12 @@ html[data-layout-ribbon='hidden']:not(.is-fullscreen) .is-electron-mac:not(.is-f
   -webkit-app-region: drag;
 }
 
+/* With the ribbon shown the sidebar card reaches under the window buttons, so the vault title clears them there too. */
+html:not([data-layout-ribbon='hidden'], .hide-ribbon, .is-fullscreen) .is-electron-mac:not(.is-fullscreen) .skin-vault-title {
+  padding-left: max(var(--vault-title-pad-left, var(--space-4)), calc((var(--traffic-light-inset) - var(--grout)) * var(--vault-title-clear, 1)));
+  -webkit-app-region: drag;
+}
+
 .skin-vault-name {
   overflow: hidden;
   color: var(--vault-title-color);

@@ -238,12 +238,14 @@ test('rulers: character scale and heading ruler, clicking a tick scrolls to the 
   await ticks.nth(2).click();
   await page.waitForTimeout(300);
   const headTop = await page.evaluate(() => {
-    const el = [...document.querySelectorAll('.cm-line')].find((l) => l.textContent?.trim() === 'Measurements');
+    const el = [...document.querySelectorAll('.cm-line')].find((l) => l.textContent?.trim().replace(/^#+\s*/, '') === 'Measurements');
     return el ? el.getBoundingClientRect().top - document.querySelector('.cm-scroller')!.getBoundingClientRect().top : null;
   });
   expect(headTop).not.toBeNull();
   expect(headTop!).toBeGreaterThanOrEqual(0);
   expect(headTop!).toBeLessThan(120);
+  // The tick also puts the caret on the heading, so its line shows the markup.
+  expect(await page.evaluate(() => { const ed = window.__tessera!.workspace.activeEditor()!; return ed.getLine(ed.getCursor().line); })).toBe('## Measurements');
 
   await page.locator('.cm-scroller').evaluate((el) => (el.scrollTop = 0));
   await setLayout(page, {});
