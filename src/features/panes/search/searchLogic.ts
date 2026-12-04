@@ -1,7 +1,7 @@
 import type { SearchMatch, SearchResult, SearchSort } from '@/core/search/types';
 
 export const SORT_LABELS: Record<SearchSort, string> = {
-  relevance: 'Best match',
+  relevance: 'Relevance',
   'name-asc': 'File name (A to Z)',
   'name-desc': 'File name (Z to A)',
   'mtime-desc': 'Modified time (new to old)',
@@ -29,6 +29,8 @@ export const OPERATOR_HINTS: OperatorHint[] = [
   { token: 'content:', description: 'Match the content of the file' },
   { token: 'match-case:', description: 'Case-sensitive match' },
   { token: 'ignore-case:', description: 'Case-insensitive match' },
+  { token: 'match-accents:', description: 'Accents must match: résumé but not resume' },
+  { token: 'ignore-accents:', description: 'Ignore accents, the default for words' },
   { token: 'task:', description: 'Search in tasks', insert: 'task:()' },
   { token: 'task-todo:', description: 'Search in open tasks', insert: 'task-todo:()' },
   { token: 'task-done:', description: 'Search in completed tasks', insert: 'task-done:()' },
@@ -82,18 +84,35 @@ export function trimAroundHit(text: string, start: number, end: number, lead = 2
   return { text: cut, start: start - from + 1, end: end - from + 1 };
 }
 
+/** Highlight ranges of a match after `trimAroundHit` cut the line. */
+export function trimmedRanges(m: SearchMatch, t: TrimmedLine): [number, number][] {
+  const shift = t.start - m.start;
+  return (m.ranges ?? [[m.start, m.end]]).map(([s, e]): [number, number] => [s + shift, e + shift]).filter(([s]) => s >= 0);
+}
+
+/** Matching lines shown per file before a "more" row; the engine puts the best lines first in relevance order. */
+export const LINES_SHOWN = 3;
+
 export type SearchRow =
   | { kind: 'file'; key: string; result: SearchResult; collapsed: boolean; matchCount: number }
-  | { kind: 'match'; key: string; result: SearchResult; match: SearchMatch; index: number };
+  | { kind: 'match'; key: string; result: SearchResult; match: SearchMatch; index: number }
+  | { kind: 'more'; key: string; result: SearchResult; hidden: number };
 
-/** Flattens results into virtual-list rows. Collapsed files keep only their header. */
-export function buildRows(results: SearchResult[], collapsedFiles: ReadonlySet<string>, collapseAll: boolean): SearchRow[] {
+/**
+ * Flattens results into virtual-list rows. Collapsed files keep only their header. With `perFile`, a file
+ * shows that many lines and a row counting the rest, unless it is in `expanded`.
+ */
+export function buildRows(
+  results: SearchResult[], collapsedFiles: ReadonlySet<string>, collapseAll: boolean, perFile = Infinity, expanded: ReadonlySet<string> = new Set(),
+): SearchRow[] {
   const rows: SearchRow[] = [];
   for (const r of results) {
     const collapsed = collapseAll ? !collapsedFiles.has(r.path) : collapsedFiles.has(r.path);
     rows.push({ kind: 'file', key: `f:${r.path}`, result: r, collapsed, matchCount: r.matches.length });
     if (collapsed) continue;
-    r.matches.forEach((m, i) => rows.push({ kind: 'match', key: `m:${r.path}:${m.offset}:${i}`, result: r, match: m, index: i }));
+    const shown = expanded.has(r.path) ? r.matches.length : Math.min(perFile, r.matches.length);
+    for (let i = 0; i < shown; i++) rows.push({ kind: 'match', key: `m:${r.path}:${r.matches[i].offset}:${i}`, result: r, match: r.matches[i], index: i });
+    if (shown < r.matches.length) rows.push({ kind: 'more', key: `x:${r.path}`, result: r, hidden: r.matches.length - shown });
   }
   return rows;
 }

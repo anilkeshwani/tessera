@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SearchResult } from '@/core/search/types';
 import {
-  applyHint, buildRows, currentToken, hintsFor, pushHistory, resultsToText, rowAt, rowOffsets, totalMatches, trimAroundHit,
+  applyHint, buildRows, currentToken, hintsFor, pushHistory, resultsToText, rowAt, rowOffsets, totalMatches, trimAroundHit, trimmedRanges,
 } from '@/features/panes/search/searchLogic';
 
 const results: SearchResult[] = [
@@ -46,6 +46,19 @@ describe('rows and text', () => {
     expect(buildRows(results, new Set(['a.md']), false).map((r) => r.kind)).toEqual(['file', 'file']);
     expect(buildRows(results, new Set(), true).map((r) => r.kind)).toEqual(['file', 'file']);
     expect(buildRows(results, new Set(['a.md']), true).map((r) => r.kind)).toEqual(['file', 'match', 'match', 'file']);
+  });
+
+  it('shows the first lines of a file and counts the rest until expanded', () => {
+    expect(buildRows(results, new Set(), false, 1).map((r) => r.kind)).toEqual(['file', 'match', 'more', 'file']);
+    const more = buildRows(results, new Set(), false, 1)[2];
+    expect(more.kind === 'more' && more.hidden).toBe(1);
+    expect(buildRows(results, new Set(), false, 1, new Set(['a.md'])).map((r) => r.kind)).toEqual(['file', 'match', 'match', 'file']);
+  });
+
+  it('shifts every highlight range when a line is trimmed', () => {
+    const m = { line: 0, start: 50, end: 53, text: `${'x'.repeat(50)}HIT and HIT`, offset: 0, ranges: [[50, 53], [58, 61]] as [number, number][] };
+    const t = trimAroundHit(m.text, m.start, m.end, 10);
+    expect(trimmedRanges(m, t).map(([s, e]) => t.text.slice(s, e))).toEqual(['HIT', 'HIT']);
   });
 
   it('counts and exports', () => {

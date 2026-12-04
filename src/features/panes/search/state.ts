@@ -8,6 +8,9 @@ export interface SearchPaneState {
   setQuery(q: string): void;
   matchCase: Accessor<boolean>;
   setMatchCase(v: boolean): void;
+  /** Accents must match ("resume" no longer finds "résumé"). Off by default. */
+  matchAccents: Accessor<boolean>;
+  setMatchAccents(v: boolean): void;
   collapse: Accessor<boolean>;
   setCollapse(v: boolean): void;
   context: Accessor<boolean>;
@@ -24,9 +27,11 @@ export interface SearchPaneState {
 
 interface Saved {
   matchCase: boolean;
+  matchAccents: boolean;
   collapse: boolean;
   context: boolean;
-  sort: SearchSort;
+  /** Stored under a new key so panes saved before relevance ranking existed start on relevance. */
+  order: SearchSort;
   history: string[];
 }
 
@@ -40,18 +45,23 @@ export function searchState(app: App): SearchPaneState {
   const saved = app.settings.data<Partial<Saved>>(DATA_KEY, {});
   const [query, setQuery] = createSignal('');
   const [matchCase, setMatchCase] = createSignal(saved.matchCase ?? false);
+  const [matchAccents, setMatchAccents] = createSignal(saved.matchAccents ?? false);
   const [collapse, setCollapse] = createSignal(saved.collapse ?? false);
   const [context, setContext] = createSignal(saved.context ?? false);
-  const [sort, setSort] = createSignal<SearchSort>(saved.sort ?? 'name-asc');
+  const [sort, setSort] = createSignal<SearchSort>(saved.order ?? 'relevance');
   const [history, setHistory] = createSignal<string[]>(saved.history ?? []);
   const [focusRequested, setFocusRequested] = createSignal(0);
   const persist = () =>
-    app.settings.setData(DATA_KEY, { matchCase: matchCase(), collapse: collapse(), context: context(), sort: sort(), history: history() } satisfies Saved);
+    app.settings.setData(DATA_KEY, {
+      matchCase: matchCase(), matchAccents: matchAccents(), collapse: collapse(), context: context(), order: sort(), history: history(),
+    } satisfies Saved);
   st = {
     query,
     setQuery,
     matchCase,
     setMatchCase: (v) => (setMatchCase(v), persist()),
+    matchAccents,
+    setMatchAccents: (v) => (setMatchAccents(v), persist()),
     collapse,
     setCollapse: (v) => (setCollapse(v), persist()),
     context,
