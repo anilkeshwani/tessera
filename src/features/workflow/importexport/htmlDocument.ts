@@ -1,3 +1,5 @@
+import tableStyles from '@/editor/live/tableStatic.css?raw';
+
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export interface HtmlDocumentInput {
@@ -60,6 +62,7 @@ export function buildHtmlDocument(input: HtmlDocumentInput): string {
 :root{${vars};color-scheme:${input.dark ? 'dark' : 'light'}}
 ${BASE_CSS}
 ${(input.syntaxCss ?? '').replace(/</g, '\\3c ')}
+${tableStyles}
 </style>
 </head>
 <body>

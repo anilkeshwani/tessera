@@ -21,6 +21,7 @@ import { cellRenderer } from './tableInline';
 import { clipboardCells, cellsToMarkdown, cellsToTSV, pasteRange } from './tableClipboard';
 import { tableViewState, saveTableView, tableFingerprint, type TableViewState } from './tableViews';
 import { setTableRaw } from './tableState';
+import { fitTableColumns, tableDisplayText, type ColumnMeasure } from './tableLayout';
 import './table.css';
 export { renderCellHtml } from './tableInline';
 
@@ -91,6 +92,8 @@ export class TableController {
   readonly wrap: TableElement = document.createElement('div');
   readonly scroller = document.createElement('div');
   readonly table = document.createElement('table');
+  private surface = document.createElement('div');
+  private edges = document.createElement('div');
   private body = document.createElement('tbody');
   private status = document.createElement('span');
   model: TableModel;
@@ -110,6 +113,17 @@ export class TableController {
   private maxWidth = tableMetric('max-column-width');
   private rowHeights = new Map<number, number>();
   private resizeObserver: ResizeObserver | null = null;
+  private layoutObserver: ResizeObserver | null = null;
+  private available = 0;
+  private fitted: number[] = [];
+  private measures: ColumnMeasure[] = [];
+  private fitFrame = 0;
+  private fitTimer: ReturnType<typeof setTimeout> | undefined;
+  private fitVersion = 0;
+  private resizeFrame = 0;
+  private pendingWidth = 0;
+  private fontKey = '';
+  private textWidths = new Map<string, number>();
   private topSpacer: HTMLElement | null = null;
   private bottomSpacer: HTMLElement | null = null;
   private frame = 0;
@@ -135,7 +149,9 @@ export class TableController {
     }
     bar.append(this.button('Table actions', e => this.menu(e)), this.status);
     const viewport = this.wrap.appendChild(document.createElement('div')); viewport.className = 'lp-table-viewport';
-    viewport.append(this.scroller); this.scroller.append(this.table);
+    viewport.append(this.scroller); this.scroller.append(this.surface);
+    this.surface.className = 'lp-table-surface'; this.edges.className = 'lp-table-edges';
+    this.surface.append(this.table, this.edges);
     const fades = this.scroller.appendChild(document.createElement('div')); fades.className = 'lp-table-fades'; fades.setAttribute('aria-hidden', 'true');
     this.scroller.addEventListener('scroll', this.scroll, { passive: true });
     this.scroller.addEventListener('pointerenter', this.enterScroller);
@@ -151,6 +167,7 @@ export class TableController {
       if (!this.wrap.isConnected) return;
       const next = tableViewState(host.app, host.path(), host.position(), this.model.header);
       if (JSON.stringify(next.widths) !== JSON.stringify(this.widths.widths) || next.sticky !== this.widths.sticky) { this.widths = next; this.applyWidths(); }
+      this.scheduleFit();
     });
     if (typeof ResizeObserver !== 'undefined') this.resizeObserver = new ResizeObserver(entries => {
       let changed = false;
@@ -160,11 +177,20 @@ export class TableController {
       }
       if (changed) this.updateSpacers();
     });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.layoutObserver = new ResizeObserver(entries => {
+        for (const entry of entries) if (entry.target === this.scroller && entry.contentRect.width > 0 && entry.contentRect.width !== this.available) {
+          this.available = entry.contentRect.width;
+          if (!this.editor) this.applyWidths();
+        }
+      });
+      this.layoutObserver.observe(this.scroller);
+    }
+    document.fonts?.addEventListener('loadingdone', this.scheduleFit);
     this.render();
     queueMicrotask(() => {
       if (this.dead || !this.wrap.isConnected) return;
-      this.widths = tableViewState(host.app, host.path(), host.position(), this.model.header); this.applyWidths();
-
+      this.widths = tableViewState(host.app, host.path(), host.position(), this.model.header); this.applyWidths(); this.scheduleFit();
     });
   }
 
@@ -217,6 +243,7 @@ export class TableController {
       const old = (p.row < 0 ? previous.header : previous.rows[p.row])?.[p.col] ?? '';
       if (old !== this.value(p)) this.fill(cell, this.value(p));
     }
+    if (!this.editor) this.scheduleFit();
     return true;
   }
 
@@ -244,7 +271,7 @@ export class TableController {
     const editor = this.editor, cell = this.editing && this.cellAt(this.editing);
     this.editor = null; this.editing = null; editor.destroy();
     if (cell) this.fill(cell, this.value({ row: Number(cell.dataset.row), col: Number(cell.dataset.col) }));
-    this.format();
+    this.format(); this.scheduleFit();
     if ((this.widths.widths.length || this.widths.sticky) && this.widths.fingerprint !== tableFingerprint(this.model.header)) this.persist();
   }
 
@@ -320,7 +347,7 @@ export class TableController {
   }
   private focus(p: Cell, edit = false): void {
     this.finish(); this.active = p;
-    if (p.row >= 0 && (p.row < this.start || p.row >= this.start + this.windowSize)) { this.start = Math.max(0, p.row - 2); this.renderBody(); this.scroller.scrollTop = this.offsetAt(this.start); }
+    if (this.virtual && p.row >= 0 && (p.row < this.start || p.row >= this.start + this.windowSize)) { this.start = Math.max(0, p.row - 2); this.renderBody(); this.scroller.scrollTop = this.offsetAt(this.start); }
     const cell = this.cellAt(p); if (!cell) return;
     cell.focus({ preventScroll: true }); cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (edit) this.edit(p, true);
@@ -335,6 +362,12 @@ export class TableController {
     else if (e.key.startsWith('Arrow')) { this.anchor = null; this.focus(this.clamp(this.delta(e.key))); this.markSelection(); }
     else if (e.key === 'F10' && e.shiftKey || e.key === 'ContextMenu') this.menu();
     else if (e.key === 'Escape' || e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { this.anchor = null; this.host.leave(); }
+    else if (e.key === 'Tab') {
+      const col = this.active.col + (e.shiftKey ? -1 : 1), count = this.model.header.length;
+      const next = col < 0 ? { row: this.active.row - 1, col: count - 1 } : col >= count ? { row: this.active.row + 1, col: 0 } : { row: this.active.row, col };
+      if (this.host.reading) { if (next.row < -1 || next.row >= this.model.rows.length) return; this.focus(next); }
+      else this.navigate(next);
+    }
     else if (e.key === 'Enter' && !this.host.reading) this.edit(this.active);
     else return;
     e.preventDefault(); e.stopPropagation();
@@ -411,10 +444,11 @@ export class TableController {
     cell.addEventListener('pointerdown', e => {
       if ((e.target as Element).closest('a,input') || this.editor?.dom.contains(e.target as Node)) return;
       if (e.shiftKey) { this.finish(); this.anchor ??= { ...this.active }; this.active = { row, col }; this.markSelection(); e.preventDefault(); return; }
-      e.preventDefault(); cell.focus(); this.active = { row, col }; this.anchor = null; this.selecting = true;
+      e.preventDefault(); if (!this.editor) cell.focus(); this.active = { row, col }; this.anchor = null; this.selecting = true;
     });
     cell.addEventListener('pointerenter', e => {
-      if (!e.buttons || !this.selecting || this.editor) return;
+      if (!e.buttons || !this.selecting) return;
+      this.finish();
       this.anchor ??= { ...this.active }; this.active = { row, col }; this.markSelection();
     });
     cell.addEventListener('click', e => {
@@ -461,14 +495,36 @@ export class TableController {
       }
       this.commit(kind === 'row' ? moveRow(this.model, at, Math.max(0, row)) : moveColumn(this.model, at, col));
     });
-    if (row < 0) {
-      const edge = this.button(`Resize column ${col + 1}`, () => {}); edge.className = 'lp-table-resize'; edge.textContent = ''; edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical'); edge.setAttribute('aria-valuenow', String(this.widths.widths[col] ?? this.defaultWidth));
-      edge.addEventListener('pointerdown', e => { e.preventDefault(); this.finish(); this.resizing = { col, x: e.clientX, width: td.getBoundingClientRect().width, button: edge }; edge.setPointerCapture(e.pointerId); });
-      edge.addEventListener('dblclick', () => this.act('fit', { row, col }));
-      edge.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { this.resize(col, (this.widths.widths[col] ?? td.getBoundingClientRect().width) + (e.key === 'ArrowRight' ? 1 : -1) * tableMetric('resize-step')); this.persist(); e.preventDefault(); } if (e.key === 'Home') this.act('fit', { row, col }); });
-      td.append(edge);
-    }
     return td;
+  }
+
+  private get virtual(): boolean { return this.model.rows.length > 60; }
+
+  private renderEdges(): void {
+    this.edges.replaceChildren();
+    this.model.header.forEach((_, col) => {
+      const edge = this.button(`Resize column ${col + 1}`, () => {});
+      edge.className = 'lp-table-resize'; edge.textContent = '';
+      edge.title = 'Drag to resize. Double-click to fit. Arrow keys resize; Home fits.';
+      edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical');
+      edge.setAttribute('aria-valuemin', String(this.minWidth)); edge.setAttribute('aria-valuemax', String(this.maxWidth));
+      edge.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
+        e.preventDefault(); this.finish();
+        this.resizing = { col, x: e.clientX, width: this.fitted[col] ?? this.defaultWidth, button: edge };
+        edge.classList.add('is-resizing'); edge.setPointerCapture(e.pointerId);
+      });
+      edge.addEventListener('lostpointercapture', this.pointerUp);
+      edge.addEventListener('dblclick', () => this.act('fit', { row: -1, col }));
+      edge.addEventListener('keydown', e => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          this.resize(col, (this.fitted[col] ?? this.defaultWidth) + (e.key === 'ArrowRight' ? 1 : -1) * tableMetric('resize-step'));
+          this.persist(); e.preventDefault(); e.stopPropagation();
+        }
+        if (e.key === 'Home') { this.act('fit', { row: -1, col }); e.preventDefault(); }
+      });
+      this.edges.append(edge);
+    });
   }
 
   private render(): void {
@@ -477,18 +533,19 @@ export class TableController {
     for (const _ of this.model.header) group.appendChild(document.createElement('col'));
     const head = this.table.appendChild(document.createElement('thead')).appendChild(document.createElement('tr')); head.setAttribute('role', 'row'); head.setAttribute('aria-rowindex', '1');
     this.model.header.forEach((_, c) => head.append(this.buildCell(-1, c)));
-    this.body = this.table.appendChild(document.createElement('tbody')); this.renderBody(); this.applyWidths();
+    this.wrap.classList.toggle('lp-table-virtual', this.virtual);
+    this.body = this.table.appendChild(document.createElement('tbody')); this.renderBody(); this.renderEdges(); this.applyWidths(); this.scheduleFit();
   }
   private renderBody(): void {
     this.resizeObserver?.disconnect(); this.body.replaceChildren(); this.topSpacer = null; this.bottomSpacer = null;
-    const virtual = this.model.rows.length > 60;
+    const virtual = this.virtual;
     this.start = virtual ? Math.min(this.start, Math.max(0, this.model.rows.length - this.windowSize)) : 0;
     const end = virtual ? Math.min(this.model.rows.length, this.start + this.windowSize) : this.model.rows.length;
     const spacer = (count: number) => { if (!count) return; const tr = this.body.appendChild(document.createElement('tr')); tr.className = 'lp-table-spacer'; tr.setAttribute('aria-hidden', 'true'); const td = tr.appendChild(document.createElement('td')); td.colSpan = this.model.header.length; td.style.height = `${count * this.rowHeight}px`; return td; };
     this.topSpacer = spacer(this.start) ?? null;
     for (let r = this.start; r < end; r++) {
       const tr = this.body.appendChild(document.createElement('tr')); tr.dataset.row = String(r); tr.setAttribute('role', 'row'); tr.setAttribute('aria-rowindex', String(r + 2));
-      this.model.header.forEach((_, c) => tr.append(this.buildCell(r, c))); this.resizeObserver?.observe(tr);
+      this.model.header.forEach((_, c) => tr.append(this.buildCell(r, c))); if (virtual) this.resizeObserver?.observe(tr);
     }
     this.bottomSpacer = spacer(this.model.rows.length - end) ?? null; this.updateSpacers(); this.markSelection();
   }
@@ -500,9 +557,11 @@ export class TableController {
     if (this.bottomSpacer) this.bottomSpacer.style.height = (this.offsetAt(this.model.rows.length) - this.offsetAt(Math.min(this.start + this.windowSize, this.model.rows.length))) + 'px';
   }
   private scroll = () => {
-    if (this.model.rows.length <= 60 || this.frame) return;
+    if ((!this.virtual && !this.widths.sticky) || this.frame) return;
     this.frame = requestAnimationFrame(() => {
-      this.frame = 0; let row = 0, offset = 0; while (row < this.model.rows.length && offset < this.scroller.scrollTop) offset += this.rowHeights.get(row++) ?? this.rowHeight; const start = Math.max(0, Math.min(row - 2, this.model.rows.length - this.windowSize));
+      this.frame = 0; this.syncPinnedEdges();
+      if (!this.virtual) return;
+      let row = 0, offset = 0; while (row < this.model.rows.length && offset < this.scroller.scrollTop) offset += this.rowHeights.get(row++) ?? this.rowHeight; const start = Math.max(0, Math.min(row - 2, this.model.rows.length - this.windowSize));
       if (Math.abs(start - this.start) < 2) return;
       this.finish(); this.start = start; this.renderBody();
     });
@@ -535,14 +594,94 @@ export class TableController {
     e.preventDefault();
     this.scroller.scrollBy({ left: e.deltaY * (e.deltaMode === 1 ? this.rowHeight : e.deltaMode === 2 ? this.defaultWidth : 1) });
   };
-  private pointerMove = (e: PointerEvent) => { if (this.resizing) this.resize(this.resizing.col, this.resizing.width + e.clientX - this.resizing.x); };
-  private pointerUp = () => { this.selecting = false; if (this.resizing) { this.resizing = null; this.persist(); } else if (this.anchor) this.cellAt(this.active)?.focus({ preventScroll: true }); };
-  private resize(col: number, width: number): void { this.widths.widths[col] = Math.max(this.minWidth, Math.min(this.maxWidth, width)); this.applyWidths(); }
+  private pointerMove = (e: PointerEvent) => {
+    if (!this.resizing) return;
+    this.pendingWidth = this.resizing.width + e.clientX - this.resizing.x;
+    if (!this.resizeFrame) this.resizeFrame = requestAnimationFrame(() => {
+      this.resizeFrame = 0;
+      if (this.resizing) this.resize(this.resizing.col, this.pendingWidth);
+    });
+  };
+  private pointerUp = () => {
+    if (this.dead) return;
+    this.selecting = false;
+    if (this.resizing) {
+      if (this.resizeFrame) { cancelAnimationFrame(this.resizeFrame); this.resizeFrame = 0; this.resize(this.resizing.col, this.pendingWidth); }
+      this.resizing.button.classList.remove('is-resizing'); this.resizing = null; this.persist();
+    } else if (this.anchor) this.cellAt(this.active)?.focus({ preventScroll: true });
+  };
+  private columnMinimum(col: number): number { return Math.min(this.minWidth, this.measures[col]?.minimum ?? this.minWidth); }
+  private resize(col: number, width: number): void { this.widths.widths[col] = Math.max(this.columnMinimum(col), Math.min(this.maxWidth, width)); this.applyWidths(); }
+  private syncPinnedEdges(): void { if (this.widths.sticky) this.wrap.style.setProperty('--table-scroll-offset', `${this.scroller.scrollLeft}px`); }
+
+  private scheduleFit = (): void => {
+    if (this.dead) return;
+    clearTimeout(this.fitTimer);
+    this.fitVersion++;
+    if (this.fitFrame) return;
+    this.fitFrame = requestAnimationFrame(() => {
+      this.fitFrame = 0;
+      if (this.dead || this.editor || this.resizing || !this.wrap.isConnected) return;
+      const read = () => {
+        const cell = this.cellAt({ row: -1, col: 0 });
+        if (!cell) return null;
+        const style = getComputedStyle(cell);
+        return { font: style.font, padding: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 * tableMetric('border-width'), size: parseFloat(style.fontSize) };
+      };
+      const write = (metrics: ReturnType<typeof read>) => { if (metrics) this.measureColumns(metrics); };
+      if (this.host.view) this.host.view.requestMeasure({ key: this, read, write });
+      else write(read());
+    });
+  };
+
+  private measureColumns(metrics: { font: string; padding: number; size: number }): void {
+    if (this.dead || this.editor || this.resizing) return;
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.font = metrics.font;
+    if (metrics.font !== this.fontKey) { this.textWidths.clear(); this.fontKey = metrics.font; }
+    const ch = ctx.measureText('0').width || metrics.size / 2;
+    const measures = this.model.header.map(() => ({ natural: ch + metrics.padding, minimum: ch + metrics.padding }));
+    const model = this.model, version = this.fitVersion;
+    let row = -1, col = 0;
+    const step = () => {
+      if (this.dead || this.editor || this.resizing || version !== this.fitVersion) return;
+      const start = performance.now();
+      do {
+        const source = (row < 0 ? model.header : model.rows[row])[col] ?? '';
+        let width = this.textWidths.get(source);
+        if (width === undefined) {
+          width = 0;
+          for (const line of tableDisplayText(source).split('\n')) width = Math.max(width, ctx.measureText(line).width);
+          // Code and emphasis can be wider than plain text in the body font.
+          if (/[`*_]/.test(source)) width *= 1.08;
+          if (this.textWidths.size >= 2048) this.textWidths.delete(this.textWidths.keys().next().value!);
+          this.textWidths.set(source, width);
+        }
+        measures[col].natural = Math.max(measures[col].natural, Math.ceil(width + metrics.padding));
+        if (++col === model.header.length) { col = 0; row++; }
+      } while (row < model.rows.length && performance.now() - start < 4);
+      if (row < model.rows.length) { this.fitTimer = setTimeout(step, 0); return; }
+      for (const measure of measures) measure.minimum = measure.natural <= 24 * ch + metrics.padding ? measure.natural : Math.max(this.minWidth, 13 * ch + metrics.padding);
+      this.measures = measures; this.applyWidths(); this.host.measure();
+    };
+    step();
+  }
+
   private applyWidths(): void {
+    const columns = this.model.header.map((_, i) => this.measures[i] ?? { natural: this.defaultWidth, minimum: this.minWidth });
+    this.fitted = fitTableColumns(columns, this.widths.widths, this.available || this.model.header.length * this.defaultWidth, this.minWidth, this.maxWidth);
     let total = 0;
-    [...this.table.querySelectorAll('col')].forEach((el, i) => { const width = this.widths.widths[i] || this.defaultWidth; el.style.width = `${width}px`; total += width; });
-    this.table.style.width = `${total}px`; this.wrap.classList.toggle('lp-table-sticky', this.widths.sticky);
-    this.table.querySelectorAll('.lp-table-resize').forEach((el, i) => el.setAttribute('aria-valuenow', String(this.widths.widths[i] || this.defaultWidth)));
+    const cols = this.table.querySelectorAll('col');
+    this.fitted.forEach((width, i) => {
+      if (cols[i]) cols[i].style.width = `${width}px`;
+      total += width;
+      const edge = this.edges.children[i] as HTMLElement | undefined;
+      if (edge) { edge.style.left = `${total}px`; edge.style.setProperty('--table-edge', `${total}px`); edge.setAttribute('aria-valuemin', String(Math.floor(this.columnMinimum(i)))); edge.setAttribute('aria-valuenow', String(Math.round(width))); edge.setAttribute('aria-valuetext', `${Math.round(width)} pixels`); }
+    });
+    this.table.style.width = `${total}px`; this.surface.style.width = `${total}px`;
+    this.wrap.classList.toggle('lp-table-sticky', this.widths.sticky);
+    this.wrap.style.setProperty('--table-first-width', `${this.fitted[0]}px`); this.syncPinnedEdges();
   }
   private persist(): void {
     const next = { ...this.widths, position: this.host.position(), fingerprint: tableFingerprint(this.model.header) };
@@ -592,27 +731,29 @@ export class TableController {
       case 'row-delete': if (row >= 0) apply(deleteRow(m, row)); break;
       case 'row-up': if (row > 0) apply(moveRow(m, row, row - 1), { row: row - 1, col }); break;
       case 'row-down': if (row >= 0 && row < m.rows.length - 1) apply(moveRow(m, row, row + 1), { row: row + 1, col }); break;
-      case 'column-before': this.widths.widths.splice(col, 0, this.defaultWidth); apply(insertColumn(m, col)); break;
-      case 'column-after': this.widths.widths.splice(col + 1, 0, this.defaultWidth); apply(insertColumn(m, col + 1), { row, col: col + 1 }); break;
-      case 'column-duplicate': { this.widths.widths.splice(col + 1, 0, this.widths.widths[col] ?? this.defaultWidth); let n = insertColumn(m, col + 1); n = setCell(n, -1, col + 1, m.header[col]); m.rows.forEach((r, i) => n = setCell(n, i, col + 1, r[col])); apply(n, { row, col: col + 1 }); break; }
+      case 'column-before': this.widths.widths.splice(col, 0, 0); apply(insertColumn(m, col)); break;
+      case 'column-after': this.widths.widths.splice(col + 1, 0, 0); apply(insertColumn(m, col + 1), { row, col: col + 1 }); break;
+      case 'column-duplicate': { this.widths.widths.splice(col + 1, 0, this.widths.widths[col] ?? 0); let n = insertColumn(m, col + 1); n = setCell(n, -1, col + 1, m.header[col]); m.rows.forEach((r, i) => n = setCell(n, i, col + 1, r[col])); apply(n, { row, col: col + 1 }); break; }
       case 'column-delete': if (m.header.length > 1) this.widths.widths.splice(col, 1); apply(deleteColumn(m, col)); break;
-      case 'column-left': if (col > 0) { [this.widths.widths[col - 1], this.widths.widths[col]] = [this.widths.widths[col] ?? this.defaultWidth, this.widths.widths[col - 1] ?? this.defaultWidth]; apply(moveColumn(m, col, col - 1), { row, col: col - 1 }); } break;
-      case 'column-right': if (col < m.header.length - 1) { [this.widths.widths[col + 1], this.widths.widths[col]] = [this.widths.widths[col] ?? this.defaultWidth, this.widths.widths[col + 1] ?? this.defaultWidth]; apply(moveColumn(m, col, col + 1), { row, col: col + 1 }); } break;
+      case 'column-left': if (col > 0) { [this.widths.widths[col - 1], this.widths.widths[col]] = [this.widths.widths[col] ?? 0, this.widths.widths[col - 1] ?? 0]; apply(moveColumn(m, col, col - 1), { row, col: col - 1 }); } break;
+      case 'column-right': if (col < m.header.length - 1) { [this.widths.widths[col + 1], this.widths.widths[col]] = [this.widths.widths[col] ?? 0, this.widths.widths[col + 1] ?? 0]; apply(moveColumn(m, col, col + 1), { row, col: col + 1 }); } break;
       case 'sort-asc': case 'sort-desc': apply(sortByColumn(m, col, action === 'sort-asc' ? 'asc' : 'desc')); break;
       case 'align-left': case 'align-center': case 'align-right': apply(setAlign(m, col, action.slice(6) as 'left' | 'center' | 'right')); break;
       case 'row-select': this.anchor = { row, col: 0 }; this.active = { row, col: m.header.length - 1 }; this.markSelection(); this.cellAt(this.active)?.focus(); break;
       case 'column-select': this.anchor = { row: -1, col }; this.active = { row: m.rows.length - 1, col }; this.markSelection(); this.cellAt({ row: -1, col })?.focus(); break;
       case 'copy-tsv': case 'copy-markdown': void navigator.clipboard.writeText(action === 'copy-tsv' ? cellsToTSV(this.selected()) : cellsToMarkdown(this.selected())).catch(() => this.host.app?.ui.notice('Copy failed. Use the copy shortcut.')); break;
       case 'paste': void navigator.clipboard.readText().then(text => { const values = clipboardCells(text); if (values && !this.dead) apply(pasteRange(this.model, row, col, values)); }).catch(() => this.host.app?.ui.notice('Paste failed. Use the paste shortcut.')); break;
-      case 'fit': { const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'); if (!ctx) break; const style = getComputedStyle(this.cellAt({ row: -1, col })!); ctx.font = style.font; const width = Math.max(...[m.header, ...m.rows].map(r => ctx.measureText(r[col] ?? '').width)) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight); this.resize(col, width); this.persist(); break; }
-      case 'reset-widths': this.widths.widths = []; this.applyWidths(); this.persist(); break;
+      case 'fit': this.resize(col, this.measures[col]?.natural ?? this.defaultWidth); this.persist(); break;
+      case 'reset-widths': this.widths.widths = []; this.applyWidths(); this.scheduleFit(); this.persist(); break;
       case 'sticky': this.widths.sticky = !this.widths.sticky; this.applyWidths(); this.persist(); break;
       case 'raw': this.host.raw(); break;
     }
     if (!this.dead) this.status.textContent = `${tableActions.find(([id]) => id === action)?.[1]}. ${this.model.rows.length} rows, ${this.model.header.length} columns`;
   }
   destroy(): void {
-    this.dead = true; this.resizeObserver?.disconnect(); cancelAnimationFrame(this.frame); this.offSettings?.(); this.editor?.destroy(); this.editor = null;
+    this.dead = true; this.layoutObserver?.disconnect(); cancelAnimationFrame(this.fitFrame); cancelAnimationFrame(this.resizeFrame); clearTimeout(this.fitTimer);
+    document.fonts?.removeEventListener('loadingdone', this.scheduleFit);
+    this.resizeObserver?.disconnect(); cancelAnimationFrame(this.frame); this.offSettings?.(); this.editor?.destroy(); this.editor = null;
     this.scroller.removeEventListener('scroll', this.scroll); this.wrap.tableController = undefined;
     this.leaveScroller();
     this.scroller.removeEventListener('pointerenter', this.enterScroller); this.scroller.removeEventListener('pointerleave', this.leaveScroller);

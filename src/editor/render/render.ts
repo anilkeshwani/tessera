@@ -22,6 +22,8 @@ import { renderQuery } from './query';
 import { getCodeBlockProcessor, getPostProcessors } from './registry';
 import { sanitizeToFragment } from './sanitize';
 import type { PostProcessorContext, RenderHandle, RenderOptions } from './types';
+import { styleStaticTables } from '../live/tableStatic';
+import '../live/tableStatic.css';
 
 const SYNC_CHARS = 6000;
 const SYNC_SECTIONS = 60;
@@ -215,6 +217,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   container.replaceChildren();
   container.classList.add('md-rendered');
   const tokens = md.parse(text, env);
+  if (isStatic) styleStaticTables(tokens);
   const starts = lineStarts(text);
   const sections = splitSections(tokens, starts, text.length);
   if (!isStatic) for (let i = 0; i < tokens.length; i++) {

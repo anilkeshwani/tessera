@@ -182,3 +182,57 @@ it('maps shifted vertical wheels only while hovered and removes listeners on dis
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true }));
   expect(wheel({ deltaY: 80, shiftKey: true }).defaultPrevented).toBe(false);
 });
+
+describe('adaptive table controls', () => {
+  it('does not persist a captured drag after the table is removed', async () => {
+    const { app } = await fixture();
+    const position = vi.fn(() => 0);
+    const host: TableHost = { app, path: () => 'Table.md', position, write: () => {}, leave: () => {}, raw: () => {}, measure: () => {} };
+    const ctl = new TableController(source, host, parseTable(source)!);
+    document.body.append(ctl.wrap); await Promise.resolve();
+    const edge = ctl.wrap.querySelector<HTMLElement>('.lp-table-resize')!;
+    edge.setPointerCapture = vi.fn();
+    edge.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 100 }));
+    ctl.destroy(); position.mockClear();
+    edge.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true }));
+    expect(position).not.toHaveBeenCalled();
+  });
+
+  it('puts one full-height resize control per column outside the sticky header', async () => {
+    const { wrap } = await reading();
+    expect(wrap.querySelectorAll('.lp-table-edges > .lp-table-resize')).toHaveLength(2);
+    expect(wrap.querySelector('thead .lp-table-resize')).toBeNull();
+    const edge = wrap.querySelector('.lp-table-resize')!;
+    expect(edge.getAttribute('aria-orientation')).toBe('vertical');
+    expect(edge.hasAttribute('aria-valuemin')).toBe(true);
+    expect(edge.hasAttribute('aria-valuemax')).toBe(true);
+  });
+
+  it('uses the vertical viewport only above the measured row threshold', async () => {
+    const { wrap } = await reading();
+    const ctl = (wrap as HTMLElement & { tableController: TableController }).tableController;
+    const table = (rows: number) => '| Label |\n| --- |\n' + Array.from({ length: rows }, (_, row) => `| Station ${row} |`).join('\n');
+    ctl.update(table(60));
+    expect(wrap.classList.contains('lp-table-virtual')).toBe(false);
+    expect(wrap.querySelectorAll('tbody .lp-cell')).toHaveLength(60);
+    ctl.update(table(2000));
+    expect(wrap.classList.contains('lp-table-virtual')).toBe(true);
+    expect(wrap.querySelectorAll('tbody .lp-cell').length).toBeLessThan(100);
+    ctl.update(table(7));
+    expect(wrap.classList.contains('lp-table-virtual')).toBe(false);
+    expect(wrap.querySelectorAll('tbody .lp-cell')).toHaveLength(7);
+  });
+
+  it('leaves inserted columns adaptive and clears saved widths on reset', async () => {
+    const { app } = await fixture();
+    const host: TableHost = { app, path: () => 'Table.md', position: () => 0, write: () => {}, leave: () => {}, raw: () => {}, measure: () => {} };
+    const ctl = new TableController(source, host, parseTable(source)!);
+    document.body.append(ctl.wrap); cleanups.push(() => ctl.destroy());
+    await Promise.resolve();
+    ctl.wrap.querySelector('.lp-table-resize')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    ctl.act('column-after', { row: -1, col: 0 });
+    const saved = () => app.settings.data<Record<string, { widths: number[] }[]>>('tableViews', {})['Table.md'].at(-1)!.widths;
+    expect(saved()[0]).toBeGreaterThan(0); expect(saved()[1]).toBe(0);
+    ctl.act('reset-widths'); expect(saved()).toEqual([]);
+  });
+});

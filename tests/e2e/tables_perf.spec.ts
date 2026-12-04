@@ -83,6 +83,7 @@ test('table typing on a synthetic 10,000-note vault @perf', async ({ app: page, 
     await reading.evaluate(el => el.scrollLeft = 300);
     const header = page.locator('.md-reading .lp-cell[data-row="-1"][data-col="0"]'), body = page.locator('.md-reading .lp-cell[data-row="0"][data-col="0"]');
     expect(Math.abs((await header.boundingBox())!.x - (await body.boundingBox())!.x)).toBeLessThan(2);
+    await reading.hover();
     await page.locator('.md-reading').getByRole('button', { name: 'Table actions', exact: true }).click();
     // Menus are bottom sheets on phones, with no menuitem role.
     await (isMobile ? page.locator('.sheet-row').filter({ hasText: /^Keep first column visible$/ }) : page.getByRole('menuitemcheckbox', { name: 'Keep first column visible', exact: true })).click();

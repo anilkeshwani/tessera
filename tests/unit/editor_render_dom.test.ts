@@ -65,7 +65,8 @@ describe('renderMarkdown', () => {
   it('exports tables without interactive controls or overflow fades', async () => {
     const { app } = fakeApp();
     const html = await markdownToHtml(app, '| Station | Count |\n| --- | --- |\n| Amber | 2 |', 'Survey.md');
-    expect(html).toContain('<table>');
+    expect(html).toContain('<table class="md-table-static">');
+    expect(html).toContain('--table-cell-min:7ch');
     expect(html).toContain('Amber');
     expect(html).not.toMatch(/lp-table|md-table-host|<button/);
   });
