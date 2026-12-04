@@ -57,6 +57,16 @@ export function buildTagTree(counts: ReadonlyMap<string, number>, sort: TagSort 
   return roots;
 }
 
+/**
+ * Tags that are almost always not meant as tags: only digits, dashes and slashes ("#2024", "#1-5"), or a hex
+ * color code ("#a1b2c3", with a digit so that words such as "#bad" and "#face" stay). The pane hides them by default.
+ */
+export function isJunkTag(tag: string): boolean {
+  const t = tag.replace(/^#/, '');
+  if (/^[\d\-/._]+$/.test(t)) return true;
+  return [3, 4, 6, 8].includes(t.length) && /^[0-9a-f]+$/i.test(t) && /\d/.test(t) && /[a-f]/i.test(t);
+}
+
 /** One node per tag with no nesting, for the flat view. */
 export function flatTags(counts: ReadonlyMap<string, number>, sort: TagSort = 'name-asc'): TagNode[] {
   const out = [...counts].map(([full, count]) => ({ name: full.slice(1), full, count, children: [] as TagNode[] }));

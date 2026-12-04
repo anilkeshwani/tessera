@@ -106,9 +106,16 @@ export function isMod(e: MouseEvent | KeyboardEvent): boolean {
   return e.metaKey || e.ctrlKey;
 }
 
-/** Opens a file honoring Mod+click for a new tab. */
+/** Where an event asks a link to open: Mod for a new tab, Mod+Alt to the right, the middle button for a new tab. */
+export function openTargetOf(e: MouseEvent | KeyboardEvent | null): 'tab' | 'split-right' | undefined {
+  if (!e) return undefined;
+  if (isMod(e)) return e.altKey ? 'split-right' : 'tab';
+  return 'button' in e && e.button === 1 ? 'tab' : undefined;
+}
+
+/** Opens a file honoring the same modifier keys as links in a note. */
 export function openFileFor(app: App, path: string, e: MouseEvent | KeyboardEvent | null, opts: OpenOptions = {}): void {
-  void app.workspace.openFile(path, { ...opts, target: e && isMod(e) ? 'tab' : opts.target });
+  void app.workspace.openFile(path, { ...opts, target: openTargetOf(e) ?? opts.target });
 }
 
 export async function copyToClipboard(app: App, text: string, what: string): Promise<void> {

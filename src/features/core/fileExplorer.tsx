@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { App, Feature } from '@/core/app';
-import { dirname, isInside, joinPath } from '@/core/path';
+import { dirname, IMAGE_EXTS, isInside, joinPath } from '@/core/path';
 import { EXPLORER_ORDER_FILE } from '@/core/settings';
 import type { VaultEntry } from '@/core/vault';
 import type { MenuItem } from '@/ui/api';
@@ -10,7 +10,7 @@ import { IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList, type VirtualListHandle } from '@/ui/primitives/VirtualList';
 import { PATHS_MIME } from '@/ui/shell/Layout';
-import { copyText, wsOf } from '@/ui/shell/leafMenu';
+import { copyText, hk, wsOf } from '@/ui/shell/leafMenu';
 import type { UiImpl } from '@/ui/primitives/ui';
 import {
   deletePaths, displayName, duplicate, importFiles, moveInto, newFolder, newNote, pickFolderAndMove, revealInOs,
@@ -23,6 +23,33 @@ import { buildStickyModel, computeStickyStack, MAX_STICKY } from './stickyFolder
 interface Row {
   entry: VaultEntry;
   depth: number;
+}
+
+const AUDIO = new Set(['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac']);
+const VIDEO = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi']);
+const CODE = new Set(['js', 'ts', 'tsx', 'jsx', 'json', 'css', 'html', 'py', 'sh', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv']);
+
+/** Icon for a file by extension; folders use the open or closed folder. */
+function iconOf(e: VaultEntry, open: boolean): string {
+  if (e.isFolder) return open ? 'folder-open' : 'folder';
+  const ext = e.ext.toLowerCase();
+  if (ext === 'md' || ext === 'txt') return 'file-text';
+  if (IMAGE_EXTS.has(ext)) return 'file-image';
+  if (AUDIO.has(ext)) return 'file-audio';
+  if (VIDEO.has(ext)) return 'file-video';
+  if (ext === 'base') return 'database';
+  if (ext === 'canvas') return 'layout-dashboard';
+  if (CODE.has(ext)) return 'file-code';
+  return 'file';
+}
+
+/** Names longer than this keep their last few characters visible and shorten in the middle. */
+const MIDDLE_AT = 26;
+const TAIL = 9;
+
+/** Shortcut text for a menu: the glyph form on macOS, the spelled form elsewhere. */
+function hot(app: App, mac: string, other: string): string {
+  return app.platform.isMac ? mac : other;
 }
 
 interface SavedExplorer {
@@ -208,37 +235,52 @@ function targetFolder(app: App, st: ExplorerState): string {
   return e.isFolder ? e.path : dirname(e.path);
 }
 
+/** Groups, in order: open, create, change, features' items, copy and reveal, delete. */
 function explorerMenu(app: App, st: ExplorerState, entry: VaultEntry): MenuItem[] {
   const sel = st.selected();
   const paths = sel.has(entry.path) && sel.size > 1 ? [...sel] : [entry.path];
   const multi = paths.length > 1;
   const folder = entry.isFolder ? entry.path : dirname(entry.path);
   const reveal = revealInOs(app, entry.path);
-  const items: MenuItem[] = [];
+  const groups: MenuItem[][] = [];
   if (!entry.isFolder && !multi) {
-    items.push(
-      { label: 'Open in new tab', icon: 'file-plus', onClick: () => void app.workspace.openFile(entry.path, { target: 'tab' }) },
-      { label: 'Open to the right', icon: 'columns-2', onClick: () => void app.workspace.openFile(entry.path, { target: 'split-right' }) },
-      { type: 'separator' },
-    );
+    groups.push([
+      { label: 'Open in new tab', icon: 'file-plus', hotkey: hot(app, '\u2318\u21b5', 'Ctrl+Enter'), onClick: () => void app.workspace.openFile(entry.path, { target: 'tab' }) },
+      { label: 'Open to the right', icon: 'columns-2', hotkey: hot(app, '\u2318\u2325\u21b5', 'Ctrl+Alt+Enter'), onClick: () => void app.workspace.openFile(entry.path, { target: 'split-right' }) },
+    ]);
   }
   if (!multi) {
-    items.push(
-      { label: 'New note', icon: 'square-pen', onClick: () => void newNote(app, folder) },
+    groups.push([
+      { label: 'New note', icon: 'square-pen', onClick: () => void newNoteHere(app, st, folder) },
       { label: 'New folder', icon: 'folder-plus', onClick: () => void createFolderInline(app, st, folder) },
-      { type: 'separator' },
+    ]);
+    groups.push([
       { label: 'Rename', icon: 'pencil', hotkey: 'F2', onClick: () => st.setRenaming(entry.path) },
       { label: 'Duplicate', icon: 'copy', onClick: () => void duplicate(app, entry.path) },
-    );
+      { label: 'Move to...', icon: 'folder-input', onClick: () => pickFolderAndMove(app, paths) },
+    ]);
+  } else {
+    groups.push([{ label: `Move ${paths.length} items to...`, icon: 'folder-input', onClick: () => pickFolderAndMove(app, paths) }]);
   }
-  items.push({ label: multi ? `Move ${paths.length} items to...` : 'Move to...', icon: 'folder-input', onClick: () => pickFolderAndMove(app, paths) });
-  items.push(...wsOf(app).fileMenuItems(paths));
+  groups.push(wsOf(app).fileMenuItems(paths));
   if (!multi) {
-    items.push({ type: 'separator' }, { label: 'Copy path', icon: 'clipboard', onClick: () => void copyText(app, entry.path, 'Path copied') });
-    if (reveal) items.push({ label: app.platform.isMac ? 'Reveal in Finder' : 'Show in system explorer', icon: 'external-link', onClick: reveal });
+    const out: MenuItem[] = [{ label: 'Copy path', icon: 'clipboard', hotkey: hk(app, 'app:copy-path'), onClick: () => void copyText(app, entry.path, 'Path copied') }];
+    if (reveal) out.push({ label: app.platform.isMac ? 'Reveal in Finder' : 'Show in system explorer', icon: 'external-link', hotkey: hk(app, 'app:reveal-in-finder'), onClick: reveal });
+    groups.push(out);
   }
-  items.push({ type: 'separator' }, { label: multi ? `Delete ${paths.length} items` : 'Delete', icon: 'trash-2', danger: true, onClick: () => void deletePaths(app, paths) });
+  groups.push([{ label: multi ? `Delete ${paths.length} items` : 'Delete', icon: 'trash-2', danger: true, hotkey: hot(app, '\u2318\u232b', 'Del'), onClick: () => void deletePaths(app, paths) }]);
+  const items: MenuItem[] = [];
+  for (const g of groups.filter((x) => x.length)) {
+    if (items.length) items.push({ type: 'separator' });
+    items.push(...g);
+  }
   return items;
+}
+
+/** Creates a note in `folder` and makes sure the explorer shows it, selected, even when auto-reveal is off. */
+async function newNoteHere(app: App, st: ExplorerState, folder: string): Promise<void> {
+  const e = await newNote(app, folder);
+  if (e) st.reveal(e.path);
 }
 
 async function createFolderInline(app: App, st: ExplorerState, parent: string) {
@@ -265,6 +307,9 @@ function ExplorerRow(props: {
   const isOpen = () => st.expanded().has(e().path);
   const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '';
   const name = () => displayName(e(), app.settings.store.files.showAllExtensions);
+  const long = () => name().length > MIDDLE_AT;
+  // Folder item count, recomputed when the tree rebuilds; only visible rows pay for it.
+  const count = createMemo(() => (e().isFolder ? (st.rows(), app.vault.childrenOf(e().path).length) : 0));
 
   const open = () => {
     if (e().isFolder) {
@@ -300,6 +345,7 @@ function ExplorerRow(props: {
       aria-selected={isSel()}
       data-path={e().path}
       draggable={st.renaming() !== e().path}
+      title={long() ? name() : undefined}
       onClick={(ev) => {
         if (st.renaming() === e().path) return;
         if (ev.shiftKey) return st.select(e().path, 'range');
@@ -321,21 +367,34 @@ function ExplorerRow(props: {
         ev.dataTransfer!.setData(PATHS_MIME, JSON.stringify(paths));
         ev.dataTransfer!.setData('text/plain', paths.join('\n'));
         ev.dataTransfer!.effectAllowed = 'copyMove';
+        // The dragged rows dim until the drop; the count says how many move.
+        const el = ev.currentTarget as HTMLElement;
+        el.classList.add('is-dragging');
+        el.addEventListener('dragend', () => el.classList.remove('is-dragging'), { once: true });
       }}
     >
       <span class="fx-indent" />
       <span class="fx-chevron">
         <Show when={e().isFolder}>
-          <Icon name="chevron-right" size={14} class={isOpen() ? 'is-open' : ''} />
+          <Icon name="chevron-right" size={14} strokeWidth={2} class={isOpen() ? 'is-open' : ''} />
         </Show>
       </span>
+      <Icon name={iconOf(e(), isOpen())} size={14} class="fx-icon" />
       <Show
         when={st.renaming() === e().path && !props.sticky}
         fallback={
           <>
-            <span class="fx-name">{name()}</span>
+            <span class="fx-name" classList={{ 'is-split': long() }}>
+              <Show when={long()} fallback={name()}>
+                <span class="fx-name-head">{name().slice(0, -TAIL)}</span>
+                <span class="fx-name-tail">{name().slice(-TAIL)}</span>
+              </Show>
+            </span>
             <Show when={showExt()}>
               <span class="fx-ext">{e().ext}</span>
+            </Show>
+            <Show when={e().isFolder && count() > 0}>
+              <span class="fx-count" title={`${count()} ${count() === 1 ? 'item' : 'items'}`}>{count()}</span>
             </Show>
           </>
         }
@@ -430,7 +489,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
   const app = props.app;
   const st = props.st;
   const ws = wsOf(app);
-  const rowHeight = () => (ws.isMobile() ? 40 : 28);
+  const rowHeight = () => (ws.isMobile() ? 40 : 26);
   const [dropTarget, setDropTarget] = createSignal<string | null>(null);
   let list: VirtualListHandle | undefined;
   let tree!: HTMLDivElement;
@@ -441,12 +500,13 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
   const inset = (i: number) => (stickyOn() ? Math.min(st.rows()[i]?.depth ?? 0, MAX_STICKY) * rowHeight() : 0);
   const reveal = (i: number, align: 'auto' | 'center' | 'start') => list?.scrollToIndex(i, align, inset(i));
 
+  // A new entry reaches `rows` a frame after the vault event, so the request waits for it.
   createEffect(
-    on(st.scrollReq, (req) => {
+    on([st.scrollReq, st.rows], ([req]) => {
       if (!req || !list) return;
       const i = st.rows().findIndex((r) => r.entry.path === req.path);
       if (i >= 0) reveal(i, req.align);
-      st.setScrollReq(null);
+      if (i >= 0 || !app.vault.get(req.path)) st.setScrollReq(null);
     }),
   );
 
@@ -498,7 +558,15 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
       ['ctime-desc', 'Created time (new to old)'], ['ctime-asc', 'Created time (old to new)'],
     ];
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-    (app.ui as UiImpl).menu(opts.map(([k, label]) => ({ label, checked: st.sort() === k, onClick: () => st.setSort(k) })), { x: r.left, y: r.bottom + 4 }, 'Sort by');
+    (app.ui as UiImpl).menu(
+      [
+        ...opts.map(([k, label]): MenuItem => ({ label, checked: st.sort() === k, onClick: () => st.setSort(k) })),
+        { type: 'separator' },
+        { label: 'Auto-reveal current file', checked: st.autoReveal(), onClick: () => st.setAutoReveal(!st.autoReveal()) },
+      ],
+      { x: r.left, y: r.bottom + 4 },
+      'Sort by',
+    );
   };
 
   const dropFolderFor = (ev: DragEvent): string => {
@@ -557,7 +625,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
       case 'Enter':
         if (!e) return;
         if (e.isFolder) st.toggle(e.path);
-        else void app.workspace.openFile(e.path, { target: ev.metaKey || ev.ctrlKey ? 'tab' : 'current', origin: 'explorer' });
+        else void app.workspace.openFile(e.path, { target: ev.metaKey || ev.ctrlKey ? (ev.altKey ? 'split-right' : 'tab') : 'current', origin: 'explorer' });
         break;
       case 'F2':
         if (e) st.setRenaming(e.path);
@@ -585,10 +653,19 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
   return (
     <div class="fx" ref={tree}>
       <div class="fx-toolbar">
-        <IconButton icon="square-pen" label="New note" onClick={() => void newNote(app, targetFolder(app, st))} data-testid="fx-new-note" />
+        <IconButton icon="square-pen" label="New note" onClick={() => void newNoteHere(app, st, targetFolder(app, st))} data-testid="fx-new-note" />
         <IconButton icon="folder-plus" label="New folder" onClick={() => void createFolderInline(app, st, targetFolder(app, st))} />
+        <span class="fx-toolbar-fill" />
+        <IconButton
+          icon="footprints"
+          label="Reveal current file"
+          disabled={!app.workspace.activeFile()}
+          onClick={() => {
+            const f = app.workspace.activeFile();
+            if (f) st.reveal(f, 'center');
+          }}
+        />
         <IconButton icon="arrow-up-down" label="Change sort order" onClick={sortMenu} />
-        <IconButton icon="footprints" label="Auto-reveal current file" active={st.autoReveal()} onClick={() => st.setAutoReveal(!st.autoReveal())} />
         <IconButton
           icon={st.expanded().size ? 'chevrons-down-up' : 'chevrons-up-down'}
           label={st.expanded().size ? 'Collapse all' : 'Expand all'}
@@ -604,7 +681,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('.fx-row')) return;
           (app.ui as UiImpl).menu([
-            { label: 'New note', icon: 'square-pen', onClick: () => void newNote(app, '') },
+            { label: 'New note', icon: 'square-pen', onClick: () => void newNoteHere(app, st, '') },
             { label: 'New folder', icon: 'folder-plus', onClick: () => void createFolderInline(app, st, '') },
           ], e);
         }}
@@ -613,8 +690,13 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
           when={st.rows().length}
           fallback={
             <div class="fx-empty">
-              <p>This vault has no notes yet.</p>
-              <button type="button" class="btn btn-primary" onClick={() => void newNote(app, '')}>Create a note</button>
+              <Icon name="folder-open" size={28} strokeWidth={1.4} />
+              <p class="fx-empty-title">This vault is empty</p>
+              <p class="fx-empty-text">Create a note, or drop files here to import them.</p>
+              <div class="fx-empty-actions">
+                <button type="button" class="btn btn-primary" onClick={() => void newNoteHere(app, st, '')}>Create a note</button>
+                <button type="button" class="btn" onClick={() => void createFolderInline(app, st, '')}>New folder</button>
+              </div>
             </div>
           }
         >

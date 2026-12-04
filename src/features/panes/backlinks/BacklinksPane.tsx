@@ -3,6 +3,7 @@ import type { App } from '@/core/app';
 import { Icon } from '@/ui/Icon';
 import { Button, IconButton } from '@/ui/primitives/controls';
 import { createTextCache, debounce, EmptyState, FileLabel, FilterBox, SectionHeader, Skeleton, useMetadataVersion, type TextCache } from '../shared/common';
+import { wsOf } from '@/ui/shell/leafMenu';
 import { arrangeBacklinks, BACKLINK_SORTS, LinkedMentions, ContextLine, type BacklinkSort } from './LinkedMentions';
 import { VirtualList } from '@/ui/primitives';
 import { findUnlinkedMentions, flattenUnlinked, linkMentions, unlinkedRowHeight, type UnlinkedFile, type UnlinkedRow } from './unlinked';
@@ -29,6 +30,8 @@ export function BacklinksPane(props: { app: App }) {
     return p ? app.metadata.backlinks(p) : [];
   });
   const shown = createMemo(() => arrangeBacklinks(app, backlinks(), sort(), filter()));
+  const linkCount = createMemo(() => backlinks().reduce((n, b) => n + b.refs.length, 0));
+  const [indexing] = wsOf(app).indexProgress;
 
   const sortMenu = (e: MouseEvent) =>
     app.ui.menu(BACKLINK_SORTS.map((s) => ({ label: s.label, checked: sort() === s.value, onClick: () => setSort(s.value) })), e);
@@ -36,9 +39,15 @@ export function BacklinksPane(props: { app: App }) {
   return (
     <div class="bl">
       <div class="ps-toolbar">
+        <span class="ps-toolbar-title">
+          <Show when={active() && !indexing()}>
+            {backlinks().length.toLocaleString()} {backlinks().length === 1 ? 'note' : 'notes'}, {linkCount().toLocaleString()} {linkCount() === 1 ? 'link' : 'links'}
+          </Show>
+          <Show when={indexing()}>Indexing...</Show>
+        </span>
+        <span class="ps-toolbar-fill" />
         <IconButton icon="chevrons-down-up" label="Collapse results" active={collapseAll()} onClick={() => setCollapseAll(!collapseAll())} />
         <IconButton icon="align-left" label="Show more context" active={more()} onClick={() => setMore(!more())} />
-        <span class="ps-toolbar-fill" />
         <IconButton icon="arrow-up-down" label="Sort order" onClick={sortMenu} />
       </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter backlinks" />
@@ -56,7 +65,7 @@ export function BacklinksPane(props: { app: App }) {
                 <LinkedMentions app={app} texts={texts} backlinks={shown()} collapseAll={collapseAll()} more={more()} />
               </Show>
             </Show>
-            <UnlinkedMentions app={app} texts={texts} path={path()} open={unlinkedOpen()} onToggle={() => setUnlinkedOpen(!unlinkedOpen())} filter={filter()} more={more()} />
+            <UnlinkedMentions app={app} texts={texts} path={path()} open={unlinkedOpen()} onToggle={() => setUnlinkedOpen(!unlinkedOpen())} filter={filter()} more={more()} indexing={!!indexing()} />
           </div>
         )}
       </Show>
@@ -64,7 +73,7 @@ export function BacklinksPane(props: { app: App }) {
   );
 }
 
-function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; open: boolean; onToggle: () => void; filter: string; more: boolean }) {
+function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; open: boolean; onToggle: () => void; filter: string; more: boolean; indexing: boolean }) {
   const app = props.app;
   const version = useMetadataVersion(app, 1500);
   const [files, setFiles] = createSignal<UnlinkedFile[] | null>(null);
@@ -139,8 +148,8 @@ function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; ope
     </div>
   );
 
-  const MentionRow = (p: { f: UnlinkedFile; m: UnlinkedFile['mentions'][number] }) => (
-    <div class="bl-ref bl-unlinked bl-urow">
+  const MentionRow = (p: { f: UnlinkedFile; m: UnlinkedFile['mentions'][number]; last: boolean }) => (
+    <div class="bl-ref bl-unlinked bl-urow" classList={{ 'is-last': p.last }}>
       <button type="button" class="bl-ref-main" onClick={() => void app.workspace.openFile(p.f.path, { state: { select: { from: p.m.start, to: p.m.end } } })}>
         <ContextLine texts={props.texts} path={p.f.path} start={p.m.start} end={p.m.end} line={p.m.line} fallback={p.m.matched} more={props.more} />
       </button>
@@ -156,11 +165,19 @@ function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; ope
         </Show>
       </SectionHeader>
       <Show when={props.open}>
-        <Show when={files() !== null || !loading()} fallback={<Skeleton rows={3} />}>
+        <Show
+          when={files() !== null || !loading()}
+          fallback={
+            <>
+              <Skeleton rows={3} />
+              <div class="ps-skeleton-label">{props.indexing ? 'Waiting for the index' : 'Searching notes'}</div>
+            </>
+          }
+        >
           <Show when={visible().length > 0} fallback={<div class="ps-note">{files() === null ? 'Searching…' : 'No unlinked mentions found.'}</div>}>
             <div class="bl-list bl-vlist-wrap bl-uvlist-wrap" style={{ height: `min(${totalHeight()}px, 70vh)` }} data-files={visible().length}>
               <VirtualList items={rows()} rowHeight={heightOf} class="bl-vlist bl-uvlist" overscan={6} aria-label="Unlinked mentions">
-                {(row) => (row.kind === 'file' ? <FileRow f={row.f} /> : <MentionRow f={row.f} m={row.m} />)}
+                {(row) => (row.kind === 'file' ? <FileRow f={row.f} /> : <MentionRow f={row.f} m={row.m} last={row.last} />)}
               </VirtualList>
             </div>
           </Show>
@@ -193,23 +210,32 @@ export function BacklinksInDocument(props: { app: App; path: string }) {
   );
 }
 
-/** Status bar entry: references to the active note. */
+/** Status bar entry: how many notes link to the active note. */
 export function BacklinkStatus(props: { app: App }) {
   const app = props.app;
   const version = useMetadataVersion(app, 300);
+  const [indexing] = wsOf(app).indexProgress;
   const count = createMemo(() => {
     version();
     const p = app.workspace.activeFile();
     if (!p) return null;
-    let n = 0;
-    for (const b of app.metadata.backlinks(p)) n += b.refs.length;
-    return n;
+    const list = app.metadata.backlinks(p);
+    let links = 0;
+    for (const b of list) links += b.refs.length;
+    return { notes: list.length, links };
   });
   return (
     <Show when={count() !== null}>
-      <button type="button" class="bl-status" title="Show backlinks" onClick={() => app.workspace.revealPane('backlinks')}>
+      <button
+        type="button"
+        class="bl-status"
+        title={indexing() ? 'Waiting for the note index' : `${count()!.links} ${count()!.links === 1 ? 'link' : 'links'} from ${count()!.notes} ${count()!.notes === 1 ? 'note' : 'notes'}. Show backlinks`}
+        onClick={() => app.workspace.revealPane('backlinks')}
+      >
         <Icon name="link" size={12} />
-        {count()} {count() === 1 ? 'backlink' : 'backlinks'}
+        <Show when={!indexing()} fallback="Indexing...">
+          {count()!.notes.toLocaleString()} linked {count()!.notes === 1 ? 'note' : 'notes'}
+        </Show>
       </button>
     </Show>
   );

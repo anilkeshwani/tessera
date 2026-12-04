@@ -101,6 +101,8 @@ export function AllPropertiesPane(props: { app: App }) {
   const topCount = () => rows().filter((r) => r.top === r.name).length;
   const search = (name: string) => window.dispatchEvent(new CustomEvent('tessera:search', { detail: { query: `[${name}]` } }));
   const searchAndReveal = (name: string) => (search(name), app.workspace.revealPane('search'));
+  /** The property as a search term: a nested row searches its full dot path, so a click on "name" under "author" finds [author.name]. */
+  const queryName = (row: Row) => (row.top === row.name ? escapeKey(row.name) : row.name);
 
   function menu(row: Row, at: MouseEvent | { x: number; y: number }): void {
     const lower = row.name.toLowerCase();
@@ -108,8 +110,8 @@ export function AllPropertiesPane(props: { app: App }) {
     const path = row.top === row.name ? escapeKey(row.name) : row.name;
     const items: MenuItem[] = [
       row.top === row.name
-        ? { label: 'Search for property', icon: 'search', onClick: () => searchAndReveal(row.name) }
-        : { label: `Search for notes with ${row.top}`, icon: 'search', onClick: () => searchAndReveal(row.top) },
+        ? { label: 'Search for property', icon: 'search', onClick: () => searchAndReveal(queryName(row)) }
+        : { label: `Search for ${row.name}`, icon: 'search', onClick: () => searchAndReveal(queryName(row)) },
     ];
     if (!row.group)
       items.push({
@@ -150,7 +152,7 @@ export function AllPropertiesPane(props: { app: App }) {
           </EmptyState>
         }
       >
-        <VirtualList<Row> items={rows()} rowHeight={app.workspace.isMobile() ? 40 : 30} class="pr-all-list" padding={2} aria-label="All properties">
+        <VirtualList<Row> items={rows()} rowHeight={app.workspace.isMobile() ? 40 : 26} class="pr-all-list" padding={2} aria-label="All properties">
           {(row) => (
             <div
               class="pr-all-row"
@@ -159,8 +161,8 @@ export function AllPropertiesPane(props: { app: App }) {
               title={row.depth ? row.name : undefined}
               role="button"
               tabIndex={0}
-              onClick={() => searchAndReveal(row.top)}
-              onKeyDown={(e) => e.key === 'Enter' && searchAndReveal(row.top)}
+              onClick={() => searchAndReveal(queryName(row))}
+              onKeyDown={(e) => e.key === 'Enter' && searchAndReveal(queryName(row))}
               onContextMenu={(e) => { e.preventDefault(); menu(row, e); }}
               {...longPress((p) => menu(row, p))}
             >

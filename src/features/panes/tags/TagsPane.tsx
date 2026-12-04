@@ -6,12 +6,13 @@ import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList } from '@/ui/primitives/VirtualList';
 import { copyToClipboard, EmptyState, FilterBox, isMod, useMetadataVersion } from '../shared/common';
 import { deleteTagInVault, mergeTagInVault, nestTagInVault, newNoteWithTag, renameTagInVault, searchTag } from './tagActions';
-import { buildTagTree, flatTags, visibleRows, type TagNode, type TagRow, type TagSort } from './tagLogic';
+import { buildTagTree, flatTags, isJunkTag, visibleRows, type TagNode, type TagRow, type TagSort } from './tagLogic';
 
 interface SavedTags {
   sort: TagSort;
   flat: boolean;
   expanded: string[];
+  showJunk: boolean;
 }
 
 const SORT_LABELS: Record<TagSort, string> = {
@@ -25,16 +26,27 @@ export function TagsPane(props: { app: App }) {
   const app = props.app;
   const saved = app.settings.data<Partial<SavedTags>>('tags-pane', {});
   const version = useMetadataVersion(app);
-  const [sort, setSort] = createSignal<TagSort>(saved.sort ?? 'name-asc');
+  // Most-used tags first: alphabetical order puts template placeholders and color codes on top.
+  const [sort, setSort] = createSignal<TagSort>(saved.sort ?? 'count-desc');
+  const [showJunk, setShowJunk] = createSignal(saved.showJunk ?? false);
   const [flat, setFlat] = createSignal(saved.flat ?? false);
   const [expanded, setExpanded] = createSignal(new Set(saved.expanded ?? []), { equals: false });
   const [filter, setFilter] = createSignal('');
   const [selected, setSelected] = createSignal<string | null>(null);
 
-  const persist = () => app.settings.setData('tags-pane', { sort: sort(), flat: flat(), expanded: [...expanded()] } satisfies SavedTags);
+  const persist = () => app.settings.setData('tags-pane', { sort: sort(), flat: flat(), expanded: [...expanded()], showJunk: showJunk() } satisfies SavedTags);
   onCleanup(persist);
 
-  const counts = createMemo(() => (version(), app.metadata.tagCounts()));
+  const allCounts = createMemo(() => (version(), app.metadata.tagCounts()));
+  const junk = createMemo(() => {
+    let n = 0;
+    for (const t of allCounts().keys()) if (isJunkTag(t)) n++;
+    return n;
+  });
+  const counts = createMemo<ReadonlyMap<string, number>>(() => {
+    if (showJunk() || !junk()) return allCounts();
+    return new Map([...allCounts()].filter(([t]) => !isJunkTag(t)));
+  });
   const roots = createMemo(() => (flat() ? flatTags(counts(), sort()) : buildTagTree(counts(), sort())));
   const rows = createMemo(() => visibleRows(roots(), expanded(), filter()));
 
@@ -113,6 +125,8 @@ export function TagsPane(props: { app: App }) {
   return (
     <div class="tg">
       <div class="ps-toolbar">
+        <span class="ps-toolbar-title">{counts().size.toLocaleString()} {counts().size === 1 ? 'tag' : 'tags'}</span>
+        <span class="ps-toolbar-fill" />
         <IconButton
           icon={flat() ? 'list' : 'list-tree'}
           label={flat() ? 'Show nested tags' : 'Show flat list'}
@@ -129,21 +143,20 @@ export function TagsPane(props: { app: App }) {
             }}
           />
         </Show>
-        <span class="ps-toolbar-fill" />
         <IconButton icon="arrow-up-down" label="Sort order" onClick={sortMenu} />
       </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter tags" />
       <Show
         when={rows().length > 0}
         fallback={
-          <EmptyState icon="tags" title={counts().size ? 'No tags match' : 'No tags yet'}>
-            {counts().size ? 'Try a different filter.' : 'Add #tags to the text of a note, or a tags list to its properties, and they appear here.'}
+          <EmptyState icon="tags" title={counts().size ? 'No tags match' : allCounts().size ? 'Only numbers and color codes' : 'No tags yet'}>
+            {counts().size ? 'Try a different filter.' : allCounts().size ? 'Use Show below to list them.' : 'Add #tags to the text of a note, or a tags list to its properties, and they appear here.'}
           </EmptyState>
         }
       >
         <VirtualList<TagRow>
           items={rows()}
-          rowHeight={app.workspace.isMobile() ? 40 : 28}
+          rowHeight={app.workspace.isMobile() ? 40 : 26}
           class="tg-list"
           padding={2}
           tabIndex={0}
@@ -217,6 +230,12 @@ export function TagsPane(props: { app: App }) {
             );
           }}
         </VirtualList>
+      </Show>
+      <Show when={junk() > 0}>
+        <div class="tg-note">
+          {showJunk() ? 'Showing' : 'Hiding'} {junk().toLocaleString()} {junk() === 1 ? 'tag' : 'tags'} made of numbers or color codes.{' '}
+          <button type="button" onClick={() => (setShowJunk(!showJunk()), persist())}>{showJunk() ? 'Hide' : 'Show'}</button>
+        </div>
       </Show>
     </div>
   );

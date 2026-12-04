@@ -12,6 +12,22 @@ export const SORT_LABELS: Record<SearchSort, string> = {
 
 export const SEARCH_SORTS = Object.keys(SORT_LABELS) as SearchSort[];
 
+/** Short names for the sort button in the results bar. */
+export const SORT_SHORT: Record<SearchSort, string> = {
+  relevance: 'Relevance',
+  'name-asc': 'Name A-Z',
+  'name-desc': 'Name Z-A',
+  'mtime-desc': 'Modified',
+  'mtime-asc': 'Modified, old first',
+  'ctime-desc': 'Created',
+  'ctime-asc': 'Created, old first',
+};
+
+/** The engine prefixes regular expression errors that V8 already prefixes; show the message once. */
+export function cleanSearchError(message: string): string {
+  return message.replace(/^(Invalid regular expression: )(?:Invalid regular expression: )/, '$1');
+}
+
 export interface OperatorHint {
   token: string;
   description: string;

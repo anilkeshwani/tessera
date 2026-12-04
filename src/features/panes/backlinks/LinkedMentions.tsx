@@ -5,7 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList } from '@/ui/primitives';
 import { copyToClipboard, FileLabel, isMod, openFileFor, type TextCache } from '../shared/common';
-import { lineContext } from './mentions';
+import { contextOf, plainText } from '../shared/snippet';
 import './mentionsList.css';
 
 export type BacklinkSort = 'name-asc' | 'name-desc' | 'mtime-desc' | 'count-desc';
@@ -45,11 +45,15 @@ export function ContextLine(props: { texts: TextCache; path: string; start: numb
   const ctx = createMemo(() => {
     const d = data();
     if (!d || d.text.length < props.end) return null;
-    return lineContext(d.text, props.start, props.end, 90);
+    // The whole source line goes through the Markdown stripper, so links read as their text.
+    const ls = d.text.lastIndexOf('\n', props.start - 1) + 1;
+    const le = d.text.indexOf('\n', props.end);
+    const line = d.text.slice(ls, le < 0 ? d.text.length : le);
+    return contextOf(line, props.start - ls, props.end - ls, 70, 120);
   });
   const near = (delta: number) => {
-    const s = data()?.lines?.[props.line + delta];
-    return s?.trim() ? (s.length > 140 ? `${s.slice(0, 140)}…` : s) : '';
+    const s = plainText(data()?.lines?.[props.line + delta] ?? '').trim();
+    return s ? (s.length > 140 ? `${s.slice(0, 140)}…` : s) : '';
   };
   return (
     <span class="bl-context">
@@ -57,7 +61,7 @@ export function ContextLine(props: { texts: TextCache; path: string; start: numb
         <span class="bl-context-near">{near(-1)}</span>
       </Show>
       <span class="bl-context-line">
-        <Show when={ctx()} fallback={<mark class="bl-hit">{props.fallback}</mark>}>
+        <Show when={ctx()} fallback={<mark class="bl-hit">{plainText(props.fallback)}</mark>}>
           {(c) => (
             <>
               {c().before}
@@ -105,10 +109,10 @@ export function flattenMentions(
   return out;
 }
 
-/** Row heights in px. CSS in panes.css (`.bl-vlist`) renders rows at exactly these heights. */
+/** Row heights in px. CSS in mentionsList.css (`.bl-vlist`) renders rows at exactly these heights. */
 export function mentionRowHeight(row: MentionRow, mobile: boolean, more: boolean): number {
-  const base = mobile ? 40 : 28;
-  if (row.kind === 'file') return base;
+  if (row.kind === 'file') return mobile ? 40 : 26;
+  const base = mobile ? 56 : 44;
   return (more ? base + 34 : base) + (row.last ? 6 : 0);
 }
 

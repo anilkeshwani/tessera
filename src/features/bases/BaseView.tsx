@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { App } from '@/core/app';
+import { fold } from '@/core/search/fold';
 import type { ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/primitives';
 import './bases.css';
@@ -27,11 +28,11 @@ export interface BaseSurfaceProps {
 const SUPPORTED = ['table', 'cards', 'list', 'kanban'];
 
 /** Rows whose title or any shown value contains every word of `q`. Runs over the view's result only. */
-function searchResult(r: EvalResult, q: string): EvalResult {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+export function searchResult(r: EvalResult, q: string): EvalResult {
+  const words = fold(q).split(/\s+/).filter(Boolean);
   if (!words.length) return r;
   const hit = (row: ResultRow) => {
-    const text = `${row.file.rec.basename} ${row.cells.map((c) => toStr(c)).join(' ')}`.toLowerCase();
+    const text = fold(`${row.file.rec.basename} ${row.cells.map((c) => toStr(c)).join(' ')}`);
     return words.every((w) => text.includes(w));
   };
   const rows = r.rows.filter(hit);
