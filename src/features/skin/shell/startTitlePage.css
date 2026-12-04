@@ -28,6 +28,18 @@ html[data-layout-start-screen="title-page"] .start-panel {
   padding-top: calc(var(--start-title-page-top) + var(--safe-top));
 }
 
+/* The page is the panel, so without this its empty areas, including the title bar strip, would not move the window. */
+html[data-layout-start-screen="title-page"] .start-panel {
+  -webkit-app-region: drag;
+}
+
+html[data-layout-start-screen="title-page"] .start-actions,
+html[data-layout-start-screen="title-page"] .start-vault,
+html[data-layout-start-screen="title-page"] button,
+html[data-layout-start-screen="title-page"] a {
+  -webkit-app-region: no-drag;
+}
+
 html[data-layout-start-screen="title-page"] .start-brand {
   display: contents;
 }

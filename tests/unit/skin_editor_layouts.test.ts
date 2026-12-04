@@ -152,6 +152,7 @@ describe('heading ruler', () => {
       dom, scrollDOM, contentDOM,
       state: EditorState.create({ doc: source }),
       dispatch: vi.fn(),
+      focus: vi.fn(),
       requestMeasure: vi.fn((request) => { measure = request; }),
       contentHeight: 1000, documentTop: 0, defaultCharacterWidth: 8,
       coordsAtPos: () => null,
@@ -190,8 +191,12 @@ describe('heading ruler', () => {
     expect(document.activeElement).toBe(ticks[0]);
     key('Tab');
     expect(ticks.filter((tick) => tick.tabIndex === 0)).toEqual([ticks[0]]);
+    f.view.dispatch.mockClear();
     ticks[2].click();
     expect(ticks.map((tick) => tick.tabIndex)).toEqual([-1, -1, 0]);
+    // A click moves the caret to the heading and hands focus to the editor; keys leave focus on the ruler.
+    expect(f.view.dispatch.mock.calls[0][0].selection).toEqual({ anchor: Number(ticks[2].dataset.from) });
+    expect(f.view.focus).toHaveBeenCalledTimes(1);
     f.plugin.destroy();
   });
 
