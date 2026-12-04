@@ -28,7 +28,8 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 |---|---|---|
 | Live preview, source mode and reading view | Built | CodeMirror 6 |
 | Tables, task lists, callouts, footnotes, math (KaTeX), Mermaid, code highlighting | Built | KaTeX and Mermaid load on demand |
-| Note, heading and block embeds; image embeds with size | Built | Embeds are read-only |
+| Note, heading and block embeds; image embeds with size | Built | Note, heading and block embeds can be edited in place (R1); image, PDF and other file embeds are read-only |
+| Edit embedded notes in place (R1) | Built | In live preview, click an embed's content, press Enter with the embed selected, use its Edit button or run "Edit embed at cursor". The embed becomes a nested live-preview editor that saves through the source note's shared document, so splits, autosave, merges and conflict copies all apply. Escape, Done, a click outside or an arrow key past the first or last line closes it. A heading embed's heading line and a block's `^id` stay read-only inside the embed. Undo inside the embed undoes only its own edits; the host note's history is separate. Edit in reading view switches the tab to live preview and opens the same embed. An embed more than three levels deep, or an embed of a note inside itself, is read-only. Setting: Editor, "Edit embedded notes in place" (on by default). Limits: arrow keys do not enter an embed from the host; text typed at the very end of a heading section stays in that section; renaming the source closes the editor; a rendered embed of a note that is not open does not update when the file changes on disk |
 | Properties editor with typed values | Built | Flat properties only |
 | Link, tag, heading and block autocomplete | Built | |
 | Slash commands and formatting toolbar (mobile) | Built | |
@@ -42,7 +43,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Tabs, splits, stacked panes, pinned tabs, workspaces | Built | Pop-out windows are not built |
 | Link and tab behavior (R3) | Built | "Open links in" and "Open files from the explorer in": current tab, new tab or new tab in the background. "Reuse a tab that already shows the note" (on by default) focuses the open tab and scrolls to the heading or block. Cmd+click, middle click and the "Open in new tab" and "Open to the right" entries always open a new tab or split; pinned tabs are never replaced |
 | Quick switcher and command palette | Built | Fuzzy matching that ignores case and accents and highlights the original characters; the switcher prefers prefix, word-start and contiguous matches, file names over paths, then aliases, lists recent files first for an empty query and keeps tied results in a fixed order while typing |
-| Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker over an inverted index of folded words. Relevance is the default sort: BM25 over the file name and aliases (highest), headings, tags and properties, then the body, with whole words over substrings, a proximity and phrase bonus, exact-accent and exact-case tie-breakers and a mild boost for recently modified and recently opened notes. Name, modified and created sorts stay available. Words ignore case and accents ("resume" finds "résumé", "strasse" finds "Straße"); quoted phrases, `match-accents:` and the pane's Match accents toggle match accents exactly, and regular expressions are never folded. Each file lists its best lines first and counts the rest; results stream in, a newer query cancels an older one, and results page past 500 files |
+| Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker over an inverted index of folded words, kept in IndexedDB so a warm start reads only notes changed since; structured operators use the structure the metadata index already parsed. Relevance is the default sort: BM25 over the file name and aliases (highest), headings, tags and properties, then the body, with whole words over substrings, a proximity and phrase bonus, exact-accent and exact-case tie-breakers and a mild boost for recently modified and recently opened notes. Name, modified and created sorts stay available. Words ignore case and accents ("resume" finds "résumé", "strasse" finds "Straße"); quoted phrases, `match-accents:` and the pane's Match accents toggle match accents exactly, and regular expressions are never folded. Each file lists its best lines first and counts the rest; results stream in, a newer query cancels an older one, and results page past 500 files |
 | Backlinks, outgoing links, unlinked mentions | Built | |
 | Tags, outline, bookmarks, file properties, all properties, footnotes panes | Built | |
 | Bulk tag editing (R6) | Built | The tags pane menu renames, merges, nests, copies, searches and deletes a tag across the vault, and dragging one tag onto another nests or merges it. Renames cover nested tags (`#a/b` follows `#a`), inline tags and the frontmatter `tags` list, and skip code, URLs and links. A preview lists the notes and counts and warns when the new name exists already. The apply runs in 6 ms time slices with progress and a Stop button, open notes change through the editor so unsaved edits survive, and "Undo tag rename" restores every changed note in one step. Palette commands: "Tags: Rename tag...", "Tags: Merge tags...", "Tags: Delete tag..." |
@@ -56,7 +57,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 
 | Feature | Status | Notes |
 |---|---|---|
-| Global and local graph with filters, groups and depth | Built | Layout in a worker, WebGL2 renderer with a Canvas fallback |
+| Global and local graph with filters, groups and depth | Built | Typed-array force layout in a worker; WebGL2 renderer with a Canvas fallback. Defaults show existing notes only and hide orphans. Hovering a node highlights its neighbors; clicking opens the note through the link-opening policy; dragged nodes stay pinned across sessions ("Unpin all" in the settings pane). Positions are cached per vault in IndexedDB, and edits to the vault nudge the existing layout. Measured in Electron on an Apple M5 (median of 3 runs, `scripts/perf/scenarios/graph_view_wp4.cjs`): at 2,000 / 10,000 / 25,000 nodes with 22k / 111k / 278k links the layout settles in 0.45 / 1.2 / 2.7 s and reopens from the cache in 33 / 54 / 102 ms; pan, zoom and hover hold 120 fps with no frame over 16 ms at all three sizes |
 | Graph settings in the right sidebar | Built | A "Graph settings" pane edits the active graph tab (filters, groups with reorder, display, forces, local graph options, animate, restore defaults); sections remember their state; the pane opens by itself the first time a graph opens; the canvas keeps a settings button and zoom-to-fit; on phones the button opens the right drawer |
 | Graph colors follow the theme | Built | Nodes, links, labels and the active node read the `--gr-*` tokens and recolor when the theme or color scheme changes |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
@@ -100,15 +101,15 @@ Obsidian Publish, hosted Obsidian Sync, the Obsidian community plugin directory 
 
 These seven requests are committed. They are the most-voted open requests on the Obsidian forum (likes in brackets).
 
-**Gate:** the remaining items start only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. R2, R3, R4, R6 and R7 are built; the others stay Planned until then.
+**Gate:** the remaining items start only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. R1, R2, R3, R4, R6 and R7 are built; the others stay Planned until then.
 
 | # | Feature | What it does | Backlog row | Status |
 |---|---|---|---|---|
-| R1 | Edit embedded notes in place (1.1k) | Edit an embedded note, heading or block where it appears, with the change saved to the source file | 16 | Planned |
+| R1 | Edit embedded notes in place (1.1k) | Edit an embedded note, heading or block where it appears, with the change saved to the source file | 16 | Built |
 | R2 | Manual order in the file explorer (984) | Drag files and folders into a custom order that persists | 3 | Built |
 | R3 | Open links in a new tab by default (918) | A setting for link clicks, plus switching to a note that is already open | 2 | Built |
 | R4 | Accent-insensitive search with relevance ranking (840) | "resume" finds "résumé" in search, the quick switcher and link suggestions; best matches first | 1 | Built |
-| R5 | Typed links (823) | Links carry a type such as "supports" that shows in backlinks and the graph | 20 | Planned |
+| R5 | Typed links (823) | `supports:: [[Note]]` fields and link properties type their links; types show as chips and filters in backlinks and outgoing links, as colors with a legend and show toggles in the graph, and as labels in live preview (see `docs/TYPED_LINKS.md`) | 20 | Built |
 | R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 | Built |
 | R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 | Built |
 

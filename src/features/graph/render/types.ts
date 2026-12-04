@@ -11,8 +11,13 @@ export interface GraphTheme {
   unresolved: Rgba;
   attachment: Rgba;
   tag: Rgba;
+  /** Link type colors, indexed by `linkTypeSlot`. */
+  linkTypes: Rgba[];
   font: string;
 }
+
+/** Slots in the link type palette; slot 0 stands for untyped links. */
+export const LINK_PALETTE_SLOTS = 32;
 
 /** World point at the viewport center plus scale (CSS pixels per world unit). */
 export interface Camera {
@@ -53,15 +58,21 @@ export interface DrawOptions {
 export interface GraphRenderer {
   readonly kind: 'webgl2' | 'canvas2d';
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
-  setTopology(nodeCount: number, links: Uint32Array): void;
+  /** `linkTypes` holds one palette slot per link (0 untyped), in the order of `links`. */
+  setTopology(nodeCount: number, links: Uint32Array, linkTypes?: Uint8Array | null): void;
+  /**
+   * RGBA per palette slot (LINK_PALETTE_SLOTS * 4 floats, slot 0 unused). Typed links take their
+   * slot's color; a slot with alpha 0 hides its links.
+   */
+  setLinkPalette(colors: Float32Array): void;
   /** Per node: radius in world units, RGBA bytes and entrance order (0 first .. 1 last). */
   setNodeStyle(radii: Float32Array, colors: Uint8Array, enterOrder: Float32Array): void;
   /** Interleaved x, y per node. The renderer may keep a reference until the next call. */
   setPositions(positions: Float32Array): void;
   /** Per node bit flags (FLAG_*). */
   setFlags(flags: Uint8Array): void;
-  /** Links of the hovered node as [source, target] pairs (the first `count`), drawn on top. */
-  setHighlightLinks(pairs: Uint32Array, count: number): void;
+  /** Links of the hovered node as [source, target] pairs (the first `count`) with their palette slots, drawn on top. */
+  setHighlightLinks(pairs: Uint32Array, count: number, types?: Uint8Array): void;
   render(cam: Camera, opts: DrawOptions): void;
   dispose(): void;
 }

@@ -1,4 +1,4 @@
-import { SCREEN_RADIUS_GLSL, type Camera, type DrawOptions, type GraphRenderer } from './types';
+import { LINK_PALETTE_SLOTS, SCREEN_RADIUS_GLSL, type Camera, type DrawOptions, type GraphRenderer } from './types';
 
 /**
  * Hand-written WebGL2 renderer. Node positions live in an RG32F texture and node style (radius,
@@ -38,6 +38,17 @@ bool hasFlag(float f, int bit) { return (int(f + 0.5) & bit) != 0; }
 float entrance(float order) { return clamp((u_enter - order * 0.55) / 0.45, 0.0, 1.0); }
 ${SCREEN_RADIUS_GLSL}
 `;
+
+// Typed links read their color from a palette uniform by slot. A hidden type has alpha 0 and its
+// links are moved off screen; typed links draw stronger than untyped ones so they stand out.
+const LINK_TYPE_GLSL = /* glsl */ `
+layout(location = 2) in uint a_type;
+uniform vec4 u_types[${LINK_PALETTE_SLOTS}];
+bool typeHidden() { return a_type > 0u && a_type < ${LINK_PALETTE_SLOTS}u && u_types[a_type].a <= 0.0; }
+vec4 typeColor(vec4 base) {
+  if (a_type == 0u || a_type >= ${LINK_PALETTE_SLOTS}u) return base;
+  return vec4(u_types[a_type].rgb, min(1.0, max(base.a * 1.7, 0.32)));
+}`;
 
 const OFFSCREEN = 'gl_Position = vec4(2.0, 2.0, 2.0, 1.0)';
 
@@ -108,6 +119,7 @@ void main() {
 const LINK_VS = /* glsl */ `${COMMON}
 layout(location = 0) in vec2 a_vert;
 layout(location = 1) in uvec2 a_link;
+${LINK_TYPE_GLSL}
 uniform float u_width;
 uniform float u_arrowLen;
 uniform vec4 u_color;
@@ -120,7 +132,7 @@ out vec4 v_color;
 void main() {
   vec4 SA = nodeStyle(a_link.x);
   vec4 SB = nodeStyle(a_link.y);
-  if (hasFlag(SA.y, 4) || hasFlag(SB.y, 4)) { ${OFFSCREEN}; return; }
+  if (hasFlag(SA.y, 4) || hasFlag(SB.y, 4) || typeHidden()) { ${OFFSCREEN}; return; }
   vec2 sa = toScreen(nodePos(a_link.x));
   vec2 sb = toScreen(nodePos(a_link.y));
   // Links with both ends beyond the same viewport edge cannot cross it.
@@ -144,7 +156,7 @@ void main() {
   gl_Position = toClip(p);
   v_offset = a_vert.y * half_;
   v_half = width * 0.5;
-  vec4 c = u_color;
+  vec4 c = typeColor(u_color);
   if (hi) c = mix(c, u_hiColor, u_dim);
   else if (u_hover >= 0) c.a *= 1.0 - 0.85 * u_dim;
   c.a *= min(entrance(SA.z), entrance(SB.z));
@@ -170,6 +182,7 @@ void main() {
 const ARROW_VS = /* glsl */ `${COMMON}
 layout(location = 0) in vec2 a_vert;
 layout(location = 1) in uvec2 a_link;
+${LINK_TYPE_GLSL}
 uniform float u_arrowLen;
 uniform vec4 u_color;
 uniform vec4 u_hiColor;
@@ -177,7 +190,7 @@ out vec4 v_color;
 void main() {
   vec4 SA = nodeStyle(a_link.x);
   vec4 SB = nodeStyle(a_link.y);
-  if (hasFlag(SA.y, 4) || hasFlag(SB.y, 4)) { ${OFFSCREEN}; return; }
+  if (hasFlag(SA.y, 4) || hasFlag(SB.y, 4) || typeHidden()) { ${OFFSCREEN}; return; }
   vec2 sa = toScreen(nodePos(a_link.x));
   vec2 sb = toScreen(nodePos(a_link.y));
   if (sb.x < -20.0 || sb.y < -20.0 || sb.x > u_view.x + 20.0 || sb.y > u_view.y + 20.0) { ${OFFSCREEN}; return; }
@@ -191,7 +204,7 @@ void main() {
   vec2 p = tip - dir * a_vert.x * u_arrowLen + nrm * a_vert.y * u_arrowLen * 0.42;
   gl_Position = toClip(p);
   bool hi = u_hover >= 0 && (a_link.x == uint(u_hover) || a_link.y == uint(u_hover));
-  vec4 c = u_color;
+  vec4 c = typeColor(u_color);
   if (hi) c = mix(c, u_hiColor, u_dim);
   else if (u_hover >= 0) c.a *= 1.0 - 0.85 * u_dim;
   c.a *= min(entrance(SA.z), entrance(SB.z));
@@ -251,7 +264,11 @@ export class WebGLRenderer implements GraphRenderer {
   private buffers: WebGLBuffer[] = [];
   private colorBuf: WebGLBuffer;
   private linkBuf: WebGLBuffer;
+  private linkTypeBuf: WebGLBuffer;
   private hoverBuf: WebGLBuffer;
+  private hoverTypeBuf: WebGLBuffer;
+  private hoverTypes = new Uint8Array(4096);
+  private palette = new Float32Array(LINK_PALETTE_SLOTS * 4);
   private hoverVao: WebGLVertexArrayObject;
   private hoverCount = 0;
   private posTex: WebGLTexture;
@@ -296,8 +313,8 @@ export class WebGLRenderer implements GraphRenderer {
     this.linkProg = compile(gl, LINK_VS, LINK_FS);
     this.arrowProg = compile(gl, ARROW_VS, ARROW_FS);
     this.nodeU = uniforms(gl, this.nodeProg, [...SHARED, 'u_selected', 'u_ringColor', 'u_pinColor']);
-    this.linkU = uniforms(gl, this.linkProg, [...SHARED, 'u_width', 'u_arrowLen', 'u_color', 'u_hiColor', 'u_pass']);
-    this.arrowU = uniforms(gl, this.arrowProg, [...SHARED, 'u_arrowLen', 'u_color', 'u_hiColor']);
+    this.linkU = uniforms(gl, this.linkProg, [...SHARED, 'u_width', 'u_arrowLen', 'u_color', 'u_hiColor', 'u_pass', 'u_types']);
+    this.arrowU = uniforms(gl, this.arrowProg, [...SHARED, 'u_arrowLen', 'u_color', 'u_hiColor', 'u_types']);
 
     const buffer = (data: Float32Array) => {
       const b = gl.createBuffer()!;
@@ -311,10 +328,14 @@ export class WebGLRenderer implements GraphRenderer {
     const tri = buffer(new Float32Array([0, 0, 1, -1, 1, 1]));
     this.colorBuf = gl.createBuffer()!;
     this.linkBuf = gl.createBuffer()!;
+    this.linkTypeBuf = gl.createBuffer()!;
     this.hoverBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.hoverBuf);
     gl.bufferData(gl.ARRAY_BUFFER, 4096 * 8, gl.DYNAMIC_DRAW);
-    this.buffers.push(this.colorBuf, this.linkBuf, this.hoverBuf);
+    this.hoverTypeBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.hoverTypeBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, 4096, gl.DYNAMIC_DRAW);
+    this.buffers.push(this.colorBuf, this.linkBuf, this.linkTypeBuf, this.hoverBuf, this.hoverTypeBuf);
 
     this.nodeVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.nodeVao);
@@ -326,7 +347,7 @@ export class WebGLRenderer implements GraphRenderer {
     gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 0, 0);
     gl.vertexAttribDivisor(1, 1);
 
-    const linkVao = (corner: WebGLBuffer, links = this.linkBuf) => {
+    const linkVao = (corner: WebGLBuffer, links = this.linkBuf, types = this.linkTypeBuf) => {
       const vao = gl.createVertexArray()!;
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, corner);
@@ -336,11 +357,15 @@ export class WebGLRenderer implements GraphRenderer {
       gl.enableVertexAttribArray(1);
       gl.vertexAttribIPointer(1, 2, gl.UNSIGNED_INT, 0, 0);
       gl.vertexAttribDivisor(1, 1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, types);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribIPointer(2, 1, gl.UNSIGNED_BYTE, 0, 0);
+      gl.vertexAttribDivisor(2, 1);
       return vao;
     };
     this.linkVao = linkVao(strip);
     this.arrowVao = linkVao(tri);
-    this.hoverVao = linkVao(strip, this.hoverBuf);
+    this.hoverVao = linkVao(strip, this.hoverBuf, this.hoverTypeBuf);
     gl.bindVertexArray(null);
 
     const texture = () => {
@@ -366,12 +391,16 @@ export class WebGLRenderer implements GraphRenderer {
     c.height = Math.round(this.height * dpr);
   }
 
-  setTopology(n: number, links: Uint32Array): void {
+  setTopology(n: number, links: Uint32Array, linkTypes?: Uint8Array | null): void {
     const gl = this.gl;
     this.n = n;
     this.linkCount = links.length / 2;
+    // Types go through the same shuffle as the links, so each slot stays with its link.
+    const shuffled = shuffledLinks(links, linkTypes && linkTypes.length === this.linkCount ? linkTypes : new Uint8Array(this.linkCount));
     gl.bindBuffer(gl.ARRAY_BUFFER, this.linkBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, links.length ? shuffledLinks(links) : new Uint32Array(2), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, links.length ? shuffled.links : new Uint32Array(2), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.linkTypeBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, links.length ? shuffled.types : new Uint8Array(4), gl.STATIC_DRAW);
     this.hoverCount = 0;
     if (this.style.length !== n * 4) this.style = new Float32Array(n * 4);
     if (this.flags.length !== n) this.flags = new Uint8Array(n);
@@ -413,13 +442,23 @@ export class WebGLRenderer implements GraphRenderer {
     this.flagsDirty = true;
   }
 
+  setLinkPalette(colors: Float32Array): void {
+    this.palette.set(colors.subarray(0, this.palette.length));
+  }
+
   /** Links of the hovered node as [source, target] pairs, drawn in their own pass. */
-  setHighlightLinks(pairs: Uint32Array, count: number): void {
+  setHighlightLinks(pairs: Uint32Array, count: number, types?: Uint8Array): void {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.hoverBuf);
     const bytes = count * 8;
     if (bytes > gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE)) gl.bufferData(gl.ARRAY_BUFFER, Math.max(bytes, 8192) * 2, gl.DYNAMIC_DRAW);
     if (count) gl.bufferSubData(gl.ARRAY_BUFFER, 0, pairs, 0, count * 2);
+    if (this.hoverTypes.length < count) this.hoverTypes = new Uint8Array(count * 2);
+    if (types) this.hoverTypes.set(types.subarray(0, count));
+    else this.hoverTypes.fill(0, 0, count);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.hoverTypeBuf);
+    if (count > gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE)) gl.bufferData(gl.ARRAY_BUFFER, this.hoverTypes.length, gl.DYNAMIC_DRAW);
+    if (count) gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.hoverTypes, 0, count);
     this.hoverCount = count;
   }
 
@@ -495,6 +534,7 @@ export class WebGLRenderer implements GraphRenderer {
       const hiAlpha = 0.72 * Math.max(0.22, Math.min(1, Math.sqrt(60 / Math.max(1, this.hoverCount))));
       gl.uniform4f(this.linkU.u_hiColor, t.lineHighlight[0], t.lineHighlight[1], t.lineHighlight[2], t.lineHighlight[3] * hiAlpha);
       gl.uniform1i(this.linkU.u_pass, 0);
+      gl.uniform4fv(this.linkU.u_types, this.palette);
       gl.bindVertexArray(this.linkVao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn);
       if (o.hover >= 0 && this.hoverCount) {
@@ -510,6 +550,7 @@ export class WebGLRenderer implements GraphRenderer {
         gl.uniform1f(this.arrowU.u_arrowLen, arrowLen);
         gl.uniform4f(this.arrowU.u_color, line[0], line[1], line[2], Math.min(1, line[3] * 1.6 * o.linkAlpha));
         gl.uniform4f(this.arrowU.u_hiColor, ...t.lineHighlight);
+        gl.uniform4fv(this.arrowU.u_types, this.palette);
         gl.bindVertexArray(this.arrowVao);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, this.linkCount);
       }
@@ -542,9 +583,10 @@ export class WebGLRenderer implements GraphRenderer {
   }
 }
 
-/** Link pairs in a fixed pseudo-random order, so any prefix is an unbiased sample for level of detail. */
-function shuffledLinks(links: Uint32Array): Uint32Array {
+/** Link pairs and their types in a fixed pseudo-random order, so any prefix is an unbiased sample for level of detail. */
+export function shuffledLinks(links: Uint32Array, linkTypes: Uint8Array): { links: Uint32Array; types: Uint8Array } {
   const out = links.slice();
+  const types = linkTypes.slice();
   const m = out.length >> 1;
   let seed = 0x2545f491;
   for (let i = m - 1; i > 0; i--) {
@@ -556,6 +598,9 @@ function shuffledLinks(links: Uint32Array): Uint32Array {
     out[i * 2 + 1] = out[j * 2 + 1];
     out[j * 2] = a;
     out[j * 2 + 1] = b;
+    const t = types[i];
+    types[i] = types[j];
+    types[j] = t;
   }
-  return out;
+  return { links: out, types };
 }

@@ -6,7 +6,7 @@ import { Icon } from '@/ui/Icon';
 import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
 import { GraphController } from './controller';
 import { assignGroups, QueryRunner, sourceFromApp } from './data';
-import { buildGraph, localGraph, NodeKind, type GraphModel } from './model';
+import { buildGraph, linkTypeCounts, localGraph, NodeKind, type GraphModel } from './model';
 import { GraphSettingsHub } from './settingsHub';
 import { DEFAULT_GRAPH_OPTIONS, DEFAULT_LOCAL_OPTIONS, loadOptions, saveOptions, type LocalGraphOptions } from './settings';
 import './graph.css';
@@ -36,6 +36,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const [ready, setReady] = createSignal(false);
   const [settling, setSettling] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string | null>(null);
+  const [linkTypes, setLinkTypes] = createSignal<{ name: string; count: number }[]>([], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const runner = new QueryRunner(app);
   let model: GraphModel | null = null;
   let full: { key: string; model: GraphModel } | null = null;
@@ -137,6 +138,8 @@ export function GraphSurface(props: GraphSurfaceProps) {
     model = next;
     controller.setModel(next, groups, { cacheKey: local ? undefined : `${app.vault.name}:global` });
     setCounts({ nodes: next.ids.length, links: next.linkCount });
+    const typeCounts = linkTypeCounts(next);
+    setLinkTypes((next.typeNames ?? []).map((name, i) => ({ name, count: typeCounts[i] })).filter((t) => t.count > 0));
     setReady(true);
   }
 
@@ -167,6 +170,8 @@ export function GraphSurface(props: GraphSurfaceProps) {
   createEffect(() => {
     controller.pinOnDrag = opts.pinDragged;
   });
+  // Hiding a link type only recolors, so it skips the rebuild and leaves the layout alone.
+  createEffect(() => controller.setHiddenLinkTypes([...opts.hiddenLinkTypes]));
   // The active note gets a ring in the global graph; the local graph marks its center instead.
   if (!local) createEffect(() => controller.setSelected(app.workspace.activeFile()));
   createEffect(() => {
@@ -209,6 +214,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
     animate: () => controller.playTimelapse(),
     unpinAll: () => controller.unpin(-1),
     searchError,
+    linkTypes,
   };
   const hub = props.hub;
   if (hub) {

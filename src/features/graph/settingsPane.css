@@ -150,3 +150,39 @@
   width: 32px;
   height: 32px;
 }
+
+/* Link type legend: a line swatch in the type's color, the name, its link count and a show toggle. */
+.gs-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gs-legend-swatch {
+  flex: none;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gs-swatch);
+}
+
+.gs-legend-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gs-legend-count {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.gs-legend-row.is-hidden .gs-legend-swatch {
+  opacity: 0.3;
+}
+
+.gs-legend-row.is-hidden .gs-legend-name {
+  color: var(--text-muted);
+}

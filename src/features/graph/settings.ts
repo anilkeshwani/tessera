@@ -14,6 +14,8 @@ export interface GraphOptions {
   existingOnly: boolean;
   showOrphans: boolean;
   groups: GraphGroup[];
+  /** Link types (lowercased names) whose links are not drawn. */
+  hiddenLinkTypes: string[];
   showArrows: boolean;
   /** Dragged nodes stay where they are dropped (and in the stored layout). */
   pinDragged: boolean;
@@ -41,6 +43,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   existingOnly: true,
   showOrphans: false,
   groups: [],
+  hiddenLinkTypes: [],
   showArrows: false,
   pinDragged: true,
   textFade: 0,

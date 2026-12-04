@@ -1,5 +1,6 @@
-import { createSignal, Index, Show, type JSX } from 'solid-js';
+import { createSignal, For, Index, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
+import { linkTypeColor } from '@/core/metadata/linkTypes';
 import { Button, IconButton, Slider, TextInput, Toggle } from '@/ui/primitives';
 import { EmptyState, FilterBox, SectionHeader } from '../panes/shared/common';
 import { GRAPH_SETTINGS_PANE, type GraphSettingsHub, type GraphSurfaceHandle } from './settingsHub';
@@ -118,6 +119,27 @@ function Settings(props: { hub: GraphSettingsHub; s: GraphSurfaceHandle }) {
           New group
         </Button>
       </Section>
+
+      <Show when={props.s.linkTypes?.().length}>
+        <Section hub={props.hub} id="linktypes" title="Link types">
+          <div class="gs-legend" data-testid="graph-link-types">
+            <For each={props.s.linkTypes!()}>
+              {(t) => {
+                const shown = () => !o().hiddenLinkTypes.includes(t.name);
+                const toggle = (v: boolean) => set('hiddenLinkTypes', v ? o().hiddenLinkTypes.filter((n) => n !== t.name) : [...o().hiddenLinkTypes, t.name]);
+                return (
+                  <div class="gs-row gs-legend-row" classList={{ 'is-hidden': !shown() }} data-type={t.name}>
+                    <span class="gs-legend-swatch" style={{ '--gs-swatch': linkTypeColor(t.name) }} aria-hidden="true" />
+                    <span class="gs-label gs-legend-name">{t.name}</span>
+                    <span class="gs-legend-count">{t.count.toLocaleString()}</span>
+                    <Toggle value={shown()} onChange={toggle} label={`Show ${t.name} links`} />
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </Section>
+      </Show>
 
       <Section hub={props.hub} id="display" title="Display">
         <Switch label="Arrows" value={o().showArrows} onChange={(v) => set('showArrows', v)} />
