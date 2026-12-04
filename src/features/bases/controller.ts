@@ -1,6 +1,5 @@
 import { batch, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
-import { stringifyFrontmatter } from '@/core/frontmatter';
 import { dirname, joinPath } from '@/core/path';
 import {
   columnLabel, createRows, emptyBase, evaluateBase, FILE_LABELS, parseBase, serializeBase,
@@ -10,6 +9,7 @@ import { newNoteDefaults } from './engine/filterModel';
 import { createVaultSource } from './vaultSource';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import { comparePaths, formatPath, parsePath } from '@/core/metadata/propertyPath';
+import { tesseraOptions } from './viewOptions';
 
 export interface BaseControllerOptions {
   app: App;
@@ -233,7 +233,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       if (d.tags.length) fm.tags = [...new Set([...(Array.isArray(fm.tags) ? (fm.tags as string[]) : []), ...d.tags])];
       const folder = d.folder !== undefined ? joinPath(d.folder) : app.files.newNoteFolder(opts.thisPath());
       try {
-        const entry = await app.files.createNote({ folder, content: stringifyFrontmatter(fm), sourcePath: opts.thisPath() });
+        const entry = await app.files.createNote({ folder, properties: fm, template: tesseraOptions(view).template, sourcePath: opts.thisPath() });
         evaluate();
         return entry.path;
       } catch (e) {

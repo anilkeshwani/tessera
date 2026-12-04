@@ -240,6 +240,15 @@ export const templatesLazyFeature = lazyFeature(
       { id: 'templates:insert-time', name: 'Templates: Insert current time', icon: 'clock' },
     ],
     tabs: [{ id: 'templates', title: 'Templates', icon: 'layout-template', section: 'features', order: 20 }],
+    eager: (app) => {
+      let active = true;
+      const off = app.vault.on('rename', (entry, oldPath) => {
+        void import('./workflow/templates/defaultRules').then((m) => {
+          if (active) m.renameTemplateRules(app.settings, oldPath, entry.path);
+        });
+      });
+      return () => { active = false; off(); };
+    },
   },
 );
 

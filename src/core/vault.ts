@@ -3,6 +3,8 @@ import type { FileStat, FsEvent, VaultFS } from './fs/VaultFS';
 import { basename, dirname, extname, isInside, joinPath, normalizePath, stem } from './path';
 
 export interface VaultEntry {
+  /** One-shot cursor offset for a note created from a template, consumed when opened. */
+  initialCursor?: number;
   path: string;
   /** File name with extension. */
   name: string;

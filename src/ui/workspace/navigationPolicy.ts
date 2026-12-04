@@ -1,4 +1,5 @@
 import type { OpenIn } from '@/core/settings';
+import type { Vault } from '@/core/vault';
 import type { Leaf, OpenOptions, ViewState } from '../api';
 
 export interface NavPrefs {
@@ -41,7 +42,7 @@ export function planOpen(
 
 /** What `WorkspaceImpl` offers to carry out a plan. */
 export interface NavHost {
-  app: { settings: { store: { files: NavPrefs } } };
+  app: { settings: { store: { files: NavPrefs } }; vault?: Pick<Vault, 'get'> };
   activeLeaf(): Leaf | null;
   leaves(): Leaf[];
   focusLeaf(leaf: Leaf, opts?: OpenOptions): void;
@@ -51,6 +52,11 @@ export interface NavHost {
 
 /** Opens `path`: focuses the tab that shows it when the policy says so, otherwise opens it where the policy decides. */
 export function openWithPolicy(ws: NavHost, path: string, type: string, opts?: OpenOptions): Leaf {
+  const entry = ws.app.vault?.get(path);
+  if (entry?.initialCursor !== undefined) {
+    opts = { ...opts, state: { cursor: entry.initialCursor, ...opts?.state } };
+    delete entry.initialCursor;
+  }
   const info = (l: Leaf): NavLeaf => ({ id: l.id, file: l.viewState().file, type: l.viewState().type });
   const cur = ws.activeLeaf();
   const plan = planOpen(path, type, opts, ws.app.settings.store.files, cur && info(cur), ws.leaves().map(info));

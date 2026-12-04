@@ -25,7 +25,9 @@ async function createUniqueNote(app: App): Promise<void> {
         app.ui.notice(`Template "${tpl}" was not found. The note is empty.`, { kind: 'error' });
       }
     }
-    const entry = await createNoteAt(app, joinPath(folder, `${name}.md`), content);
+    const entry = tpl
+      ? await createNoteAt(app, joinPath(folder, `${name}.md`), content)
+      : await app.files.createNote({ name, folder });
     await app.workspace.openFile(entry.path);
   } catch (err) {
     reportError(app, 'Could not create a unique note', err);
