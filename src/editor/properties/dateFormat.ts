@@ -5,21 +5,57 @@ export type DatePreferences = Pick<Settings['editor'], 'dateFormat' | 'dateTimeF
 export const DATE_PRESETS = ['', 'YYYY-MM-DD', 'D MMM YYYY', 'MMM D, YYYY', 'DD/MM/YYYY', 'MM/DD/YYYY'];
 export const DATE_TIME_PRESETS = DATE_PRESETS.map((p) => p ? `${p} HH:mm` : '');
 export const DATE_EXAMPLE = new Date(2026, 11, 4, 14, 30);
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-const SYSTEM_DATE = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric' });
-const SYSTEM_TIME = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const systemPattern = (withTime: boolean) => (withTime ? SYSTEM_TIME : SYSTEM_DATE).formatToParts(new Date(2026, 0, 4, 9, 5)).map((p) => {
-  const fields: Record<string, string> = { year: 'YYYY', month: p.value.length === 2 ? 'MM' : 'M', day: p.value.length === 2 ? 'DD' : 'D',
-    hour: (SYSTEM_TIME.resolvedOptions().hour12 ? 'h' : 'H').repeat(p.value.length === 2 ? 2 : 1), minute: 'mm', dayPeriod: p.value === p.value.toLowerCase() ? 'a' : 'A' };
-  return fields[p.type] ?? `[${p.value.replace(/\s/g, ' ')}]`;
-}).join('');
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const SYSTEM_DATE = new Intl.DateTimeFormat(undefined, { calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: 'numeric', day: 'numeric' });
+const SYSTEM_TIME = new Intl.DateTimeFormat(undefined, { calendar: 'gregory', numberingSystem: 'latn', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function parseSystemDate(text: string, withTime: boolean): Date | null {
+  const formatter = withTime ? SYSTEM_TIME : SYSTEM_DATE;
+  const pattern = formatter.formatToParts(DATE_EXAMPLE).map((part) => {
+    if (part.type === 'dayPeriod') return '(?<dayPeriod>.+?)';
+    if (['year', 'month', 'day', 'hour', 'minute'].includes(part.type)) return `(?<${part.type}>\\d{1,4})`;
+    return part.value.replace(/\s/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('');
+  const fields = new RegExp(`^${pattern}$`).exec(text)?.groups;
+  if (!fields) return null;
+  let hour = Number(fields.hour ?? 0);
+  const cycle = formatter.resolvedOptions().hourCycle;
+  if (fields.dayPeriod) {
+    const periods = [0, 12].map((h) => formatter.formatToParts(new Date(2026, 0, 4, h)).find((p) => p.type === 'dayPeriod')?.value.replace(/\s/g, ' '));
+    const half = periods.indexOf(fields.dayPeriod);
+    if (half < 0 || hour < (cycle === 'h11' ? 0 : 1) || hour > (cycle === 'h11' ? 11 : 12)) return null;
+    hour = hour % 12 + half * 12;
+  } else if (cycle === 'h24') {
+    if (hour < 1 || hour > 24) return null;
+    hour %= 24;
+  }
+  const pad = (s: string) => s.padStart(2, '0');
+  return parseIsoDate(`${fields.year.padStart(4, '0')}-${pad(fields.month)}-${pad(fields.day)}${withTime ? `T${pad(String(hour))}:${pad(fields.minute)}` : ''}`);
+}
 
 export function parseIsoDate(value: unknown): Date | null {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
   if (typeof value !== 'string') return null;
-  const pattern = ISO_DATE.test(value) ? 'YYYY-MM-DD' : ISO_TIME.test(value) ? 'YYYY-MM-DDTHH:mm' : null;
-  return pattern ? parseDate(value, pattern)?.toDate() ?? null : null;
+  const m = ISO_DATE.exec(value.trim());
+  if (!m) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map((part) => Number(part ?? 0));
+  const ms = Number((m[7] ?? '').slice(0, 3).padEnd(3, '0'));
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, ms);
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  const zone = m[8];
+  if (zone && zone !== 'Z') {
+    const hours = Number(zone.slice(1, 3)), minutes = Number(zone.slice(-2));
+    if (hours > 23 || minutes > 59) return null;
+    date.setTime(date.getTime() - (zone[0] === '-' ? -1 : 1) * (hours * 60 + minutes) * 60_000);
+  } else if (!zone) {
+    date.setFullYear(year, month - 1, day);
+    date.setHours(hour, minute, second, ms);
+    if (date.getMonth() !== month - 1 || date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute) return null;
+  }
+  return date;
 }
 
 export function isoDate(date: Date, withTime = false): string {
@@ -78,5 +114,6 @@ export function parseDisplayedDate(text: string, withTime: boolean, prefs: DateP
   const iso = parseIsoDate(input);
   if (iso) return iso;
   const pattern = datePattern(prefs, withTime);
-  return parseDate(input.replace(/\s/g, ' '), pattern || systemPattern(withTime))?.toDate() ?? null;
+  const normalized = input.replace(/\s/g, ' ');
+  return pattern ? parseDate(normalized, pattern)?.toDate() ?? null : parseSystemDate(normalized, withTime);
 }

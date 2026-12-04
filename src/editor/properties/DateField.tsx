@@ -1,6 +1,6 @@
 import { createEffect, createSignal, lazy, onCleanup, Show, Suspense, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
-import { displayDate, fullDate, isoDate, parseIsoDate } from './dateFormat';
+import { displayDate, fullDate, isoDate } from './dateFormat';
 
 const DatePicker = lazy(() => import('./DatePicker'));
 const clocks = new WeakMap<App, { now: Accessor<Date>; users: number; stop: () => void }>();
@@ -54,7 +54,7 @@ export function DateField(props: { app: App; value: unknown; withTime: boolean; 
     <button ref={button} type="button" class="pp-input pp-date-display" aria-label={props.label} title={label.title()}
       aria-haspopup={props.readOnly ? undefined : 'dialog'} aria-expanded={props.readOnly ? undefined : open()}
       disabled={props.readOnly} onClick={() => setOpen(true)}>{label.text() || 'Empty'}</button>
-    <Show when={open()}><Suspense><DatePicker app={props.app} anchor={button} value={parseIsoDate(props.value)} withTime={props.withTime}
+    <Show when={open()}><Suspense><DatePicker app={props.app} anchor={button} value={props.value} withTime={props.withTime}
       onChange={(value) => { props.onChange(value ? isoDate(value, props.withTime) : null); setOpen(false); }} onClose={() => setOpen(false)} /></Suspense></Show>
   </>;
 }
