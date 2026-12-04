@@ -77,6 +77,25 @@ async function persistedCount(page: Page): Promise<number> {
   );
 }
 
+/** True once the search worker has written its index (builds without persistence never do). */
+async function searchPersisted(page: Page): Promise<boolean> {
+  return page.evaluate(
+    (name) =>
+      new Promise<boolean>((resolve) => {
+        const req = indexedDB.open(`tessera-search:${name}`);
+        req.onerror = () => resolve(false);
+        req.onsuccess = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('index')) return resolve(false), db.close();
+          const c = db.transaction('index').objectStore('index').count();
+          c.onsuccess = () => (resolve(c.result > 0), db.close());
+          c.onerror = () => (resolve(false), db.close());
+        };
+      }),
+    VAULT_NAME,
+  );
+}
+
 async function waitIndexReady(page: Page): Promise<void> {
   await page.waitForSelector('.ws-root', { timeout: 60_000 });
   await page.waitForFunction(() => performance.getEntriesByName('tessera:index-ready').length > 0, null, { timeout: 120_000, polling: 50 });
@@ -132,6 +151,12 @@ test('search latency and worker heap on 10,000 notes @perf', { tag: '@perf' }, a
   await page.goto(`${ORIGIN}/`);
   await waitIndexReady(page);
   await expect.poll(() => persistedCount(page), { timeout: 180_000, intervals: [500] }).toBeGreaterThanOrEqual(NOTES);
+  // A warm start is one with the persisted caches written; builds that persist no search index go on after 10 s.
+  const searchSaved = await expect
+    .poll(() => searchPersisted(page), { timeout: 10_000, intervals: [250] })
+    .toBe(true)
+    .then(() => true, () => false);
+  console.log(`search index persisted before the warm runs: ${searchSaved}`);
 
   // First screen after a warm start: the query runs 500 ms after the index is ready, from the
   // Enter key in the search pane (which skips the typing debounce) to the first painted result row.
@@ -162,11 +187,15 @@ test('search latency and worker heap on 10,000 notes @perf', { tag: '@perf' }, a
     });
     firstScreen.push(r.painted);
     firstComplete.push(r.complete);
-    console.log(`  warm run ${run + 1}: first row painted ${r.painted.toFixed(1)} ms, complete ${r.complete.toFixed(1)} ms`);
+    const st = await page.evaluate(() => (window as any).__tessera.search.stats);
+    const load = 'restored' in st ? `; ${st.restored} notes from the persisted index in ${st.restoreMs.toFixed(0)} ms, texts loaded in ${st.loadMs.toFixed(0)} ms` : '';
+    console.log(`  warm run ${run + 1}: first row painted ${r.painted.toFixed(1)} ms, complete ${r.complete.toFixed(1)} ms${load}`);
   }
 
   // Steady state: the index is loaded; each query runs through the engine API.
   await page.evaluate(() => (window as any).__tessera.search.search('lorem'));
+  const cdp = await context.newCDPSession(page);
+  const heapBefore = await workerHeapMB(cdp);
   const total: number[] = [];
   const first: number[] = [];
   const perQuery: Record<string, number[]> = {};
@@ -213,16 +242,16 @@ test('search latency and worker heap on 10,000 notes @perf', { tag: '@perf' }, a
     );
   }
   const keys = switcher.flatMap((s) => s.keys);
-  const cdp = await context.newCDPSession(page);
   const heap = await workerHeapMB(cdp);
 
   console.log(`first screen after warm start: ${fmt(stats(firstScreen))}`);
   console.log(`first query complete after warm start: ${fmt(stats(firstComplete))}`);
   console.log(`steady-state first chunk: ${fmt(stats(first))}`);
   console.log(`steady-state complete: ${fmt(stats(total))}`);
-  for (const [q, xs] of Object.entries(perQuery)) console.log(`  ${q}: ${fmt(stats(xs))}`);
+  for (const [q, xs] of Object.entries(perQuery)) console.log(`  ${q}: ${fmt(stats(xs))}, first ${xs[0].toFixed(1)} ms`);
   console.log(`switcher keystroke: ${fmt(stats(keys))}`);
-  console.log(`search worker heap: ${heap === null ? 'not measured' : `${heap.toFixed(1)} MB`}`);
+  const mb = (x: number | null) => (x === null ? 'not measured' : `${x.toFixed(1)} MB`);
+  console.log(`search worker heap: ${mb(heapBefore)} before structured queries, ${mb(heap)} after`);
 
   if (process.env.SEARCH_TIMING_ENFORCE !== '0') {
     expect(stats(firstScreen).median).toBeLessThan(budgetMs(100));

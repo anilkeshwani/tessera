@@ -3,6 +3,7 @@ import type { App } from '@/core/app';
 import { openDocs } from '@/editor/doc/openDocs';
 import { lineChanges } from '@/editor/doc/registry';
 import { diffLines } from '@/core/sync/diff3';
+import { yieldTask } from '@/core/yieldTask';
 
 /**
  * Vault-wide edits with a preview, a cancellable apply and a one-step undo. A job is a pure text
@@ -73,8 +74,11 @@ export interface Cancel {
 
 const SLICE_MS = 6;
 const READ_BATCH = 24;
+/** Notes read in one call and written concurrently; a cancel takes effect between batches. */
+const APPLY_BATCH = 8;
 
-const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+// Nested timeouts are clamped to 4 ms, which over 1,250 batches adds seconds; a message-channel task is not.
+const tick = yieldTask;
 
 /** Yields to the event loop whenever the current slice has run longer than SLICE_MS. */
 function slicer() {
@@ -147,29 +151,57 @@ export async function scan(app: App, job: BulkJob, onProgress: (p: Progress) => 
 }
 
 /**
- * Applies the plan note by note. Open notes change through their editor document; closed notes
- * through the vault. Stops between notes when cancelled; the journal covers what was applied.
+ * Applies the plan in batches of APPLY_BATCH notes. Open notes change through their editor document;
+ * closed notes through the vault. Stops between batches when cancelled; the journal covers what was applied.
  */
 export async function apply(app: App, job: BulkJob, plan: Plan, onProgress: (p: Progress) => void, cancel: Cancel): Promise<{ journal: JournalEntry[]; failed: string[] }> {
   const journal: JournalEntry[] = [];
   const failed: string[] = [];
   const pause = slicer();
   const items = plan.items;
-  for (let i = 0; i < items.length; i++) {
+  const isOpen = (p: string) => {
+    const m = openDocs(app)?.get(p);
+    return !!m && !m.disposed;
+  };
+  for (let i = 0; i < items.length; i += APPLY_BATCH) {
     if (cancel.cancelled) break;
-    const path = items[i].path;
-    try {
-      const entry = await applyOne(app, job, plan, path);
-      if (entry) journal.push(entry);
-    } catch (err) {
-      console.error(`bulk edit failed for ${path}`, err);
-      failed.push(path);
+    const paths = items.slice(i, i + APPLY_BATCH).map((it) => it.path);
+    const entries = new Map<string, JournalEntry | null | Error>();
+    for (const path of paths.filter(isOpen)) entries.set(path, await applyOne(app, job, plan, path).catch(toError));
+    const closed = paths.filter((p) => !isOpen(p) && app.vault.get(p));
+    if (closed.length) {
+      // Read from disk again right before writing, so an edit made since the scan is transformed rather than overwritten.
+      const texts = await app.vault.fs.readTextMany(closed).catch(() => closed.map(() => null));
+      await Promise.all(closed.map(async (path, k) => entries.set(path, await writeClosed(app, job, plan, path, texts[k]))));
     }
-    if (i % 8 === 7 || i === items.length - 1) onProgress({ done: i + 1, total: items.length });
+    for (const path of paths) {
+      const r = entries.get(path);
+      if (r instanceof Error) {
+        console.error(`bulk edit failed for ${path}`, r);
+        failed.push(path);
+      } else if (r) journal.push(r);
+    }
+    onProgress({ done: Math.min(i + APPLY_BATCH, items.length), total: items.length });
     await pause();
   }
   if (journal.length) await job.afterApply?.();
   return { journal, failed };
+}
+
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+async function writeClosed(app: App, job: BulkJob, plan: Plan, path: string, text: string | null): Promise<JournalEntry | null | Error> {
+  if (text === null) return new Error(`could not read ${path}`);
+  try {
+    const after = transformed(job, plan, path, text);
+    if (after === null) return null;
+    await app.vault.modify(path, after);
+    return { path, before: text, after, viaDoc: false };
+  } catch (err) {
+    return toError(err);
+  }
 }
 
 function transformed(job: BulkJob, plan: Plan, path: string, text: string): string | null {

@@ -1,8 +1,8 @@
 import { parseMarkdown } from '../metadata/parse';
 import { getPath, resolvePath } from '../metadata/propertyPath';
-import type { FileCache } from '../metadata/types';
 import { foldBase, lowerFold, toFolded, toOriginal, unchanged, unfold, type FoldPatch } from './fold';
 import { hasNegation, parseQuery, type QueryNode } from './query';
+import { HEAD, toStructure, type DocStructure, type StructureInput } from './structure';
 import type { SearchMatch, SearchOptions, SearchResult } from './types';
 
 /**
@@ -13,9 +13,8 @@ import type { SearchMatch, SearchOptions, SearchResult } from './types';
 interface Doc {
   path: string;
   name: string;
-  /** Lowercase, accent-folded file name and path. */
+  /** Lowercase, accent-folded file name. The path is folded only for path: queries, which are rare. */
   nameFold: string;
-  pathFold: string;
   /** Aliases from the frontmatter, folded and joined by newlines. */
   aliases: string | null;
   mtime: number;
@@ -28,17 +27,54 @@ interface Doc {
   sigma: boolean;
   /** Slot in the postings. A doc gets a new id when its text changes, which retires its old postings. */
   id: number;
-  lineStarts?: Int32Array;
-  cache?: FileCache | null;
-  tags?: string[];
+  /** mtime of the file version `text` came from; a structure applies only when stamped with the same. */
+  textMtime: number;
+  /** File size in bytes from the vault listing, -1 when unknown. With the mtime it validates a persisted index. */
+  size: number;
 }
+
+/**
+ * A note's structure, stamped with the mtime of the file version it describes. `data` is the packed layout of
+ * `DocStructure.data` with tag ids added: [fmEnd, tags, blocks, headings, tasks, all tags], an id per inline tag,
+ * the positions, then the ids of all tags (inline and frontmatter, deduplicated). Ids index `SearchCore.tagNames`.
+ */
+interface StructEntry {
+  mtime: number;
+  frontmatter: Record<string, unknown> | null;
+  data: Int32Array;
+}
+
+const NO_STRUCTURE: StructEntry = { mtime: 0, frontmatter: null, data: new Int32Array(HEAD + 1) };
 
 export interface DocInput {
   path: string;
   mtime: number;
   ctime: number;
+  size?: number;
   /** Omitted: keep the text already stored. */
   text?: string | null;
+}
+
+/**
+ * Bump when what the index stores for a note changes (tokenization in `indexDoc`, field weights,
+ * `frontmatter()`, `foldBase`), so a persisted index from an older build is ignored.
+ */
+export const SNAPSHOT_VERSION = 1;
+
+/** The index in a form IndexedDB can store. Doc `i` has id `i` in the postings. */
+export interface IndexSnapshot {
+  version: number;
+  paths: string[];
+  mtimes: Float64Array;
+  sizes: Float64Array;
+  texts: (string | null)[];
+  patches: (FoldPatch | null)[];
+  fmEnds: Int32Array;
+  aliases: (string | null)[];
+  /** The words, and for word `k` its postings `post[ends[k - 1] .. ends[k]]`. */
+  toks: string[];
+  ends: Int32Array;
+  post: Int32Array;
 }
 
 export interface CoreQueryOptions extends Omit<SearchOptions, 'onResults'> {
@@ -155,6 +191,24 @@ function stringList(v: unknown): string[] {
   return [String(v)];
 }
 
+/** `v` with every mapping key accent-folded (case kept); `v` itself when no key changes. */
+function foldKeys(v: unknown): unknown {
+  if (Array.isArray(v)) {
+    const out = v.map(foldKeys);
+    return out.some((x, i) => x !== v[i]) ? out : v;
+  }
+  if (v === null || typeof v !== 'object') return v;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    const fk = foldBase(k).text;
+    const fx = foldKeys(x);
+    if (fk !== k || fx !== x) changed = true;
+    out[fk] = fx;
+  }
+  return changed ? out : v;
+}
+
 function compileRegex(source: string, cs: boolean): RegExp {
   return new RegExp(source, cs ? 'gm' : 'gim');
 }
@@ -225,9 +279,26 @@ function proximity(pos: number[], lens: number[]): number {
   return best === Infinity ? 0 : Math.min(1, ideal / best);
 }
 
+/** Postings of one word. Most words are rare, and a plain array is a fraction of a typed array's fixed size. */
+/** The `k` highest scores of `xs`, as a stable sort by score followed by slice(0, k) gives them, without sorting all of `xs`. */
+function topByScore<T extends { score: number }>(xs: T[], k: number, order: (a: T, b: T) => number = (a, b) => b.score - a.score): T[] {
+  if (xs.length <= k) return xs.slice().sort(order);
+  const keys = new Float64Array(xs.length);
+  for (let i = 0; i < xs.length; i++) keys[i] = xs[i].score;
+  keys.sort();
+  const min = keys[keys.length - k];
+  return xs.filter((x) => x.score >= min).sort(order).slice(0, k);
+}
+
 interface Post {
-  a: Int32Array;
+  a: Int32Array | number[];
   n: number;
+}
+
+const SMALL_POST = 4;
+
+function makePost(n: number): Int32Array | number[] {
+  return n <= SMALL_POST ? [] : new Int32Array(n);
 }
 
 /** A tag's first segment is also posted with its "#", so tag: queries narrow to notes that have it. */
@@ -298,6 +369,12 @@ export class SearchCore {
   // postings instead of scanning every note, which keeps common words fast; the text is scanned only for
   // the notes shown. Retired ids stay in the postings until a compaction drops them.
   private dict = new Map<string, Post>();
+  // Kept across clear(): entries are checked against each doc's text mtime, and the metadata cache
+  // sends them only once per file version.
+  private structs = new Map<string, StructEntry>();
+  /** Folded lowercase tag names without "#"; structures refer to them by index. */
+  private tagNames: string[] = [];
+  private tagIds = new Map<string, number>();
   private byId: (Doc | undefined)[] = [];
   private dead = 0;
   private dictVersion = 0;
@@ -335,14 +412,14 @@ export class SearchCore {
     let p = this.dict.get(tok);
     if (!p) {
       // Long slices would keep the whole lowered note alive as their parent string.
-      this.dict.set(tok.length > 12 ? [...tok].join('') : tok, (p = { a: new Int32Array(2), n: 0 }));
+      this.dict.set(tok.length > 12 ? [...tok].join('') : tok, (p = { a: [], n: 0 }));
       this.dictVersion++;
     } else if (p.n && p.a[p.n - 1] >>> 8 === id) {
       const v = p.a[p.n - 1];
       p.a[p.n - 1] = (v & ~255) | Math.min(255, (v & 255) + w);
       return;
     }
-    if (p.n + 1 > p.a.length) {
+    if (Array.isArray(p.a) ? p.n >= SMALL_POST : p.n + 1 > p.a.length) {
       const a = new Int32Array(Math.ceil(p.a.length * 1.5) + 1);
       a.set(p.a);
       p.a = a;
@@ -399,7 +476,8 @@ export class SearchCore {
       }
       if (!k) this.dict.delete(tok);
       p.n = k;
-      if (p.a.length > 8 && k < p.a.length / 4) p.a = p.a.slice(0, Math.max(2, k));
+      if (Array.isArray(p.a)) p.a.length = k;
+      else if (p.a.length > 8 && k < p.a.length / 4) p.a = p.a.slice(0, Math.max(2, k));
     }
     this.byId = live;
     this.dead = 0;
@@ -634,13 +712,14 @@ export class SearchCore {
       if (!d) {
         const name = baseName(it.path);
         d = {
-          path: it.path, name, nameFold: lowerFold(foldBase(name).text), pathFold: lowerFold(foldBase(it.path).text), aliases: null,
-          mtime: it.mtime, ctime: it.ctime, text: null, patch: null, fmEnd: 0, sigma: false, id: -1,
+          path: it.path, name, nameFold: lowerFold(foldBase(name).text), aliases: null,
+          mtime: it.mtime, ctime: it.ctime, text: null, patch: null, fmEnd: 0, sigma: false, id: -1, textMtime: 0, size: -1,
         };
         this.docs.set(it.path, d);
         if (it.text === undefined) this.indexDoc(d);
       }
       d.mtime = it.mtime || d.mtime;
+      if (it.size !== undefined) d.size = it.size;
       d.ctime = it.ctime || d.ctime;
       if (it.text !== undefined) {
         if (it.text === null) {
@@ -655,9 +734,8 @@ export class SearchCore {
         const fm = d.text ? frontmatter(d.text) : { end: 0, aliases: [] };
         d.fmEnd = fm.end;
         d.aliases = fm.aliases.length ? fm.aliases.map(lowerFold).join('\n') : null;
-        d.lineStarts = undefined;
-        d.cache = undefined;
-        d.tags = undefined;
+        d.textMtime = d.mtime;
+        this.changed++;
         this.indexDoc(d);
       }
     }
@@ -670,15 +748,144 @@ export class SearchCore {
       if (!d) continue;
       this.retire(d);
       this.docs.delete(p);
+      this.structs.delete(p);
+      this.changed++;
     }
+  }
+
+  /** Docs whose text changed since the last snapshot or restore. */
+  changed = 0;
+
+  /** The index with every doc whose text matches its listed mtime; compacts first so ids are dense. */
+  snapshot(): IndexSnapshot {
+    this.compact();
+    const docs = this.byId as Doc[];
+    const valid = (d: Doc) => d.text !== null && d.textMtime === d.mtime && d.size >= 0;
+    let n = 0;
+    for (const p of this.dict.values()) n += p.n;
+    const toks: string[] = [];
+    const ends = new Int32Array(this.dict.size);
+    const post = new Int32Array(n);
+    let k = 0;
+    for (const [tok, p] of this.dict) {
+      for (let i = 0; i < p.n; i++) post[k++] = p.a[i];
+      ends[toks.length] = k;
+      toks.push(tok);
+    }
+    this.changed = 0;
+    return {
+      version: SNAPSHOT_VERSION,
+      paths: docs.map((d) => d.path),
+      mtimes: Float64Array.from(docs, (d) => d.mtime),
+      sizes: Float64Array.from(docs, (d) => (valid(d) ? d.size : -1)),
+      texts: docs.map((d) => (valid(d) ? d.text : null)),
+      patches: docs.map((d) => (valid(d) ? d.patch : null)),
+      fmEnds: Int32Array.from(docs, (d) => d.fmEnd),
+      aliases: docs.map((d) => d.aliases),
+      toks,
+      ends,
+      post,
+    };
+  }
+
+  /**
+   * Takes the text and postings of every listed doc that has no text yet and whose mtime and size match the
+   * snapshot. Docs that changed, were deleted or renamed since keep no trace. Returns the paths taken.
+   */
+  restore(snap: IndexSnapshot): string[] {
+    if (snap?.version !== SNAPSHOT_VERSION) return [];
+    const offset = this.byId.length;
+    const taken: string[] = [];
+    for (let i = 0; i < snap.paths.length; i++) {
+      const d = this.docs.get(snap.paths[i]);
+      const text = snap.texts[i];
+      if (!d || d.text !== null || text === null || d.mtime !== snap.mtimes[i] || d.size !== snap.sizes[i]) {
+        this.byId.push(undefined);
+        this.dead++;
+        continue;
+      }
+      // The listing gave the doc an id with no postings; it moves to the snapshot's.
+      if (d.id >= 0) {
+        this.byId[d.id] = undefined;
+        this.dead++;
+      }
+      d.id = this.byId.length;
+      this.byId.push(d);
+      d.text = text;
+      d.patch = snap.patches[i];
+      d.fmEnd = snap.fmEnds[i];
+      d.aliases = snap.aliases[i];
+      d.sigma = /[Σς]/.test(text);
+      d.textMtime = d.mtime;
+      this.textChars += text.length;
+      this.textDocs++;
+      taken.push(d.path);
+    }
+    let from = 0;
+    for (let k = 0; k < snap.toks.length; k++) {
+      const to = snap.ends[k];
+      const p = this.dict.get(snap.toks[k]);
+      const need = to - from + (p ? p.n : 0);
+      const a = makePost(need);
+      for (let i = 0; i < (p ? p.n : 0); i++) a[i] = p!.a[i];
+      for (let i = from, j = p ? p.n : 0; i < to; i++, j++) a[j] = snap.post[i] + (offset << 8);
+      if (p) {
+        p.a = a;
+        p.n = need;
+      } else this.dict.set(snap.toks[k], { a, n: need });
+      from = to;
+    }
+    this.dictVersion++;
+    this.tokCache.clear();
+    this.compact();
+    this.dropCopies();
+    return taken;
+  }
+
+  /** Takes note structures from the metadata cache, so structured queries need not parse notes here. */
+  setStructure(items: StructureInput[]): void {
+    for (const it of items) this.structs.set(it.path, this.pack(it.mtime, it.structure));
+  }
+
+  private tagId(raw: string): number {
+    const f = lowerFold(foldBase(raw).text);
+    let id = this.tagIds.get(f);
+    if (id === undefined) {
+      id = this.tagNames.push(f) - 1;
+      this.tagIds.set(f, id);
+    }
+    return id;
+  }
+
+  private pack(mtime: number, st: DocStructure): StructEntry {
+    const src = st.data;
+    const nTags = src[1];
+    const ids = st.tags.map((t) => this.tagId(t));
+    const all = new Set(ids);
+    const raw = st.frontmatter?.tags;
+    const items = typeof raw === 'string' ? raw.split(/[,\s]+/) : stringList(raw);
+    for (const t of items) if (t.trim()) all.add(this.tagId(t.trim().replace(/^#/, '')));
+    const data = new Int32Array(src.length + 1 + nTags + all.size);
+    data.set(src.subarray(0, HEAD));
+    data[HEAD] = all.size;
+    data.set(ids, HEAD + 1);
+    data.set(src.subarray(HEAD), HEAD + 1 + nTags);
+    data.set([...all], HEAD + 1 + nTags + src.length - HEAD);
+    return { mtime, frontmatter: st.frontmatter, data };
   }
 
   rename(from: string, to: string): void {
     const d = this.docs.get(from);
     if (!d) return;
     this.docs.delete(from);
+    this.changed++;
+    const st = this.structs.get(from);
+    if (st) {
+      this.structs.delete(from);
+      this.structs.set(to, st);
+    }
     const name = baseName(to);
-    Object.assign(d, { path: to, name, nameFold: lowerFold(foldBase(name).text), pathFold: lowerFold(foldBase(to).text) });
+    Object.assign(d, { path: to, name, nameFold: lowerFold(foldBase(name).text) });
     this.docs.set(to, d);
   }
 
@@ -712,9 +919,9 @@ export class SearchCore {
       this.score(scored, q, this.docs.size, avgLen, opts);
       if (fast && T > 0) {
         // Proximity, phrase and exact-accent and exact-case evidence need the text: read it for the leaders only.
-        scored.sort((a, b) => b.score - a.score);
+        const leaders = topByScore(scored, RERANK);
         const rec = new Rec(T, SCORE_CAP);
-        for (const s of scored.slice(0, RERANK)) {
+        for (const s of leaders) {
           rec.reset();
           if (s.doc.text === null || !this.evaluate(ast, this.ctx(s.doc, opts, rec, q))) continue;
           const f = this.features(s.doc, rec, q, s.nameHit);
@@ -723,7 +930,7 @@ export class SearchCore {
           s.case = f.case;
         }
         this.dropCopies();
-        this.score(scored, q, this.docs.size, avgLen, opts);
+        this.score(scored, q, this.docs.size, avgLen, opts, leaders);
       }
     }
     const byName = (a: Scored, b: Scored) => a.doc.path.localeCompare(b.doc.path);
@@ -736,8 +943,12 @@ export class SearchCore {
       'ctime-desc': (a, b) => b.doc.ctime - a.doc.ctime || byName(a, b),
       'ctime-asc': (a, b) => a.doc.ctime - b.doc.ctime || byName(a, b),
     };
-    scored.sort(cmp[sort] ?? cmp.relevance);
-    const kept = scored.length > limit ? scored.slice(0, limit) : scored;
+    let kept: Scored[];
+    if (sort === 'relevance' || !cmp[sort]) kept = topByScore(scored, limit, cmp.relevance);
+    else {
+      scored.sort(cmp[sort]);
+      kept = scored.length > limit ? scored.slice(0, limit) : scored;
+    }
 
     // Line context is built only for the files returned, a chunk at a time.
     const lineRec = new Rec(T, cap);
@@ -869,7 +1080,8 @@ export class SearchCore {
    * length, saturated and weighted by rarity. Then a proximity and phrase bonus, an exact-title bonus,
    * exact-accent and exact-case tie-breakers and a mild boost for recently modified and recently opened notes.
    */
-  private score(scored: Scored[], q: Compiled, total: number, avgLen: number, opts: CoreQueryOptions): void {
+  /** Scores `only` (default: all of `scored`); document frequencies always come from all of `scored`. */
+  private score(scored: Scored[], q: Compiled, total: number, avgLen: number, opts: CoreQueryOptions, only = scored): void {
     const T = q.needles.length;
     const df = new Float64Array(T);
     for (const s of scored) for (let t = 0; t < T; t++) if (s.body[t] > 0 || s.name[t] > 0) df[t]++;
@@ -877,7 +1089,7 @@ export class SearchCore {
     const idfSum = idf.reduce((a, b) => a + b, 0);
     const nowMs = opts.now ?? Date.now();
     const recent = new Map((opts.recentFiles ?? []).slice(0, 20).map((p, i) => [p, i]));
-    for (const s of scored) {
+    for (const s of only) {
       const d = s.doc;
       const norm = 1 - B + (B * (d.text?.length ?? 0)) / avgLen;
       let score = 0;
@@ -901,31 +1113,39 @@ export class SearchCore {
 
   // ---- structure, computed lazily ----
 
-  private lineStarts(d: Doc): Int32Array {
-    if (d.lineStarts) return d.lineStarts;
+  // Line starts of the last doc asked for; kept for every doc they would cost several MB at 10,000 notes.
+  private lsText: string | null = null;
+  private ls: number[] = [];
+
+  private lineStarts(d: Doc): number[] {
     const t = d.text ?? '';
+    if (this.lsText === t) return this.ls;
     const starts = [0];
     for (let i = t.indexOf('\n'); i >= 0; i = t.indexOf('\n', i + 1)) starts.push(i + 1);
-    return (d.lineStarts = Int32Array.from(starts));
+    this.lsText = t;
+    return (this.ls = starts);
   }
 
-  private cache(d: Doc): FileCache | null {
-    if (d.cache !== undefined) return d.cache;
-    const isNote = /\.(md|markdown)$/i.test(d.path);
-    return (d.cache = d.text !== null && isNote ? parseMarkdown(d.text) : null);
+  /** The note's structure for the text held, from the metadata cache when it sent this version, else parsed here. */
+  private struct(d: Doc): StructEntry | null {
+    if (d.text === null || !/\.(md|markdown)$/i.test(d.path)) return null;
+    let e = this.structs.get(d.path);
+    if (e && e.mtime === d.textMtime && this.fits(e, d)) return e;
+    e = this.pack(d.textMtime, toStructure(parseMarkdown(this.original(d))));
+    this.structs.set(d.path, e);
+    return e;
   }
 
-  private tags(d: Doc): string[] {
-    if (d.tags) return d.tags;
-    const c = this.cache(d);
-    const out = new Set<string>();
-    if (c) {
-      for (const t of c.tags) out.add(lowerFold(t.tag.slice(1)));
-      const raw = c.frontmatter?.tags;
-      const items = typeof raw === 'string' ? raw.split(/[,\s]+/) : stringList(raw);
-      for (const t of items) if (t.trim()) out.add(lowerFold(t.trim().replace(/^#/, '')));
-    }
-    return (d.tags = [...out]);
+  /** Guards against a structure from a different version of the file written within the same millisecond. */
+  private fits(e: StructEntry, d: Doc): boolean {
+    const len = toOriginal(d.patch, d.text!.length, true);
+    const blocksEnd = HEAD + 1 + e.data[1] * 3 + e.data[2] * 2;
+    return e.data[0] <= len && (e.data[2] === 0 || e.data[blocksEnd - 1] <= len);
+  }
+
+  /** Offset in the original text to the folded text the core works in. */
+  private folded(d: Doc, pos: number, end = false): number {
+    return d.patch ? toFolded(d.patch, pos, end) : pos;
   }
 
   private scopes(d: Doc, op: string): [number, number][] {
@@ -940,17 +1160,29 @@ export class SearchCore {
       }
       return out;
     }
-    const c = this.cache(d);
-    if (!c) return op === 'block' || op === 'section' ? [[0, text.length]] : [];
-    if (op === 'block') return c.sections.filter((s) => s.type !== 'yaml').map((s) => [s.pos.start, s.pos.end]);
+    const e = this.struct(d);
+    if (!e) return op === 'block' || op === 'section' ? [[0, text.length]] : [];
+    const a = e.data;
+    const blocks = HEAD + 1 + a[1] * 3;
+    const heads = blocks + a[2] * 2;
+    const tasks = heads + a[3];
+    const out: [number, number][] = [];
+    if (op === 'block') {
+      for (let i = blocks; i < heads; i += 2) out.push([this.folded(d, a[i]), this.folded(d, a[i + 1], true)]);
+      return out;
+    }
     if (op === 'section') {
-      const bounds = [c.frontmatterPos ? c.frontmatterPos.end : 0, ...c.headings.map((h) => h.pos.start), text.length];
-      const out: [number, number][] = [];
+      const bounds = [this.folded(d, a[0], true)];
+      for (let i = heads; i < tasks; i++) bounds.push(this.folded(d, a[i]));
+      bounds.push(text.length);
       for (let i = 0; i + 1 < bounds.length; i++) if (bounds[i + 1] > bounds[i]) out.push([bounds[i], bounds[i + 1]]);
       return out;
     }
-    const tasks = c.tasks.filter((t) => (op === 'task' ? true : op === 'task-todo' ? t.status === ' ' : t.status !== ' '));
-    return tasks.map((t) => [t.pos.start, t.pos.end]);
+    const want = op === 'task' ? -1 : op === 'task-todo' ? 1 : 0;
+    for (let i = tasks, end = tasks + a[4] * 3; i < end; i += 3) {
+      if (want < 0 || a[i + 2] === want) out.push([this.folded(d, a[i]), this.folded(d, a[i + 1], true)]);
+    }
+    return out;
   }
 
   // ---- evaluation ----
@@ -1062,7 +1294,7 @@ export class SearchCore {
     switch (ctx.target) {
       case 'name':
       case 'path': {
-        const hay = ctx.target === 'name' ? short(d.name, d.nameFold) : short(d.path, d.pathFold);
+        const hay = ctx.target === 'name' ? short(d.name, d.nameFold) : short(d.path, lowerFold(foldBase(d.path).text));
         const at = this.find(hay, word, source, ctx.cs);
         if (at < 0) return false;
         ctx.nameHit.v = true;
@@ -1142,39 +1374,47 @@ export class SearchCore {
 
   private tag(nd: Needle | null, source: string | null, ctx: Ctx, t: number): boolean {
     const d = ctx.doc;
-    const tags = this.tags(d);
-    let ok: boolean;
+    const a = (this.struct(d) ?? NO_STRUCTURE).data;
+    const nTags = a[1];
+    const allAt = a.length - a[HEAD];
+    const names = this.tagNames;
     const needle = nd === null ? null : nd.fold.replace(/^#/, '');
-    if (needle !== null) ok = tags.some((x) => x === needle || x.startsWith(needle + '/'));
-    else ok = tags.some((x) => this.regex(source!, false).test(x));
+    const hit = needle !== null ? (x: string) => x === needle || x.startsWith(needle + '/') : (x: string) => this.regex(source!, false).test(x);
+    let ok = false;
+    for (let i = allAt; i < a.length && !ok; i++) ok = hit(names[a[i]]);
     if (ok && ctx.rec && needle !== null) {
-      const c = this.cache(d);
-      for (const tg of c?.tags ?? []) {
-        const l = lowerFold(tg.tag.slice(1));
-        if ((l === needle || l.startsWith(needle + '/')) && tg.pos.start >= ctx.start && tg.pos.end <= ctx.end) {
-          if (!this.record(ctx, t, tg.pos.start, tg.pos.end)) break;
-        }
+      const pos = HEAD + 1 + nTags;
+      for (let i = 0; i < nTags; i++) {
+        if (!hit(names[a[HEAD + 1 + i]])) continue;
+        const s = this.folded(d, a[pos + i * 2]);
+        const e = this.folded(d, a[pos + i * 2 + 1], true);
+        if (s >= ctx.start && e <= ctx.end && !this.record(ctx, t, s, e)) break;
       }
     }
     return ok;
   }
 
   private prop(n: Extract<QueryNode, { type: 'prop' }>, ctx: Ctx): boolean {
-    const fm = this.cache(ctx.doc)?.frontmatter;
+    const fm = this.struct(ctx.doc)?.frontmatter;
     if (!fm) return false;
     const want = lowerFold(foldBase(n.name).text);
-    const key = Object.keys(fm).find((k) => lowerFold(k) === want);
+    const key = Object.keys(fm).find((k) => lowerFold(foldBase(k).text) === want);
     let v: unknown;
     if (key !== undefined) v = fm[key];
     else {
       // No top-level key: read the name as a dot path into nested properties (author.name).
-      const at = resolvePath(fm, n.name);
-      if (!at) return false;
-      v = getPath(fm, n.name);
+      // Keys are folded like everything else, so "auteur.prenom" finds "auteur: {prénom: …}".
+      if (resolvePath(fm, n.name)) v = getPath(fm, n.name);
+      else {
+        const folded = foldKeys(fm) as Record<string, unknown>;
+        const name = foldBase(n.name).text;
+        if (folded === fm || !resolvePath(folded, name)) return false;
+        v = getPath(folded, name);
+      }
     }
     if (!n.value) return true;
     if (n.value.kind === 'null') return v === null || v === undefined;
-    const values = stringList(v);
+    const values = stringList(v).map((x) => foldBase(x).text);
     if (n.value.kind === 'cmp') {
       const { op, num } = n.value;
       return values.some((s) => {
