@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildStickyModel, computeStickyStack, MAX_STICKY } from '@/features/core/stickyFolders';
 
-const H = 28;
+const H = 26;
 const PAD = 4;
 const at = (row: number, frac = 0) => PAD + row * H + frac * H;
 

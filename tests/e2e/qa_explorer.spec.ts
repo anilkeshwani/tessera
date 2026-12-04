@@ -67,7 +67,7 @@ test.describe('file explorer', () => {
     await showExplorer(page);
     await contextMenu(page, page.locator(`.fx-row[data-path="${copy}"]`));
     await shot(page, info, 'explorer-menu');
-    await pickMenu(page, /^Delete$/);
+    await pickMenu(page, /^Delete/);
     const confirm = page.locator('.modal .btn-primary, .modal .btn-danger, .modal button', { hasText: /^Delete$/ });
     if (await confirm.count()) await confirm.first().click();
     await expect.poll(() => exists(page, copy)).toBe(false);

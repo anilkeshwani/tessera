@@ -106,3 +106,18 @@ describe('replacements', () => {
     expect(l.after.endsWith('…')).toBe(true);
   });
 });
+
+describe('findMentions ignoring accents', () => {
+  it('finds a name written without or with different accents and maps offsets to the original', () => {
+    const text = 'Notes on the Résumé and the resume. Straße vs STRASSE.';
+    const m = findMentions(text, ['Resume'], { ignoreAccents: true });
+    expect(m.map((x) => x.matched)).toEqual(['Résumé', 'resume']);
+    expect(text.slice(m[0].start, m[0].end)).toBe('Résumé');
+    expect(findMentions(text, ['Strasse'], { ignoreAccents: true }).map((x) => x.matched)).toEqual(['Straße', 'STRASSE']);
+    expect(findMentions(text, ['Résumé'], { ignoreAccents: true })).toHaveLength(2);
+  });
+
+  it('stays exact without the option', () => {
+    expect(findMentions('Résumé resume', ['Resume'])).toHaveLength(1);
+  });
+});

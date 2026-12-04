@@ -44,6 +44,11 @@ export function FootnotesPane(props: { app: App }) {
 
   return (
     <div class="fn">
+      <div class="ps-toolbar">
+        <span class="ps-toolbar-title">
+          <Show when={isNote() && list().length}>{list().length.toLocaleString()} {list().length === 1 ? 'footnote' : 'footnotes'}</Show>
+        </span>
+      </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter footnotes" />
       <Show when={isNote()} fallback={<EmptyState icon="text-quote" title={active() ? 'No footnotes here' : 'No note open'}>{active() ? 'Footnotes are available for Markdown notes.' : 'Open a note to see its footnotes.'}</EmptyState>}>
         <Show

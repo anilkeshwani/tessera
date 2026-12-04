@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest';
-import { flattenUnlinked, unlinkedRowHeight, type UnlinkedFile } from '@/features/panes/backlinks/unlinked';
+import { flattenUnlinked, unlinkedRowHeight, wordsQuery, type UnlinkedFile } from '@/features/panes/backlinks/unlinked';
 
 const mention = (start: number) => ({ start, end: start + 3, line: 0, matched: 'abc', name: 'abc' });
 const file = (path: string, n: number): UnlinkedFile => ({ path, mentions: Array.from({ length: n }, (_, i) => mention(i * 10)) });
@@ -33,8 +33,16 @@ describe('unlinked mentions list rows', () => {
 
   test('heights add room for context lines and the gap after a file', () => {
     const [head, first, last] = flattenUnlinked([file('a.md', 2)]);
-    expect([head, first, last].map((r) => unlinkedRowHeight(r, false, false))).toEqual([28, 28, 34]);
-    expect([head, first, last].map((r) => unlinkedRowHeight(r, false, true))).toEqual([28, 62, 68]);
+    expect([head, first, last].map((r) => unlinkedRowHeight(r, false, false))).toEqual([26, 44, 50]);
+    expect([head, first, last].map((r) => unlinkedRowHeight(r, false, true))).toEqual([26, 78, 84]);
     expect(unlinkedRowHeight(head, true, false)).toBe(40);
+  });
+});
+
+describe('unlinked candidate query', () => {
+  test('builds accent-insensitive word queries and quotes only risky words', () => {
+    expect(wordsQuery(['Résumé'])).toBe('(Résumé)');
+    expect(wordsQuery(['Project Atlas', 'Atlas'])).toBe('(Project Atlas) OR (Atlas)');
+    expect(wordsQuery(['C++', 'Rock OR Roll'])).toBe('("C++") OR (Rock "OR" Roll)');
   });
 });

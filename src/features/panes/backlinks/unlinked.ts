@@ -19,6 +19,18 @@ export function phraseQuery(names: string[]): string {
   return names.map((n) => `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(' OR ');
 }
 
+const PLAIN_WORD = /^[\p{L}\p{N}_][\p{L}\p{N}_'\u2019]*$/u;
+
+/**
+ * Candidate query that ignores accents: each name becomes its words (all must appear), names are
+ * alternatives. Quoted phrases always match accents exactly, so only words that would parse as
+ * operators or punctuation get quotes.
+ */
+export function wordsQuery(names: string[]): string {
+  const word = (w: string) => (PLAIN_WORD.test(w) && !/^(?:OR|AND)$/.test(w) ? w : `"${w.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+  return names.map((n) => `(${n.split(/\s+/).filter(Boolean).map(word).join(' ')})`).join(' OR ');
+}
+
 /**
  * Notes that mention `target` by name or alias without linking to it. The search worker narrows
  * the candidates, so the main thread only scans the files that contain the phrase.
@@ -32,13 +44,14 @@ export async function findUnlinkedMentions(
 ): Promise<UnlinkedFile[]> {
   const names = namesOf(app, target);
   if (!names.length) return [];
-  const hits = await app.search.search(phraseQuery(names), { limit, maxMatchesPerFile: 1 });
+  const query = wordsQuery(names);
+  const hits = await app.search.search(app.search.validate(query) ? phraseQuery(names) : query, { limit, maxMatchesPerFile: 1 });
   const out: UnlinkedFile[] = [];
   let n = 0;
   for (const r of hits) {
     if (cancelled()) return out;
     if (r.path === target || !isMarkdown(r.path)) continue;
-    const mentions = findMentions(await texts.read(r.path), names);
+    const mentions = findMentions(await texts.read(r.path), names, { ignoreAccents: true });
     if (mentions.length) out.push({ path: r.path, mentions });
     if (++n % 12 === 0) await nextTick();
   }
@@ -89,7 +102,7 @@ export function flattenUnlinked(files: UnlinkedFile[], cache: WeakMap<object, Un
 
 /** Row heights in px; `mentionsList.css` renders rows at exactly these heights. */
 export function unlinkedRowHeight(row: UnlinkedRow, mobile: boolean, more: boolean): number {
-  const base = mobile ? 40 : 28;
-  if (row.kind === 'file') return base;
+  if (row.kind === 'file') return mobile ? 40 : 26;
+  const base = mobile ? 56 : 44;
   return (more ? base + 34 : base) + (row.last ? 6 : 0);
 }

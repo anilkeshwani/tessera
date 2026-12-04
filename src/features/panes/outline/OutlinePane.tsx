@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { stripHeadingForLink } from '@/core/links';
 import { parseMarkdown } from '@/core/metadata/parse';
@@ -6,10 +6,13 @@ import type { HeadingRef } from '@/core/metadata/types';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
+import { VirtualList, type VirtualListHandle } from '@/ui/primitives/VirtualList';
 import { copyToClipboard, currentText, EmptyState, FilterBox, useDocVersion, useMetadataVersion } from '../shared/common';
 import {
   headingAtLine, moveSection, outlineNodes, siblingIndex, subtreeEnd, visibleOutline, type DropPosition, type OutlineNode,
 } from './section';
+import { headingLabel } from './headingText';
+import { renameHeading } from './renameHeading';
 
 const DRAG_MIME = 'application/x-tessera-heading';
 
@@ -23,6 +26,9 @@ export function OutlinePane(props: { app: App }) {
   const [drag, setDrag] = createSignal<{ from: number } | null>(null);
   const [drop, setDrop] = createSignal<{ index: number; where: DropPosition } | null>(null);
 
+  let root!: HTMLDivElement;
+  let list: VirtualListHandle | undefined;
+  let hovering = false;
   const active = () => app.workspace.activeFile();
   const liveEditor = () => {
     const ed = app.workspace.activeEditor();
@@ -41,10 +47,11 @@ export function OutlinePane(props: { app: App }) {
   const rows = createMemo(() => visibleOutline(nodes(), collapsed(), filter()));
   const filtering = () => filter().trim().length > 0;
 
-  // The editor emits no cursor or scroll events for panes, so the current heading is sampled.
+  // The current heading is recomputed on the editor's scroll and selection events, once per frame at most.
   function sample(): void {
     const ed = liveEditor();
-    if (!ed || document.hidden) {
+    // A hidden pane (another sidebar tab) has no layout, so there is nothing to follow.
+    if (!ed || document.hidden || root.offsetParent === null) {
       setCurrent(-1);
       return;
     }
@@ -57,11 +64,50 @@ export function OutlinePane(props: { app: App }) {
     }
     setCurrent(headingAtLine(headings(), line));
   }
+  let frame = 0;
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      sample();
+    });
+  };
+  onCleanup(() => cancelAnimationFrame(frame));
+  createEffect(() => {
+    const ed = liveEditor();
+    if (!ed) return;
+    const { scrollDOM, contentDOM } = ed.cm;
+    const onSelection = () => ed.hasFocus() && schedule();
+    scrollDOM.addEventListener('scroll', schedule, { passive: true });
+    contentDOM.addEventListener('focus', schedule);
+    contentDOM.addEventListener('blur', schedule);
+    document.addEventListener('selectionchange', onSelection);
+    onCleanup(() => {
+      scrollDOM.removeEventListener('scroll', schedule);
+      contentDOM.removeEventListener('focus', schedule);
+      contentDOM.removeEventListener('blur', schedule);
+      document.removeEventListener('selectionchange', onSelection);
+    });
+  });
   onMount(() => {
-    const t = setInterval(sample, 300);
-    onCleanup(() => clearInterval(t));
+    // Switching to this sidebar tab or showing the window gives the pane layout again.
+    const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(schedule);
+    io?.observe(root);
+    document.addEventListener('visibilitychange', schedule);
+    onCleanup(() => {
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', schedule);
+    });
   });
   createEffect(on([active, headings], () => queueMicrotask(sample)));
+  // Keep the current heading in view while the note scrolls, unless the pointer is in the list.
+  createEffect(
+    on(current, (c) => {
+      if (c < 0 || hovering || !list) return;
+      const i = rows().findIndex((n) => n.index === c);
+      if (i >= 0) list.scrollToIndex(i, 'auto');
+    }),
+  );
 
   function jump(node: OutlineNode): void {
     const p = active();
@@ -98,6 +144,23 @@ export function OutlinePane(props: { app: App }) {
     }
   }
 
+  async function rename(node: OutlineNode): Promise<void> {
+    const p = active();
+    if (!p) return;
+    const v = await app.ui.prompt({ title: 'Rename heading', value: node.heading, confirmLabel: 'Rename' });
+    const next = v?.trim();
+    if (!next || next === node.heading) return;
+    try {
+      const r = await renameHeading(app, p, node.index, node.heading, next);
+      if (!r) app.ui.notice('The note changed, so the heading was not renamed', { kind: 'error' });
+      else if (r.links) app.ui.notice(`Renamed the heading and updated ${r.links} ${r.links === 1 ? 'link' : 'links'} in ${r.notes} ${r.notes === 1 ? 'note' : 'notes'}`);
+      else app.ui.notice('Renamed the heading');
+    } catch (err) {
+      console.error('renaming heading failed', err);
+      app.ui.notice('Could not rename the heading', { kind: 'error' });
+    }
+  }
+
   const toggle = (key: string) =>
     setCollapsed((s) => {
       s.has(key) ? s.delete(key) : s.add(key);
@@ -112,6 +175,7 @@ export function OutlinePane(props: { app: App }) {
     app.ui.menu(
       [
         { label: 'Go to heading', icon: 'arrow-right', onClick: () => jump(node) },
+        { label: 'Rename heading...', icon: 'pencil', onClick: () => void rename(node) },
         { label: 'Move section up', icon: 'arrow-up', disabled: up === null, onClick: () => up !== null && void move(node.index, up, 'before') },
         { label: 'Move section down', icon: 'arrow-down', disabled: down === null, onClick: () => down !== null && void move(node.index, down, 'after') },
         { type: 'separator' },
@@ -127,10 +191,10 @@ export function OutlinePane(props: { app: App }) {
   }
 
   return (
-    <div class="ou">
+    <div class="ou" ref={root} onPointerEnter={() => (hovering = true)} onPointerLeave={() => (hovering = false)}>
       <div class="ps-toolbar">
         <span class="ps-toolbar-title">
-          <Show when={headings().length}>{headings().length} {headings().length === 1 ? 'heading' : 'headings'}</Show>
+          <Show when={headings().length}>{headings().length.toLocaleString()} {headings().length === 1 ? 'heading' : 'headings'}</Show>
         </span>
         <span class="ps-toolbar-fill" />
         <IconButton
@@ -150,85 +214,95 @@ export function OutlinePane(props: { app: App }) {
             </EmptyState>
           }
         >
-          <div class="ou-list ps-scroll" role="tree" aria-label="Outline">
-            <For each={rows()}>
-              {(node) => {
-                const isCurrent = () => current() === node.index;
-                const isCollapsed = () => collapsed().has(node.key);
-                const target = () => drop();
-                return (
-                  <div
-                    class="ou-row"
-                    classList={{
-                      'is-current': isCurrent(),
-                      'is-dragging': drag()?.from === node.index,
-                      'drop-before': target()?.index === node.index && target()?.where === 'before',
-                      'drop-after': target()?.index === node.index && target()?.where === 'after',
+          <VirtualList<OutlineNode>
+            items={rows()}
+            rowHeight={app.workspace.isMobile() ? 40 : 26}
+            class="ou-list"
+            padding={2}
+            role="tree"
+            aria-label="Outline"
+            ref={(h) => (list = h)}
+          >
+            {(node) => {
+              const isCurrent = () => current() === node.index;
+              const isCollapsed = () => collapsed().has(node.key);
+              const target = () => drop();
+              const label = headingLabel(node.heading) || '(empty heading)';
+              return (
+                <div
+                  class="ou-row"
+                  classList={{
+                    'is-current': isCurrent(),
+                    'is-dragging': drag()?.from === node.index,
+                    'drop-before': target()?.index === node.index && target()?.where === 'before',
+                    'drop-after': target()?.index === node.index && target()?.where === 'after',
+                  }}
+                  role="treeitem"
+                  title={label}
+                  aria-level={node.level}
+                  aria-expanded={node.hasChildren ? !isCollapsed() : undefined}
+                  aria-current={isCurrent() ? 'location' : undefined}
+                  style={{ '--depth': filtering() ? 0 : node.depth }}
+                  draggable={!app.workspace.isMobile() && !filtering()}
+                  onDragStart={(e) => {
+                    setDrag({ from: node.index });
+                    e.dataTransfer?.setData(DRAG_MIME, String(node.index));
+                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnd={() => (setDrag(null), setDrop(null))}
+                  onDragOver={(e) => {
+                    const d = drag();
+                    if (!d) return;
+                    const inside = node.index >= d.from && node.index <= subtreeEnd(headings(), d.from);
+                    if (inside) return setDrop(null);
+                    e.preventDefault();
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                    setDrop({ index: node.index, where: dropWhere(e, e.currentTarget) });
+                  }}
+                  onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDrop(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const d = drag();
+                    const t = drop();
+                    setDrag(null);
+                    setDrop(null);
+                    if (d && t) void move(d.from, t.index, t.where);
+                  }}
+                  onClick={() => jump(node)}
+                  onContextMenu={(e) => { e.preventDefault(); menu(node, e); }}
+                  {...longPress((p) => menu(node, p))}
+                >
+                  <span class="ou-indent" />
+                  <button
+                    type="button"
+                    class="ou-chevron"
+                    tabIndex={-1}
+                    aria-label={isCollapsed() ? 'Expand' : 'Collapse'}
+                    style={{ visibility: node.hasChildren && !filtering() ? 'visible' : 'hidden' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggle(node.key);
                     }}
-                    role="treeitem"
-                    aria-expanded={node.hasChildren ? !isCollapsed() : undefined}
-                    aria-current={isCurrent() ? 'location' : undefined}
-                    style={{ '--depth': filtering() ? 0 : node.depth }}
-                    draggable={!app.workspace.isMobile() && !filtering()}
-                    onDragStart={(e) => {
-                      setDrag({ from: node.index });
-                      e.dataTransfer?.setData(DRAG_MIME, String(node.index));
-                      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-                    }}
-                    onDragEnd={() => (setDrag(null), setDrop(null))}
-                    onDragOver={(e) => {
-                      const d = drag();
-                      if (!d) return;
-                      const inside = node.index >= d.from && node.index <= subtreeEnd(headings(), d.from);
-                      if (inside) return setDrop(null);
-                      e.preventDefault();
-                      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-                      setDrop({ index: node.index, where: dropWhere(e, e.currentTarget) });
-                    }}
-                    onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDrop(null)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const d = drag();
-                      const t = drop();
-                      setDrag(null);
-                      setDrop(null);
-                      if (d && t) void move(d.from, t.index, t.where);
-                    }}
-                    onClick={() => jump(node)}
-                    onContextMenu={(e) => { e.preventDefault(); menu(node, e); }}
-                    {...longPress((p) => menu(node, p))}
                   >
-                    <span class="ou-indent" />
-                    <button
-                      type="button"
-                      class="ou-chevron"
-                      tabIndex={-1}
-                      aria-label={isCollapsed() ? 'Expand' : 'Collapse'}
-                      style={{ visibility: node.hasChildren && !filtering() ? 'visible' : 'hidden' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggle(node.key);
-                      }}
-                    >
-                      <Icon name="chevron-right" size={14} class={`ps-chevron${isCollapsed() ? '' : ' is-open'}`} />
-                    </button>
-                    <span class="ou-text" data-level={node.level}>{node.heading || '(empty heading)'}</span>
-                    <button
-                      type="button"
-                      class="icon-btn ou-more"
-                      aria-label="Heading options"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        menu(node, e);
-                      }}
-                    >
-                      <Icon name="ellipsis" size={14} />
-                    </button>
-                  </div>
-                );
-              }}
-            </For>
-          </div>
+                    <Icon name="chevron-right" size={14} class={`ps-chevron${isCollapsed() ? '' : ' is-open'}`} />
+                  </button>
+                  <span class="ou-text" data-level={node.level}>{label}</span>
+                  <span class="ou-level" aria-hidden="true">H{node.level}</span>
+                  <button
+                    type="button"
+                    class="icon-btn ou-more"
+                    aria-label="Heading options"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      menu(node, e);
+                    }}
+                  >
+                    <Icon name="ellipsis" size={14} />
+                  </button>
+                </div>
+              );
+            }}
+          </VirtualList>
         </Show>
       </Show>
     </div>

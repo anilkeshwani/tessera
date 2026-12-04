@@ -1,4 +1,5 @@
 import { parseMarkdown } from '../metadata/parse';
+import { getPath, resolvePath } from '../metadata/propertyPath';
 import type { FileCache } from '../metadata/types';
 import { foldBase, lowerFold, toFolded, toOriginal, unchanged, unfold, type FoldPatch } from './fold';
 import { hasNegation, parseQuery, type QueryNode } from './query';
@@ -1163,8 +1164,14 @@ export class SearchCore {
     if (!fm) return false;
     const want = lowerFold(foldBase(n.name).text);
     const key = Object.keys(fm).find((k) => lowerFold(k) === want);
-    if (key === undefined) return false;
-    const v = fm[key];
+    let v: unknown;
+    if (key !== undefined) v = fm[key];
+    else {
+      // No top-level key: read the name as a dot path into nested properties (author.name).
+      const at = resolvePath(fm, n.name);
+      if (!at) return false;
+      v = getPath(fm, n.name);
+    }
     if (!n.value) return true;
     if (n.value.kind === 'null') return v === null || v === undefined;
     const values = stringList(v);

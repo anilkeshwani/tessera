@@ -96,3 +96,30 @@ describe('outline helpers', () => {
     expect(headingAtLine([h(1, 'A', 3)], 1)).toBe(-1);
   });
 });
+
+describe('heading labels and renaming', () => {
+  it('shows inline math as plain text', async () => {
+    const { headingLabel } = await import('@/features/panes/outline/headingText');
+    expect(headingLabel('Gradient of $\\mathbf{x}_{i}$ and $\\alpha^2$')).toBe('Gradient of xᵢ and α²');
+    expect(headingLabel('**Bold** and [[Note|alias]] and `code`')).toBe('Bold and alias and code');
+    expect(headingLabel('Cost is $\\frac{a}{b}$ per $\\text{unit}$')).toBe('Cost is a/b per unit');
+    expect(headingLabel('Plain heading')).toBe('Plain heading');
+  });
+
+  it('rewrites only the heading text', async () => {
+    const { renameHeadingInText } = await import('@/features/panes/outline/headingText');
+    const text = 'intro\n\n## Old name ##\nbody\n\nSetext\n======\n';
+    expect(renameHeadingInText(text, 0, 'New name')).toBe('intro\n\n## New name ##\nbody\n\nSetext\n======\n');
+    expect(renameHeadingInText(text, 1, 'Other')).toBe('intro\n\n## Old name ##\nbody\n\nOther\n======\n');
+    expect(renameHeadingInText(text, 0, '   ')).toBeNull();
+    expect(renameHeadingInText(text, 5, 'x')).toBeNull();
+  });
+
+  it('points wikilinks and Markdown links at the new heading', async () => {
+    const { headingLinkEdits, applyLinkEdits } = await import('@/features/panes/outline/headingText');
+    const { parseMarkdown } = await import('@/core/metadata/parse');
+    const src = 'See [[Note#Old name]] and [[Note#old NAME#Sub|alias]] and ![[Note#Old name]] and [x](Note.md#Old%20name) and [[Note#Other]].';
+    const out = applyLinkEdits(src, headingLinkEdits(src, [...parseMarkdown(src).links, ...parseMarkdown(src).embeds], 'Old name', 'New name'));
+    expect(out).toBe('See [[Note#New name]] and [[Note#New name#Sub|alias]] and ![[Note#New name]] and [x](Note.md#New%20name) and [[Note#Other]].');
+  });
+});

@@ -1,7 +1,8 @@
 /*
  * The linked and unlinked mention lists are virtualized, so every row renders at exactly the
- * height `mentionRowHeight` and `unlinkedRowHeight` give it (28px, 40px on phones; +34px when
- * "more context" shows the neighboring lines; +6px after the last mention of a file).
+ * height `mentionRowHeight` and `unlinkedRowHeight` give it: 26px for a file (40px on phones), 44px
+ * for a mention of up to two lines (56px on phones), +34px when "more context" shows the
+ * neighboring lines and +6px after the last mention of a file.
  */
 .bl-vlist-wrap {
   position: relative;
@@ -33,12 +34,17 @@
 .bl-vlist .bl-ref-row,
 .bl-vlist .bl-ref.bl-urow {
   margin-left: 14px;
-  padding-left: 8px;
+  padding-left: 6px;
   border-left: 1px solid var(--border);
 }
 
+.bl-vlist .bl-ref-row {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
 .bl-vlist .bl-ref-row.is-last {
-  padding-bottom: 6px;
+  padding-bottom: 7px;
 }
 
 .bl-vlist .bl-ref {
@@ -51,11 +57,10 @@
 .bl-vlist .bl-ref.bl-urow {
   width: auto;
   align-items: center;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
 }
 
-.bl-vlist .bl-context-line,
-.bl-vlist .bl-context-near {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
+.bl-vlist .bl-ref.bl-urow.is-last {
+  height: calc(100% - 6px);
+  margin-bottom: 6px;
 }

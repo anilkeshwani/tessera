@@ -1,0 +1,53 @@
+import { describe, expect, test } from 'vitest';
+import { cleanSearchError } from '@/features/panes/search/searchLogic';
+import { contextOf, plainText, plainWithMap, snippetOf } from '@/features/panes/shared/snippet';
+import { isJunkTag } from '@/features/panes/tags/tagLogic';
+
+describe('plain text snippets', () => {
+  test('strips list markers, wikilinks and emphasis', () => {
+    expect(plainText('- [ ] see [[Note|the note]] and **bold** `code`')).toBe('see the note and bold code');
+    expect(plainText('## Heading [text](http://x.y)')).toBe('Heading text');
+  });
+
+  test('maps offsets of the source onto the plain text', () => {
+    const { text, map } = plainWithMap('a **bold** word');
+    const at = 'a **bold** '.length;
+    expect(text).toBe('a bold word');
+    expect(text.slice(map[at], map[at] + 4)).toBe('word');
+  });
+
+  test('centers on the hit and adds ellipses on both cut sides', () => {
+    const line = `${'lead '.repeat(30)}NEEDLE ${'tail '.repeat(60)}`;
+    const i = line.indexOf('NEEDLE');
+    const s = snippetOf(line, [[i, i + 6]], 20, 30);
+    expect(s.hit).toBe('NEEDLE');
+    expect(s.pre.startsWith('…')).toBe(true);
+    expect(s.pre.length).toBeLessThanOrEqual(22);
+    expect(s.post.endsWith('…')).toBe(true);
+  });
+
+  test('keeps a short line whole, and lists later hits in the post text', () => {
+    const s = snippetOf('one two one', [[0, 3], [8, 11]]);
+    expect(s).toMatchObject({ pre: '', hit: 'one', post: ' two one', ranges: [[5, 8]] });
+  });
+
+  test('contextOf returns the pieces around a link', () => {
+    expect(contextOf('see [[Hub]] now', 4, 11)).toEqual({ before: 'see ', hit: 'Hub', after: ' now' });
+  });
+});
+
+describe('cleanSearchError', () => {
+  test('drops a doubled regular expression prefix', () => {
+    expect(cleanSearchError('Invalid regular expression: Invalid regular expression: /(/: x')).toBe('Invalid regular expression: /(/: x');
+    expect(cleanSearchError('Unexpected token')).toBe('Unexpected token');
+  });
+});
+
+describe('isJunkTag', () => {
+  test('flags numbers, dashes and color codes', () => {
+    for (const t of ['#2024', '#1-2', '#123/4', '#fff000', '#a1b2c3', '#1a2']) expect(isJunkTag(t)).toBe(true);
+  });
+  test('keeps words, including ones made of hex letters', () => {
+    for (const t of ['#work', '#project/2024', '#face', '#bad', '#area']) expect(isJunkTag(t)).toBe(false);
+  });
+});

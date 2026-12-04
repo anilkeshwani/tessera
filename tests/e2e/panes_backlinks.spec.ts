@@ -11,7 +11,7 @@ test.describe('backlinks pane', () => {
     await expect(page.locator('.ps-section-title', { hasText: /^linked mentions/i })).toBeVisible();
     await expect(page.locator('.bl-file').first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('.bl-hit').first()).toBeVisible();
-    await expect(page.locator('.bl-status')).toContainText('backlink');
+    await expect(page.locator('.bl-status')).toContainText('linked note');
     await shot(page, 'backlinks_linked');
 
     await page.locator('.ps-section-toggle', { hasText: /unlinked mentions/i }).click();

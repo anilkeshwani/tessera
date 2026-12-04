@@ -113,10 +113,10 @@ test.describe('link and tab behavior', () => {
     await page.locator('.fx-row[data-path="Nav/B.md"]').click({ modifiers: [modKey] });
     await expect(page.locator('.ws-tab')).toHaveCount(3);
     await page.locator('.fx-row[data-path="Nav/B.md"]').click({ button: 'right' });
-    await page.locator('.menu-item', { hasText: /^Open in new tab$/ }).click();
+    await page.locator('.menu-item', { hasText: /^Open in new tab/ }).click();
     await expect(page.locator('.ws-tab')).toHaveCount(4);
     await page.locator('.fx-row[data-path="Nav/B.md"]').click({ button: 'right' });
-    await page.locator('.menu-item', { hasText: /^Open to the right$/ }).click();
+    await page.locator('.menu-item', { hasText: /^Open to the right/ }).click();
     await expect(page.locator('.ws-group')).toHaveCount(2);
     // Middle click opens a background duplicate.
     await page.locator('.fx-row[data-path="Nav/C.md"]').click({ button: 'middle' });

@@ -4,7 +4,8 @@ import { IMAGE_EXTS, extname, isMarkdown, stem } from '@/core/path';
 import { Icon } from '@/ui/Icon';
 import { Button } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
-import { applyReplacements, buildNameIndex, findNameMentions, lineContext, relocate, type NameMention } from '../backlinks/mentions';
+import { applyReplacements, buildNameIndex, findNameMentions, relocate, type NameMention } from '../backlinks/mentions';
+import { contextOf } from '../shared/snippet';
 import {
   copyToClipboard, currentText, debounce, EmptyState, FileLabel, FilterBox, nextTick, openFileFor, SectionHeader, useDocVersion, useMetadataVersion,
 } from '../shared/common';
@@ -57,6 +58,14 @@ export function OutgoingPane(props: { app: App }) {
 
   return (
     <div class="og">
+      <div class="ps-toolbar">
+        <span class="ps-toolbar-title">
+          <Show when={active()}>
+            {resolved().length.toLocaleString()} {resolved().length === 1 ? 'link' : 'links'}
+            <Show when={unresolved().length}>, {unresolved().length.toLocaleString()} unresolved</Show>
+          </Show>
+        </span>
+      </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter outgoing links" />
       <Show when={active()} fallback={<EmptyState icon="link-2" title="No note open">Open a note to see the links that leave it.</EmptyState>}>
         {(path) => (
@@ -217,7 +226,12 @@ function UnlinkedInNote(props: { app: App; path: string; open: boolean; onToggle
                   <div class="bl-refs">
                     <For each={items}>
                       {(m) => {
-                        const ctx = () => lineContext(text(), m.start, m.end, 70);
+                const ctx = () => {
+                          const t = text();
+                          const ls = t.lastIndexOf('\n', m.start - 1) + 1;
+                          const le = t.indexOf('\n', m.end);
+                          return contextOf(t.slice(ls, le < 0 ? t.length : le), m.start - ls, m.end - ls, 70, 120);
+                        };
                         return (
                           <div class="bl-ref bl-unlinked">
                             <button

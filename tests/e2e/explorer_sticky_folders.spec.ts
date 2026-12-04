@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
 import { boot, exists, seed, showExplorer } from './qa_helpers';
 
-const ROW = 28;
+const ROW = 26;
 const SHOTS = '.cache/sticky-shots';
 
 const setSetting = (page: Page, group: string, key: string, value: unknown) =>
@@ -33,7 +33,7 @@ const scrollToRow = (page: Page, index: number, fraction = 0) =>
   page.evaluate(
     async ([i, f]) => {
       const el = document.querySelector<HTMLElement>('.fx-list')!;
-      el.scrollTop = 4 + (i + f) * 28;
+      el.scrollTop = 4 + (i + f) * 26;
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     },
     [index, fraction] as const,

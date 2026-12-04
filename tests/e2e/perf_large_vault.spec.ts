@@ -443,7 +443,10 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
     await new Promise((r) => setTimeout(r, 300));
     const t = performance.now();
     app.workspace.setActiveLeaf(leaf);
-    while (document.querySelectorAll('.bl .bl-file').length < 500) await new Promise((r) => requestAnimationFrame(r));
+    // The list is virtualized, so wait for the pane's file count and at least one rendered row.
+    while (document.querySelector('.bl .bl-vlist-wrap')?.getAttribute('data-files') !== '500' || !document.querySelector('.bl .bl-file')) {
+      await new Promise((r) => requestAnimationFrame(r));
+    }
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     return performance.now() - t;
   }, { hub: HUB, notePath: notes[40] });

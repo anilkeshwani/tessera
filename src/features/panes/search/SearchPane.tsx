@@ -4,11 +4,13 @@ import type { SearchResult } from '@/core/search/types';
 import { Icon } from '@/ui/Icon';
 import { Highlighted, IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
+import type { UiImpl } from '@/ui/primitives/ui';
 import { bookmarkSearch } from '../bookmarks/store';
-import { copyToClipboard, createTextCache, debounce, EmptyState, FileLabel, isMod, openFileFor, useMetadataVersion } from '../shared/common';
+import { copyToClipboard, createTextCache, debounce, EmptyState, FileLabel, isMod, openFileFor, Skeleton, useMetadataVersion } from '../shared/common';
+import { plainText, snippetOf } from '../shared/snippet';
 import { VarList, type VarListHandle } from '../shared/VarList';
 import {
-  applyHint, buildRows, hintsFor, LINES_SHOWN, resultsToText, SEARCH_SORTS, SORT_LABELS, totalMatches, trimAroundHit, trimmedRanges, type OperatorHint,
+  applyHint, buildRows, cleanSearchError, hintsFor, LINES_SHOWN, resultsToText, SEARCH_SORTS, SORT_LABELS, SORT_SHORT, totalMatches, type OperatorHint,
   type SearchRow,
 } from './searchLogic';
 import { searchState } from './state';
@@ -37,16 +39,31 @@ export function SearchPane(props: { app: App }) {
   let input!: HTMLInputElement;
   let list: VarListHandle | undefined;
 
-  const error = createMemo(() => (st.query().trim() ? app.search.validate(st.query()) : null));
+  const error = createMemo(() => {
+    const e = st.query().trim() ? app.search.validate(st.query()) : null;
+    return e ? cleanSearchError(e) : null;
+  });
   const rows = createMemo(() => buildRows(results(), collapsed(), st.collapse(), st.sort() === 'relevance' ? LINES_SHOWN : Infinity, expanded()));
-  const hints = createMemo(() => (focused() && st.query() ? hintsFor(st.query(), caret()) : focused() ? hintsFor('', 0) : []));
-  const showHistory = () => focused() && !st.query() && st.history().length > 0;
+
+  type PopItem = { kind: 'history'; query: string } | { kind: 'hint'; hint: OperatorHint };
+  // Operators are offered for an empty box and while a word that starts one is typed, never after a space, so they do not cover results.
+  const hintList = createMemo<OperatorHint[]>(() => {
+    if (!focused()) return [];
+    const q = st.query();
+    if (!q) return hintsFor('', 0);
+    return /[^\s(]$/.test(q.slice(0, caret())) ? hintsFor(q, caret()) : [];
+  });
+  const popItems = createMemo<PopItem[]>(() => {
+    if (error()) return [];
+    const history: PopItem[] = focused() && !st.query() ? st.history().slice(0, 5).map((query) => ({ kind: 'history', query })) : [];
+    return [...history, ...hintList().map((hint): PopItem => ({ kind: 'hint', hint }))];
+  });
 
   const rowHeight = (r: SearchRow): number => {
     const m = mobile();
-    if (r.kind === 'file') return m ? 44 : 30;
+    if (r.kind === 'file') return m ? 48 : 30;
     if (r.kind === 'more') return m ? 40 : 24;
-    return st.context() ? (m ? 92 : 74) : m ? 44 : 26;
+    return st.context() ? (m ? 92 : 70) : m ? 44 : 26;
   };
 
   let seq = 0;
@@ -175,12 +192,25 @@ export function SearchPane(props: { app: App }) {
     }
   }
 
+  function chooseItem(item: PopItem | undefined): void {
+    if (!item) return;
+    if (item.kind === 'history') {
+      st.setQuery(item.query);
+      setHintIndex(-1);
+      queueMicrotask(() => input.focus());
+    } else applyHintAt(item.hint);
+  }
+
   function onInputKey(e: KeyboardEvent): void {
-    const hs = hints();
-    if (hs.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && st.query()) {
-      e.preventDefault();
-      setHintIndex((i) => (e.key === 'ArrowDown' ? Math.min(hs.length - 1, i + 1) : Math.max(-1, i - 1)));
-      return;
+    const items = popItems();
+    if (items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      const next = hintIndex() + (e.key === 'ArrowDown' ? 1 : -1);
+      // Past the last item the arrows continue into the results.
+      if (!(e.key === 'ArrowDown' && next >= items.length && rows().length)) {
+        e.preventDefault();
+        setHintIndex(Math.max(-1, Math.min(items.length - 1, next)));
+        return;
+      }
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -190,13 +220,16 @@ export function SearchPane(props: { app: App }) {
         list?.element.focus();
         list?.scrollToIndex(0);
       }
-    } else if ((e.key === 'Tab' || e.key === 'Enter') && hs.length && (hintIndex() >= 0 || e.key === 'Tab') && st.query()) {
+    } else if ((e.key === 'Tab' || e.key === 'Enter') && items.length && (hintIndex() >= 0 || (e.key === 'Tab' && st.query()))) {
       e.preventDefault();
-      applyHintAt(hs[Math.max(0, hintIndex())]);
+      chooseItem(items[Math.max(0, hintIndex())]);
     } else if (e.key === 'Enter') {
       runDebounced.cancel();
       void run();
       if (st.query().trim() && !error()) st.remember(st.query());
+      // Cmd+Enter opens the best result in a new tab straight from the box.
+      const top = results()[0];
+      if (isMod(e) && top && searched() === st.query().trim()) openFileFor(app, top.path, e);
     } else if (e.key === 'Escape') {
       if (st.query()) st.setQuery('');
       else input.blur();
@@ -215,11 +248,14 @@ export function SearchPane(props: { app: App }) {
     });
   }
 
-  const sortMenu = (e: MouseEvent) =>
-    app.ui.menu(
+  const sortMenu = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    (app.ui as UiImpl).menu(
       SEARCH_SORTS.map((s) => ({ label: SORT_LABELS[s], checked: st.sort() === s, onClick: () => st.setSort(s) })),
-      e,
+      { x: r.left, y: r.bottom + 4 },
+      'Sort by',
     );
+  };
   const moreMenu = (e: MouseEvent) =>
     app.ui.menu(
       [
@@ -237,9 +273,9 @@ export function SearchPane(props: { app: App }) {
     const n = totalMatches(rs);
     const files = rs.length;
     const f = `${files.toLocaleString()} ${files === 1 ? 'file' : 'files'}`;
-    const base = n > 0 ? `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'} in ${f}` : `${f}`;
-    return files >= PAGE * pages() ? `${base} (showing the first ${files.toLocaleString()} files)` : base;
+    return n > 0 ? `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'} in ${f}` : f;
   });
+  const hasMore = () => !searching() && results().length >= PAGE * pages();
 
   onMount(() => {
     if (st.focusRequested() > 0) input.focus();
@@ -247,39 +283,9 @@ export function SearchPane(props: { app: App }) {
 
   return (
     <div class="sr">
-      <div class="sr-toolbar">
-        <button
-          type="button"
-          class="icon-btn ps-aa"
-          classList={{ 'is-active': st.matchCase() }}
-          aria-label="Match case"
-          aria-pressed={st.matchCase()}
-          title="Match case"
-          onClick={() => st.setMatchCase(!st.matchCase())}
-        >
-          Aa
-        </button>
-        <button
-          type="button"
-          class="icon-btn ps-aa"
-          classList={{ 'is-active': st.matchAccents() }}
-          aria-label="Match accents"
-          aria-pressed={st.matchAccents()}
-          title="Match accents"
-          onClick={() => st.setMatchAccents(!st.matchAccents())}
-        >
-          á
-        </button>
-        <IconButton icon="chevrons-down-up" label="Collapse results" active={st.collapse()} onClick={() => st.setCollapse(!st.collapse())} />
-        <IconButton icon="align-left" label="Show more context" active={st.context()} onClick={() => st.setContext(!st.context())} />
-        <span class="ps-toolbar-fill" />
-        <IconButton icon="arrow-up-down" label="Sort order" onClick={sortMenu} />
-        <IconButton icon="ellipsis" label="More options" onClick={moreMenu} />
-      </div>
-
       <div class="sr-inputwrap">
         <div class="sr-input" classList={{ 'is-error': !!error(), 'is-focused': focused() }}>
-          <Icon name="search" size={15} class="sr-input-icon" />
+          <Icon name="search" size={14} class="sr-input-icon" />
           <input
             ref={input}
             type="text"
@@ -305,64 +311,116 @@ export function SearchPane(props: { app: App }) {
           <Show when={st.query()}>
             <IconButton icon="x" label="Clear search" size={14} class="sr-input-clear" onClick={() => { st.setQuery(''); input.focus(); }} />
           </Show>
+          <span class="sr-input-sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="sr-toggle"
+            classList={{ 'is-active': st.matchCase() }}
+            aria-label="Match case"
+            aria-pressed={st.matchCase()}
+            title="Match case"
+            onClick={() => st.setMatchCase(!st.matchCase())}
+          >
+            Aa
+          </button>
+          <button
+            type="button"
+            class="sr-toggle"
+            classList={{ 'is-active': st.matchAccents() }}
+            aria-label="Match accents"
+            aria-pressed={st.matchAccents()}
+            title="Match accents: resume does not find résumé"
+            onClick={() => st.setMatchAccents(!st.matchAccents())}
+          >
+            é
+          </button>
         </div>
-        <Show when={hints().length > 0 && !error()}>
-          <div class="sr-pop" role="listbox" aria-label="Search operators">
-            <For each={hints()}>
-              {(h, i) => (
-                <button
-                  type="button"
-                  class="sr-pop-item"
-                  classList={{ 'is-selected': i() === hintIndex() }}
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => applyHintAt(h)}
-                >
-                  <span class="sr-pop-token">{h.token}</span>
-                  <span class="sr-pop-desc">{h.description}</span>
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
-        <Show when={showHistory()}>
-          <div class="sr-pop" role="listbox" aria-label="Recent searches">
-            <div class="sr-pop-label">Recent searches</div>
-            <For each={st.history()}>
-              {(h) => (
-                <button type="button" class="sr-pop-item" onPointerDown={(e) => e.preventDefault()} onClick={() => st.setQuery(h)}>
-                  <Icon name="history" size={14} />
-                  <span class="sr-pop-token">{h}</span>
-                </button>
+        <Show when={popItems().length > 0}>
+          <div class="sr-pop" role="listbox" aria-label="Search suggestions">
+            <For each={popItems()}>
+              {(item, i) => (
+                <>
+                  <Show when={i() === 0 || popItems()[i() - 1].kind !== item.kind}>
+                    <div class="sr-pop-label">{item.kind === 'history' ? 'Recent searches' : 'Operators'}</div>
+                  </Show>
+                  <button
+                    type="button"
+                    class="sr-pop-item"
+                    classList={{ 'is-selected': i() === hintIndex() }}
+                    role="option"
+                    aria-selected={i() === hintIndex()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => chooseItem(item)}
+                  >
+                    {item.kind === 'history' ? (
+                      <>
+                        <Icon name="history" size={14} />
+                        <span class="sr-pop-token">{item.query}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span class="sr-pop-token">{item.hint.token}</span>
+                        <span class="sr-pop-desc">{item.hint.description}</span>
+                      </>
+                    )}
+                  </button>
+                </>
               )}
             </For>
           </div>
         </Show>
       </div>
 
-      <Show when={error()}>
-        <div class="sr-error" role="alert">{error()}</div>
-      </Show>
-      <div class="sr-summary" aria-live="polite">
-        <span>{error() ? '' : summary() || (searching() ? '' : ' ')}</span>
-        <Show when={searching()}>
-          <span class="ps-spinner" aria-label="Searching" />
-        </Show>
+      <div class="sr-bar">
+        <div class="sr-summary" aria-live="polite" title={summary()}>
+          <span class="sr-summary-text">{error() ? '' : summary()}</span>
+          <Show when={searching()}>
+            <span class="ps-spinner" aria-label="Searching" />
+          </Show>
+        </div>
+        <button type="button" class="sr-sort" aria-label="Sort order" title={`Sort order: ${SORT_LABELS[st.sort()]}`} onClick={sortMenu}>
+          <span>{SORT_SHORT[st.sort()]}</span>
+          <Icon name="chevron-down" size={12} />
+        </button>
+        <IconButton icon="chevrons-down-up" label="Collapse results" size={15} active={st.collapse()} onClick={() => st.setCollapse(!st.collapse())} />
+        <IconButton icon="align-left" label="Show more context" size={15} active={st.context()} onClick={() => st.setContext(!st.context())} />
+        <IconButton icon="ellipsis" label="More options" size={15} onClick={moreMenu} />
       </div>
 
       <Show
         when={rows().length > 0}
         fallback={
           <Show
-            when={!st.query().trim()}
+            when={!error()}
             fallback={
-              <Show when={searched() && !searching() && !error()}>
-                <EmptyState icon="search" title="No results">Try fewer words, a different operator or turn off Match case.</EmptyState>
-              </Show>
+              <div class="sr-error" role="alert">
+                <Icon name="triangle-alert" size={20} strokeWidth={1.5} />
+                <div class="sr-error-title">This search cannot run</div>
+                <div class="sr-error-text">{error()}</div>
+              </div>
             }
           >
-            <EmptyState icon="search" title="Search your vault">
-              Type words to find notes. Add operators such as <code>tag:#work</code>, <code>path:Projects</code> or <code>[status:done]</code> to narrow results.
-            </EmptyState>
+            <Show
+              when={st.query().trim()}
+              fallback={
+                <EmptyState icon="search" title="Search your vault">
+                  Type words to find notes. Add operators such as <code>tag:#work</code>, <code>path:Projects</code> or <code>[status:done]</code> to narrow results.
+                </EmptyState>
+              }
+            >
+              <Show
+                when={searched() && !searching()}
+                fallback={
+                  <Show when={searching()}>
+                    <Skeleton rows={5} />
+                  </Show>
+                }
+              >
+                <EmptyState icon="search" title="No results">
+                  Nothing matches <b class="sr-empty-query">{st.query().trim()}</b>. Try fewer words, remove an operator or turn off Match case.
+                </EmptyState>
+              </Show>
+            </Show>
           </Show>
         }
       >
@@ -377,10 +435,13 @@ export function SearchPane(props: { app: App }) {
         >
           {(row) => <ResultRow app={app} row={row} texts={texts} selected={selected() === row.key} context={st.context()} onSelect={() => setSelected(row.key)} onToggle={toggleFile} onOpen={open} />}
         </VarList>
-        <Show when={!searching() && results().length >= PAGE * pages()}>
-          <button type="button" class="sr-more-files" onClick={() => (setPages((n) => n + 1), void run())}>
-            Show {PAGE} more files
-          </button>
+        <Show when={hasMore()}>
+          <div class="sr-foot">
+            <span>Showing the first {results().length.toLocaleString()} files</span>
+            <button type="button" class="sr-more-files" onClick={() => (setPages((n) => n + 1), void run())}>
+              Show {PAGE} more files
+            </button>
+          </div>
         </Show>
       </Show>
     </div>
@@ -410,7 +471,8 @@ function ResultRow(props: {
           props.onOpen(row, e);
         }}
       >
-        {row.hidden.toLocaleString()} more {row.hidden === 1 ? 'line' : 'lines'}
+        <Icon name="chevron-down" size={12} />
+        <span>{row.hidden.toLocaleString()} more {row.hidden === 1 ? 'line' : 'lines'}</span>
       </div>
     );
   }
@@ -435,6 +497,7 @@ function ResultRow(props: {
         classList={{ 'is-selected': props.selected, 'is-collapsed': row.collapsed }}
         role="option"
         aria-selected={props.selected}
+        aria-expanded={row.matchCount ? !row.collapsed : undefined}
         onClick={(e) => {
           props.onSelect();
           if (isMod(e)) props.onOpen(row, e);
@@ -452,12 +515,13 @@ function ResultRow(props: {
         </Show>
         <FileLabel path={row.result.path} />
         <Show when={row.matchCount > 0}>
-          <span class="ps-count">{row.matchCount}</span>
+          <span class="ps-count ps-badge">{row.matchCount}</span>
         </Show>
         <button
           type="button"
           class="sr-file-open icon-btn"
           aria-label="Open file"
+          title="Open file"
           onClick={(e) => {
             e.stopPropagation();
             props.onOpen(row, e);
@@ -470,7 +534,7 @@ function ResultRow(props: {
   }
 
   const m = row.match;
-  const t = trimAroundHit(m.text, m.start, m.end);
+  const snip = createMemo(() => snippetOf(m.text, m.ranges ?? [[m.start, m.end]]));
   const [lines] = createResource(
     () => (props.context ? row.result.path : null),
     (p) => props.texts.lines(p),
@@ -480,7 +544,7 @@ function ResultRow(props: {
     const l = lines();
     if (!l) return '';
     for (let step = 1; step <= 2; step++) {
-      const s = l[m.line + dir * step]?.trim();
+      const s = plainText(l[m.line + dir * step] ?? '').trim();
       if (s) return s.length > 160 ? `${s.slice(0, 160)}\u2026` : s;
     }
     return '';
@@ -495,6 +559,7 @@ function ResultRow(props: {
         props.onSelect();
         props.onOpen(row, e);
       }}
+      onAuxClick={(e) => e.button === 1 && props.onOpen(row, e)}
       onContextMenu={(e) => {
         e.preventDefault();
         menu(e);
@@ -502,13 +567,19 @@ function ResultRow(props: {
       {...press}
     >
       <Show when={props.context}>
-        <div class="sr-ctx-line">{around(-1) || ' '}</div>
+        <div class="sr-ctx-line">{around(-1) || ' '}</div>
       </Show>
       <div class="sr-match-line">
-        <Highlighted text={t.text} ranges={trimmedRanges(m, t)} />
+        <Show when={snip().pre}>
+          <span class="sr-snip-pre"><span class="sr-snip-pre-text">{snip().pre}</span></span>
+        </Show>
+        <mark class="sr-snip-hit">{snip().hit}</mark>
+        <span class="sr-snip-post">
+          <Highlighted text={snip().post} ranges={snip().ranges} />
+        </span>
       </div>
       <Show when={props.context}>
-        <div class="sr-ctx-line">{around(1) || ' '}</div>
+        <div class="sr-ctx-line">{around(1) || ' '}</div>
       </Show>
     </div>
   );

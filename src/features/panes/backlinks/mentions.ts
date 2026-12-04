@@ -1,4 +1,5 @@
 import { splitFrontmatter } from '@/core/frontmatterSplit';
+import { foldBase, toOriginal } from '@/core/search/fold';
 
 export interface Range {
   start: number;
@@ -107,20 +108,29 @@ function lineOf(starts: number[], offset: number): number {
  * Finds whole-word occurrences of any of `names` in plain text, outside links, code and
  * frontmatter. Longer names win over their prefixes ("Project Atlas" over "Project").
  */
-export function findMentions(text: string, names: string[], opts: { matchCase?: boolean; extraMasks?: Range[] } = {}): Mention[] {
+export function findMentions(
+  text: string,
+  names: string[],
+  opts: { matchCase?: boolean; ignoreAccents?: boolean; extraMasks?: Range[] } = {},
+): Mention[] {
   const clean = [...new Set(names.map((n) => n.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!clean.length) return [];
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${clean.map(escapeRegex).join('|')})(?![\\p{L}\\p{N}_])`, opts.matchCase ? 'gu' : 'giu');
+  // Accent-insensitive matching runs on folded text; the fold keeps a patch to map hits back to the original.
+  const folded = opts.ignoreAccents ? foldBase(text) : null;
+  const hay = folded && folded.patch ? folded.text : text;
+  const patch = folded?.patch ?? null;
+  const prep = (n: string) => (opts.ignoreAccents ? foldBase(n).text : n);
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${clean.map((n) => escapeRegex(prep(n))).join('|')})(?![\\p{L}\\p{N}_])`, opts.matchCase ? 'gu' : 'giu');
   const masks = maskedRanges(text, opts.extraMasks);
   const starts = lineStarts(text);
   const out: Mention[] = [];
-  const lowered = opts.matchCase ? null : new Map(clean.map((n) => [n.toLowerCase(), n]));
-  for (const m of text.matchAll(re)) {
-    const start = m.index!;
-    const end = start + m[0].length;
+  const byKey = new Map(clean.map((n) => [opts.matchCase ? prep(n) : prep(n).toLowerCase(), n]));
+  for (const m of hay.matchAll(re)) {
+    const start = patch ? toOriginal(patch, m.index!) : m.index!;
+    const end = patch ? toOriginal(patch, m.index! + m[0].length, true) : m.index! + m[0].length;
     if (overlapsMasked(masks, start, end)) continue;
-    const name = lowered ? (lowered.get(m[0].toLowerCase()) ?? m[0]) : m[0];
-    out.push({ start, end, line: lineOf(starts, start), matched: m[0], name });
+    const name = byKey.get(opts.matchCase ? m[0] : m[0].toLowerCase()) ?? m[0];
+    out.push({ start, end, line: lineOf(starts, start), matched: text.slice(start, end), name });
   }
   return out;
 }

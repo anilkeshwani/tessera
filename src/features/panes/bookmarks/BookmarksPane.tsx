@@ -30,6 +30,11 @@ export function BookmarksPane(props: { app: App; store: BookmarkStore }) {
     walk(store.items(), (it) => it.type === 'group' && ids.push(it.id));
     return ids;
   };
+  const countItems = () => {
+    let n = 0;
+    walk(store.items(), (it) => it.type !== 'group' && n++);
+    return n;
+  };
   const toggleGroup = (id: string) => {
     setCollapsed((s) => {
       s.has(id) ? s.delete(id) : s.add(id);
@@ -142,6 +147,10 @@ export function BookmarksPane(props: { app: App; store: BookmarkStore }) {
   return (
     <div class="bk">
       <div class="ps-toolbar">
+        <span class="ps-toolbar-title">
+          <Show when={countItems() > 0}>{countItems().toLocaleString()} {countItems() === 1 ? 'bookmark' : 'bookmarks'}</Show>
+        </span>
+        <span class="ps-toolbar-fill" />
         <IconButton icon="folder-plus" label="New group" onClick={() => void newGroup()} />
         <Show when={app.workspace.activeFile()}>
           {(p) => (
@@ -155,7 +164,6 @@ export function BookmarksPane(props: { app: App; store: BookmarkStore }) {
             />
           )}
         </Show>
-        <span class="ps-toolbar-fill" />
         <IconButton
           icon={collapsed().size ? 'chevrons-up-down' : 'chevrons-down-up'}
           label={collapsed().size ? 'Expand all groups' : 'Collapse all groups'}
