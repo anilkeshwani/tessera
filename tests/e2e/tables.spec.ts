@@ -42,12 +42,17 @@ test('edits inline Markdown, completes wikilinks and escapes pipes', async ({ ap
   await page.keyboard.press('ControlOrMeta+Enter'); await expect(page.locator('.lp-cell .cm-content')).toHaveCount(0);
 });
 
-test('toggles several checkboxes, inserts breaks and continues lists', async ({ app: page }) => {
+test('toggles several checkboxes', async ({ app: page }) => {
   await start(page, SOURCE.replace('Apple', '[ ] pick [x] wash'));
   await cell(page, 0, 0).getByRole('checkbox').first().check();
   expect(await value(page)).toContain('[x] pick [x] wash');
   await cell(page, 0, 0).getByRole('checkbox').nth(1).uncheck();
   expect(await value(page)).toContain('[x] pick [ ] wash');
+});
+
+test('inserts breaks and continues lists with Shift+Enter', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'Shift+Enter is a hardware-keyboard chord; under Android emulation the cell editor receives a plain Enter and moves to the next row (not verified on a real device)');
+  await start(page, SOURCE.replace('Apple', '[ ] pick [x] wash'));
   await replace(page, 1, 0, 'Lunch'); await page.keyboard.press('Shift+Enter'); await page.keyboard.insertText('- first'); await page.keyboard.press('Enter'); await page.keyboard.insertText('second'); await page.keyboard.press('Tab');
   expect(await value(page)).toContain('Lunch<br>- first<br>- second');
   await expect(cell(page, 1, 0).locator('li')).toHaveText(['first', 'second']);
@@ -81,10 +86,11 @@ test('navigates cells, adds rows and undoes structure actions', async ({ app: pa
   await cell(page, 3, 1).click(); await page.keyboard.press('Tab'); await expect(cell(page, 4, 0).locator('.cm-content')).toBeFocused();
 });
 
-test('uses handles, menus and Alt arrows for structure', async ({ app: page }) => {
+test('uses handles, menus and Alt arrows for structure', async ({ app: page, isMobile }) => {
   await start(page);
   await page.getByRole('button', { name: 'Column 1 actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duplicate column', exact: true }).click();
+  // Menus are bottom sheets on phones.
+  await (isMobile ? page.locator('.sheet-row').filter({ hasText: /^Duplicate column$/ }) : page.getByRole('menuitem', { name: 'Duplicate column', exact: true })).click();
   await expect(cell(page, 0, 2)).toBeAttached();
   await replace(page, 0, 1, 'Plum'); await page.keyboard.press('Alt+ArrowRight');
   expect(await value(page)).toMatch(/Apple\s*\|\s*2\s*\|\s*Plum/);
@@ -178,7 +184,8 @@ test('updates reading-view checkboxes and preserves CRLF on disk', async ({ app:
   const text = await page.evaluate(p => window.__tessera!.vault.read(p), NOTE); expect(text.replace(/\r\n/g, '')).not.toContain('\n');
 });
 
-test('maps reading tasks through edits in another pane without restoring stale text', async ({ app: page }) => {
+test('maps reading tasks through edits in another pane without restoring stale text', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'needs two panes side by side; the phone shows one leaf');
   const original = SOURCE.replace('Apple', '[ ] gather');
   await start(page, original);
   await page.evaluate(async p => {
@@ -214,7 +221,8 @@ test('preserves mixed HTML and Markdown clipboard content', async ({ app: page, 
   await expect.poll(() => value(page)).toContain(clipboard);
 });
 
-test('preserves image DOM and resources when another pane edits a cell', async ({ app: page }) => {
+test('preserves image DOM and resources when another pane edits a cell', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'needs two panes side by side; the phone shows one leaf');
   const table = '| Image | Value |\n| --- | --- |\n' + Array.from({ length: 10 }, (_, row) => `| ![Pear](Table%20image.svg) | value ${row} |`).join('\n');
   await start(page);
   await page.evaluate(async ({ path, table }) => {
@@ -263,7 +271,8 @@ test('renders nested tables and preserves prefixes after edits', async ({ app: p
   expect(await value(page)).toMatch(/> \| Peach\s*\|/);
 });
 
-test('keeps cell edits synchronized across panes and external changes', async ({ app: page }) => {
+test('keeps cell edits synchronized across panes and external changes', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'needs two panes side by side; the phone shows one leaf');
   await start(page);
   await page.evaluate(async p => { const app = window.__tessera!; await app.workspace.openFile(p, { target: 'split-right' }); }, NOTE);
   await expect(page.locator('.lp-table-widget')).toHaveCount(2);

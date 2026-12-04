@@ -81,7 +81,7 @@ export async function openPalette(page: Page, which: 'commands' | 'switcher'): P
     if (which === 'switcher') await page.click('.mb-nav-plus');
     else {
       await page.click('.mb-navbar button[aria-label="Menu"]');
-      await pickMenu(page, 'Open command palette');
+      await pickMenu(page, /command palette/i);
     }
   } else {
     const m = await mod(page);
@@ -140,8 +140,13 @@ export async function longPress(page: Page, target: Locator, ms = 700): Promise<
 
 /** Opens the row's context menu: right-click on desktop, long-press on phones. */
 export async function contextMenu(page: Page, target: Locator): Promise<void> {
-  if (await isMobile(page)) await longPress(page, target);
-  else await target.click({ button: 'right' });
+  if (await isMobile(page)) {
+    // A drawer that is still sliding in would move the row out from under the finger.
+    await target.scrollIntoViewIfNeeded();
+    let last = '';
+    await expect.poll(async () => { const now = JSON.stringify(await target.boundingBox()); const still = now === last; last = now; return still; }).toBe(true);
+    await longPress(page, target);
+  } else await target.click({ button: 'right' });
   await expect(page.locator('.menu, .sheet').first()).toBeVisible();
 }
 

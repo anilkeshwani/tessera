@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { boot, expect, reveal, seed } from './panes_harness';
 import { test } from './harness';
 import { pickTheme } from './skin_acceptance_support';
+import { isMobile } from './qa_helpers';
 
 async function start(page: Page, files: Record<string, string>, query = 'otter path:Review') {
   await boot(page);
@@ -90,6 +91,8 @@ test('undo restores CRLF after saving, closing and reopening a note whose lines 
   await start(page, { [path]: original }, '/otter|\\nkelp/ path:Review');
   await page.evaluate((p) => window.__tessera!.workspace.openFile(p, { state: { mode: 'source' } }), path);
   await expect(page.locator('.cm-content').first()).toContainText('otter');
+  // Opening a note closes the phone drawer that holds the search pane.
+  if (await isMobile(page)) await reveal(page, 'search');
   await page.locator('[data-testid=replace-input]').fill('');
   await expect(page.locator('[data-testid=replace-summary]')).toHaveText('2 matches in 1 note');
   await page.locator('[data-testid=replace-all]').click();
@@ -102,6 +105,7 @@ test('undo restores CRLF after saving, closing and reopening a note whose lines 
   await expect(page.locator('.cm-content')).toHaveCount(0);
   await page.evaluate((p) => window.__tessera!.workspace.openFile(p, { state: { mode: 'source' } }), path);
   await expect(page.locator('.cm-content')).toBeVisible();
+  if (await isMobile(page)) await reveal(page, 'search');
   await page.getByRole('button', { name: 'Undo replace', exact: true }).click();
   await expect.poll(() => read(page, path)).toBe(original);
 });

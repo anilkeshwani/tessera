@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './harness';
-import { activeFile, boot, editor, exists, mod, read, runCommand, seed } from './qa_helpers';
+import { activeFile, boot, contextMenu, editor, exists, isMobile, mod, pickMenu, read, runCommand, seed, showExplorer } from './qa_helpers';
 import { pickTheme } from './skin_acceptance_support';
 
 const folderRow = (page: Page, path: string) => page.locator(`.fx-list .vlist-row .fx-row[data-path="${path}"]`);
@@ -22,6 +22,20 @@ async function start(page: Page) {
   await expect(folderRow(page, 'Projects')).toBeVisible();
 }
 
+/** Opens a row's context menu (right-click, or long-press in the phone drawer) and picks an item. */
+async function openMenu(page: Page, row: Locator, item: string) {
+  if (await isMobile(page)) await showExplorer(page);
+  await contextMenu(page, row);
+  await pickMenu(page, item);
+}
+
+/** Opening a note closes the phone drawer; reopen it to reach the rows again. */
+async function reopenExplorer(page: Page) {
+  if (!(await isMobile(page))) return;
+  await expect(page.locator('.mb-drawer.is-open')).toHaveCount(0);
+  await showExplorer(page);
+}
+
 async function links(page: Page) {
   await page.evaluate(() => window.__tessera!.workspace.openFile('Folder links.md', { state: { mode: 'reading' } }));
   await expect(page.locator('.md-reading:visible [data-href="Projects/"]')).toBeVisible();
@@ -38,10 +52,19 @@ test('opens the folder note by name and keyboard while the chevron controls expa
   await projects.locator('.fx-name').click();
   await expect.poll(() => activeFile(page)).toBe('Projects/Projects.md');
   await expect(projects).toHaveClass(/is-active/);
-  await expect(page.locator('.fn-header:visible')).toHaveAttribute('aria-label', 'Folder note: Projects');
+  // Phones show the folder in the top bar instead of the view header icon.
+  if (await isMobile(page)) await expect(page.locator('.mb-title-folder')).toHaveText('Projects');
+  else await expect(page.locator('.fn-header:visible')).toHaveAttribute('aria-label', 'Folder note: Projects');
   await expect(projects).toHaveAttribute('aria-expanded', 'true');
+  await reopenExplorer(page);
   await projects.getByRole('button', { name: 'Collapse Projects' }).click();
   await expect(projects).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('opens the folder note in a new tab and navigates folder rows by keyboard', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'modifier-click and arrow-key tree navigation have no touch equivalent');
+  await start(page);
+  const projects = folderRow(page, 'Projects');
   const before = await page.evaluate(() => window.__tessera!.workspace.leaves().length);
   await projects.locator('.fx-name').click({ modifiers: [await mod(page) as 'Meta' | 'Control'] });
   await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.leaves().length)).toBe(before + 1);
@@ -61,23 +84,23 @@ test('opens the folder note by name and keyboard while the chevron controls expa
 test('creates, detaches and deletes a folder note from the context menu', async ({ app: page }) => {
   await start(page);
   const archive = folderRow(page, 'Archive');
-  await archive.getByRole('button').focus();
-  await page.keyboard.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Create folder note', exact: true }).click();
+  if (await isMobile(page)) await contextMenu(page, archive);
+  else {
+    await archive.getByRole('button').focus();
+    await page.keyboard.press('Shift+F10');
+  }
+  await pickMenu(page, 'Create folder note');
   await expect.poll(() => activeFile(page)).toBe('Archive/Archive.md');
   await expect(archive).toHaveClass(/has-folder-note/);
-  await archive.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Detach folder note', exact: true }).click();
+  await openMenu(page, archive, 'Detach folder note');
   await expect.poll(() => exists(page, 'Archive/Archive note.md')).toBe(true);
   await expect.poll(() => exists(page, 'Archive/Archive.md')).toBe(false);
   await expect(archive).not.toHaveClass(/has-folder-note/);
   await expect(archive).toHaveAttribute('aria-expanded', 'true');
   await expect(folderRow(page, 'Archive/Archive note.md')).toBeVisible();
-  await archive.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Create folder note', exact: true }).click();
+  await openMenu(page, archive, 'Create folder note');
   await expect.poll(() => exists(page, 'Archive/Archive.md')).toBe(true);
-  await archive.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Delete folder note', exact: true }).click();
+  await openMenu(page, archive, 'Delete folder note');
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect.poll(() => exists(page, 'Archive/Archive.md')).toBe(false);
   expect(await exists(page, 'Archive/Log.md')).toBe(true);
@@ -88,21 +111,28 @@ test('opens folder links and previews notes or a child listing', async ({ app: p
   await links(page);
   const projectLink = page.locator('.md-reading:visible [data-href="Projects/"]');
   await expect(projectLink).not.toHaveClass(/is-unresolved/);
-  await projectLink.hover();
-  await expect(page.locator('.md-hover-card')).toContainText('A folder overview for the observatory.');
-  await page.keyboard.press('Escape');
+  const touch = await isMobile(page);
+  if (!touch) {
+    await projectLink.hover();
+    await expect(page.locator('.md-hover-card')).toContainText('A folder overview for the observatory.');
+    await page.keyboard.press('Escape');
+  }
   await projectLink.click();
   await expect.poll(() => activeFile(page)).toBe('Projects/Projects.md');
   await links(page);
   const archiveLink = page.locator('.md-reading:visible [data-href="Archive/"]');
   await expect(archiveLink).not.toHaveClass(/is-unresolved/);
-  await archiveLink.hover();
-  await expect(page.locator('.md-hover-card')).toContainText('Log');
-  await page.keyboard.press('Escape');
+  if (!touch) {
+    await archiveLink.hover();
+    await expect(page.locator('.md-hover-card')).toContainText('Log');
+    await page.keyboard.press('Escape');
+  }
   await archiveLink.click();
   await expect.poll(() => activeFile(page)).toBe('Folder links.md');
   await expect(folderRow(page, 'Archive')).toHaveAttribute('aria-expanded', 'true');
   await expect(folderRow(page, 'Archive/Log.md')).toBeVisible();
+  // Following a folder link reveals it in the phone drawer, which covers the note.
+  if (touch) await page.locator('.mb-backdrop').click({ position: { x: 385, y: 600 } });
   await page.locator('.md-reading:visible [data-href="Absent/"]').click();
   await expect(page.locator('.notice').filter({ hasText: 'Folder not found: Absent/' })).toBeVisible();
   expect(await exists(page, 'Absent')).toBe(false);
@@ -141,9 +171,12 @@ test('changes folder note naming and visibility in Files and links', async ({ ap
   await seed(page, { 'Projects/index.md': '# Index\n' });
   await page.evaluate(() => window.__tessera!.ui.openSettings('files'));
   await page.getByRole('combobox', { name: 'Folder note name', exact: true }).selectOption('index');
+  // On phones the detail screen sits above the section list, which holds the close button.
+  if (await isMobile(page)) await page.locator('.settings button[aria-label="Back"]:visible').click();
   await page.getByRole('button', { name: 'Close settings', exact: true }).click();
   await folderRow(page, 'Projects').locator('.fx-name').click();
   await expect.poll(() => activeFile(page)).toBe('Projects/index.md');
+  await reopenExplorer(page);
   await folderRow(page, 'Projects').getByRole('button', { name: 'Expand Projects' }).click();
   await expect(folderRow(page, 'Projects/Projects.md')).toBeVisible();
   await expect(folderRow(page, 'Projects/index.md')).toHaveCount(0);
@@ -217,8 +250,7 @@ test('keeps a moved relative folder link attached to its original folder', async
   await seed(page, { 'Area/Projects/Projects.md': 'Nested overview.\n', 'Area/Sub/Source.md': '[[../Projects/]]\n' });
   await folderRow(page, 'Area').getByRole('button', { name: 'Expand Area' }).click();
   await folderRow(page, 'Area/Sub').getByRole('button', { name: 'Expand Sub' }).click();
-  await folderRow(page, 'Area/Sub/Source.md').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move to...', exact: true }).click();
+  await openMenu(page, folderRow(page, 'Area/Sub/Source.md'), 'Move to...');
   await page.locator('.suggest-input').fill('Area');
   await page.locator('.suggest-item').filter({ hasText: /^Area$/ }).click();
   await expect.poll(() => read(page, 'Area/Source.md')).toBe('[[./Projects/]]\n');
