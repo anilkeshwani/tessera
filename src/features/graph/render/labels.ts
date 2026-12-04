@@ -33,6 +33,10 @@ export interface LabelInput {
   linear?: boolean;
   /** Label only the hovered and selected nodes (mosaic). */
   namedOnly?: boolean;
+  /** Screen boxes that labels keep clear of. */
+  reserved?: { x0: number; y0: number; x1: number; y1: number }[];
+  /** Draws beneath the labels, on the cleared canvas in CSS pixels. */
+  underlay?: (ctx: CanvasRenderingContext2D) => void;
 }
 
 /**
@@ -136,13 +140,15 @@ export class LabelLayer {
     const enterAlpha = Math.min(1, (input.enter - 0.6) / 0.4);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.grid.fill(0);
+    input.underlay?.(ctx);
+    if (input.reserved) for (const b of input.reserved) this.claim(b.x0, b.y0, b.x1, b.y1, true);
     this.styles(theme);
     const z = cam.zoom;
     const ox = W / 2 - cam.x * z;
     const oy = H / 2 - cam.y * z;
     const size = Math.round(Math.min(14, Math.max(11, 11 + Math.log2(Math.max(z, 0.5)) * 1.5)));
-    const font = `500 ${size}px ${theme.font}`;
-    const refFont = `500 ${REF_SIZE}px ${theme.font}`;
+    const font = `500 ${size}px ${theme.labelFont}`;
+    const refFont = `500 ${REF_SIZE}px ${theme.labelFont}`;
     if (refFont !== this.refFont) {
       this.refFont = refFont;
       this.widthCache.clear();
@@ -155,7 +161,7 @@ export class LabelLayer {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3.5;
     // Importance is the node's uncapped zoomed size: big nodes and close zoom both raise it.
-    const threshold = 4.2 * Math.pow(2, input.textFade * 0.5);
+    const threshold = theme.labelThreshold * Math.pow(2, input.textFade * 0.5);
     const hovering = hover >= 0 && input.dim > 0.02;
     const boost = Math.max(0.3, Math.min(1, Math.sqrt(40 / Math.max(1, input.neighbors))));
 

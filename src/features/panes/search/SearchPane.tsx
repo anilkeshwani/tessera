@@ -41,6 +41,10 @@ export function SearchPane(props: { app: App }) {
   let list: VarListHandle | undefined;
   let root: HTMLDivElement | undefined;
   const concordance = createConcordance();
+  // The hit column is as wide as the longest hit shown, so the context beside it stays on one line.
+  const [hitCh, setHitCh] = createSignal(0);
+  createEffect(on(results, () => setHitCh(0), { defer: true }));
+  const reportHit = (n: number) => n > hitCh() && setHitCh(n);
 
   const error = createMemo(() => {
     const e = st.query().trim() ? app.search.validate(st.query()) : null;
@@ -293,7 +297,12 @@ export function SearchPane(props: { app: App }) {
   });
 
   return (
-    <div class="sr" ref={root} classList={{ 'is-concordance': concordance() }}>
+    <div
+      class="sr"
+      ref={root}
+      classList={{ 'is-concordance': concordance() }}
+      style={concordance() ? { '--sr-hit-ch': String(hitCh()) } : undefined}
+    >
       <div class="sr-inputwrap">
         <div class="sr-input" classList={{ 'is-error': !!error(), 'is-focused': focused() }}>
           <Icon name="search" size={14} class="sr-input-icon" />
@@ -443,7 +452,7 @@ export function SearchPane(props: { app: App }) {
           ref={(h) => (list = h)}
           onKeyDown={onListKey}
         >
-          {(row) => <ResultRow app={app} row={row} texts={texts} selected={selected() === row.key} context={st.context()} concordance={concordance()} onSelect={() => setSelected(row.key)} onToggle={toggleFile} onOpen={open} />}
+          {(row) => <ResultRow app={app} row={row} texts={texts} selected={selected() === row.key} context={st.context()} concordance={concordance()} onHit={reportHit} onSelect={() => setSelected(row.key)} onToggle={toggleFile} onOpen={open} />}
         </VarList>
         <Show when={hasMore()}>
           <div class="sr-foot">
@@ -466,6 +475,7 @@ function ResultRow(props: {
   context: boolean;
   /** One line per hit with the hits aligned in a column, and the line number at the end. */
   concordance: boolean;
+  onHit: (chars: number) => void;
   onSelect: () => void;
   onToggle: (path: string) => void;
   onOpen: (row: SearchRow, e: MouseEvent | KeyboardEvent | null) => void;
@@ -549,6 +559,12 @@ function ResultRow(props: {
 
   const m = row.match;
   const snip = createMemo(() => (props.concordance ? concordanceOf : snippetOf)(m.text, m.ranges ?? [[m.start, m.end]]));
+  createEffect(() => {
+    if (props.concordance) props.onHit(snip().hit.length);
+  });
+  // The words of the left context are listed from the nearest one outward so the column can drop
+  // whole words at its far edge.
+  const preWords = () => snip().pre.split(/\s+/).filter(Boolean).reverse();
   const [lines] = createResource(
     () => (props.context ? row.result.path : null),
     (p) => props.texts.lines(p),
@@ -585,7 +601,15 @@ function ResultRow(props: {
       </Show>
       <div class="sr-match-line">
         <Show when={snip().pre || props.concordance}>
-          <span class="sr-snip-pre"><span class="sr-snip-pre-text">{snip().pre}</span></span>
+          <span class="sr-snip-pre">
+            <Show when={props.concordance} fallback={<span class="sr-snip-pre-text">{snip().pre}</span>}>
+              <Show when={preWords().length} fallback={<span aria-hidden="true">{'\u200b'}</span>}>
+                <span class="sr-snip-pre-words" role="img" aria-label={snip().pre}>
+                  <For each={preWords()}>{(w) => <span aria-hidden="true">{w}</span>}</For>
+                </span>
+              </Show>
+            </Show>
+          </span>
         </Show>
         <mark class="sr-snip-hit">{snip().hit}</mark>
         <span class="sr-snip-post">

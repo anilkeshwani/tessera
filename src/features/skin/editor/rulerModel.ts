@@ -60,3 +60,46 @@ export function tickPositions(tops: readonly number[], docHeight: number, height
   }
   return out;
 }
+
+/** Most ticks the ruler draws; a longer outline shows its highest levels and stays reachable by key and click. */
+export const MAX_VISIBLE_TICKS = 24;
+/** Ticks nearer than this many px merge into the higher level. */
+export const MIN_VISIBLE_GAP = 6;
+
+/**
+ * Which ticks to draw. Higher levels (lower numbers) claim their spot first, then document order;
+ * a tick is dropped when a drawn one sits within the gap, which grows so at most `maxTicks` fit.
+ * `current` (the caret's heading) is always drawn.
+ */
+export function visibleTicks(
+  levels: readonly number[],
+  ys: readonly number[],
+  height: number,
+  current = -1,
+  maxTicks = MAX_VISIBLE_TICKS,
+): boolean[] {
+  const gap = Math.max(MIN_VISIBLE_GAP, Math.floor(height / Math.max(1, maxTicks)));
+  const shown = levels.map(() => false);
+  const taken: number[] = [];
+  const near = (y: number) => taken.some((t) => Math.abs(t - y) < gap);
+  const claim = (i: number) => {
+    shown[i] = true;
+    taken.push(ys[i]);
+  };
+  if (current >= 0 && current < levels.length) claim(current);
+  const order = levels.map((_, i) => i).sort((a, b) => levels[a] - levels[b] || a - b);
+  for (const i of order) if (!shown[i] && !near(ys[i])) claim(i);
+  return shown;
+}
+
+/** Index of the last heading at or before `pos`, or -1 before the first. */
+export function headingAt(headings: readonly HeadingMark[], pos: number): number {
+  let lo = 0;
+  let hi = headings.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (headings[mid].from <= pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}

@@ -361,8 +361,24 @@ export function localGraph(m: GraphModel, center: string, opts: LocalOptions): G
  * Node radius in world units, scaled by the user's size setting. It grows with the logarithm of
  * degree, so a hub with 1,000 links is about four times a leaf instead of twelve.
  */
-export function nodeRadius(degree: number, sizeScale: number): number {
-  return (3 + Math.log1p(degree) * 1.9) * sizeScale;
+export function nodeRadius(degree: number, sizeScale: number, base = 3, spread = 1.9): number {
+  return (base + Math.log1p(degree) * spread) * sizeScale;
+}
+
+/** Each node's rank by degree in 0..1 (ties share their middle rank), so nearly equal counts still spread across the size range. */
+export function degreeRanks(degree: ArrayLike<number>): Float32Array {
+  const n = degree.length;
+  const out = new Float32Array(n);
+  if (n < 2) return out;
+  const order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => degree[a] - degree[b] || a - b);
+  for (let lo = 0; lo < n; ) {
+    let hi = lo;
+    while (hi + 1 < n && degree[order[hi + 1]] === degree[order[lo]]) hi++;
+    const mid = (lo + hi) / 2 / (n - 1);
+    for (let k = lo; k <= hi; k++) out[order[k]] = mid;
+    lo = hi + 1;
+  }
+  return out;
 }
 
 /** Case-insensitive substring match on the path, used when the search engine is unavailable. */

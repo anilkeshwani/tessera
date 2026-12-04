@@ -183,12 +183,22 @@ export type Row =
   | { k: 'note'; f: number; text: string }
   | { k: 'gap'; f: number }
   /** The bottom edge of a hunk card, present only when hunks are set as cards. */
-  | { k: 'end'; f: number; h: number };
+  | { k: 'end'; f: number; h: number }
+  /** Between two hunk cards: how many unchanged lines lie between them. */
+  | { k: 'sep'; f: number; n: number };
 
 export type Layout = 'unified' | 'split';
 
 export function displayPath(f: FileDiff): string {
   return f.newPath ?? f.oldPath ?? '';
+}
+
+/** Unchanged new-side lines between a hunk and the next one; 0 for the last hunk. A hunk with no new lines sits after line `newStart`. */
+export function unchangedBetween(hunk: DiffHunk, next: DiffHunk | undefined): number {
+  if (!next) return 0;
+  const end = hunk.newLines === 0 ? hunk.newStart + 1 : hunk.newStart + hunk.newLines;
+  const start = next.newLines === 0 ? next.newStart + 1 : next.newStart;
+  return Math.max(0, start - end);
 }
 
 /** Flattens files into rows. Collapsed files keep only their header. */
@@ -206,7 +216,11 @@ export function buildRows(files: readonly FileDiff[], layout: Layout, collapsed:
         rows.push({ k: 'hunk', f, h });
         if (layout === 'unified') for (let l = 0; l < hunk.lines.length; l++) rows.push({ k: 'line', f, h, l });
         else for (const r of alignSplit(hunk.lines)) rows.push({ k: 'split', f, h, left: r.left, right: r.right });
-        if (cards) rows.push({ k: 'end', f, h });
+        if (cards) {
+          rows.push({ k: 'end', f, h });
+          const n = unchangedBetween(hunk, file.hunks[h + 1]);
+          if (n > 0) rows.push({ k: 'sep', f, n });
+        }
       });
     }
     rows.push({ k: 'gap', f });

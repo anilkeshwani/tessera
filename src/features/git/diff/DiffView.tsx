@@ -23,6 +23,7 @@ const GAP_H = 12;
 /** diffHunks: cards. Space above each card, and its bottom edge. */
 const CARD_GAP_H = 12;
 const CARD_END_H = 8;
+const CARD_SEP_H = 28;
 /** Width of a line number column and of the +/- column, in characters. */
 const SIGN_CH = 2;
 const TAB = 4;
@@ -178,6 +179,8 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
         return cards() ? HUNK_H + CARD_GAP_H : HUNK_H;
       case 'end':
         return CARD_END_H;
+      case 'sep':
+        return CARD_SEP_H;
       case 'note':
         return NOTE_H;
       case 'gap':
@@ -738,6 +741,12 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
         return <div class="gd-gap" />;
       case 'end':
         return <div class="gd-card-end" />;
+      case 'sep':
+        return (
+          <div class="gd-card-sep">
+            <span>{r.n === 1 ? '1 unchanged line' : `${r.n} unchanged lines`}</span>
+          </div>
+        );
     }
   };
 

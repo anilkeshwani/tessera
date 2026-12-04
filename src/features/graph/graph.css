@@ -9,6 +9,11 @@
   --gr-node-radius: 0px;
   --gr-captions: 0;
   --gr-caption-spacing: 0px;
+  /* Node size and label tokens; the defaults reproduce the stock graph. */
+  --gr-label-threshold: 4.2;
+  --gr-node-base: 3;
+  --gr-node-spread: 1.9;
+  --gr-node-rank: 0;
 }
 
 .gr-view {
@@ -123,6 +128,39 @@
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+
+/* The depth count belongs to the instrument-style counts strip; other styles show nodes and links only. */
+.gr-stat-depth {
+  display: none;
+}
+
+[data-layout-graph-rings='on'] .gr-status {
+  display: flex;
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+[data-layout-graph-rings='on'] .gr-stat {
+  padding: 3px 9px;
+}
+
+[data-layout-graph-rings='on'] .gr-stat + .gr-stat,
+[data-layout-graph-rings='on'] .gr-stat-sep + .gr-stat {
+  border-left: 1px solid var(--border);
+}
+
+[data-layout-graph-rings='on'] .gr-stat-depth {
+  display: inline;
+}
+
+[data-layout-graph-rings='on'] .gr-stat-sep {
+  display: none;
 }
 
 .gr-settling {

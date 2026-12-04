@@ -110,6 +110,7 @@ export class Canvas2DRenderer implements GraphRenderer {
         const a = links[k];
         const b = links[k + 1];
         if ((flags[a] | flags[b]) & FLAG_HIDDEN) continue;
+        if (o.hideLinks && !(hover >= 0 && (a === hover || b === hover))) continue;
         const slot = types ? types[k >> 1] : 0;
         const typedPath = slot > 0 && slot < LINK_PALETTE_SLOTS ? typed[slot] : undefined;
         if (typedPath === null) continue;

@@ -1058,11 +1058,15 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 .md-properties-heading {
   margin-bottom: var(--space-1);
   color: var(--text-muted);
-  font-size: var(--font-size-ui-small);
+  font-family: var(--props-heading-font, inherit);
+  font-style: var(--props-heading-style, normal);
+  font-size: var(--props-heading-size, var(--font-size-ui-small));
   font-weight: var(--font-weight-strong);
+  border-bottom: var(--props-heading-rule, 0 solid transparent);
 }
 
 .md-rendered table.md-properties-table {
+  border-top: var(--props-block-rule, 0 solid transparent);
   display: table;
   width: 100%;
   margin: 0;
@@ -1080,13 +1084,14 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 .md-rendered .md-properties-table tr {
   background: transparent;
+  border-bottom: var(--props-row-rule, 0 solid transparent);
 }
 
 .md-rendered .md-properties-table th {
-  width: 140px;
+  width: var(--props-key-width, 140px);
   min-width: 80px;
   padding-inline-start: 0;
-  color: var(--text-muted);
+  color: var(--props-name-color, var(--text-muted));
   font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
@@ -1098,9 +1103,10 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-property-pill {
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--bg-tertiary);
+  padding: var(--props-pill-padding, 0 var(--space-2));
+  border: var(--props-pill-border, 0 solid transparent);
+  border-radius: var(--props-pill-radius, var(--radius-pill));
+  background: var(--props-pill-bg, var(--bg-tertiary));
   line-height: 1.6;
 }
 

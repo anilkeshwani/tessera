@@ -597,6 +597,7 @@
 
 .ws-pane-tabs .icon-btn {
   flex: none;
+  min-width: var(--pane-tab-min-width, 0px);
   border-radius: var(--radius-row);
 }
 
@@ -611,9 +612,9 @@
 }
 
 .ws-pane-tabs .icon-btn.is-active {
-  background: var(--tile-bg);
-  color: var(--text-normal);
-  box-shadow: 0 0 0 var(--border-width) var(--tile-border), var(--elevation-1);
+  background: var(--pane-tab-active-bg, var(--tile-bg));
+  color: var(--pane-tab-active-color, var(--text-normal));
+  box-shadow: var(--pane-tab-active-shadow, 0 0 0 var(--border-width) var(--tile-border), var(--elevation-1));
 }
 
 .ws-pane-tabs .icon-btn:focus-visible,

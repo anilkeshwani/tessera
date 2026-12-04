@@ -168,8 +168,8 @@
   align-self: center;
 }
 
-[data-layout-start-screen='mosaic'] .start-vault:has(.start-mosaic > i) .start-vault-tile,
-[data-layout-start-screen='mosaic'] .start-mosaic:empty {
+/* A vault with no stored summary keeps an empty frame of the same size, so every row lines up. */
+[data-layout-start-screen='mosaic'] .start-vault:has(.start-mosaic) .start-vault-tile {
   display: none;
 }
 

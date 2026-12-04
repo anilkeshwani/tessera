@@ -1,5 +1,5 @@
 import type { App } from '@/core/app';
-import { LAYOUT_OPTIONS, watchLayout, type LayoutKey } from '@/core/skin/layout';
+import { LAYOUT_CHANGE_EVENT, LAYOUT_KEYS, LAYOUT_OPTIONS, layoutValue, watchLayout, type LayoutKey } from '@/core/skin/layout';
 import { getVaultHost } from '@/platform/host';
 
 type Installer = (app: App, value: string) => () => void;
@@ -31,7 +31,35 @@ const MODULES: Partial<Record<LayoutKey, (app: App) => Promise<Installer>>> = {
 export function installShellSkin(app: App): () => void {
   const offs: (() => void)[] = [];
   for (const key of Object.keys(MODULES) as LayoutKey[]) offs.push(watchModule(app, key, MODULES[key]!));
+  // The vault title is shown by a theme token, not a layout option, so it mounts while any option is on.
+  let disposed = false;
+  let stopTitle: (() => void) | null = null;
+  let titleGen = 0;
+  const syncTitle = () => {
+    const on = LAYOUT_KEYS.some((k) => layoutValue(k) !== LAYOUT_OPTIONS[k][0]);
+    if (on === (stopTitle !== null)) return;
+    const gen = ++titleGen;
+    if (!on) {
+      stopTitle?.();
+      stopTitle = null;
+      return;
+    }
+    stopTitle = () => {};
+    void import('./ribbonMode').then((m) => {
+      if (disposed || gen !== titleGen) return;
+      stopTitle = m.installVaultTitle(app);
+    });
+  };
+  syncTitle();
+  window.addEventListener(LAYOUT_CHANGE_EVENT, syncTitle);
+  offs.push(() => {
+    window.removeEventListener(LAYOUT_CHANGE_EVENT, syncTitle);
+    titleGen++;
+    stopTitle?.();
+    stopTitle = null;
+  });
   return () => {
+    disposed = true;
     for (const off of offs.splice(0).reverse()) off();
   };
 }

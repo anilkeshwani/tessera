@@ -348,7 +348,9 @@
   align-items: center;
   gap: 0;
   padding-left: var(--space-4);
-  background: linear-gradient(to right, transparent, var(--gs-row-bg) var(--space-4));
+  background:
+    linear-gradient(to right, transparent, var(--gs-row-tint) var(--space-4)),
+    linear-gradient(to right, transparent, var(--sidebar-bg) var(--space-4));
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease);
@@ -359,23 +361,21 @@
 }
 
 .gs-row {
-  --gs-row-bg: var(--sidebar-bg);
+  --gs-row-tint: transparent;
 }
 
-.gs-row:hover,
-.gs-row.is-selected,
-.gs-list:focus-within .gs-row.is-cursor {
-  --gs-row-bg: color-mix(in srgb, var(--sidebar-bg) 100%, transparent);
+.gs-row:hover {
+  --gs-row-tint: var(--row-hover);
+}
+
+.gs-row.is-selected {
+  --gs-row-tint: var(--row-selected);
 }
 
 .gs-row:hover .gs-actions,
 .gs-list:focus-within .gs-row.is-cursor .gs-actions {
   opacity: 1;
   pointer-events: auto;
-}
-
-.gs-row:hover .gs-actions {
-  background: linear-gradient(to right, transparent, color-mix(in srgb, var(--row-hover) 100%, var(--sidebar-bg)) var(--space-4));
 }
 
 .gs-actions .icon-btn {

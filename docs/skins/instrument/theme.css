@@ -131,6 +131,26 @@
   --tooltip-text: var(--band-figure);
   --tooltip-border: var(--band-rule);
 
+  /* Instrument chrome: tabs without file icons, a mode bar sized by its labels, a vault row under it */
+  --tab-icon-display: none;
+  --mode-bar-icons: none;
+  --mode-bar-flex: 1 0 auto;
+  --mode-bar-container: normal;
+  --mode-bar-segment-min: 48px;
+  --vault-title-display: flex;
+  --vault-title-flow: row;
+  --vault-title-font: var(--font-interface);
+  --vault-title-size: var(--font-size-ui);
+  --vault-title-style: normal;
+  --vault-title-weight: 600;
+  --vault-title-pad: var(--space-2) var(--space-3);
+  --vault-title-pad-left: var(--space-3);
+  --vault-title-clear: 0;
+  --vault-title-rule: 1px solid var(--border);
+  --vault-meta-margin: 0 0 0 var(--space-3);
+  --vault-meta-color: var(--text-muted);
+  --vault-head-order: -1;
+
   --gr-bg: var(--bg-primary);
   --gr-node: var(--text-muted);
   --gr-node-unresolved-opacity: 1;
@@ -166,6 +186,20 @@
   --diff-modified: var(--text-muted);
   --diff-renamed: var(--text-muted);
   --diff-conflict: var(--text-normal);
+  /* Properties as a hairline-ruled table with outlined chips. */
+  --props-block-rule: var(--border-width) solid var(--text-normal);
+  --props-row-rule: var(--border-width) solid var(--border);
+  --props-pill-bg: transparent;
+  --props-tag-bg: transparent;
+  --props-pill-border: var(--border-width) solid var(--border-strong);
+  --props-tag-border: var(--border-width) solid var(--border-strong);
+  --props-pill-radius: var(--radius-s);
+  --props-pill-padding: 0 var(--space-1-5);
+  --props-tag-color: var(--text-normal);
+  --props-name-color: var(--text-muted);
+  --props-pill-x-display: none;
+  --props-field-pad-y: 2px;
+  --props-cell-pad-y: 1px;
 }
 
 .theme-light {

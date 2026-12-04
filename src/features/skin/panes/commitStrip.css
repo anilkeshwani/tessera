@@ -63,3 +63,8 @@ html[data-layout-folder-color='on'] .cs-dates {
 
 html[data-layout-folder-color='on'] .cs-head { padding-top: var(--space-2); }
 html[data-layout-folder-color='on'] .cs-title { color: var(--text-normal); font-weight: var(--font-weight-medium); }
+
+/* The strip follows a short Changes list instead of sitting at the pane's bottom edge; a long list still scrolls. */
+html[data-layout-folder-color='on'] .gs-list.vlist {
+  flex: 0 1 var(--gs-list-h, auto);
+}

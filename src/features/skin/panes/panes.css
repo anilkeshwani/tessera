@@ -144,11 +144,11 @@
 :root {
   /* Shares of the line for the left context, the hit and the right context. */
   --sr-concordance-left: 1fr;
-  --sr-concordance-hit: 1fr;
-  --sr-concordance-right: 1fr;
-  /* The hit column never narrows below this, so the narrow sidebar still shows a whole term. */
-  --sr-concordance-hit-min: 8ch;
-  --sr-concordance-fade: 10px;
+  --sr-concordance-right: 1.25fr;
+  /* The hit column fits the longest hit (the pane sets --sr-hit-ch) between these bounds. */
+  --sr-concordance-hit-min: 4ch;
+  --sr-concordance-hit-max: 28ch;
+  --sr-concordance-num: 3ch;
   --sr-concordance-font: var(--font-text);
   --sr-concordance-size: var(--font-size-ui);
   --sr-concordance-title-size: var(--font-size-ui-large);
@@ -204,8 +204,9 @@
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-match-line {
   display: grid;
   grid-template-columns:
-    minmax(0, var(--sr-concordance-left)) minmax(var(--sr-concordance-hit-min), var(--sr-concordance-hit))
-    minmax(0, var(--sr-concordance-right)) auto;
+    minmax(0, var(--sr-concordance-left))
+    min(max(var(--sr-concordance-hit-min), calc(var(--sr-hit-ch, 8) * 0.95ch)), var(--sr-concordance-hit-max))
+    minmax(0, var(--sr-concordance-right)) var(--sr-concordance-num);
   column-gap: var(--space-1-5);
   align-items: baseline;
 }
@@ -213,14 +214,28 @@
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-pre {
   grid-column: 1;
   max-width: none;
+  display: block;
+  overflow: hidden;
+  mask-image: none;
   color: var(--text-muted);
-  mask-image: linear-gradient(to right, transparent, #000 var(--sr-concordance-fade));
+}
+
+/* Words fill the column from its right edge; the ones that do not fit wrap to a hidden second line. */
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-pre-words {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 0.28em;
+  height: 1lh;
+  overflow: hidden;
 }
 
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-hit {
   grid-column: 2;
   max-width: none;
   justify-self: start;
+  min-width: 0;
   font-weight: var(--font-weight-strong);
   color: var(--text-normal);
 }

@@ -14,22 +14,28 @@ const LEADING = /^(?:\s*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[.\][ \t]+)?|\d+[
 // Each alternative captures the visible text: wikilink (target, heading, alias), Markdown link or image, emphasis marks, code ticks.
 const INLINE = /!?\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]|!?\[([^\]]*)\]\([^)]*\)|(\*\*|__|~~|==)|`/g;
 
-/** Strips Markdown syntax from one line and records where every original offset lands. */
-export function plainWithMap(line: string): PlainText {
+const INLINE_FOOTNOTES = new RegExp(`${INLINE.source}|\\[\\^[^\\]]*\\]`, 'g');
+
+/**
+ * Strips Markdown syntax from one line and records where every original offset lands. With
+ * `footnotes`, footnote references such as `[^note]` are dropped as well.
+ */
+export function plainWithMap(line: string, footnotes = false): PlainText {
+  const re = footnotes ? INLINE_FOOTNOTES : INLINE;
   const map = new Int32Array(line.length + 1);
   let out = '';
   let pos = 0;
   const lead = LEADING.exec(line);
   const skip = lead ? lead[0].length : 0;
   for (; pos < skip; pos++) map[pos] = 0;
-  INLINE.lastIndex = skip;
+  re.lastIndex = skip;
   const copy = (to: number) => {
     for (; pos < to; pos++) {
       map[pos] = out.length;
       out += line[pos];
     }
   };
-  for (let m = INLINE.exec(line); m; m = INLINE.exec(line)) {
+  for (let m = re.exec(line); m; m = re.exec(line)) {
     copy(m.index);
     const end = m.index + m[0].length;
     let visible = '';
@@ -66,8 +72,8 @@ export interface Snippet {
  * Cuts a line around its first hit: up to `lead` characters before it and `tail` after it, with
  * ellipses where text was dropped. Offsets in `ranges` are in the original line.
  */
-export function snippetOf(line: string, ranges: readonly [number, number][], lead = 48, tail = 120): Snippet {
-  const { text, map } = plainWithMap(line);
+export function snippetOf(line: string, ranges: readonly [number, number][], lead = 48, tail = 120, footnotes = false): Snippet {
+  const { text, map } = plainWithMap(line, footnotes);
   const mapped = ranges.map(([s, e]): [number, number] => [map[Math.min(s, line.length)], map[Math.min(e, line.length)]]).filter(([s, e]) => e > s || s < text.length);
   const [hs, he] = mapped[0] ?? [0, 0];
   let from = Math.max(0, hs - lead);
@@ -110,7 +116,7 @@ export function concordanceOf(line: string, ranges: readonly [number, number][])
     if (last && s >= last[1] && /^[\s-]{0,2}$/.test(line.slice(last[1], s))) last[1] = Math.max(last[1], e);
     else merged.push([s, e]);
   }
-  return snippetOf(line, merged, CONCORDANCE_LEAD, CONCORDANCE_TAIL);
+  return snippetOf(line, merged, CONCORDANCE_LEAD, CONCORDANCE_TAIL, true);
 }
 
 /** The text around `[start, end)` of `line`, plain, for backlink contexts. */

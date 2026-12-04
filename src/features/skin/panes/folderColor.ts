@@ -70,11 +70,19 @@ function decorateExplorer(fx: HTMLElement): void {
   if (sticky) decorateSlice([...sticky.querySelectorAll<HTMLElement>('.fx-sticky-row')], null);
 }
 
+/** The file a leaf shows: a note's path, or the one path a diff tab is limited to. */
+export function leafFile(vs: { file?: string | null; state?: Record<string, unknown> }): string | null {
+  if (vs.file) return vs.file;
+  const paths = (vs.state?.spec as { request?: { paths?: unknown } } | undefined)?.request?.paths;
+  return Array.isArray(paths) && paths.length === 1 && typeof paths[0] === 'string' ? paths[0] : null;
+}
+
 function decorateLeaves(app: App): void {
   const ws = wsOf(app);
   const colors = glazeAssignments();
   for (const el of document.querySelectorAll<HTMLElement>('.ws-tab[data-leaf], .ws-leaf[data-leaf]')) {
-    const file = ws.getLeaf(el.dataset.leaf!)?.viewState().file ?? null;
+    const vs = ws.getLeaf(el.dataset.leaf!)?.viewState();
+    const file = vs ? leafFile(vs) : null;
     const g = file ? folderColorIndex(file, colors) : 0;
     setAttr(el, 'data-glaze', g ? String(g) : null);
   }

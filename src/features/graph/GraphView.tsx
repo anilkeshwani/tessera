@@ -191,7 +191,16 @@ export function GraphSurface(props: GraphSurfaceProps) {
   // Hiding a link type only recolors, so it skips the rebuild and leaves the layout alone.
   createEffect(() => controller.setHiddenLinkTypes([...opts.hiddenLinkTypes]));
   // The active note gets a ring in the global graph; the local graph marks its center instead.
-  if (!local) createEffect(() => controller.setSelected(app.workspace.activeFile()));
+  let lastNote: string | null = null;
+  if (!local) {
+    createEffect(() => {
+      const file = app.workspace.activeFile();
+      if (file) lastNote = file;
+      controller.setSelected(file);
+      // While the graph tab has focus no file is active; square and ring styles still mark the last one.
+      controller.setActive(lastNote ?? app.workspace.recentFiles?.()[0] ?? null);
+    });
+  }
   createEffect(() => {
     void [opts.showArrows, opts.textFade, opts.nodeSize, opts.linkThickness];
     pendingDisplay = true;
@@ -282,7 +291,14 @@ export function GraphSurface(props: GraphSurfaceProps) {
       </div>
       <Show when={ready()}>
         <div class="gr-status" aria-live="polite">
-          {fmt.format(counts().nodes)} {counts().nodes === 1 ? 'node' : 'nodes'} · {fmt.format(counts().links)} {counts().links === 1 ? 'link' : 'links'}
+          <span class="gr-stat">{fmt.format(counts().nodes)} {counts().nodes === 1 ? 'node' : 'nodes'}</span>
+          <span class="gr-stat-sep"> · </span>
+          <span class="gr-stat">{fmt.format(counts().links)} {counts().links === 1 ? 'link' : 'links'}</span>
+          <Show when={local}>
+            <span class="gr-stat gr-stat-depth">
+              <span class="gr-stat-sep"> · </span>depth {opts.depth}
+            </span>
+          </Show>
           <Show when={settling() && counts().nodes > 1}>
             <span class="gr-settling" title="The layout is still moving">
               <span class="gr-settling-dot" aria-hidden="true" />
