@@ -1,4 +1,4 @@
-import { createComponent, createSignal } from 'solid-js';
+import { createComponent, createEffect, createSignal } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { DocRegistry } from './doc/registry';
 import { setOpenDocs } from './doc/openDocs';
@@ -24,9 +24,24 @@ export const markdownFeature: Feature = {
   description: 'Live preview, source and reading modes for Markdown notes.',
   core: true,
   setup(app) {
+    createEffect(() => {
+      const titles = app.titles?.get();
+      const path = titles && app.workspace.activeFile();
+      document.title = `${titles && path ? titles.displayTitle(path) + ' - ' : ''}${app.vault.name} - Tessera`;
+    });
     const [stats, setStats] = createSignal<EditorStats | null>(null);
     const fx: EditorFeatureContext = { app, docs: new DocRegistry(app), stats, setStats };
     const offs: (() => void)[] = [];
+    let titleLoad: Promise<unknown> | undefined;
+    let disposed = false;
+    const loadTitles = () => {
+      const source = app.settings.store.files.displayTitleSource;
+      if (app.titles && source && source !== 'filename') titleLoad ??= import('@/core/displayTitles').then((m) => {
+        if (!disposed) offs.push(m.installDisplayTitles(app, app.titles!.set));
+      });
+    };
+    offs.push(app.settings.onChange(loadTitles), () => { disposed = true; });
+    loadTitles();
     setOpenDocs(app, fx.docs);
 
     offs.push(
@@ -38,7 +53,7 @@ export const markdownFeature: Feature = {
         type: 'markdown',
         extensions: ['md', 'markdown'],
         icon: 'file-text',
-        title: (s) => (s.file ? stem(s.file) : 'Untitled'),
+        title: (s) => (s.file ? app.titles?.get()?.displayTitle(s.file) ?? stem(s.file) : 'Untitled'),
         component: (props) => createComponent(MarkdownView, { ...props, fx }),
       }),
     );

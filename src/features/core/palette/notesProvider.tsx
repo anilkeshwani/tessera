@@ -55,14 +55,21 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
     if (!p) prepared.set(s, (p = prepareFuzzy(s)));
     return p;
   };
-  const titleOf = (e: VaultEntry) => (MARKDOWN_EXTS.has(e.ext) ? e.stem : e.name);
+  const fileName = (e: VaultEntry) => (MARKDOWN_EXTS.has(e.ext) ? e.stem : e.name);
+  // Display titles are part of the snapshot, like names and aliases.
+  const titles = app.titles?.get();
+  const titleOf = (e: VaultEntry) => titles?.peek(e.path)?.text ?? fileName(e);
   const candidates = files.map((e) => {
     const r = recentRank.get(e.path);
     const title = titleOf(e);
+    const name = fileName(e);
+    // A note with a display title still matches by file name; its row shows the title without match ranges.
+    const nameText = title === name ? undefined : prep(name);
     return {
-      entry: e, title, exactTitle: title.toLowerCase(), exactPath: e.path.toLowerCase(), rank: r ?? 1e9,
+      entry: e, title, exactTitle: title.toLowerCase(), exactName: name.toLowerCase(), exactPath: e.path.toLowerCase(), rank: r ?? 1e9, nameText,
       fields: [
         { text: prep(title), base: 100, alias: undefined as string | undefined },
+        ...(nameText ? [{ text: nameText, base: 100, alias: undefined as string | undefined }] : []),
         ...(aliases.get(e.path) ?? []).map((a) => ({ text: prep(a), base: 90, alias: a })),
       ],
       path: { original: e.path, lower: lowerFold(foldBase(e.path).text) },
@@ -117,7 +124,7 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
       if (!matchedName && matchPaths) matchedName = offer(file, file.path, 0);
       if (!matchedName) continue;
       kept.push(file);
-      if (file.exactTitle === lower || file.exactPath === lower || file.exactPath === lower + '.md') exact = true;
+      if (file.exactTitle === lower || file.exactName === lower || file.exactPath === lower || file.exactPath === lower + '.md') exact = true;
     }
     for (const name of narrow ? narrow.names : unresolved) {
       const text = prep(name);
@@ -142,7 +149,7 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
       score += file!.boost;
       const previous = byFile.get(e);
       if (!previous || score > previous.score || (score === previous.score && !alias)) {
-        byFile.set(e, { kind: 'file', entry: e, title: titleOf(e), ranges: base ? m.ranges : undefined, alias, score });
+        byFile.set(e, { kind: 'file', entry: e, title: titleOf(e), ranges: base && text !== file!.nameText ? m.ranges : undefined, alias, score });
       }
     }
     scored.push(...byFile.values());
@@ -186,11 +193,11 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
       return (
         <SuggestRow
           icon={MARKDOWN_EXTS.has(it.entry.ext) ? 'file-text' : 'file'}
-          title={it.alias ?? it.title}
-          ranges={it.ranges}
+          title={titles ? it.title : it.alias ?? it.title}
+          ranges={titles && it.alias ? undefined : it.ranges}
           note={
-            <Show when={it.alias || folder} fallback={undefined}>
-              {it.alias ? `${it.title}${folder ? ` in ${folder}` : ''}` : folder}
+            <Show when={it.title !== fileName(it.entry) || it.alias || folder} fallback={undefined}>
+              {it.title !== fileName(it.entry) ? it.entry.path : it.alias ? `${it.title}${folder ? ` in ${folder}` : ''}` : folder}
             </Show>
           }
           aside={!MARKDOWN_EXTS.has(it.entry.ext) ? <span class="sg-badge">{it.entry.ext}</span> : undefined}

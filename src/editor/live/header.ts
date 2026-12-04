@@ -82,14 +82,23 @@ export class HeaderWidget extends WidgetType {
       title.spellcheck = false;
       title.setAttribute('role', 'textbox');
       title.setAttribute('aria-label', 'Note title');
-      title.textContent = stem(ctx.path());
+      const label = () => ctx.app?.titles?.get()?.displayTitle(ctxOf(view.state).path()) ?? stem(ctxOf(view.state).path());
+      title.textContent = label();
+      title.title = 'Click to rename the file';
       const el = title;
+      let editing = false;
+      el.addEventListener('focus', () => {
+        editing = true;
+        el.textContent = stem(ctxOf(view.state).path());
+      });
       const commit = async () => {
+        if (!editing) return;
+        editing = false;
         const app = ctx.app;
         const path = ctxOf(view.state).path();
         const name = sanitizeFileName(el.textContent ?? '');
+        el.textContent = label();
         if (!app || !name || name === stem(path)) {
-          el.textContent = stem(path);
           return;
         }
         const ext = basename(path).slice(stem(path).length);
@@ -97,7 +106,7 @@ export class HeaderWidget extends WidgetType {
         try {
           await app.files.rename(path, target);
         } catch (err) {
-          el.textContent = stem(path);
+          el.textContent = label();
           app.ui.notice(`Could not rename: ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
         }
       };
@@ -108,7 +117,8 @@ export class HeaderWidget extends WidgetType {
           view.focus();
           view.dispatch({ selection: { anchor: this.yaml !== null ? skipFrontmatter(view) : 0 } });
         } else if (e.key === 'Escape') {
-          el.textContent = stem(ctxOf(view.state).path());
+          editing = false;
+          el.textContent = label();
           el.blur();
         }
         e.stopPropagation();
@@ -172,6 +182,6 @@ export function enterProperties(view: EditorView): boolean {
 /** Keeps the inline title text in sync after a rename. */
 export function refreshInlineTitle(view: EditorView, path: string): void {
   for (const el of view.dom.querySelectorAll<HTMLElement>('.lp-inline-title')) {
-    if (document.activeElement !== el) el.textContent = stem(path);
+    if (document.activeElement !== el) el.textContent = ctxOf(view.state).app?.titles?.get()?.displayTitle(path) ?? stem(path);
   }
 }

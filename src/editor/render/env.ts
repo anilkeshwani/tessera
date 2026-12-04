@@ -8,6 +8,7 @@ export interface RenderEnv {
   sourcePath?: string;
   /** True when a link path resolves to a file. Absent means every link counts as resolved. */
   resolveLink?: (path: string) => boolean;
+  displayLinkTitle?: (link: import('@/editor/syntax/patterns').ParsedWikilink) => string | undefined;
   /** Added to every emitted `data-line`. */
   lineOffset?: number;
   frontmatter?: 'visible' | 'collapsed' | 'hidden' | 'source';

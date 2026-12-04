@@ -38,7 +38,7 @@ export const graphFeature: Feature = {
         icon: 'git-fork',
         title: (s) => {
           const c = typeof s.state?.center === 'string' ? s.state.center : null;
-          return c ? `Local graph of ${c.replace(/^.*\//, '').replace(/\.md$/i, '')}` : 'Local graph';
+          return c ? `Local graph of ${app.titles?.get()?.displayTitle(c) ?? c.replace(/^.*\//, '').replace(/\.md$/i, '')}` : 'Local graph';
         },
         component: (props: ViewProps) => {
           const fixed = () => {

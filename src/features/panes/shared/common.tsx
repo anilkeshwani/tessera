@@ -129,7 +129,7 @@ export async function copyToClipboard(app: App, text: string, what: string): Pro
 }
 
 /** Path shown as a bold file name with the folder in muted text. */
-export function FileLabel(props: { path: string; stripExt?: boolean }) {
+export function FileLabel(props: { app?: App; path: string; stripExt?: boolean }) {
   const parts = () => {
     const i = props.path.lastIndexOf('/');
     const name = props.path.slice(i + 1);
@@ -137,7 +137,7 @@ export function FileLabel(props: { path: string; stripExt?: boolean }) {
   };
   return (
     <span class="ps-file-label" title={props.path} data-glaze={glazeOf(props.path) || undefined}>
-      <span class="ps-file-name">{parts().name}</span>
+      <span class="ps-file-name">{props.app?.titles?.get()?.displayTitle(props.path) ?? parts().name}</span>
       <Show when={parts().dir}>
         <span class="ps-file-dir">{parts().dir}</span>
       </Show>

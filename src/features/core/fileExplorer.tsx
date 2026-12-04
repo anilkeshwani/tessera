@@ -143,7 +143,9 @@ function createExplorerState(app: App) {
   const rows = createMemo<Row[]>(() => {
     version();
     const ex = expanded();
-    const cmp = sorter(sort());
+    const titles = app.titles?.get();
+    titles?.version();
+    const cmp = sorter(sort(), titles && ((path) => titles.peek(path)?.text));
     const man = sort() === 'manual' ? manual() : null;
     const out: Row[] = [];
     const next = new Map<string, Row>();
@@ -280,7 +282,7 @@ function ExplorerRow(props: {
   const isSel = () => st.selected().has(e().path);
   const isOpen = () => st.expanded().has(e().path);
   const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '';
-  const name = () => displayName(e(), app.settings.store.files.showAllExtensions);
+  const name = () => (!e().isFolder && app.titles?.get()?.record(e().path)?.text) || displayName(e(), app.settings.store.files.showAllExtensions);
   const long = () => name().length > MIDDLE_AT;
   const [split, setSplit] = createSignal<NameSplit | null>(null);
   const [nameWidth, setNameWidth] = createSignal(0);
@@ -338,10 +340,10 @@ function ExplorerRow(props: {
       aria-level={props.row.depth + 1}
       aria-expanded={e().isFolder ? isOpen() : undefined}
       aria-selected={isSel()}
-      aria-label={props.row.note ? `${e().name}, folder note` : undefined}
+      aria-label={props.row.note ? `${e().name}, folder note` : !e().isFolder ? name() : undefined}
       data-path={e().path}
       draggable={st.renaming() !== e().path}
-      title={long() ? name() : undefined}
+      title={!e().isFolder ? e().name : long() ? name() : undefined}
       onClick={(ev) => {
         if (st.renaming() === e().path) return;
         if (ev.shiftKey) return st.select(e().path, 'range');

@@ -684,7 +684,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--font-size-ui-small);
 }
 

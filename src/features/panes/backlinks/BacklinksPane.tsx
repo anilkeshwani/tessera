@@ -159,7 +159,7 @@ function UnlinkedMentions(props: { app: App; texts: TextCache; path: string; ope
     <div class="bl-file is-open bl-urow">
       <div class="bl-file-head">
         <div class="bl-file-toggle is-static">
-          <FileLabel path={p.f.path} />
+          <FileLabel app={app} path={p.f.path} />
           <span class="ps-count">{p.f.mentions.length}</span>
         </div>
         <Show when={p.f.mentions.length > 1}>

@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import { createEffect, createRoot } from 'solid-js';
 import { parseLinktext } from '@/editor/deps';
 import { platform } from '@/platform/platform';
 import { basename, stem } from '@/core/path';
@@ -62,7 +63,10 @@ export function showHoverPreview(app: App, linktext: string, sourcePath: string,
   const title = doc.createElement('span');
   title.className = 'md-hover-card-title';
   const section = linkSubpath.replace(/^#\^?/, '').replace(/#/g, ' › ');
-  title.textContent = (target && app.vault.get(target)?.isFolder ? basename(target) : stem(target ?? '')) + (section ? ` › ${section}` : '');
+  const disposeTitle = createRoot((dispose) => {
+    createEffect(() => { title.textContent = (target && app.vault.get(target)?.isFolder ? basename(target) : app.titles?.get()?.displayTitle(target ?? '') ?? stem(target ?? '')) + (section ? ` › ${section}` : ''); });
+    return dispose;
+  });
   title.title = target ?? '';
   const open = doc.createElement('button');
   open.type = 'button';
@@ -99,6 +103,7 @@ export function showHoverPreview(app: App, linktext: string, sourcePath: string,
   function hide(): void {
     if (hidden) return;
     hidden = true;
+    disposeTitle();
     clearTimeout(hideTimer);
     handle.dispose();
     el.remove();

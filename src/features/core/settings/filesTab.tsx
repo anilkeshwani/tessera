@@ -15,6 +15,22 @@ export default function FilesTab(props: { app: App }) {
   const trim = (v: string) => v.replace(/^\/+|\/+$/g, '');
   return (
     <div class="settings-tab">
+      <SettingHeading>Note titles</SettingHeading>
+      <Pref app={app} group="files" key="displayTitleSource" fallback="filename" name="Show note titles from" description="Uses one title across the app. Missing or empty titles use the file name.">
+        <Select value={f().displayTitleSource ?? 'filename'} options={[
+          { value: 'filename', label: 'File name' }, { value: 'property', label: 'title property' },
+          { value: 'heading', label: 'First heading (H1)' }, { value: 'property-heading', label: 'Property then heading' },
+        ]} onChange={(v) => s.set('files', 'displayTitleSource', v)} aria-label="Show note titles from" />
+      </Pref>
+      <Pref app={app} group="files" key="displayTitleProperty" fallback="title" name="Title property name" description="The frontmatter property to read. Aliases are not used as titles.">
+        <TextInput value={f().displayTitleProperty ?? 'title'} onChange={(v) => s.set('files', 'displayTitleProperty', v.trim() || 'title')} aria-label="Title property name" />
+      </Pref>
+      <Pref app={app} group="files" key="showTitlesForLinks" fallback={true} name="Show titles for links" description="Displays titles on wikilinks without an alias when note titles are enabled. The file text stays the same.">
+        <Toggle value={f().showTitlesForLinks !== false} onChange={(v) => s.set('files', 'showTitlesForLinks', v)} label="Show titles for links" />
+      </Pref>
+      <Pref app={app} group="files" key="insertTitleAsLinkText" fallback={false} name="Insert title as link text" description="Link autocomplete saves the title as an explicit link alias.">
+        <Toggle value={f().insertTitleAsLinkText ?? false} onChange={(v) => s.set('files', 'insertTitleAsLinkText', v)} label="Insert title as link text" />
+      </Pref>
       <SettingHeading>New notes</SettingHeading>
       <Pref app={app} group="files" key="newFileLocation" name="Default location for new notes" description="Where Create new note puts the file.">
         <Select

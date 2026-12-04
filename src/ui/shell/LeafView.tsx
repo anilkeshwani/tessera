@@ -1,7 +1,7 @@
 import { createMemo, ErrorBoundary, For, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { App } from '@/core/app';
-import { dirname } from '@/core/path';
+import { basename, dirname, isMarkdown, stem } from '@/core/path';
 import type { Leaf, ViewAction } from '../api';
 import { Icon } from '../Icon';
 import { IconButton } from '../primitives/controls';
@@ -51,10 +51,12 @@ export function ViewHeader(props: { app: App; leaf: LeafImpl; compact?: boolean 
   });
   const headerItems = createMemo(() => [...ws.headerItemList()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100)));
   let titleEl!: HTMLSpanElement;
+  const fileName = (path: string) => isMarkdown(path) ? stem(path) : basename(path);
 
   const startRename = () => {
     const f = vs().file;
     if (!f) return;
+    titleEl.textContent = fileName(f);
     titleEl.contentEditable = 'plaintext-only';
     titleEl.focus();
     const range = document.createRange();
@@ -69,7 +71,7 @@ export function ViewHeader(props: { app: App; leaf: LeafImpl; compact?: boolean 
     const f = vs().file;
     const name = titleEl.textContent?.trim() ?? '';
     titleEl.textContent = title();
-    if (!save || !f || !name || name === title()) return;
+    if (!save || !f || !name || name === fileName(f)) return;
     await renameFileTo(app, f, name);
   };
 

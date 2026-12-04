@@ -682,7 +682,7 @@ function ResultRow(props: {
         <Show when={row.matchCount > 0} fallback={<Icon name="file-text" size={14} class="sr-file-icon" />}>
           <Icon name="chevron-right" size={14} class="ps-chevron sr-file-chevron" />
         </Show>
-        <FileLabel path={row.result.path} />
+        <FileLabel app={props.app} path={row.result.path} />
         <Show when={row.matchCount > 0}>
           <span class="ps-count ps-badge">{row.matchCount}</span>
         </Show>
