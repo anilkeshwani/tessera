@@ -57,7 +57,9 @@ function MenuPanel(props: PanelProps) {
     const idx = enabledIndexes();
     if (!idx.length) return;
     const cur = idx.indexOf(focus());
-    setFocus(idx[(cur + d + idx.length) % idx.length] ?? idx[0]);
+    const next = idx[(cur + d + idx.length) % idx.length] ?? idx[0];
+    setFocus(next);
+    (el.children[next] as HTMLElement)?.focus();
   };
 
   const openSub = (i: number, rowEl: HTMLElement) => {
@@ -69,7 +71,7 @@ function MenuPanel(props: PanelProps) {
     const m = items()[i];
     if (!m || isSep(m) || m.disabled) return;
     if (m.submenu) {
-      const row = rowEl ?? (el.querySelectorAll('.menu-item')[i] as HTMLElement | undefined);
+      const row = rowEl ?? (el.children[i] as HTMLElement | undefined);
       if (row) openSub(i, row);
       return;
     }
@@ -114,7 +116,10 @@ function MenuPanel(props: PanelProps) {
                 class="menu-item"
                 role={(m as Item).checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
                 aria-checked={(m as Item).checked}
+                tabIndex={-1}
                 aria-disabled={(m as Item).disabled}
+                aria-haspopup={(m as Item).submenu ? 'menu' : undefined}
+                aria-expanded={(m as Item).submenu ? sub()?.index === i() : undefined}
                 classList={{ 'is-focused': focus() === i(), 'is-disabled': (m as Item).disabled, 'is-danger': (m as Item).danger }}
                 onPointerEnter={(e) => {
                   setFocus(i());
@@ -301,9 +306,9 @@ export function Sheet(props: { onClose: () => void; title?: string; children: JS
     else panel.style.transform = '';
   };
   onMount(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    window.addEventListener('keydown', onKey);
-    onCleanup(() => window.removeEventListener('keydown', onKey));
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    window.addEventListener('keydown', onKey, true);
+    onCleanup(() => window.removeEventListener('keydown', onKey, true));
   });
   return (
     <div class="sheet-layer" classList={{ 'is-closing': closing() }}>

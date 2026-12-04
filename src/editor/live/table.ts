@@ -113,6 +113,7 @@ export class TableController {
   private topSpacer: HTMLElement | null = null;
   private bottomSpacer: HTMLElement | null = null;
   private frame = 0;
+  private shiftWheel = false;
   private widths: TableViewState;
   private offSettings: (() => void) | undefined;
   private dragging: { kind: 'row' | 'column'; at: number } | null = null;
@@ -133,8 +134,12 @@ export class TableController {
       bar.append(this.button('Add row', () => this.act('row-after', { row: this.model.rows.length - 1, col: 0 })), this.button('Add column', () => this.act('column-after', { row: -1, col: this.model.header.length - 1 })), this.button('Edit as Markdown', () => this.act('raw')));
     }
     bar.append(this.button('Table actions', e => this.menu(e)), this.status);
-    this.wrap.append(this.scroller); this.scroller.append(this.table);
-    this.scroller.addEventListener('scroll', this.scroll);
+    const viewport = this.wrap.appendChild(document.createElement('div')); viewport.className = 'lp-table-viewport';
+    viewport.append(this.scroller); this.scroller.append(this.table);
+    const fades = this.scroller.appendChild(document.createElement('div')); fades.className = 'lp-table-fades'; fades.setAttribute('aria-hidden', 'true');
+    this.scroller.addEventListener('scroll', this.scroll, { passive: true });
+    this.scroller.addEventListener('pointerenter', this.enterScroller);
+    this.scroller.addEventListener('pointerleave', this.leaveScroller);
     this.wrap.addEventListener('keydown', this.keydown);
     this.wrap.addEventListener('copy', this.copy);
     this.wrap.addEventListener('paste', this.paste);
@@ -439,7 +444,7 @@ export class TableController {
     cell.addEventListener('contextmenu', e => { this.active = { row, col }; this.menu(e); });
     if (!this.host.reading && (row < 0 || col === 0)) {
       const kind = row < 0 ? 'column' : 'row';
-      const handle = this.button(`${kind === 'row' ? 'Row' : 'Column'} ${row < 0 ? col + 1 : row + 1} actions`, e => { this.active = { row, col }; this.menu(e); }, false);
+      const handle = this.button(`${kind === 'row' ? 'Row' : 'Column'} ${row < 0 ? col + 1 : row + 1} actions`, e => { this.active = { row, col }; this.menu(e, kind); }, false);
       handle.className = 'lp-table-handle'; handle.textContent = '⋮'; handle.draggable = true;
       handle.addEventListener('keydown', e => { if (e.altKey && e.key.startsWith('Arrow')) { this.active = { row, col }; this.altMove(e.key); e.preventDefault(); e.stopPropagation(); } });
       handle.addEventListener('dragstart', e => { this.finish(); this.dragging = { kind, at: row < 0 ? col : row }; e.dataTransfer?.setData('text/plain', kind); });
@@ -502,6 +507,34 @@ export class TableController {
       this.finish(); this.start = start; this.renderBody();
     });
   };
+  private setShiftWheel(enabled: boolean): void {
+    if (enabled === this.shiftWheel) return;
+    this.shiftWheel = enabled;
+    // Ordinary wheel events stay on the compositor; only Shift+wheel needs cancellation.
+    if (enabled) this.scroller.addEventListener('wheel', this.wheel, { passive: false });
+    else this.scroller.removeEventListener('wheel', this.wheel);
+  }
+  private enterScroller = (e: PointerEvent) => {
+    this.setShiftWheel(e.shiftKey && !e.ctrlKey && !e.metaKey);
+    window.addEventListener('keydown', this.wheelModifier, true);
+    window.addEventListener('keyup', this.wheelModifier, true);
+    window.addEventListener('blur', this.resetWheel);
+  };
+  private leaveScroller = () => {
+    this.resetWheel();
+    window.removeEventListener('keydown', this.wheelModifier, true);
+    window.removeEventListener('keyup', this.wheelModifier, true);
+    window.removeEventListener('blur', this.resetWheel);
+  };
+  private resetWheel = () => this.setShiftWheel(false);
+  private wheelModifier = (e: KeyboardEvent) => {
+    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Meta') this.setShiftWheel(e.shiftKey && !e.ctrlKey && !e.metaKey);
+  };
+  private wheel = (e: WheelEvent) => {
+    if (!e.shiftKey || e.deltaX || !e.deltaY || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    this.scroller.scrollBy({ left: e.deltaY * (e.deltaMode === 1 ? this.rowHeight : e.deltaMode === 2 ? this.defaultWidth : 1) });
+  };
   private pointerMove = (e: PointerEvent) => { if (this.resizing) this.resize(this.resizing.col, this.resizing.width + e.clientX - this.resizing.x); };
   private pointerUp = () => { this.selecting = false; if (this.resizing) { this.resizing = null; this.persist(); } else if (this.anchor) this.cellAt(this.active)?.focus({ preventScroll: true }); };
   private resize(col: number, width: number): void { this.widths.widths[col] = Math.max(this.minWidth, Math.min(this.maxWidth, width)); this.applyWidths(); }
@@ -515,10 +548,38 @@ export class TableController {
     const next = { ...this.widths, position: this.host.position(), fingerprint: tableFingerprint(this.model.header) };
     saveTableView(this.host.app, this.host.path(), this.widths, next); this.widths = next;
   }
-  private menu(e?: MouseEvent): void {
+  private menu(e?: MouseEvent, axis?: 'row' | 'column'): void {
     e?.preventDefault(); e?.stopPropagation();
     const box = this.cellAt(this.active)?.getBoundingClientRect() ?? this.wrap.getBoundingClientRect();
-    const items: MenuItem[] = tableActions.filter(([id]) => !this.host.reading || ['fit', 'reset-widths', 'sticky', 'copy-tsv', 'copy-markdown'].includes(id)).map(([id, label]) => ({ label, checked: id === 'sticky' ? this.widths.sticky : undefined, onClick: () => this.act(id), disabled: id.startsWith('row-') && this.active.row < 0 && !['row-after', 'row-select'].includes(id) }));
+    const items: MenuItem[] = [], { row, col } = this.active;
+    const group = (ids: TableAction[], label?: string) => {
+      const entries: MenuItem[] = ids.filter(id => {
+        if (this.host.reading) return ['fit', 'reset-widths', 'sticky', 'copy-tsv', 'copy-markdown'].includes(id);
+        if (axis === 'column' && id.startsWith('row-')) return false;
+        if (axis === 'row' && (id.startsWith('column-') || id.startsWith('align-') || id.startsWith('sort-') || id === 'fit' || id === 'reset-widths')) return false;
+        return row >= 0 || !id.startsWith('row-') || ['row-after', 'row-select'].includes(id);
+      }).map(id => ({
+        label: tableActions.find(([action]) => action === id)![1],
+        checked: id === 'sticky' ? this.widths.sticky : undefined,
+        disabled: id === 'row-up' && row === 0 || id === 'row-down' && row === this.model.rows.length - 1
+          || id === 'column-left' && col === 0 || id === 'column-right' && col === this.model.header.length - 1
+          || id === 'column-delete' && this.model.header.length === 1,
+        onClick: () => this.act(id),
+      }));
+      if (!entries.length) return;
+      if (items.length) items.push({ type: 'separator' });
+      items.push(...(label ? [{ label, submenu: entries }] : entries));
+    };
+    group(['row-before', 'row-after', 'column-before', 'column-after']);
+    group(['row-up', 'row-down', 'row-duplicate', 'column-left', 'column-right', 'column-duplicate']);
+    group(['row-delete', 'column-delete']);
+    group(['row-select', 'column-select']);
+    group(['sort-asc', 'sort-desc'], 'Sort');
+    group(['align-left', 'align-center', 'align-right'], 'Alignment');
+    group(['copy-tsv', 'copy-markdown', 'paste']);
+    group(['fit', 'reset-widths'], 'Widths');
+    group(['sticky']);
+    group(['raw']);
     this.host.app?.ui.menu(items, e ?? { x: box.left, y: box.bottom });
   }
   act(action: TableAction, at = this.active): void {
@@ -553,6 +614,8 @@ export class TableController {
   destroy(): void {
     this.dead = true; this.resizeObserver?.disconnect(); cancelAnimationFrame(this.frame); this.offSettings?.(); this.editor?.destroy(); this.editor = null;
     this.scroller.removeEventListener('scroll', this.scroll); this.wrap.tableController = undefined;
+    this.leaveScroller();
+    this.scroller.removeEventListener('pointerenter', this.enterScroller); this.scroller.removeEventListener('pointerleave', this.leaveScroller);
     this.imageResources.clear();
   }
 }
