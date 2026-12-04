@@ -2,7 +2,8 @@ import type { FileApp } from '@/core/fileRename';
 import { encodeMarkdownLinkPath } from '@/core/links';
 import { updateFrontmatter, parseFrontmatter } from '@/core/frontmatter';
 import { isMarkdown } from '@/core/path';
-import { localTarget, strings } from './references';
+import { applyEdits, diffEdits, mapRange, type Edit } from '@/core/replace/plan';
+import { localTarget, referenceDefinitions, strings } from './references';
 import type { AttachmentMove } from './follow';
 
 export function extraReferenceRewriter(app: FileApp, text: string, source: string, destination: string, moves: AttachmentMove[]): (current: string) => string {
@@ -23,6 +24,11 @@ export function extraReferenceRewriter(app: FileApp, text: string, source: strin
     if (next && next !== value) properties.set(value, next);
   }
   const tokens = new Map<string, string>();
+  const definitions: Edit[] = [];
+  for (const definition of referenceDefinitions(text)) {
+    const next = replacement(definition.value, false);
+    if (next && next !== definition.value) definitions.push({ from: definition.from, to: definition.to, insert: definition.angle ? next : encodeMarkdownLinkPath(next) });
+  }
   const bases = [...text.matchAll(/^\s*(`{3,}|~{3,})\s*base\s*\r?\n([\s\S]*?)^\s*\1\s*$/gm)].map((m) => [m.index!, m.index! + m[0].length]);
   for (const m of text.matchAll(/!?\[\[([^\]\n]+)\]\]|!?\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|((?:\\.|[^\s()]|\([^()]*\))+))/g)) {
     const value = m[1] ?? m[2] ?? m[3] ?? m[4];
@@ -34,7 +40,14 @@ export function extraReferenceRewriter(app: FileApp, text: string, source: strin
     if (next && next !== m[1]) tokens.set(m[0], m[0].replace(m[1], next));
   }
   return (current) => {
-    let next = current;
+    const since = definitions.length ? diffEdits(text, current) : [];
+    const edits: Edit[] = [];
+    for (const definition of definitions) {
+      const from = mapRange(since, definition.from, definition.to);
+      const length = definition.to - definition.from;
+      if (from !== null && current.slice(from, from + length) === text.slice(definition.from, definition.to)) edits.push({ from, to: from + length, insert: definition.insert });
+    }
+    let next = applyEdits(current, edits);
     for (const [from, to] of tokens) next = next.split(from).join(to);
     if (!properties.size) return next;
     return updateFrontmatter(next, (data) => {

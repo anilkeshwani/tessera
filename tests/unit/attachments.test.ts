@@ -31,6 +31,17 @@ async function setup(initial: Record<string, string> = {}) {
 const unused = async (app: App) => (await scanAttachments(app)).unused.map((f) => f.path).sort();
 
 describe('attachment references', () => {
+  it('protects canvas group backgrounds without file nodes', async () => {
+    const app = await setup({
+      'Board.canvas': JSON.stringify({ nodes: [{ type: 'group', background: 'background.png' }, { type: 'group' }], edges: [] }),
+      'background.png': '', 'unused.png': '',
+    });
+    const result = await scanAttachments(app);
+    expect(result.errors).toEqual([]);
+    expect(result.references.get('background.png')).toEqual(new Set(['Board.canvas']));
+    expect(result.unused.map((entry) => entry.path)).not.toContain('background.png');
+  });
+
   it.each([
     ['wikilink', '[[photo.png]]'], ['embed', '![[photo.png]]'],
     ['Markdown', '[photo](photo.png)'], ['Markdown embed', '![photo](photo.png)'],
@@ -207,6 +218,19 @@ describe('attachment naming and locations', () => {
 });
 
 describe('attachment cleanup', () => {
+  it('protects a canvas group background added during deletion confirmation', async () => {
+    const app = await setup({ 'Board.canvas': '{"nodes":[]}', 'background.png': 'image' });
+    const scanned = (await scanAttachments(app)).unused.filter((entry) => entry.path === 'background.png');
+    vi.mocked(app.ui.confirm).mockImplementation(async () => {
+      await app.vault.modify('Board.canvas', JSON.stringify({ nodes: [{ type: 'group', background: 'background.png' }] }));
+      return true;
+    });
+    const result = await trashAttachments(app, scanned);
+    expect(result.completed).toEqual([]);
+    expect(result.skipped).toEqual(['background.png']);
+    expect(await app.vault.read('background.png')).toBe('image');
+  });
+
   it('uses vault recovery even when permanent deletion is configured, then restores', async () => {
     const app = await setup({ 'photo.png': 'binary' });
     app.settings.set('files', 'trash', 'permanent');

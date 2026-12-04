@@ -2,12 +2,14 @@ import { createSignal, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { attachmentFolder, existingAttachmentFolder } from '@/core/attachmentPath';
 import { renameFile, type FileApp } from '@/core/fileRename';
+import { folderForNote } from '@/core/folderNotes';
 import { isInside, isMarkdown, joinPath, normalizePath } from '@/core/path';
 import { metadataIdle } from '@/core/metadata';
 import { Button } from '@/ui/primitives/controls';
 import { VirtualList } from '@/ui/primitives/VirtualList';
 import { scanAttachments } from './scanner';
 import { extraReferenceRewriter } from './followReferences';
+import { FollowEdits } from './followEdits';
 import './attachments.css';
 
 export interface AttachmentMove { from: string; to: string }
@@ -46,12 +48,12 @@ function preview(app: FileApp, moves: AttachmentMove[]): Promise<boolean> {
   });
 }
 
-interface NoteSnapshot { beforePath: string; afterPath: string; before: string; after: string }
-
 export async function renameWithAttachments(app: FileApp, path: string, destination: string, detach = false): Promise<number> {
   const files = app.settings.store.files;
   const newPath = normalizePath(destination);
   if (!files.attachmentsFollowNote || !isMarkdown(path) || app.vault.get(path)?.isFolder || !(files.attachmentLocation === 'note' || files.attachmentFolder.includes('{{notename}}'))) return renameFile(app, path, newPath, detach);
+  // A folder note renames together with its folder, which carries the attachments inside it.
+  if (!detach && folderForNote(app.vault, files, path)) return renameFile(app, path, newPath);
   if (path === newPath) return 0;
   if (app.vault.findCaseInsensitive(newPath) && path.toLowerCase() !== newPath.toLowerCase()) throw new Error(`"${newPath}" already exists`);
   const workspace = (app as Partial<App>).workspace;
@@ -65,27 +67,35 @@ export async function renameWithAttachments(app: FileApp, path: string, destinat
     plan = fresh;
   }
   const steps = [...plan.moves, { from: path, to: newPath }];
-  const touched = new Set([path]);
-  for (const step of steps) for (const link of app.metadata.backlinks(step.from)) touched.add(link.source);
-  const snapshots: NoteSnapshot[] = [];
-  for (const source of touched) snapshots.push({ beforePath: source, afterPath: source === path ? newPath : source, before: await app.vault.read(source), after: '' });
-  const rewriteExtra = extraReferenceRewriter(app, snapshots.find((s) => s.beforePath === path)!.before, path, newPath, plan.moves);
+  const edits = new FollowEdits(app);
+  const rewriteExtra = extraReferenceRewriter(app, await app.vault.read(path), path, newPath, plan.moves);
   const completed: AttachmentMove[] = [];
+  const restore = async () => {
+    await edits.check();
+    for (const step of [...completed].reverse()) {
+      await app.vault.rename(step.to, step.from);
+      edits.renamed(step.to, step.from);
+    }
+    await edits.restore();
+  };
   try {
     for (const step of steps) {
       try {
-        await renameFile(app, step.from, step.to, detach && step.from === path, true);
+        await renameFile(app, step.from, step.to, true, true, edits.apply);
+        edits.renamed(step.from, step.to);
         completed.push(step);
       } catch (error) {
-        if (!app.vault.exists(step.from) && app.vault.exists(step.to)) completed.push(step);
+        if (!app.vault.exists(step.from) && app.vault.exists(step.to)) {
+          edits.renamed(step.from, step.to);
+          completed.push(step);
+        }
         throw error;
       }
     }
-    await app.vault.process(newPath, rewriteExtra);
-    for (const snapshot of snapshots) snapshot.after = await app.vault.read(snapshot.afterPath);
+    await edits.apply(newPath, rewriteExtra);
   } catch (error) {
-    for (const step of completed.reverse()) await renameFile(app, step.to, step.from, true, true);
-    for (const snapshot of snapshots) await app.vault.modify(snapshot.beforePath, snapshot.before);
+    try { await restore(); }
+    catch (rollback) { throw new Error(`${String(error)} Rollback stopped: ${String(rollback)}`); }
     throw error;
   }
   app.ui.modal({ title: 'Note and attachments moved', content: () => {
@@ -96,10 +106,8 @@ export async function renameWithAttachments(app: FileApp, path: string, destinat
       setBusy(true);
       try {
         for (const leaf of workspace?.leaves() ?? []) await leaf.editor?.save?.();
-        for (const snapshot of snapshots) if (await app.vault.read(snapshot.afterPath) !== snapshot.after) throw new Error('A note changed after the move. Undo was skipped.');
         for (const step of steps) if (app.vault.exists(step.from) || !app.vault.exists(step.to)) throw new Error('A file path changed after the move. Undo was skipped.');
-        for (const step of [...steps].reverse()) await renameFile(app, step.to, step.from, true, true);
-        for (const snapshot of snapshots) await app.vault.modify(snapshot.beforePath, snapshot.before);
+        await restore();
         await metadataIdle(app.metadata);
         setUndone(true);
         setMessage('Restored the note and its attachments.');
@@ -108,5 +116,5 @@ export async function renameWithAttachments(app: FileApp, path: string, destinat
     };
     return <div class="att-dialog"><p role="status">{message()}</p><Show when={!undone()}><Button disabled={busy()} onClick={() => void undo()}>Undo move</Button></Show></div>;
   } });
-  return snapshots.filter((snapshot) => snapshot.before !== snapshot.after).length;
+  return edits.changedFiles;
 }

@@ -110,6 +110,74 @@ test('re-checks a reference added while deletion confirmation is open', async ({
   expect(await exists(page, 'Cleanup/race.png')).toBe(true);
 });
 
+test('protects canvas group backgrounds during cleanup and deletion rechecks', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(() => window.__tessera!.vault.create('Board.canvas', JSON.stringify({ nodes: [{ type: 'group', background: 'Cleanup/keep.png' }], edges: [] })));
+  await show(page);
+  await expect(page.getByRole('button', { name: 'Cleanup/keep.png', exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Select Cleanup/race.png', exact: true }).check();
+  await page.locator('.att-actions').getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete unused attachments' });
+  await expect(confirm).toBeVisible();
+  await page.evaluate(() => window.__tessera!.vault.modify('Board.canvas', JSON.stringify({ nodes: [
+    { type: 'group', background: 'Cleanup/keep.png' }, { type: 'group', background: 'Cleanup/race.png' },
+  ], edges: [] })));
+  await confirm.getByRole('button', { name: 'Delete attachments', exact: true }).click();
+  await expect(page.locator('.att-status')).toContainText('1 skipped after re-checking');
+  expect(await exists(page, 'Cleanup/race.png')).toBe(true);
+});
+
+test('keeps an edit saved during a note move when the move is undone', async ({ app: page }) => {
+  await start(page);
+  const text = '![[attachments/Tide/photo.png]]\n';
+  await page.evaluate(async (text) => {
+    const app = window.__tessera!;
+    app.settings.set('files', 'attachmentLocation', 'note');
+    app.settings.set('files', 'attachmentsFollowNote', true);
+    await app.vault.create('attachments/Tide/photo.png', new Uint8Array([1]));
+    app.workspace.activeEditor()!.setValue(text);
+    await app.workspace.activeEditor()!.save?.();
+    const rename = app.vault.rename.bind(app.vault);
+    app.vault.rename = async (from, to) => {
+      const result = await rename(from, to);
+      if (from === 'Notes/Tide.md') await app.vault.modify(to, await app.vault.read(to) + 'USER EDIT\n');
+      return result;
+    };
+    try { await app.files.rename('Notes/Tide.md', 'Notes/Harbor.md'); }
+    finally { app.vault.rename = rename; }
+  }, text);
+  const done = page.getByRole('dialog', { name: 'Note and attachments moved', exact: true });
+  await expect(done).toBeVisible();
+  await done.getByRole('button', { name: 'Undo move', exact: true }).click();
+  await expect(done).toContainText('Restored the note and its attachments');
+  expect(await page.evaluate(() => window.__tessera!.vault.read('Notes/Tide.md'))).toBe(text + 'USER EDIT\n');
+  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getValue())).toBe(text + 'USER EDIT\n');
+  expect(await exists(page, 'attachments/Tide/photo.png')).toBe(true);
+});
+
+test('keeps reference-style images rendered after following their note', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(async (png) => {
+    const app = window.__tessera!;
+    app.settings.set('files', 'attachmentLocation', 'note');
+    app.settings.set('files', 'attachmentsFollowNote', true);
+    await app.vault.create('attachments/Tide/photo.png', Uint8Array.from(atob(png), (c) => c.charCodeAt(0)));
+    app.workspace.activeEditor()!.setValue('![photo][p]\n\n[p]: attachments/Tide/photo.png "Photo"\n\n```md\n[example]: attachments/Tide/photo.png\n```');
+    await app.workspace.activeEditor()!.save?.();
+    await app.files.rename('Notes/Tide.md', 'Notes/Harbor.md');
+  }, PNG);
+  await expect(page.getByRole('dialog', { name: 'Note and attachments moved', exact: true })).toBeVisible();
+  const text = await page.evaluate(() => window.__tessera!.vault.read('Notes/Harbor.md'));
+  expect(await page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getValue())).toBe(text);
+  expect(text).toContain('[p]: attachments/Harbor/photo.png "Photo"');
+  expect(text).toContain('[example]: attachments/Harbor/photo.png');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Notes/Harbor.md', { state: { mode: 'reading' } }));
+  const photo = page.getByRole('img', { name: 'photo', exact: true });
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1);
+});
+
 test('jumps to missing embeds and supports keyboard selection and preview', async ({ app: page }) => {
   await start(page); await show(page);
   const grid = page.getByRole('grid', { name: 'Unused attachments', exact: true });

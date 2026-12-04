@@ -1,3 +1,4 @@
+import { batch } from 'solid-js';
 import { Emitter } from './events';
 import type { FileStat, FsEvent, VaultFS } from './fs/VaultFS';
 import { basename, dirname, extname, isInside, joinPath, normalizePath, stem } from './path';
@@ -264,7 +265,8 @@ export class Vault extends Emitter<VaultEvents> {
       const next = this.track(newPath + old.slice(path.length), e.stat);
       renamed.push([next, old]);
     }
-    for (const [e, old] of renamed) this.emit('rename', e, old);
+    // Document registries must move before reactive tabs acquire the destination document.
+    batch(() => { for (const [e, old] of renamed) this.emit('rename', e, old); });
     return this.entries.get(newPath)!;
   }
 
