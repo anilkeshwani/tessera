@@ -1,5 +1,5 @@
 import type { App } from '@/core/app';
-import { basename, dirname, isInside, joinPath, stem } from '@/core/path';
+import { basename, dirname, isInside, isMarkdown, joinPath, stem } from '@/core/path';
 import type { VaultEntry } from '@/core/vault';
 import { fuzzy } from '@/ui/primitives/fuzzy';
 import { wsOf } from '@/ui/shell/leafMenu';
@@ -120,9 +120,10 @@ export async function importFiles(app: App, files: FileList | File[], folder: st
   for (const f of [...files]) {
     try {
       const data = new Uint8Array(await f.arrayBuffer());
-      const dot = f.name.lastIndexOf('.');
-      const path = app.vault.availablePath(folder, dot > 0 ? f.name.slice(0, dot) : f.name, dot > 0 ? f.name.slice(dot + 1).toLowerCase() : '');
-      await app.vault.create(path, data);
+      if (isMarkdown(f.name)) {
+        const dot = f.name.lastIndexOf('.');
+        await app.vault.create(app.vault.availablePath(folder, f.name.slice(0, dot), f.name.slice(dot + 1).toLowerCase()), data);
+      } else await app.files.saveAttachment(f.name, data, app.workspace.activeFile() ?? '', 'drop', folder);
       n++;
     } catch (err) {
       app.ui.notice(`Could not import "${f.name}": ${(err as Error).message}`, { kind: 'error' });

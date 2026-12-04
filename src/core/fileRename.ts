@@ -104,7 +104,10 @@ function applyEdits(text: string, items: { ref: LinkRef; from: string; to: strin
   return out;
 }
 
-export async function renameFile(app: Pick<App, 'vault' | 'metadata' | 'settings' | 'ui'>, path: string, newPath: string, detach = false): Promise<number> {
+export type FileApp = Pick<App, 'vault' | 'metadata' | 'settings' | 'ui'>;
+
+/** `forceLinks` rewrites links even when the setting is off; `process` replaces the vault write so a caller can record each change. */
+export async function renameFile(app: FileApp, path: string, newPath: string, detach = false, forceLinks = false, process = app.vault.process.bind(app.vault)): Promise<number> {
   const { vault, metadata, settings } = app;
   const files = () => settings.store.files;
 
@@ -138,7 +141,7 @@ export async function renameFile(app: Pick<App, 'vault' | 'metadata' | 'settings
       }
     }
   };
-  if (!files().alwaysUpdateLinks) {
+  if (!forceLinks && !files().alwaysUpdateLinks) {
     await move();
     return 0;
   }
@@ -186,6 +189,7 @@ export async function renameFile(app: Pick<App, 'vault' | 'metadata' | 'settings
   await metadataEventsApplied(metadata);
 
   let count = 0;
+  let failure: { error: unknown } | undefined;
   // Each source file is rewritten once, so the writes can overlap.
   await mapLimit([...work], REWRITE_CONCURRENCY, async ([oldSource, items]) => {
     const source = moved.get(oldSource) ?? oldSource;
@@ -203,12 +207,13 @@ export async function renameFile(app: Pick<App, 'vault' | 'metadata' | 'settings
     }
     if (!edits.length || !vault.get(source)) return;
     let changed = false;
-    await vault.process(source, (text) => {
+    await process(source, (text) => {
       const next = applyEdits(text, edits);
       changed = next !== text;
       return next;
-    });
+    }).catch((error: unknown) => { failure ??= { error }; });
     if (changed) count++;
   });
+  if (failure) throw failure.error;
   return count;
 }

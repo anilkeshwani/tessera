@@ -1,0 +1,113 @@
+import { parseDocument } from 'yaml';
+
+export interface SourceReferences { paths: string[]; formulas?: Record<string, string>[]; error?: string }
+
+export function* strings(value: unknown): Generator<string> {
+  const stack = [value];
+  const seen = new Set<object>();
+  while (stack.length) {
+    const item = stack.pop();
+    if (typeof item === 'string') yield item;
+    else if (item && typeof item === 'object' && !seen.has(item)) {
+      seen.add(item);
+      stack.push(...Object.values(item));
+    }
+  }
+}
+
+export function localTarget(value: string): string | null {
+  let s = value.trim().replace(/^!?(?:\[\[)([\s\S]*?)\]\]$/, '$1').split('|')[0];
+  if (!s || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(s)) return null;
+  s = s.split('#')[0].split('?')[0];
+  try { s = decodeURIComponent(s); } catch { /* Malformed escapes can be literal file names. */ }
+  return s.replace(/\\([ ()[\]])/g, '$1');
+}
+
+/** Raw syntax also protects examples inside code, comments and reference definitions. */
+export function rawLinkTargets(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/!?\[\[([^\]\n]+)\]\]/g)) out.push(m[1]);
+  for (const match of text.matchAll(/\]\(\s*/g)) {
+    let i = match.index! + match[0].length;
+    const angle = text[i] === '<';
+    if (angle) i++;
+    const start = i;
+    let depth = 0;
+    for (; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '\\') { i++; continue; }
+      if (angle ? ch === '>' : /\s/.test(ch) || (ch === ')' && depth === 0)) break;
+      if (!angle && ch === '(') depth++;
+      if (!angle && ch === ')') depth--;
+    }
+    if (i > start) out.push(text.slice(start, i));
+  }
+  for (const m of text.matchAll(/^\s{0,3}\[[^\]\n]+\]:\s*(?:<([^>\n]+)>|(\S+))/gm)) out.push(m[1] ?? m[2]);
+  return out;
+}
+
+function dataTargets(text: string, formulas?: Record<string, string>[]): string[] {
+  const doc = parseDocument(text);
+  if (doc.errors.length) throw new Error('Could not parse database references.');
+  const data = doc.toJS({ maxAliasCount: 100 });
+  if (formulas && data?.formulas && typeof data.formulas === 'object') {
+    const expressions = Object.fromEntries(Object.entries(data.formulas).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+    if (Object.keys(expressions).length) formulas.push(expressions);
+  }
+  const out = [...strings(data)];
+  for (const value of [...out, text]) {
+    out.push(...rawLinkTargets(value));
+    for (const m of value.matchAll(/["'`]([^"'`\n]+)["'`]/g)) out.push(m[1]);
+  }
+  return out;
+}
+
+export function sourceReferences(text: string, kind: 'markdown' | 'canvas' | 'database' | 'css'): SourceReferences {
+  try {
+    const paths = rawLinkTargets(text);
+    const formulas: Record<string, string>[] = [];
+    if (kind === 'canvas') {
+      const data: unknown = JSON.parse(text);
+      if (!data || typeof data !== 'object' || !Array.isArray((data as { nodes?: unknown }).nodes)) throw new Error('Invalid canvas.');
+      for (const node of (data as { nodes: { type?: string; file?: string }[] }).nodes) {
+        if (node.type === 'file') {
+          if (typeof node.file !== 'string') throw new Error('Invalid canvas file node.');
+          paths.push(node.file);
+        }
+      }
+    } else if (kind === 'database') paths.push(...dataTargets(text, formulas));
+    else if (kind === 'css') {
+      for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)|@import\s+["']([^"']+)["']/gi)) {
+        paths.push((m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/\\(?:([0-9a-f]{1,6})\s?|([\s\S]))/gi, (_, hex: string, char: string) => {
+          const code = hex ? parseInt(hex, 16) : 0;
+          return hex ? String.fromCodePoint(code > 0 && code <= 0x10ffff ? code : 0xfffd) : /[\r\n\f]/.test(char) ? '' : char;
+        }));
+      }
+    } else {
+      const fm = text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)\s*(?:\r?\n|$)/);
+      if (fm) paths.push(...dataTargets(fm[1]));
+      for (const m of text.matchAll(/^\s*(`{3,}|~{3,})\s*base\s*\r?\n([\s\S]*?)^\s*\1\s*$/gm)) paths.push(...dataTargets(m[2], formulas));
+    }
+    return { paths: [...new Set(paths)], ...(formulas.length ? { formulas } : {}) };
+  } catch (error) {
+    return { paths: [], error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export function matchesIgnore(path: string, pattern: string): boolean {
+  const p = pattern.trim().replace(/^\/+|\/+$/g, '').normalize('NFC');
+  if (!p) return false;
+  if (!/[?*]/.test(p)) return path.toLowerCase() === p.toLowerCase() || path.toLowerCase().startsWith(p.toLowerCase() + '/');
+  let expression = '';
+  for (let i = 0; i < p.length; i++) {
+    const ch = p[i];
+    if (ch === '*' && p[i + 1] === '*') {
+      i++;
+      if (p[i + 1] === '/') { i++; expression += '(?:.*/)?'; }
+      else expression += '.*';
+    } else if (ch === '*') expression += '[^/]*';
+    else if (ch === '?') expression += '[^/]';
+    else expression += ch.replace(/[\\^$+.()|[\]{}]/g, '\\$&');
+  }
+  return new RegExp(`^(?:${expression})(?:/.*)?$`, 'i').test(path);
+}

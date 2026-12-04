@@ -21,6 +21,15 @@ const hasMarkdownFile = (app: App) => {
 };
 const never = () => false;
 
+export const attachmentsLazyFeature = lazyFeature(
+  { id: 'attachments', name: 'Attachments', description: 'Find unused and missing attachments.' },
+  () => import('./attachments').then((m) => m.attachmentsFeature),
+  {
+    commands: [{ id: 'attachments:find-unused', name: 'Attachments: find unused attachments', icon: 'paperclip' }],
+    views: [{ type: 'attachments', icon: 'paperclip', title: () => 'Attachments' }],
+  },
+);
+
 export const searchLazyFeature = lazyFeature(
   { id: 'search', name: 'Search', description: 'Search the vault with operators, regular expressions and property filters.' },
   () => import('./panes/search').then((m) => m.searchFeature),

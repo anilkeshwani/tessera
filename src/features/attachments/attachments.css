@@ -1,0 +1,45 @@
+:where(:root) {
+  --att-row-height: 64px;
+  --att-thumbnail: 40px;
+  --att-dialog-height: 24rem;
+  --att-size-width: 5rem;
+  --att-date-width: 6rem;
+}
+.att-view { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6); color: var(--text-normal); background: var(--bg-primary); font-family: var(--font-interface); font-size: var(--font-size-ui); }
+.att-header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); }
+.att-header h2 { margin: 0; font: inherit; font-family: var(--font-heading); font-size: var(--font-size-title); }
+.att-header p, .att-help, .att-status { margin: var(--space-1) 0 0; color: var(--text-muted); line-height: var(--line-height-ui); }
+.att-tabs, .att-filters, .att-actions, .att-progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.att-tabs { border-bottom: var(--border-width) solid var(--border); }
+.att-tabs button { appearance: none; border: 0; background: transparent; padding: var(--space-2) var(--space-3); color: var(--text-muted); border-radius: var(--radius-s); font-family: var(--font-nav); }
+.att-tabs button[aria-selected="true"] { color: var(--text-normal); background: var(--row-hover); box-shadow: inset 0 calc(-1 * var(--border-width-strong)) var(--accent); }
+.att-report, .att-grid { min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.att-grid .vlist { flex: 1; min-height: 0; }
+.att-help { padding-block: var(--space-2); font-size: var(--font-size-ui-small); }
+.att-row { display: flex; align-items: center; height: 100%; gap: var(--space-3); padding: var(--space-2); border-bottom: var(--border-width) solid var(--border); }
+.att-row[aria-selected="true"] { background: var(--row-selected); }
+.att-grid:focus .att-row.is-active { box-shadow: var(--focus-ring-inset); }
+.att-view :focus-visible, .att-dialog :focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: var(--space-0-5); }
+.att-row button { appearance: none; border: 0; background: transparent; padding: 0; text-align: left; color: var(--text-normal); font-family: var(--font-interface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; min-height: var(--hit-target-l); }
+.att-row button:hover { text-decoration: underline; }
+.att-path { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.att-path span, .att-row time, .att-size { color: var(--text-muted); font-size: var(--font-size-ui-small); }
+.att-size { width: var(--att-size-width); text-align: right; font-family: var(--font-mono); }
+.att-row time, .att-date { width: var(--att-date-width); text-align: right; }
+.att-columns { display: flex; gap: var(--space-3); padding: var(--space-2); color: var(--text-muted); font-size: var(--font-size-ui-small); border-bottom: var(--border-width) solid var(--border); }
+.att-thumbnail { width: var(--att-thumbnail); height: var(--att-thumbnail); display: grid; place-items: center; border-radius: var(--radius-s); overflow: hidden; background: var(--bg-secondary); color: var(--text-muted); }
+.att-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.att-actions label { display: flex; align-items: center; gap: var(--space-2); }
+.att-actions { padding-block: var(--space-2); }
+.att-empty { padding: var(--space-8); text-align: center; color: var(--text-muted); }
+.att-errors, .att-preview { max-height: var(--att-dialog-height); overflow: auto; padding: var(--space-3); background: var(--bg-secondary); border-radius: var(--radius-m); }
+.att-dialog { display: flex; flex-direction: column; gap: var(--space-3); }
+.att-preview code { overflow-wrap: anywhere; font-family: var(--font-mono); }
+.att-preview p { margin: 0; padding-block: var(--space-2); }
+.is-mobile .att-view { padding: var(--space-3); }
+.is-mobile .att-view button, .is-mobile .att-view input, .is-mobile .att-view select, .is-mobile .att-dialog button { min-height: var(--space-10); }
+.is-mobile .att-row time, .is-mobile .att-date { display: none; }
+.is-mobile .att-view input[type="checkbox"] { min-width: var(--space-10); }
+.att-preview { height: var(--att-dialog-height); }
+.att-preview .vlist { height: 100%; }
+.att-path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

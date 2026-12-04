@@ -6,27 +6,21 @@ import { htmlToMarkdown } from '../logic/htmlToMarkdown';
 const URL_RE = /^(https?:\/\/|mailto:|obsidian:\/\/|tessera:\/\/)\S+$/i;
 
 /** Saves files as attachments and returns the embed text for each. */
-export async function saveFilesAsEmbeds(view: EditorView, files: File[]): Promise<string> {
+export async function saveFilesAsEmbeds(view: EditorView, files: File[], origin: 'paste' | 'drop' = 'paste'): Promise<string> {
   const ctx = ctxOf(view.state);
   const app = ctx.app;
   if (!app) return '';
   const out: string[] = [];
   for (const f of files) {
-    const name = f.name && f.name !== 'image.png' ? f.name : `Pasted image ${timestamp()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+    const name = f.name || `image.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
     try {
-      const entry = await app.files.saveAttachment(name, new Uint8Array(await f.arrayBuffer()), ctx.path());
+      const entry = await app.files.saveAttachment(name, new Uint8Array(await f.arrayBuffer()), ctx.path(), origin);
       out.push('!' + app.metadata.generateLink(entry.path, ctx.path()));
     } catch (err) {
       app.ui.notice(`Could not save "${name}": ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
     }
   }
   return out.join('\n');
-}
-
-function timestamp(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
 /** Decides what a paste inserts. Exported for tests; null means "let CodeMirror paste as usual". */
@@ -80,7 +74,7 @@ export function pasteHandling(): Extension {
         if (!files.length) return false;
         e.preventDefault();
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
-        void saveFilesAsEmbeds(view, files).then((text) => {
+        void saveFilesAsEmbeds(view, files, 'drop').then((text) => {
           if (!text) return;
           const line = view.state.doc.lineAt(pos);
           const insert = (pos > line.from ? '\n' : '') + text + '\n';

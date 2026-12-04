@@ -2,11 +2,13 @@ import type { App } from './app';
 import type { FileManager } from './files';
 import { basename, dirname, joinPath, normalizePath } from './path';
 import type { VaultEntry } from './vault';
+import { attachmentPath } from './attachmentPath';
 
 export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'settings' | 'ui'>): FileManager {
   const { vault, settings } = app;
   const files = () => settings.store.files;
   let creating: Promise<unknown> = Promise.resolve();
+  let saving: Promise<unknown> = Promise.resolve();
 
   async function ensureFolder(folder: string): Promise<void> {
     if (folder && !vault.exists(folder)) await vault.createFolder(folder);
@@ -14,6 +16,10 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
 
   const fm: FileManager = {
     async rename(path, newPath, opts) {
+      if (files().attachmentsFollowNote) {
+        const { renameWithAttachments } = await import('../features/attachments/follow');
+        return renameWithAttachments(app, path, newPath, opts?.detachFolderNote);
+      }
       const { renameFile } = await import('./fileRename');
       return renameFile(app, path, newPath, opts?.detachFolderNote);
     },
@@ -48,22 +54,16 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
     },
 
     attachmentPath(fileName, sourcePath) {
-      const f = files();
-      let folder = '';
-      if (f.attachmentLocation === 'folder') folder = normalizePath(f.attachmentFolder);
-      else if (f.attachmentLocation === 'current') folder = dirname(sourcePath);
-      else if (f.attachmentLocation === 'subfolder') folder = joinPath(dirname(sourcePath), f.attachmentFolder || 'attachments');
-      const name = basename(fileName);
-      const dot = name.lastIndexOf('.');
-      const base = dot > 0 ? name.slice(0, dot) : name;
-      const ext = dot > 0 ? name.slice(dot + 1) : '';
-      return vault.availablePath(folder, base, ext);
+      return attachmentPath(vault, files(), fileName, sourcePath);
     },
 
-    async saveAttachment(fileName, data, sourcePath): Promise<VaultEntry> {
-      const path = fm.attachmentPath(fileName, sourcePath);
-      await ensureFolder(dirname(path));
-      return vault.create(path, data);
+    async saveAttachment(fileName, data, sourcePath, origin, folder) {
+      const next = saving.then(async () => {
+        const { saveAttachment } = await import('../features/attachments/save');
+        return saveAttachment(vault, files(), fileName, data, sourcePath, origin, folder);
+      });
+      saving = next.catch(() => {});
+      return next;
     },
 
     async append(path, text) {

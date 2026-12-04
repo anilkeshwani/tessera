@@ -68,6 +68,7 @@ function record(feature: Feature): Recorded {
 
 // The real features, loaded the way the stubs load them.
 const REAL: Record<string, () => Promise<Feature>> = {
+  attachments: async () => (await import('@/features/attachments')).attachmentsFeature,
   search: async () => (await import('@/features/panes/search')).searchFeature,
   bookmarks: async () => (await import('@/features/panes/bookmarks')).bookmarksFeature,
   backlinks: async () => (await import('@/features/panes/backlinks')).backlinksFeature,

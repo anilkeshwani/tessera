@@ -268,9 +268,11 @@ export class Vault extends Emitter<VaultEvents> {
     return this.entries.get(newPath)!;
   }
 
-  async delete(path: string, mode: TrashMode = 'system'): Promise<void> {
+  /** Returns a recovery path for vault trash; system trash and permanent deletion return null. */
+  async delete(path: string, mode: TrashMode = 'system'): Promise<string | null> {
     const entry = this.entries.get(path);
-    if (!entry) return;
+    if (!entry) return null;
+    let recovery: string | null = null;
     if (mode === 'system' && this.fs.systemTrash) {
       await this.fs.systemTrash(path);
     } else if (mode === 'permanent') {
@@ -280,8 +282,20 @@ export class Vault extends Emitter<VaultEvents> {
       for (let i = 2; await this.fs.stat(dest); i++) dest = joinPath('.trash', entry.isFolder ? `${entry.name} ${i}` : `${entry.stem} ${i}.${entry.ext}`);
       await this.fs.mkdir('.trash');
       await this.fs.rename(path, dest);
+      recovery = dest;
     }
     this.dropSubtree(path);
+    return recovery;
+  }
+
+  async restoreTrash(recovery: string, path: string): Promise<void> {
+    if (!recovery.startsWith('.trash/')) throw new Error('Invalid recovery path');
+    if (await this.fs.stat(path)) throw new Error(`"${path}" already exists`);
+    const stat = await this.fs.stat(recovery);
+    if (!stat || stat.type !== 'file') throw new Error('The recovery file is missing');
+    await this.fs.mkdir(dirname(path));
+    await this.fs.rename(recovery, path);
+    this.applyWrite(path, stat);
   }
 
   /** Trashes unchanged text, restoring it if the disk or caller changes during the move. */

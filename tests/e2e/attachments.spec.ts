@@ -1,0 +1,194 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './harness';
+import { boot, pickTheme, settle } from './skin_acceptance_support';
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+
+async function start(page: Page) {
+  await boot(page, 'light');
+  await page.evaluate(async (png) => {
+    const app = window.__tessera!;
+    await app.vault.create('Notes/Tide.md', '# Tide\n\n');
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    for (const path of ['Cleanup/free.png', 'Cleanup/keep.png', 'Cleanup/race.png', 'Cleanup/used.png']) await app.vault.create(path, bytes);
+    await app.vault.create('Notes/References.md', '![[Cleanup/used.png]]\n![[Cleanup/missing.png]]\n`![[Cleanup/example-missing.png]]`');
+    app.settings.set('files', 'trash', 'vault');
+    await app.workspace.openFile('Notes/Tide.md', { state: { mode: 'source' } });
+  }, PNG);
+  await expect(page.locator('.cm-content').first()).toBeVisible();
+}
+
+async function show(page: Page) {
+  await page.evaluate(() => window.__tessera!.commands.execute('attachments:find-unused'));
+  await expect(page.locator('.att-view')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled({ timeout: 30_000 });
+}
+
+async function paste(page: Page, name = 'image.png', drop = false) {
+  await page.evaluate(({ png, name, drop }) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], name, { type: 'image/png' }));
+    const editor = window.__tessera!.workspace.activeEditor()!.cm.contentDOM;
+    if (drop) {
+      const rect = editor.getBoundingClientRect();
+      editor.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data, clientX: rect.x + 10, clientY: rect.y + 10 }));
+    } else editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, { png: PNG, name, drop });
+}
+
+const exists = (page: Page, path: string) => page.evaluate((p) => window.__tessera!.vault.exists(p), path);
+
+test('pastes a synthetic clipboard image into each attachment location and names dropped files on request', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(() => window.__tessera!.settings.set('files', 'attachmentNamePattern', '{{notename}} {{n}}'));
+  for (const [location, folder, path] of [
+    ['root', '', 'Tide 1.png'], ['folder', 'Media', 'Media/Tide 1.png'], ['current', '', 'Notes/Tide 1.png'],
+    ['subfolder', '', 'Notes/attachments/Tide 1.png'], ['note', 'attachments/{{notename}}', 'attachments/Tide/Tide 1.png'],
+  ] as const) {
+    await page.evaluate(([location, folder]) => {
+      const s = window.__tessera!.settings;
+      s.set('files', 'attachmentLocation', location); s.set('files', 'attachmentFolder', folder);
+    }, [location, folder] as const);
+    await paste(page);
+    await expect.poll(() => exists(page, path)).toBe(true);
+  }
+  await paste(page);
+  await expect.poll(() => exists(page, 'attachments/Tide/Tide 2.png')).toBe(true);
+  await paste(page, 'Original.png', true);
+  await expect.poll(() => exists(page, 'attachments/Tide/Original.png')).toBe(true);
+  await page.evaluate(() => window.__tessera!.settings.set('files', 'renameDroppedAttachments', true));
+  await paste(page, 'Dropped.png', true);
+  await expect.poll(() => exists(page, 'attachments/Tide/Tide 3.png')).toBe(true);
+  expect(await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.getValue())).toContain('![[Tide 1.png]]');
+});
+
+test('exposes all attachment settings in Files and links', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(() => window.__tessera!.ui.openSettings('files'));
+  const location = page.getByLabel('Attachment location', { exact: true });
+  await expect(location).toBeVisible();
+  await expect(location.locator('option')).toHaveCount(5);
+  await location.selectOption('note');
+  await page.getByLabel('Attachment folder', { exact: true }).fill('Media/{{notename}}');
+  await page.getByLabel('Attachment folder', { exact: true }).press('Enter');
+  await page.getByRole('switch', { name: 'Rename dropped files', exact: true }).click();
+  await page.getByRole('switch', { name: 'Attachments follow their note', exact: true }).click();
+  expect(await page.evaluate(() => window.__tessera!.settings.store.files.attachmentFolder)).toBe('Media/{{notename}}');
+});
+
+test('finds unused attachments, deletes through recovery, restores and keeps files', async ({ app: page }) => {
+  await start(page); await show(page);
+  await expect(page.getByRole('button', { name: 'Cleanup/used.png', exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Select Cleanup/free.png', exact: true }).check();
+  await page.locator('.att-actions').getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete unused attachments' });
+  await expect(confirm).toContainText('1 attachments');
+  await confirm.getByRole('button', { name: 'Delete attachments', exact: true }).click();
+  await expect.poll(() => exists(page, 'Cleanup/free.png')).toBe(false);
+  await page.getByRole('button', { name: 'Undo delete', exact: true }).click();
+  await expect.poll(() => exists(page, 'Cleanup/free.png')).toBe(true);
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await page.getByRole('checkbox', { name: 'Select Cleanup/keep.png', exact: true }).check();
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Cleanup/keep.png', exact: true })).toHaveCount(0);
+  expect(await exists(page, 'Cleanup/keep.png')).toBe(true);
+  expect(await page.evaluate(() => window.__tessera!.settings.store.files.attachmentIgnore)).toContain('Cleanup/keep.png');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Cleanup/keep.png', exact: true })).toHaveCount(0);
+});
+
+test('re-checks a reference added while deletion confirmation is open', async ({ app: page }) => {
+  await start(page); await show(page);
+  await page.getByRole('checkbox', { name: 'Select Cleanup/race.png', exact: true }).check();
+  await page.locator('.att-actions').getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete unused attachments' });
+  await expect(confirm).toBeVisible();
+  await page.evaluate(() => window.__tessera!.vault.modify('Notes/References.md', '![[Cleanup/race.png]]'));
+  await confirm.getByRole('button', { name: 'Delete attachments', exact: true }).click();
+  await expect(page.locator('.att-status')).toContainText('1 skipped after re-checking');
+  expect(await exists(page, 'Cleanup/race.png')).toBe(true);
+});
+
+test('jumps to missing embeds and supports keyboard selection and preview', async ({ app: page }) => {
+  await start(page); await show(page);
+  const grid = page.getByRole('grid', { name: 'Unused attachments', exact: true });
+  await grid.focus();
+  await page.keyboard.press('Home'); await page.keyboard.press('Shift+ArrowDown');
+  await expect(page.locator('.att-actions')).toContainText('2 selected');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Cleanup/keep.png');
+  await show(page);
+  await page.getByRole('tab', { name: /^Missing attachments/ }).click();
+  await expect(page.getByRole('button', { name: 'Cleanup/example-missing.png', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cleanup/missing.png', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Notes/References.md');
+  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getSelection())).toBe('![[Cleanup/missing.png]]');
+});
+
+test('moves per-note attachments with preview and one undo action', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    app.settings.set('files', 'attachmentLocation', 'note');
+    app.settings.set('files', 'attachmentsFollowNote', true);
+    const links = [];
+    for (let i = 0; i < 6; i++) { await app.vault.create(`attachments/Tide/photo-${i}.png`, new Uint8Array([i])); links.push(`![[attachments/Tide/photo-${i}.png]]`); }
+    await app.workspace.activeEditor()!.setValue(links.join('\n'));
+    await app.workspace.activeEditor()!.save?.();
+    void app.files.rename('Notes/Tide.md', 'Notes/Harbor.md');
+  });
+  const preview = page.getByRole('dialog', { name: 'Move note attachments', exact: true });
+  await expect(preview).toBeVisible();
+  await preview.getByRole('button', { name: 'Move files', exact: true }).click();
+  const done = page.getByRole('dialog', { name: 'Note and attachments moved', exact: true });
+  await expect(done).toBeVisible();
+  expect(await exists(page, 'attachments/Harbor/photo-0.png')).toBe(true);
+  await done.getByRole('button', { name: 'Undo move', exact: true }).click();
+  await expect(done).toContainText('Restored the note and its attachments');
+  expect(await exists(page, 'Notes/Tide.md')).toBe(true);
+  expect(await exists(page, 'attachments/Tide/photo-0.png')).toBe(true);
+});
+
+test('renders attachment reports in every built-in skin and scheme', async ({ app: page }, info) => {
+  await start(page); await show(page);
+  for (const scheme of ['light', 'dark'] as const) for (const skin of ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic'] as const) {
+    await page.evaluate((scheme) => window.__tessera!.settings.set('appearance', 'theme', scheme), scheme);
+    await pickTheme(page, skin);
+    await settle(page);
+    await expect(page.locator('.att-view')).toBeVisible();
+    const sizes = await page.locator('.att-view').evaluate((el) => ({ width: el.clientWidth, scroll: el.scrollWidth }));
+    expect(sizes.scroll).toBeLessThanOrEqual(sizes.width);
+    const contrast = await page.locator('.att-view').evaluate((el) => {
+      const context = document.createElement('canvas').getContext('2d')!;
+      const luminance = (color: string) => {
+        context.fillStyle = color; context.fillRect(0, 0, 1, 1);
+        const rgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+      };
+      const foreground = luminance(getComputedStyle(el.querySelector('.att-help')!).color);
+      const background = luminance(getComputedStyle(el).backgroundColor);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    expect(contrast, `${skin || 'default'} ${scheme} muted text contrast`).toBeGreaterThanOrEqual(4.5);
+    await page.screenshot({ path: info.outputPath(`attachments-${skin.replace(':', '-') || 'default'}-${scheme}.png`) });
+  }
+});
+
+test('uses attachment naming for explorer drops and keeps the chosen destination', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(() => {
+    const app = window.__tessera!;
+    app.settings.set('files', 'attachmentLocation', 'note');
+    app.settings.set('files', 'attachmentNamePattern', '{{notename}} {{n}}');
+    app.settings.set('files', 'renameDroppedAttachments', true);
+  });
+  await page.locator('.fx-row[data-path="Cleanup"]').evaluate((row, png) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'original.png', { type: 'image/png' }));
+    row.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
+    row.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, PNG);
+  await expect.poll(() => exists(page, 'Cleanup/Tide 1.png')).toBe(true);
+  expect(await exists(page, 'attachments/Tide/Tide 1.png')).toBe(false);
+});
