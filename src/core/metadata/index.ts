@@ -1089,7 +1089,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     const f = this.settings.store.files;
     if (this.vault.get(normalizePath(targetPath))?.isFolder) {
       const folder = normalizePath(targetPath);
-      const path = f.newLinkFormat === 'relative' ? relativePath(dirname(sourcePath), folder + '/') || './' : folder + '/';
+      let path = folder + '/';
+      if (f.newLinkFormat === 'relative') {
+        path = relativePath(dirname(sourcePath), path);
+        if (!path.startsWith('../')) path = './' + path;
+      }
       return formatLink(path, sourcePath, { useWikilinks: f.useWikilinks, newLinkFormat: 'absolute' }, false, subpath, alias ?? (f.useWikilinks ? undefined : basename(folder)));
     }
     const unique = (this.nameIndex.get(fileKey(targetPath))?.length ?? 0) <= 1;

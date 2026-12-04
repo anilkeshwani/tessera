@@ -2,6 +2,7 @@ import { Prec, StateEffect, StateField, type EditorState, type Extension } from 
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { basename } from '@/core/path';
+import { folderNote } from '@/core/folderNotes';
 import { ctxOf, refreshLive } from '../live/context';
 import { embedKind, parseWikilinkInner, wikilinkDisplay } from '../syntax/patterns';
 import { lucideIcon } from '../render/icons';
@@ -86,7 +87,8 @@ export function embedEditability(state: EditorState, linktext: string): Editabil
   const app = ctx.app;
   if (!app || !editInPlaceEnabled(state) || !openDocs(app)) return { editable: false };
   const { path: linkpath } = parseWikilinkInner(linktext);
-  const path = linkpath ? app.metadata.resolve(linkpath, ctx.path()) : ctx.path();
+  let path = linkpath ? app.metadata.resolve(linkpath, ctx.path()) : ctx.path();
+  if (path && app.vault.get(path)?.isFolder) path = folderNote(app.vault, app.settings.store.files, path);
   if (!path || embedKind(path) !== 'note') return { editable: false };
   if ((ctx.embedDepth ?? 0) + 1 > MAX_EDIT_DEPTH) return { editable: false, reason: 'Nested too deeply to edit here. Open the note to edit it.' };
   if (path === ctx.path() || ctx.embedChain?.includes(path)) return { editable: false, reason: 'This note contains the embed around it. Open the note to edit it.' };

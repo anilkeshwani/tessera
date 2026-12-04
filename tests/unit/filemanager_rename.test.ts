@@ -94,6 +94,36 @@ describe('file manager: rename', () => {
     expect(await files.rename('T.md', 'U.md')).toBe(0);
     expect(await vault.read('src.md')).toBe('[[T]]');
   });
+
+  it.each([
+    ['Area/Source.md', './Projects/', 1],
+    ['Area/Projects/Source.md', '../Projects/', 0],
+    ['Area/Elsewhere/Sub/Source.md', '../../Projects/', 1],
+  ] as const)('keeps relative folder links pointing to the same folder after a move to %s', async (destination, target, changed) => {
+    const source = '[[../Projects/]] ![[../Projects/#Overview|Work]] [Work](../Projects/)';
+    const { vault, files, metadata } = await setup({
+      'Area/Sub/Source.md': source, 'Area/Projects/Plan.md': '', 'Projects/Plan.md': '',
+    });
+    expect(await files.rename('Area/Sub/Source.md', destination)).toBe(changed);
+    expect(await vault.read(destination)).toBe(`[[${target}]] ![[${target}#Overview|Work]] [Work](${target})`);
+    await metadataIdle(metadata);
+    const cache = metadata.getCache(destination)!;
+    for (const ref of [...cache.links, ...cache.embeds]) {
+      expect(metadata.resolve(ref.path, destination)).toBe('Area/Projects');
+    }
+  });
+
+  it('validates a folder target when a renamed bare link collides with a note', async () => {
+    const { vault, files, metadata } = await setup({
+      'Original/Plan.md': '', 'Projects.md': '', 'Source.md': '[[Original]]',
+    });
+    await files.rename('Original', 'Projects');
+    await metadataIdle(metadata);
+    const ref = metadata.getCache('Source.md')!.links[0];
+    expect(ref.path.endsWith('/')).toBe(true);
+    expect(metadata.resolve(ref.path, 'Source.md')).toBe('Projects');
+    expect(await vault.read('Projects.md')).toBe('');
+  });
 });
 
 describe('file manager: other operations', () => {
