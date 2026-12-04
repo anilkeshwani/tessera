@@ -6,21 +6,33 @@ import { listAll, toFileStat } from './fsOps';
 
 export const WATCH_DEBOUNCE_MS = 100;
 
+/** The one hidden file the renderer wants events for; the vault index ignores every other dot path. */
+const KEYBINDINGS_PATH = '.tessera/keybindings.json';
+
 /**
  * Recursive watcher over a vault folder. `fs.watch` events are hints: names can be missing and an
  * atomic save shows up as a rename. So the watcher collects paths, waits for 100 ms of quiet,
  * then re-stats each path and compares with the set of paths it has seen to classify the change.
  */
-export function watchVault(root: string, emit: (events: FsEvent[]) => void, debounceMs = WATCH_DEBOUNCE_MS): () => void {
+export function watchVault(
+  root: string,
+  emit: (events: FsEvent[]) => void,
+  debounceMs = WATCH_DEBOUNCE_MS,
+  initialPaths?: Iterable<string>,
+): () => void {
   const base = path.resolve(root);
-  const seen = new Set<string>();
   const dirty = new Set<string>();
   let timer: NodeJS.Timeout | null = null;
   let closed = false;
-  const seeded = listAll(base).then(
-    (entries) => entries.forEach((e) => seen.add(e.path)),
-    () => {},
-  );
+  // The renderer lists the vault just before it starts watching; reusing that listing saves a second
+  // stat of every file and the garbage it leaves in the main process.
+  const seen = new Set<string>(initialPaths ?? []);
+  const seeded = initialPaths
+    ? Promise.resolve()
+    : listAll(base).then(
+        (entries) => entries.forEach((e) => seen.add(e.path)),
+        () => {},
+      );
 
   const flush = async () => {
     timer = null;
@@ -50,7 +62,7 @@ export function watchVault(root: string, emit: (events: FsEvent[]) => void, debo
     watcher = fs.watch(base, { recursive: true, persistent: false }, (_type, filename) => {
       if (closed || !filename) return;
       const rel = relativeInside(base, path.join(base, filename.toString()));
-      if (!rel || isHiddenPath(rel)) return;
+      if (!rel || (isHiddenPath(rel) && rel !== KEYBINDINGS_PATH)) return;
       dirty.add(rel);
       schedule();
     });

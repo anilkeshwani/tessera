@@ -6,6 +6,7 @@ import type { Vault, VaultEntry } from '../vault';
 import type { DocInput } from './core';
 import type { SearchReply, SearchRequest } from './host';
 import { validateQuery } from './query';
+import { feedStructure } from './structureFeed';
 import type { SearchEngine, SearchOptions, SearchResult } from './types';
 
 export { parseQuery, validateQuery, type QueryNode } from './query';
@@ -65,12 +66,14 @@ interface Pending {
 
 class SearchEngineImpl implements SearchEngine {
   private backend: Backend;
+  private pendingRenames: [from: string, to: string][] = [];
   /** Read by the perf tests: where queries run, how many ran and how many result chunks arrived. */
-  readonly stats = { backend: 'worker' as Backend['kind'], queries: 0, chunks: 0 };
+  readonly stats = { backend: 'worker' as Backend['kind'], queries: 0, chunks: 0, restored: 0, restoreMs: 0, loadMs: 0 };
   private pending = new Map<number, Pending>();
   private seq = 0;
   private mid = 0;
   private withText = new Set<string>();
+  private restoring = new Map<number, (paths: string[]) => void>();
   private loading: Promise<void> | null = null;
   private loaded = false;
   private unsubs: (() => void)[] = [];
@@ -78,6 +81,11 @@ class SearchEngineImpl implements SearchEngine {
 
   constructor(private vault: Vault, private metadata: MetadataCache, private settings: SettingsStore) {
     const onReply = (r: SearchReply) => {
+      const w = this.restoring.get(r.id);
+      if (w) {
+        this.restoring.delete(r.id);
+        return w(r.paths ?? []);
+      }
       const p = this.pending.get(r.id);
       if (!p) return;
       if (r.error) console.warn('search failed', r.error);
@@ -96,6 +104,9 @@ class SearchEngineImpl implements SearchEngine {
       this.backend.dispose();
       this.backend = inThread(onReply);
       this.stats.backend = 'thread';
+      for (const w of this.restoring.values()) w([]);
+      this.restoring.clear();
+      this.backend.send({ type: 'open', vault: vault.name });
       this.cancel();
       this.withText.clear();
       this.loading = null;
@@ -103,6 +114,7 @@ class SearchEngineImpl implements SearchEngine {
       void this.ensureLoaded();
     });
     this.stats.backend = this.backend.kind;
+    this.send({ type: 'open', vault: vault.name });
     const unsubText = subscribeIndexedText(metadata, (items) => {
       const out: DocInput[] = [];
       for (const it of items) {
@@ -110,25 +122,28 @@ class SearchEngineImpl implements SearchEngine {
         out.push({ path: it.path, mtime: e?.stat.mtime ?? 0, ctime: e?.stat.ctime ?? 0, text: it.text });
         this.withText.add(it.path);
       }
-      this.backend.send({ type: 'set', items: out });
+      this.send({ type: 'set', items: out });
     });
     this.shared = unsubText !== null;
     if (unsubText) this.unsubs.push(unsubText);
+    this.unsubs.push(feedStructure(vault, metadata, (items) => this.send({ type: 'structure', items })));
     this.unsubs.push(
       vault.on('create', (e) => this.onWrite(e)),
       vault.on('modify', (e) => this.onWrite(e)),
       vault.on('delete', (e) => {
         if (e.isFolder) return;
         this.withText.delete(e.path);
-        this.backend.send({ type: 'delete', paths: [e.path] });
+        this.send({ type: 'delete', paths: [e.path] });
       }),
       vault.on('rename', (e, old) => {
         if (e.isFolder) return;
         if (this.withText.delete(old)) this.withText.add(e.path);
-        this.backend.send({ type: 'rename', from: old, to: e.path });
+        // A folder move emits one event per file; one message keeps the main thread out of 5,000 postMessage calls.
+        if (!this.pendingRenames.length) queueMicrotask(() => this.flushRenames());
+        this.pendingRenames.push([old, e.path]);
       }),
       vault.on('loaded', () => {
-        this.backend.send({ type: 'clear' });
+        this.send({ type: 'clear' });
         this.withText.clear();
         this.loading = null;
         this.loaded = false;
@@ -139,9 +154,21 @@ class SearchEngineImpl implements SearchEngine {
     void metadata.ready.then(() => this.ensureLoaded());
   }
 
+  private send(m: SearchRequest): void {
+    this.flushRenames();
+    this.backend.send(m);
+  }
+
+  private flushRenames(): void {
+    if (!this.pendingRenames.length) return;
+    const pairs = this.pendingRenames;
+    this.pendingRenames = [];
+    this.backend.send({ type: 'renames', pairs });
+  }
+
   private onWrite(e: VaultEntry): void {
     if (e.isFolder) return;
-    this.backend.send({ type: 'set', items: [{ path: e.path, mtime: e.stat.mtime, ctime: e.stat.ctime }] });
+    this.send({ type: 'set', items: [{ path: e.path, mtime: e.stat.mtime, ctime: e.stat.ctime, size: e.stat.size }] });
     // With the shared feed the metadata cache reads notes for us; canvases are always read here.
     if (hasText(e.path) && (!this.shared || !isMarkdown(e.path))) void this.readInto([e]);
   }
@@ -157,19 +184,35 @@ class SearchEngineImpl implements SearchEngine {
       items.push({ path: e.path, mtime: e.stat.mtime, ctime: e.stat.ctime, text: texts[i] });
       this.withText.add(e.path);
     });
-    if (items.length) this.backend.send({ type: 'set', items });
+    if (items.length) this.send({ type: 'set', items });
   }
 
-  /** Sends every file entry and reads the text the metadata feed has not delivered (unchanged files on a warm start). */
+  /** Sends every file entry, takes what the persisted index still has, then reads the text neither it nor the metadata feed delivered. */
   ensureLoaded(): Promise<void> {
     this.loading ??= (async () => {
       const files = this.vault.files();
-      const items: DocInput[] = files.map((f) => ({ path: f.path, mtime: f.stat.mtime, ctime: f.stat.ctime }));
-      for (let i = 0; i < items.length; i += 2000) this.backend.send({ type: 'set', items: items.slice(i, i + 2000) });
+      const items: DocInput[] = files.map((f) => ({ path: f.path, mtime: f.stat.mtime, ctime: f.stat.ctime, size: f.stat.size }));
+      for (let i = 0; i < items.length; i += 2000) this.send({ type: 'set', items: items.slice(i, i + 2000) });
+      const t0 = performance.now();
+      const taken = await this.restore();
+      for (const p of taken) this.withText.add(p);
+      this.stats.restored = taken.length;
+      this.stats.restoreMs = performance.now() - t0;
       await this.readPipelined(files.filter((f) => hasText(f.path) && !this.withText.has(f.path)));
+      this.stats.loadMs = performance.now() - t0;
       this.loaded = true;
+      this.send({ type: 'loaded' });
     })();
     return this.loading;
+  }
+
+  /** Lets the worker take unchanged notes from its persisted index; resolves to the paths it took. */
+  private restore(): Promise<string[]> {
+    return new Promise((resolve) => {
+      const id = ++this.mid;
+      this.restoring.set(id, resolve);
+      this.send({ type: 'restore', id });
+    });
   }
 
   /** Reads and sends texts in batches; the next batch is read while the current one is sent. */
@@ -212,7 +255,7 @@ class SearchEngineImpl implements SearchEngine {
       new Promise<SearchResult[]>((done) => {
         const mid = ++this.mid;
         this.pending.set(mid, { acc: [], done, each });
-        this.backend.send({ type: 'query', id: mid, query, options: { ...rest, excluded: [...this.settings.store.files.excluded] } });
+        this.send({ type: 'query', id: mid, query, options: { ...rest, excluded: [...this.settings.store.files.excluded] } });
       });
     this.stats.queries++;
     const first = await run(onResults);

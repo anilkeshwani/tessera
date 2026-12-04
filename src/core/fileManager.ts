@@ -1,13 +1,15 @@
 import type { App } from './app';
 import type { FileManager } from './files';
 import { encodeMarkdownLinkPath, linkPathSpan } from './links';
-import { metadataIdle } from './metadata';
+import { metadataEventsApplied, metadataIdle } from './metadata';
 import type { LinkRef } from './metadata/types';
 import { basename, dirname, isInside, isMarkdown, joinPath, normalizePath, relativePath, stripExt } from './path';
 import type { VaultEntry } from './vault';
 import { mapLimit } from '@/platform/concurrency';
+import { yieldTask } from './yieldTask';
 
 const REWRITE_CONCURRENCY = 8;
+const SLICE_MS = 12;
 
 interface PendingLink {
   ref: LinkRef;
@@ -128,10 +130,19 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
         if (!list) work.set(source, (list = []));
         list.push({ ref, target });
       };
+      // A big folder has thousands of sources to scan; yielding between slices keeps frames short.
+      let slice = performance.now();
+      const pause = async () => {
+        if (performance.now() - slice < SLICE_MS) return;
+        await yieldTask();
+        slice = performance.now();
+      };
       for (const oldTarget of moved.keys()) {
+        await pause();
         for (const bl of metadata.backlinks(oldTarget)) for (const ref of bl.refs) add(bl.source, ref, oldTarget);
       }
       for (const oldSource of moved.keys()) {
+        await pause();
         const cache = isMarkdown(oldSource) ? metadata.getCache(oldSource) : undefined;
         if (!cache) continue;
         for (const ref of [...cache.links, ...cache.embeds]) {
@@ -142,6 +153,7 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
       }
 
       await vault.rename(path, newPath);
+      await metadataEventsApplied(metadata);
 
       let count = 0;
       // Each source file is rewritten once, so the writes can overlap.

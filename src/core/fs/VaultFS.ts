@@ -52,6 +52,8 @@ export interface VaultFS {
   resourceUrl(path: string): Promise<string>;
   /** Reports changes made outside the app. Returns a stop function. */
   watch?(onEvents: (events: FsEvent[]) => void): () => void;
+  /** True when `watch` also reports changes to `.tessera/keybindings.json`, which the vault itself ignores. */
+  readonly watchesKeybindings?: boolean;
   /**
    * When `listAll` answered from a cached listing that is still being checked in the background:
    * resolves once the check finished and its changes went out through `watch` (true), or failed (false).
