@@ -1,3 +1,9 @@
+@import './navChrome.css';
+
+html[data-layout-palette="index"] .sg-row-category {
+  color: var(--text-muted);
+}
+
 html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-input {
   font-family: var(--font-nav, var(--font-interface));
 }
@@ -61,4 +67,41 @@ html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder=
 
 html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected {
   background: var(--row-selected);
+}
+
+:where(:root) {
+  --palette-query-size: var(--font-size-ui-large);
+  --palette-query-height: 52px;
+  --palette-leader-color: var(--border);
+  --palette-marker: var(--accent);
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-input {
+  height: var(--palette-query-height);
+  font-size: var(--palette-query-size);
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-text::after {
+  border-bottom-color: var(--palette-leader-color);
+}
+
+/* The selected row carries a small square in the left margin, like a cursor in a printed index. */
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected {
+  position: relative;
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected::before {
+  content: "";
+  position: absolute;
+  left: var(--space-2);
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3px;
+  border-radius: 1px;
+  background: var(--palette-marker);
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item {
+  padding-left: var(--space-5);
 }

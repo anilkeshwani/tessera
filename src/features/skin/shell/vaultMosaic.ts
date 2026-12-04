@@ -109,9 +109,9 @@ export function pruneVaultSummaries(keep: readonly string[], store: Storage = lo
   }
 }
 
-/** `startScreen: mosaic`, inside an open vault: writes the summary soon after opening, every five minutes and on close. */
+/** Any start screen layout that shows note counts, inside an open vault: writes the summary soon after opening, every five minutes and on close. */
 export function installVaultSummaryWriter(app: App, value: string, id: string | null): () => void {
-  if (value !== 'mosaic' || !id) return () => {};
+  if (value === 'standard' || !id) return () => {};
   const write = () => {
     const notes = app.vault.files().filter((f) => f.ext === 'md').map((f) => ({ path: f.path, mtime: f.stat.mtime }));
     if (!notes.length) return;
@@ -130,28 +130,40 @@ export function installVaultSummaryWriter(app: App, value: string, id: string | 
   };
 }
 
+const countLabel = (n: number) => `${n.toLocaleString('en')} ${n === 1 ? 'note' : 'notes'}`;
+
 /**
- * Draws each listed vault's mosaic into its row on the start screen, and keeps doing so as the
- * list changes. Called from StartScreen only when the mosaic start screen is on.
+ * Adds what the stored summaries know to each listed vault's row on the start screen, and keeps
+ * doing so as the list changes: the note count in every layout, and in the mosaic layout a grid of
+ * tiles. Called from StartScreen whenever a start screen layout is on.
  */
-export function decorateStartScreen(panel: HTMLElement): () => void {
+export function decorateStartScreen(panel: HTMLElement, layout: string = 'mosaic'): () => void {
   const draw = () => {
     for (const row of panel.querySelectorAll<HTMLElement>('.start-vault[data-vault]')) {
-      if (row.querySelector('.start-mosaic')) continue;
+      if (row.dataset.decorated) continue;
+      row.dataset.decorated = '1';
       const s = readVaultSummary(row.dataset.vault!);
-      const grid = document.createElement('span');
-      grid.className = 'start-mosaic';
-      grid.setAttribute('aria-hidden', 'true');
-      if (s) {
-        for (const t of mosaicTiles(s)) {
-          const i = document.createElement('i');
-          i.dataset.g = String(t.group % 8);
-          i.dataset.age = String(t.age);
-          grid.append(i);
+      if (layout === 'mosaic') {
+        const grid = document.createElement('span');
+        grid.className = 'start-mosaic';
+        grid.setAttribute('aria-hidden', 'true');
+        if (s) {
+          for (const t of mosaicTiles(s)) {
+            const i = document.createElement('i');
+            i.dataset.g = String(t.group % 8);
+            i.dataset.age = String(t.age);
+            grid.append(i);
+          }
         }
-        row.dataset.notes = String(s.total);
+        row.prepend(grid);
       }
-      row.prepend(grid);
+      if (s) {
+        row.dataset.notes = String(s.total);
+        const count = document.createElement('span');
+        count.className = 'start-vault-count';
+        count.textContent = countLabel(s.total);
+        row.querySelector('.start-vault-text')?.append(count);
+      }
     }
   };
   const prune = () =>
@@ -170,7 +182,10 @@ export function decorateStartScreen(panel: HTMLElement): () => void {
   mo.observe(panel, { childList: true, subtree: true });
   return () => {
     mo.disconnect();
-    for (const grid of panel.querySelectorAll('.start-mosaic')) grid.remove();
-    for (const row of panel.querySelectorAll<HTMLElement>('.start-vault[data-notes]')) delete row.dataset.notes;
+    for (const el of panel.querySelectorAll('.start-mosaic, .start-vault-count')) el.remove();
+    for (const row of panel.querySelectorAll<HTMLElement>('.start-vault[data-decorated]')) {
+      delete row.dataset.decorated;
+      delete row.dataset.notes;
+    }
   };
 }

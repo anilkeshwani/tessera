@@ -45,3 +45,5 @@
   border-top: 0;
   border-radius: 0 0 var(--diff-card-radius) var(--diff-card-radius);
 }
+/* Cards show their actions up front: a card is the unit a reader decides on, so hover would hide the decision. */
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-hunk-actions { opacity: 1; }

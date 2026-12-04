@@ -59,6 +59,9 @@ uniform int u_selected;
 uniform vec4 u_ringColor;
 uniform vec4 u_pinColor;
 uniform float u_square;
+uniform float u_hollow;
+uniform float u_accentSel;
+out float v_solid;
 out vec2 v_local;
 out float v_r;
 out vec4 v_color;
@@ -70,12 +73,13 @@ void main() {
   if (hasFlag(st.y, 4)) { ${OFFSCREEN}; return; }
   float e = entrance(st.z);
   float grow = 1.0 - pow(1.0 - e, 3.0);
-  float r = radiusPx(st.x) * grow;
   bool hovered = gl_InstanceID == u_hover;
   bool selected = gl_InstanceID == u_selected;
+  bool solid = selected && u_accentSel > 0.5;
+  float r = radiusPx(st.x) * grow * (solid && u_hollow > 0.5 ? 1.2 : 1.0);
   bool pinned = hasFlag(st.y, 8);
-  float ring = hovered ? 2.0 : selected ? 1.6 : pinned ? 1.0 : 0.0;
-  float extent = r * (1.0 + 0.13 * u_square) + (ring > 0.0 ? 6.0 : 1.5);
+  float ring = hovered ? 2.0 : selected ? (u_hollow > 0.5 ? 0.0 : 1.6) : pinned ? 1.0 : 0.0;
+  float extent = r * (1.0 + 0.13 * max(u_square, solid ? 1.0 : 0.0)) + (ring > 0.0 ? 6.0 : 1.5);
   vec2 local = a_corner * extent;
   vec2 s = toScreen(nodePos(i));
   if (s.x + extent < 0.0 || s.y + extent < 0.0 || s.x - extent > u_view.x || s.y - extent > u_view.y) { ${OFFSCREEN}; return; }
@@ -83,11 +87,12 @@ void main() {
   v_local = local;
   v_r = r;
   v_ring = ring;
+  v_solid = solid ? 1.0 : 0.0;
   v_ringColor = pinned && !hovered && !selected ? u_pinColor : u_ringColor;
   if (hovered) v_ringColor.a *= max(u_dim, 0.35);
   float a = a_color.a * e;
   if (u_hover >= 0 && !hovered && !hasFlag(st.y, 2)) a *= 1.0 - 0.82 * u_dim;
-  v_color = vec4(a_color.rgb, a);
+  v_color = vec4(solid ? u_ringColor.rgb : a_color.rgb, a);
 }`;
 
 const NODE_FS = /* glsl */ `#version 300 es
@@ -96,17 +101,33 @@ in vec2 v_local;
 in float v_r;
 in vec4 v_color;
 in float v_ring;
+in float v_solid;
 in vec4 v_ringColor;
 uniform float u_dpr;
 uniform float u_square;
+uniform float u_hollow;
+uniform vec4 u_bg;
+uniform float u_corner;
 out vec4 outColor;
 void main() {
   // Squares use the Chebyshev distance, scaled so a square has its circle's area.
-  float d = mix(length(v_local), max(abs(v_local.x), abs(v_local.y)) / ${SQUARE_HALF.toFixed(4)}, u_square);
+  float sq = max(u_square, v_solid);
+  float d = mix(length(v_local), max(abs(v_local.x), abs(v_local.y)) / ${SQUARE_HALF.toFixed(4)}, sq);
+  if (sq > 0.5 && u_corner > 0.0) {
+    float half_ = v_r * ${SQUARE_HALF.toFixed(4)};
+    float rad = min(u_corner, half_ * 0.6);
+    vec2 q = abs(v_local) - (half_ - rad);
+    d = (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad + half_) / ${SQUARE_HALF.toFixed(4)};
+  }
   float fill = clamp((v_r - d) * u_dpr + 0.5, 0.0, 1.0);
   // A faint radial shade gives larger nodes some depth; small ones stay flat.
   float q = clamp(d / max(v_r, 1.0), 0.0, 1.0);
   vec3 rgb = v_color.rgb * (1.0 - 0.14 * q * q * clamp((v_r - 3.0) / 6.0, 0.0, 1.0));
+  if (u_hollow > 0.5 && v_solid < 0.5) {
+    // Hollow ring: the node color as a 1.5 px band over the background color.
+    float band = clamp((d - (v_r - 1.5)) * u_dpr + 0.5, 0.0, 1.0);
+    rgb = mix(u_bg.rgb, v_color.rgb, band);
+  }
   vec4 c = vec4(rgb * v_color.a, v_color.a) * fill;
   if (v_ring > 0.0) {
     // A ring with a hairline gap, drawn behind the fill.
@@ -248,7 +269,7 @@ function uniforms(gl: WebGL2RenderingContext, prog: WebGLProgram, names: string[
   return out;
 }
 
-const SHARED = ['u_pos', 'u_style', 'u_flags', 'u_view', 'u_cam', 'u_zoom', 'u_enter', 'u_dim', 'u_hover', 'u_dpr'];
+const SHARED = ['u_pos', 'u_style', 'u_flags', 'u_view', 'u_cam', 'u_zoom', 'u_enter', 'u_dim', 'u_hover', 'u_dpr', 'u_linear'];
 
 export class WebGLRenderer implements GraphRenderer {
   readonly kind = 'webgl2' as const;
@@ -315,7 +336,7 @@ export class WebGLRenderer implements GraphRenderer {
     this.nodeProg = compile(gl, NODE_VS, NODE_FS);
     this.linkProg = compile(gl, LINK_VS, LINK_FS);
     this.arrowProg = compile(gl, ARROW_VS, ARROW_FS);
-    this.nodeU = uniforms(gl, this.nodeProg, [...SHARED, 'u_selected', 'u_ringColor', 'u_pinColor', 'u_square']);
+    this.nodeU = uniforms(gl, this.nodeProg, [...SHARED, 'u_selected', 'u_ringColor', 'u_pinColor', 'u_square', 'u_hollow', 'u_accentSel', 'u_bg', 'u_corner']);
     this.linkU = uniforms(gl, this.linkProg, [...SHARED, 'u_width', 'u_arrowLen', 'u_color', 'u_hiColor', 'u_pass', 'u_types']);
     this.arrowU = uniforms(gl, this.arrowProg, [...SHARED, 'u_arrowLen', 'u_color', 'u_hiColor', 'u_types']);
 
@@ -516,6 +537,7 @@ export class WebGLRenderer implements GraphRenderer {
       gl.uniform1f(u.u_dim, o.dim);
       gl.uniform1i(u.u_hover, o.hover);
       gl.uniform1f(u.u_dpr, this.dpr);
+      gl.uniform1f(u.u_linear, o.linear ? 1 : 0);
     };
     const arrowLen = Math.min(11, Math.max(4, 7 * Math.sqrt(cam.zoom))) * Math.max(0.8, Math.sqrt(o.lineWidthPx));
     const showArrows = o.arrows && cam.zoom > 0.25;
@@ -563,6 +585,10 @@ export class WebGLRenderer implements GraphRenderer {
     shared(this.nodeU);
     gl.uniform1i(this.nodeU.u_selected, o.selected);
     gl.uniform1f(this.nodeU.u_square, o.square ? 1 : 0);
+    gl.uniform1f(this.nodeU.u_hollow, o.ring ? 1 : 0);
+    gl.uniform1f(this.nodeU.u_accentSel, o.accentSelected ? 1 : 0);
+    gl.uniform4f(this.nodeU.u_bg, ...t.bg);
+    gl.uniform1f(this.nodeU.u_corner, t.nodeRadius);
     gl.uniform4f(this.nodeU.u_ringColor, ...t.accent);
     gl.uniform4f(this.nodeU.u_pinColor, t.text[0], t.text[1], t.text[2], 0.45);
     gl.bindVertexArray(this.nodeVao);

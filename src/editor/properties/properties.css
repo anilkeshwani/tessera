@@ -14,7 +14,11 @@
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: var(--font-size-ui-small);
+  font-family: var(--props-heading-font, inherit);
+  font-style: var(--props-heading-style, normal);
+  font-size: var(--props-heading-size, var(--font-size-ui-small));
+  width: var(--props-heading-width, auto);
+  border-bottom: var(--props-heading-rule, 0 solid transparent);
   cursor: pointer;
 }
 .pp-header:hover { color: var(--text-normal); }
@@ -100,6 +104,11 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
   background: var(--bg-primary);
   color: var(--text-normal);
 }
+/* The browser paints this icon in pure white or black whatever the text color, so a modal scrim
+   leaves it brighter than the dimmed properties around it. Muting it keeps it in step with them. */
+.pp-input::-webkit-calendar-picker-indicator { opacity: 0.6; }
+.pp-input:hover::-webkit-calendar-picker-indicator,
+.pp-input:focus::-webkit-calendar-picker-indicator { opacity: 1; }
 .is-mobile .pp-name,
 .is-mobile .pp-input,
 .is-mobile .pp-pill-input { min-height: 36px; }
@@ -136,17 +145,17 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
   align-items: center;
   gap: var(--space-1);
   max-width: 100%;
-  padding: 1px var(--space-2);
+  padding: var(--props-pill-padding, 1px var(--space-2));
   border-radius: var(--radius-l);
-  background: var(--bg-tertiary);
+  background: var(--props-pill-bg, var(--bg-tertiary));
   color: var(--text-normal);
   font-size: var(--font-size-ui-small);
   line-height: 1.5;
 }
-.pp-pill-tag { background: var(--accent-soft); color: var(--text-accent); }
+.pp-pill-tag { background: var(--props-tag-bg, var(--accent-soft)); color: var(--text-accent); }
+.pp-pill-tag .pp-pill-text::before { content: var(--props-tag-prefix, none); }
 .pp-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-pill-x {
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -156,6 +165,12 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
   color: inherit;
   opacity: 0.6;
   cursor: pointer;
+  display: inline-flex;
+}
+@container style(--props-pill-x-display: none) {
+  .pp-pill-x { opacity: 0; }
+  .pp-pill:hover .pp-pill-x,
+  .pp-pill-x:focus-visible { opacity: 1; }
 }
 .pp-pill-x:hover { opacity: 1; background: var(--bg-active); }
 .is-mobile .pp-pill { padding: var(--space-1) var(--space-3); }

@@ -11,6 +11,8 @@ export const LAYOUT_LAST_KEY = 'tessera:layout:last';
 /** Stylesheets cached by an earlier version. Stylesheets are no longer cached: they would skip the sanitizer. */
 const OLD_THEME_PREFIX = 'tessera:theme:';
 const MAX_VAULTS = 20;
+/** Id of the last active built-in theme, so the start screen can wear its colors and fonts. */
+export const LAST_THEME_KEY = 'tessera:last-theme';
 
 // The same patterns as the inline script: nothing else can reach a `data-` attribute from here.
 const SAFE_KEY = /^[a-z][a-zA-Z]{1,30}$/;
@@ -96,4 +98,19 @@ function forgetOldEntries(): void {
   } catch {
     // Unavailable storage has nothing to forget.
   }
+}
+
+/**
+ * Remembers which built-in theme was active, by id only. A theme from a vault or the Obsidian
+ * config is untrusted, so it clears the entry and the start screen shows no colors for it.
+ */
+export function cacheLastTheme(themeKey: string): void {
+  const id = themeKey.startsWith('builtin:') ? themeKey.slice('builtin:'.length) : null;
+  write(LAST_THEME_KEY, id && /^[a-z0-9-]{1,40}$/.test(id) ? id : null);
+}
+
+/** The remembered built-in theme id, or null when none is stored or the catalog does not know it. */
+export function readLastBuiltinTheme(isBuiltin: (id: string) => boolean): string | null {
+  const id = read<unknown>(LAST_THEME_KEY);
+  return typeof id === 'string' && /^[a-z0-9-]{1,40}$/.test(id) && isBuiltin(id) ? id : null;
 }

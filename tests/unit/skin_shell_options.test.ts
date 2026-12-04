@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'solid-js/web';
 import { applyLayout, defaultLayout, mergeLayout } from '@/core/skin/layout';
 import type { App } from '@/core/app';
 import { watchModule } from '@/features/skin/shell/index';
 import { collectLegends, tabKeyPrefix } from '@/features/skin/shell/keyLegends';
-import { cursorFigures, formatSaveAge, LatencyRing, saveAgeRefreshMs, sparkHeights } from '@/features/skin/shell/readoutModel';
+import { cursorFigures, formatSaveAge, LatencyRing, saveAgeRefreshMs, sparkHeights, vaultFigures } from '@/features/skin/shell/readoutModel';
 import { mosaicTiles, MAX_TILES, pruneVaultSummaries, readVaultSummary, summarizeNotes } from '@/features/skin/shell/vaultMosaic';
+import { SuggestRow } from '@/features/core/suggestRows';
 
 const DAY = 86_400_000;
 
@@ -172,5 +174,39 @@ describe('vault mosaic summary', () => {
     const tiles = mosaicTiles({ v: 1, at: 0, total: 1, groups: [[1_000_000_000, 0, 0], [5, 5, 5]] });
     expect(tiles.length).toBeLessThanOrEqual(MAX_TILES);
     expect(mosaicTiles({ v: 1, at: 0, total: 2, groups: [[1, 1, 0]] }, 1e9).length).toBe(2);
+  });
+});
+
+describe('readout vault figures', () => {
+  it('counts unique directed links between distinct vault notes', () => {
+    const links = new Map([
+      ['a.md', new Map([['b.md', 4], ['c.md', 2], ['a.md', 1], ['image.png', 3], ['missing.md', 1]])],
+      ['b.md', new Map([['a.md', 2]])],
+      ['removed.md', new Map([['a.md', 1]])],
+    ]);
+    expect(vaultFigures(['a.md', 'b.md', 'c.md'], links)).toEqual({ notes: 3, links: 3 });
+    expect(vaultFigures([], links)).toEqual({ notes: 0, links: 0 });
+    expect(vaultFigures(['c.md'], links)).toEqual({ notes: 1, links: 0 });
+  });
+});
+
+describe('command category prefixes', () => {
+  it('preserves the title and fuzzy matches across the category boundary', () => {
+    const host = document.createElement('div');
+    const dispose = render(() => SuggestRow({ title: 'Editor: Toggle bold', category: true, ranges: [[0, 2], [6, 10], [15, 19]] }), host);
+    expect(host.querySelector('.sg-row-title')?.textContent).toBe('Editor: Toggle bold');
+    expect(host.querySelector('.sg-row-category')?.textContent).toBe('Editor: ');
+    expect([...host.querySelectorAll('mark')].map((el) => el.textContent).join('')).toBe('Ed: Tobold');
+    dispose();
+  });
+
+  it('leaves uncategorized commands and other picker titles alone', () => {
+    for (const props of [{ title: 'Open command palette', category: true }, { title: 'Notes: Monday' }]) {
+      const host = document.createElement('div');
+      const dispose = render(() => SuggestRow(props), host);
+      expect(host.querySelector('.sg-row-category')).toBeNull();
+      expect(host.querySelector('.sg-row-title')?.textContent).toBe(props.title);
+      dispose();
+    }
   });
 });

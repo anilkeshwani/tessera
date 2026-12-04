@@ -1,11 +1,12 @@
 import { createEffect, createMemo, createSignal, on, untrack, type Accessor } from 'solid-js';
 import { reconcile } from 'solid-js/store';
 import type { App } from '@/core/app';
-import { cacheLayout, vaultCacheId } from '@/core/skin/bootCache';
+import { cacheLastTheme, cacheLayout, vaultCacheId } from '@/core/skin/bootCache';
 import { applyLayout, LAYOUT_KEYS, LAYOUT_OPTIONS, mergeLayout, parseLayout, type LayoutKey, type SkinLayout } from '@/core/skin/layout';
 import { disposeSkinModules, ensureSkinModules } from '@/features/skin';
 import { loadBundledFont } from '@/ui/fonts';
 import { prepareCss } from './css';
+import { START_THEME_ID } from './startTheme';
 import { LAYOUT_LABELS } from './layoutLabels';
 import { discoverThemes, forcedModeOf, type ThemeInfo } from './themes';
 
@@ -97,6 +98,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
     const on: Record<string, string> = {};
     for (const k of LAYOUT_KEYS) if (layout[k] !== LAYOUT_OPTIONS[k][0]) on[k] = layout[k];
     cacheLayout(vaultCacheId(app.fs), on);
+    cacheLastTheme(key);
   }
 
   async function show(key: string): Promise<void> {
@@ -106,6 +108,8 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
     if (disposed || t !== token) return;
     for (const family of info(key)?.fonts ?? []) void loadBundledFont(family);
     if (el.theme.textContent !== css) el.theme.textContent = css;
+    // The start screen's borrowed theme has done its job once the open vault's own is in place.
+    document.getElementById(START_THEME_ID)?.remove();
     // CSS and layout change together, and a stale preview cannot win: both sit behind the token check.
     showLayout(key);
   }

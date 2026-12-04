@@ -6,6 +6,7 @@ import { platform } from '@/platform/platform';
 import type { App } from '@/core/app';
 import { inlinePreview } from './inline';
 import { blockField } from './blocks';
+import { footnoteNumbers } from './footnoteNumbers';
 import { backlinksFooter } from './backlinksFooter';
 import { ctxOf, touches } from './context';
 import { installHoverPreview } from '../render/hover';
@@ -97,7 +98,7 @@ const hoverPlugin = ViewPlugin.define((view) => {
 
 /** Everything live preview adds on top of the source editor. */
 export function livePreview(): Extension {
-  return [embedEditing(), blockField, inlinePreview, typedLinkLabels, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
+  return [embedEditing(), blockField, footnoteNumbers, inlinePreview, typedLinkLabels, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
 }
 
 /** Link handling that source mode keeps: Mod+click opens links. */

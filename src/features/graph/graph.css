@@ -1,4 +1,16 @@
 /* Graph view. Colors read by the renderers come from the --gr-* variables, so themes can restyle the graph. */
+
+/* Ground and caption tokens. Transparent colors and no captions leave the default graph as it was. */
+:where(:root) {
+  --gr-grid-color: transparent;
+  --gr-grid-size: 48px;
+  --gr-dot-color: transparent;
+  --gr-dot-size: 24px;
+  --gr-node-radius: 0px;
+  --gr-captions: 0;
+  --gr-caption-spacing: 0px;
+}
+
 .gr-view {
   --gr-bg: var(--bg-primary);
   --gr-node: var(--text-muted);
@@ -20,6 +32,9 @@
   min-height: 0;
   overflow: hidden;
   background:
+    radial-gradient(circle, var(--gr-dot-color) 1.2px, transparent 1.7px) 0 0 / var(--gr-dot-size) var(--gr-dot-size),
+    linear-gradient(to right, var(--gr-grid-color) 1px, transparent 1px) 0 0 / var(--gr-grid-size) var(--gr-grid-size),
+    linear-gradient(to bottom, var(--gr-grid-color) 1px, transparent 1px) 0 0 / var(--gr-grid-size) var(--gr-grid-size),
     radial-gradient(120% 90% at 50% 45%, var(--bg-primary) 55%, var(--bg-secondary) 100%);
   font-family: var(--font-interface);
   font-size: var(--font-size-ui);

@@ -127,10 +127,27 @@ async function command(page: Page, id: string): Promise<void> {
   expect(await page.evaluate((key) => window.__tessera!.commands.execute(key), id), `Command ${id} is available`).toBe(true);
 }
 
+const OVERLAYS = '.modal-settings, .modal-container, .suggest-input';
+
+/** Closes dialogs and the palette; a click on the page first gives Escape a focused target. */
+async function closeOverlays(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (await page.locator(OVERLAYS).count() === 0) return;
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    if (attempt === 2) await page.mouse.click(720, 880).catch(() => undefined);
+  }
+  await expect(page.locator(OVERLAYS)).toHaveCount(0);
+}
+
+let leftWidth = 0;
+
 async function mainScreen(page: Page): Promise<void> {
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.modal-settings, .suggest-input')).toHaveCount(0);
+  await closeOverlays(page);
+  await page.evaluate((width) => {
+    const ws = window.__tessera!.workspace as unknown as { setSidebarWidth?: (side: 'left', width: number) => void };
+    if (width && ws.setSidebarWidth) ws.setSidebarWidth('left', width);
+  }, leftWidth);
   await page.evaluate(async (path) => {
     const app = window.__tessera!;
     await app.workspace.openFile(path, { state: { mode: 'live', scroll: 0, cursor: 0 } });
@@ -155,6 +172,7 @@ for (const theme of THEMES) {
       const skipped: string[] = [];
       try {
         await boot(page);
+        leftWidth = await page.evaluate(() => (window.__tessera!.workspace as unknown as { sidebars?: { left?: { width?: number } } }).sidebars?.left?.width ?? 0);
         await page.evaluate(() => window.__tessera!.ui.openSettings('themes'));
         await expect(page.locator('[data-theme-key="builtin:paper"]')).toBeAttached();
         const available = await page.locator('[data-theme-key]').evaluateAll((els) => els.map((el) => el.getAttribute('data-theme-key')));
@@ -217,9 +235,59 @@ for (const theme of THEMES) {
         await shot('graph', async () => {
           await mainScreen(page);
           await command(page, 'graph:open');
-          await expect(page.locator('.gr-view .gr-status')).toContainText('60 nodes', { timeout: 20_000 });
-          await expect(page.locator('.gr-view .gr-settling')).toHaveCount(0, { timeout: 30_000 });
-          await expect(page.locator('.gr-view canvas').first()).toBeVisible();
+          await expect(page.locator('.gr-view:not(.is-local) .gr-status')).toContainText('60 nodes', { timeout: 20_000 });
+          await expect(page.locator('.gr-view:not(.is-local) .gr-settling')).toHaveCount(0, { timeout: 30_000 });
+          await expect(page.locator('.gr-view:not(.is-local) canvas').first()).toBeVisible();
+        });
+        await shot('graph-local', async () => {
+          await mainScreen(page);
+          await page.evaluate(() => window.__tessera!.workspace.toggleSidebar('left', false));
+          await command(page, 'graph:open-local');
+          const local = page.locator('.gr-view.is-local').first();
+          await expect(local).toBeVisible();
+          await expect(local.locator('.gr-status')).toContainText('nodes', { timeout: 20_000 });
+          await expect(local.locator('.gr-settling')).toHaveCount(0, { timeout: 30_000 });
+          await page.waitForTimeout(800);
+        });
+        // The local graph opened in a split; close it so later screens keep a single pane group.
+        await page.evaluate(() => window.__tessera!.commands.execute('workspace:close')).catch(() => undefined);
+        await shot('graph-mosaic', async () => {
+          if (theme !== 'builtin:mosaic') return false;
+          await mainScreen(page);
+          await command(page, 'graph:open');
+          await expect(page.locator('.gr-view:not(.is-local) .gr-status')).toContainText('60 nodes', { timeout: 20_000 });
+          await expect(page.locator('.gr-view:not(.is-local) .gr-settling')).toHaveCount(0, { timeout: 30_000 });
+          const toggle = page.locator('.gr-mosaic-toggle button', { hasText: 'Mosaic' });
+          if (await toggle.count() === 0) return false;
+          await toggle.click();
+          await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+          // The tiles glide to their cells over the settle duration.
+          await page.waitForTimeout(1500);
+        });
+        await shot('graph-mosaic-zoomed', async () => {
+          if (theme !== 'builtin:mosaic') return false;
+          const view = page.locator('.gr-view:not(.is-local)').first();
+          if (await view.locator('.gr-mosaic-toggle button[aria-pressed="true"]', { hasText: 'Mosaic' }).count() === 0) return false;
+          const box = await view.boundingBox();
+          if (!box) return false;
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -120);
+          await page.waitForTimeout(600);
+        });
+        await shot('search-wide', async () => {
+          await mainScreen(page);
+          const widened = await page.evaluate(() => {
+            const ws = window.__tessera!.workspace as unknown as { setSidebarWidth?: (side: 'left', width: number) => void };
+            if (!ws.setSidebarWidth) return false;
+            ws.setSidebarWidth('left', 640);
+            return true;
+          });
+          if (!widened) return false;
+          await command(page, 'global-search:open');
+          await page.locator('.sr-input-field').fill('salinity');
+          await page.locator('.sr-input-field').press('Enter');
+          await expect(page.locator('.sr-summary')).toContainText('60 files', { timeout: 20_000 });
+          await expect(page.locator('.sr-match mark').first()).toBeVisible();
         });
         await shot('settings', async () => {
           await mainScreen(page);

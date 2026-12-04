@@ -1,7 +1,7 @@
 import { createEffect, createRoot, createSignal, For, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { wsOf } from '@/ui/shell/leafMenu';
-import { cursorFigures, formatSaveAge, LatencyRing, saveAgeRefreshMs, sparkHeights, type CursorFigures } from './readoutModel';
+import { cursorFigures, formatSaveAge, LatencyRing, saveAgeRefreshMs, sparkHeights, vaultFigures, type CursorFigures, type VaultFigures } from './readoutModel';
 
 const fmt = new Intl.NumberFormat();
 const SPARK_BARS = 12;
@@ -11,6 +11,7 @@ const RENDER_MS = 250;
 interface Figures {
   cursor: CursorFigures | null;
   links: number | null;
+  vault: VaultFigures | null;
   latency: number | null;
   spark: number[];
   saved: { figure: string; unit: string } | null;
@@ -51,7 +52,7 @@ export function startLatencyProbe(ring: LatencyRing, onSample: () => void, targe
 export function installReadout(app: App): () => void {
   const ws = wsOf(app);
   const ring = new LatencyRing(60);
-  const [figs, setFigs] = createSignal<Figures>({ cursor: null, links: null, latency: null, spark: [], saved: null });
+  const [figs, setFigs] = createSignal<Figures>({ cursor: null, links: null, vault: null, latency: null, spark: [], saved: null });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastRender = 0;
   let timerDue = 0;
@@ -65,6 +66,10 @@ export function installReadout(app: App): () => void {
     return {
       cursor: ed ? cursorFigures(ed.cm.state) : null,
       links: cache ? cache.links.length + cache.embeds.length : null,
+      // Without a note (graph, search, empty tab) the band reports the vault instead.
+      vault: path
+        ? null
+        : vaultFigures(app.vault.markdownFiles().map((f) => f.path), app.metadata.resolvedLinks),
       latency: latency === null ? null : Math.round(latency),
       spark: sparkHeights(ring.last(SPARK_BARS)),
       saved: mtime ? formatSaveAge(Date.now() - mtime) : null,
@@ -104,6 +109,7 @@ export function installReadout(app: App): () => void {
   offs.push(() => document.removeEventListener('visibilitychange', onVisible));
   offs.push(app.vault.on('modify', dirty));
   offs.push(app.metadata.on('changed', (p) => p === ws.activeFile() && dirty()));
+  offs.push(app.metadata.on('resolved', dirty));
   offs.push(app.commands.on('executed', dirty));
   offs.push(
     createRoot((dispose) => {
@@ -141,6 +147,15 @@ export function installReadout(app: App): () => void {
       <span class="ro-cell">
         <span class="ro-fig">{fmt.format(figs().links!)}</span> {figs().links === 1 ? 'link' : 'links'}
       </span>
+    </Show>
+  ));
+  item('readout:vault', 59, () => (
+    <Show when={figs().vault}>
+      {(v) => (
+        <span class="ro-cell" title="Notes in the vault and unique resolved source-target links between distinct notes">
+          <span class="ro-fig">{fmt.format(v().notes)}</span> {v().notes === 1 ? 'note' : 'notes'} <span class="ro-fig">{fmt.format(v().links)}</span> {v().links === 1 ? 'link' : 'links'}
+        </span>
+      )}
     </Show>
   ));
   item('readout:latency', 61, () => (

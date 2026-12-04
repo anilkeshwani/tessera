@@ -44,6 +44,7 @@ vi.mock('@/features/graph/render/theme', () => ({
         bg: color, line: color, lineHighlight: color, text: color, accent: color,
         note: color, unresolved: color, attachment: color, tag: color,
         linkTypes: [], glazes: Array.from({ length: 9 }, (_, i) => [i / 8, 0, 0, 1]), font: 'sans-serif',
+        nodeRadius: 0, captions: false, captionFont: '12px sans-serif', captionSpacing: 0, captionColor: color,
       };
     }
     dispose() {}

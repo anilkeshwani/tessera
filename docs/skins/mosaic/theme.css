@@ -72,6 +72,13 @@
   --gr-accent: var(--accent);
   --gr-text: var(--text-normal);
   --gr-font: var(--font-interface);
+  /* graph */
+  --gr-dot-color: color-mix(in srgb, var(--text-faint) 45%, transparent);
+  --gr-dot-size: 24px;
+  --gr-node-radius: 3px;
+  --gr-captions: 1;
+  --gr-caption-font: 600 13px var(--font-interface-default);
+  --gr-caption-color: var(--text-muted);
   --diff-add-text: var(--text-success);
   --diff-del-text: var(--text-error);
   --diff-ws-bg: var(--bg-secondary);
@@ -89,6 +96,19 @@
   --chart-6: var(--color-blue);
   --chart-7: var(--color-purple);
   --chart-8: var(--color-pink);
+  /* Mosaic surfaces: properties card, tag dots, folder group panels. */
+  --properties-bg: var(--bg-secondary);
+  --properties-border: 1px solid var(--tile-border);
+  --properties-radius: var(--radius-m);
+  --properties-padding: var(--space-1-5) var(--space-2);
+  --md-properties-bg: var(--bg-secondary);
+  --md-properties-border: 1px solid var(--tile-border);
+  --md-properties-rule: 1px solid var(--tile-border);
+  --md-properties-radius: var(--radius-m);
+  --md-properties-padding: var(--space-1-5) var(--space-2);
+  --tag-dot-display: inline-block;
+  --glaze-tint: 14%;
+  --glaze-tint-edge: 20%;
 }
 
 .theme-light {

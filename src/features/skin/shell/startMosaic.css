@@ -1,0 +1,327 @@
+/*
+ * startScreen: mosaic. A window split in two: the brand and the actions on a tinted side panel,
+ * and on the right the vaults, each with a thumbnail of its notes. The thumbnail has one tile per
+ * note (to scale past MAX_TILES), colored by top-level folder through the chart palette; recent
+ * edits are brightest. vaultMosaic.ts draws it from the summary stored while the vault was open.
+ * A row without a summary keeps its letter tile.
+ */
+:root {
+  --mosaic-tile: 6px;
+  --mosaic-gap: var(--space-0-5);
+  --mosaic-columns: 20;
+  --mosaic-rows: 12;
+  --mosaic-well: var(--bg-tertiary);
+  --start-mosaic-side-width: 21rem;
+  --start-mosaic-height: 36rem;
+  --start-mosaic-side: var(--chrome-bg);
+}
+
+[data-layout-start-screen='mosaic'] .start {
+  background:
+    radial-gradient(60% 70% at 18% 22%, color-mix(in srgb, var(--chart-4) 30%, transparent), transparent),
+    radial-gradient(70% 60% at 72% 95%, color-mix(in srgb, var(--accent) 34%, transparent), transparent),
+    var(--bg-secondary);
+}
+
+[data-layout-start-screen='mosaic'] .start-panel {
+  display: grid;
+  grid-template-columns: var(--start-mosaic-side-width) minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto auto;
+  max-width: calc(var(--line-width) * 1.5);
+  min-height: min(var(--start-mosaic-height), 100%);
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  background: linear-gradient(90deg, var(--start-mosaic-side) var(--start-mosaic-side-width), var(--bg-primary) 0);
+  box-shadow: var(--shadow-l);
+}
+
+[data-layout-start-screen='mosaic'] .start-brand {
+  grid-column: 1;
+  grid-row: 1;
+  align-items: flex-start;
+  align-self: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-10) var(--space-8) 0;
+  text-align: left;
+}
+
+[data-layout-start-screen='mosaic'] .start-brand .tessera-mark {
+  width: calc(var(--space-12) * 2);
+  height: calc(var(--space-12) * 2);
+  margin-bottom: var(--space-8);
+}
+
+[data-layout-start-screen='mosaic'] .start-title {
+  margin: 0;
+  font-family: var(--font-heading, var(--font-interface));
+  font-size: calc(var(--font-size-title) * 2);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+[data-layout-start-screen='mosaic'] .start-sub {
+  display: none;
+}
+
+[data-layout-start-screen='mosaic'] .start-version {
+  display: block;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+}
+
+[data-layout-start-screen='mosaic'] .start-actions {
+  grid-column: 1;
+  grid-row: 2;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
+[data-layout-start-screen='mosaic'] .start-secondary {
+  grid-auto-flow: row;
+  gap: var(--space-2);
+}
+
+[data-layout-start-screen='mosaic'] .start-actions .btn {
+  justify-content: flex-start;
+  height: var(--space-10);
+}
+
+[data-layout-start-screen='mosaic'] .start-actions .start-primary {
+  height: var(--space-10);
+  font-size: var(--font-size-ui);
+}
+
+[data-layout-start-screen='mosaic'] .start-recent {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-10) var(--space-8) 0;
+}
+
+[data-layout-start-screen='mosaic'] .start-recent-head {
+  display: block;
+}
+
+[data-layout-start-screen='mosaic'] .start-recent-prefix {
+  display: none;
+}
+
+[data-layout-start-screen='mosaic'] .start-recent-title {
+  margin: 0 0 var(--space-1);
+  color: var(--text-normal);
+  font-family: var(--font-heading, var(--font-interface));
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-strong);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+[data-layout-start-screen='mosaic'] .start-recent-title::first-letter {
+  text-transform: uppercase;
+}
+
+[data-layout-start-screen='mosaic'] .start-lede {
+  display: block;
+  margin: 0 0 var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+}
+
+[data-layout-start-screen='mosaic'] .start-list {
+  gap: var(--space-1-5);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault {
+  display: grid;
+  grid-template-columns: auto max-content max-content minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-4);
+  row-gap: var(--space-0-5);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-l);
+}
+
+[data-layout-start-screen='mosaic'] .start-vault + .start-vault {
+  border-top-color: transparent;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault:hover,
+[data-layout-start-screen='mosaic'] .start-vault:focus-visible {
+  border-color: var(--tile-border);
+}
+
+[data-layout-start-screen='mosaic'] .start-vault:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-tile,
+[data-layout-start-screen='mosaic'] .start-mosaic {
+  grid-column: 1;
+  grid-row: 1 / 4;
+  align-self: center;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault:has(.start-mosaic > i) .start-vault-tile,
+[data-layout-start-screen='mosaic'] .start-mosaic:empty {
+  display: none;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-text {
+  display: contents;
+}
+
+/* The full name wraps instead of truncating; the thumbnail already takes the row's width. */
+[data-layout-start-screen='mosaic'] .start-vault-name {
+  grid-column: 2 / 5;
+  grid-row: 1;
+  font-family: var(--font-heading, var(--font-interface));
+  font-weight: var(--font-weight-strong);
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-meta {
+  grid-column: 2 / 5;
+  grid-row: 2;
+  color: var(--text-muted);
+  font-family: var(--font-mono, var(--font-interface));
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-count,
+[data-layout-start-screen='mosaic'] .start-vault-when {
+  grid-row: 3;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+  white-space: nowrap;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-count {
+  grid-column: 2;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-when {
+  grid-column: 3;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault:not([data-notes]) .start-vault-when {
+  grid-column: 2;
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-when.is-opening {
+  color: var(--text-accent);
+}
+
+[data-layout-start-screen='mosaic'] .start-vault-remove {
+  grid-column: 5;
+  grid-row: 1 / 4;
+  align-self: center;
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic {
+  display: grid;
+  grid-template-columns: repeat(var(--mosaic-columns), var(--mosaic-tile));
+  grid-auto-rows: var(--mosaic-tile);
+  align-content: start;
+  gap: var(--mosaic-gap);
+  box-sizing: content-box;
+  overflow: hidden;
+  width: calc(var(--mosaic-columns) * (var(--mosaic-tile) + var(--mosaic-gap)) - var(--mosaic-gap));
+  height: calc(var(--mosaic-rows) * (var(--mosaic-tile) + var(--mosaic-gap)) - var(--mosaic-gap));
+  padding: var(--space-1-5);
+  border-radius: var(--radius-m);
+  background: var(--mosaic-well);
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic i {
+  border-radius: calc(var(--mosaic-tile) / 4);
+  background: var(--chart-1);
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='1'] { background: var(--chart-2); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='2'] { background: var(--chart-3); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='3'] { background: var(--chart-4); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='4'] { background: var(--chart-5); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='5'] { background: var(--chart-6); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='6'] { background: var(--chart-7); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='7'] { background: var(--chart-8); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-age='1'] { opacity: 0.6; }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-age='2'] { opacity: 0.32; }
+
+[data-layout-start-screen='mosaic'] .start-foot {
+  display: flex;
+  grid-column: 2;
+  grid-row: 2;
+  align-items: center;
+  padding: var(--space-4) var(--space-8) var(--space-8);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+}
+
+[data-layout-start-screen='mosaic'] .start-foot-version {
+  display: none;
+}
+
+[data-layout-start-screen='mosaic'] .start-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+[data-layout-start-screen='mosaic'] .start-status {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  padding: var(--space-2) var(--space-8) var(--space-4);
+  margin: 0;
+  background: var(--bg-primary);
+}
+
+@media (max-width: 700px) {
+  [data-layout-start-screen='mosaic'] .start-panel {
+    display: block;
+    background: var(--bg-primary);
+  }
+
+  [data-layout-start-screen='mosaic'] .start-brand,
+  [data-layout-start-screen='mosaic'] .start-actions,
+  [data-layout-start-screen='mosaic'] .start-recent,
+  [data-layout-start-screen='mosaic'] .start-foot {
+    padding-inline: var(--space-4);
+  }
+
+  [data-layout-start-screen='mosaic'] .start-brand {
+    background: var(--start-mosaic-side);
+    padding-bottom: var(--space-4);
+  }
+
+  [data-layout-start-screen='mosaic'] .start-actions {
+    background: var(--start-mosaic-side);
+  }
+
+  [data-layout-start-screen='mosaic'] .start-vault {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  [data-layout-start-screen='mosaic'] .start-vault-name,
+  [data-layout-start-screen='mosaic'] .start-vault-meta {
+    grid-column: 2;
+  }
+
+  [data-layout-start-screen='mosaic'] .start-vault-count,
+  [data-layout-start-screen='mosaic'] .start-vault-when {
+    grid-column: 2;
+    grid-row: auto;
+  }
+
+  [data-layout-start-screen='mosaic'] .start-vault-remove {
+    grid-column: 3;
+  }
+}

@@ -78,6 +78,21 @@
   box-shadow: var(--focus-ring);
 }
 
+/* Parts that only the start screen layouts show (src/features/skin/shell/start*.css). */
+.start-version,
+.start-readout,
+.start-foot,
+.start-lede,
+.start-hint,
+.start-leader,
+.start-keys {
+  display: none;
+}
+
+.start-recent-head {
+  display: contents;
+}
+
 /* Recent vaults */
 .start-recent {
   margin-top: var(--space-8, 32px);

@@ -222,34 +222,36 @@
 
 .toggle {
   position: relative;
-  width: 36px;
-  height: 22px;
+  width: var(--toggle-width);
+  height: var(--toggle-height);
   padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--border-strong);
+  border: var(--toggle-border-width) solid var(--toggle-off-border);
+  border-radius: var(--toggle-radius);
+  background: var(--toggle-off-bg);
   flex: none;
   transition: background-color var(--duration) var(--ease);
 }
 
 .toggle.is-on {
-  background: var(--accent);
+  border-color: var(--toggle-on-border);
+  background: var(--toggle-on-bg);
 }
 
 .toggle-knob {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-  background: var(--toggle-knob);
+  top: calc(var(--toggle-pad) - var(--toggle-border-width));
+  left: calc(var(--toggle-pad) - var(--toggle-border-width));
+  width: var(--toggle-knob-size);
+  height: var(--toggle-knob-size);
+  border-radius: var(--toggle-knob-radius);
+  background: var(--toggle-off-knob);
   box-shadow: var(--elevation-1);
   transition: transform var(--duration) var(--ease);
 }
 
 .toggle.is-on .toggle-knob {
-  transform: translateX(14px);
+  background: var(--toggle-on-knob);
+  transform: translateX(calc(var(--toggle-width) - var(--toggle-knob-size) - 2 * var(--toggle-pad)));
 }
 
 .slider-wrap {
@@ -334,6 +336,8 @@
 
 .setting-heading {
   margin: var(--space-6) 0 var(--space-1);
+  padding-bottom: var(--section-header-pad);
+  border-bottom: var(--section-header-rule);
   font-size: var(--font-size-ui-large);
   font-weight: var(--font-weight-strong);
 }
