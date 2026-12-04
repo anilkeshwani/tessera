@@ -23,6 +23,15 @@ export function localTarget(value: string): string | null {
   return s.replace(/\\([ ()[\]])/g, '$1');
 }
 
+export function* referenceDefinitions(text: string): Generator<{ from: number; to: number; value: string; angle: boolean }> {
+  for (const m of text.matchAll(/^([ \t]*\[(?:\\[^\r\n]|[^\]\\\r\n])+\]:[ \t]*(?:\r?\n[ \t]*)?)(?:<([^>\r\n]+)>|((?:\\[^\r\n]|[^\s\\])+))/gm)) {
+    const angle = m[2] !== undefined;
+    const value = m[2] ?? m[3];
+    const from = m.index! + m[1].length + (angle ? 1 : 0);
+    yield { from, to: from + value.length, value, angle };
+  }
+}
+
 /** Raw syntax also protects examples inside code, comments and reference definitions. */
 export function rawLinkTargets(text: string): string[] {
   const out: string[] = [];
@@ -42,7 +51,7 @@ export function rawLinkTargets(text: string): string[] {
     }
     if (i > start) out.push(text.slice(start, i));
   }
-  for (const m of text.matchAll(/^\s{0,3}\[[^\]\n]+\]:\s*(?:<([^>\n]+)>|(\S+))/gm)) out.push(m[1] ?? m[2]);
+  for (const definition of referenceDefinitions(text)) out.push(definition.value);
   return out;
 }
 
@@ -69,11 +78,12 @@ export function sourceReferences(text: string, kind: 'markdown' | 'canvas' | 'da
     if (kind === 'canvas') {
       const data: unknown = JSON.parse(text);
       if (!data || typeof data !== 'object' || !Array.isArray((data as { nodes?: unknown }).nodes)) throw new Error('Invalid canvas.');
-      for (const node of (data as { nodes: { type?: string; file?: string }[] }).nodes) {
+      for (const node of (data as { nodes: { type?: string; file?: string; background?: string }[] }).nodes) {
         if (node.type === 'file') {
           if (typeof node.file !== 'string') throw new Error('Invalid canvas file node.');
           paths.push(node.file);
         }
+        if (node.type === 'group' && typeof node.background === 'string') paths.push(node.background);
       }
     } else if (kind === 'database') paths.push(...dataTargets(text, formulas));
     else if (kind === 'css') {
