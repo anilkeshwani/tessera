@@ -1,20 +1,36 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './harness';
 import { boot, seed } from './panes_harness';
+import { isMobile } from './qa_helpers';
 
 const picker = (page: Page) => page.getByRole('combobox', { name: /^Graph preset:/ });
 const pane = (page: Page) => page.locator('.gs-pane');
+/** On phones the settings pane lives in the right drawer, opened from the graph's corner button. */
+async function openPane(page: Page) {
+  // After a reload the body gains its phone class only once the shell has mounted.
+  await page.locator('.gr-view:not(.is-compact)').first().waitFor();
+  if (!(await isMobile(page)) || (await page.locator('.mb-drawer.is-right.is-open .gs-pane').count())) return;
+  await page.locator('.gr-view:not(.is-compact) .gr-corner-btn[aria-label="Graph settings"]').click();
+  await expect(page.locator('.mb-drawer.is-right.is-open .gs-pane')).toBeVisible();
+  await page.waitForTimeout(450);
+}
 async function start(page: Page) {
   await boot(page);
   await seed(page, { 'Sable.md': '# Sable\n\n[[Lumen]] #sky\n', 'Lumen.md': '# Lumen\n\n[[Sable]]\n', 'Alone.md': '# Alone\n' });
   await page.evaluate(() => window.__tessera!.workspace.openView('graph'));
+  await openPane(page);
   await expect(picker(page)).toBeVisible();
   await expect(page.locator('.gr-status').first()).toContainText('nodes');
   await picker(page).selectOption('builtin:notes');
 }
+/** A menu entry: a popup menuitem on desktop, a bottom sheet row on phones. */
+async function entry(page: Page, label: string) {
+  return (await isMobile(page)) ? page.locator('.sheet-row').filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) : page.getByRole('menuitem', { name: label, exact: true });
+}
 async function menu(page: Page, label: string) {
+  await openPane(page);
   await pane(page).getByRole('button', { name: 'Preset actions' }).click();
-  await page.getByRole('menuitem', { name: label, exact: true }).click();
+  await (await entry(page, label)).click();
 }
 async function nameDialog(page: Page, title: string, name: string, action: string) {
   const dialog = page.getByRole('dialog', { name: title });
@@ -23,6 +39,7 @@ async function nameDialog(page: Page, title: string, name: string, action: strin
   await expect(dialog).toHaveCount(0);
 }
 async function selected(page: Page, name: string) {
+  await openPane(page);
   await expect(picker(page)).toHaveAttribute('aria-label', `Graph preset: ${name}`);
 }
 const stored = (page: Page) => page.evaluate(async () => JSON.parse(await window.__tessera!.fs.readText('.tessera/graph-presets.json')));
@@ -43,6 +60,7 @@ test('recovers a failed preset read before saving a default', async ({ app: page
     };
     app.workspace.openView('graph');
   });
+  await openPane(page);
   await expect(pane(page).getByText('Could not load presets.', { exact: true })).toBeVisible();
   await expect(page.locator('.gr-status').first()).toContainText('nodes');
   expect((await stored(page)).presets.map((p: any) => p.id)).toEqual(['preset:sky']);
@@ -174,16 +192,20 @@ test('saves, switches, updates, renames, duplicates, exports, imports and restor
   await menu(page, 'Set as default for new global graph tabs');
   await expect.poll(async () => (await stored(page)).defaults.global).toBe(importedId);
   await page.evaluate(() => window.__tessera!.workspace.openView('graph', { target: 'tab' }));
+  await openPane(page);
   await selected(page, 'Imported stars');
   await expect(picker(page)).toHaveValue(importedId);
   await page.evaluate(() => window.__tessera!.workspace.openView('localgraph', { target: 'tab', state: { center: 'Sable.md' } }));
+  await openPane(page);
   await expect(pane(page).locator('.gs-target')).toContainText('Local graph');
   await picker(page).selectOption('builtin:tags');
   await menu(page, 'Set as default for new local graph tabs');
   await expect.poll(async () => (await stored(page)).defaults.local).toBe('builtin:tags');
   await page.evaluate(() => window.__tessera!.workspace.openView('localgraph', { target: 'tab', state: { center: 'Lumen.md' } }));
+  await openPane(page);
   await selected(page, 'Tags and notes');
   await page.evaluate(() => window.__tessera!.workspace.openView('graph', { target: 'tab' }));
+  await openPane(page);
   await selected(page, 'Imported stars');
   await pane(page).getByPlaceholder('Search files').fill('Sable');
   await selected(page, 'Imported stars (modified)');
@@ -195,6 +217,7 @@ test('saves, switches, updates, renames, duplicates, exports, imports and restor
   });
   await page.reload();
   await page.waitForSelector('.ws-root');
+  await openPane(page);
   await expect(picker(page)).toHaveValue(importedId);
   await selected(page, 'Imported stars (modified)');
   await expect(pane(page).getByPlaceholder('Search files')).toHaveValue('Sable');
@@ -221,15 +244,21 @@ test('saves, switches, updates, renames, duplicates, exports, imports and restor
   await page.evaluate(() => window.__tessera!.commands.execute('graph:preset-apply'));
   await expect(page.getByPlaceholder('Apply graph preset')).toBeVisible();
   await page.keyboard.press('Escape');
+  // The corner button sits under the phone drawer, so close the drawer first.
+  if (await isMobile(page)) await page.locator('.mb-backdrop').click({ position: { x: 30, y: 600 } });
   await page.getByRole('button', { name: 'Graph presets', exact: true }).last().click();
-  await expect(page.getByRole('menuitem', { name: 'Apply preset...', exact: true })).toBeVisible();
+  await expect(await entry(page, 'Apply preset...')).toBeVisible();
   await page.keyboard.press('Escape');
 });
 
 test('validates pasted JSON and keeps built-in presets read-only', async ({ app: page }) => {
   await start(page);
   await pane(page).getByRole('button', { name: 'Preset actions' }).click();
-  for (const name of ['Update', 'Rename', 'Delete']) await expect(page.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  for (const name of ['Update', 'Rename', 'Delete']) {
+    const item = await entry(page, name);
+    if (await isMobile(page)) await expect(item).toBeDisabled();
+    else await expect(item).toHaveAttribute('aria-disabled', 'true');
+  }
   await page.keyboard.press('Escape');
   await menu(page, 'Import preset...');
   const dialog = page.getByRole('dialog', { name: 'Import graph preset' });
@@ -274,7 +303,8 @@ test('keeps an idle local graph stable while persisting its layout', async ({ ap
   expect(await page.evaluate(() => (document.querySelector('.gr-view.is-local:not(.is-compact)') as any).__graph.version)).toBe(version);
 });
 
-for (const reducedMotion of ['reduce', 'no-preference'] as const) test(`restores camera and pinned targets with motion=${reducedMotion}`, async ({ app: page }) => {
+for (const reducedMotion of ['reduce', 'no-preference'] as const) test(`restores camera and pinned targets with motion=${reducedMotion}`, async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'drives mouse drag and wheel on the canvas; the phone canvas is behind the settings drawer and uses touch gestures');
   test.setTimeout(60_000);
   await page.emulateMedia({ reducedMotion });
   await start(page);

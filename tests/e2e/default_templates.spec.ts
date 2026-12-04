@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
 import { boot, closeOverlays, pickTheme } from './skin_acceptance_support';
 import { read, seed } from './databases_helpers';
+import { contextMenu, pickMenu } from './qa_helpers';
 
 test.use({ timezoneId: 'Europe/Berlin', locale: 'en-US' });
 
@@ -104,8 +105,8 @@ test('creates matching and nonmatching notes through the command, switcher and u
 test('uses folder rules from the explorer context menu and new-note button', async ({ app: page }) => {
   await start(page);
   await page.evaluate(() => window.__tessera!.workspace.revealPane('file-explorer'));
-  await page.locator('.fx-row[data-path="Projects"]').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'New note', exact: true }).click();
+  await contextMenu(page, page.locator('.fx-row[data-path="Projects"]'));
+  await pickMenu(page, 'New note');
   await expect.poll(() => active(page)).toBe('Projects/Untitled.md');
   expect(await read(page, 'Projects/Untitled.md')).toContain('Folder text');
   await page.keyboard.press('Escape');

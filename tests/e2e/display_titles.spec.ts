@@ -1,5 +1,6 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, ORIGIN } from './harness';
+import { contextMenu, isMobile, pickMenu, showExplorer } from './qa_helpers';
 
 const NOTES = {
   'Record 01.md': '---\n# Keep this comment\ntitle: "Tide pool atlas" # Keep this too\ncategory: fieldwork\n---\n# Coastal **observations**\n\nShellfish surveys. [[Record 02]] and [[Record 02|Chosen alias]].\n\n',
@@ -26,6 +27,21 @@ async function start(page: Page, source = 'property') {
   if (source !== 'filename') await expect(page.locator('.fx-row[data-path="Record 01.md"] .fx-name')).toHaveText('Tide pool atlas');
 }
 
+/** The phone layout has no tab strip or breadcrumb; its top bar carries the title. */
+async function expectNoteTitle(page: Page, text: string) {
+  if (await isMobile(page)) await expect(page.locator('.mb-title-text')).toHaveText(text);
+  else {
+    await expect(page.locator('.ws-tab-title').filter({ hasText: text })).toBeVisible();
+    await expect(page.locator('.ws-crumb-title')).toHaveText(text);
+  }
+}
+
+async function openRowMenu(page: Page, row: Locator, item: string) {
+  if (await isMobile(page)) await showExplorer(page);
+  await contextMenu(page, row);
+  await pickMenu(page, item);
+}
+
 const reveal = (page: Page, id: string) => page.evaluate((id) => window.__tessera!.workspace.revealPane(id), id);
 const open = (page: Page, path: string) => page.evaluate((path) => window.__tessera!.workspace.openFile(path), path);
 const source = (page: Page, value: 'filename' | 'property' | 'heading' | 'property-heading') => page.evaluate((value) => window.__tessera!.settings.set('files', 'displayTitleSource', value), value);
@@ -36,8 +52,7 @@ test('shows titles on every note surface and updates a visible title', async ({ 
   const row = page.locator('.fx-row[data-path="Record 01.md"]');
   await expect(row).toHaveAttribute('title', 'Record 01.md');
   await open(page, 'Record 01.md');
-  await expect(page.locator('.ws-tab-title').filter({ hasText: 'Tide pool atlas' })).toBeVisible();
-  await expect(page.locator('.ws-crumb-title')).toHaveText('Tide pool atlas');
+  await expectNoteTitle(page, 'Tide pool atlas');
   await expect(page.locator('.cm-content .lp-inline-title')).toHaveText('Tide pool atlas');
   await expect(page).toHaveTitle('Tide pool atlas - Synthetic coast - Tessera');
   await expect(page.locator('.cm-content .internal-link[data-href="Record 02"]').first()).toHaveText('Lantern reef');
@@ -47,10 +62,12 @@ test('shows titles on every note surface and updates a visible title', async ({ 
   const links = page.locator('.md-reading-scroll .internal-link[data-href="Record 02"]');
   await expect(links.first()).toHaveText('Lantern reef');
   await expect(links.last()).toHaveText('Chosen alias');
-  await links.first().hover();
-  await expect(page.locator('.md-hover-card-title')).toHaveText('Lantern reef');
-  await page.keyboard.press('Escape');
-  await page.mouse.move(0, 0);
+  if (!(await isMobile(page))) {
+    await links.first().hover();
+    await expect(page.locator('.md-hover-card-title')).toHaveText('Lantern reef');
+    await page.keyboard.press('Escape');
+    await page.mouse.move(0, 0);
+  }
 
   await reveal(page, 'backlinks');
   await expect(page.locator('.bl .ps-file-name').filter({ hasText: 'Lantern reef' }).first()).toBeVisible();
@@ -89,8 +106,7 @@ test('shows titles on every note surface and updates a visible title', async ({ 
   await expect(page.locator('.md-reading-scroll .internal-link[data-href="Record 02"]').first()).toHaveText('Record 02');
   expect(await page.evaluate(() => window.__tessera!.vault.read('Record 01.md'))).toBe(NOTES['Record 01.md']);
   await page.evaluate(() => window.__tessera!.vault.modify('Record 01.md', '---\ntitle: Updated field guide\n---\n# Coastal observations\n\n[[Record 02]]\n'));
-  await expect(page.locator('.ws-crumb-title')).toHaveText('Updated field guide');
-  await expect(page.locator('.ws-tab-title').filter({ hasText: 'Updated field guide' })).toBeVisible();
+  await expectNoteTitle(page, 'Updated field guide');
   await expect(page).toHaveTitle('Updated field guide - Synthetic coast - Tessera');
   await page.evaluate(() => {
     window.__tessera!.settings.set('files', 'showTitlesForLinks', true);
@@ -103,17 +119,24 @@ test('shows titles on every note surface and updates a visible title', async ({ 
 
 test('renames the file with F2 and edits property and H1 titles separately', async ({ app: page }) => {
   await start(page);
-  await page.locator('.fx-row[data-path="Record 01.md"]').click();
-  await expect(page.locator('.cm-content')).toBeFocused();
-  await page.locator('.fx-list').focus();
-  await page.keyboard.press('F2');
+  const phone = await isMobile(page);
+  if (phone) {
+    // Phones have no F2, so rename through the long-press menu.
+    await showExplorer(page);
+    await contextMenu(page, page.locator('.fx-row[data-path="Record 01.md"]'));
+    await pickMenu(page, /^Rename/);
+  } else {
+    await page.locator('.fx-row[data-path="Record 01.md"]').click();
+    await expect(page.locator('.cm-content')).toBeFocused();
+    await page.locator('.fx-list').focus();
+    await page.keyboard.press('F2');
+  }
   const rename = page.locator('.fx-rename');
   await expect(rename).toHaveValue('Record 01');
   await rename.fill('Renamed record'); await rename.press('Enter');
   const row = page.locator('.fx-row[data-path="Renamed record.md"]');
   await expect(row.locator('.fx-name')).toHaveText('Tide pool atlas');
-  await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Edit title', exact: true }).click();
+  await openRowMenu(page, row, 'Edit title');
   const edit = page.getByRole('textbox', { name: 'Edit title', exact: true });
   await expect(edit).toHaveValue('Tide pool atlas');
   await edit.fill('Tide pool field guide'); await edit.press('Enter');
@@ -121,8 +144,7 @@ test('renames the file with F2 and edits property and H1 titles separately', asy
   expect(await page.evaluate(() => window.__tessera!.vault.read('Renamed record.md'))).toContain('title: "Tide pool field guide" # Keep this too');
   await source(page, 'heading');
   await expect(row.locator('.fx-name')).toHaveText('Coastal observations');
-  await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Edit title', exact: true }).click();
+  await openRowMenu(page, row, 'Edit title');
   await edit.fill('Coastal animals'); await edit.press('Enter');
   await expect(row.locator('.fx-name')).toHaveText('Coastal animals');
   expect(await page.evaluate(() => window.__tessera!.vault.read('Renamed record.md'))).toContain('# Coastal animals\n');
@@ -144,8 +166,7 @@ for (const titleSource of ['property', 'heading'] as const) {
       if (overlap) remote = remote.replace(titleText, 'Remote field guide');
       await expect(row.locator('.fx-name')).toHaveText(titleSource === 'property' ? 'Tide pool atlas' : 'Coastal observations');
       expect(await page.evaluate((path) => window.__tessera!.workspace.leavesForFile(path).length, path)).toBe(0);
-      await row.click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Edit title', exact: true }).click();
+      await openRowMenu(page, row, 'Edit title');
       const edit = page.getByRole('textbox', { name: 'Edit title', exact: true });
       await edit.fill('Coastal field guide');
       await page.evaluate(({ path, remote }) => {
@@ -190,7 +211,7 @@ test('autocomplete uses titles and inserts an alias only when enabled', async ({
     await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('Lantern reef');
     await page.waitForTimeout(100);
     await page.keyboard.press('Enter');
-    expect(await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.getValue())).toContain(insert ? '[[Record 02|Lantern reef]]' : '[[Record 02]]');
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeEditor()!.getValue())).toContain(insert ? '[[Record 02|Lantern reef]]' : '[[Record 02]]');
   }
 });
 
@@ -211,7 +232,7 @@ test('settings and title labels fit all skins in light and dark', async ({ app: 
       }, { themeName, theme });
       await page.waitForTimeout(300);
       await expect(page.locator('.fx-row[data-path="Record 01.md"] .fx-name')).toHaveText('Tide pool atlas');
-      await expect(page.locator('.ws-crumb-title')).toHaveText('Tide pool atlas');
+      await expect(page.locator((await isMobile(page)) ? '.mb-title-text' : '.ws-crumb-title')).toHaveText('Tide pool atlas');
       await page.screenshot({ path: info.outputPath(`display-titles-${themeName.replace(':', '-') || 'default'}-${theme}.png`) });
     }
   }

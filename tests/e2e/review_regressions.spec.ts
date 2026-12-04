@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
 import { boot, pickTheme } from './skin_acceptance_support';
+import { isMobile } from './qa_helpers';
 
 const input = (page: Page) => page.locator('.suggest-input');
 
@@ -65,6 +66,8 @@ test('calendar Undo keeps typing during the trash move in the open editor', asyn
   await day.click();
   await expect(page.locator('.cal-undo-btn')).toBeVisible();
   await expect.poll(() => page.evaluate(() => !!window.__tessera!.workspace.activeEditor())).toBe(true);
+  // Opening the daily note closes the phone drawer that holds the calendar.
+  if (await isMobile(page)) await page.evaluate(() => window.__tessera!.workspace.revealPane('calendar'));
   const path = await page.evaluate(() => window.__tessera!.workspace.activeFile()!);
   await page.evaluate(() => {
     const app = window.__tessera!;
