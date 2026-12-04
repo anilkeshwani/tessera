@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, Index, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, Index, onCleanup, Show, untrack } from 'solid-js';
 import type { App } from '@/core/app';
+import { watchLayout } from '@/core/skin/layout';
 import type { GitStore } from '@/features/git/api';
 import { openDiff } from '@/features/git/diff/open';
 import { relativeDate, shortHash } from '@/features/git/history/format';
@@ -28,10 +29,22 @@ export function dominantCommitFolder(paths: readonly string[], toVaultPath: (pat
   return dominant;
 }
 
+/** Size step of a commit from 1 (one changed path) to 4 (nine or more); an empty commit counts as 1. */
+export function commitLevel(fileCount: number): 1 | 2 | 3 | 4 {
+  if (fileCount >= 9) return 4;
+  if (fileCount >= 4) return 3;
+  return fileCount >= 2 ? 2 : 1;
+}
+
 export default function CommitStrip(props: { app: App; store: GitStore }) {
   const { app, store } = props;
-  useFolderColors(app);
-  const [commits, setCommits] = createSignal<{ commit: GitCommitFiles; folder: string }[]>([]);
+  // Folder colors belong to the Mosaic skin: other themes skip the vault scan and its listeners.
+  const [byFolder, setByFolder] = createSignal(false);
+  onCleanup(watchLayout('folderColor', (value) => setByFolder(value === 'on')));
+  createEffect(() => {
+    if (byFolder()) untrack(() => useFolderColors(app));
+  });
+  const [commits, setCommits] = createSignal<GitCommitFiles[]>([]);
   const [cursor, setCursor] = createSignal(0);
   let strip: HTMLDivElement | undefined;
   const revision = createMemo(() => {
@@ -55,10 +68,7 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
       (rows) => {
         if (!current) return;
         hideTooltip();
-        setCommits(rows.slice(0, 30).map((commit) => ({
-          commit,
-          folder: dominantCommitFolder(commit.paths, (path) => store.toVaultPath(path)),
-        })));
+        setCommits(rows.slice(0, 30));
         setCursor((index) => Math.max(0, Math.min(index, rows.length - 1)));
       },
       () => {
@@ -70,11 +80,16 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
   });
   onCleanup(hideTooltip);
 
-  const label = (commit: GitCommitFiles) => `${commit.subject || '(no message)'} · ${relativeDate(commit.authorDate)}`;
+  const label = (commit: GitCommitFiles) => {
+    const count = commit.paths.length;
+    return `${commit.subject || '(no message)'} · ${count} ${count === 1 ? 'file' : 'files'} · ${relativeDate(commit.authorDate)}`;
+  };
   const open = (commit: GitCommitFiles) => {
     hideTooltip();
     openDiff(app, { request: { kind: 'commit', ref: commit.hash }, title: `${shortHash(commit.hash)} ${commit.subject}` });
   };
+  const glazeIndex = (commit: GitCommitFiles) =>
+    byFolder() ? glazeOf(dominantCommitFolder(commit.paths, (path) => store.toVaultPath(path)), true) : 0;
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const last = commits().length - 1;
@@ -88,7 +103,7 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
         event.preventDefault();
         event.stopPropagation();
         const selected = commits()[next];
-        if (selected) open(selected.commit);
+        if (selected) open(selected);
         return;
       }
       default: return;
@@ -103,7 +118,7 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
     <Show when={commits().length}>
       <div class="cs-head">
         <span class="cs-title">Last {commits().length} commits</span>
-        <span class="cs-note">by folder touched</span>
+        <span class="cs-note">{byFolder() ? 'by folder touched' : 'by files changed'}</span>
       </div>
       <div ref={strip} class="cs-strip" role="toolbar" aria-label="Recent commits, newest first" aria-orientation="horizontal" onKeyDown={onKeyDown}>
         <Index each={commits()}>
@@ -111,25 +126,26 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
             <button
               type="button"
               class="cs-tile"
-              data-glaze={glazeOf(item().folder, true) || undefined}
-              aria-label={label(item().commit)}
+              data-level={commitLevel(item().paths.length)}
+              data-glaze={glazeIndex(item()) || undefined}
+              aria-label={label(item())}
               tabIndex={cursor() === index ? 0 : -1}
               onFocus={(event) => {
                 setCursor(index);
-                showTooltip(event.currentTarget, label(item().commit));
+                showTooltip(event.currentTarget, label(item()));
               }}
               onBlur={hideTooltip}
-              onPointerEnter={(event) => showTooltip(event.currentTarget, label(item().commit), event)}
+              onPointerEnter={(event) => showTooltip(event.currentTarget, label(item()), event)}
               onPointerLeave={hideTooltip}
               onPointerDown={hideTooltip}
-              onClick={() => open(item().commit)}
+              onClick={() => open(item())}
             />
           )}
         </Index>
       </div>
       <div class="cs-dates" aria-hidden="true">
-        <span>{relativeDate(commits()[commits().length - 1].commit.authorDate)}</span>
-        <span>{relativeDate(commits()[0].commit.authorDate)}</span>
+        <span>{relativeDate(commits()[commits().length - 1].authorDate)}</span>
+        <span>{relativeDate(commits()[0].authorDate)}</span>
       </div>
     </Show>
   );

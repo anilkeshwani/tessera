@@ -8,7 +8,7 @@ Open a vault inside a repository or choose Initialize repository in Source contr
 
 ## Source control pane
 
-Run “Git: Open source control” (`git:open`). The pane shows the branch, ahead/behind counts and groups for Merge changes, Staged changes and Changes. Partly staged files appear in both change groups. Click for a diff; double-click to open the note. Row buttons stage, unstage or discard. More actions switches list/tree views.
+Run “Git: Open source control” (`git:open`). The pane shows the branch, ahead/behind counts and groups for Merge changes, Staged changes and Changes. Partly staged files appear in both change groups. Click for a diff; double-click to open the note. Row buttons stage, unstage or discard. More actions switches list/tree views. A strip of the last 30 commits sits below the changes, each square shaded by how many files the commit changed (Mosaic colors it by folder); click a square to open that commit's diff. See [Skins](SKINS.md#commit-strip).
 
 Enter a message and press Command+Enter to commit. With nothing staged, Commit offers to stage everything, including untracked files; accepting remembers that choice. Resolve conflicts, stage the files and choose Continue, or choose Abort.
 

@@ -214,6 +214,11 @@
   --cal-cell-radius: var(--radius-pill);
   --cal-dot-radius: 50%;
   --cal-chip-radius: var(--radius-pill);
+
+  /* commit strip: ink at four tints, square tiles, italic captions like the other labels */
+  --commit-tile-color: var(--text-normal);
+  --commit-tile-radius: 0px;
+  --commit-caption-style: italic;
 }
 
 .theme-light {

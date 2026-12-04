@@ -40,8 +40,6 @@ const runCommand = (app: App, id: string) => {
 
 export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX.Element {
   const { app, store } = props;
-  const [folderColor, setFolderColor] = createSignal(false);
-  onCleanup(watchLayout('folderColor', (value) => setFolderColor(value === 'on')));
   const status = () => store.status();
   const repo = () => store.repo();
   const groups = createMemo(() => groupChanges(status()?.files ?? []));
@@ -488,9 +486,7 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
                 {(r, i) => <Row r={r} i={i} />}
               </VirtualList>
             </Show>
-            <Show when={folderColor()}>
-              <CommitStrip app={app} store={store} />
-            </Show>
+            <CommitStrip app={app} store={store} />
           </Show>
         </Show>
       </Show>

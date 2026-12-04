@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { applyLayout, defaultLayout } from '@/core/skin/layout';
 import type { GitStore } from '@/features/git/api';
-import CommitStrip, { dominantCommitFolder } from '@/features/skin/panes/CommitStrip';
+import CommitStrip, { commitLevel, dominantCommitFolder } from '@/features/skin/panes/CommitStrip';
 import type { GitCommitFiles, GitStatus, NativeGit } from '@/platform/gitNative';
 import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
 
@@ -63,8 +63,8 @@ const commit = (hash: string, paths = ['notes/Pools/a.md']): GitCommitFiles => (
   hash, subject: `Update ${hash}`, authorDate: Math.floor(Date.now() / 1000) - 120, paths,
 });
 
-function mountStrip(logFiles = vi.fn<NativeGit['logFiles']>().mockResolvedValue([])) {
-  applyLayout({ ...defaultLayout(), folderColor: 'on' });
+function mountStrip(logFiles = vi.fn<NativeGit['logFiles']>().mockResolvedValue([]), folderColor: 'on' | 'off' = 'on') {
+  applyLayout({ ...defaultLayout(), folderColor });
   const [status, setStatus] = createSignal({ head: 'head-a' } as GitStatus, { equals: false });
   const store = {
     native: { logFiles }, vaultId: 'synthetic-vault', status,
@@ -84,7 +84,34 @@ function mountStrip(logFiles = vi.fn<NativeGit['logFiles']>().mockResolvedValue(
   return { host, openView, dispose, setHead: (head: string | null) => setStatus({ head } as GitStatus) };
 }
 
+describe('commit level', () => {
+  it('buckets the changed path count into four size steps', () => {
+    expect([0, 1, 2, 3, 4, 8, 9, 40].map(commitLevel)).toEqual([1, 1, 2, 2, 3, 3, 4, 4]);
+  });
+});
+
 describe('commit strip', () => {
+  it('shades tiles by files changed without folder colors outside Mosaic', async () => {
+    const sizes = [1, 3, 8, 9];
+    const rows = sizes.map((size, index) => commit(`hash-${index}`, Array.from({ length: size }, (_, file) => `notes/Pools/${file}.md`)));
+    const { host } = mountStrip(vi.fn().mockResolvedValue(rows), 'off');
+    await vi.waitFor(() => expect(host.querySelectorAll('button')).toHaveLength(4));
+    const tiles = [...host.querySelectorAll('button')];
+    expect(tiles.map((tile) => tile.dataset.level)).toEqual(['1', '2', '3', '4']);
+    expect(tiles.some((tile) => tile.hasAttribute('data-glaze'))).toBe(false);
+    expect(tiles[1].getAttribute('aria-label')).toBe('Update hash-1 · 3 files · 2 min ago');
+    expect(host.querySelector('.cs-note')?.textContent).toBe('by files changed');
+  });
+
+  it('keeps folder colors and levels together in Mosaic', async () => {
+    const { host } = mountStrip(vi.fn().mockResolvedValue([commit('one')]));
+    await vi.waitFor(() => expect(host.querySelectorAll('button')).toHaveLength(1));
+    const tile = host.querySelector('button')!;
+    expect(tile.dataset.glaze).toBe('2');
+    expect(tile.dataset.level).toBe('1');
+    expect(host.querySelector('.cs-note')?.textContent).toBe('by folder touched');
+  });
+
   it('renders at most 30 commits in log order with pinned folder colors and neutral outside commits', async () => {
     const rows = Array.from({ length: 35 }, (_, index) => commit(`hash-${index}`, index === 1 ? ['src/a.ts'] : undefined));
     const logFiles = vi.fn().mockResolvedValue(rows);
@@ -92,7 +119,7 @@ describe('commit strip', () => {
     await vi.waitFor(() => expect(host.querySelectorAll('button')).toHaveLength(30));
     expect(logFiles).toHaveBeenCalledWith('synthetic-vault', { limit: 30 });
     const tiles = host.querySelectorAll('button');
-    expect(tiles[0].getAttribute('aria-label')).toBe('Update hash-0 · 2 min ago');
+    expect(tiles[0].getAttribute('aria-label')).toBe('Update hash-0 · 1 file · 2 min ago');
     expect(tiles[0].dataset.glaze).toBe('2');
     expect(tiles[1].hasAttribute('data-glaze')).toBe(false);
     expect(tiles[29].getAttribute('aria-label')).toContain('Update hash-29');
@@ -121,7 +148,7 @@ describe('commit strip', () => {
       state: { spec: { request: { kind: 'commit', ref: 'first' }, title: 'first Update first' } }, target: undefined,
     });
     tiles[0].dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-    expect(showTooltip).toHaveBeenLastCalledWith(tiles[0], 'Update first · 2 min ago', expect.any(PointerEvent));
+    expect(showTooltip).toHaveBeenLastCalledWith(tiles[0], 'Update first · 1 file · 2 min ago', expect.any(PointerEvent));
     tiles[0].dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
     expect(hideTooltip).toHaveBeenCalled();
   });
