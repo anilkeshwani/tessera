@@ -144,10 +144,7 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
     return [...by].sort((a, b) => FAMILY_ORDER.indexOf(a[0]) - FAMILY_ORDER.indexOf(b[0]));
   });
   const detail = (t: Row) => [t.description, t.author && `by ${t.author}`, t.version && `v${t.version}`].filter(Boolean).join(' · ');
-  // A preview changes the window's own heading, deck and fonts, which moves the cards under a
-  // resting pointer. The browser then reports enter and leave events without any movement, so the
-  // preview would flip back and forth. Only real movement over a card starts a preview, and only a
-  // leave at a new position ends one.
+  // Preview layout changes move cards under a resting pointer. Ignore those synthetic crossings.
   let rest = { x: -1, y: -1 };
   let shown: string | null = null;
   const show = (key: string | null) => {
@@ -155,17 +152,21 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
     shown = key;
     c.preview(key);
   };
-  const move = (key: string) => (e: PointerEvent) => {
+  const move = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || (e.clientX === rest.x && e.clientY === rest.y)) return;
     rest = { x: e.clientX, y: e.clientY };
-    show(key);
+    const card = (e.target as Element).closest<HTMLElement>('.cz-item');
+    show(card?.dataset.themeKey ?? null);
   };
   const leave = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && e.clientX === rest.x && e.clientY === rest.y) return;
     show(null);
   };
+  const blur = () => show(null);
+  window.addEventListener('blur', blur);
+  onCleanup(() => window.removeEventListener('blur', blur));
   return (
-    <div class="cz-picker" data-anchor="themes" onPointerLeave={leave} onPointerCancel={() => show(null)}>
+    <div class="cz-picker" data-anchor="themes" onPointerMove={move} onPointerLeave={leave} onPointerCancel={blur}>
       <p class="settings-muted cz-intro">
         Hover a theme to preview it, then click to keep it. Add your own as <code>{THEMES_DIR}/Name/theme.css</code> or <code>{THEMES_DIR}/Name.css</code>.
       </p>
@@ -182,7 +183,7 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
             <div class="cz-grid" role="list">
               <For each={themes}>
                 {(t) => (
-                  <div class="cz-item" role="listitem" classList={{ 'is-active': c.active() === t.key }} data-theme-key={t.key} onPointerMove={move(t.key)}>
+                  <div class="cz-item" role="listitem" classList={{ 'is-active': c.active() === t.key }} data-theme-key={t.key}>
                     <button type="button" class="cz-card" aria-label={`Use theme ${t.name}`} aria-pressed={c.active() === t.key} onClick={() => c.apply(t.key)}>
                       <Mini theme={t.key ? t : null} swatches={swatchesOf(t.key)} />
                       <span class="cz-card-head">

@@ -547,7 +547,7 @@ test.describe('rows follow the skin in every scope', () => {
     expect(cmds.marks, 'commands marks').toBeGreaterThan(1);
     expect(cmds.flexParents, 'commands marks are not flex items').toBe(0);
     expect(cmds.gaps, 'commands name text has no gaps').toBe(0);
-    await page.screenshot({ path: '/private/tmp/claude-501/s/578021557085/scratchpad/r5-palette-results/instrument-commands.png' });
+    await page.screenshot({ path: test.info().outputPath('instrument-commands.png') });
     // Without a query the category column shows every row's category at one right edge, left of the keycaps.
     await input(page).fill('');
     await page.waitForTimeout(150);

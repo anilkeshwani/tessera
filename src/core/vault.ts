@@ -38,6 +38,7 @@ export class Vault extends Emitter<VaultEvents> {
   private stopWatch?: () => void;
   /** Stats of our own recent writes, used to ignore the watcher echo. */
   private ownWrites = new Map<string, number>();
+  private guardedDeletes = new Set<string>();
   /**
    * Set by the editor's document registry. True for a path whose open buffer has unsaved edits
    * that outlive an external delete, so views keep their tabs open instead of closing them.
@@ -263,6 +264,18 @@ export class Vault extends Emitter<VaultEvents> {
     this.dropSubtree(path);
   }
 
+  /** Trashes unchanged text, restoring it if the disk or caller changes during the move. */
+  async trashIfUnchanged(path: string, text: string, unchanged: () => boolean): Promise<boolean> {
+    const { guardedTrash } = await import('./guardedTrash');
+    if (this.guardedDeletes.has(path)) return false;
+    this.guardedDeletes.add(path);
+    try {
+      return await guardedTrash(this, path, text, unchanged, () => this.dropSubtree(path));
+    } finally {
+      this.guardedDeletes.delete(path);
+    }
+  }
+
   private dropSubtree(path: string, external = false): void {
     const gone = this.subtree(path).sort((a, b) => b.path.length - a.path.length);
     for (const e of gone) {
@@ -292,6 +305,7 @@ export class Vault extends Emitter<VaultEvents> {
     for (const ev of events) {
       if (ev.path.split('/').some((s) => s.startsWith('.'))) continue;
       if (ev.type === 'delete') {
+        if (this.guardedDeletes.has(ev.path)) continue;
         if (this.entries.has(ev.path)) this.dropSubtree(ev.path, true);
         continue;
       }

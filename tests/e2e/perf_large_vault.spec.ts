@@ -299,18 +299,21 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
         const open = performance.now() - t;
         const input = document.querySelector<HTMLInputElement>('.suggest-input')!;
         const keys: number[] = [];
+        const filtering: number[] = [];
         for (const c of query) {
           const k = performance.now();
           input.value += c;
           input.dispatchEvent(new Event('input', { bubbles: true }));
           document.body.getBoundingClientRect();
           keys.push(performance.now() - k);
+          filtering.push(parseFloat(document.querySelector('.suggest-timing')?.textContent ?? 'NaN'));
           await frame();
         }
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         await frame();
         keys.sort((a, b) => a - b);
-        return { open, max: keys[keys.length - 1], median: keys[keys.length >> 1] };
+        filtering.sort((a, b) => a - b);
+        return { open, max: keys[keys.length - 1], median: keys[keys.length >> 1], filterMax: filtering[filtering.length - 1], filterMedian: filtering[filtering.length >> 1] };
       },
       { command, query },
     );
@@ -318,6 +321,7 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
   await page.keyboard.press('Escape');
   row('switcher open', sw.open);
   row('switcher keystroke (max)', sw.max, `median ${sw.median.toFixed(1)}`);
+  row('switcher filtering (max)', sw.filterMax, `median ${sw.filterMedian.toFixed(1)}`);
   const cp = await picker('command-palette:open', 'toggle');
   await page.keyboard.press('Escape');
   row('command palette open', cp.open);

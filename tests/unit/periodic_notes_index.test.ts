@@ -153,9 +153,10 @@ describe('finding existing notes', () => {
 
   it('keeps every note of a period, so removing one leaves the other', () => {
     const settings = { dailyNotes: { format: 'YYYY-MM-DD HHmm', folder: '', template: '', openOnStartup: false } };
-    const f = fakeApp({ '2026-12-04 0000.md': '2026-12-04', '2026-12-04 0930.md': '2026-12-04' }, settings);
+    const f = fakeApp({ '2026-12-04 0930.md': '2026-12-04', '2026-12-04 0000.md': '2026-12-04' }, settings);
     const idx = new PeriodicIndex(f.app);
     // The canonical name (midnight) wins while both exist.
+    expect(idx.canonicalPath('day', D('2026-12-04'))).toBe('2026-12-04 0000.md');
     expect(idx.noteFor('day', D('2026-12-04'))).toBe('2026-12-04 0000.md');
     f.remove('2026-12-04 0000.md');
     expect(idx.noteFor('day', D('2026-12-04'))).toBe('2026-12-04 0930.md');

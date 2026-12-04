@@ -29,13 +29,13 @@ export interface PaletteHandle {
 
 /** The command palette and quick switcher in one dialog: a scope chooser, a sectioned virtual list and a footer. */
 export function PaletteView(props: { app: App; scope: ScopeId; init?: PaletteInit; close: () => void; register: (h: PaletteHandle | null) => void }) {
-  const first = parseScopedInput(props.init?.text ?? '', props.scope);
-  const [scope, setScope] = createSignal<ScopeId>(first.scope);
+  const [scope, setScope] = createSignal<ScopeId>(props.scope);
   const [base, setBase] = createSignal<ScopeId>(props.scope);
-  const [query, setQuery] = createSignal(first.query);
+  const [query, setQuery] = createSignal('');
   const [sel, setSel] = createSignal(0);
   let list: VirtualListHandle | undefined;
   let input!: HTMLInputElement;
+  let closed = false;
 
   // A provider is built the first time its scope is shown, so opening the palette costs only the scope it opens in.
   const providers = new Map<ScopeId, PaletteProvider<unknown>>();
@@ -67,6 +67,7 @@ export function PaletteView(props: { app: App; scope: ScopeId; init?: PaletteIni
     const row = model().rows[model().optionRows[option]];
     if (!row || row.kind !== 'item') return;
     const { p, q } = result();
+    closed = true;
     props.close();
     p.choose(row.item, e, q);
   };
@@ -127,6 +128,7 @@ export function PaletteView(props: { app: App; scope: ScopeId; init?: PaletteIni
     },
   });
   onCleanup(() => {
+    closed = true;
     props.register(null);
     providers.forEach((p) => p.dispose?.());
   });
@@ -164,12 +166,33 @@ export function PaletteView(props: { app: App; scope: ScopeId; init?: PaletteIni
           ref={(el) => {
             input = el;
             queueMicrotask(() => {
+              if (closed) return;
               // The modal frame has no title here, so name the dialog for screen readers.
               el.closest('[role="dialog"]')?.setAttribute('aria-label', 'Command palette and quick switcher');
               el.focus();
-              if (props.init?.text) el.setSelectionRange(el.value.length, el.value.length);
-              else el.select();
-              props.init?.events.forEach((k) => handleKey(k));
+              el.select();
+              let raw = '';
+              let consumed = 0;
+              for (const event of props.init?.events ?? []) {
+                if (closed || document.activeElement !== el) break;
+                if (!('text' in event)) {
+                  handleKey(event);
+                  continue;
+                }
+                // Shell snapshots still contain prefixes already consumed by the real input.
+                // Apply each edit after those prefixes so subsequent typing keeps its scope.
+                const next = event.text;
+                let from = 0;
+                while (from < raw.length && from < next.length && raw[from] === next[from]) from++;
+                let end = raw.length;
+                let nextEnd = next.length;
+                while (end > from && nextEnd > from && raw[end - 1] === next[nextEnd - 1]) { end--; nextEnd--; }
+                el.value = el.value.slice(0, Math.max(0, from - consumed)) + next.slice(from, nextEnd) + el.value.slice(Math.max(0, end - consumed));
+                onInput({ currentTarget: el, isComposing: event.isComposing } as InputEvent & { currentTarget: HTMLInputElement });
+                consumed = next.length - el.value.length;
+                raw = next;
+                el.setSelectionRange(el.value.length, el.value.length);
+              }
             });
           }}
           class="suggest-input"

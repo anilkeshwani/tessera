@@ -109,7 +109,8 @@ export async function undoCreate(app: App, path: string, content: string): Promi
     return false;
   };
   if (!app.vault.exists(path)) return false;
-  const model = openDocs(app)?.get(path);
+  const docs = openDocs(app);
+  const model = docs?.get(path);
   const doc = model && !model.disposed ? model : null;
   if (doc) {
     await doc.loaded;
@@ -117,15 +118,21 @@ export async function undoCreate(app: App, path: string, content: string): Promi
     await doc.flush();
     if (doc.dirty || normalize(doc.text()) !== normalize(content)) return kept();
     doc.holdSaves(true);
+    docs!.acquire(path);
   }
   try {
     if (!app.vault.exists(path)) return false;
     const now = await app.vault.read(path);
     // Checked again right before the delete: an edit typed while the file was read stays unsaved under the hold.
     if (normalize(now) !== normalize(content) || (doc && (doc.dirty || normalize(doc.text()) !== normalize(content)))) return kept();
-    await app.vault.delete(path, app.settings.store.files.trash);
-    return true;
+    const removed = await app.vault.trashIfUnchanged(path, now, () => !doc || (!doc.disposed && !doc.dirty && normalize(doc.text()) === normalize(content)));
+    return removed || kept();
   } finally {
-    if (doc && !doc.disposed) doc.holdSaves(false);
+    if (doc && !doc.disposed) {
+      await doc.onModify();
+      doc.holdSaves(false);
+      await doc.flush();
+    }
+    if (doc) docs!.release(doc);
   }
 }
