@@ -676,9 +676,19 @@ export class GraphController {
     }
     this.alpha = t.alpha;
     if (t.pinned) {
-      this.capturedPins = this.layoutTarget ? this.layoutTarget.pins.filter((p) => this.model!.index.has(p.id)) : null;
-      if (this.layoutTarget && this.capturedPins?.length === this.layoutTarget.pins.length) this.capturedPins = this.layoutTarget.pins;
+      const target = this.layoutTarget;
+      this.capturedPins = null;
       this.rebuildFlags(t.pinned);
+      if (target) {
+        const pins = target.pins.filter((p) => {
+          const i = this.model!.index.get(p.id);
+          return i !== undefined && t.pinned![i] && (t.restoring ||
+            (this.positions[i * 2] === Math.fround(p.x) && this.positions[i * 2 + 1] === Math.fround(p.y)));
+        });
+        // Keep exact saved coordinates only while the worker still agrees with those pins.
+        if (pins.length === this.pinnedCount) this.capturedPins = pins.length === target.pins.length ? target.pins : pins;
+      }
+      if (!t.restoring) this.layoutTarget = undefined;
       this.hooks.onLayoutChange?.();
     }
     if (!t.restoring) this.layoutTarget = undefined;
@@ -806,6 +816,7 @@ export class GraphController {
     if (!smooth) {
       this.zoomAnim = null;
       this.applyZoom(sx, sy, target);
+      this.hooks.onLayoutChange?.();
     } else {
       this.zoomAnim = { target, sx, sy };
     }

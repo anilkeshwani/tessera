@@ -7,6 +7,40 @@ test.use({ trace: 'off' });
 let bundle: FixtureBundle;
 test.beforeAll(async () => { bundle = await bundleGraphFixture(process.env.GRAPH_PRESETS_BASELINE_ROOT ?? process.cwd()); });
 
+test('trackpad zoom at 10000 nodes', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.context().route(/^https?:\/\/(?!localhost:4173\/)/, (route) => route.abort());
+  await routeGraphFixture(page.context(), bundle);
+  await page.goto(ORIGIN);
+  await page.evaluate(() => (window as any).__graphFixture.mount({ kind: 'random', n: 10_000, edges: 30_000, settings: true }));
+  await expect(page.locator('#main .gr-status')).toContainText('nodes', { timeout: 60_000 });
+  await page.waitForFunction(() => (document.querySelector('#main .gr-view') as any).__graph.getStats().settled, null, { timeout: 60_000 });
+  const result = await page.evaluate(async () => {
+    const g = (document.querySelector('#main .gr-view') as any).__graph;
+    const canvas = document.querySelector('#main .gr-labels')!;
+    const rect = canvas.getBoundingClientRect();
+    const samples: number[] = [];
+    const frames: number[] = [];
+    const pins = g.captureLayout().pins;
+    g.getStats(true);
+    let last = performance.now();
+    for (let i = 0; i < 120; i++) {
+      await new Promise<void>((resolve) => requestAnimationFrame((now) => { frames.push(now - last); last = now; resolve(); }));
+      const start = performance.now();
+      canvas.dispatchEvent(new WheelEvent('wheel', { ctrlKey: i % 2 === 0, deltaY: i % 4 < 2 ? -2 : 2, clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2, cancelable: true }));
+      samples.push(performance.now() - start);
+    }
+    samples.sort((a, b) => a - b);
+    frames.shift();
+    frames.sort((a, b) => a - b);
+    return { handlerP95Ms: samples[Math.floor(samples.length * .95)], frameP95Ms: frames[Math.floor(frames.length * .95)], meanRenderMs: g.getStats().meanFrameMs, reusedPins: g.captureLayout().pins === pins };
+  });
+  console.log('graph trackpad 10000', JSON.stringify(result));
+  expect(result.reusedPins).toBe(true);
+  expect(result.handlerP95Ms).toBeLessThan(4);
+  expect(result.meanRenderMs).toBeLessThan(12);
+});
+
 for (const includeLayout of [false, true]) for (const n of [10_000, 25_000]) {
   test(`preset switching at ${n} nodes${includeLayout ? ' with saved pins' : ''}`, async ({ page }) => {
     test.setTimeout(120_000);

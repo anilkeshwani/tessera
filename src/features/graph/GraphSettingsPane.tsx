@@ -5,6 +5,7 @@ import { Button, IconButton, Slider, TextInput, Toggle } from '@/ui/primitives';
 import { EmptyState, FilterBox, SectionHeader } from '../panes/shared/common';
 import { GRAPH_SETTINGS_PANE, type GraphSettingsHub, type GraphSurfaceHandle } from './settingsHub';
 import { GraphPresets } from './GraphPresets';
+import { MAX_GRAPH_GROUPS } from './presets';
 import './settingsPane.css';
 
 export { GRAPH_SETTINGS_PANE };
@@ -129,9 +130,12 @@ function Settings(props: { app: App; hub: GraphSettingsHub; s: GraphSurfaceHandl
             </div>
           )}
         </Index>
-        <Button class="gs-add" icon="plus" onClick={() => set('groups', [...o().groups, { query: '', color: GROUP_PALETTE[o().groups.length % GROUP_PALETTE.length] }])}>
+        <Button class="gs-add" icon="plus" disabled={o().groups.length >= MAX_GRAPH_GROUPS} onClick={() => {
+          if (o().groups.length < MAX_GRAPH_GROUPS) set('groups', [...o().groups, { query: '', color: GROUP_PALETTE[o().groups.length % GROUP_PALETTE.length] }]);
+        }}>
           New group
         </Button>
+        <Show when={o().groups.length >= MAX_GRAPH_GROUPS}><div class="gs-preset-status" role="status">Up to {MAX_GRAPH_GROUPS} groups per graph.</div></Show>
       </Section>
 
       <Show when={props.s.linkTypes?.().length}>

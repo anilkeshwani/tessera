@@ -31,6 +31,7 @@ export interface GraphPresetSurface {
 
 export const GRAPH_PRESETS_FILE = `${CONFIG_DIR}/graph-presets.json`;
 export const PRESET_JSON_LIMIT = 4_000_000;
+export const MAX_GRAPH_GROUPS = 64;
 const MAX_PRESETS = 100;
 
 function record(value: unknown): Record<string, unknown> {
@@ -60,7 +61,7 @@ const optionSchema: { [K in keyof LocalGraphOptions]: (value: unknown) => LocalG
   showAttachments: bool,
   existingOnly: bool,
   showOrphans: bool,
-  groups: (v) => list(v, 64).map((raw) => {
+  groups: (v) => list(v, MAX_GRAPH_GROUPS).map((raw) => {
     const g = record(raw);
     const color = text(g.color, 32);
     if (!/^#[\da-f]{6}$/i.test(color)) throw new Error('Group colors must use six hex digits.');
@@ -144,7 +145,10 @@ export function exportGraphPreset(preset: GraphPreset): string {
 }
 
 export function presetModified(preset: GraphPreset, snapshot: GraphSnapshot): boolean {
-  if (preset.includeLayout !== snapshot.includeLayout || JSON.stringify(preset.options) !== JSON.stringify(snapshot.options)) return true;
+  let options: LocalGraphOptions;
+  try { options = parseGraphOptions(snapshot.options, preset.scope); }
+  catch { return true; }
+  if (preset.includeLayout !== snapshot.includeLayout || JSON.stringify(preset.options) !== JSON.stringify(options)) return true;
   if (!preset.includeLayout || preset.layout === snapshot.layout) return false;
   const a = preset.layout, b = snapshot.layout;
   if (!a || !b) return true;
@@ -169,14 +173,20 @@ export class GraphPresetStore {
   private writing = Promise.resolve();
   private loaded = createSignal(false);
   readonly ready = this.loaded[0];
+  private failure = createSignal<string | null>(null);
+  readonly error = this.failure[0];
 
   constructor(private app: App) {}
 
   load(): Promise<void> {
-    return this.loading ??= this.read();
+    return this.loading ??= this.read().catch((error) => {
+      this.loading = undefined;
+      throw error;
+    });
   }
 
   private async read(): Promise<void> {
+    this.failure[1](null);
     try {
       if (await this.app.fs.stat(GRAPH_PRESETS_FILE)) {
         const json = await this.app.fs.readText(GRAPH_PRESETS_FILE);
@@ -201,10 +211,12 @@ export class GraphPresetStore {
         this.committed = { presets, defaults };
         this.state[1](this.committed);
       }
-    } catch (error) {
-      this.app.ui.notice(`Could not load graph presets: ${String(error)}`, { kind: 'error' });
-    } finally {
       this.loaded[1](true);
+    } catch (error) {
+      const message = `Could not load graph presets: ${String(error)}`;
+      this.failure[1](message);
+      this.app.ui.notice(message, { kind: 'error' });
+      throw error;
     }
   }
 

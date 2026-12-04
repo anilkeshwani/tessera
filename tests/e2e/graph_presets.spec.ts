@@ -27,6 +27,110 @@ async function selected(page: Page, name: string) {
 }
 const stored = (page: Page) => page.evaluate(async () => JSON.parse(await window.__tessera!.fs.readText('.tessera/graph-presets.json')));
 
+test('recovers a failed preset read before saving a default', async ({ app: page }) => {
+  await boot(page);
+  await seed(page, { 'Sable.md': '# Sable\n\n[[Lumen]]\n', 'Lumen.md': '# Lumen\n\n[[Sable]]\n' });
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.fs.writeText('.tessera/graph-presets.json', JSON.stringify({ version: 1, presets: [{ id: 'preset:sky', name: 'Saved sky', scope: 'global', options: {}, includeLayout: false }], defaults: {} }));
+    const read = app.fs.readText.bind(app.fs);
+    app.fs.readText = async (path) => {
+      if (path === '.tessera/graph-presets.json') {
+        app.fs.readText = read;
+        throw new Error('Synthetic read failure');
+      }
+      return read(path);
+    };
+    app.workspace.openView('graph');
+  });
+  await expect(pane(page).getByText('Could not load presets.', { exact: true })).toBeVisible();
+  await expect(page.locator('.gr-status').first()).toContainText('nodes');
+  expect((await stored(page)).presets.map((p: any) => p.id)).toEqual(['preset:sky']);
+  await pane(page).getByRole('button', { name: 'Retry loading presets' }).click();
+  await picker(page).selectOption('builtin:notes');
+  await menu(page, 'Set as default for new global graph tabs');
+  await expect.poll(async () => (await stored(page)).defaults.global).toBe('builtin:notes');
+  expect((await stored(page)).presets.map((p: any) => p.id)).toEqual(['preset:sky']);
+  await picker(page).selectOption('preset:sky');
+  await selected(page, 'Saved sky');
+});
+
+for (const ctrlKey of [true, false]) test(`persists immediate wheel zoom with ctrl=${ctrlKey}`, async ({ app: page }) => {
+  await start(page);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.getStats().settled)).toBe(true);
+  await pane(page).getByRole('checkbox', { name: 'Include layout' }).check();
+  await pane(page).getByRole('button', { name: 'Save as new', exact: true }).click();
+  await nameDialog(page, 'Save graph preset', 'Trackpad sky', 'Save');
+  await expect(picker(page)).toHaveValue(/^preset:/);
+  await picker(page).selectOption(await picker(page).inputValue());
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.getStats().settled)).toBe(true);
+  await selected(page, 'Trackpad sky');
+  const camera = await page.evaluate((ctrlKey) => {
+    const host = document.querySelector('.gr-view:not(.is-compact)') as any;
+    const canvas = host.querySelector('.gr-labels');
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new WheelEvent('wheel', { ctrlKey, deltaY: -5, clientX: rect.x + rect.width / 3, clientY: rect.y + rect.height / 3, cancelable: true }));
+    return host.__graph.captureLayout().camera;
+  }, ctrlKey);
+  await selected(page, 'Trackpad sky (modified)');
+  await expect.poll(() => page.evaluate(() => (window.__tessera!.workspace.activeLeaf()!.viewState().state!.graphPreset as any).layout.camera)).toEqual(camera);
+  await page.evaluate(async () => {
+    await window.__tessera!.settings.flush();
+    await (window.__tessera!.workspace as any).flush();
+  });
+  await page.reload();
+  await selected(page, 'Trackpad sky (modified)');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any)?.__graph.captureLayout().camera)).toEqual(camera);
+});
+
+test('keeps pins removed during restoration out of the reopened tab', async ({ app: page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await start(page);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.getStats().settled)).toBe(true);
+  await page.locator('.gr-stage').first().evaluate((el) => (el as HTMLElement).style.setProperty('--duration', '5s'));
+  await menu(page, 'Import preset...');
+  const dialog = page.getByRole('dialog', { name: 'Import graph preset' });
+  await dialog.getByRole('textbox').fill(JSON.stringify({ version: 1, name: 'Moving sky', scope: 'global', options: {}, includeLayout: true, layout: { camera: { x: 0, y: 0, zoom: 1 }, pins: [{ id: 'Sable.md', x: 1000, y: 1000 }] } }));
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const g = (document.querySelector('.gr-view:not(.is-compact)') as any).__graph;
+    return !!g.layoutTarget && g.pinnedCount === 1;
+  })).toBe(true);
+  await pane(page).getByRole('button', { name: 'Unpin all', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.captureLayout().pins)).toEqual([]);
+  await selected(page, 'Moving sky (modified)');
+  await page.evaluate(async () => {
+    await window.__tessera!.settings.flush();
+    await (window.__tessera!.workspace as any).flush();
+  });
+  await page.reload();
+  await selected(page, 'Moving sky (modified)');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any)?.__graph.captureLayout().pins)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.getStats().settled)).toBe(true);
+  expect(await page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.pinnedCount)).toBe(0);
+});
+
+test('limits group editing to 64 without breaking the settings pane', async ({ app: page }) => {
+  test.setTimeout(60_000);
+  await start(page);
+  await pane(page).locator('.ps-section-toggle', { hasText: 'Groups' }).click();
+  const add = pane(page).getByRole('button', { name: 'New group', exact: true });
+  for (let i = 0; i < 64; i++) await add.click();
+  await expect(pane(page).getByRole('textbox', { name: 'Group query', exact: true })).toHaveCount(64);
+  await expect(add).toBeDisabled();
+  await expect(pane(page).getByText('Up to 64 groups per graph.', { exact: true })).toBeVisible();
+  await selected(page, 'Notes only (modified)');
+  await pane(page).getByRole('button', { name: 'Remove group', exact: true }).last().click();
+  await expect(add).toBeEnabled();
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(add).toBeDisabled();
+  await pane(page).getByRole('button', { name: 'Save as new', exact: true }).click();
+  await nameDialog(page, 'Save graph preset', 'Many groups', 'Save');
+  await selected(page, 'Many groups');
+  expect((await stored(page)).presets[0].options.groups).toHaveLength(64);
+});
+
 test('saves, switches, updates, renames, duplicates, exports, imports and restores presets', async ({ app: page }) => {
   test.setTimeout(120_000);
   await start(page);

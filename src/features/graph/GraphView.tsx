@@ -140,7 +140,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const set = <K extends keyof LocalGraphOptions>(key: K, value: LocalGraphOptions[K]) => {
-    setOpts(key as never, (typeof value === 'object' && value !== null ? structuredClone(value) : value) as never);
+    setOpts(key as never, (typeof value === 'object' && value !== null ? structuredClone(unwrap(value)) : value) as never);
     changed = true;
     persistTab();
     clearTimeout(saveTimer);
@@ -313,7 +313,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
       id: presetId, includeLayout,
       setIncludeLayout: (value: boolean) => { setIncludeLayout(value); changed = true; persistTab(); },
       snapshot,
-      modified: (preset: GraphPreset) => presetModified(preset, { options: parseGraphOptions(opts, scope), includeLayout: includeLayout(), layout: savedLayout() }),
+      modified: (preset: GraphPreset) => presetModified(preset, { options: opts, includeLayout: includeLayout(), layout: savedLayout() }),
       apply,
       select: (id: string | null) => { setPresetId(id); persistTab(); },
     },
@@ -332,7 +332,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
     if (props.leaf) onMount(() => hub.noteGraphOpened());
   }
 
-  if (store) void store.load().then(() => {
+  if (store) void store.load().catch(() => {}).then(() => {
     if (disposed) return;
     if (!restored && !changed) {
       const preset = store.default(scope);

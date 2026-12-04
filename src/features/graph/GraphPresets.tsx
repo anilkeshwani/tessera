@@ -11,7 +11,12 @@ export function GraphPresets(props: { app: App; hub: GraphSettingsHub; surface: 
   const current = () => store.find(target.id(), props.surface.mode);
   const modified = () => { const p = current(); return p && target.modified(p); };
   const label = () => `${current()?.name ?? 'Unsaved settings'}${modified() ? ' (modified)' : ''}`;
-  return <Show when={store.ready()} fallback={<div role="status">Loading presets...</div>}>
+  return <Show when={store.ready()} fallback={
+    <Show when={store.error()} fallback={<div role="status">Loading presets...</div>}>
+      <div role="status">Could not load presets.</div>
+      <Button onClick={() => void store.load().catch(() => {})}>Retry loading presets</Button>
+    </Show>
+  }>
     <div class="gs-preset-picker">
       <Select aria-label={`Graph preset: ${label()}`} value={current()?.id ?? ''} options={[
         ...(!current() ? [{ value: '', label: 'Unsaved settings' }] : []),
