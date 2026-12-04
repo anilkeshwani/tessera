@@ -559,9 +559,10 @@ test.describe('behavior in the real window', () => {
     await page.keyboard.press('Meta+v');
     await page.waitForTimeout(1500);
     const after = await page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getValue?.() ?? '');
-    expect(after).toMatch(/!\[\[Pasted image [^\]]+\.png\]\]|!\[[^\]]*\]\([^)]*Pasted image[^)]*\.png\)/);
+    // Pasted images take the default attachment name: the note name and a timestamp.
+    expect(after).toMatch(/!\[\[Gamma \d{8}-\d{6}\.png\]\]/);
     const files = readdirSync(vault).concat(existsSync(join(vault, 'attachments')) ? readdirSync(join(vault, 'attachments')) : []);
-    expect(files.some((f) => /^Pasted image .*\.png$/.test(f))).toBe(true);
+    expect(files.some((f) => /^Gamma \d{8}-\d{6}\.png$/.test(f))).toBe(true);
     await app.close();
   });
 
