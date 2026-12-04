@@ -61,6 +61,7 @@ export class ReplaceModel {
   private seq = 0;
   /** Paths still to be read for the current list. */
   pending = 0;
+  unavailable = false;
 
   constructor(private read: ReadNotes, private onChange: () => void, private scanNotes: ScanNotes = scanHere) {}
 
@@ -79,6 +80,7 @@ export class ReplaceModel {
    * supersedes this one. Resolves false when superseded.
    */
   async refresh(paths: string[], needle: Needle | null, guards: Guards): Promise<boolean> {
+    if (needle?.kind !== 'regex') this.unavailable = false;
     const my = ++this.seq;
     const spec = needle ? JSON.stringify([needle, guards]) : '';
     const specChanged = spec !== this.spec;
@@ -171,6 +173,7 @@ export class ReplaceModel {
   private async scanSliced(texts: string[], needle: Needle, guards: Guards, stale: () => boolean): Promise<ScanOutcome[] | null> {
     if (needle.kind === 'regex') {
       const out = await this.scanNotes(texts, needle, guards);
+      if (!stale()) this.unavailable = out.includes('unavailable');
       return stale() || out.includes('cancelled') ? null : out;
     }
     const out: ScanOutcome[] = [];

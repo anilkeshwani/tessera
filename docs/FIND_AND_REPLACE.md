@@ -1,6 +1,6 @@
 # Find and replace across notes
 
-The search pane replaces text in every note a search finds. The preview lists each match struck through beside its replacement, and nothing changes until you replace a match, a note or everything listed.
+The search pane replaces text in every note a search finds. The preview lists each match struck through beside its replacement. Nothing changes until you replace a match, a note or everything listed.
 
 ## Opening it
 
@@ -13,7 +13,7 @@ The search pane replaces text in every note a search finds. The preview lists ea
 
 The query decides the matches, so the preview lists exactly what the replace changes.
 
-- The query needs one target: a word, a "quoted phrase" or a `/regular expression/`. To replace several words as one, quote them. A query with two targets, `OR`, or a target inside `line:`, `block:`, `section:` or `task:` shows why it cannot replace instead of a preview.
+- The query needs one target: a word, a "quoted phrase" or a `/regular expression/`. To replace several words as one, quote them. A query with two targets, `OR` or a target inside `line:`, `block:`, `section:` or `task:` shows why it cannot replace instead of a preview.
 - Operators that choose notes work as in search: `path:`, `file:`, `tag:`, `[property]`, `[property:value]` and negated terms such as `-draft`.
 - Words match as search matches them: ignoring case and accents, unless Match case or Match accents is on (or `match-case:` and `match-accents:` wrap the target). Quoted phrases keep their accents. A match must cover whole characters of the note: `ss` matches `ß`, but `s` alone does not match half of it, and `f` does not match inside the ligature `ﬃ`. Regular expressions run on the note text with the `m` flag and the `i` flag unless Match case is on.
 - With a regular expression, the replacement takes `$1` to `$99`, `$<name>`, `$&` (the whole match), `` $` `` and `$'` (the text before and after it) and `$$` (a dollar sign), exactly as JavaScript's `String.replace` does. Words and phrases insert the replacement as typed.
@@ -21,12 +21,12 @@ The query decides the matches, so the preview lists exactly what the replace cha
 
 ## What is left alone
 
-Replace never changes property names in the frontmatter, or its `---` lines. That includes keys inside flow mappings (`place: {otter: river}`, nested or across lines) and explicit keys (`? otter`). Property values are replaced like other text.
+Replace never changes property names in the frontmatter or its `---` lines. The YAML parser identifies key spans, including compact quoted flow mappings (`place: {"otter":1}`), nested mappings and explicit keys whose text starts on the line after `?`. Property values are replaced like other text.
 
 Two options, both on by default, leave more alone. The preview says how many matches each one left out, with a link to include them.
 
 - Skip code (the `<>` button): fenced code blocks (at any indent, in lists and quotes too, and unclosed fences to the end of the note) and inline code.
-- Skip link targets (the link button): the target of wikilinks and embeds (the part before `|`, heading included), Markdown link destinations (nested parentheses included, as in `[go](otter(1).md)`), reference definitions (`[ref]: otter.md`, label and destination) and every `[label]` that uses a defined label, `<autolinks>` and bare URLs. Link text and aliases are ordinary text. When you include link targets, those rows carry a link icon and the confirmation says how many links will point somewhere else.
+- Skip link targets (the link button): the target of wikilinks and embeds (the part before `|`, heading included), Markdown link destinations (including nested parentheses and angle-bracket destinations such as `[go](<foo)otter.md>)`), reference definitions (label and destination, including destinations on a continuation line) and every `[label]` that uses a defined label, `<autolinks>` and bare URLs. Link text and aliases are ordinary text. When you include link targets, those rows carry a link icon and the confirmation says how many links will point somewhere else.
 
 Indented code blocks (four spaces, no fence) are not detected as code.
 
@@ -47,17 +47,21 @@ Keys in the list: arrows move, `Enter` opens the match, `Shift+Enter` replaces t
 - Every note is read again right before it is written. Each chosen match is carried through any change made since the preview and must still be a match at its new place, with the same text, under the same options. When one is not, the whole note is skipped and listed as changed since the preview. Matches that appeared after the preview are not replaced. Two chosen matches that would cover the same text are refused the same way, so a replacement is never written twice.
 - A closed note is read, checked, read once more and written with nothing else running between the last read and the write. If it changed in between, it is skipped as changed; if it was renamed or deleted, it is skipped as missing and the old path is not recreated. The vault offers no compare-and-swap, so a change saved to disk during the write itself (one file system round trip) can still be overwritten.
 - Closed notes are written through the vault, which writes a temporary file and renames it over the note on desktop. Notes that fail to write are listed and left as they were.
-- Every chosen note gets an outcome: replaced, changed since the preview, renamed or deleted, failed to write, skipped as too slow (below), unchanged because its matches already read as their replacement, or not reached because of Cancel.
-- Open notes change through their editor, so the buffer and the file stay in step and `Cmd+Z` in that editor undoes the replace.
-- Replace all runs in batches of eight notes with a progress bar. Cancel stops between batches; every note is either fully replaced or untouched.
+- Every chosen note gets an outcome: replaced, changed since the preview, renamed or deleted, failed to write, skipped as too slow (below), unchanged because its matches already read as their replacement or not reached because of Cancel.
+- Open notes change through their editor, so the buffer and the file stay in step and `Cmd+Z` in that editor undoes the replace. After an asynchronous scan, replace checks that the document still belongs to the same path and vault entry. A renamed note is skipped. Each path is processed once, so closing a replaced note during the run preserves its undo entry.
+- Replace all runs in batches of eight notes with a progress bar. Cancel or closing replace stops later batches; every note is either fully replaced or untouched. Completed changes remain available to Undo replace.
 - "Undo replace" in the search pane (or "Search: undo last replace" in the palette) restores every note of the last replace, with the line endings it had. It keeps working until the next replace (a single match or note counts as one) or until the app closes. A note edited, renamed or deleted after the replace is not restored, and the message names it.
 - The banner above the preview reports each replace and each undo, with "Undo replace" under its text. No notice repeats it while the pane shows; an undo run from the palette with the pane closed reports through a notice.
 
 ## Regular expressions and time
 
-A regular expression can backtrack for a very long time on some text (`/x|(a+)+$/` on a long run of `a`), and a running expression cannot be interrupted. Replace therefore scans regular expressions in a worker, with a budget of one second per note, both for the preview and for the check right before writing. A note that runs over is left out, named in the "Left out" line or in the banner, and the worker is replaced for the remaining notes. Cancel stops a scan at once. Words and phrases are matched in linear time on the main thread, in short slices.
+A regular expression can backtrack for a very long time on some text (`/x|(a+)+$/` on a long run of `a`). Replace scans regular expressions in a worker with a budget of one second per note, both for the preview and for the check right before writing. A note that runs over is left out and named in the "Left out" line or in the banner. A fresh worker scans the remaining notes. Cancel stops a scan at once. Closing replace cancels the run and permanently disposes its scanners.
 
-The search itself runs the expression in the search worker without a budget, so an expression that never finishes there keeps the search, and the preview with it, waiting. The window stays responsive.
+If the replace worker fails to start, replace tries once more. A second failure shows that regular expression replace is unavailable. Reopening replace starts a fresh attempt. Words and phrases continue to work in short slices on the main thread.
+
+Search evaluates regexes one line at a time, with a maximum of 2,048 UTF-16 code units per line and a 100 ms budget per file evaluation. These limits also cover regexes in file names, paths, tags and property values. A file that exceeds a limit is excluded from results and the replace preview. The search pane reports the count; "Show skipped notes" lists paths and reasons. Ordinary patterns keep their matches and original offsets. Patterns that require a match across line breaks do not find that match in search.
+
+Search checks the clock before and after each regex execution. JavaScript cannot interrupt an execution already in progress, so an expression on a line below the length limit can still exceed the time budget before search regains control. Replace's separate worker can be terminated during an execution.
 
 ## Scale
 

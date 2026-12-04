@@ -62,6 +62,7 @@ interface Pending {
   acc: SearchResult[];
   done: (r: SearchResult[]) => void;
   each?: (r: SearchResult[]) => void;
+  skipped?: SearchOptions['onSkipped'];
 }
 
 class SearchEngineImpl implements SearchEngine {
@@ -103,6 +104,7 @@ class SearchEngineImpl implements SearchEngine {
       }
       if (r.done) {
         this.pending.delete(r.id);
+        p.skipped?.(r.skipped ?? []);
         p.done(p.acc);
       }
     };
@@ -256,13 +258,13 @@ class SearchEngineImpl implements SearchEngine {
     const id = ++this.seq;
     this.cancel();
     if (!query.trim() || validateQuery(query) !== null) return [];
-    const { onResults, ...rest } = options;
+    const { onResults, onSkipped, ...rest } = options;
     const load = this.ensureLoaded();
     const partial = !this.loaded;
     const run = (each?: (r: SearchResult[]) => void) =>
       new Promise<SearchResult[]>((done) => {
         const mid = ++this.mid;
-        this.pending.set(mid, { acc: [], done, each });
+        this.pending.set(mid, { acc: [], done, each, skipped: onSkipped });
         this.send({ type: 'query', id: mid, query, options: { ...rest, excluded: [...this.settings.store.files.excluded] } });
       });
     this.stats.queries++;

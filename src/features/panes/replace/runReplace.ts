@@ -4,7 +4,7 @@ import { applyEdits, replaceInText, type Edit, type FileSnapshot } from '@/core/
 import { editsToSource, toLF } from '@/core/replace/eol';
 import type { ReplaceOptions } from '@/core/replace/substitute';
 import { apply, BulkChanged, BulkMissing, BulkSkip, undo, type BulkJob, type Cancel, type JournalEntry, type Plan, type Progress } from '../shared/bulk/engine';
-import type { RegexScanner } from './regexScanner';
+import { REGEX_UNAVAILABLE, type RegexScanner } from './regexScanner';
 
 /**
  * One replace run on top of the bulk edit engine: notes are read again right before writing, each
@@ -81,6 +81,7 @@ function job(input: RunInput, done: RunReport['edits']): BulkJob {
       const [s] = await input.scanner.scan([lf], input.needle, input.guards);
       if (s === 'timeout') throw new TooSlow(`${path}: the regular expression took too long`);
       if (s === 'cancelled') throw new NotReached(`${path} was not reached`);
+      if (s === 'unavailable') throw new BulkSkip(REGEX_UNAVAILABLE);
       return replace(text, path, s.occ);
     },
   };

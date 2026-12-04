@@ -1,7 +1,7 @@
 import { SearchCore, type CoreQueryOptions, type DocInput, type IndexSnapshot } from './core';
 import { openSnapshotStore, type SnapshotStore } from './persist';
 import type { StructureInput } from './structure';
-import type { SearchResult } from './types';
+import type { SearchResult, SearchSkipped } from './types';
 
 export type SearchRequest =
   | { type: 'set'; items: DocInput[] }
@@ -16,7 +16,7 @@ export type SearchRequest =
   | { type: 'restore'; id: number }
   /** Every text has been sent; the index may now be persisted. */
   | { type: 'loaded' }
-  | { type: 'query'; id: number; query: string; options: CoreQueryOptions };
+  | { type: 'query'; id: number; query: string; options: Omit<CoreQueryOptions, 'onSkipped'> };
 
 /** Results stream in chunks, best first; `done` marks the last reply for an id. A superseded query gets an empty done reply. */
 export interface SearchReply {
@@ -24,6 +24,7 @@ export interface SearchReply {
   results: SearchResult[];
   done: boolean;
   error?: string;
+  skipped?: SearchSkipped[];
   /** For a restore: the files whose text came from the persisted index. */
   paths?: string[];
   /** Sent (with id 0) once the index is loaded and no write of it is pending, so the page can reclaim memory. */
@@ -59,7 +60,7 @@ export function createSearchHost(
   core = new SearchCore(),
   openStore: (vault: string) => SnapshotStore | null = openSnapshotStore,
 ): (msg: SearchRequest) => void {
-  let running: { id: number; steps: Generator<SearchResult[] | null, void> } | null = null;
+  let running: { id: number; steps: Generator<SearchResult[] | null, void>; skipped: SearchSkipped[] } | null = null;
   let next: Extract<SearchRequest, { type: 'query' }> | null = null;
   let scheduled = false;
   const defer = makeYield();
@@ -116,7 +117,8 @@ export function createSearchHost(
     if (awaitingFirstPiece) return;
     if (next) {
       if (running) reply({ id: running.id, results: [], done: true });
-      running = { id: next.id, steps: core.query(next.query, next.options) };
+      const skipped: SearchSkipped[] = [];
+      running = { id: next.id, steps: core.query(next.query, { ...next.options, onSkipped: (files) => skipped.push(...files) }), skipped };
       next = null;
     }
     const r = running;
@@ -125,7 +127,7 @@ export function createSearchHost(
       const it = r.steps.next();
       if (it.done) {
         running = null;
-        reply({ id: r.id, results: [], done: true });
+        reply({ id: r.id, results: [], done: true, skipped: r.skipped });
         return;
       }
       if (it.value) reply({ id: r.id, results: it.value, done: false });

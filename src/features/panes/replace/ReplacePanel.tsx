@@ -16,7 +16,7 @@ import { VarList, type VarListHandle } from '../shared/VarList';
 import { searchState } from '../search/state';
 import { noteList, plural, replaceRuns, skippedLines, undoLastReplace } from './lastRun';
 import { ReplaceModel, type Entry } from './replaceModel';
-import { RegexScanner } from './regexScanner';
+import { REGEX_UNAVAILABLE, RegexScanner } from './regexScanner';
 import { runReplace } from './runReplace';
 import './replace.css';
 
@@ -88,7 +88,12 @@ export default function ReplacePanel(props: {
   const runScan = new RegexScanner();
   const model = new ReplaceModel(readNotes, () => setTick((n) => n + 1), (texts, needle, g) => previewScan.scan(texts, needle, g));
   const pending = () => (tick(), model.pending);
+  const unavailable = () => (tick(), model.unavailable);
+  let disposed = false;
+  let cancel: Cancel | null = null;
   onCleanup(() => {
+    disposed = true;
+    if (cancel) cancel.cancelled = true;
     model.cancel();
     previewScan.dispose();
     runScan.dispose();
@@ -99,6 +104,7 @@ export default function ReplacePanel(props: {
   // the preview keeps its list until the full one arrives, so it does not shrink and regrow.
   let shown = '';
   const refresh = () => {
+    if (disposed) return;
     const q = rq();
     const key = q.ok && ready() ? JSON.stringify([props.searched(), q.needle, guards()]) : '';
     if (key && key === shown && props.searching()) return;
@@ -155,7 +161,6 @@ export default function ReplacePanel(props: {
   const [bannerHidden, setBannerHidden] = createSignal(false);
   // An undo, perhaps from the palette, shows its result even after the banner was hidden.
   createEffect(on(runs.last, () => setBannerHidden(false), { defer: true }));
-  let cancel: Cancel | null = null;
   let list: VarListHandle | undefined;
 
   const summary = createMemo(() => {
@@ -206,7 +211,7 @@ export default function ReplacePanel(props: {
 
   async function run(only?: { path: string; index?: number }, chosen?: Map<string, FileSnapshot>): Promise<void> {
     const q = rq();
-    if (!q.ok || runs.busy()) return;
+    if (disposed || !q.ok || runs.busy()) return;
     const files = chosen ?? model.snapshot(only);
     if (!files.size) return;
     const before = rows().findIndex((r) => r.key === selected());
@@ -218,10 +223,11 @@ export default function ReplacePanel(props: {
     try {
       const report = await runReplace(app, { needle: q.needle, guards: guards(), opts: { template: st.replacement(), preserveCase: st.preserveCase() }, files, scanner: runScan }, (p) => files.size > 1 && setProgress(p), c);
       const written = new Map(report.journal.map((j) => [j.path, toLF(j.after).lf]));
-      await model.afterRun(report.edits, written);
+      if (!disposed) await model.afterRun(report.edits, written);
       for (const p of [...report.changed, ...report.missing, ...report.slow, ...report.failed.map((f) => f.path)]) model.invalidate(p);
       const where = report.notes === 1 && files.size === 1 ? noteList([...written.keys()]) : plural(report.notes, 'note', 'notes');
       let message = report.matches ? `Replaced ${plural(report.matches, 'match', 'matches')} in ${where}` : 'Nothing was replaced';
+      if (report.failed.some((f) => f.message === REGEX_UNAVAILABLE)) message += `. ${REGEX_UNAVAILABLE}`;
       if (report.cancelled) message = `Stopped after ${plural(report.notes, 'note', 'notes')} of ${files.size.toLocaleString()}. ${message}`;
       // A run that wrote nothing leaves the previous run and its undo in place.
       const skipped = { changed: report.changed, failed: report.failed, missing: report.missing, slow: report.slow };
@@ -233,7 +239,7 @@ export default function ReplacePanel(props: {
       say(`${message}.${left.matches ? ` ${plural(left.matches, 'match', 'matches')} left in ${plural(left.notes, 'note', 'notes')}.` : ''}`);
       // The banner above the list reports the run and offers its undo; no notice repeats it.
       refresh();
-      if (before >= 0) keepSelection(before);
+      if (!disposed && before >= 0) keepSelection(before);
     } finally {
       cancel = null;
       setProgress(null);
@@ -481,6 +487,9 @@ export default function ReplacePanel(props: {
         )}
       </Show>
 
+      <Show when={ready() && unavailable()}>
+        <div class="rp-notes" role="status">{REGEX_UNAVAILABLE}</div>
+      </Show>
       <Show when={ready() && (leftParts().length || t().dismissed || t().stale)}>
         <div class="rp-notes">
           <Show when={leftParts().length}>
