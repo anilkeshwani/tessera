@@ -106,7 +106,7 @@ function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly num
     case 'rendered': {
       const lineOffset = state.doc.lineAt(from).number - 1;
       const cls = node.name === 'Blockquote' ? 'lp-callout' : node.name === 'HTMLBlock' ? 'lp-rendered-html' : `lp-rendered-code lp-rendered-${fenceLang(state, node)}`;
-      return Decoration.replace({ widget: new RenderedBlockWidget(text, cls, lineOffset), block: true }).range(from, to);
+      return Decoration.replace({ widget: new RenderedBlockWidget(text, cls, lineOffset, ctxOf(state).app?.settings.store.editor.detectCodeLanguage !== false), block: true }).range(from, to);
     }
   }
 }

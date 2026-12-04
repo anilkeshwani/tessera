@@ -11,12 +11,12 @@ import { ctxOf } from './context';
 export class RenderedBlockWidget extends WidgetType {
   private handle: RenderHandle | null = null;
 
-  constructor(readonly text: string, readonly className: string, readonly lineOffset: number) {
+  constructor(readonly text: string, readonly className: string, readonly lineOffset: number, readonly detectCodeLanguage = true) {
     super();
   }
 
   eq(other: RenderedBlockWidget): boolean {
-    return other.text === this.text && other.className === this.className;
+    return other.text === this.text && other.className === this.className && other.detectCodeLanguage === this.detectCodeLanguage;
   }
 
   get estimatedHeight(): number {
@@ -34,6 +34,8 @@ export class RenderedBlockWidget extends WidgetType {
         sync: true,
         depth: 1,
         lineOffset: this.lineOffset,
+        scrollRoot: view.scrollDOM,
+        visibleCodeOnly: true,
         onTaskToggle: (line, next) => {
           if (line + 1 > view.state.doc.lines) return;
           const l = view.state.doc.line(line + 1);

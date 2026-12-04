@@ -9,7 +9,7 @@ import { embedKind, slugify } from '@/editor/syntax/patterns';
 import { linkTypeColor, normalizeLinkType } from '@/core/metadata/linkTypes';
 import { renderEmbed } from './embed';
 import type { RenderEnv } from './env';
-import { highlightCode } from './highlight';
+import { DetectionCache, highlightCode } from './highlight';
 import { hydrateIcons, lucideIcon } from './icons';
 import { watchImageErrors } from './images';
 import { getMarkdownIt } from './markdown';
@@ -191,6 +191,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const depth = opts.depth ?? 0;
   const lineOffset = opts.lineOffset ?? 0;
   const isStatic = !!opts.static;
+  const detection = app.settings.store.editor.detectCodeLanguage !== false ? new DetectionCache() : undefined;
   const visited = opts.visited ?? new Set([sourcePath]);
   const md = getMarkdownIt({ breaks: !app.settings.store.editor.strictLineBreaks });
 
@@ -306,8 +307,11 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     }
     if (lang === 'mermaid') return track(renderMermaid(source, replace('md-mermaid')));
     if (lang === 'query') return track(renderQuery(app, source, replace('md-query'), { static: isStatic }));
-    if (lang && code) track(highlightCode(source, lang, code));
+    if (code) track(highlightCode(source, lang, code, block.hasAttribute('data-fenced') ? detection : undefined));
   };
+
+  let codeObserver: IntersectionObserver | null = null;
+  const deferCode = opts.visibleCodeOnly && detection && !isStatic && typeof IntersectionObserver !== 'undefined';
 
   const hydrate = (el: HTMLElement): void => {
     for (const table of el.querySelectorAll<HTMLElement>('.md-table-host')) {
@@ -327,7 +331,21 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
       if (!only || p.textContent?.trim()) continue;
       if (only.tagName === 'IMG' || (only.classList.contains('internal-embed') && embedKind((only as HTMLElement).dataset.src ?? '') === 'image')) p.classList.add('md-image-block');
     }
-    for (const block of el.querySelectorAll<HTMLElement>('.md-code-block')) hydrateCodeBlock(block);
+    for (const block of el.querySelectorAll<HTMLElement>('.md-code-block')) {
+      if (deferCode && block.hasAttribute('data-fenced')) {
+        if (!codeObserver) {
+          codeObserver = new IntersectionObserver(entries => {
+            if (disposed) return;
+            for (const entry of entries) if (entry.isIntersecting) {
+              codeObserver?.unobserve(entry.target);
+              hydrateCodeBlock(entry.target as HTMLElement);
+            }
+          }, { root: opts.scrollRoot ?? null });
+          cleanups.push(() => codeObserver?.disconnect());
+        }
+        codeObserver.observe(block);
+      } else hydrateCodeBlock(block);
+    }
     for (const m of el.querySelectorAll<HTMLElement>('.md-math[data-tex]')) {
       track(renderMath(m.dataset.tex ?? '', m, m.classList.contains('md-math-block') || m.classList.contains('md-math-display')));
     }

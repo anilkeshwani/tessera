@@ -3,7 +3,7 @@ import { basename, isMarkdown, stem } from '@/core/path';
 import type { RenderHandle } from '@/editor/render/types';
 import { downloadBlob, reportError } from '../shared/vaultUtils';
 import { convertLinks, type ConvertDirection } from './convertLinks';
-import { buildHtmlDocument } from './htmlDocument';
+import { buildHtmlDocument, codeSyntaxStyles } from './htmlDocument';
 import { planImport } from './importPlan';
 import { zipStore, type ZipFile } from './zip';
 
@@ -204,6 +204,7 @@ async function exportNoteHtml(app: App): Promise<void> {
       title: stem(path),
       bodyHtml: host.innerHTML,
       variables: themeVariables(),
+      syntaxCss: codeSyntaxStyles(document),
       dark: document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('theme-dark'),
     });
     downloadBlob(`${stem(basename(path))}.html`, html, 'text/html');

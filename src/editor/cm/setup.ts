@@ -19,6 +19,7 @@ import type { App } from '@/core/app';
 import type { Settings } from '@/core/settings';
 import { markdownSupport } from './language';
 import { markdownHighlighting } from './highlight';
+import { detectedCodePreview } from '../code/preview';
 import { deleteListMarker, indentListItems, insertNewlineContinueList, outdentListItems, parseListLine, indentColumns } from './lists';
 import { pasteHandling } from './paste';
 import { liveContext, visualMode, type LiveContext } from '../live/context';
@@ -175,6 +176,7 @@ export function createExtensions(app: App | null, ctx: LiveContext, settings: Se
     liveContext.of(ctx),
     markdownSupport(),
     markdownHighlighting(),
+    detectedCodePreview,
     history(),
     drawSelection(),
     dropCursor(),

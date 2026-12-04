@@ -74,11 +74,11 @@ export class HrWidget extends WidgetType {
 
 /** Label and copy button on the opening fence line of a code block. */
 export class CodeHeaderWidget extends WidgetType {
-  constructor(readonly lang: string) {
+  constructor(readonly lang: string, readonly detected = false) {
     super();
   }
   eq(other: CodeHeaderWidget): boolean {
-    return other.lang === this.lang;
+    return other.lang === this.lang && other.detected === this.detected;
   }
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement('span');
@@ -90,8 +90,9 @@ export class CodeHeaderWidget extends WidgetType {
     }
     if (this.lang) {
       const label = el.appendChild(document.createElement('span'));
-      label.className = 'lp-code-lang';
+      label.className = `lp-code-lang${this.detected ? ' is-detected' : ''}`;
       label.textContent = this.lang;
+      if (this.detected) label.title = 'Detected language';
     }
     const btn = el.appendChild(document.createElement('button'));
     btn.className = 'lp-code-copy';

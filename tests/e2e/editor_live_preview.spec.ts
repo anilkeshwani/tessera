@@ -30,7 +30,7 @@ const test = base.extend<{ fixturePage: Page }>({
 
 test.beforeAll(async ({}, info) => {
   test.setTimeout(120_000);
-  outDir = await buildEditorFixture(join(tmpdir(), 'tessera-editor-e2e', `fixture-${info.workerIndex}`));
+  outDir = process.env.TESSERA_EDITOR_FIXTURE_DIST ?? await buildEditorFixture(join(tmpdir(), 'tessera-editor-e2e', `fixture-${info.workerIndex}`));
 });
 
 async function open(page: Page, query = ''): Promise<void> {
@@ -41,7 +41,7 @@ async function open(page: Page, query = ''): Promise<void> {
 }
 
 /** Screenshots for visual review; kept outside test-results, which every run clears. */
-const shots = join(tmpdir(), 'tessera-editor-e2e', 'shots');
+const shots = process.env.TESSERA_EDITOR_SCREENSHOTS ?? join(tmpdir(), 'tessera-editor-e2e', 'shots');
 
 test('live preview renders and hides markup', async ({ fixturePage: page }, info) => {
   await open(page);

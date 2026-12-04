@@ -25,6 +25,7 @@ export const BUILTIN_SETTINGS: SettingEntry[] = [
     'Backlinks in document', 'Edit embedded notes in place', 'Fold headings', 'Fold indented lines', 'Auto-pair brackets', 'Auto-pair Markdown syntax',
     'Smart lists', 'Indent with tabs', 'Tab size',
   ]),
+  { tab: 'editor', label: 'Detect language of untagged code blocks', keywords: 'syntax highlighting python code language' },
   ...rows('files', [
     'Default location for new notes', 'Folder for new notes', 'Use [[Wikilinks]]', 'New link format', 'Update links when files move', 'Open links in',
     'Open files from the explorer in', 'Reuse a tab that already shows the note', 'Show all file extensions', 'Sticky folders', 'New items in manual order',

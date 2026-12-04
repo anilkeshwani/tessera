@@ -1,32 +1,23 @@
-import type { Language } from '@codemirror/language';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
+import { canDetectCode, codeLanguage, codeLanguageName } from '../code/languages';
+import { DetectionCache, MAX_CODE_LENGTH } from '../code/detect';
 
-const MAX_HIGHLIGHT = 100_000;
-const languages = new Map<string, Promise<Language | null>>();
-
-function loadLanguage(name: string): Promise<Language | null> {
-  const key = name.toLowerCase();
-  let p = languages.get(key);
-  if (!p) {
-    p = (async () => {
-      const [{ languages: list }, { LanguageDescription }] = await Promise.all([
-        import('@codemirror/language-data'),
-        import('@codemirror/language'),
-      ]);
-      const desc = LanguageDescription.matchLanguageName(list, key, true);
-      if (!desc) return null;
-      return (await desc.load()).language;
-    })().catch(() => null);
-    languages.set(key, p);
-  }
-  return p;
-}
+export { DetectionCache };
 
 /** Replaces the text of `codeEl` with `tok-*` spans once the language for `lang` has loaded. */
-export async function highlightCode(code: string, lang: string, codeEl: HTMLElement): Promise<void> {
-  if (!lang || code.length > MAX_HIGHLIGHT) return;
-  const language = await loadLanguage(lang);
-  if (!language || codeEl.textContent !== code) return;
+export async function highlightCode(code: string, lang: string, codeEl: HTMLElement, detection?: DetectionCache): Promise<void> {
+  if (code.length > MAX_CODE_LENGTH) return;
+  const detected = detection && canDetectCode(lang) ? detection.get(code)?.language : undefined;
+  const name = detected ?? codeLanguageName(lang);
+  const support = await codeLanguage(name)?.load().catch(() => null);
+  if (!support || codeEl.textContent !== code) return;
+  const language = support.language;
+  if (detected) {
+    const block = codeEl.closest<HTMLElement>('.md-code-block');
+    const label = block?.querySelector<HTMLElement>('.md-code-lang');
+    if (label) { label.textContent = detected; label.title = 'Detected language'; label.classList.add('is-detected'); }
+    if (block) block.dataset.detectedLanguage = detected;
+  }
   const doc = codeEl.ownerDocument;
   const tree = language.parser.parse(code);
   const frag = doc.createDocumentFragment();

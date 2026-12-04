@@ -6,6 +6,7 @@ export interface HtmlDocumentInput {
   bodyHtml: string;
   /** Theme CSS variables, name (with "--") to resolved value. */
   variables: Record<string, string>;
+  syntaxCss?: string;
   dark?: boolean;
 }
 
@@ -21,11 +22,27 @@ blockquote{margin:1em 0;padding:.1em 1em;border-left:3px solid var(--border-stro
 code{font-family:var(--font-mono);font-size:.9em;background:var(--bg-tertiary);border-radius:var(--radius-s,4px);padding:.1em .35em}
 pre{background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-m,8px);padding:.9em 1em;overflow:auto}
 pre code{background:none;padding:0}
+.md-code-pre{background:var(--code-bg)}
+.md-code-header{text-align:right;color:var(--text-muted);font-family:var(--font-interface);font-size:var(--font-size-ui-xs)}
+.md-code-lang.is-detected{font-style:italic}
 table{border-collapse:collapse}
 th,td{border:1px solid var(--border);padding:.4em .7em}
 hr{border:0;border-top:1px solid var(--border);margin:2em 0}
 .frontmatter,.md-properties{color:var(--text-muted);font-size:.9em}
 `;
+
+/** Export uses the loaded token rules so its colors follow the editor's stylesheet. */
+export function codeSyntaxStyles(doc: Document): string {
+  const out: string[] = [];
+  for (const sheet of doc.styleSheets) {
+    try {
+      for (const rule of sheet.cssRules) {
+        if ('selectorText' in rule && /\.tok-[\w-]+/.test(String(rule.selectorText))) out.push(rule.cssText);
+      }
+    } catch { /* Cross-origin stylesheets cannot be serialized. */ }
+  }
+  return out.join('\n');
+}
 
 /** A self-contained HTML page: theme variables inlined on `:root`, no scripts and no external CSS. */
 export function buildHtmlDocument(input: HtmlDocumentInput): string {
@@ -42,6 +59,7 @@ export function buildHtmlDocument(input: HtmlDocumentInput): string {
 <style>
 :root{${vars};color-scheme:${input.dark ? 'dark' : 'light'}}
 ${BASE_CSS}
+${(input.syntaxCss ?? '').replace(/</g, '\\3c ')}
 </style>
 </head>
 <body>

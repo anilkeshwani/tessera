@@ -75,21 +75,14 @@
   --color-cyan: var(--color-blue);
   --color-purple: var(--text-muted);
   --color-pink: var(--text-muted);
-  --syntax-keyword: var(--text-normal);
-  --syntax-string: var(--color-blue);
-  --syntax-number: var(--text-muted);
-  --syntax-atom: var(--text-muted);
-  --syntax-regexp: var(--color-blue);
-  --syntax-comment: var(--text-faint);
-  --syntax-function: var(--text-normal);
-  --syntax-property: var(--text-muted);
-  --syntax-type: var(--text-normal);
-  --syntax-tag: var(--text-normal);
-  --syntax-attr: var(--text-muted);
-  --syntax-attrval: var(--color-blue);
+  --syntax-atom: var(--syntax-number);
+  --syntax-regexp: var(--syntax-property);
+  --syntax-tag: var(--syntax-keyword);
+  --syntax-attr: var(--syntax-type);
+  --syntax-attrval: var(--syntax-string);
   --syntax-variable: var(--text-normal);
   --syntax-operator: var(--text-muted);
-  --syntax-special: var(--text-normal);
+  --syntax-special: var(--syntax-type);
 
   --tile-bg: var(--bg-primary);
   --tile-border: var(--border);
@@ -269,6 +262,13 @@
 }
 
 .theme-light {
+  --syntax-keyword: #875500;
+  --syntax-string: #27644a;
+  --syntax-number: #a13f26;
+  --syntax-comment: #60646b;
+  --syntax-function: #315f93;
+  --syntax-type: #79518c;
+  --syntax-property: #286b70;
   --bg-primary: #fcfcfb;
   --bg-secondary: #f3f4f5;
   --bg-tertiary: #eceef0;
@@ -310,6 +310,13 @@
 }
 
 .theme-dark {
+  --syntax-keyword: #e5bb70;
+  --syntax-string: #a4ca9d;
+  --syntax-number: #f2a489;
+  --syntax-comment: #a6adb7;
+  --syntax-function: #a0bfe6;
+  --syntax-type: #c6ace2;
+  --syntax-property: #81c8c4;
   --bg-primary: #1b1c1f;
   --bg-secondary: #17181b;
   --bg-tertiary: #222428;

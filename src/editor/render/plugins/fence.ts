@@ -1,5 +1,6 @@
 import type MarkdownIt from 'markdown-it';
 import { attrsHtml, esc, type RenderEnv } from '../env';
+import { canDetectCode, codeInfoTag } from '../../code/languages';
 
 /** Diagram languages other apps render that Tessera shows as code, with a note saying so. */
 export const UNSUPPORTED_DIAGRAMS = new Set(['plantuml', 'puml', 'dot', 'graphviz', 'd2', 'tikz', 'vega', 'vega-lite', 'wavedrom', 'nomnoml', 'abc']);
@@ -21,8 +22,8 @@ function stripFinalNewline(s: string): string {
 export function fencePlugin(md: MarkdownIt): void {
   md.renderer.rules.fence = (tokens, idx, _o, env: RenderEnv) => {
     const t = tokens[idx];
-    const lang = md.utils.unescapeAll(t.info).trim().split(/\s+/)[0] ?? '';
-    return codeBlockHtml(stripFinalNewline(t.content), lang, env, attrsHtml(t));
+    const lang = codeInfoTag(md.utils.unescapeAll(t.info));
+    return codeBlockHtml(stripFinalNewline(t.content), lang, env, (canDetectCode(lang) ? ' data-fenced="true"' : '') + attrsHtml(t));
   };
   md.renderer.rules.code_block = (tokens, idx, _o, env: RenderEnv) => {
     const t = tokens[idx];

@@ -1,6 +1,8 @@
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { RangeSet, type EditorState, type Range } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
+import { codeLabels, codeLabelsChanged } from '../code/state';
+import { codeInfoTag } from '../code/languages';
 import type { SyntaxNode } from '@lezer/common';
 import { ctxOf, refreshLive, touches, touchesLines } from './context';
 import { BulletWidget, CheckboxWidget, CodeHeaderWidget, EmbedWidget, HrWidget, ImageWidget, MathWidget, TextWidget } from './widgets';
@@ -384,7 +386,8 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             if (blockWidgetShown(state, node)) return false;
             const revealed = touches(state, from, to);
             const info = node.getChild('CodeInfo');
-            const lang = info ? doc.sliceString(info.from, info.to).trim() : '';
+            const detected = state.field(codeLabels, false)?.get(from);
+            const lang = detected ?? (info ? codeInfoTag(doc.sliceString(info.from, info.to)) : '');
             const marks = node.getChildren('CodeMark');
             eachLine(from, to, rFrom, rTo, (lf, _n, first, last) => {
               const closed = marks.length > 1;
@@ -394,7 +397,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
               const line = doc.lineAt(lf);
               if (first) {
                 hide(line.from, line.to);
-                add(Decoration.widget({ widget: new CodeHeaderWidget(lang), side: 1 }).range(line.to), `ch${lf}`);
+                add(Decoration.widget({ widget: new CodeHeaderWidget(lang, !!detected), side: 1 }).range(line.to), `ch${lf}`);
               } else if (last && closed) hide(line.from, line.to);
             });
             return false;
@@ -509,7 +512,7 @@ class InlinePlugin {
 
   update(u: ViewUpdate): void {
     const treeChanged = syntaxTree(u.startState) !== syntaxTree(u.state);
-    const refreshed = u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLive)));
+    const refreshed = u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLive) || e.is(codeLabelsChanged)));
     if (u.docChanged || u.viewportChanged || u.selectionSet || treeChanged || refreshed) {
       const r = buildInline(u.state, u.view.visibleRanges, textMeasurer(u.view));
       this.decorations = Decoration.set(r.decorations, true);
