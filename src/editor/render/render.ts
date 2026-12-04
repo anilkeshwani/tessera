@@ -292,7 +292,9 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
       track(renderMath(m.dataset.tex ?? '', m, m.classList.contains('md-math-block') || m.classList.contains('md-math-display')));
     }
     for (const e of el.querySelectorAll<HTMLElement>('.internal-embed[data-src]')) {
-      const handle = renderEmbed(app, e.dataset.src ?? '', sourcePath, e, { alias: e.dataset.alias, depth: depth + 1, visited, static: isStatic });
+      const onEmbedEdit = opts.onEmbedEdit;
+      const edit = onEmbedEdit && !isStatic ? { onEdit: () => onEmbedEdit(e, e.dataset.src ?? '') } : undefined;
+      const handle = renderEmbed(app, e.dataset.src ?? '', sourcePath, e, { alias: e.dataset.alias, depth: depth + 1, visited, static: isStatic, edit });
       children.push(handle);
       track(handle.done);
     }

@@ -3,7 +3,8 @@
  * one place for tests (vi.mock) and the standalone e2e fixture (alias fakes).
  */
 export { fuzzyMatch } from '@/core/search/fuzzy';
-export { parseLinktext, resolveSubpath } from '@/core/links';
+export { headingKey, headingSectionPos, parseLinktext, resolveSubpath } from '@/core/links';
+export { parseMarkdown } from '@/core/metadata/parse';
 export { updateFrontmatter } from '@/core/frontmatter';
 
 // Dynamic imports keep the editor free of static edges to these features. They do not split the

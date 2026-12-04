@@ -1,6 +1,7 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
-import { loadBases, loadCanvas, parseLinktext, resolveSubpath } from '@/editor/deps';
+import { loadBases, loadCanvas, parseLinktext, parseMarkdown, resolveSubpath } from '@/editor/deps';
+import { openDocs } from '@/editor/doc/openDocs';
 import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
 import { lucideIcon } from './icons';
 import { watchImageErrors } from './images';
@@ -14,6 +15,13 @@ export interface EmbedOptions {
   /** Nesting depth of this embed: 1 for an embed inside a top-level note. */
   depth?: number;
   visited?: Set<string>;
+  /**
+   * Note embeds only: `onEdit` adds an Edit button to the header that opens the embed for editing
+   * in place; `readOnly` instead shows why it cannot be edited here.
+   */
+  edit?: { onEdit?: () => void; readOnly?: string };
+  /** Called after the embed renders again because its note changed. */
+  onUpdate?: () => void;
 }
 
 export interface LinkTargetOptions extends EmbedOptions {
@@ -55,6 +63,8 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
   let child: RenderHandle | null = null;
   let unmount: (() => void) | null = null;
   let disposed = false;
+  /** Resolved path of a note target, which re-renders when that note's open document changes. */
+  let watched: string | null = null;
 
   const run = async (): Promise<void> => {
     const { path, subpath } = parseLinktext(linktext);
@@ -146,11 +156,18 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     if (visited.has(key)) return message(container, 'md-embed-cycle', `Embed cycle: "${display}" is already shown above.`);
     if (depth > MAX_EMBED_DEPTH) return message(container, 'md-embed-depth', 'Embeds nested too deeply.');
 
-    let text = await app.vault.read(target);
+    if (!opts.static) watched = target;
+    // An open note shows its unsaved text.
+    const model = openDocs(app)?.get(target);
+    if (model) await model.loaded;
+    if (disposed) return;
+    const live = model && !model.loadError && !model.disposed ? model : null;
+    let text = live ? live.doc.toString() : await app.vault.read(target);
     if (disposed) return;
     let lineOffset = 0;
     if (subpath) {
-      const cache = app.metadata.getCache(target);
+      // Parsed from the text being shown: the index can lag a save by a moment, and its offsets would then cut the wrong range.
+      const cache = parseMarkdown(text);
       const sub = cache ? resolveSubpath(cache, subpath) : null;
       if (!sub) return message(container, 'md-embed-missing-section', `"${subpath.replace(/^#\^?/, '')}" not found in "${basename(target)}".`);
       text = text.slice(sub.pos.start, sub.pos.end);
@@ -166,6 +183,24 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
       link.append(el(doc, 'span', 'md-embed-title', display), lucideIcon('external-link', 14));
       if (!opts.static) openOnClick(app, link, linktext, sourcePath);
       header.append(link);
+      if (!opts.static && opts.edit?.onEdit && target !== sourcePath) {
+        const onEdit = opts.edit.onEdit;
+        const edit = el(doc, 'button', 'md-embed-action md-embed-edit');
+        edit.type = 'button';
+        edit.title = `Edit ${display} here`;
+        edit.append(lucideIcon('pencil', 14), doc.createTextNode('Edit'));
+        edit.addEventListener('mousedown', (e) => e.preventDefault());
+        edit.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onEdit();
+        });
+        header.append(edit);
+      } else if (opts.edit?.readOnly) {
+        const badge = el(doc, 'span', 'md-embed-readonly', 'Read-only');
+        badge.title = opts.edit.readOnly;
+        header.append(badge);
+      }
       wrap.append(header);
     }
     const content = el(doc, 'div', 'md-embed-content');
@@ -182,9 +217,32 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     await child.done;
   };
 
-  const done = run().catch((err) => {
+  const fail = (err: unknown) => {
     if (!disposed) message(container, 'md-embed-failed', `Could not load "${linktext}": ${err instanceof Error ? err.message : String(err)}`);
-  });
+  };
+  const done = run().catch(fail);
+
+  // Edits to the embedded note anywhere in the app (another view, an embed editor) show here.
+  const win = doc.defaultView;
+  let rerender: ReturnType<typeof setTimeout> | undefined;
+  const onDocChanged = (e: Event) => {
+    if (disposed || !watched || (e as CustomEvent<{ path: string }>).detail?.path !== watched) return;
+    clearTimeout(rerender);
+    rerender = setTimeout(() => {
+      if (disposed) return;
+      const content = container.querySelector<HTMLElement>('.md-embed-content');
+      const scroll = content?.scrollTop ?? 0;
+      child?.dispose();
+      child = null;
+      container.classList.remove('is-error', 'is-unresolved');
+      void run().catch(fail).then(() => {
+        const next = container.querySelector<HTMLElement>('.md-embed-content');
+        if (next && scroll) next.scrollTop = scroll;
+        opts.onUpdate?.();
+      });
+    }, 30);
+  };
+  if (!opts.static) win?.addEventListener('tessera:doc-changed', onDocChanged);
 
   return {
     done,
@@ -192,6 +250,8 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     findSubpath: (sub) => child?.findSubpath(sub) ?? null,
     dispose() {
       disposed = true;
+      clearTimeout(rerender);
+      win?.removeEventListener('tessera:doc-changed', onDocChanged);
       child?.dispose();
       unmount?.();
       unmount = null;

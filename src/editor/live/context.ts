@@ -12,6 +12,12 @@ export interface LiveContext {
   showInlineTitle(): boolean;
   /** Show the note's backlinks under it. */
   backlinksInDocument?(): boolean;
+  /** Embeds open for editing around this editor: 0 (or absent) for a note's own editor. */
+  embedDepth?: number;
+  /** Paths of the notes whose editors contain this one, outermost first. */
+  embedChain?: readonly string[];
+  /** Called when an embed editor inside this one takes focus (with its view) or closes (null). */
+  setNestedEditor?(view: import('@codemirror/view').EditorView | null, path: string): void;
 }
 
 const NULL_CONTEXT: LiveContext = {

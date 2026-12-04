@@ -143,9 +143,19 @@ export class DocModel {
   private changed(): void {
     for (const fn of this.listeners) fn();
     clearTimeout(this.eventTimer);
-    this.eventTimer = setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('tessera:doc-changed', { detail: { path: this.path } }));
-    }, CHANGED_EVENT_DELAY);
+    this.eventTimer = setTimeout(() => this.announce(), CHANGED_EVENT_DELAY);
+  }
+
+  private announce(): void {
+    this.eventTimer = undefined;
+    window.dispatchEvent(new CustomEvent('tessera:doc-changed', { detail: { path: this.path } }));
+  }
+
+  /** Sends a debounced `tessera:doc-changed` now, while the model is still registered for readers of it. */
+  announcePending(): void {
+    if (this.eventTimer === undefined) return;
+    clearTimeout(this.eventTimer);
+    this.announce();
   }
 
   scheduleSave(): void {
@@ -443,6 +453,7 @@ export class DocRegistry {
     void model.flush().finally(() => {
       const now = this.docs.get(model.path);
       if (now && now.model === model && now.refs <= 0) {
+        model.announcePending();
         this.docs.delete(model.path);
         model.dispose();
       }
