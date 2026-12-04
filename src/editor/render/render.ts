@@ -1,4 +1,7 @@
 import { openExternalUrl } from '@/core/urls';
+import { createEffect, createRoot } from 'solid-js';
+import { displayLinkTitle } from '../displayLink';
+import { parseWikilinkInner, wikilinkDisplay } from '../syntax/patterns';
 import type { Token } from 'markdown-it';
 import type { App } from '@/core/app';
 import { platform } from '@/platform/platform';
@@ -193,6 +196,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
 
   const resolved = new Map<string, boolean>();
   const env: RenderEnv = {
+    displayLinkTitle: (link) => displayLinkTitle(app, link, sourcePath),
     sourcePath,
     lineOffset,
     static: isStatic,
@@ -223,6 +227,21 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   let anyCollapsed = false;
   const pending: Promise<unknown>[] = [];
   const cleanups: (() => void)[] = [];
+  if (!isStatic) cleanups.push(createRoot((dispose) => {
+    let active = false;
+    createEffect(() => {
+      const titles = app.titles?.get();
+      if (!titles && !active) return;
+      active = !!titles;
+      titles?.version();
+      if (titles) app.settings.store.files.showTitlesForLinks;
+      for (const anchor of container.querySelectorAll<HTMLElement>('[data-title-link]')) {
+        const link = parseWikilinkInner(anchor.dataset.href ?? '');
+        anchor.textContent = displayLinkTitle(app, link, sourcePath) ?? wikilinkDisplay(link);
+      }
+    });
+    return dispose;
+  }));
   const children: RenderHandle[] = [];
 
   let resolveDone!: () => void;

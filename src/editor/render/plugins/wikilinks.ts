@@ -43,7 +43,7 @@ function wikilinkRule(state: StateInline, silent: boolean): boolean {
 export function wikilinkHtml(link: ParsedWikilink, env: RenderEnv | undefined, display?: string): string {
   const resolved = isLinkResolved(env, link.path);
   const href = esc(link.linktext);
-  return `<a class="internal-link${resolved ? '' : ' is-unresolved'}" data-href="${href}" href="${href}">${esc(display ?? wikilinkDisplay(link))}</a>`;
+  return `<a class="internal-link${resolved ? '' : ' is-unresolved'}" data-href="${href}"${link.alias === undefined && env?.displayLinkTitle ? ' data-title-link="true"' : ''} href="${href}">${esc(display ?? env?.displayLinkTitle?.(link) ?? wikilinkDisplay(link))}</a>`;
 }
 
 export function embedHtml(link: ParsedWikilink, env: RenderEnv | undefined, block: boolean): string {

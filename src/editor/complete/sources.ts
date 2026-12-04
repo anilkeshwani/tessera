@@ -6,6 +6,8 @@ import { ctxOf } from '../live/context';
 import { CALLOUT_TYPE_NAMES } from '../syntax/patterns';
 import { folderNote } from '@/core/folderNotes';
 import { yieldTask } from '@/core/yieldTask';
+import { fuzzyMatchPrepared, prepareFuzzy, prepareFuzzyQuery, type PreparedFuzzy } from '@/core/search/fuzzy';
+import { formatLink } from '@/core/links';
 
 interface LinkCandidate {
   path: string;
@@ -14,6 +16,8 @@ interface LinkCandidate {
   alias?: string;
   markdown: boolean;
   folder?: boolean;
+  prepared?: PreparedFuzzy;
+  preparedPath?: PreparedFuzzy;
 }
 
 /** Candidate list cached briefly so a burst of keystrokes does not rescan the vault. */
@@ -26,8 +30,9 @@ function candidateCache(app: App): () => LinkCandidate[] {
     const out: LinkCandidate[] = [];
     for (const e of app.vault.files()) {
       const md = e.ext === 'md' || e.ext === 'markdown';
-      out.push({ path: e.path, text: md ? e.stem : e.name, markdown: md });
-      if (md) for (const a of app.metadata.aliases(e.path)) out.push({ path: e.path, text: a, alias: a, markdown: true });
+      const text = md ? e.stem : e.name;
+      out.push({ path: e.path, text, markdown: md, prepared: prepareFuzzy(text) });
+      if (md) for (const a of app.metadata.aliases(e.path)) out.push({ path: e.path, text: a, alias: a, markdown: true, prepared: prepareFuzzy(a) });
     }
     for (const e of app.vault.folders()) out.push({ path: e.path, text: `${e.name}/`, markdown: false, folder: true });
     cached = out;
@@ -47,7 +52,11 @@ function linkApply(app: App, sourcePath: string, target: string, subpath?: strin
     const open = from - 2;
     const after = view.state.sliceDoc(to, to + 2);
     const end = after === ']]' ? to + 2 : to;
-    const link = app.metadata.generateLink(target, sourcePath, subpath, alias);
+    const title = !subpath && !alias && app.settings.store.files.insertTitleAsLinkText ? app.titles?.get()?.peek(target)?.text : undefined;
+    const markdownTitle = title && (!app.settings.store.files.useWikilinks || /[\[\]]/.test(title));
+    const link = markdownTitle
+      ? formatLink(target, sourcePath, { ...app.settings.store.files, useWikilinks: false }, false, subpath, title.replace(/[\\\[\]`*_<>]/g, '\\$&'))
+      : app.metadata.generateLink(target, sourcePath, subpath, alias ?? title);
     view.dispatch({ changes: { from: open, to: end, insert: link }, selection: { anchor: open + link.length }, userEvent: 'input.complete' });
   };
 }
@@ -56,7 +65,7 @@ const MAX = 50;
 
 export function linkSource(app: App): CompletionSource {
   const candidates = candidateCache(app);
-  let previous: { all: LinkCandidate[]; query: string; matches: LinkCandidate[] } | undefined;
+  let previous: { all: LinkCandidate[]; query: string; matches: LinkCandidate[]; titles: unknown; version: number } | undefined;
   return (cx: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const m = cx.matchBefore(/\[\[[^[\]]*$/);
     if (!m) return null;
@@ -67,23 +76,29 @@ export function linkSource(app: App): CompletionSource {
     const hash = query.indexOf('#');
     if (hash >= 0 || query.startsWith('^^')) return subpathCompletions(app, cx, query, from, sourcePath);
     const all = candidates();
-    const list = previous?.all === all && previous.query && query.startsWith(previous.query) ? previous.matches : all;
+    const titles = app.titles?.get();
+    const version = titles?.version() ?? -1;
+    const list = previous?.all === all && previous.titles === titles && previous.version === version && previous.query && query.startsWith(previous.query) ? previous.matches : all;
+    const pq = query ? prepareFuzzyQuery(query) : undefined;
     const scored: { c: LinkCandidate; score: number }[] = [];
     const score = (c: LinkCandidate) => {
       if (!query) {
         if ((c.markdown && !c.alias) || c.folder) scored.push({ c, score: 0 });
       } else {
-        const fm = fuzzyMatch(query, c.text) ?? (c.alias ? null : fuzzyMatch(query, c.path));
+        const title = !c.alias && !c.folder && titles?.peek(c.path);
+        const fm = fuzzyMatchPrepared(pq!, title ? title.prepared : (c.prepared ??= prepareFuzzy(c.text)))
+          ?? (title && title.text !== c.text ? fuzzyMatchPrepared(pq!, (c.prepared ??= prepareFuzzy(c.text))) : null)
+          ?? (c.alias ? null : fuzzyMatchPrepared(pq!, (c.preparedPath ??= prepareFuzzy(c.path))));
         if (fm) scored.push({ c, score: fm.score + (c.markdown ? 0.5 : 0) });
       }
     };
     const result = (): CompletionResult => {
-      previous = { all, query, matches: scored.map(({ c }) => c) };
+      previous = { all, query, matches: scored.map(({ c }) => c), titles, version };
       scored.sort((a, b) => b.score - a.score);
       const matches = [...scored.filter(({ c }) => !c.folder).slice(0, MAX), ...scored.filter(({ c }) => c.folder).slice(0, 10)];
       const options: Completion[] = matches.map(({ c }, i) => ({
-        label: c.text,
-        detail: c.alias ? `alias of ${c.path.replace(/\.md$/, '')}` : folderOf(c.path),
+        label: (!c.alias && !c.folder && titles?.peek(c.path)?.text) || c.text,
+        detail: c.alias ? `alias of ${c.path.replace(/\.md$/, '')}` : !c.folder && titles?.peek(c.path) ? c.path : folderOf(c.path),
         type: c.folder ? 'folder' : c.markdown ? 'note' : 'file',
         boost: -i,
         apply: linkApply(app, sourcePath, c.path, undefined, c.alias),

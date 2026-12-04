@@ -220,6 +220,15 @@ export function GraphSurface(props: GraphSurfaceProps) {
     full = null;
     scheduleRebuild(400);
   };
+  let hadTitles = false;
+  createEffect(() => {
+    const titles = app.titles?.get();
+    if (!titles && !hadTitles) return;
+    hadTitles = !!titles;
+    titles?.version();
+    full = null;
+    scheduleRebuild(400);
+  });
   const offs = [
     app.metadata.on('resolved', invalidate),
     app.vault.on('create', (e) => !e.isFolder && invalidate()),
@@ -233,7 +242,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
     label: () => {
       if (!local) return 'Graph view';
       const c = props.center?.();
-      return c ? `Local graph of ${c.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '')}` : 'Local graph';
+      return c ? `Local graph of ${app.titles?.get()?.displayTitle(c) ?? c.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '')}` : 'Local graph';
     },
     opts,
     set,
@@ -322,7 +331,7 @@ function emptyModel(center: string | null, app: App): GraphModel {
   if (!center || !app.vault.get(center)) {
     return { ids: [], labels: [], kinds: new Uint8Array(0), ctimes: new Float64Array(0), links: new Uint32Array(0), linkCount: 0, degree: new Uint32Array(0), index: new Map() };
   }
-  const label = center.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '');
+  const label = app.titles?.get()?.displayTitle(center) ?? center.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '');
   return {
     ids: [center], labels: [label], kinds: new Uint8Array([NodeKind.Note]), ctimes: new Float64Array([0]),
     links: new Uint32Array(0), linkCount: 0, degree: new Uint32Array(1), index: new Map([[center, 0]]),

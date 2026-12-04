@@ -5,6 +5,7 @@ import type { GroupColoring } from './controller';
 import type { GraphGroup } from './settings';
 
 export function sourceFromApp(app: App): GraphSource {
+  const titles = app.titles?.get();
   const files = app.vault.files().map((f) => ({ path: f.path, ext: f.ext, ctime: f.stat.ctime }));
   const folderNotes = new Map<string, string>();
   for (const folder of app.vault.folders()) {
@@ -12,6 +13,7 @@ export function sourceFromApp(app: App): GraphSource {
     if (note) folderNotes.set(folder.path, note);
   }
   return {
+    displayTitle: titles && ((path) => titles.displayTitle(path)),
     files,
     resolvedLinks: app.metadata.resolvedLinks,
     unresolvedLinks: app.metadata.unresolvedLinks,

@@ -199,9 +199,9 @@ export function findByTarget(items: BookmarkItem[], target: Pick<BookmarkItem, '
 }
 
 /** Display title: the custom title, else a name derived from the target. */
-export function bookmarkTitle(item: BookmarkItem): string {
+export function bookmarkTitle(item: BookmarkItem, noteTitle?: string): string {
   if (item.title) return item.title;
-  const base = (p?: string) => (p ?? '').split('/').pop()!.replace(/\.md$/i, '');
+  const base = (p?: string) => noteTitle ?? (p ?? '').split('/').pop()!.replace(/\.md$/i, '');
   switch (item.type) {
     case 'file': return item.subpath ? `${base(item.path)} ${item.subpath.startsWith('#^') ? '^' : '>'} ${item.subpath.replace(/^#\^?/, '').replace(/#/g, ' > ')}` : base(item.path);
     case 'folder': return item.path || 'Vault root';

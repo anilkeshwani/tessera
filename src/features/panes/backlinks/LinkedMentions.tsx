@@ -162,7 +162,7 @@ export function LinkedMentions(props: {
         <div class="bl-file-head" onContextMenu={(e) => { e.preventDefault(); menu(e); }} {...longPress(menu)}>
           <button type="button" class="bl-file-toggle" aria-expanded={isOpen(b.source)} onClick={() => toggle(b.source)}>
             <Icon name="chevron-right" size={14} class="ps-chevron" />
-            <FileLabel path={b.source} />
+            <FileLabel app={props.app} path={b.source} />
             <span class="ps-count">{b.refs.length}</span>
           </button>
           <button type="button" class="icon-btn bl-open" aria-label={`Open ${b.source}`} onClick={(e) => openFileFor(props.app, b.source, e)}>

@@ -4,16 +4,16 @@ export type SortKey = 'manual' | 'name-asc' | 'name-desc' | 'mtime-desc' | 'mtim
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-export function sorter(key: SortKey): (a: VaultEntry, b: VaultEntry) => number {
+export function sorter(key: SortKey, title?: (path: string) => string | undefined): (a: VaultEntry, b: VaultEntry) => number {
+  if (key === 'manual') title = undefined;
+  const direction = key.endsWith('desc') ? -1 : 1;
+  const byName = key === 'manual' || key.startsWith('name');
+  const field = key.startsWith('mtime') ? 'mtime' : 'ctime';
   return (a, b) => {
     if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
-    // Folders always sort by name; time sorts apply to files.
-    if (a.isFolder || key === 'manual' || key.startsWith('name')) {
-      const c = collator.compare(a.name, b.name);
-      return key === 'name-desc' && !a.isFolder ? -c : c;
-    }
-    const field = key.startsWith('mtime') ? 'mtime' : 'ctime';
-    const d = a.stat[field] - b.stat[field];
-    return key.endsWith('desc') ? -d : d;
+    if (a.isFolder) return collator.compare(a.name, b.name);
+    return direction * (byName
+      ? (title ? collator.compare(title(a.path) ?? a.name, title(b.path) ?? b.name) : 0) || collator.compare(a.name, b.name)
+      : a.stat[field] - b.stat[field]);
   };
 }

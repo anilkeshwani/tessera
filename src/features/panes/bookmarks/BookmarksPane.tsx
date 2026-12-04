@@ -237,7 +237,7 @@ export function BookmarksPane(props: { app: App; store: BookmarkStore }) {
                       <span class="bk-chevron"><Icon name="chevron-right" size={14} class={`ps-chevron${isOpen() ? ' is-open' : ''}`} /></span>
                     </Show>
                     <Icon name={iconForBookmark(item, isOpen())} size={15} class="bk-icon" />
-                    <span class="bk-title" title={item.path ?? item.url ?? item.query}>{bookmarkTitle(item)}</span>
+                    <span class="bk-title" title={item.path ?? item.url ?? item.query}>{bookmarkTitle(item, item.type === 'file' && item.path ? app.titles?.get()?.displayTitle(item.path) : undefined)}</span>
                     <Show when={isGroup}>
                       <span class="ps-count">{item.items?.length ?? 0}</span>
                     </Show>

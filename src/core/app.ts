@@ -7,6 +7,7 @@ import type { SettingsStore } from './settings';
 import type { Vault } from './vault';
 import type { Platform } from '@/platform/platform';
 import type { UiApi, Workspace } from '@/ui/api';
+import type { DisplayTitles } from './displayTitles';
 
 /** The single object features receive. One per open vault. */
 export interface App {
@@ -20,6 +21,7 @@ export interface App {
   workspace: Workspace;
   ui: UiApi;
   platform: Platform;
+  titles?: { get(): DisplayTitles | undefined; set(titles: DisplayTitles | undefined): void };
 }
 
 /**

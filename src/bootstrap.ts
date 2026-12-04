@@ -1,4 +1,4 @@
-import { createEffect, createRoot } from 'solid-js';
+import { createEffect, createRoot, createSignal } from 'solid-js';
 import { reconcile } from 'solid-js/store';
 import type { App, Feature } from '@/core/app';
 import { CommandRegistry } from '@/core/commands';
@@ -88,7 +88,8 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
 
   const metadata: MetadataCache = guard('Metadata index', () => createMetadataCache(vault, settings)) ?? (await fallbacks()).fallbackMetadata(vault);
   const search: SearchEngine = guard('Search engine', () => createSearchEngine(vault, metadata, settings)) ?? (await fallbacks()).fallbackSearch(vault);
-  const app: App = { fs, vault, metadata, search, files: null as unknown as FileManager, commands, settings, workspace, ui, platform };
+  const [titles, setTitles] = createSignal<import('@/core/displayTitles').DisplayTitles>();
+  const app: App = { fs, vault, metadata, search, files: null as unknown as FileManager, commands, settings, workspace, ui, platform, titles: { get: titles, set: setTitles } };
   app.files = guard('File manager', () => createFileManager(app)) ?? (await fallbacks()).fallbackFileManager(vault, settings, ui);
   workspace.app = app;
   commands.setContextProvider((target) =>

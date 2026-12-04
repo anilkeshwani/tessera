@@ -8,6 +8,7 @@ import { embedKind, isExternalUrl, parseCalloutHeader, parseWikilinkInner, split
 import { blockWidgetShown } from './blocks';
 import { footnoteNumbers } from './footnoteNumbers';
 import { editInPlaceEnabled, isEditingEmbedAt } from '../embed/host';
+import { displayLinkTitle } from '../displayLink';
 
 const hidden = Decoration.replace({});
 
@@ -207,6 +208,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
           case 'WikiLink': {
             const inner = doc.sliceString(from + 2, to - 2);
             const parsed = parseWikilinkInner(inner);
+            const label = displayLinkTitle(ctx.app, parsed, ctx.path()) ?? wikilinkDisplay(parsed);
             const resolved = !parsed.path || !!ctx.resolve(parsed.path);
             const attrs = linkAttrs(parsed.linktext || inner, true, resolved);
             const alias = node.getChild('WikiLinkAlias');
@@ -222,12 +224,12 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
               hide(from, alias.from);
               add(Decoration.mark(attrs).range(alias.from, alias.to));
               hide(alias.to, to);
-            } else if (target && wikilinkDisplay(parsed) === doc.sliceString(target.from, target.to).trim()) {
+            } else if (target && label === doc.sliceString(target.from, target.to).trim()) {
               hide(from, target.from);
               add(Decoration.mark(attrs).range(target.from, target.to));
               hide(target.to, to);
             } else {
-              add(Decoration.replace({ widget: new TextWidget(wikilinkDisplay(parsed), attrs.class, attrs.attributes) }).range(from, to), `w${from}`);
+              add(Decoration.replace({ widget: new TextWidget(label, attrs.class, attrs.attributes) }).range(from, to), `w${from}`);
             }
             return false;
           }

@@ -109,7 +109,7 @@ function headerDecoration(state: EditorState): Range<Decoration> | null {
   const first = tree.topNode.firstChild;
   const fm = first && first.name === 'Frontmatter' && first.from === 0 ? first : null;
   const mode = ctx.properties();
-  const showTitle = ctx.showInlineTitle() && !firstHeadingRepeatsTitle(state.doc.sliceString(0, TITLE_SCAN_CHARS), stem(ctx.path()));
+  const showTitle = ctx.showInlineTitle() && !firstHeadingRepeatsTitle(state.doc.sliceString(0, TITLE_SCAN_CHARS), ctx.app?.titles?.get()?.displayTitle(ctx.path()) ?? stem(ctx.path()));
   if (fm && mode !== 'source') {
     // The YAML child is a mounted tree, so derive its range from the fence lines.
     const contentFrom = Math.min(state.doc.lineAt(0).to + 1, fm.to);

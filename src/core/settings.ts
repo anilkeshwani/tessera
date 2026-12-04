@@ -70,6 +70,10 @@ export interface Settings {
     editEmbedsInPlace: boolean;
   };
   files: {
+    displayTitleSource?: 'filename' | 'property' | 'heading' | 'property-heading';
+    displayTitleProperty?: string;
+    showTitlesForLinks?: boolean;
+    insertTitleAsLinkText?: boolean;
     newFileLocation: 'root' | 'current' | 'folder';
     newFileFolder: string;
     newLinkFormat: 'shortest' | 'relative' | 'absolute';

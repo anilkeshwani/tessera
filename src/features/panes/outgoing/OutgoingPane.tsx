@@ -113,7 +113,7 @@ export function OutgoingPane(props: { app: App }) {
                         {...longPress((p) => fileMenu(t.key, p))}
                       >
                         <Icon name={iconFor(t.key)} size={15} class="og-icon" />
-                        <FileLabel path={t.key} stripExt={isMarkdown(t.key)} />
+                        <FileLabel app={app} path={t.key} stripExt={isMarkdown(t.key)} />
                         <For each={typesByTarget().get(t.key) ?? []}>{(type) => <TypeChip type={type} />}</For>
                         <Show when={t.count > 1}><span class="ps-count">{t.count}</span></Show>
                       </div>
@@ -245,7 +245,7 @@ function UnlinkedInNote(props: { app: App; path: string; open: boolean; onToggle
                 <div class="bl-file is-open">
                   <div class="bl-file-head">
                     <div class="bl-file-toggle is-static">
-                      <FileLabel path={target} />
+                      <FileLabel app={app} path={target} />
                       <span class="ps-count">{items.length}</span>
                     </div>
                     <Show when={items.length > 1}>

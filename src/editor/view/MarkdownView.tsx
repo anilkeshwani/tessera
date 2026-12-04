@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, u
 import { Portal } from 'solid-js/web';
 import { Annotation, EditorSelection, Prec, Transaction, type ChangeSet, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
+import { closeCompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import type { ViewProps } from '@/ui/api';
 import type { EditorHandle, MarkdownMode, MarkdownViewState } from '../api';
 import { beginEmbedEdit, embedsIn } from '../embed/host';
@@ -76,7 +77,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   const [readingText, setReadingText] = createSignal('');
   const readingYaml = createMemo(() => frontmatterYaml(readingText()));
   const readingTitleShown = createMemo(() => app.settings.store.appearance.showInlineTitle
-    && !firstHeadingRepeatsTitle(readingText().slice(0, TITLE_SCAN_CHARS), stem(file())));
+    && !firstHeadingRepeatsTitle(readingText().slice(0, TITLE_SCAN_CHARS), app.titles?.get()?.displayTitle(file()) ?? stem(file())));
 
   let root!: HTMLDivElement;
   let editorHost!: HTMLDivElement;
@@ -459,6 +460,23 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     readingStale = true;
     untrack(scheduleReadingRefresh);
   });
+  let hadTitles = false;
+  createEffect(() => {
+    const titles = app.titles?.get();
+    if (!titles && !hadTitles) return;
+    hadTitles = !!titles;
+    titles?.version();
+    app.settings.store.files.showTitlesForLinks;
+    const view = cmView();
+    if (view) untrack(() => {
+      view.dispatch({ effects: refreshLive.of(null) });
+      refreshInlineTitle(view, file());
+      if (completionStatus(view.state) === 'active') {
+        closeCompletion(view);
+        startCompletion(view);
+      }
+    });
+  });
 
   // `cssclasses` frontmatter becomes classes on the view container, in every mode.
   const [cssTick, setCssTick] = createSignal(0);
@@ -512,7 +530,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       <div class="md-reading-scroll" ref={readingScroll} onScroll={() => persist()}>
         <div class={`md-reading${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`} ref={readingPage}>
           <Show when={readingTitleShown()}>
-            <div class="lp-inline-title md-reading-title">{stem(file())}</div>
+            <div class="lp-inline-title md-reading-title">{app.titles?.get()?.displayTitle(file()) ?? stem(file())}</div>
           </Show>
           <Show when={['visible', 'collapsed'].includes(app.settings.store.editor.properties) && readingYaml() !== null}>
             <div class="md-reading-properties">

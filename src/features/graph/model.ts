@@ -14,6 +14,7 @@ export interface GraphFile {
 }
 
 export interface GraphSource {
+  displayTitle?: (path: string) => string;
   files: Iterable<GraphFile>;
   resolvedLinks: ReadonlyMap<string, ReadonlyMap<string, number>>;
   unresolvedLinks: ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -136,7 +137,7 @@ export function buildGraph(src: GraphSource, filter: GraphFilter): GraphModel {
     fileInfo.set(f.path, f);
     if (isNoteExt(f.ext)) {
       if (match && !match(f.path)) continue;
-      b.add(f.path, labelOf(f.path), NodeKind.Note, f.ctime);
+      b.add(f.path, src.displayTitle?.(f.path) ?? labelOf(f.path), NodeKind.Note, f.ctime);
     } else if (filter.showAttachments) {
       attachments.push(f);
     }
