@@ -293,7 +293,8 @@
   border-top: var(--border-width) solid var(--border);
 }
 
-.setting-heading + .setting-row {
+.setting-heading + .setting-row,
+.settings-tab .setting-row:first-child {
   border-top: 0;
 }
 

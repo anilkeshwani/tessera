@@ -59,9 +59,9 @@ function hostOf(src: string): string {
 }
 
 /** A 4:3 dashed box naming the image's host, kept in the image's place when it fails to load. */
-export function brokenImagePlaceholder(doc: Document, src: string, alt = ''): HTMLElement {
+export function brokenImagePlaceholder(doc: Document, src: string, alt = '', inline = false): HTMLElement {
   const box = doc.createElement('span');
-  box.className = 'md-image-broken';
+  box.className = inline ? 'md-image-broken is-inline' : 'md-image-broken';
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', alt ? `${alt} (image unavailable)` : 'Image unavailable');
   box.title = src;
@@ -78,7 +78,10 @@ export function brokenImagePlaceholder(doc: Document, src: string, alt = ''): HT
 export function watchImageErrors(img: HTMLImageElement, onReplace?: () => void): void {
   const swap = (): void => {
     if (!img.isConnected && !img.parentNode) return;
-    img.replaceWith(brokenImagePlaceholder(img.ownerDocument, img.getAttribute('src') ?? '', img.alt));
+    // Inside running text (formula images in web clips) a 160 px box would break every line, so use a chip.
+    const block = img.closest('p, li, td, th, .cm-line');
+    const inline = !!block && (block.textContent ?? '').trim().length > 0;
+    img.replaceWith(brokenImagePlaceholder(img.ownerDocument, img.getAttribute('src') ?? '', img.alt, inline));
     onReplace?.();
   };
   img.addEventListener('error', swap, { once: true });

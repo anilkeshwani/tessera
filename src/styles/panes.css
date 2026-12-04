@@ -671,13 +671,15 @@
   white-space: nowrap;
 }
 
+/* Icon only, like the sort buttons of the explorer and backlinks; the title names the order. */
 .sr-sort {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-0-5);
-  height: 24px;
-  padding: 0 var(--space-1-5);
+  justify-content: center;
+  width: var(--hit-target-s);
+  height: var(--hit-target-s);
+  padding: 0;
   border: 0;
   border-radius: var(--radius-row);
   background: transparent;
@@ -692,7 +694,7 @@
 }
 
 .sr-sort .icon {
-  color: var(--text-faint);
+  color: currentColor;
 }
 
 .sr-bar .icon-btn {
@@ -848,8 +850,10 @@
 }
 
 .sr-match mark,
+.sr-match mark.fuzzy-hit,
 .bl-hit {
   padding: 0 1px;
+  font-weight: inherit;
   border-radius: var(--radius-xs);
   background: var(--text-highlight);
   color: var(--text-normal);

@@ -53,8 +53,8 @@ export class ManualOrder {
     this.offs.push(
       app.workspace.registerFileMenu((paths) => {
         const folder = paths.length === 1 ? paths[0] : null;
-        if (folder === null || this.host.sort() !== 'manual' || !app.vault.get(folder)?.isFolder) return [];
-        return [{ label: 'Reset manual order', icon: 'rotate-ccw', disabled: !this.order.has(folder), onClick: () => this.order.reset(folder) }];
+        if (folder === null || !app.vault.get(folder)?.isFolder) return [];
+        return this.folderMenu(folder);
       }),
     );
     for (const dir of [-1, 1] as const) {
@@ -67,6 +67,12 @@ export class ManualOrder {
         }),
       );
     }
+  }
+
+  /** Menu items for a folder, `''` being the vault root: empty unless the explorer sorts manually. */
+  folderMenu(folder: string): { label: string; icon: string; disabled: boolean; onClick: () => void }[] {
+    if (this.host.sort() !== 'manual') return [];
+    return [{ label: 'Reset manual order', icon: 'rotate-ccw', disabled: !this.order.has(folder), onClick: () => this.order.reset(folder) }];
   }
 
   /** `children` of `folder` in manual order. The result is cached until the folder changes. */

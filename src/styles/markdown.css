@@ -118,7 +118,7 @@
   margin-top: 0;
 }
 
-.md-rendered strong { font-weight: 700; }
+.md-rendered strong { font-weight: var(--font-weight-bold); }
 
 /* Links look the same in reading view and live preview (`.lp-link` carries the same classes). */
 .md-rendered a,
@@ -270,7 +270,7 @@
 
 .md-rendered summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .md-rendered sup,
@@ -331,7 +331,7 @@
 .lp-table tr > :first-child {
   position: sticky;
   inset-inline-start: 0;
-  z-index: 1;
+  z-index: var(--z-raised);
   background: var(--bg-primary);
 }
 
@@ -464,7 +464,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   background: var(--accent-soft);
   color: var(--text-accent);
   font-size: var(--code-size);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
@@ -547,7 +547,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   transform: none;
   color: var(--on-accent);
   font-size: 0.75em;
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   line-height: 1.4;
   text-align: center;
 }
@@ -597,7 +597,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   position: absolute;
   top: 0;
   right: 0;
-  z-index: 1;
+  z-index: var(--z-raised);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -705,7 +705,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 .tok-keyword,
 .tok-operatorKeyword,
 .tok-modifier { color: var(--syntax-keyword); }
-.tok-controlKeyword { color: var(--syntax-keyword); font-weight: 500; }
+.tok-controlKeyword { color: var(--syntax-keyword); font-weight: var(--font-weight-medium); }
 .tok-definitionKeyword { color: var(--syntax-keyword); }
 .tok-string,
 .tok-string2,
@@ -742,9 +742,9 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 .tok-paren,
 .tok-brace,
 .tok-separator { color: var(--syntax-operator); }
-.tok-heading { color: var(--syntax-function); font-weight: 600; }
+.tok-heading { color: var(--syntax-function); font-weight: var(--font-weight-strong); }
 .tok-emphasis { font-style: italic; }
-.tok-strong { font-weight: 650; }
+.tok-strong { font-weight: var(--font-weight-strong); }
 .tok-strikethrough,
 .tok-deleted { text-decoration: line-through; color: var(--syntax-tag); }
 .tok-link,
@@ -789,7 +789,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   align-items: flex-start;
   gap: var(--space-2);
   color: var(--callout-color);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   line-height: 1.4;
 }
 
@@ -816,7 +816,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-callout-title-inner :is(a, code) {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .md-callout-fold {
@@ -938,7 +938,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 .md-math-error-label {
   flex: none;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .md-math-error-src {
@@ -985,9 +985,9 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   color: var(--text-muted);
   font-family: var(--font-interface);
   font-size: var(--font-size-ui-small);
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight: var(--font-weight-strong);
+  letter-spacing: var(--section-header-tracking);
+  text-transform: var(--section-header-transform);
 }
 
 .md-query.is-error .md-query-header {
@@ -1003,7 +1003,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 }
 
 .md-query-title {
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .md-query-path {
@@ -1075,7 +1075,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   min-width: 80px;
   padding-inline-start: 0;
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
 
@@ -1177,6 +1177,21 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   overflow: hidden;
 }
 
+.md-image-broken.is-inline {
+  flex-direction: row;
+  width: auto;
+  height: auto;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-s);
+  font-size: var(--font-size-ui-xs);
+  line-height: 1.6;
+  vertical-align: baseline;
+}
+
+.md-image-broken.is-inline .md-image-broken-host {
+  display: none;
+}
+
 .md-image-broken-host {
   max-width: 100%;
   overflow: hidden;
@@ -1223,7 +1238,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   justify-content: flex-end;
   margin-bottom: calc(-1 * var(--space-4));
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   /* The header overlaps the first line; only its buttons take clicks. */
   pointer-events: none;
 }
@@ -1562,4 +1577,13 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   .md-rendered .is-flashing {
     animation: none;
   }
+}
+
+/* Same look as live preview's `.cm-link-type`. */
+.md-link-type {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--lt-color) 12%, transparent);
+  color: color-mix(in srgb, var(--lt-color) 50%, var(--text-muted));
+  font-size: 0.88em;
 }
