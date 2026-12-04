@@ -1,3 +1,5 @@
+import { packedFrontmatterPos, tagNames, type PackedCache } from '../metadata/packed';
+import { forEachRecord, forEachSection, packedCounts, taskStatuses } from '../metadata/packedScan';
 import type { FileCache } from '../metadata/types';
 
 /**
@@ -33,6 +35,28 @@ export function toStructure(c: FileCache): DocStructure {
   for (const t of c.tasks) (data[k++] = t.pos.start), (data[k++] = t.pos.end), (data[k++] = t.status === ' ' ? 1 : 0);
   const fm = c.frontmatter && Object.keys(c.frontmatter).length ? c.frontmatter : null;
   return { tags: c.tags.map((t) => t.tag.slice(1)), frontmatter: fm, data };
+}
+
+/** Same result as `toStructure(unpack(p))`, read straight from the packed form without decoding it. */
+export function packedToStructure(p: PackedCache): DocStructure {
+  const counts = packedCounts(p);
+  let sectionCount = 0;
+  forEachSection(p, (type) => type !== 'yaml' && sectionCount++);
+  const data = new Int32Array(HEAD + counts.tags * 2 + sectionCount * 2 + counts.headings + counts.tasks * 3);
+  data[0] = packedFrontmatterPos(p)?.end ?? 0;
+  data[1] = counts.tags;
+  data[2] = sectionCount;
+  data[3] = counts.headings;
+  data[4] = counts.tasks;
+  let k = HEAD;
+  forEachRecord(p, 'tags', (n, r) => ((data[k++] = n[r]), (data[k++] = n[r + 1])));
+  forEachSection(p, (type, start, end) => type !== 'yaml' && ((data[k++] = start), (data[k++] = end)));
+  forEachRecord(p, 'headings', (n, r) => (data[k++] = n[r]));
+  const statuses = taskStatuses(p);
+  let t = 0;
+  forEachRecord(p, 'tasks', (n, r) => ((data[k++] = n[r]), (data[k++] = n[r + 1]), (data[k++] = statuses[t++] === ' ' ? 1 : 0)));
+  const fm = p.fm && Object.keys(p.fm).length ? p.fm : null;
+  return { tags: tagNames(p).map((x) => x.slice(1)), frontmatter: fm, data };
 }
 
 /** A structure for the search worker, stamped with the file's mtime so the worker can tell whether it fits the text it holds. */

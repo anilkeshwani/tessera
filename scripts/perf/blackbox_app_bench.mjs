@@ -98,7 +98,9 @@ async function runOnce(i) {
   }
   let vaultOpenedAt = null;
   let markerSeen = true;
-  const marker = target === 'obsidian' ? join(vault, '.obsidian') : join(vault, '.tessera');
+  // Tessera writes nothing into the vault at launch; its IndexedDB folder in the fresh profile appears once a
+  // vault is open (the metadata and search indexes open their databases then).
+  const marker = target === 'obsidian' ? join(vault, '.obsidian') : join(profile, 'IndexedDB');
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     track();

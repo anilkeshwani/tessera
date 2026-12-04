@@ -59,7 +59,7 @@ export interface DocInput {
  * Bump when what the index stores for a note changes (tokenization in `indexDoc`, field weights,
  * `frontmatter()`, `foldBase`), so a persisted index from an older build is ignored.
  */
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 /** The index in a form IndexedDB can store. Doc `i` has id `i` in the postings. */
 export interface IndexSnapshot {
@@ -296,6 +296,8 @@ interface Post {
 }
 
 const SMALL_POST = 4;
+/** Longest list compaction moves into the shared buffer; see `compact`. */
+const ARENA_MAX = 256;
 
 function makePost(n: number): Int32Array | number[] {
   return n <= SMALL_POST ? [] : new Int32Array(n);
@@ -477,7 +479,19 @@ export class SearchCore {
       if (!k) this.dict.delete(tok);
       p.n = k;
       if (Array.isArray(p.a)) p.a.length = k;
-      else if (p.a.length > 8 && k < p.a.length / 4) p.a = p.a.slice(0, Math.max(2, k));
+    }
+    // Short typed lists share one buffer: tens of thousands of small arrays each carry a backing store and
+    // up to half their length unused. A list that grows later moves out to its own array. Long lists keep
+    // their own, because the words an edit touches most are the common ones, and moving those out would
+    // leave their old copy in the shared buffer.
+    let total = 0;
+    for (const p of this.dict.values()) if (!Array.isArray(p.a) && p.n <= ARENA_MAX) total += p.n;
+    const arena = new Int32Array(total);
+    let at = 0;
+    for (const p of this.dict.values()) {
+      if (Array.isArray(p.a) || p.n > ARENA_MAX) continue;
+      arena.set(p.a.subarray(0, p.n), at);
+      p.a = arena.subarray(at, (at += p.n));
     }
     this.byId = live;
     this.dead = 0;
@@ -789,10 +803,69 @@ export class SearchCore {
   }
 
   /**
+   * The snapshot split into pieces of at most `docs` docs, each a snapshot of its own with ids starting at 0,
+   * so a launch can restore them one at a time and answer queries from the part restored so far.
+   */
+  snapshotChunks(docs: number): IndexSnapshot[] {
+    const all = this.snapshot();
+    const n = all.paths.length;
+    const count = Math.max(1, Math.ceil(n / docs));
+    const tokCount = new Int32Array(count);
+    const postCount = new Int32Array(count);
+    // Postings of a word are in ascending id order (compacted by snapshot()), so each chunk's run is contiguous.
+    let from = 0;
+    for (let k = 0; k < all.toks.length; k++) {
+      let last = -1;
+      for (let i = from; i < all.ends[k]; i++) {
+        const c = Math.floor((all.post[i] >>> 8) / docs);
+        postCount[c]++;
+        if (c !== last) tokCount[c]++;
+        last = c;
+      }
+      from = all.ends[k];
+    }
+    const out: IndexSnapshot[] = [];
+    for (let c = 0; c < count; c++) {
+      const a = c * docs;
+      const b = Math.min(n, a + docs);
+      out.push({
+        version: all.version,
+        paths: all.paths.slice(a, b),
+        mtimes: all.mtimes.slice(a, b),
+        sizes: all.sizes.slice(a, b),
+        texts: all.texts.slice(a, b),
+        patches: all.patches.slice(a, b),
+        fmEnds: all.fmEnds.slice(a, b),
+        aliases: all.aliases.slice(a, b),
+        toks: [],
+        ends: new Int32Array(tokCount[c]),
+        post: new Int32Array(postCount[c]),
+      });
+    }
+    const filled = new Int32Array(count);
+    from = 0;
+    for (let k = 0; k < all.toks.length; k++) {
+      let last = -1;
+      for (let i = from; i < all.ends[k]; i++) {
+        const v = all.post[i];
+        const c = Math.floor((v >>> 8) / docs);
+        const ch = out[c];
+        if (c !== last) ch.toks.push(all.toks[k]);
+        ch.post[filled[c]++] = ((((v >>> 8) - c * docs) << 8) | (v & 255));
+        ch.ends[ch.toks.length - 1] = filled[c];
+        last = c;
+      }
+      from = all.ends[k];
+    }
+    return out;
+  }
+
+  /**
    * Takes the text and postings of every listed doc that has no text yet and whose mtime and size match the
    * snapshot. Docs that changed, were deleted or renamed since keep no trace. Returns the paths taken.
+   * `last` false defers the compaction to the final piece of a chunked restore.
    */
-  restore(snap: IndexSnapshot): string[] {
+  restore(snap: IndexSnapshot, last = true): string[] {
     if (snap?.version !== SNAPSHOT_VERSION) return [];
     const offset = this.byId.length;
     const taken: string[] = [];
@@ -824,22 +897,30 @@ export class SearchCore {
     let from = 0;
     for (let k = 0; k < snap.toks.length; k++) {
       const to = snap.ends[k];
-      const p = this.dict.get(snap.toks[k]);
-      const need = to - from + (p ? p.n : 0);
-      const a = makePost(need);
-      for (let i = 0; i < (p ? p.n : 0); i++) a[i] = p!.a[i];
-      for (let i = from, j = p ? p.n : 0; i < to; i++, j++) a[j] = snap.post[i] + (offset << 8);
-      if (p) {
+      let p = this.dict.get(snap.toks[k]);
+      if (!p) this.dict.set(snap.toks[k], (p = { a: makePost(to - from), n: 0 }));
+      const need = p.n + to - from;
+      // Grows by half, as `post` does: a chunked restore appends to the same words once per piece, and
+      // exact-size copies made that quadratic. The final compaction trims the slack.
+      if (Array.isArray(p.a) ? need > SMALL_POST : need > p.a.length) {
+        const a = new Int32Array(Math.max(need, Math.ceil(p.a.length * 1.5)));
+        for (let i = 0; i < p.n; i++) a[i] = p.a[i];
         p.a = a;
-        p.n = need;
-      } else this.dict.set(snap.toks[k], { a, n: need });
+      }
+      for (let i = from; i < to; i++) p.a[p.n++] = snap.post[i] + (offset << 8);
       from = to;
     }
     this.dictVersion++;
     this.tokCache.clear();
-    this.compact();
+    if (last) this.compact();
     this.dropCopies();
     return taken;
+  }
+
+  /** Compacts after the last piece of a chunked restore (see `restore`). */
+  finishRestore(): void {
+    this.compact();
+    this.dropCopies();
   }
 
   /** Takes note structures from the metadata cache, so structured queries need not parse notes here. */

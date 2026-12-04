@@ -474,3 +474,76 @@ Overlapping 32 writes instead of 8 gave 7.6 s, and reading the next batch while 
 - Phrase and multi-word queries that match every note still scan all text: `"dolor sit"` costs 20 to 27 ms. A positional index would fix that at the cost of memory.
 - The bulk undo still restores one note at a time.
 - The metadata cache re-reads every file the bulk apply writes; handing it the written text would save that second read, but that change belongs in `src/core/metadata/index.ts`.
+
+## Memory round two, 2026-12-04
+
+On the 25,000-note synthetic vault the renderer's footprint 60 s after settle fell by about 90 MB, from 392 to 399 MB to 300 to 316 MB, with no forced GC. The whole tree fell by 20 to 23% depending on the baseline series (545 MB median to 422 MB in the main comparison), short of the 25% target. Part of the median gap is the main process, which read 52 to 93 MB in the before runs and 48 to 51 MB in the after runs; it swings between runs in both builds. Index-ready time and steady search timings did not regress. Typing in the 10,000-line note may have regressed by about 3 ms (see below). A warm launch shows the first results of its first query in 24 to 66 ms instead of 80 to 82 ms, but the complete result list takes 150 to 153 ms instead of 125 to 144 ms.
+
+### How it was measured
+
+The vault came from `scripts/perf/make_perf_vault.mjs` (25,003 files, 75.5 MiB, every note one-byte text). The "before" build is a `git archive` of 7c5d07d; both builds came from `scripts/perf/build_perf_app.mjs` into a scratch directory outside the repo. The black box is `blackbox_app_bench.mjs --target tessera --footprint-at 60,180` on a fresh profile per run, at a 1-minute load of 1.7 to 5.8. The before runs alternated with an intermediate build that differs from the final one only in search restore and bundling (60 s: 457, 420 and 420 MB); the 3 "after" runs came about an hour later and predate two last changes (the burst trigger waiting for the search write, and the shared postings buffer limited to short lists). Two runs of the final tree, alternated with two more before runs, gave 457 and 451 MB against 543 and 514 MB (renderer 311 to 316 against 392 to 399 MB); the third pair was cut short at the deadline. A series of the before build earlier the same day gave 519, 562 and 526 MB at 60 s (median 526), so the gain against that series is 20%.
+
+The bench's marker fallback is fixed: it now waits for the profile's `IndexedDB` folder, which appears about 5.1 s after launch once a vault is open, so `markerSeen` is true in every run. The bench's first reading is taken 15 s after its settle check succeeds. It runs before the app's own memory release, so it shows the peak of indexing; the later readings are taken relative to settle and come after the release.
+
+| Black box, 25,000 notes, cold profile | Before (3 runs) | After (3 runs) |
+| --- | --- | --- |
+| Footprint 60 s after settle | 545 MB (518, 555, 545) | 422 MB (436, 421, 422) |
+| of which renderer | 392 to 398 MB | 300 to 314 MB |
+| Footprint 180 s after settle | 530, 569, 542 MB | 433, 435, 435 MB |
+| First reading (before the release) | 710 to 725 MB | 717 to 727 MB |
+| Launch to CPU settled | 4.8 to 5.1 s | 4.1 to 4.2 s |
+| CPU time to settle | 16.4 to 16.6 s | 14.5 to 14.8 s |
+| Peak RSS sum | 1,526 to 1,599 MB | 1,516 to 1,533 MB |
+
+In two of three after runs the renderer grew by 14 and 15 MB between 60 s and 180 s; the before build grew by up to 16 MB in the same interval. I did not investigate either.
+
+Typing (`editing_latency.cjs`, 3 runs each, median of 60 keystrokes per case): the typical note 11.7, 11.8 and 12.1 ms before against 11.8, 12.1 and 12.2 ms after; the 10,000-line paragraph 13.4 to 13.7 ms against 13.5 to 13.8 ms; p95 15.9 to 18.5 ms against 15.6 to 18.2 ms. The 10,000-line note read 10.4, 12.5 and 14.5 ms before and 14.8, 15.4 and 15.9 ms after: every after median is above every before median, and the before runs were hours older. Treat this as a possible 3 ms regression; an alternated rerun was cut short at the deadline and nothing was profiled.
+
+First search (`scripts/perf/scenarios/first_search.cjs`, which queries `lorem` the moment the note renders, 3 cold and 3 warm launches each): index ready 2,621 to 2,791 ms cold and 1,467 to 1,529 ms warm before, against 2,544 to 2,571 ms and 1,022 to 1,047 ms after. Cold first results took 36 to 41 ms before and 38 to 46 ms after, and the complete list 2.0 to 2.2 s in both builds, because a cold launch is still indexing. Warm: first results 80 to 82 ms against 24 to 66 ms, complete list 125 to 144 ms against 150 to 153 ms, restore round trip 139 to 141 ms against 208 to 217 ms. The warm figures are under the 300 ms target; the cold complete list (2.0 s) is not, because the index is still being built. The faster-restore goal was not met on this vault: the chunked restore is about 70 ms slower than the single record it replaces, and only the first results arrive sooner.
+
+Search timings (`tests/e2e/search_relevance_timing.spec.ts`, PWA build, 10,000 notes, `--workers=1`, 3 alternated runs each): first query complete after a warm start 44.2, 44.2 and 42.6 ms before against 42.1, 40.7 and 42.2 ms after; steady `lorem` 6.3 to 6.9 ms against 6.0 to 6.7 ms; `"dolor sit"` 18.3 to 18.4 ms against 18.1 to 18.3 ms; `tag:#project` 10.4 to 10.6 ms against 10.0 to 10.1 ms. Worker heap 38.8 MB against 38.0 MB.
+
+### What changed
+
+The metadata cache stores each note as a packed record (`src/core/metadata/packed.ts`): every number in one `Uint8Array` of LEB128 varints, with positions written as zigzag deltas from the previous record, plus one string holding all the note's strings, plus the frontmatter object. A wikilink's `original` is not stored when it can be rebuilt from its other fields. `getCache` stays synchronous and returns a lazy view: an object literal with a getter per field that decodes that field on first read. The keys are own and enumerable, so JSON, `structuredClone` and `toEqual` see the same object as before, and the last 64 views are kept in an LRU so open notes decode once. Every field round-trips to the parser's output, key order included (`tests/unit/metadata_packed.test.ts`). The indexer worker packs before replying and transfers the byte arrays. Persisted records carry the layout version in their first byte (`PACK_FORMAT` 2), so records from older builds are parsed again. The per-note maps the cache kept to undo a note's contributions (`fileProps`, `filePaths`, `fileTags`, `sourceKeys`, `targets`) are gone; removal recomputes the contributions from the packed record instead.
+
+The packing code (`packWrite.ts`) and the readers only the search feed needs (`packedScan.ts`) load lazily, which keeps the startup bundle inside its budget (344,683 bytes raw, 114,861 gzip).
+
+The search worker keeps short postings lists (up to 256 entries) in one shared buffer after each compaction; a list that grows later moves to its own array. A first version that shared every list took 12 MB off the renderer in one attached run, but in Node one edited note then copied the common words' lists out and added 11 MB, so long lists keep their own arrays. With the limit, editing 1 to 100 notes after compaction adds at most 0.5 MB in Node. The limited version's own saving in the app was not measured separately.
+
+The search index is saved as pieces of 6,000 notes under a `meta` record (`SNAPSHOT_VERSION` 2; the old single `snapshot` record is deleted on the first save). A launch reads the first piece as soon as the vault opens and restores the pieces one at a time. A query sent during the restore waits for the first piece and then streams results from the restored part. A restore that appended each piece with exact-size copies was quadratic and took 460 ms; growing the lists by half, as indexing does, brought it to 210 ms.
+
+`webFrame.clearCache()` (the `releaseMemory` call) runs again after a burst of external changes. The trigger is at least 500 re-parsed notes, then 5 s without further changes and the search index's next write, which is waited for at most 20 s (`src/platform/memoryRelease.ts`). The launch's release now also waits for the search index's first write, with the same 20 s limit.
+
+### Release cost and the burst trigger
+
+`scripts/perf/scenarios/release_memory.cjs` times the call. The call itself returns in under 0.1 ms. The next task runs 3.6 to 9.2 ms later, and no long task (over 50 ms) follows in the next 2 s, in 8 runs at idle and 8 after a burst. That is well under the 50 ms limit, so the trigger needs nothing cheaper. After appending a line to 2,000 notes on disk, a manual release 10 s later took the footprint from 491 to 446 MB and from 500 to 441 MB in builds without the burst trigger. With the trigger, a manual release 30 s after the burst still reclaimed 12 to 16 MB (462 to 446, 452 to 440). Builds with and without the trigger read 452 to 462 MB against 547 to 563 MB at that point, but their footprint before the burst also differed by 36 to 89 MB, so that comparison does not isolate the trigger, and nothing shows the trigger firing in the app. The scenario now records a footprint timeline after the burst for that check; it was not run. At idle after launch a manual release changed the footprint by +5 to -10 MB, so one release at launch is enough when nothing changes.
+
+### What was tried and reverted
+
+Note text sent to the renderer as transferred `ArrayBuffer`s instead of strings (step 2 of the plan) lowered the first reading by about 120 MB. It raised the 60 s reading by 15 to 25 MB, though (3 runs: 476, 488 and 473 MB with it against 469, 457 and 457 MB without), because the decoded buffers stayed alive outside the V8 heap. Decoding them to one-byte strings did not help. The change was reverted, along with its additions to `VaultFS` and the preload. No contract file changed in the final tree.
+
+### What the attribution showed
+
+These are single CDP-attached runs, 60 s after index ready. The page's V8 heap holds 65 MB, of which the metadata cache retains 57 MB:
+
+- packed records: 29 MB
+- `backIndex`: 6.4 MB
+- `resolvedLinks`: 6.3 MB
+- `keySources`: 6.2 MB
+- the vault's path maps: 6.8 MB
+- `tagFiles`: 2.8 MB
+
+The search worker's heap holds 94 MB, of which 75.5 MB is the note text itself, kept for phrase, regex and snippet matching. On a 40-note vault the renderer process is 55 MB; on 25,000 notes it is 294 to 306 MB.
+
+### Could not verify
+
+- A long-note vault where the restore took 1.6 to 2.1 s in an earlier review. On this vault the restore round trip was already 140 ms, so the chunked restore's benefit for that case is unmeasured.
+- Which `vmmap` memory tag is PartitionAlloc and which is V8 inside Electron 45. The 1.4 TB virtual size of tag 255 suggests the V8 sandbox, the opposite of what the earlier section assumed. I did not attribute anything by tag.
+- Warm-start footprint and behavior after hours of use. Only cold launches and one burst were measured.
+
+### Remaining
+
+- The 25% target needs about 13 MB more. The largest pool left is the search worker's copy of the note text (75.5 MB). Compressing or evicting it trades directly against phrase and regex search time.
+- `keySources` (6.2 MB) could be derived from `nameIndex`, `backIndex` and an index of unresolved links. `fileKey` and `linkKey` disagree on Unicode normalization (`linkKey` applies NFC), so this needs tests for create and rename re-resolution first.
+- The warm first query's complete list is 10 to 25 ms slower than before (150 against 125 to 144 ms); compacting the postings into one buffer at the end of the restore is the likely cost, but it was not profiled.
