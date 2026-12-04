@@ -64,6 +64,55 @@ describe('footnote numbers', () => {
 });
 
 describe('footnote review regressions', () => {
+  it.each(['```', '~~~'])('renumbers beyond the next block when %s fences change', (fence) => {
+    const doc = `Paragraph above.\n\n${fence}\nHidden[^a] ^[inline].\n\n[^a]: A\n${fence}\n\nTail[^b]\n\n[^b]: B`;
+    let state = make(doc);
+    expectReading(state);
+    state = state.update({ changes: { from: 0, insert: `${fence}\n` } }).state;
+    expectReading(state);
+    expect(labels(state)).toEqual({ a: 1 });
+    expect([...state.field(footnoteNumbers).byPos.values()]).toEqual([2]);
+    state = state.update({ changes: { from: 0, to: fence.length + 1 } }).state;
+    expectReading(state);
+    expect(labels(state)).toEqual({ b: 1 });
+  });
+
+  it.each(['```', '~~~'])('matches reading view after single-character edits around %s fences', (fence) => {
+    const doc = `Paragraph.\n\n${fence}\nHidden[^a] ^[inline].\n\n[^a]: A\n${fence}\n\nTail[^b]\n\n[^b]: B`;
+    const original = make(doc);
+    for (const insert of ['`', '~', ' ', 'x', '\n']) {
+      for (let from = 0; from <= doc.length; from++) {
+        const edited = original.update({ changes: { from, insert } }).state;
+        expectReading(edited);
+        expectReading(edited.update({ changes: { from, to: from + insert.length } }).state);
+      }
+    }
+  });
+
+  it('finds exposed references at the end of a long fenced block', () => {
+    let state = make('Paragraph.\n\n```\n' + 'Code line.\n'.repeat(10_000) + '\nHidden[^a] ^[inline].\n\n[^a]: A\n```');
+    state = state.update({ changes: { from: 0, insert: '```\n' } }).state;
+    expectReading(state);
+    expect(labels(state)).toEqual({ a: 1 });
+  });
+
+  it.each(['x', ' ', '.', '`'])('keeps ordinary %j edits local with distant fences and footnotes', (insert) => {
+    const doc = 'Plain text here.\n\n```\nHidden[^hidden]\n```\n\n' + DOC.repeat(1000);
+    let state = make(doc);
+    ensureSyntaxTree(state, state.doc.length, 5000);
+    state = state.update({}).state;
+    const before = state.field(footnoteNumbers);
+    const iterate = vi.spyOn(Tree.prototype, 'iterate');
+    try {
+      state = state.update({ changes: { from: 4, insert } }).state;
+      expect(state.field(footnoteNumbers).byLabel).toBe(before.byLabel);
+      expect(iterate.mock.calls.every(([spec]) => spec.to! - spec.from! < 100)).toBe(true);
+    } finally {
+      iterate.mockRestore();
+    }
+    expectReading(state);
+  });
+
   it.each([
     '^[first\nsecond]\n\n[^a]\n\n[^a]: A',
     '[^a]: See [^b].\n\nText [^a] [^c].\n\n[^b]: B\n\n[^c]: C',

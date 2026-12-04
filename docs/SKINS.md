@@ -86,7 +86,7 @@ The launch cache contains layout values and the built-in theme ID, with no CSS t
 
 Set these custom properties in `theme.css`. Defaults below are declarations or consumer fallbacks, before a theme or user override. References such as `var(--accent)` follow the active palette; literal light/dark differences are noted. General color, type and spacing scales remain in `src/styles/tokens.css`.
 
-The tables cover skin hooks in `src/features/skin/**/*.css`, graph styling and both properties implementations. Runtime measurements and per-element state are internal, so they are excluded. A declared token with no consumer is labeled explicitly.
+The tables cover skin hooks in `src/features/skin/**/*.css`, graph styling and both properties implementations. Runtime measurements and per-element state are internal, so they are excluded. Component-scoped values are labeled because root declarations cannot override them. A declared token with no consumer is labeled explicitly.
 
 ### Shell and tabs
 
@@ -142,7 +142,7 @@ These tokens control workspace surfaces, navigation type, the readout band and k
 
 ### Sidebar and vault title
 
-Mode-bar tokens apply with `ribbon: hidden`. Pane-tab tokens also style ordinary sidebar tabs. The vault title requires a non-default layout option and a visible `--vault-title-display` value.
+Mode-bar tokens apply with `ribbon: hidden`; `--mode-bar-clear` also controls header clearance with the ribbon shown. Pane-tab tokens also style ordinary sidebar tabs. The vault title requires a non-default layout option and a visible `--vault-title-display` value.
 
 | Token | Default | What it does |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ Mode-bar tokens apply with `ribbon: hidden`. Pane-tab tokens also style ordinary
 | `--tree-folder-style` | `normal` | Folder-name font style |
 | `--tree-folder-weight` | `var(--font-weight-medium)` | Folder-name font weight |
 | `--tree-folder-color` | `var(--text-normal)` | Folder-name color |
-| `--mode-bar-icons` | `inline-flex` | Mode-bar icon visibility; narrow segments hide icons |
+| `--mode-bar-icons` | `inline-flex` | Mode-bar icon visibility; narrow segments hide icons with `--mode-bar-container: inline-size` |
 | `--mode-bar-segment-min` | `56px` | Minimum mode-bar segment width |
 | `--mode-bar-font` | `var(--font-interface)` | Mode-bar label font |
 | `--mode-bar-font-size` | `var(--font-size-ui-small)` | Mode-bar label size |
@@ -164,10 +164,12 @@ Mode-bar tokens apply with `ribbon: hidden`. Pane-tab tokens also style ordinary
 | `--mode-bar-rule` | `var(--divider)` | Divider color between segments |
 | `--mode-bar-active-bg` | `var(--tile-bg)` | Active segment background |
 | `--mode-bar-active-mark` | `transparent` | Active segment underline color |
-| `--mode-bar-flex` | `1 1 0` | Segment flex sizing |
-| `--mode-bar-container` | `inline-size` | Segment container type for responsive icons |
+| `--mode-bar-flex` | `1 0 auto` | Segment flex sizing |
+| `--mode-bar-container` | `normal` | Segment container type; `inline-size` enables responsive icons |
 | `--mode-bar-inset` | `0px` | Left header inset; macOS traffic-light clearance can override it |
+| `--mode-bar-clear` | `1` | Multiplier for the sidebar header's macOS traffic-light clearance; `0` disables that clearance |
 | `--mode-bar-gap` | `0px` | Gap between mode-bar segments |
+| `--traffic-light-band` | `36px` | Height reserved above the vault title for macOS traffic lights |
 | `--pane-tab-min-width` | `0px` | Minimum sidebar tab width |
 | `--pane-tab-active-bg` | `var(--tile-bg)` | Active sidebar tab background |
 | `--pane-tab-active-color` | `var(--text-normal)` | Active sidebar tab icon color |
@@ -181,7 +183,7 @@ Mode-bar tokens apply with `ribbon: hidden`. Pane-tab tokens also style ordinary
 | `--vault-title-color` | `var(--text-normal)` | Vault-name color |
 | `--vault-title-pad` | `var(--space-2) var(--space-5) var(--space-3)` | Title padding |
 | `--vault-title-rule` | `0 solid transparent` | Rule below the title |
-| `--vault-title-pad-left` | `var(--space-5)` | Minimum left padding with a hidden ribbon on macOS |
+| `--vault-title-pad-left` | `var(--space-5)` with the ribbon hidden; `var(--space-4)` with it shown | Left title padding on macOS; a visible ribbon also imposes a minimum to clear its column |
 | `--vault-title-clear` | `1` | Multiplier for macOS traffic-light clearance; `0` disables that clearance |
 | `--vault-head-order` | `0` | Sidebar header order; `-1` places it above the vault title |
 | `--vault-meta-margin` | `var(--space-1) 0 0` | Note-count margin |
@@ -211,7 +213,7 @@ The `--properties-*` tokens wrap the editable properties block. The `--md-proper
 | `--props-icon-display` | `inline-flex` | Property-type icon visibility |
 | `--props-row-columns` | `28px minmax(80px, 160px) minmax(0, 1fr)` | Editable row grid columns |
 | `--props-row-columns-margin` | `var(--icon-size-m) minmax(0, var(--margin-props-key, 72px)) minmax(0, 1fr)` | Editable row grid columns in margin notes |
-| `--props-row-min-height` | `30px` | Editable row minimum height; mobile uses at least `40px` |
+| `--props-row-min-height` | `30px` | Editable row minimum height; mobile overrides it with `40px` |
 | `--props-row-align` | `center` | Editable row vertical alignment |
 | `--props-field-pad-y` | `var(--space-1)` | Vertical padding in editable fields |
 | `--props-cell-pad-y` | `var(--space-1)` | Vertical padding around value cells |
@@ -315,6 +317,15 @@ These tokens apply with `rulers: on`.
 | `--ruler-heading-dash` | `10px` | Dash width beside live-preview headings |
 | `--ruler-heading-dash-inset` | `34px` | Distance of heading dashes to the left of the text |
 
+### Editor and suggestion sizing
+
+These values are declared on components in `src/styles/editor.css` and `src/styles/primitives.css`. Setting them on `:root` has no effect because the component declarations take precedence over inheritance.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--cm-inset` | `calc(var(--space-6) + var(--space-2))` | Editor content inset; `.is-mobile` uses `var(--space-4)` |
+| `--suggest-row` | `40px` | Rounds suggestion-list height to whole rows; viewports at most `700px` wide use `52px`; row rendering uses matching sizes in `Suggest.tsx` |
+
 ### Focus tile
 
 These tokens apply with `focusTile: on`. The readout band and current heading tick also use `--signal`.
@@ -344,16 +355,35 @@ Graph ground and geometry tokens live in `src/features/graph/graph.css`. Font an
 | `--gr-caption-font` | `500 12px` plus the resolved `--gr-font` family | Folder caption CSS font shorthand; the family falls back to `sans-serif` |
 | `--gr-caption-color` | `rgb(102 102 102)` | Folder caption color |
 | `--gr-label-font` | `var(--gr-font)` | Node-label font family |
-| `--gr-label-threshold` | `4.2` | Zoomed node radius above which labels begin to appear |
+| `--gr-label-threshold` | `4.2` | Base zoomed-radius threshold for labels; text-fade settings and node importance adjust visibility |
 | `--gr-node-base` | `3` | Base node radius |
 | `--gr-node-spread` | `1.9` | Multiplier in `base + spread * ln(1 + links)` |
 | `--gr-node-rank` | `0` | Set to `1` to size nodes by rank in link count |
 | `--duration-settle` | `var(--duration)` | Graph mosaic transition duration |
 | `--ease-settle` | `var(--ease)` | Declared easing token with no consumer; has no effect |
 
+The renderer also reads the following component-scoped tokens. `graph.css` declares them on `.gr-view`, so a root override has no effect; their referenced palette and font tokens still apply. The renderer accepts an optional `-opacity` companion for each color token, including `--gr-caption-color`, and multiplies the color's alpha by that value. An absent companion leaves alpha unchanged.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--gr-bg` | `var(--bg-primary)` | Renderer background color; the compact graph uses `var(--bg-secondary)` |
+| `--gr-node` | `var(--text-muted)` | Note-node color |
+| `--gr-node-unresolved` | `var(--text-faint)` | Unresolved-node color |
+| `--gr-node-unresolved-opacity` | `0.55` | Unresolved-node alpha multiplier |
+| `--gr-node-attachment` | `var(--color-yellow)` | Attachment-node color |
+| `--gr-node-tag` | `var(--color-green)` | Tag-node color |
+| `--gr-line` | `var(--text-faint)` | Link color |
+| `--gr-line-opacity` | `0.42` | Link alpha multiplier |
+| `--gr-line-highlight` | `var(--accent)` | Highlighted-link color |
+| `--gr-accent` | `var(--accent)` | Active-node color |
+| `--gr-text` | `var(--text-normal)` | Label text color |
+| `--gr-font` | `var(--font-interface)` | Graph font family and fallback for label and caption fonts |
+
 ### Start screen
 
 These tokens style the selected start-screen layout. Mosaic thumbnail colors use the shared `--chart-1` through `--chart-8` palette in `src/styles/tokens.css`.
+
+Each thumbnail computes `--mosaic-columns` and `--mosaic-rows` from its tile count and writes them inline. Their root defaults of `20` and `12` are placeholders. CSS computes `--mosaic-tile` on the thumbnail to fit its frame, capped by `--mosaic-tile-max`. Use the frame dimensions and tile cap to size thumbnails.
 
 | Token | Default | What it does |
 | --- | --- | --- |
@@ -370,10 +400,10 @@ These tokens style the selected start-screen layout. Mosaic thumbnail colors use
 | `--start-console-wordmark` | `clamp(4rem, 8vw, 6.5rem)` | Console wordmark size |
 | `--start-console-grid` | `color-mix(in srgb, var(--border) 60%, transparent)` | Console grid color |
 | `--start-console-row-height` | `3.5rem` | Minimum console vault-row height |
-| `--mosaic-tile` | `6px` | Vault thumbnail tile size |
+| `--mosaic-tile-max` | `var(--space-8)` | Maximum thumbnail tile size |
 | `--mosaic-gap` | `var(--space-0-5)` | Gap between thumbnail tiles |
-| `--mosaic-columns` | `20` | Thumbnail column count |
-| `--mosaic-rows` | `12` | Thumbnail row count |
+| `--mosaic-frame-width` | `11rem` | Thumbnail frame width |
+| `--mosaic-frame-height` | `6.6rem` | Thumbnail frame height |
 | `--mosaic-well` | `var(--bg-tertiary)` | Thumbnail background |
 | `--start-mosaic-side-width` | `21rem` | Mosaic side-panel width |
 | `--start-mosaic-height` | `36rem` | Mosaic panel target minimum height, capped by available height |
@@ -442,6 +472,8 @@ These tokens apply with `diffHunks: cards`. Cards show hunk actions and use dash
 Settings, Appearance, Layout has one row per option. "Theme default" follows the active theme and shows its current value; any other choice is your override and wins over every theme. "Reset layout to theme default" clears all overrides. The command palette has toggles for the main options, such as "Appearance: toggle margin notes". Overrides are stored in `.tessera/settings.json` under `appearance.layout` and also apply to Obsidian themes.
 
 ## Known limits
+
+Navigation and tab tokens in `src/features/skin/shell/navChrome.css` work without a layout option because `src/styles/shell.css` loads that stylesheet through `skin_shell.css` and `paletteIndex.css` at startup. The vault-title element mounts only while a layout option has a non-default value, so a variables-only theme that turns no layout option on gets no effect from vault-title tokens.
 
 The settings window is not skinned. Command palette section heads and scope tabs are not built. Property tag dot colors cycle by position, so a tag has no stable color identity. Sidebar vibrancy is unverified. Margin backlinks and citations are not built.
 

@@ -102,7 +102,8 @@
 .skin-heading-tick[data-level='1']::after { width: var(--ruler-tick-h1); background: var(--text-normal); }
 .skin-heading-tick[data-level='2']::after { width: var(--ruler-tick-h2); background: var(--text-muted); }
 .skin-heading-tick:hover::after { background: var(--text-accent); }
-/* Thinned ticks stay buttons for keys and clicks but draw nothing until they hold focus or the caret. */
+/* Quiet ticks retain keyboard access without intercepting clicks on visible ticks. */
+.skin-heading-tick[data-quiet] { pointer-events: none; }
 .skin-heading-tick[data-quiet]::after { display: none; }
 .skin-heading-tick[data-quiet]:focus-visible::after { display: block; }
 /* The caret's heading is drawn in the signal color. */

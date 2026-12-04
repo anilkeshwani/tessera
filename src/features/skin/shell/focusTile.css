@@ -64,6 +64,15 @@ html[data-layout-focus-tile="on"] :is(.sr-file, .sr-match, .bk-row, .suggest-ite
   transition: none;
 }
 
+/* In the sidebar's mode bar the tile is a flex item so it stays beside the label, however the label is aligned. */
+html[data-layout-focus-tile="on"][data-layout-ribbon="hidden"] .ws-sidebar.is-left .ws-pane-tabs > .icon-btn:not(.ws-pane-more)::before {
+  position: static;
+  flex: none;
+  order: -1;
+  /* The row's gap sits on both sides of an empty tile; the negative margin cancels it until the tile has a size. */
+  margin-right: calc(var(--ft-size) - var(--space-1));
+}
+
 /* The tile replaces the explorer's accent bar on the active row; both together read as a clipped square. */
 html[data-layout-focus-tile="on"] .fx-row.is-active::before {
   content: none;

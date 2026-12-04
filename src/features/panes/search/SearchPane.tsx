@@ -564,6 +564,29 @@ function ResultRow(props: {
   });
   // The words of the left context are listed from the nearest one outward so the column can drop
   // whole words at its far edge.
+  // The left context drops whole words when it does not fit; an ellipsis then sits where the first
+  // visible word starts, and a word too close to the edge to leave room for it is dropped as well.
+  const [cutAt, setCutAt] = createSignal<number | null>(null);
+  const watchClip = (el: HTMLElement) => {
+    if (props.concordance || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const words = Array.from(el.children).filter((c): c is HTMLElement => c.tagName === 'SPAN' && !c.classList.contains('sr-snip-pre-cut'));
+      for (const w of words) w.style.visibility = '';
+      const shown = words.filter((w) => w.offsetTop + w.offsetHeight <= el.clientHeight + 1);
+      if (shown.length === words.length) return setCutAt(null);
+      const room = parseFloat(getComputedStyle(el).fontSize);
+      let first = shown.reduce<HTMLElement | undefined>((m, w) => (!m || w.offsetLeft < m.offsetLeft ? w : m), undefined);
+      if (first && first.offsetLeft < room) {
+        first.style.visibility = 'hidden';
+        first = shown.filter((w) => w !== first).reduce<HTMLElement | undefined>((m, w) => (!m || w.offsetLeft < m.offsetLeft ? w : m), undefined);
+      }
+      setCutAt(first ? first.offsetLeft : el.clientWidth);
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    createEffect(on(preWords, () => queueMicrotask(measure), { defer: true }));
+    onCleanup(() => ro.disconnect());
+  };
   const preWords = () => snip().pre.split(/\s+/).filter(Boolean).reverse();
   const [lines] = createResource(
     () => (props.context ? row.result.path : null),
@@ -602,12 +625,13 @@ function ResultRow(props: {
       <div class="sr-match-line">
         <Show when={snip().pre || props.concordance}>
           <span class="sr-snip-pre">
-            <Show when={props.concordance} fallback={<span class="sr-snip-pre-text">{snip().pre}</span>}>
-              <Show when={preWords().length} fallback={<span aria-hidden="true">{'\u200b'}</span>}>
-                <span class="sr-snip-pre-words" role="img" aria-label={snip().pre}>
-                  <For each={preWords()}>{(w) => <span aria-hidden="true">{w}</span>}</For>
-                </span>
-              </Show>
+            <Show when={preWords().length} fallback={<span aria-hidden="true">{'\u200b'}</span>}>
+              <span class="sr-snip-pre-words" role="img" aria-label={snip().pre} ref={watchClip}>
+                <For each={preWords()}>{(w) => <span aria-hidden="true">{props.concordance ? w : `${w} `}</span>}</For>
+                <Show when={cutAt() !== null}>
+                  <span class="sr-snip-pre-cut" aria-hidden="true" style={{ right: `calc(100% - ${cutAt()}px)` }}>{'\u2026'}</span>
+                </Show>
+              </span>
             </Show>
           </span>
         </Show>

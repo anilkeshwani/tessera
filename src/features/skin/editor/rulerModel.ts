@@ -61,10 +61,23 @@ export function tickPositions(tops: readonly number[], docHeight: number, height
   return out;
 }
 
-/** Most ticks the ruler draws; a longer outline shows its highest levels and stays reachable by key and click. */
+/** Most ticks the ruler draws; a longer outline stays reachable by keyboard. */
 export const MAX_VISIBLE_TICKS = 24;
 /** Ticks nearer than this many px merge into the higher level. */
 export const MIN_VISIBLE_GAP = 6;
+
+function tickGap(height: number, maxTicks = MAX_VISIBLE_TICKS): number {
+  return Math.max(MIN_VISIBLE_GAP, Math.floor(height / Math.max(1, maxTicks)));
+}
+
+/** Keep the cached outline stable as the caret moves, hiding only ticks near its heading. */
+export function currentTicks(base: readonly number[], ys: readonly number[], height: number, current: number): Set<number> {
+  if (current < 0 || current >= ys.length) return new Set(base);
+  const gap = tickGap(height);
+  const shown = new Set(base.filter((i) => Math.abs(ys[i] - ys[current]) >= gap));
+  shown.add(current);
+  return shown;
+}
 
 /**
  * Which ticks to draw. Higher levels (lower numbers) claim their spot first, then document order;
@@ -78,7 +91,7 @@ export function visibleTicks(
   current = -1,
   maxTicks = MAX_VISIBLE_TICKS,
 ): boolean[] {
-  const gap = Math.max(MIN_VISIBLE_GAP, Math.floor(height / Math.max(1, maxTicks)));
+  const gap = tickGap(height, maxTicks);
   const shown = levels.map(() => false);
   const taken: number[] = [];
   const near = (y: number) => taken.some((t) => Math.abs(t - y) < gap);

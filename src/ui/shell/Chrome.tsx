@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, Show, untrack } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { App } from '@/core/app';
 import type { PaneDefinition } from '../api';
@@ -28,29 +28,64 @@ export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: bool
   const panes = () => ws.sidePanes(props.side);
   const [fit, setFit] = createSignal(Infinity);
   let strip: HTMLDivElement | undefined;
-  // Icons that fit in the head next to its other children, one slot kept for the menu button when some do not.
+  // Width of each pane's tab from the last time every tab was drawn, so tabs of different widths
+  // (labels in the ribbon-hidden mode bar) are counted one by one.
+  const widths = new Map<string, number>();
+  // Tabs that fit in the head next to its other children, one slot kept for the menu button when some do not.
   const measure = () => {
     const head = strip?.parentElement;
     const btn = strip?.querySelector('.icon-btn');
-    if (!head || !btn) return;
+    if (!head || !strip || !btn) return;
     const cs = getComputedStyle(head);
     const gap = parseFloat(cs.columnGap) || 0;
     let room = head.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - gap;
     for (const c of head.children) if (c !== strip && !c.classList.contains('ws-sidebar-head-fill')) room -= c.getBoundingClientRect().width + gap;
-    // Stretched tabs (the ribbon-hidden mode bar) report their minimum, the width they can shrink to.
-    const slot = (parseFloat(getComputedStyle(btn).minWidth) || btn.getBoundingClientRect().width) + 2;
-    const all = Math.floor((room + 2) / slot);
-    setFit(all >= panes().length ? Infinity : Math.max(1, all - 1));
+    const inner = parseFloat(getComputedStyle(strip).columnGap) || 0;
+    let fallback = 0;
+    const drawnAll = untrack(fit) === Infinity;
+    for (const t of strip.querySelectorAll<HTMLElement>('.icon-btn[data-pane]')) {
+      const w = t.getBoundingClientRect().width;
+      if (drawnAll || !widths.has(t.dataset.pane!)) widths.set(t.dataset.pane!, w);
+      fallback = Math.max(fallback, w);
+    }
+    const more = strip.querySelector<HTMLElement>('.ws-pane-more')?.getBoundingClientRect().width ?? (parseFloat(getComputedStyle(btn).minWidth) || 36);
+    const list = panes().map((p) => (widths.get(p.id) ?? fallback) + inner);
+    const total = list.reduce((x, y) => x + y, 0) - inner;
+    if (total <= room + 2) return setFit(Infinity);
+    let used = more;
+    let n = 0;
+    for (const w of list) {
+      if (used + w > room + 2) break;
+      used += w;
+      n++;
+    }
+    setFit(Math.max(1, n));
   };
   const attach = (el: HTMLDivElement) => {
     strip = el;
     const ro = new ResizeObserver(measure);
     queueMicrotask(() => el.parentElement && ro.observe(el.parentElement));
-    onCleanup(() => ro.disconnect());
+    // A new skin or theme changes tab widths without resizing the head: draw every tab again and re-measure.
+    const redraw = () => {
+      widths.clear();
+      setFit(Infinity);
+      queueMicrotask(measure);
+    };
+    const mo = new MutationObserver(redraw);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const theme = document.getElementById('tessera-theme');
+    if (theme) mo.observe(theme, { childList: true, characterData: true, subtree: true });
+    window.addEventListener('tessera:layout-change', redraw);
+    onCleanup(() => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('tessera:layout-change', redraw);
+    });
   };
   // A changed pane count shows every icon again, then re-measures.
   createEffect(() => {
     panes().length;
+    widths.clear();
     setFit(Infinity);
     queueMicrotask(measure);
   });

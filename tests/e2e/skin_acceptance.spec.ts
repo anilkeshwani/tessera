@@ -240,18 +240,21 @@ const CHECKS: Record<string, Check> = {
     const mark = await page.evaluate(() => ({ mark: document.querySelector('.skin-col-scale-mark')!.getBoundingClientRect().left, caret: document.querySelector('.cm-cursor')?.getBoundingClientRect().left ?? null }));
     expect(Math.abs(mark.mark - mark.caret!), 'scale mark sits at the caret column').toBeLessThan(4);
     // A tick moves the caret to its heading.
-    const target = headings.indexOf('## Survey interval 12');
+    // Crowded rulers thin their ticks; a thinned tick takes no pointer, so click one that is drawn.
+    const quiet = await ticks.evaluateAll((els) => els.map((e) => e.hasAttribute('data-quiet')));
+    const target = quiet.findIndex((q, i) => !q && i >= 8);
+    expect(target, 'a drawn tick exists past the first screen').toBeGreaterThan(-1);
     await ticks.nth(target).click();
     await page.waitForTimeout(300);
     const at = await page.evaluate(() => {
       const ed = window.__tessera!.workspace.activeEditor()!;
       return ed.getLine(ed.getCursor().line);
     });
-    expect(at, 'clicking a tick puts the caret on the heading').toBe('## Survey interval 12');
-    const top = await page.evaluate(() => {
-      const el = [...document.querySelectorAll('.cm-line')].find((l) => l.textContent?.includes('Survey interval 12'));
+    expect(at, 'clicking a tick puts the caret on the heading').toBe(headings[target]);
+    const top = await page.evaluate((text) => {
+      const el = [...document.querySelectorAll('.cm-line')].find((l) => l.classList.contains('cm-activeLine') || l.textContent?.replace(/^#+ /, '').trim() === text);
       return el ? el.getBoundingClientRect().top - document.querySelector('.cm-scroller')!.getBoundingClientRect().top : null;
-    });
+    }, headings[target].replace(/^#+ /, ''));
     expect(top, 'and scrolls it into view').not.toBeNull();
     expect(top!).toBeGreaterThanOrEqual(0);
     expect(top!).toBeLessThan(200);

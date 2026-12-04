@@ -14,9 +14,11 @@ Enter a message and press Command+Enter to commit. With nothing staged, Commit o
 
 ## Diff view
 
+Open a diff by clicking a file in the source control pane, running “Git: Open changes of current file”, “Git: Open staged changes”, “Git: Open all changes” or “Git: Open changes of last commit” from the palette or selecting a commit in history and choosing Open changes.
+
 Choose Unified or Side by side; side by side always wraps text. F7 and Shift+F7 navigate changes.
 
-Working-tree diffs offer Stage hunk and Discard hunk. Staged diffs offer Unstage hunk. Click, drag or Shift-click the line-number gutter within one file, then choose Stage selected lines, Unstage selected lines or Discard. Commit diffs are read-only. Binary content is omitted; a banner identifies truncated diffs.
+Working-tree diffs offer Stage hunk and Discard hunk. Staged diffs offer Unstage hunk. Click, drag or Shift-click the line-number gutter within one file, then choose Stage selected lines, Unstage selected lines or Discard. “Git: Open all changes” compares the working tree with `HEAD`, including staged and unstaged changes, and is read-only. Commit and stash diffs are also read-only. Binary content is omitted; a banner identifies truncated diffs.
 
 ## History
 
@@ -50,8 +52,9 @@ Palette names omit `Git:`. Parentheses contain command IDs.
 | `git remote` | Remotes... (`git:remotes`) |
 | `git tag` | Tags... (`git:tags`) |
 | `git describe --tags --always --dirty` | Copy describe (`git:copy-describe`); history header |
-| `git diff` | Click a file under Changes |
+| `git diff -- <file>` | Open changes of current file (`git:open-changes`); click a file under Changes |
 | `git diff --staged` | Open staged changes (`git:open-staged`) |
+| `git diff HEAD` | Open all changes (`git:open-all-changes`); read-only |
 | `git diff HEAD~1..HEAD` | Open changes of last commit (`git:open-last-commit`) |
 | `git log` | Show history; turn All branches off |
 | `git log --all` | Show history; All branches on |

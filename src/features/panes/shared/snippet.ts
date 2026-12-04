@@ -18,9 +18,10 @@ const INLINE_FOOTNOTES = new RegExp(`${INLINE.source}|\\[\\^[^\\]]*\\]`, 'g');
 
 /**
  * Strips Markdown syntax from one line and records where every original offset lands. With
- * `footnotes`, footnote references such as `[^note]` are dropped as well.
+ * `footnotes`, footnote references such as `[^note]` are dropped as well, except one that a range
+ * in `keep` touches, so a hit inside a reference stays visible.
  */
-export function plainWithMap(line: string, footnotes = false): PlainText {
+export function plainWithMap(line: string, footnotes = false, keep: readonly [number, number][] = []): PlainText {
   const re = footnotes ? INLINE_FOOTNOTES : INLINE;
   const map = new Int32Array(line.length + 1);
   let out = '';
@@ -38,6 +39,10 @@ export function plainWithMap(line: string, footnotes = false): PlainText {
   for (let m = re.exec(line); m; m = re.exec(line)) {
     copy(m.index);
     const end = m.index + m[0].length;
+    if (m[0].startsWith('[^') && keep.some(([s, e]) => s < end && e > m.index)) {
+      copy(end);
+      continue;
+    }
     let visible = '';
     if (m[0].startsWith('[[') || m[0].startsWith('![[')) visible = m[3] ?? (m[1] + (m[2] ?? ''));
     else if (m[4] !== undefined) visible = m[4];
@@ -73,7 +78,7 @@ export interface Snippet {
  * ellipses where text was dropped. Offsets in `ranges` are in the original line.
  */
 export function snippetOf(line: string, ranges: readonly [number, number][], lead = 48, tail = 120, footnotes = false): Snippet {
-  const { text, map } = plainWithMap(line, footnotes);
+  const { text, map } = plainWithMap(line, footnotes, ranges);
   const mapped = ranges.map(([s, e]): [number, number] => [map[Math.min(s, line.length)], map[Math.min(e, line.length)]]).filter(([s, e]) => e > s || s < text.length);
   const [hs, he] = mapped[0] ?? [0, 0];
   let from = Math.max(0, hs - lead);

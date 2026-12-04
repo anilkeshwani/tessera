@@ -194,7 +194,8 @@
   text-overflow: ellipsis;
 }
 
-/* A long name shortens in the middle so its ending stays readable. */
+/* A long name shortens in the middle so its ending stays readable. The script keeps whole words in the head and
+   the tail; the head's own ellipsis only catches a measurement that runs a pixel short. */
 .fx-name.is-split {
   display: flex;
   text-overflow: clip;
@@ -210,6 +211,10 @@
 .fx-name-tail {
   flex: none;
   white-space: pre;
+}
+
+.fx-name-tail::before {
+  content: '\2026';
 }
 
 .fx-row .fx-ext {

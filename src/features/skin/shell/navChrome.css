@@ -16,8 +16,9 @@
   --tab-indicator: transparent;
   --tab-indicator-height: 0px;
   --tab-indicator-inset: 0px;
-  --mode-bar-flex: 1 1 0;
-  --mode-bar-container: inline-size;
+  --traffic-light-band: 36px;
+  --mode-bar-flex: 1 0 auto;
+  --mode-bar-container: normal;
   --mode-bar-inset: 0px;
   --mode-bar-gap: 0px;
   --pane-tab-min-width: 0px;
@@ -116,14 +117,21 @@ html[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs {
   order: var(--vault-head-order);
 }
 
+/*
+ * macOS: the title block sits on its own row below the window buttons (the transparent top border is
+ * the buttons' band, painted with the title's background). --vault-title-clear 0 means the title
+ * already sits below another row, as in Instrument, where the mode bar is the top row.
+ */
 html[data-layout-ribbon='hidden']:not(.is-fullscreen) .is-electron-mac:not(.is-fullscreen) .skin-vault-title {
-  padding-left: max(var(--vault-title-pad-left, var(--space-5)), calc((var(--traffic-light-inset) - var(--grout)) * var(--vault-title-clear, 1)));
+  padding-left: var(--vault-title-pad-left, var(--space-5));
+  border-top: calc(var(--traffic-light-band) * var(--vault-title-clear, 1)) solid transparent;
   -webkit-app-region: drag;
 }
 
 /* With the ribbon shown the sidebar card reaches under the window buttons, so the vault title clears them there too. */
 html:not([data-layout-ribbon='hidden'], .hide-ribbon, .is-fullscreen) .is-electron-mac:not(.is-fullscreen) .skin-vault-title {
-  padding-left: max(var(--vault-title-pad-left, var(--space-4)), calc((var(--traffic-light-inset) - var(--grout)) * var(--vault-title-clear, 1)));
+  padding-left: max(var(--vault-title-pad-left, var(--space-4)), calc(var(--ribbon-width) - var(--grout) + var(--space-3)));
+  border-top: calc(var(--traffic-light-band) * var(--vault-title-clear, 1)) solid transparent;
   -webkit-app-region: drag;
 }
 
