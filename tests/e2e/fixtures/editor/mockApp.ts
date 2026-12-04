@@ -134,6 +134,7 @@ export async function createMockApp(initial: Record<string, string>) {
     registerSettingsTab: () => () => {},
     activeLeaf,
     activeFile: () => activeLeaf()?.viewState().file ?? null,
+    contextFile: () => activeLeaf()?.viewState().file ?? null,
     activeEditor: () => activeLeaf()?.editor ?? null,
     leaves: () => (activeLeaf() ? [activeLeaf()!] : []),
     isMobile,
@@ -186,6 +187,8 @@ export async function createMockApp(initial: Record<string, string>) {
         (window as unknown as { closed_: boolean }).closed_ = true;
       },
       editor: null,
+      peekFile: () => null,
+      setPeekFile() {},
     };
     setActiveLeaf(leaf);
     return leaf;

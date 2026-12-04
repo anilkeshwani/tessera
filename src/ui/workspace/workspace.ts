@@ -54,6 +54,8 @@ export class LeafImpl implements Leaf {
   private setViewKey: (fn: (n: number) => number) => void;
   private editorSig: Accessor<EditorHandle | null>;
   private setEditorSig: (e: EditorHandle | null) => void;
+  readonly peekFile: Accessor<string | null>;
+  private setPeekSig: (p: string | null) => void;
 
   constructor(private ws: WorkspaceImpl, readonly id: string, state: ViewState, pinned = false) {
     [this.viewState, this.setVS] = createSignal(state, { equals: false });
@@ -61,6 +63,11 @@ export class LeafImpl implements Leaf {
     [this.history, this.setHistory] = createSignal<TabHistory>({ back: [], forward: [] });
     [this.viewKey, this.setViewKey] = createSignal(0);
     [this.editorSig, this.setEditorSig] = createSignal<EditorHandle | null>(null, { equals: false });
+    [this.peekFile, this.setPeekSig] = createSignal<string | null>(null);
+  }
+
+  setPeekFile(path: string | null): void {
+    this.setPeekSig(path);
   }
 
   get editor(): EditorHandle | null {
@@ -77,7 +84,10 @@ export class LeafImpl implements Leaf {
     const sameTarget = prev.type === state.type && prev.file === state.file;
     batch(() => {
       if (!opts?.replace && !sameTarget && prev.type !== EMPTY_VIEW) this.setHistory(pushHistory(this.history(), prev));
-      if (!sameTarget) this.setViewKey((n) => n + 1);
+      if (!sameTarget) {
+        this.setViewKey((n) => n + 1);
+        this.setPeekSig(null);
+      }
       this.setVS(state);
     });
     if (state.file && !sameTarget) this.ws.noteRecent(state.file);
@@ -119,6 +129,7 @@ export class LeafImpl implements Leaf {
     batch(() => {
       this.setHistory(r.history);
       this.setViewKey((n) => n + 1);
+      this.setPeekSig(null);
       this.setVS(r.state);
     });
     this.ws.scheduleSave();
@@ -180,6 +191,7 @@ export class WorkspaceImpl implements Workspace {
   readonly leaves: Accessor<Leaf[]>;
   readonly activeLeaf: Accessor<Leaf | null>;
   readonly activeFile: Accessor<string | null>;
+  readonly contextFile: Accessor<string | null>;
   readonly activeEditor: Accessor<EditorHandle | null>;
   /** Bumped when the leaf set changes, since leafMap is not reactive. */
   private leafVersion: Accessor<number>;
@@ -249,6 +261,10 @@ export class WorkspaceImpl implements Workspace {
       return (id && this.leafMap.get(id)) || null;
     };
     this.activeFile = () => this.activeLeaf()?.viewState().file ?? null;
+    this.contextFile = () => {
+      const leaf = this.activeLeaf();
+      return leaf?.peekFile() ?? leaf?.viewState().file ?? null;
+    };
     this.activeEditor = () => this.activeLeaf()?.editor ?? null;
 
     const mq = window.matchMedia('(max-width: 700px)');

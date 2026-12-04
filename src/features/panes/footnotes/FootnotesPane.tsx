@@ -9,7 +9,7 @@ export function FootnotesPane(props: { app: App }) {
   const meta = useMetadataVersion(app, 200);
   const doc = useDocVersion(250);
   const [filter, setFilter] = createSignal('');
-  const active = () => app.workspace.activeFile();
+  const active = () => app.workspace.contextFile();
   const isNote = () => !!active() && /\.md$/i.test(active()!);
 
   const [items] = createResource(
@@ -39,7 +39,7 @@ export function FootnotesPane(props: { app: App }) {
       ed.setCursor(pos);
       ed.scrollIntoView(pos, true);
       if (!app.workspace.isMobile()) ed.focus();
-    } else void app.workspace.openFile(p, { state: { select: { from: offset, to: offset } } });
+    } else void app.workspace.openFile(p, { state: { select: { from: offset, to: offset } }, target: app.workspace.activeLeaf()?.peekFile() === p ? 'tab' : undefined });
   }
 
   return (

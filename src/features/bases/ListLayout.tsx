@@ -5,6 +5,7 @@ import { CellValue, Chip, fileTitle } from './cell';
 import { toStr, type ResultGroup, type ResultRow } from './engine';
 import { columnInfos, summaryText, type LayoutProps } from './layout';
 import { calcShortLabel, editTessera, sameProperty, tesseraOptions } from './viewOptions';
+import { openRow, rowOpenMenu, rowOpenTarget } from './rowOpen';
 
 type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow; n: number } | { kind: 'new' };
 
@@ -40,10 +41,9 @@ export function ListLayout(props: LayoutProps) {
         t.collapsed = [...s];
       }),
     );
-  const open = (row: ResultRow, e: MouseEvent | KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey) void props.app.workspace.openFile(row.path, { target: 'tab' });
-    else props.peek(row.path);
-  };
+  const open = (row: ResultRow, e: MouseEvent | KeyboardEvent) => openRow(props.app, row.path, rowOpenTarget(e), props.peek);
+  const menu = (row: ResultRow, at: MouseEvent | { x: number; y: number }) => props.app.ui.menu(rowOpenMenu(props.app, row.path, props.peek), at);
+
   const heightOf = (it: Item) => (it.kind === 'group' ? GROUP_H : ROW_H);
   const embedHeight = () => Math.min(items().reduce((n, it) => n + heightOf(it), 0) + 8, 440);
 
@@ -88,12 +88,22 @@ export function ListLayout(props: LayoutProps) {
           return (
             <div
               class="db-list-row"
+              classList={{ 'is-peeked': props.peeked?.() === row.path }}
               role="button"
               tabIndex={0}
               data-path={row.path}
               onClick={(e) => open(row, e)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                menu(row, e);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') open(row, e);
+                else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+                  e.preventDefault();
+                  const r = e.currentTarget.getBoundingClientRect();
+                  menu(row, { x: r.left, y: r.bottom });
+                }
               }}
             >
               <Show when={markers() !== 'none'}>

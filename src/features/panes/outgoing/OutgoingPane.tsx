@@ -41,7 +41,7 @@ export function OutgoingPane(props: { app: App }) {
   const [linksOpen, setLinksOpen] = createSignal(true);
   const [unresolvedOpen, setUnresolvedOpen] = createSignal(true);
   const [unlinkedOpen, setUnlinkedOpen] = createSignal(true);
-  const active = () => app.workspace.activeFile();
+  const active = () => app.workspace.contextFile();
 
   // Target (vault path, or the link text when unresolved) -> types of the links to it, sorted.
   const typesByTarget = createMemo(() => {

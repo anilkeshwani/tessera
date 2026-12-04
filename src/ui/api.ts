@@ -30,6 +30,9 @@ export interface Leaf {
   close(): void;
   /** Set by Markdown views while mounted in an editing mode. */
   editor: EditorHandle | null;
+  /** A note shown inside this tab beside its view, such as a database's side peek. Cleared when the tab shows another file. */
+  readonly peekFile: Accessor<string | null>;
+  setPeekFile(path: string | null): void;
 }
 
 export interface ViewProps {
@@ -163,6 +166,8 @@ export interface Workspace {
   readonly activeLeaf: Accessor<Leaf | null>;
   /** File shown by the focused tab. Stays on the last file while a sidebar has focus. */
   readonly activeFile: Accessor<string | null>;
+  /** File the sidebar panes describe: the focused tab's peeked note when it has one, else `activeFile`. */
+  readonly contextFile: Accessor<string | null>;
   /** Editor of the focused tab when it is a Markdown view in an editing mode. */
   readonly activeEditor: Accessor<EditorHandle | null>;
   /** All open tabs across groups. */

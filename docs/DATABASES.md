@@ -28,12 +28,26 @@ The toolbar on the right holds Filter, Sort, Group, Properties and Search, and a
 - Drag a header to reorder columns, drag its right edge to resize and double-click the edge to reset the width.
 - Click a header for its menu: rename, change type, number format, edit formula, sort, filter, group by, wrap text, insert a property to the left or right and hide in this view.
 - Click a cell to focus it. Double-click, press Enter or start typing to edit it.
-- Click a page name to open it in the side peek; Cmd-click (Ctrl-click on Windows and Linux) opens it in a new tab.
+- Click a page name, or the Peek button that shows when the pointer is over a row, to open the page in the side peek. Cmd-click (Ctrl-click on Windows and Linux) opens it in a new tab.
 - The checkbox at the start of a row selects it. With rows selected, a bar at the bottom edits one property on all of them or deletes them.
 - The footer shows one calculation per column; click it to choose. Grouped tables show the same calculations on each group header.
 - The "New page" row creates a note with the values the view's filters imply, for example the folder and tags it filters on. If the new note still does not match, it opens in the side peek with a notice.
 
 Rows and columns are virtualized: a table renders only the rows and columns in view, so 10,000 rows scroll at the display's frame rate.
+
+### Opening pages
+
+Every layout opens a page the same way: a click opens it in the side peek, Cmd-click (Ctrl-click on Windows and Linux) opens it in a new tab and Cmd-Option-click (Ctrl-Alt-click) opens it to the right. Right-click a row, card or list item, or press the context menu key or Shift-F10 on it, for a menu with all four actions: "Open in side peek", "Open as page", "Open in new tab" and "Open to the right". "Open as page" shows the note in the database's own tab; Back returns to the database.
+
+### Side peek
+
+The side peek shows one page beside the view: its title, its properties, which edit with the same editors as the table, and the rendered note. The row it shows is highlighted in the view, and a click on another row shows that page in the same peek.
+
+- In a database tab the peek sits inside the tab, to the right of the view, and the view narrows to make room. Once the tab is narrower than 720 px the peek fills the whole tab, so a narrow window shows either the view or the page and never two cramped columns. It never covers the tab strip or the sidebars.
+- An embedded database opens its peek over the right part of the note that embeds it.
+- The bar at the top holds "Open as page", "Open in new tab" and "Close side peek". Escape also closes it when focus is in the peek or the view, and focus returns to the table, card or list row that opened it.
+- While the peek is open, the right sidebar panes (backlinks, outgoing links, outline, footnotes and file properties) describe the peeked note; they return to the database when the peek closes. An outline or footnote click on the peeked note opens it in a new tab, so the database stays where it is.
+- The peek belongs to its tab: switch to another tab and back and it is still open. Opening another file in that tab closes it.
 
 ### Gallery
 
@@ -52,10 +66,13 @@ A board needs a group property. Lanes come from the values in the notes, plus em
 | Shift with an arrow key | Extend the selected range |
 | Tab and Shift-Tab | Move right and left |
 | Enter | Edit the focused cell; in an editor, save and move down |
-| Escape | Cancel the edit, then clear the range or row selection |
+| Escape | Cancel the edit, then clear the range or row selection, then close the side peek |
 | Any character | Start editing with that character |
 | Space | Toggle a checkbox cell |
-| Shift-Space, Shift-Enter or Cmd-Enter | Open the row in the side peek |
+| Shift-Space or Shift-Enter | Open the row in the side peek |
+| Cmd-Enter or Ctrl-Enter | Open the row in a new tab |
+| Cmd-Option-Enter or Ctrl-Alt-Enter | Open the row to the right |
+| Shift-F10 or the context menu key | Show the row's open menu |
 | Delete or Backspace | Clear the focused cell or range |
 | Cmd-C and Cmd-V | Copy the range as tab-separated text; paste tab-separated text into a range |
 

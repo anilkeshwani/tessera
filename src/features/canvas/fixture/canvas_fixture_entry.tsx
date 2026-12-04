@@ -95,6 +95,8 @@ async function main() {
     goForward: () => {},
     close: () => {},
     editor: null,
+    peekFile: () => null,
+    setPeekFile: () => {},
   };
   const opened: string[] = [];
   const mobile: Accessor<boolean> = () => window.matchMedia('(max-width: 700px)').matches;
@@ -108,6 +110,7 @@ async function main() {
     registerMobileToolbar: () => () => {},
     activeLeaf: () => leaf,
     activeFile: () => viewState().file ?? null,
+    contextFile: () => viewState().file ?? null,
     activeEditor: () => null,
     leaves: () => [leaf],
     isMobile: mobile,

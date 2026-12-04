@@ -1,21 +1,34 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { App } from '@/core/app';
-import { Icon } from '@/ui/primitives';
+import { hideTooltip, Icon, showTooltip } from '@/ui/primitives';
 import { CellValue, fileTitle } from './cell';
 import type { BaseController } from './controller';
 import { CellEditor, isEditable, rawValue } from './editors';
 import { columnInfos, type ColumnInfo } from './layout';
+import { rowHotkeys } from './rowOpen';
 import { TYPE_ICONS } from './viewOptions';
 import { setProp } from './values';
 
+export type PeekPlacement = 'docked' | 'overlay' | 'sheet';
+
 /**
- * Side peek: a sheet on the right that shows one page of the database, its properties (editable
- * with the same editors as the table) and its rendered note. Escape or the close button hides it.
+ * Side peek: one page of the database beside the view, with its properties (editable with the table's
+ * editors) and its rendered note. "docked" sits in the database tab's own row; "overlay" floats over
+ * the tab that holds an embedded database; "sheet" covers the window where no tab holds the database.
  */
-export function Peek(props: { app: App; ctl: BaseController; path: string; sourcePath: string; onClose: () => void }) {
-  let sheet!: HTMLDivElement;
+export function Peek(props: {
+  app: App;
+  ctl: BaseController;
+  path: string;
+  sourcePath: string;
+  placement: PeekPlacement;
+  mount?: Node;
+  onClose: () => void;
+}) {
+  let sheet!: HTMLElement;
   let body!: HTMLDivElement;
+  let scroller!: HTMLDivElement;
   const [editing, setEditing] = createSignal<{ id: string; el: HTMLElement } | null>(null);
   const row = createMemo(() => props.ctl.result()?.rows.find((r) => r.path === props.path));
   const infos = createMemo(() => {
@@ -28,6 +41,19 @@ export function Peek(props: { app: App; ctl: BaseController; path: string; sourc
     if (r) return fileTitle(r.file);
     const p = props.path;
     return p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  };
+  const keys = rowHotkeys(props.app.platform.isMac);
+  const tip = (label: string, key?: string) => ({
+    'aria-label': label,
+    'aria-keyshortcuts': key === 'Esc' ? 'Escape' : undefined,
+    onPointerEnter: (e: PointerEvent) => showTooltip(e.currentTarget as Element, key ? `${label} (${key})` : label, e),
+    onPointerLeave: hideTooltip,
+    onPointerDown: hideTooltip,
+  });
+  const openAs = (target: 'current' | 'tab') => {
+    const path = props.path;
+    if (target === 'current') props.onClose();
+    void props.app.workspace.openFile(path, { target });
   };
 
   let dispose: (() => void) | null = null;
@@ -44,33 +70,33 @@ export function Peek(props: { app: App; ctl: BaseController; path: string; sourc
       body.textContent = `Could not show this page: ${(e as Error).message}`;
     }
   };
-  createEffect(on(() => props.path, () => void render()));
+  createEffect(
+    on(() => props.path, () => {
+      // Another row starts at its top, not at the previous page's scroll position.
+      if (scroller) scroller.scrollTop = 0;
+      void render();
+    }),
+  );
 
   onMount(() => {
     const offModify = props.app.vault.on('modify', (entry) => {
       if (entry.path === props.path) void render();
     });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('.db-pop, .menu-layer .menu, .modal-layer')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      props.onClose();
-    };
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as HTMLElement;
-      if (sheet.contains(t) || t.closest('.db-root, .db-pop, .menu-layer, .modal-layer')) return;
-      props.onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onDown, true);
     queueMicrotask(() => sheet.focus({ preventScroll: true }));
     onCleanup(() => {
       offModify();
       dispose?.();
-      window.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('pointerdown', onDown, true);
+      hideTooltip();
     });
   });
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    // Editors and popovers inside the peek handle their own Escape first.
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.db-pop, .menu-layer .menu, .modal-layer')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    props.onClose();
+  };
 
   const PropRow = (p: { info: ColumnInfo }) => {
     let valueEl!: HTMLDivElement;
@@ -135,45 +161,47 @@ export function Peek(props: { app: App; ctl: BaseController; path: string; sourc
     );
   };
 
-  return (
-    <Portal>
-      <aside ref={sheet} class="db-peek" role="dialog" aria-label={`Page: ${name()}`} tabIndex={-1}>
-        <div class="db-peek-bar">
-          <button type="button" class="db-icon-btn" aria-label="Close side peek" title="Close (Escape)" onClick={props.onClose}>
-            <Icon name="panel-right-close" size={16} />
-          </button>
-          <span class="db-spacer" />
-          <button
-            type="button"
-            class="db-btn is-ghost"
-            onClick={() => {
-              props.onClose();
-              void props.app.workspace.openFile(props.path);
-            }}
-          >
-            <Icon name="maximize-2" size={14} /> Open as page
-          </button>
-          <button type="button" class="db-icon-btn" aria-label="Open in a new tab" title="Open in a new tab" onClick={() => void props.app.workspace.openFile(props.path, { target: 'tab' })}>
-            <Icon name="external-link" size={15} />
-          </button>
-        </div>
-        <div class="db-peek-scroll">
-          <h1 class="db-peek-title">{name()}</h1>
-          <Show when={!exists()}>
-            <div class="db-peek-missing">This page no longer exists.</div>
-          </Show>
-          <Show when={!row() && exists()}>
-            <div class="db-peek-note">
-              <Icon name="info" size={14} /> This page does not match the filters of the current view.
-            </div>
-          </Show>
-          <div class="db-peek-props">
-            <For each={infos()}>{(info) => <PropRow info={info} />}</For>
+  const sheetEl = (
+    <aside
+      ref={sheet}
+      class="db-peek"
+      classList={{ [`is-${props.placement}`]: true }}
+      role="region"
+      aria-label={`Side peek: ${name()}`}
+      tabIndex={-1}
+      data-path={props.path}
+      onKeyDown={onKeyDown}
+    >
+      <div class="db-peek-bar">
+        <button type="button" class="db-btn is-ghost db-peek-action" {...tip('Open as page')} onClick={() => openAs('current')}>
+          <Icon name="maximize-2" size={14} />
+          <span>Open as page</span>
+        </button>
+        <button type="button" class="db-icon-btn db-peek-icon" {...tip('Open in new tab')} onClick={() => openAs('tab')}>
+          <Icon name="external-link" size={15} />
+        </button>
+        <span class="db-spacer" />
+        <button type="button" class="db-icon-btn db-peek-icon" {...tip('Close side peek', keys.close)} onClick={props.onClose}>
+          <Icon name="x" size={16} />
+        </button>
+      </div>
+      <div ref={scroller} class="db-peek-scroll">
+        <h1 class="db-peek-title">{name()}</h1>
+        <Show when={!exists()}>
+          <div class="db-peek-missing">This page no longer exists.</div>
+        </Show>
+        <Show when={!row() && exists()}>
+          <div class="db-peek-note">
+            <Icon name="info" size={14} /> This page does not match the filters of the current view.
           </div>
-          <div class="db-peek-divider" />
-          <div ref={body} class="db-peek-body markdown-rendered" />
+        </Show>
+        <div class="db-peek-props">
+          <For each={infos()}>{(info) => <PropRow info={info} />}</For>
         </div>
-      </aside>
-    </Portal>
+        <div class="db-peek-divider" />
+        <div ref={body} class="db-peek-body markdown-rendered" />
+      </div>
+    </aside>
   );
+  return props.placement === 'docked' ? sheetEl : <Portal mount={props.mount}>{sheetEl}</Portal>;
 }
