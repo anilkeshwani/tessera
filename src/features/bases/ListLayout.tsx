@@ -1,3 +1,4 @@
+import { DateText } from '@/editor/properties/DateField';
 import { createMemo, For, Show } from 'solid-js';
 import { Icon, VirtualList } from '@/ui/primitives';
 import { CellValue, Chip, fileTitle } from './cell';
@@ -64,7 +65,7 @@ export function ListLayout(props: LayoutProps) {
               <div class="db-list-group">
                 <button type="button" class="db-section-head" aria-expanded={!item.collapsed} onClick={() => toggle(g.label)}>
                   <Icon name="chevron-right" size={14} class={`db-group-chevron${!item.collapsed ? ' is-open' : ''}`} />
-                  <Show when={g.key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label">{g.label}</span>}>
+                  <Show when={g.key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label"><Show when={g.key instanceof Date} fallback={g.label}><DateText app={props.app} value={g.key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
                     <Chip label={g.label} color={groupInfo()!.color(g.label)} />
                   </Show>
                   <span class="db-group-count">{g.rows.length}</span>
@@ -75,7 +76,7 @@ export function ListLayout(props: LayoutProps) {
                     <Show when={g.summaries[info.index]}>
                       <span class="db-list-calc">
                         <span class="db-calc-label">{info.col.label} {calcShortLabel(g.summaries[info.index]!.name)}</span>
-                        <span class="db-calc-value">{summaryText(g.summaries[info.index], info)}</span>
+                        <span class="db-calc-value">{summaryText(g.summaries[info.index], info, props.app)}</span>
                       </span>
                     </Show>
                   )}

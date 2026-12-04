@@ -2,6 +2,7 @@ import type { App } from '@/core/app';
 import type { Settings } from '@/core/settings';
 import { Select, SettingHeading, Slider, Toggle } from '@/ui/primitives/controls';
 import { Pref } from './prefRows';
+import DateFormats from './dateFormats';
 
 type EditorKey = keyof Settings['editor'];
 
@@ -25,14 +26,15 @@ export default function EditorTab(props: { app: App }) {
           aria-label="Default view"
         />
       </Pref>
-      <Pref app={app} group="editor" key="properties" name="Properties in document" description="How the frontmatter block at the top of a note is shown.">
+      <Pref app={app} group="editor" key="properties" name="Properties in documents" description="How the frontmatter block at the top of a note is shown.">
         <Select
           value={e().properties}
-          options={[{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }, { value: 'source', label: 'Source' }]}
+          options={[{ value: 'visible', label: 'Visible (expanded)' }, { value: 'collapsed', label: 'Collapsed by default' }, { value: 'hidden', label: 'Hidden' }, { value: 'source', label: 'Source' }]}
           onChange={(v) => s.set('editor', 'properties', v)}
-          aria-label="Properties in document"
+          aria-label="Properties in documents"
         />
       </Pref>
+      <DateFormats app={app} />
       {toggle('spellcheck', 'Spellcheck', 'Underline misspelled words while you type.')}
       {toggle('strictLineBreaks', 'Strict line breaks', 'Single line breaks are ignored in reading view, as in standard Markdown.')}
       {toggle('vimMode', 'Vim key bindings', 'Edit with Vim modes and motions.')}

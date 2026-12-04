@@ -140,7 +140,7 @@ export function FilePropertiesPane(props: { app: App }) {
                     onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                   />
                   <div class="pr-value">
-                    <ValueEditor value={value()} type={type()} label={name()} onCommit={(v) => void setValue(name(), v)} />
+                    <ValueEditor app={app} value={value()} type={type()} label={name()} onCommit={(v) => void setValue(name(), v)} />
                   </div>
                   <button type="button" class="icon-btn pr-remove" aria-label={`Remove ${name()}`} onClick={() => void remove(name())}>
                     <Icon name="x" size={14} />

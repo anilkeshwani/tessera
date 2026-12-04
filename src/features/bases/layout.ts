@@ -42,7 +42,7 @@ export function columnInfos(props: Pick<LayoutProps, 'app' | 'ctl' | 'result'>):
   }));
 }
 
-export function summaryText(s: SummaryResult | undefined, info?: ColumnInfo): string {
+export function summaryText(s: SummaryResult | undefined, info?: ColumnInfo, app?: App): string {
   if (!s || s.value === null || s.value === undefined) return '';
   const v = s.value;
   if (typeof v === 'number') {
@@ -52,6 +52,6 @@ export function summaryText(s: SummaryResult | undefined, info?: ColumnInfo): st
     // Averages and medians rarely land on a round number; two decimals is enough for a footer.
     return info?.numberFormat ? formatNumber(v, info.numberFormat) : String(Math.round(v * 100) / 100);
   }
-  if (v instanceof Date) return formatDate(v, info?.type !== 'date');
+  if (v instanceof Date) return formatDate(v, info?.type !== 'date', app);
   return toStr(v);
 }

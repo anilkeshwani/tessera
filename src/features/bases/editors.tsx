@@ -1,12 +1,15 @@
-import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createMemo, createSignal, For, lazy, onMount, Show, Suspense } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '@/ui/primitives';
 import { Chip } from './cell';
 import type { BaseController } from './controller';
 import type { Column, ResultRow } from './engine';
 import { Popover, type Anchor } from './ui/Popover';
-import { getProp, isoDay, p2, parseForType, parseLooseDate, rawText, setProp } from './values';
+import { getProp, isoDay, p2, parseForType, rawText, setProp } from './values';
 import { CHIP_COLORS, editTessera, optionColor, type ChipColor, type ColumnType } from './viewOptions';
+
+import { parseIsoDate } from '@/editor/properties/dateFormat';
+const DatePicker = lazy(() => import('@/editor/properties/DatePicker'));
 
 export { isoDay, parseForType, rawText };
 
@@ -168,141 +171,14 @@ function DateEditor(props: EditorProps) {
   const { save, done } = useSave(props);
   const raw = rawValue(props.row, props.column.name);
   return (
-    <DatePicker
+    <Suspense><DatePicker
+      app={props.app}
       anchor={props.anchor}
-      value={typeof raw === 'string' || raw instanceof Date ? parseLooseDate(String(raw)) : null}
+      value={parseIsoDate(raw)}
       withTime={props.type === 'datetime'}
       onChange={(d) => save(d === null ? undefined : props.type === 'datetime' ? `${isoDay(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}` : isoDay(d))}
       onClose={() => done(null)}
-    />
-  );
-}
-
-const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
-
-/** Month grid with a text field. Arrow keys move the day, Enter picks it, Escape closes. */
-export function DatePicker(props: { anchor: Anchor; value: Date | null; withTime: boolean; onChange: (d: Date | null) => void; onClose: () => void }) {
-  const start = props.value ?? new Date();
-  const [month, setMonth] = createSignal(new Date(start.getFullYear(), start.getMonth(), 1));
-  const [cursor, setCursor] = createSignal(new Date(start.getFullYear(), start.getMonth(), start.getDate()));
-  const [time, setTime] = createSignal(props.value ? `${p2(props.value.getHours())}:${p2(props.value.getMinutes())}` : '09:00');
-  const [text, setText] = createSignal(props.value ? isoDay(props.value) : '');
-  let grid!: HTMLDivElement;
-  const today = isoDay(new Date());
-  const selected = props.value ? isoDay(props.value) : '';
-
-  const days = createMemo(() => {
-    const m = month();
-    const first = new Date(m.getFullYear(), m.getMonth(), 1);
-    const offset = (first.getDay() + 6) % 7;
-    return Array.from({ length: 42 }, (_, i) => new Date(m.getFullYear(), m.getMonth(), 1 - offset + i));
-  });
-  const withTime = (d: Date) => {
-    if (!props.withTime) return d;
-    const [h, mi] = time().split(':').map(Number);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h || 0, mi || 0);
-  };
-  const pick = (d: Date) => props.onChange(withTime(d));
-  const moveCursor = (delta: number) => {
-    const c = cursor();
-    const n = new Date(c.getFullYear(), c.getMonth(), c.getDate() + delta);
-    setCursor(n);
-    if (n.getMonth() !== month().getMonth() || n.getFullYear() !== month().getFullYear()) setMonth(new Date(n.getFullYear(), n.getMonth(), 1));
-    queueMicrotask(() => grid.querySelector<HTMLElement>('.is-cursor')?.focus());
-  };
-  const shiftMonth = (delta: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1));
-
-  return (
-    <Popover anchor={props.anchor} onClose={props.onClose} label="Choose a date" class="db-datepicker">
-      <input
-        class="db-input db-date-input"
-        value={text()}
-        placeholder="YYYY-MM-DD"
-        aria-label="Date"
-        spellcheck={false}
-        onInput={(e) => setText(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            const d = parseLooseDate(text());
-            if (d) pick(d);
-            else if (!text().trim()) props.onChange(null);
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            grid.querySelector<HTMLElement>('.is-cursor')?.focus();
-          }
-        }}
-      />
-      <div class="db-cal-head">
-        <span class="db-cal-month">{MONTH_FMT.format(month())}</span>
-        <button type="button" class="db-icon-btn" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
-          <Icon name="chevron-left" size={14} />
-        </button>
-        <button type="button" class="db-icon-btn" aria-label="Next month" onClick={() => shiftMonth(1)}>
-          <Icon name="chevron-right" size={14} />
-        </button>
-      </div>
-      <div
-        class="db-cal-grid"
-        role="grid"
-        ref={grid}
-        onKeyDown={(e) => {
-          const map: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
-          if (e.key in map) {
-            e.preventDefault();
-            e.stopPropagation();
-            moveCursor(map[e.key]);
-          } else if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            pick(cursor());
-          } else if (e.key === 'PageUp' || e.key === 'PageDown') {
-            e.preventDefault();
-            shiftMonth(e.key === 'PageUp' ? -1 : 1);
-          }
-        }}
-      >
-        <For each={WEEKDAYS}>{(w) => <span class="db-cal-wd" role="columnheader">{w}</span>}</For>
-        <For each={days()}>
-          {(d) => {
-            const key = isoDay(d);
-            return (
-              <button
-                type="button"
-                role="gridcell"
-                class="db-cal-day"
-                classList={{
-                  'is-out': d.getMonth() !== month().getMonth(),
-                  'is-today': key === today,
-                  'is-selected': key === selected,
-                  'is-cursor': key === isoDay(cursor()),
-                }}
-                tabIndex={key === isoDay(cursor()) ? 0 : -1}
-                aria-label={key}
-                aria-selected={key === selected}
-                onClick={() => pick(d)}
-              >
-                {d.getDate()}
-              </button>
-            );
-          }}
-        </For>
-      </div>
-      <Show when={props.withTime}>
-        <label class="db-cal-time">
-          <Icon name="clock" size={13} />
-          <input class="db-input" type="time" value={time()} aria-label="Time" onInput={(e) => setTime(e.currentTarget.value)} onChange={() => props.value && pick(cursor())} />
-        </label>
-      </Show>
-      <div class="db-cal-foot">
-        <button type="button" class="db-btn is-ghost" onClick={() => pick(new Date())}>
-          Today
-        </button>
-        <button type="button" class="db-btn is-ghost" onClick={() => props.onChange(null)}>
-          Clear
-        </button>
-      </div>
-    </Popover>
+    /></Suspense>
   );
 }
 

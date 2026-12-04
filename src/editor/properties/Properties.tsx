@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Index, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, For, Index, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, untrack, type Accessor, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
@@ -6,6 +6,7 @@ import type { PropertyType } from '@/core/metadata/types';
 import type { MenuItem } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { watchOverflow } from './overflowFade';
+import { propertiesCollapsed, rememberProperties } from './propertyDisplayState';
 import {
   PROPERTY_TYPE_LABELS,
   coerceValue,
@@ -26,6 +27,8 @@ export interface PropertiesProps {
   readOnly?: boolean;
   /** Rows only: no "Properties" header and no "Add property" button (for hosts with their own). */
   embedded?: boolean;
+  document?: boolean;
+  onEscape?: () => void;
   /** Receives an imperative handle once mounted. */
   ref?: (h: PropertiesHandle) => void;
 }
@@ -34,6 +37,7 @@ export interface PropertiesHandle {
   /** Adds an empty property row and focuses its name field. */
   addProperty(): void;
   focusFirst(): void;
+  toggle(): void;
 }
 
 const MAX_SUGGESTIONS = 8;
@@ -97,6 +101,8 @@ export function isGroupValue(v: unknown): boolean {
 
 // Groups load on first use, so notes without nested properties never fetch the code.
 const NestedGroup = lazy(() => import('./NestedGroup'));
+const DateField = lazy(() => import('./DateField').then((m) => ({ default: m.DateField })));
+const PropertySummary = lazy(() => import('./PropertySummary'));
 
 function toList(value: unknown, type: PropertyType): string[] {
   return coerceValue(value, type) as string[];
@@ -194,7 +200,7 @@ export function AcInput(p: AcInputProps): JSX.Element {
     }
     if (e.key === 'Escape' && n > 0) {
       e.preventDefault();
-      e.stopPropagation();
+      if (!el.closest('.pp-document')) e.stopPropagation();
       close();
       return;
     }
@@ -452,19 +458,7 @@ function CheckboxValue(p: ValueProps): JSX.Element {
 }
 
 function DateValue(p: ValueProps & { withTime: boolean }): JSX.Element {
-  const current = () => (coerceValue(p.value(), p.withTime ? 'datetime' : 'date') as string | null) ?? '';
-  return (
-    <input
-      class="pp-input"
-      type={p.withTime ? 'datetime-local' : 'date'}
-      disabled={p.ctx.readOnly}
-      value={current()}
-      onChange={e => {
-        const v = e.currentTarget.value;
-        if (v !== current()) p.set(v === '' ? null : v);
-      }}
-    />
-  );
+  return <Suspense><DateField app={p.ctx.app} value={p.value()} withTime={p.withTime} label={p.withTime ? 'Edit date and time' : 'Edit date'} readOnly={p.ctx.readOnly} onChange={p.set} /></Suspense>;
 }
 
 export function Row(p: { ctx: Ctx; path: KeyPath; value: Accessor<unknown>; depth?: number }): JSX.Element {
@@ -733,7 +727,51 @@ export function DraftRow(p: { ctx: Ctx; parent?: KeyPath; depth?: number; onDone
 
 export function Properties(props: PropertiesProps): JSX.Element {
   let root!: HTMLDivElement;
-  const [collapsed, setCollapsed] = createSignal(false);
+  const disclosureId = createUniqueId();
+  const [margin, setMargin] = createSignal(false);
+  const [collapsed, setCollapsed] = createSignal(!!props.document && propertiesCollapsed(props.app, props.sourcePath()));
+  const [mounted, setMounted] = createSignal(!collapsed());
+  let stopAnchor = () => {};
+  const anchorScroll = () => {
+    stopAnchor();
+    if (!root || !props.document) return;
+    const scroller = root.closest<HTMLElement>('.cm-scroller, .md-reading-scroll');
+    if (!scroller || root.getBoundingClientRect().bottom >= scroller.getBoundingClientRect().top) return;
+    const height = root.getBoundingClientRect().height;
+    const scroll = scroller.scrollTop;
+    const previous = scroller.style.overflowAnchor;
+    scroller.style.overflowAnchor = 'none';
+    const observer = new ResizeObserver(() => { scroller.scrollTop = scroll + root.getBoundingClientRect().height - height; });
+    observer.observe(root);
+    const token = getComputedStyle(root).getPropertyValue('--duration-fast').trim();
+    const duration = parseFloat(token) * (token.endsWith('ms') ? 1 : 1000);
+    const timer = setTimeout(() => stopAnchor(), duration * 2);
+    stopAnchor = () => { clearTimeout(timer); observer.disconnect(); scroller.style.overflowAnchor = previous; stopAnchor = () => {}; };
+  };
+  const changeCollapsed = (next: boolean) => {
+    if (margin()) return;
+    if (props.document) rememberProperties(props.app, props.sourcePath(), next);
+    else setCollapsed(next);
+  };
+  createEffect(() => {
+    const next = !margin() && !!props.document && propertiesCollapsed(props.app, props.sourcePath());
+    if (props.document && next !== untrack(collapsed)) { anchorScroll(); setCollapsed(next); }
+    if (!next) setMounted(true);
+  });
+  onMount(() => {
+    if (!props.document) return;
+    let disposed = false;
+    const updateMargin = () => setMargin(!!root.closest('.md-view')?.hasAttribute('data-margin-wide') && !!root.closest('[data-layout-margin="notes"]'));
+    const observer = new MutationObserver(updateMargin);
+    // CodeMirror attaches a header widget after its Solid root mounts.
+    queueMicrotask(() => {
+      if (disposed) return;
+      for (let el: Element | null = root.parentElement; el; el = el.parentElement) observer.observe(el, { attributes: true, attributeFilter: ['data-margin-wide', 'data-layout-margin'] });
+      updateMargin();
+    });
+    onCleanup(() => { disposed = true; observer.disconnect(); });
+  });
+  onCleanup(() => stopAnchor());
   const [draft, setDraft] = createSignal(false);
   const [overrides, setOverrides] = createSignal<Record<string, PropertyType>>({});
   const shared = propertyTypes(props.app);
@@ -776,30 +814,43 @@ export function Properties(props: PropertiesProps): JSX.Element {
   const handle: PropertiesHandle = {
     addProperty() {
       if (props.readOnly || parsed().error) return;
-      setCollapsed(false);
+      changeCollapsed(false);
       setDraft(true);
     },
     focusFirst() {
-      setCollapsed(false);
+      changeCollapsed(false);
       queueMicrotask(() => root.querySelector<HTMLElement>('.pp-row input, .pp-row button, .pp-add')?.focus());
     },
+    toggle() { changeCollapsed(!collapsed()); },
   };
   props.ref?.(handle);
 
   return (
-    <div class="pp" classList={{ 'pp-readonly': !!props.readOnly }} ref={root}>
+    <div class="pp" classList={{ 'pp-readonly': !!props.readOnly, 'pp-document': !!props.document, 'pp-collapsed': collapsed(), 'pp-margin': margin() }} ref={root}
+      onKeyDown={(e) => { if (e.key === 'Escape' && props.onEscape) { e.preventDefault(); e.stopPropagation(); props.onEscape(); } }}>
       <Show when={!props.embedded}>
+        <div class="pp-summary-line">
         <button
           type="button"
           class="pp-header"
           aria-expanded={!collapsed()}
-          onClick={() => setCollapsed(c => !c)}
+          aria-label="Toggle properties"
+          aria-controls={`${disclosureId}-body`}
+          aria-describedby={`${disclosureId}-count`}
+          disabled={margin()}
+          onClick={() => handle.toggle()}
         >
           <Icon name={collapsed() ? 'chevron-right' : 'chevron-down'} size={14} />
-          <span>Properties</span>
+          <span id={`${disclosureId}-count`}>{collapsed() ? `${keys().length} ${keys().length === 1 ? 'property' : 'properties'}` : 'Properties'}</span>
         </button>
+        <Show when={collapsed()}><Suspense><PropertySummary app={props.app} data={parsed().data} /></Suspense></Show>
+        </div>
       </Show>
-      <Show when={!collapsed()}>
+      <div class="pp-body" id={`${disclosureId}-body`} inert={collapsed()}
+        onTransitionRun={() => root.classList.add('pp-transitioning')}
+        onTransitionEnd={() => root.classList.remove('pp-transitioning')}
+        onTransitionCancel={() => root.classList.remove('pp-transitioning')}><div class="pp-body-inner">
+      <Show when={mounted()}>
         <Show
           when={!parsed().error}
           fallback={
@@ -822,6 +873,7 @@ export function Properties(props: PropertiesProps): JSX.Element {
           </Show>
         </Show>
       </Show>
+      </div></div>
     </div>
   );
 }

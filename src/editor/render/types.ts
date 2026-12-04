@@ -16,7 +16,7 @@ export interface RenderOptions {
    */
   onTaskToggle?: (line: number, nextStatus: string) => void;
   /** How frontmatter is shown. Default from `app.settings.store.editor.properties`. */
-  frontmatter?: 'visible' | 'hidden' | 'source';
+  frontmatter?: 'visible' | 'collapsed' | 'hidden' | 'source';
   /** Added to every `data-line` so a fragment (embed section, callout) maps to file lines. */
   lineOffset?: number;
   /** No click handlers, hover previews or copy buttons: for print and copy as HTML. */

@@ -1,5 +1,7 @@
 import { openExternalUrl } from '@/core/urls';
-import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Decoration, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Prec } from '@codemirror/state';
+import { enterProperties } from './header';
 import type { Extension, Range } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { platform } from '@/platform/platform';
@@ -98,7 +100,7 @@ const hoverPlugin = ViewPlugin.define((view) => {
 
 /** Everything live preview adds on top of the source editor. */
 export function livePreview(): Extension {
-  return [embedEditing(), blockField, footnoteNumbers, inlinePreview, typedLinkLabels, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
+  return [Prec.highest(keymap.of([{ key: 'ArrowUp', run: enterProperties }])), embedEditing(), blockField, footnoteNumbers, inlinePreview, typedLinkLabels, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
 }
 
 /** Link handling that source mode keeps: Mod+click opens links. */

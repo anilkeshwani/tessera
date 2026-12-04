@@ -127,6 +127,8 @@ export class HeaderWidget extends WidgetType {
       host.className = 'lp-properties';
       dispose = mountProperties(host, {
         app: ctx.app,
+        document: true,
+        onEscape: () => { view.dispatch({ selection: { anchor: skipFrontmatter(view) }, scrollIntoView: true }); view.focus(); },
         yaml,
         sourcePath: () => ctxOf(view.state).path(),
         update: (fn) => updateDocFrontmatter(view, fn),
@@ -147,13 +149,24 @@ export class HeaderWidget extends WidgetType {
   }
 }
 
-function skipFrontmatter(view: EditorView): number {
+export function skipFrontmatter(view: EditorView): number {
   const doc = view.state.doc;
   for (let n = 2; n <= doc.lines; n++) {
     const t = doc.line(n).text.trimEnd();
     if (t === '---' || t === '...') return n < doc.lines ? doc.line(n + 1).from : doc.line(n).to;
   }
   return doc.length;
+}
+
+export function enterProperties(view: EditorView): boolean {
+  const handle = HANDLES.get(view);
+  if (!handle || !view.dom.querySelector('.lp-properties .pp') || !view.state.selection.main.empty) return false;
+  const first = skipFrontmatter(view);
+  if (view.state.doc.lineAt(view.state.selection.main.head).from !== first) return false;
+  const above = view.moveVertically(view.state.selection.main, false);
+  if (above.head >= first && above.head < view.state.selection.main.head) return false;
+  handle.focusFirst();
+  return true;
 }
 
 /** Keeps the inline title text in sync after a rename. */

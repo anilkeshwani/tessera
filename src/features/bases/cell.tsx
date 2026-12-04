@@ -116,13 +116,11 @@ function LinkChip(props: { link: LinkValue; app: App; sourcePath: string }) {
   );
 }
 
-const DATE_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const TIME_FMT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+import { DateText } from '@/editor/properties/DateField';
+import { fullDate } from '@/editor/properties/dateFormat';
 
-export function formatDate(d: Date, withTime: boolean): string {
-  if (Number.isNaN(d.getTime())) return '';
-  const hasTime = d.getHours() || d.getMinutes();
-  return withTime && hasTime ? `${DATE_FMT.format(d)} ${TIME_FMT.format(d)}` : DATE_FMT.format(d);
+export function formatDate(d: Date, withTime: boolean, app?: App): string {
+  return fullDate(d, withTime, app?.settings.store.editor ?? { dateFormat: '', dateTimeFormat: '', relativeDates: false });
 }
 
 function displayUrl(u: string): string {
@@ -181,7 +179,7 @@ export function CellValue(props: ValueViewProps): JSX.Element {
         return <span class="bs-html" innerHTML={sanitizeHtml(s.value)} />;
       }
       case 'duration': return <span>{toStr(val as Duration)}</span>;
-      case 'date': return <span class="db-date">{formatDate(val as Date, t !== 'date')}</span>;
+      case 'date': return <span class="db-date"><DateText app={props.app} value={val} withTime={t !== 'date'} /></span>;
       case 'string': {
         const s = val as string;
         if (t === 'select' || t === 'multiselect' || t === 'tags') return s ? <Chip label={t === 'tags' ? s.replace(/^#/, '') : s} color={props.color?.(s) ?? 'gray'} /> : null;

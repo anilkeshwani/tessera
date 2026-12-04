@@ -91,11 +91,11 @@ test.describe('nested properties', () => {
     for (const scheme of ['light', 'dark'] as const) {
       await setTheme(page, scheme);
       await page.waitForTimeout(200);
-      await block(page).screenshot({ path: `${SHOTS}/r7_nested_block_${scheme}.png` });
+      await page.screenshot({ path: `${SHOTS}/r7_nested_block_${scheme}.png` });
     }
     await setTheme(page, 'light');
     await group(page, 'author').locator('> .pp-group-head').hover();
-    await block(page).screenshot({ path: `${SHOTS}/r7_nested_block_hover.png` });
+    await page.screenshot({ path: `${SHOTS}/r7_nested_block_hover.png` });
 
     // Edit a leaf two levels down: only its line changes and its comment stays.
     const name = leaf(page, 'author.name').locator('.pp-value-cell input');

@@ -52,7 +52,7 @@ for (const [tag, theme, scheme] of THEMES) {
     const dueCell = page.locator('.db-tbody .db-tr').first().locator('.db-td[data-col="due"]');
     await dueCell.click();
     await page.keyboard.press('Enter');
-    await expect(page.locator('.db-datepicker')).toBeVisible();
+    await expect(page.locator('.pp-datepicker')).toBeVisible();
     await shot('date-picker');
     await page.keyboard.press('Escape');
 
