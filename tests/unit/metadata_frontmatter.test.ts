@@ -42,7 +42,7 @@ describe('updateFrontmatter', () => {
       fm.a = 'y';
       fm.d = true;
     });
-    expect(out).toBe('---\n# comment\nb: 1\na: "y"\nc: [ 1, 2 ]\nd: true\n---\n\n  body  \r\n');
+    expect(out).toBe('---\n# comment\nb: 1\na: "y"\nc: [1, 2]\nd: true\n---\n\n  body  \r\n');
     expect(out.endsWith('---\n\n  body  \r\n')).toBe(true);
     expect(out.indexOf('b: 1')).toBeLessThan(out.indexOf('a:'));
     expect(out).toContain('# comment');

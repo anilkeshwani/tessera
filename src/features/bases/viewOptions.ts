@@ -1,5 +1,6 @@
 import type { App } from '@/core/app';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
+import { isNestedPath } from '@/core/metadata/propertyPath';
 import type { BaseDefinition, Column, ViewDef } from './engine';
 
 /**
@@ -140,7 +141,10 @@ export function columnType(app: App, view: ViewDef | undefined, col: Column): Co
       default: return 'file';
     }
   }
-  const store = propertyTypes(app).get(col.name) ?? app.metadata.propertyNames().get(col.name)?.type;
+  const store =
+    propertyTypes(app).get(col.name) ??
+    app.metadata.propertyNames().get(col.name)?.type ??
+    (isNestedPath(col.name) ? app.metadata.propertyPaths?.().get(col.name)?.type : undefined);
   const override = tesseraOptions(view).columnTypes?.[col.id];
   if (override === 'select' && (store === undefined || store === 'text')) return 'select';
   if (override === 'url' && (store === undefined || store === 'text')) return 'url';

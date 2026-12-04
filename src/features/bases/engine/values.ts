@@ -1,4 +1,5 @@
 import type { BaseDataSource, FileRecord, RawLink } from './source';
+import { getPath } from '@/core/metadata/propertyPath';
 
 export class EvalError extends Error {}
 
@@ -367,9 +368,15 @@ export class FileValue {
     return this.fm ?? {};
   }
 
+  /** A property by name or dot path; a literal top-level key with the same text wins. */
+  raw(name: string): unknown {
+    const fm = this.frontmatter();
+    if (Object.prototype.hasOwnProperty.call(fm, name) || !name.includes('.')) return fm[name];
+    return getPath(fm, name);
+  }
+
   hasProperty(name: string): boolean {
-    const v = this.frontmatter()[name];
-    return v !== undefined;
+    return this.raw(name) !== undefined;
   }
 
   /** Frontmatter property by name. */
@@ -377,7 +384,7 @@ export class FileValue {
     const cache = this.noteCache;
     let v = cache.get(name);
     if (v !== undefined) return v;
-    const raw = this.frontmatter()[name];
+    const raw = this.raw(name);
     if (raw === undefined || raw === null) v = null;
     else {
       v = fromRaw(raw, this.source, this.rec.path);

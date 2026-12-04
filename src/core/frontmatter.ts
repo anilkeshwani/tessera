@@ -1,4 +1,5 @@
 import { isMap, parse, parseDocument, stringify } from 'yaml';
+import { patchYaml } from './frontmatterEdit';
 import { splitFrontmatter } from './frontmatterSplit';
 
 export { splitFrontmatter, type FrontmatterSplit } from './frontmatterSplit';
@@ -28,9 +29,11 @@ export function stringifyFrontmatter(data: Record<string, unknown>): string {
 }
 
 /**
- * Applies `mutator` to the note's frontmatter and returns the new text. Untouched keys keep their
- * formatting and comments, new keys go last, the body is kept byte for byte and an emptied block
- * is removed. Throws when the existing YAML is invalid, so a bad block is never overwritten.
+ * Applies `mutator` to the note's frontmatter and returns the new text. Only the lines of entries
+ * that change are rewritten, at any depth: comments, spacing, quoting, key order, blank lines and
+ * line endings elsewhere stay byte for byte. New keys go last, the body is kept byte for byte and
+ * an emptied block is removed. Throws when the existing YAML is invalid, so a bad block is never
+ * overwritten.
  */
 export function updateFrontmatter(
   text: string,
@@ -50,10 +53,17 @@ export function updateFrontmatter(
   const original = structuredClone(before) as Record<string, unknown>;
   const working = before as Record<string, unknown>;
   const next = mutator(working) ?? working;
-  if (Object.keys(next).length === 0) return text.slice(split.bodyStart);
+  if (Object.keys(next).filter((k) => next[k] !== undefined).length === 0) return text.slice(split.bodyStart);
+  const patched = patchYaml(split.yaml, next);
+  if (patched !== null) {
+    if (patched === split.yaml) return text;
+    return text.slice(0, split.yamlStart) + patched + text.slice(split.yamlStart + split.yaml.length);
+  }
+  // Shapes the patcher cannot address (a top-level flow mapping, say) are re-serialized.
   if (!isMap(doc.contents)) doc.contents = doc.createNode({}) as unknown as typeof doc.contents;
-  for (const key of Object.keys(original)) if (!(key in next)) doc.delete(key);
+  for (const key of Object.keys(original)) if (!(key in next) || next[key] === undefined) doc.delete(key);
   for (const [key, value] of Object.entries(next)) {
+    if (value === undefined) continue;
     if (key in original && JSON.stringify(original[key]) === JSON.stringify(value)) continue;
     doc.set(key, value);
   }
@@ -61,7 +71,7 @@ export function updateFrontmatter(
   if (!yaml.endsWith('\n')) yaml += '\n';
   const nl = text[split.yamlStart - 2] === '\r' ? '\r\n' : '\n';
   if (nl !== '\n') yaml = yaml.replace(/\r?\n/g, nl);
-  const head = text.charCodeAt(0) === 0xfeff ? '﻿' : '';
+  const head = text.charCodeAt(0) === 0xfeff ? '\ufeff' : '';
   const fence = text.slice(0, split.blockEnd).trimEnd().endsWith('...') ? '...' : '---';
   const tail = text.slice(split.blockEnd, split.bodyStart);
   return `${head}---${nl}${yaml}${fence}${tail}${text.slice(split.bodyStart)}`;

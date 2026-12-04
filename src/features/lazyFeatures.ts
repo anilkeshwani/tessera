@@ -82,10 +82,15 @@ export const outgoingLazyFeature = lazyFeature(
 );
 
 export const tagsLazyFeature = lazyFeature(
-  { id: 'tags-view', name: 'Tags view', description: 'Browse every tag in the vault, search by tag and rename tags across notes.' },
+  { id: 'tags-view', name: 'Tags view', description: 'Browse every tag in the vault, search by tag, and rename, merge, nest or delete tags across notes.' },
   () => import('./panes/tags').then((m) => m.tagsFeature),
   {
-    commands: [reveal('tags-view:open', 'Tags view: show tags', 'tags', 'tags')],
+    commands: [
+      reveal('tags-view:open', 'Tags view: show tags', 'tags', 'tags'),
+      { id: 'tags-view:rename-tag', name: 'Tags: Rename tag...', icon: 'pencil' },
+      { id: 'tags-view:merge-tags', name: 'Tags: Merge tags...', icon: 'tags' },
+      { id: 'tags-view:delete-tag', name: 'Tags: Delete tag...', icon: 'trash-2' },
+    ],
     panes: [{ id: 'tags', title: 'Tags', icon: 'tags', side: 'right', order: 30 }],
   },
 );

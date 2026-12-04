@@ -1,6 +1,7 @@
 import { createComponent, createSignal } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { DocRegistry } from './doc/registry';
+import { setOpenDocs } from './doc/openDocs';
 import { MarkdownView } from './view/MarkdownView';
 import { editorCommands } from './commands';
 import { WordCount } from './status/WordCount';
@@ -25,6 +26,7 @@ export const markdownFeature: Feature = {
     const [stats, setStats] = createSignal<EditorStats | null>(null);
     const fx: EditorFeatureContext = { app, docs: new DocRegistry(app), stats, setStats };
     const offs: (() => void)[] = [];
+    setOpenDocs(app, fx.docs);
 
     offs.push(
       app.workspace.registerView({
@@ -53,6 +55,7 @@ export const markdownFeature: Feature = {
     return () => {
       for (const off of offs.reverse()) off();
       fx.docs.dispose();
+      setOpenDocs(app, null);
     };
   },
 };

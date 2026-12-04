@@ -5,7 +5,7 @@ import { Chip } from './cell';
 import type { BaseController } from './controller';
 import type { Column, ResultRow } from './engine';
 import { Popover, type Anchor } from './ui/Popover';
-import { isoDay, p2, parseForType, parseLooseDate, rawText } from './values';
+import { getProp, isoDay, p2, parseForType, parseLooseDate, rawText, setProp } from './values';
 import { CHIP_COLORS, editTessera, optionColor, type ChipColor, type ColumnType } from './viewOptions';
 
 export { isoDay, parseForType, rawText };
@@ -13,13 +13,12 @@ export { isoDay, parseForType, rawText };
 /** Writes one frontmatter property through the file manager, which keeps the rest of the file as it was. `undefined` removes it. */
 export function writeProperty(app: App, path: string, name: string, value: unknown): Promise<void> {
   return app.files.processFrontmatter(path, (fm) => {
-    if (value === undefined) delete fm[name];
-    else fm[name] = value;
+    setProp(fm, name, value);
   });
 }
 
 export function rawValue(row: ResultRow, name: string): unknown {
-  return row.file.frontmatter()[name];
+  return getProp(row.file.frontmatter(), name);
 }
 
 export function isEditable(col: Column, row: ResultRow, type: ColumnType): boolean {

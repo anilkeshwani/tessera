@@ -1,3 +1,4 @@
+import { deletePath, getPath, setPath } from '@/core/metadata/propertyPath';
 import type { ColumnType } from './viewOptions';
 
 // Parsing between typed text and stored frontmatter values. Kept free of UI imports so unit tests can load it.
@@ -42,4 +43,24 @@ export function rawText(raw: unknown): string {
   if (Array.isArray(raw)) return raw.map(rawText).join(', ');
   if (typeof raw === 'object') return JSON.stringify(raw);
   return String(raw);
+}
+
+/**
+ * Reads a property by name or dot path ("author.name", "items.0.title"). A literal top-level key
+ * with the same text wins, so notes with dotted key names keep working.
+ */
+export function getProp(fm: Record<string, unknown> | undefined | null, name: string): unknown {
+  if (!fm) return undefined;
+  if (Object.prototype.hasOwnProperty.call(fm, name) || !name.includes('.')) return fm[name];
+  return getPath(fm, name);
+}
+
+/** Writes a property by name or dot path; `undefined` removes it. Untouched keys keep their order. */
+export function setProp(fm: Record<string, unknown>, name: string, value: unknown): void {
+  const literal = Object.prototype.hasOwnProperty.call(fm, name) || !name.includes('.');
+  if (value === undefined) {
+    if (literal) delete fm[name];
+    else deletePath(fm, name);
+  } else if (literal) fm[name] = value;
+  else setPath(fm, name, value);
 }

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
+import { parsePath } from '@/core/metadata/propertyPath';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import { Icon } from '@/ui/primitives';
 import type { BaseController } from './controller';
@@ -326,7 +327,18 @@ export function PropertyPicker(props: {
       />
       <div class="db-pop-scroll">
         <For each={options()}>
-          {(p) => <PopItem role="option" icon={<Icon name={TYPE_ICONS[typeOf(p.id)]} size={15} />} label={p.label} onSelect={() => pick(p.id)} />}
+          {(p) => {
+            // Nested paths sit under their parent, showing their own key; a search shows the whole path.
+            const label = () =>
+              p.depth && !q().trim() ? (
+                <span class="db-prop-nested" style={{ 'padding-left': `${p.depth * 14}px` }} title={p.label}>
+                  {parsePath(p.label).pop()}
+                </span>
+              ) : (
+                p.label
+              );
+            return <PopItem role="option" icon={<Icon name={TYPE_ICONS[typeOf(p.id)]} size={15} />} label={label()} onSelect={() => pick(p.id)} />;
+          }}
         </For>
         <Show when={canCreate()}>
           <PopItem role="option" icon={<Icon name="plus" size={15} />} label={<>New property <b>{q().trim()}</b></>} onSelect={() => pick(`note.${q().trim()}`)} />

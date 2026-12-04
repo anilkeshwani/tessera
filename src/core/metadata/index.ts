@@ -6,6 +6,7 @@ import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
 import type { ParseRequest, ParseResponse } from './indexer.worker';
 import { PARSER_VERSION } from './parserVersion';
+import { nestedPaths } from './propertyPath';
 import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, MetadataEvents, PropertyType } from './types';
 
 export { PARSER_VERSION } from './parserVersion';
@@ -233,6 +234,17 @@ interface FileProp {
   values: string[];
 }
 
+function summarize(stats: Map<string, PropStat>): Map<string, { count: number; type: PropertyType }> {
+  const out = new Map<string, { count: number; type: PropertyType }>();
+  for (const st of stats.values()) {
+    let type: PropertyType = 'text';
+    let best = 0;
+    for (const [t, n] of st.types) if (n > best) [type, best] = [t, n];
+    out.set(st.display, { count: st.count, type });
+  }
+  return out;
+}
+
 type QueuedEvent = ['create' | 'modify' | 'delete', VaultEntry] | ['rename', VaultEntry, string];
 
 class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache {
@@ -261,6 +273,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private tagFiles = new Map<string, Set<string>>();
   private fileProps = new Map<string, FileProp[]>();
   private propStats = new Map<string, PropStat>();
+  /** Nested paths ("author.name"), counted per file like top-level properties. */
+  private filePaths = new Map<string, FileProp[]>();
+  private pathStats = new Map<string, PropStat>();
+  // Summary of pathStats, rebuilt on the first read after a change: rows and columns read it often.
+  private pathSummary: Map<string, { count: number; type: PropertyType }> | null = null;
 
   private initializing = false;
   private queued: QueuedEvent[] = [];
@@ -381,7 +398,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private clear(): void {
     for (const m of [this.caches, this.pathIndex, this.nameIndex, this.targets, this.sourceKeys, this.keySources, this.resolvedLinks,
-      this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.fileTags, this.tagFiles, this.fileProps, this.propStats]) m.clear();
+      this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.fileTags, this.tagFiles, this.fileProps, this.propStats, this.filePaths, this.pathStats]) m.clear();
+    this.pathSummary = null;
     this.dirty.clear();
   }
 
@@ -612,18 +630,29 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       if (!set) this.tagFiles.set(t, (set = new Set()));
       set.add(path);
     }
-    const props: FileProp[] = [];
-    for (const [name, v] of Object.entries(cache.frontmatter ?? {})) {
+    const count = (stats: Map<string, PropStat>, out: FileProp[], name: string, v: unknown) => {
       const key = name.toLowerCase();
       const prop: FileProp = { key, type: inferType(name, v), values: toStringList(v) };
-      props.push(prop);
-      let st = this.propStats.get(key);
-      if (!st) this.propStats.set(key, (st = { display: name, count: 0, types: new Map(), values: new Map() }));
+      out.push(prop);
+      let st = stats.get(key);
+      if (!st) stats.set(key, (st = { display: name, count: 0, types: new Map(), values: new Map() }));
       st.count++;
       if (prop.type) st.types.set(prop.type, (st.types.get(prop.type) ?? 0) + 1);
       for (const val of prop.values) st.values.set(val, (st.values.get(val) ?? 0) + 1);
-    }
+    };
+    const props: FileProp[] = [];
+    const fm = cache.frontmatter ?? {};
+    for (const [name, v] of Object.entries(fm)) count(this.propStats, props, name, v);
     this.fileProps.set(path, props);
+    const paths: FileProp[] = [];
+    const seenPaths = new Set<string>();
+    this.pathSummary = null;
+    for (const e of nestedPaths(fm, 500)) {
+      if (seenPaths.has(e.path.toLowerCase())) continue;
+      seenPaths.add(e.path.toLowerCase());
+      count(this.pathStats, paths, e.path, e.group ? undefined : e.value);
+    }
+    if (paths.length) this.filePaths.set(path, paths);
     this.dirty.add(path);
     if (emit) this.emit('changed', path, cache);
   }
@@ -658,6 +687,21 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       if (st.count <= 0) this.propStats.delete(p.key);
     }
     this.fileProps.delete(path);
+    if (this.filePaths.has(path)) this.pathSummary = null;
+    for (const p of this.filePaths.get(path) ?? []) {
+      const st = this.pathStats.get(p.key);
+      if (!st) continue;
+      st.count--;
+      const dec = (m: Map<string, number>, k: string) => {
+        const n = (m.get(k) ?? 1) - 1;
+        if (n > 0) m.set(k, n);
+        else m.delete(k);
+      };
+      if (p.type) dec(st.types as Map<string, number>, p.type);
+      for (const val of p.values) dec(st.values, val);
+      if (st.count <= 0) this.pathStats.delete(p.key);
+    }
+    this.filePaths.delete(path);
   }
 
   private dropCache(path: string): void {
@@ -827,18 +871,15 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   propertyNames(): Map<string, { count: number; type: PropertyType }> {
-    const out = new Map<string, { count: number; type: PropertyType }>();
-    for (const st of this.propStats.values()) {
-      let type: PropertyType = 'text';
-      let best = 0;
-      for (const [t, n] of st.types) if (n > best) [type, best] = [t, n];
-      out.set(st.display, { count: st.count, type });
-    }
-    return out;
+    return summarize(this.propStats);
+  }
+
+  propertyPaths(): Map<string, { count: number; type: PropertyType }> {
+    return (this.pathSummary ??= summarize(this.pathStats));
   }
 
   propertyValues(name: string): string[] {
-    const st = this.propStats.get(name.toLowerCase());
+    const st = this.propStats.get(name.toLowerCase()) ?? this.pathStats.get(name.toLowerCase());
     if (!st) return [];
     return [...st.values.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
   }

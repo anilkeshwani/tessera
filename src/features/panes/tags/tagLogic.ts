@@ -1,5 +1,4 @@
-import { splitFrontmatter, updateFrontmatter } from '@/core/frontmatter';
-import { parseMarkdown } from '@/core/metadata/parse';
+import { applyTagChange } from './tagRewrite';
 
 export type TagSort = 'name-asc' | 'name-desc' | 'count-desc' | 'count-asc';
 
@@ -87,14 +86,6 @@ export function isValidTagName(name: string): boolean {
   return /^[\p{L}\p{N}_/-]+$/u.test(n) && /[^\p{N}/]/u.test(n) && !n.startsWith('/') && !n.endsWith('/') && !n.includes('//');
 }
 
-function rewriteOne(tag: string, from: string, to: string): string | null {
-  const bare = tag.replace(/^#/, '');
-  const lower = bare.toLowerCase();
-  if (lower === from) return to;
-  if (lower.startsWith(`${from}/`)) return to + bare.slice(from.length);
-  return null;
-}
-
 export interface TagRewrite {
   text: string;
   /** Number of tags changed, inline and in frontmatter. */
@@ -106,42 +97,8 @@ export interface TagRewrite {
  * frontmatter `tags` entries. Both names are given without "#" and compared case-insensitively.
  */
 export function rewriteTagInText(text: string, fromTag: string, toTag: string): TagRewrite {
-  const from = fromTag.replace(/^#/, '').toLowerCase();
-  const to = toTag.replace(/^#/, '');
-  let changed = 0;
-  let out = text;
-  const cache = parseMarkdown(text);
-  const edits = cache.tags
-    .map((t) => ({ t, next: rewriteOne(t.tag, from, to) }))
-    .filter((e): e is { t: (typeof cache.tags)[number]; next: string } => e.next !== null)
-    .sort((a, b) => b.t.pos.start - a.t.pos.start);
-  for (const e of edits) {
-    out = `${out.slice(0, e.t.pos.start)}#${e.next}${out.slice(e.t.pos.end)}`;
-    changed++;
-  }
-  if (splitFrontmatter(out).yaml !== null) {
-    const fm = cache.frontmatter ?? {};
-    const keys = Object.keys(fm).filter((k) => k.toLowerCase() === 'tags' || k.toLowerCase() === 'tag');
-    const needs = keys.some((k) => frontmatterTagList(fm[k]).some((t) => rewriteOne(t, from, to) !== null));
-    if (needs) {
-      let fmChanged = 0;
-      out = updateFrontmatter(out, (data) => {
-        for (const k of keys) {
-          const v = data[k];
-          const list = frontmatterTagList(v);
-          const next = list.map((t) => {
-            const r = rewriteOne(t, from, to);
-            if (r !== null) fmChanged++;
-            return r ?? t;
-          });
-          const deduped = next.filter((t, i) => next.findIndex((u) => u.toLowerCase() === t.toLowerCase()) === i);
-          data[k] = Array.isArray(v) ? deduped : typeof v === 'string' && !/[,\s]/.test(v.trim()) ? deduped[0] : deduped;
-        }
-      });
-      changed += fmChanged;
-    }
-  }
-  return { text: out, changed };
+  const r = applyTagChange(text, { kind: 'rename', from: fromTag, to: toTag });
+  return { text: r.text, changed: r.count };
 }
 
 /** Frontmatter tag values as a list: a YAML list, or a string split on commas and spaces. */

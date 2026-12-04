@@ -8,6 +8,7 @@ import { HeaderMenu } from './HeaderMenu';
 import { BulkEditPopover } from './panels';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
 import { calcShortLabel, calcsFor, columnWidths, editTessera, rowHeightOf, sameProperty, setCalculation, tesseraOptions, TYPE_ICONS } from './viewOptions';
+import { setProp } from './values';
 
 const GUTTER = 34;
 const HEAD_H = 34;
@@ -34,8 +35,7 @@ type CellPos = { path: string; col: string };
 function writeProps(app: LayoutProps['app'], path: string, values: Record<string, unknown>): Promise<void> {
   return app.files.processFrontmatter(path, (fm) => {
     for (const [k, v] of Object.entries(values)) {
-      if (v === undefined) delete fm[k];
-      else fm[k] = v;
+      setProp(fm, k, v);
     }
   });
 }

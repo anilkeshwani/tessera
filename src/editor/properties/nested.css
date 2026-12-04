@@ -1,0 +1,94 @@
+/* Nested property groups in the Properties widget. */
+/* Indented rows give up name width so values line up at every depth. */
+.pp-row[style*="--pp-depth"],
+.pp-group-head {
+  grid-template-columns: 28px minmax(48px, calc(30% - var(--pp-depth, 0) * 12.6px)) minmax(0, 1fr);
+}
+
+.pp-row,
+.pp-group-add,
+.pp-group-more {
+  padding-left: calc(var(--pp-depth, 0) * 18px);
+}
+
+.pp-group-add,
+.pp-group-more {
+  margin-left: 0;
+  margin-top: 0;
+}
+
+.pp-group-add {
+  padding-left: calc(var(--pp-depth, 0) * 18px + 6px);
+}
+
+.pp-group-body {
+  position: relative;
+}
+
+.pp-group-body::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: calc(var(--pp-depth, 0) * 18px + 13px);
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.pp-chevron {
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.pp-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.pp-group-head .pp-name {
+  color: var(--text-normal);
+  font-weight: 500;
+}
+
+.pp-item-index {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-item-index::after {
+  content: ".";
+}
+
+.pp-group-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pp-group-count {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  cursor: pointer;
+}
+
+.pp-group-count:hover {
+  color: var(--text-muted);
+}
+
+.pp-group-menu {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.pp-group-menu + .pp-group-menu {
+  margin-left: 0;
+}
+
+.pp-group-head:hover .pp-group-menu,
+.pp-group-menu:focus-visible,
+.is-mobile .pp-group-menu {
+  opacity: 1;
+}

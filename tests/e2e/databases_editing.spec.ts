@@ -127,16 +127,13 @@ test.describe('database inline editing', () => {
   });
 
   test('a cell edit keeps the spacing before comments elsewhere in the frontmatter', async ({ app: page }) => {
-    // Known defect in the shared frontmatter writer (src/core/frontmatter.ts): the yaml library
-    // re-serializes the block and collapses "garden   # note" to "garden # note". Remove test.fail when fixed.
-    test.fail();
     const spaced = QUOTED.replace('  - garden # first tag', '  - garden   # first tag');
     await seed(page, { 'Tracker/Quoted.md': spaced });
     await cell(page, 'Quoted', 'effort').click();
     await page.keyboard.type('5');
     await page.keyboard.press('Enter');
     await expect.poll(() => read(page, 'Tracker/Quoted.md')).toContain('effort: 5');
-    expect(await read(page, 'Tracker/Quoted.md')).toContain('  - garden   # first tag');
+    expect(await read(page, 'Tracker/Quoted.md')).toBe(spaced.replace('effort: 3', 'effort: 5'));
   });
 
   test('Escape cancels an edit without writing', async ({ app: page }) => {

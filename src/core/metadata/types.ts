@@ -132,7 +132,14 @@ export interface MetadataCache {
   filesWithTag(tag: string): string[];
   /** Every property name used in frontmatter, with usage count and inferred type. */
   propertyNames(): Map<string, { count: number; type: PropertyType }>;
-  /** Distinct values used for one property across the vault, for autocomplete. */
+  /**
+   * Nested property paths below the top level ("author.name", "items.0.title"; see
+   * `propertyPath.ts` for escaping), with the number of files using each and the inferred type.
+   * Lists of mappings report the paths of each item index. The map may be shared between calls,
+   * so callers must not change it. Optional for older implementations.
+   */
+  propertyPaths?(): Map<string, { count: number; type: PropertyType }>;
+  /** Distinct values used for one property (or nested path) across the vault, for autocomplete. */
   propertyValues(name: string): string[];
 
   /**
