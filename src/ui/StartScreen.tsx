@@ -1,18 +1,27 @@
-import { createResource, createSignal, For, Show } from 'solid-js';
+import { createEffect, createResource, createSignal, For, on, Show } from 'solid-js';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
 import { Icon } from './Icon';
-import { IconButton } from './primitives/controls';
+import { Button, IconButton } from './primitives/controls';
 import type { UiImpl } from './primitives/ui';
 import { TesseraMark } from './shell/Mark';
 
+const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+
 function ago(ms: number): string {
   if (!ms) return 'Never opened';
-  const d = (Date.now() - ms) / 1000;
-  if (d < 60) return 'Opened just now';
-  if (d < 3600) return `Opened ${Math.round(d / 60)} min ago`;
-  if (d < 86400) return `Opened ${Math.round(d / 3600)} h ago`;
-  if (d < 86400 * 30) return `Opened ${Math.round(d / 86400)} d ago`;
-  return `Opened ${new Date(ms).toLocaleDateString()}`;
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'Opened just now';
+  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] = s < 3600 ? [s / 60, 'minute'] : s < 86400 ? [s / 3600, 'hour'] : s < 86400 * 30 ? [s / 86400, 'day'] : [s / (86400 * 30), 'month'];
+  if (s >= 86400 * 365) return `Opened ${new Date(ms).toLocaleDateString()}`;
+  return `Opened ${RELATIVE.format(-Math.round(n), unit)}`;
+}
+
+/** Focuses `el` once it is in the document; a ref callback runs before the element is inserted. */
+function focusWhenAttached(el: HTMLElement, tries = 10): void {
+  requestAnimationFrame(() => {
+    if (el.isConnected) el.focus({ preventScroll: true });
+    else if (tries > 0) focusWhenAttached(el, tries - 1);
+  });
 }
 
 /** Vault picker shown at launch when no vault opens automatically, and by "Switch vault". */
@@ -26,9 +35,22 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     }
   });
   const [working, setWorking] = createSignal(false);
+  const disabled = () => working() || !!props.busy;
+  const opening = () => vaults()?.find((v) => v.id === props.busy)?.name;
+  let panel!: HTMLDivElement;
+
+  // Focus the most recent vault so Enter reopens it; without one, the primary action.
+  createEffect(
+    on(
+      () => vaults.loading,
+      (loading) => {
+        if (!loading && !vaults()?.length) panel.querySelector<HTMLElement>('.start-primary')?.focus({ preventScroll: true });
+      },
+    ),
+  );
 
   const run = async (fn: () => Promise<VaultInfo | null>) => {
-    if (working()) return;
+    if (disabled()) return;
     setWorking(true);
     try {
       const v = await fn();
@@ -47,20 +69,18 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     await run(() => props.host.create(name.trim()));
   };
 
-  const vaultMenu = (v: VaultInfo, e: MouseEvent) => {
-    e.stopPropagation();
+  const remove = async (v: VaultInfo) => {
+    await props.host.remove(v.id, false);
+    await refetch();
+  };
+
+  const vaultMenu = (v: VaultInfo, e: MouseEvent | { x: number; y: number }) => {
+    if (e instanceof MouseEvent) e.stopPropagation();
     props.ui.menu(
       [
         { label: 'Open', icon: 'folder-open', onClick: () => props.onOpen(v.id) },
         { type: 'separator' },
-        {
-          label: 'Remove from list',
-          icon: 'x',
-          onClick: async () => {
-            await props.host.remove(v.id, false);
-            await refetch();
-          },
-        },
+        { label: 'Remove from list', icon: 'x', onClick: () => void remove(v) },
         {
           label: 'Delete vault...',
           icon: 'trash-2',
@@ -77,71 +97,102 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     );
   };
 
+  const onRowKey = (v: VaultInfo, e: KeyboardEvent) => {
+    const row = e.currentTarget as HTMLElement;
+    if (e.target !== row) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!disabled()) props.onOpen(v.id);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      ((e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling) as HTMLElement | null)?.focus();
+    } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      vaultMenu(v, { x: r.left + 48, y: r.bottom - 8 });
+    }
+  };
+
+  const canPick = () => !!props.host.pickFolder;
+  const openFolder = () => void run(() => props.host.pickFolder!());
+  const demo = () => void run(() => props.host.createDemo());
+
   return (
-    <div class="start">
-      <div class="start-panel">
+    <div class="start" aria-busy={!!props.busy}>
+      <div class="start-panel" ref={panel}>
         <header class="start-brand">
-          <TesseraMark size={40} />
-          <div>
-            <h1 class="start-title">Tessera</h1>
-            <p class="start-sub">Choose a vault to open.</p>
-          </div>
+          <TesseraMark size={56} />
+          <h1 class="start-title">Tessera</h1>
+          <p class="start-sub">Your notes stay plain Markdown files in a folder you choose.</p>
         </header>
 
-        <section class="start-list" aria-label="Vaults">
-          <Show when={!vaults.loading} fallback={<div class="start-loading" />}>
-            <Show when={vaults()?.length} fallback={<p class="start-empty">No vaults yet. A vault is a folder of Markdown notes.</p>}>
+        <section class="start-actions" aria-label="Get started">
+          <Show
+            when={canPick()}
+            fallback={
+              <Button variant="primary" class="start-primary" icon="plus" disabled={disabled()} onClick={() => void create()}>
+                Create new vault
+              </Button>
+            }
+          >
+            <Button variant="primary" class="start-primary" icon="folder-open" disabled={disabled()} onClick={openFolder}>
+              Open folder as vault
+            </Button>
+          </Show>
+          <div class="start-secondary">
+            <Show when={canPick()}>
+              <Button class="start-secondary-btn" icon="plus" disabled={disabled()} onClick={() => void create()}>
+                Create new vault
+              </Button>
+            </Show>
+            <Button class="start-secondary-btn" icon="sparkles" disabled={disabled()} onClick={demo} data-testid="create-demo">
+              Open demo vault
+            </Button>
+          </div>
+        </section>
+
+        <Show when={vaults()?.length}>
+          <section class="start-recent" aria-labelledby="start-recent-title">
+            <h2 class="start-recent-title" id="start-recent-title">Recent vaults</h2>
+            <div class="start-list" role="group" aria-label="Recent vaults">
               <For each={vaults()}>
-                {(v) => (
+                {(v, i) => (
                   <div
+                    ref={(el) => i() === 0 && focusWhenAttached(el)}
                     class="start-vault"
                     classList={{ 'is-busy': props.busy === v.id }}
                     role="button"
                     tabIndex={0}
+                    aria-label={`Open ${v.name}`}
                     data-vault={v.id}
-                    onClick={() => props.onOpen(v.id)}
-                    onKeyDown={(e) => e.key === 'Enter' && props.onOpen(v.id)}
-                    onContextMenu={(e) => vaultMenu(v, e)}
+                    onClick={() => !disabled() && props.onOpen(v.id)}
+                    onKeyDown={(e) => onRowKey(v, e)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      vaultMenu(v, e);
+                    }}
                   >
                     <span class="start-vault-tile">{v.name.slice(0, 1).toUpperCase()}</span>
                     <span class="start-vault-text">
                       <span class="start-vault-name">{v.name}</span>
-                      <span class="start-vault-meta">{v.location}</span>
+                      <span class="start-vault-meta" title={v.location}>{v.location}</span>
                     </span>
-                    <span class="start-vault-when">{ago(v.lastOpened)}</span>
-                    <IconButton icon="ellipsis" label={`Options for ${v.name}`} onClick={(e) => vaultMenu(v, e)} />
+                    <Show when={props.busy === v.id} fallback={<span class="start-vault-when">{ago(v.lastOpened)}</span>}>
+                      <span class="start-vault-when is-opening" role="status">Opening…</span>
+                    </Show>
+                    <IconButton class="start-vault-remove" icon="x" size={14} label={`Remove ${v.name} from the list`} disabled={disabled()} onClick={(e) => { e.stopPropagation(); void remove(v); }} />
+                    <Show when={props.busy === v.id}>
+                      <span class="start-vault-progress" aria-hidden="true" />
+                    </Show>
                   </div>
                 )}
               </For>
-            </Show>
-          </Show>
-        </section>
-
-        <section class="start-actions">
-          <button type="button" class="start-action" disabled={working()} onClick={() => void create()}>
-            <Icon name="plus" size={18} />
-            <span>
-              <strong>Create a vault</strong>
-              <small>Start with an empty folder of notes.</small>
-            </span>
-          </button>
-          <Show when={props.host.pickFolder}>
-            <button type="button" class="start-action" disabled={working()} onClick={() => void run(() => props.host.pickFolder!())}>
-              <Icon name="folder-open" size={18} />
-              <span>
-                <strong>Open a folder</strong>
-                <small>Use an existing folder of Markdown files.</small>
-              </span>
-            </button>
-          </Show>
-          <button type="button" class="start-action" disabled={working()} onClick={() => void run(() => props.host.createDemo())} data-testid="create-demo">
-            <Icon name="sparkles" size={18} />
-            <span>
-              <strong>Try the demo vault</strong>
-              <small>Sample notes that show what Tessera can do.</small>
-            </span>
-          </button>
-        </section>
+            </div>
+          </section>
+        </Show>
+        <p class="start-status" role="status" aria-live="polite">
+          <Show when={opening()}>Opening {opening()}…</Show>
+        </p>
       </div>
     </div>
   );

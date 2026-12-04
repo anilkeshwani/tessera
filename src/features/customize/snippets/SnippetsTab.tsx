@@ -1,6 +1,7 @@
 import { For, Show } from 'solid-js';
 import type { App } from '@/core/app';
-import { Button, SettingHeading, SettingRow, Toggle } from '@/ui/primitives/controls';
+import { Button, SettingRow, Toggle } from '@/ui/primitives/controls';
+import { Icon } from '@/ui/Icon';
 import { canOpenFolder, openFolder, SNIPPETS_DIR } from '../shared';
 import { snippetController } from './controller';
 
@@ -19,7 +20,6 @@ export default function SnippetsTab(props: { app: App }) {
   };
   return (
     <div class="settings-tab cz-tab">
-      <SettingHeading>CSS snippets</SettingHeading>
       <p class="settings-muted cz-intro">
         Snippets are <code>.css</code> files in <code>{SNIPPETS_DIR}</code>. Enabled snippets load after the theme, in alphabetical order. Snippets from the Obsidian config folder are read-only.
       </p>
@@ -30,7 +30,12 @@ export default function SnippetsTab(props: { app: App }) {
           <Button icon="folder-open" onClick={() => void openFolder(props.app, SNIPPETS_DIR)}>Open snippets folder</Button>
         </Show>
       </div>
-      <Show when={c.snippets().length || missing().length} fallback={<p class="settings-muted">No snippets yet. Create one to get started.</p>}>
+      <Show when={c.snippets().length || missing().length} fallback={
+          <div class="settings-empty" data-search-unit>
+            <Icon name="code" size={20} />
+            <p>No snippets yet. Create one to restyle the app with your own CSS.</p>
+          </div>
+        }>
         <div class="cz-list" role="list">
           <For each={c.snippets()}>
             {(s) => (

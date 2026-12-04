@@ -1,55 +1,99 @@
 import { For } from 'solid-js';
 import type { App } from '@/core/app';
 import type { OpenIn } from '@/core/settings';
-import { Button, Select, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
+import { Button, Select, SettingHeading, TextInput, Toggle } from '@/ui/primitives/controls';
+import { Pref } from './prefRows';
 
 const OPEN_IN: { value: OpenIn; label: string }[] = [
   { value: 'current', label: 'Current tab' }, { value: 'tab', label: 'New tab' }, { value: 'tab-background', label: 'New tab in the background' },
 ];
 
 export default function FilesTab(props: { app: App }) {
-  const s = props.app.settings;
+  const app = props.app;
+  const s = app.settings;
   const f = () => s.store.files;
+  const trim = (v: string) => v.replace(/^\/+|\/+$/g, '');
   return (
     <div class="settings-tab">
       <SettingHeading>New notes</SettingHeading>
-      <SettingRow name="Default location for new notes">
+      <Pref app={app} group="files" key="newFileLocation" name="Default location for new notes" description="Where Create new note puts the file.">
         <Select
           value={f().newFileLocation}
           options={[{ value: 'root', label: 'Vault folder' }, { value: 'current', label: 'Same folder as current file' }, { value: 'folder', label: 'In the folder specified below' }]}
           onChange={(v) => s.set('files', 'newFileLocation', v)}
           aria-label="Default location for new notes"
         />
-      </SettingRow>
-      <SettingRow name="Folder for new notes">
-        <TextInput value={f().newFileFolder} placeholder="Example: Inbox" onChange={(v) => s.set('files', 'newFileFolder', v.replace(/^\/+|\/+$/g, ''))} />
-      </SettingRow>
+      </Pref>
+      <Pref app={app} group="files" key="newFileFolder" name="Folder for new notes" description="Used when the location above is a specified folder.">
+        <TextInput value={f().newFileFolder} placeholder="Example: Inbox" onChange={(v) => s.set('files', 'newFileFolder', trim(v))} aria-label="Folder for new notes" />
+      </Pref>
+
       <SettingHeading>Links</SettingHeading>
-      <SettingRow name="New link format">
+      <Pref app={app} group="files" key="useWikilinks" name="Use [[Wikilinks]]" description="Off: new links use Markdown syntax, [text](path.md).">
+        <Toggle value={f().useWikilinks} onChange={(v) => s.set('files', 'useWikilinks', v)} label="Use wikilinks" />
+      </Pref>
+      <Pref app={app} group="files" key="newLinkFormat" name="New link format" description="How a link to another note is written.">
         <Select
           value={f().newLinkFormat}
           options={[{ value: 'shortest', label: 'Shortest path when possible' }, { value: 'relative', label: 'Relative path to file' }, { value: 'absolute', label: 'Absolute path in vault' }]}
           onChange={(v) => s.set('files', 'newLinkFormat', v)}
           aria-label="New link format"
         />
-      </SettingRow>
-      <SettingRow name="Use [[Wikilinks]]" description="Off: new links use Markdown syntax, [text](path.md).">
-        <Toggle value={f().useWikilinks} onChange={(v) => s.set('files', 'useWikilinks', v)} label="Use wikilinks" />
-      </SettingRow>
-      <SettingRow name="Update links when files move" description="Rewrites links in other notes when you rename or move a file.">
+      </Pref>
+      <Pref app={app} group="files" key="alwaysUpdateLinks" name="Update links when files move" description="Rewrites links in other notes when you rename or move a file.">
         <Toggle value={f().alwaysUpdateLinks} onChange={(v) => s.set('files', 'alwaysUpdateLinks', v)} label="Update links" />
-      </SettingRow>
-      <SettingRow name="Open links in" description="Where a click on a link in a note opens. Cmd+click (Ctrl+click on Windows) and middle click always open a new tab.">
+      </Pref>
+
+      <SettingHeading>Opening notes</SettingHeading>
+      <Pref app={app} group="files" key="openLinksIn" fallback="current" name="Open links in" description="Where a click on a link in a note opens. Cmd+click (Ctrl+click on Windows) and middle click always open a new tab.">
         <Select value={f().openLinksIn ?? 'current'} options={OPEN_IN} onChange={(v) => s.set('files', 'openLinksIn', v)} aria-label="Open links in" />
-      </SettingRow>
-      <SettingRow name="Open files from the explorer in" description="Where a click on a file in the file explorer opens.">
+      </Pref>
+      <Pref app={app} group="files" key="openExplorerIn" fallback="current" name="Open files from the explorer in" description="Where a click on a file in the file explorer opens.">
         <Select value={f().openExplorerIn ?? 'current'} options={OPEN_IN} onChange={(v) => s.set('files', 'openExplorerIn', v)} aria-label="Open files from the explorer in" />
-      </SettingRow>
-      <SettingRow name="Reuse a tab that already shows the note" description="Opening a note that is open in a tab switches to that tab instead of opening a duplicate. Opening in a new tab or split on purpose still makes a new tab.">
+      </Pref>
+      <Pref app={app} group="files" key="reuseOpenTab" name="Reuse a tab that already shows the note" description="Opening a note that is open in a tab switches to that tab. Opening in a new tab or split on purpose still makes a new tab.">
         <Toggle value={f().reuseOpenTab} onChange={(v) => s.set('files', 'reuseOpenTab', v)} label="Reuse a tab that already shows the note" />
-      </SettingRow>
+      </Pref>
+
+      <SettingHeading>File explorer</SettingHeading>
+      <Pref app={app} group="files" key="showAllExtensions" name="Show all file extensions" description="Markdown files always hide their extension.">
+        <Toggle value={f().showAllExtensions} onChange={(v) => s.set('files', 'showAllExtensions', v)} label="Show all file extensions" />
+      </Pref>
+      <Pref app={app} group="files" key="stickyFolders" name="Sticky folders" description="Keeps the open folder and its parents pinned at the top of the explorer while you scroll inside them.">
+        <Toggle value={f().stickyFolders} onChange={(v) => s.set('files', 'stickyFolders', v)} label="Sticky folders in file explorer" />
+      </Pref>
+      <Pref app={app} group="files" key="manualOrderNewItems" fallback="bottom" name="New items in manual order" description="Where a new file or folder appears when the explorer sorts by manual order.">
+        <Select
+          value={f().manualOrderNewItems ?? 'bottom'}
+          options={[{ value: 'bottom', label: 'At the bottom of the folder' }, { value: 'top', label: 'At the top of the folder' }]}
+          onChange={(v) => s.set('files', 'manualOrderNewItems', v)}
+          aria-label="New items in manual order"
+        />
+      </Pref>
+      <Pref app={app} group="files" key="excluded" name="Excluded files" description="Paths that rank lowest in the quick switcher and are left out of search and graph." vertical>
+        <div class="settings-list">
+          <For each={f().excluded}>
+            {(p, i) => (
+              <div class="settings-list-row">
+                <span>{p}</span>
+                <Button variant="ghost" icon="x" aria-label={`Remove ${p}`} onClick={() => s.set('files', 'excluded', f().excluded.filter((_, j) => j !== i()))} />
+              </div>
+            )}
+          </For>
+          <TextInput
+            value=""
+            placeholder="Add a folder path and press Enter"
+            aria-label="Add an excluded path"
+            onChange={(v) => {
+              const t = trim(v.trim());
+              if (t && !f().excluded.includes(t)) s.set('files', 'excluded', [...f().excluded, t]);
+            }}
+          />
+        </div>
+      </Pref>
+
       <SettingHeading>Attachments</SettingHeading>
-      <SettingRow name="Default location for attachments">
+      <Pref app={app} group="files" key="attachmentLocation" name="Default location for attachments" description="Where pasted and dropped files are saved.">
         <Select
           value={f().attachmentLocation}
           options={[
@@ -59,57 +103,23 @@ export default function FilesTab(props: { app: App }) {
           onChange={(v) => s.set('files', 'attachmentLocation', v)}
           aria-label="Default location for attachments"
         />
-      </SettingRow>
-      <SettingRow name="Attachment folder">
-        <TextInput value={f().attachmentFolder} placeholder="Example: attachments" onChange={(v) => s.set('files', 'attachmentFolder', v.replace(/^\/+|\/+$/g, ''))} />
-      </SettingRow>
+      </Pref>
+      <Pref app={app} group="files" key="attachmentFolder" name="Attachment folder" description="Used when the location above is a folder or subfolder.">
+        <TextInput value={f().attachmentFolder} placeholder="Example: attachments" onChange={(v) => s.set('files', 'attachmentFolder', trim(v))} aria-label="Attachment folder" />
+      </Pref>
+
       <SettingHeading>Deleting</SettingHeading>
-      <SettingRow name="Confirm before deleting">
+      <Pref app={app} group="files" key="confirmDelete" name="Confirm before deleting" description="Ask before a file or folder is deleted.">
         <Toggle value={f().confirmDelete} onChange={(v) => s.set('files', 'confirmDelete', v)} label="Confirm before deleting" />
-      </SettingRow>
-      <SettingRow name="Deleted files">
+      </Pref>
+      <Pref app={app} group="files" key="trash" name="Deleted files" description="Where deleted files go.">
         <Select
           value={f().trash}
           options={[{ value: 'system', label: 'Move to system trash' }, { value: 'vault', label: 'Move to .trash in the vault' }, { value: 'permanent', label: 'Delete permanently' }]}
           onChange={(v) => s.set('files', 'trash', v)}
           aria-label="Deleted files"
         />
-      </SettingRow>
-      <SettingHeading>Display</SettingHeading>
-      <SettingRow name="Show all file extensions" description="Markdown files always hide their extension.">
-        <Toggle value={f().showAllExtensions} onChange={(v) => s.set('files', 'showAllExtensions', v)} label="Show all file extensions" />
-      </SettingRow>
-      <SettingRow name="Sticky folders in file explorer" description="Keeps the open folder and its parents pinned at the top of the explorer while you scroll inside them.">
-        <Toggle value={f().stickyFolders} onChange={(v) => s.set('files', 'stickyFolders', v)} label="Sticky folders in file explorer" />
-      </SettingRow>
-      <SettingRow name="New items in manual order" description="Where a new file or folder appears when the file explorer sorts by manual order.">
-        <Select
-          value={f().manualOrderNewItems ?? 'bottom'}
-          options={[{ value: 'bottom', label: 'At the bottom of the folder' }, { value: 'top', label: 'At the top of the folder' }]}
-          onChange={(v) => s.set('files', 'manualOrderNewItems', v)}
-          aria-label="New items in manual order"
-        />
-      </SettingRow>
-      <SettingRow name="Excluded files" description="Paths that rank lowest in the quick switcher and are left out of search and graph." vertical>
-        <div class="settings-list">
-          <For each={f().excluded}>
-            {(p, i) => (
-              <div class="settings-list-row">
-                <span>{p}</span>
-                <Button variant="ghost" onClick={() => s.set('files', 'excluded', f().excluded.filter((_, j) => j !== i()))}>Remove</Button>
-              </div>
-            )}
-          </For>
-          <TextInput
-            value=""
-            placeholder="Add a folder path and press Enter"
-            onChange={(v) => {
-              const t = v.trim().replace(/^\/+|\/+$/g, '');
-              if (t && !f().excluded.includes(t)) s.set('files', 'excluded', [...f().excluded, t]);
-            }}
-          />
-        </div>
-      </SettingRow>
+      </Pref>
     </div>
   );
 }
