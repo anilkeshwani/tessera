@@ -1,3 +1,5 @@
+@import "../../ui/primitives/checkbox.css";
+
 :where(:root) {
   --att-row-height: 64px;
   --att-thumbnail: 40px;
@@ -10,6 +12,15 @@
 .att-header h2 { margin: 0; font: inherit; font-family: var(--font-heading); font-size: var(--font-size-title); }
 .att-header p, .att-help, .att-status { margin: var(--space-1) 0 0; color: var(--text-muted); line-height: var(--line-height-ui); }
 .att-tabs, .att-filters, .att-actions, .att-progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.att-progress-slot { min-height: var(--control-height); position: relative; flex: none; }
+.att-progress { position: absolute; inset: 0; flex-wrap: nowrap; background: var(--bg-primary); }
+.att-progress progress { min-width: 0; flex: 1; max-width: var(--att-dialog-height); }
+.att-progress span { color: var(--text-muted); }
+.att-progress .btn { flex: none; }
+.att-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.att-empty h3, .att-empty p { margin: 0; }
+.att-empty h3 { color: var(--text-normal); font: inherit; font-weight: var(--font-weight-medium); }
+.is-mobile .att-progress-slot { min-height: var(--space-10); }
 .att-tabs { border-bottom: var(--border-width) solid var(--border); }
 .att-tabs button { appearance: none; border: 0; background: transparent; padding: var(--space-2) var(--space-3); color: var(--text-muted); border-radius: var(--radius-s); font-family: var(--font-nav); }
 .att-tabs button[aria-selected="true"] { color: var(--text-normal); background: var(--row-hover); box-shadow: inset 0 calc(-1 * var(--border-width-strong)) var(--accent); }

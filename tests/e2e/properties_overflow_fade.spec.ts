@@ -89,33 +89,27 @@ for (const scheme of ['light', 'dark'] as Scheme[]) {
     await expect(status.locator('input.pp-input')).not.toHaveAttribute('title', /.+/);
     expect(await mask(salinity.locator('input.pp-input'))).toBe('none');
 
-    // Tags show at most two lines until hovered.
     const pills = tags.locator('.pp-pills');
     const lineHeight = await pills.locator('.pp-pill').first().evaluate((el) => el.getBoundingClientRect().height);
     const collapsed = (await pills.boundingBox())!.height;
     expect(collapsed).toBeLessThanOrEqual(lineHeight * 2 + 12);
 
-    // Hover reveals the whole text, wrapped, without moving the first line.
-    const input = summary.locator('input.pp-input');
-    const restBox = (await input.boundingBox())!;
     const restRow = (await summary.boundingBox())!;
     await summary.hover();
-    await expect.poll(async () => (await summary.boundingBox())!.height, { timeout: 3000 }).toBeGreaterThan(restRow.height + 4);
-    const peek = summary.locator('.pp-peek-text');
-    await expect(peek).toHaveText(LONG_TEXT);
-    const peekBox = (await peek.boundingBox())!;
-    expect(Math.abs(peekBox.x - restBox.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(peekBox.y - restBox.y)).toBeLessThanOrEqual(1);
+    await expect(page.getByRole('tooltip')).toHaveText(LONG_TEXT);
+    expect((await summary.boundingBox())!).toEqual(restRow);
+    expect(await mask(summary.locator('input.pp-input'))).toContain('linear-gradient');
     await shot(page, `editorial-${scheme}-hover-text`);
-    // The rows below move up while the first one collapses, so let it finish before aiming at the tags.
     await page.mouse.move(5, 5);
-    await expect.poll(async () => (await summary.boundingBox())!.height, { timeout: 3000 }).toBeLessThanOrEqual(restRow.height + 1);
     await tags.hover();
-    await expect.poll(async () => (await pills.boundingBox())!.height, { timeout: 3000 }).toBeGreaterThan(collapsed + 4);
-    expect(await mask(pills)).toBe('none');
+    await expect(page.getByRole('tooltip')).toHaveText(TAGS.join(', '));
+    expect((await pills.boundingBox())!.height).toBe(collapsed);
+    expect(await mask(pills)).toContain('linear-gradient');
     await shot(page, `editorial-${scheme}-hover-tags`);
     await page.mouse.move(5, 5);
-    await expect.poll(async () => (await pills.boundingBox())!.height, { timeout: 3000 }).toBeLessThanOrEqual(collapsed + 1);
+    await summary.locator('input.pp-input').focus();
+    await expect(page.getByRole('tooltip')).toHaveText(LONG_TEXT);
+    expect((await summary.boundingBox())!).toEqual(restRow);
   });
 }
 

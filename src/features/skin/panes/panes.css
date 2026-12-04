@@ -226,7 +226,7 @@
   flex-direction: row-reverse;
   flex-wrap: wrap;
   align-content: flex-start;
-  column-gap: 0.28em;
+  column-gap: 0;
   height: 1lh;
   overflow: hidden;
 }

@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import type { Backlink, LinkRef } from '@/core/metadata/types';
 import { Icon } from '@/ui/Icon';
+import { displayLinkTitle } from '@/editor/displayLink';
 import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList } from '@/ui/primitives';
 import { copyToClipboard, FileLabel, isMod, openFileFor, type TextCache } from '../shared/common';
@@ -34,7 +35,11 @@ export function arrangeBacklinks(app: App, list: Backlink[], sort: BacklinkSort,
 }
 
 /** The text around a hit, with the hit marked. Loads the source file on first render. */
-export function ContextLine(props: { texts: TextCache; path: string; start: number; end: number; line: number; fallback: string; more?: boolean; typed?: boolean }) {
+export function ContextLine(props: { app?: App; texts: TextCache; path: string; start: number; end: number; line: number; fallback: string; more?: boolean; typed?: boolean }) {
+  const linkText = (path: string, subpath: string, alias?: string) => {
+    props.app?.titles?.get()?.version();
+    return displayLinkTitle(props.app ?? null, { path, subpath, alias, linktext: path + subpath }, props.path);
+  };
   const [data] = createResource(
     () => [props.path, props.more] as const,
     async ([p]) => {
@@ -50,12 +55,12 @@ export function ContextLine(props: { texts: TextCache; path: string; start: numb
     const ls = d.text.lastIndexOf('\n', props.start - 1) + 1;
     const le = d.text.indexOf('\n', props.end);
     const line = d.text.slice(ls, le < 0 ? d.text.length : le);
-    const c = contextOf(line, props.start - ls, props.end - ls, 70, 120);
+    const c = contextOf(line, props.start - ls, props.end - ls, 70, 120, linkText);
     // The type chip already names the field, so drop its `key::` from the text.
     return props.typed ? { ...c, before: c.before.replace(/^\s*[\p{L}\p{N}\p{M} _-]+::\s*/u, '') } : c;
   });
   const near = (delta: number) => {
-    const s = plainText(data()?.lines?.[props.line + delta] ?? '').trim();
+    const s = plainText(data()?.lines?.[props.line + delta] ?? '', linkText).trim();
     return s ? (s.length > 140 ? `${s.slice(0, 140)}…` : s) : '';
   };
   return (
@@ -64,7 +69,7 @@ export function ContextLine(props: { texts: TextCache; path: string; start: numb
         <span class="bl-context-near">{near(-1)}</span>
       </Show>
       <span class="bl-context-line">
-        <Show when={ctx()} fallback={<mark class="bl-hit">{plainText(props.fallback)}</mark>}>
+        <Show when={ctx()} fallback={<mark class="bl-hit">{plainText(props.fallback, linkText)}</mark>}>
           {(c) => (
             <>
               {c().before}
@@ -183,8 +188,11 @@ export function LinkedMentions(props: {
           onClick={(e) => openFileFor(props.app, b.source, e, r.frontmatterKey ? {} : { state: { select: { from: r.pos.start, to: r.pos.end } } })}
         >
           <Show when={r.type}>{(t) => <TypeChip type={t()} />}</Show>
-          <Show when={r.frontmatterKey} fallback={<ContextLine texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} typed={!!r.type} />}>
-            <span class="bl-context"><span class="bl-context-line"><mark class="bl-hit">{refLabel(r)}</mark></span></span>
+          <Show when={r.frontmatterKey} fallback={<ContextLine app={props.app} texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} typed={!!r.type} />}>
+            <span class="bl-context"><span class="bl-context-line"><mark class="bl-hit">{plainText(refLabel(r), (path, subpath, alias) => {
+              props.app.titles?.get()?.version();
+              return displayLinkTitle(props.app, { path, subpath, alias, linktext: path + subpath }, b.source);
+            })}</mark></span></span>
           </Show>
         </button>
       </div>

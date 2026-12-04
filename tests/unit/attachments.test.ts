@@ -242,6 +242,7 @@ describe('attachment cleanup', () => {
     expect(await restoreAttachments(app, result.receipts)).toEqual([]);
     expect(await app.vault.read('photo.png')).toBe('binary');
     expect(app.ui.confirm).toHaveBeenCalledOnce();
+    expect(vi.mocked(app.ui.confirm).mock.calls[0][0].message).toContain('1 attachment (');
   });
 
   it('re-checks references after confirmation and skips newly referenced files', async () => {

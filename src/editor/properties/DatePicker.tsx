@@ -1,4 +1,4 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '@/ui/Icon';
 import { Popover, type Anchor } from '@/features/bases/ui/Popover';
@@ -8,6 +8,18 @@ import { datePattern, fullDate, isoDate, parseDisplayedDate, parseIsoDate } from
 import './datePicker.css';
 
 export default function DatePicker(props: { app: App; anchor: Anchor; value: unknown; withTime: boolean; onChange: (d: Date | null) => void; onClose: () => void }) {
+  onMount(() => {
+    const anchor = props.anchor;
+    if (!(anchor instanceof HTMLElement)) return;
+    const close = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      props.onClose();
+      anchor.focus({ preventScroll: true });
+    };
+    anchor.addEventListener('click', close, true);
+    onCleanup(() => anchor.removeEventListener('click', close, true));
+  });
   const value = parseIsoDate(props.value);
   const initialText = fullDate(props.value, props.withTime, props.app.settings.store.editor);
   const start = dayFromDate(value ?? new Date());

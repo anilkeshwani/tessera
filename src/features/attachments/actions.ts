@@ -19,7 +19,7 @@ export async function trashAttachments(app: App, entries: VaultEntry[], options:
   const result: AttachmentActionResult = { completed: [], skipped: [], failed: [], receipts: [] };
   if (!entries.length || !await app.ui.confirm({
     title: 'Delete unused attachments',
-    message: `Move ${entries.length} attachments (${formatBytes(entries.reduce((n, e) => n + e.stat.size, 0))}) to ${app.settings.store.files.trash === 'system' && app.fs.systemTrash ? 'system trash' : 'vault recovery'}? Each file is checked again before deletion.`,
+    message: `Move ${entries.length} attachment${entries.length === 1 ? '' : 's'} (${formatBytes(entries.reduce((n, e) => n + e.stat.size, 0))}) to ${app.settings.store.files.trash === 'system' && app.fs.systemTrash ? 'system trash' : 'vault recovery'}? Each file is checked again before deletion.`,
     confirmLabel: 'Delete attachments', danger: true,
   })) return result;
   let revision = 0;

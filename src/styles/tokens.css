@@ -284,7 +284,7 @@ body {
   --border-strong: #cfcfcb;
   --text-normal: #1f2024;
   --text-muted: #63656d;
-  --text-faint: #9a9ca4;
+  --text-faint: #696b73;
   --text-accent: hsl(var(--accent-h) 65% 48%);
   --text-error: #d43d3d;
   --text-success: #1f9254;
@@ -348,7 +348,7 @@ body {
   --border-strong: #3e4046;
   --text-normal: #dcdde1;
   --text-muted: #9a9ca4;
-  --text-faint: #686a72;
+  --text-faint: #94969e;
   --text-accent: hsl(var(--accent-h) 85% 74%);
   --text-error: #ff6b6b;
   --text-success: #4cc38a;

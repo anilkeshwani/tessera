@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { cleanSearchError } from '@/features/panes/search/searchLogic';
-import { contextOf, plainText, plainWithMap, snippetOf } from '@/features/panes/shared/snippet';
+import { contextOf, plainText, plainWithMap, snippetOf, sourceSnippet } from '@/features/panes/shared/snippet';
 import { isJunkTag } from '@/features/panes/tags/tagLogic';
 
 describe('plain text snippets', () => {
@@ -33,6 +33,22 @@ describe('plain text snippets', () => {
 
   test('contextOf returns the pieces around a link', () => {
     expect(contextOf('see [[Hub]] now', 4, 11)).toEqual({ before: 'see ', hit: 'Hub', after: ' now' });
+  });
+
+  test('maps resolved display titles without changing aliases or source offsets', () => {
+    const line = 'See [[Record 02]] beside [[Record 02|the alias]].';
+    const title = (path: string, _subpath: string, alias?: string) => path === 'Record 02' && alias === undefined ? 'Lantern observations' : undefined;
+    expect(contextOf(line, 4, 17, 70, 120, title)).toEqual({ before: 'See ', hit: 'Lantern observations', after: ' beside the alias.' });
+    expect(plainText(line, title)).toBe('See Lantern observations beside the alias.');
+    expect(plainText(line)).toBe('See Record 02 beside the alias.');
+  });
+
+  test('preserves spaces and tabs at both match boundaries', () => {
+    const line = 'The \t tide\t  pool';
+    const at = line.indexOf('tide');
+    for (const snippet of [sourceSnippet(line, at, at + 4), snippetOf(line, [[at, at + 4]])]) {
+      expect(snippet).toMatchObject({ pre: 'The \t ', hit: 'tide', post: '\t  pool' });
+    }
   });
 });
 

@@ -34,6 +34,7 @@ export function AttachmentsView(props: { app: App }) {
   const [phase, setPhase] = createSignal('Checking references');
   const [status, setStatus] = createSignal('');
   const [filter, setFilter] = createSignal('');
+  let filterInput!: HTMLInputElement;
   const [type, setType] = createSignal('');
   const [folder, setFolder] = createSignal('');
   const [sort, setSort] = createSignal('path');
@@ -66,6 +67,13 @@ export function AttachmentsView(props: { app: App }) {
   });
   onCleanup(() => { disposed = true; controller?.abort(); clearTimeout(filterTimer); });
   const unused = () => scan()?.unused ?? [];
+  const filtered = () => !!(filter() || (tab() === 'unused' && (type() || folder())));
+  const clearFilters = () => {
+    clearTimeout(filterTimer);
+    setFilter(''); setType(''); setFolder(''); setActive(0);
+    filterInput.value = '';
+    filterInput.focus();
+  };
   const types = createMemo(() => [...new Set(unused().map((e) => e.ext))].sort());
   const folders = createMemo(() => [...new Set(unused().map((e) => dirname(e.path)))].sort());
   const rows = createMemo<Row[]>(() => {
@@ -122,14 +130,14 @@ export function AttachmentsView(props: { app: App }) {
         const paths = [...selected()];
         await keepAttachments(app, paths);
         setScan((before) => before && ({ ...before, unused: before.unused.filter((entry) => !selected().has(entry.path)) }));
-        setStatus(`${paths.length} attachments kept. Manage kept paths in Files and links settings.`);
+        setStatus(`${paths.length} attachment${paths.length === 1 ? '' : 's'} kept. Manage kept paths in Files and links settings.`);
       } else if (action === 'undo') {
         const old = receipts();
         const refused = await restoreAttachments(app, old);
         setReceipts(refused);
         const result = await scanAttachments(app, { signal: controller.signal, progress: progressUpdate });
         setScan(result);
-        setStatus(`${old.length - refused.length} attachments restored.${refused.length ? ` ${refused.length} could not be restored because their paths changed.` : ''}`);
+        setStatus(`${old.length - refused.length} attachment${old.length - refused.length === 1 ? '' : 's'} restored.${refused.length ? ` ${refused.length} could not be restored because their paths changed.` : ''}`);
       } else {
         await moveAttachments(app, selectedEntries());
         setScan(await scanAttachments(app, { signal: controller.signal, progress: progressUpdate }));
@@ -142,30 +150,35 @@ export function AttachmentsView(props: { app: App }) {
     finally { if (!disposed) setBusy(false); }
   };
   return <div ref={root} class="att-view" data-scan-ms={scan()?.elapsedMs} data-scan-slice-ms={scan()?.maxSliceMs}>
-    <header class="att-header"><div><h2>Attachment manager</h2><p>{scan() ? `${unused().length} unused attachments, ${formatBytes(totalSize())} reclaimable.` : 'Check attachment references across the vault.'}</p></div>
+    <header class="att-header"><div><h2>Attachment manager</h2><p>{scan() ? `${unused().length} unused attachment${unused().length === 1 ? '' : 's'}, ${formatBytes(totalSize())} reclaimable.` : 'Check attachment references across the vault.'}</p></div>
       <Button icon="refresh-cw" disabled={busy()} onClick={() => void refresh()}>Refresh</Button></header>
     <div class="att-tabs" role="tablist" aria-label="Attachment reports" onKeyDown={(e) => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); changeTab(tab() === 'unused' ? 'missing' : 'unused'); (e.currentTarget.querySelector('[aria-selected="true"]') as HTMLElement)?.focus(); }
     }}><button id={`${id}-unused-tab`} role="tab" aria-selected={tab() === 'unused'} aria-controls={`${id}-report`} tabIndex={tab() === 'unused' ? 0 : -1} onClick={() => changeTab('unused')}>Unused attachments</button>
       <button id={`${id}-missing-tab`} role="tab" aria-selected={tab() === 'missing'} aria-controls={`${id}-report`} tabIndex={tab() === 'missing' ? 0 : -1} onClick={() => changeTab('missing')}>Missing attachments ({scan()?.missing.length ?? 0})</button></div>
-    <div class="att-filters"><TextInput value={filter()} type="search" live placeholder="Filter paths" aria-label="Filter attachment paths" onChange={(value) => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { setFilter(value); setActive(0); }, 120); }} />
+    <div class="att-filters"><TextInput ref={(el) => { filterInput = el; }} value={filter()} type="search" live placeholder="Filter paths" aria-label="Filter attachment paths" onChange={(value) => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { setFilter(value); setActive(0); }, 120); }} />
       <Show when={tab() === 'unused'}><Select value={type()} options={[{ value: '', label: 'All types' }, ...types().map((ext) => ({ value: ext, label: ext || 'No extension' }))]} onChange={(v) => { setType(v); setActive(0); }} aria-label="Attachment type" />
         <Select value={folder()} options={[{ value: '', label: 'All folders' }, ...folders().map((path) => ({ value: path || '/', label: path || 'Vault root' }))]} onChange={(v) => { setFolder(v); setActive(0); }} aria-label="Attachment folder filter" />
         <Select value={sort()} options={[{ value: 'path', label: 'Path' }, { value: 'size', label: 'Largest first' }, { value: 'modified', label: 'Recently modified' }]} onChange={setSort} aria-label="Sort attachments" /></Show></div>
-    <Show when={busy()}><div class="att-progress" role="status"><progress max={progress().total || 1} value={progress().done} aria-label={phase()} /><span>{phase()}: {progress().done} of {progress().total}</span><Button onClick={() => controller?.abort()}>Cancel</Button></div></Show>
+    <div class="att-progress-slot"><Show when={busy()}><div class="att-progress" role="status"><progress max={progress().total || 1} value={progress().done} aria-label={phase()} /><span>{phase()}: {progress().done} of {progress().total}</span><Button onClick={() => controller?.abort()}>Cancel</Button></div></Show></div>
     <Show when={scan()?.errors.length}><div class="att-errors" role="alert"><p>Some sources could not be checked. No files are listed as unused.</p><For each={scan()!.errors}>{(error) => <p>{error}</p>}</For></div></Show>
     <Show when={status()}><p class="att-status" role="status">{status()}</p></Show>
     <div id={`${id}-report`} role="tabpanel" aria-labelledby={`${id}-${tab()}-tab`} class="att-report">
-      <Show when={tab() === 'unused'}><div class="att-actions"><label><input type="checkbox" aria-label="Select all filtered attachments" checked={!!rows().length && rows().every((row) => selected().has(row.path))} onChange={(e) => setSelected(e.currentTarget.checked ? new Set(rows().map((row) => row.path)) : new Set<string>())} />Select all</label><span>{selected().size} selected</span>
+      <Show when={tab() === 'unused'}><div class="att-actions"><label><input class="db-check" type="checkbox" aria-label="Select all filtered attachments" checked={!!rows().length && rows().every((row) => selected().has(row.path))} onChange={(e) => setSelected(e.currentTarget.checked ? new Set(rows().map((row) => row.path)) : new Set<string>())} />Select all</label><span>{selected().size} selected</span>
         <Button disabled={busy() || !selected().size} onClick={() => void run('keep')}>Keep</Button><Button disabled={busy() || !selected().size} onClick={() => void run('move')}>Move to folder</Button><Button disabled={busy() || !selected().size} onClick={() => void run('trash')}>Delete</Button>
         <Show when={receipts().length}><Button disabled={busy()} onClick={() => void run('undo')}>Undo delete</Button></Show></div></Show>
-      <p class="att-help" id={`${id}-keyboard-help`}>Arrow keys navigate. Shift+arrows select a range. Ctrl+Space or Cmd+Space selects a file. Enter or Space opens a preview.</p>
-      <Show when={rows().length} fallback={<p class="att-empty">{busy() ? 'Checking the vault…' : tab() === 'unused' ? 'No unused attachments match these filters.' : 'No missing attachments match this filter.'}</p>}>
+      <Show when={rows().length}><p class="att-help" id={`${id}-keyboard-help`}>Arrow keys navigate. Shift+arrows select a range. Ctrl+Space or Cmd+Space selects a file. Enter or Space opens a preview.</p></Show>
+      <Show when={rows().length} fallback={<div class="att-empty">
+        <Icon name={filtered() ? 'search' : 'paperclip'} />
+        <h3>{busy() ? 'Checking attachments' : filtered() ? 'No matching attachments' : `No ${tab()} attachments`}</h3>
+        <p>{busy() ? 'Checking references across the vault.' : filtered() ? 'Change the filters to see more attachments.' : tab() === 'unused' ? 'Every checked attachment is referenced or kept.' : 'All checked attachment references have a file.'}</p>
+        <Show when={!busy() && filtered()}><Button onClick={clearFilters}>Clear filters</Button></Show>
+      </div>}>
         <div class="att-grid" role="grid" aria-label={tab() === 'unused' ? 'Unused attachments' : 'Missing attachments'} aria-rowcount={rows().length + (tab() === 'unused' ? 1 : 0)} aria-colcount={tab() === 'unused' ? 5 : 1} aria-multiselectable={tab() === 'unused'} tabIndex={0} aria-describedby={`${id}-keyboard-help`} aria-activedescendant={`${id}-row-${active()}`} onKeyDown={key}>
           <Show when={tab() === 'unused'}><div class="att-columns" role="row" aria-rowindex={1}><span role="columnheader" aria-colspan={3} class="att-path">Attachment</span><span role="columnheader" class="att-size">Size</span><span role="columnheader" class="att-date">Modified</span></div></Show>
           <VirtualList items={rows()} rowHeight={rowHeight()} ref={(handle) => { list = handle; }}>
             {(row, index) => <div id={`${id}-row-${index()}`} role="row" aria-rowindex={index() + (tab() === 'unused' ? 2 : 1)} aria-selected={selected().has(row.path)} class="att-row" classList={{ 'is-active': index() === active() }} onClick={() => { setActive(index()); anchor = index(); }}>
-              <Show when={row.entry} keyed>{(entry) => <><div role="gridcell"><input type="checkbox" aria-label={`Select ${entry.path}`} checked={selected().has(entry.path)} onChange={() => toggle(entry.path)} /></div><div role="gridcell"><Thumbnail app={app} entry={entry} /></div></>}</Show>
+              <Show when={row.entry} keyed>{(entry) => <><div role="gridcell"><input class="db-check" type="checkbox" aria-label={`Select ${entry.path}`} checked={selected().has(entry.path)} onChange={() => toggle(entry.path)} /></div><div role="gridcell"><Thumbnail app={app} entry={entry} /></div></>}</Show>
               <div role="gridcell" class="att-path"><button onClick={() => preview(row)}>{row.missing?.target ?? row.path}</button><Show when={row.missing}><span>{row.path}, line {row.missing!.line + 1}</span></Show></div>
               <Show when={row.entry} keyed>{(entry) => <><span role="gridcell" class="att-size">{formatBytes(entry.stat.size)}</span><time role="gridcell" dateTime={new Date(entry.stat.mtime).toISOString()}>{new Date(entry.stat.mtime).toLocaleDateString()}</time></>}</Show>
             </div>}

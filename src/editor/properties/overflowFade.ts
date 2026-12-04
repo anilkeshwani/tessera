@@ -5,6 +5,8 @@
  * runs on resize, on added or changed rows and when fonts load, never per keystroke.
  */
 
+import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
+
 const TEXT_INPUTS = '.pp-text-field > .pp-ac > input.pp-input';
 // The File properties pane has its own single-line inputs; they fade but do not expand.
 const NAME_INPUTS = 'input.pp-name, input.pr-name, input.pr-input';
@@ -70,9 +72,20 @@ function measure(root: HTMLElement): void {
 
 /** Keeps the `data-overflow` flags of a properties block current; returns the cleanup. */
 export function watchOverflow(root: HTMLElement): () => void {
+  let active = true;
+  const reveal = (event: Event) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest('.pp-row');
+    const focused = event.type === 'focusin' ? target.closest<HTMLElement>('[data-overflow]') : null;
+    const field = focused ?? row?.querySelector<HTMLElement>('.pp-text-field[data-overflow], .pp-pills[data-overflow]') ?? target.closest<HTMLElement>('[data-overflow]');
+    const input = field?.querySelector<HTMLInputElement>('input.pp-input');
+    const text = input?.value ?? field?.title;
+    if (text && field) showTooltip(field, text, event instanceof PointerEvent ? event : undefined);
+  };
+  const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') hideTooltip(); };
   let frame = 0;
   const schedule = () => {
-    if (frame) return;
+    if (!active || frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       measure(root);
@@ -83,14 +96,28 @@ export function watchOverflow(root: HTMLElement): () => void {
   const mutate = new MutationObserver(schedule);
   mutate.observe(root, { childList: true, subtree: true, characterData: true });
   root.addEventListener('focusout', schedule);
+  root.addEventListener('pointerover', reveal);
+  root.addEventListener('pointerout', hideTooltip);
+  root.addEventListener('pointerdown', hideTooltip);
+  root.addEventListener('focusin', reveal);
+  root.addEventListener('focusout', hideTooltip);
+  root.addEventListener('keydown', dismiss);
   document.fonts?.addEventListener('loadingdone', schedule);
   void document.fonts?.ready.then(schedule);
   schedule();
   return () => {
+    active = false;
     cancelAnimationFrame(frame);
     resize.disconnect();
     mutate.disconnect();
     root.removeEventListener('focusout', schedule);
+    root.removeEventListener('pointerover', reveal);
+    root.removeEventListener('pointerout', hideTooltip);
+    root.removeEventListener('pointerdown', hideTooltip);
+    root.removeEventListener('focusin', reveal);
+    root.removeEventListener('focusout', hideTooltip);
+    root.removeEventListener('keydown', dismiss);
+    hideTooltip();
     document.fonts?.removeEventListener('loadingdone', schedule);
   };
 }

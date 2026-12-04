@@ -1,0 +1,15 @@
+:where(:root) {
+  --status-detail-display: flex;
+  --status-count-display: flex;
+}
+@media (max-width: 1100px) { :root { --status-detail-display: none; } }
+@media (max-width: 900px) { :root { --status-count-display: none; } }
+
+.ws-status { min-width: 0; overflow: hidden; }
+.ws-status .ws-status-item { min-width: 0; flex-shrink: 1; }
+.ws-status .ws-status-item > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-status .ro-cell { display: block; }
+.ws-status .ws-status-item[data-item='readout:saved'],
+.ws-status .ws-status-item[data-item='readout:latency'] { display: var(--status-detail-display); }
+.ws-status .ws-status-item[data-item='readout:vault'],
+.ws-status .ws-status-item[data-item='readout:links'] { display: var(--status-count-display); }

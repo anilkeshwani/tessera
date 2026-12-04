@@ -36,6 +36,8 @@ Files used by computed database formulas stay in place during note moves. Rewrit
 
 The unused tab lists non-Markdown files with no detected reference. It shows thumbnails for images, paths, sizes and modified dates, with a total reclaimable size. Type and folder filters narrow the list. Sorting supports path, largest first and recently modified.
 
+An empty report distinguishes a vault with no unused attachments from a list hidden by filters. Clear filters restores the full list. Scan progress occupies a reserved row so the list stays in place during refresh.
+
 The scan combines the metadata index with source text checks. The source checks protect references that ordinary Markdown rendering ignores, including examples inside inline code or fenced code blocks. Reference parsing runs in a worker in the browser. The main thread yields between bounded slices and reports progress. Cancel stops the scan and discards its incomplete result.
 
 The scan protects:

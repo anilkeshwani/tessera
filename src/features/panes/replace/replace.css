@@ -212,6 +212,9 @@
   unicode-bidi: isolate;
 }
 
+/* The directional mark keeps trailing spaces beside the match while the context can ellipsize. */
+.rp-pre-text::after { content: '\200e'; }
+
 /* The folder of a note row, readable at body-text contrast. */
 .rp-file .ps-file-dir {
   color: var(--text-muted);

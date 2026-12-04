@@ -41,12 +41,13 @@ function MenuPanel(props: PanelProps) {
     const r = { width: el.offsetWidth, height: el.offsetHeight };
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    const margin = parseFloat(getComputedStyle(el).getPropertyValue('--menu-viewport-margin'));
     let x = props.x;
     let y = props.y;
-    if (x + r.width > vw - 8) x = props.parentLeft !== undefined ? props.parentLeft - r.width + 4 : vw - r.width - 8;
+    if (x + r.width > vw - margin) x = props.parentLeft !== undefined ? props.parentLeft - r.width + 4 : vw - r.width - margin;
     // A root menu opens upward from the pointer when it fits there; otherwise any menu slides up to fit.
-    if (y + r.height > vh - 8) y = props.depth === 0 && y - r.height >= 8 ? y - r.height : vh - r.height - 8;
-    setPos({ x: Math.max(8, x), y: Math.max(8, y), ready: true });
+    if (y + r.height > vh - margin) y = props.depth === 0 && y - r.height >= margin ? y - r.height : vh - r.height - margin;
+    setPos({ x: Math.max(margin, x), y: Math.max(margin, y), ready: true });
     if (props.autofocus) {
       el.focus();
       if (props.depth > 0) move(1);

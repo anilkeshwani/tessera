@@ -1,3 +1,5 @@
+@import "../../ui/primitives/checkbox.css";
+
 /*
  * Databases. Prefix: db- (bs- remains on a few hooks that tests and embeds rely on).
  * Spacing follows the 4px scale in tokens.css; motion uses --duration-fast on --ease and turns off for
@@ -131,19 +133,6 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 .bs-num { font-variant-numeric: tabular-nums; }
 .bs-inline-img { height: 100%; max-height: 24px; width: auto; border-radius: var(--radius-s); }
 .db-date { font-variant-numeric: tabular-nums; }
-
-/* Checkbox: also used read-only. */
-.db-check {
-  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: 16px; height: 16px; padding: 0;
-  border: var(--border-width-strong) solid var(--border-strong); border-radius: var(--radius-s);
-  background: var(--bg-primary); color: var(--on-accent); cursor: pointer;
-  transition: background var(--db-motion), border-color var(--db-motion), transform var(--db-motion);
-}
-.db-check:hover { border-color: var(--text-faint); }
-.db-check:active { transform: scale(0.92); }
-.db-check.is-on, .db-check.is-mixed { background: var(--accent); border-color: var(--accent); }
-.db-check.is-readonly { cursor: default; }
 
 /* ---------- header ---------- */
 .db-header { flex-shrink: 0; padding: 26px var(--db-inset) 0; }

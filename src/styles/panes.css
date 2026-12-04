@@ -654,10 +654,10 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--font-size-ui-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Results bar: one-line summary, sort and result toggles. */

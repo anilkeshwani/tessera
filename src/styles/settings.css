@@ -252,7 +252,7 @@
   letter-spacing: var(--section-header-tracking, 0);
 }
 
-.settings-tab .setting-heading:first-child {
+.settings-tab > .setting-heading:first-child {
   margin-top: 0;
 }
 
@@ -281,6 +281,13 @@
 .settings-tab .text-input {
   height: var(--settings-field-height);
   font-family: var(--settings-field-font);
+}
+
+.settings-tab .setting-row.is-vertical textarea.text-input {
+  width: 100%;
+  min-height: calc(var(--control-height) * 3);
+  padding: var(--space-2);
+  resize: vertical;
 }
 
 .settings-tab .slider-value {
