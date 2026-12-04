@@ -20,7 +20,6 @@
       { "name": "Ochre", "color": "#c27b00" }
     ],
     "layout": {
-      "ribbon": "hidden",
       "margin": "notes",
       "searchResults": "concordance",
       "recede": "on",

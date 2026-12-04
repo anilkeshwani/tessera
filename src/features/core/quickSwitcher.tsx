@@ -11,7 +11,6 @@ export const quickSwitcherFeature: Feature = {
   setup(app) {
     const offs = [
       app.commands.register({ id: 'switcher:open', name: 'Open quick switcher', icon: 'file-search', run: () => openQuickSwitcher(app) }),
-      app.workspace.registerRibbonAction({ id: 'switcher', title: 'Open quick switcher', icon: 'file-search', order: 10, onClick: () => openQuickSwitcher(app) }),
     ];
     return () => offs.forEach((o) => o());
   },

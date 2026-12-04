@@ -53,7 +53,7 @@ export const gitLazyFeature = (): Feature => {
     { id: 'git', name: 'Source control', description: 'Stage, commit, push and review changes with the system git.', defaultOn: true },
     () => import('./git').then((m) => m.gitFeature),
     {
-      panes: [{ id: 'git', title: 'Source control', icon: 'git-branch', side: 'left', order: 15 }],
+      panes: [{ id: 'git', title: 'Source control', icon: 'git-branch', side: 'left', order: 40 }],
       // Restored diff and history tabs wait for the feature instead of showing an unknown view.
       views: [
         { type: 'git-diff', icon: 'git-compare', title: (s) => (s.state?.spec as { title?: string } | undefined)?.title ?? 'Changes' },
@@ -116,7 +116,7 @@ export const tagsLazyFeature = lazyFeature(
       { id: 'tags-view:merge-tags', name: 'Tags: Merge tags...', icon: 'tags' },
       { id: 'tags-view:delete-tag', name: 'Tags: Delete tag...', icon: 'trash-2' },
     ],
-    panes: [{ id: 'tags', title: 'Tags', icon: 'tags', side: 'right', order: 30 }],
+    panes: [{ id: 'tags', title: 'Tags', icon: 'tags', side: 'left', order: 30 }],
   },
 );
 
@@ -201,7 +201,6 @@ export const syncLazyFeature = lazyFeature(
       { id: 'sync:activity', name: 'Sync: Show activity', icon: 'activity', available: never },
       { id: 'sync:file-history', name: 'Sync: Show history of the current note', icon: 'history', available: never },
     ],
-    ribbon: [{ id: 'sync:now', title: 'Sync now', icon: 'refresh-cw', order: 90 }],
     tabs: [{ id: 'sync', title: 'Sync', icon: 'refresh-cw', section: 'features', order: 5 }],
     status: [{ id: 'sync:status', order: 20 }],
     fileMenu: true,
@@ -226,7 +225,6 @@ export const dailyLazyFeature = lazyFeature(
   {
     commands: periodCommands,
     panes: [{ id: 'calendar', title: 'Calendar', icon: 'calendar-days', side: 'right', order: 30 }],
-    ribbon: [{ id: 'daily-notes:open', title: "Open today's daily note", icon: 'calendar', order: 20 }],
     tabs: [{ id: 'daily-notes', title: 'Periodic notes', icon: 'calendar', section: 'features', order: 10 }],
     background: (app) => !!app.settings.store.dailyNotes?.openOnStartup,
   },
@@ -272,7 +270,6 @@ export const randomNoteLazyFeature = lazyFeature(
   () => import('./workflow/random').then((m) => m.randomNoteFeature),
   {
     commands: [{ id: 'random-note:open', name: 'Random note: Open random note', icon: 'dices' }],
-    ribbon: [{ id: 'random-note:open', title: 'Open random note', icon: 'dices', order: 60 }],
   },
 );
 
@@ -296,7 +293,6 @@ export const workspacesLazyFeature = lazyFeature(
       { id: 'workspaces:load', name: 'Workspaces: Load workspace layout', icon: 'layout-dashboard' },
       { id: 'workspaces:manage', name: 'Workspaces: Manage workspace layouts', icon: 'layout-list' },
     ],
-    ribbon: [{ id: 'workspaces:load', title: 'Manage workspace layouts', icon: 'layout-dashboard', order: 70 }],
   },
 );
 
@@ -315,7 +311,6 @@ export const audioLazyFeature = lazyFeature(
       { id: 'audio-recorder:start', name: 'Audio recorder: Start recording', icon: 'mic', conditional: true },
       { id: 'audio-recorder:stop', name: 'Audio recorder: Stop recording', icon: 'square', available: never },
     ],
-    ribbon: [{ id: 'audio-recorder:toggle', title: 'Record audio', icon: 'mic', order: 80 }],
     status: [{ id: 'audio-recorder:status', order: 5 }],
   },
 );

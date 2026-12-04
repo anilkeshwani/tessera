@@ -106,13 +106,6 @@ export const syncFeature: Feature = {
           return true;
         },
       }),
-      app.workspace.registerRibbonAction({
-        id: 'sync:now',
-        title: 'Sync now',
-        icon: 'refresh-cw',
-        order: 90,
-        onClick: () => (ctl.config() ? void ctl.run('manual') : openSetup(app, ctl)),
-      }),
       app.workspace.registerStatusBarItem({ id: 'sync:status', order: 20, component: () => <StatusItem app={app} ctl={ctl} /> }),
       app.workspace.registerFileMenu((paths) =>
         ctl.config() && paths.length === 1 && app.vault.get(paths[0]) && !app.vault.get(paths[0])!.isFolder

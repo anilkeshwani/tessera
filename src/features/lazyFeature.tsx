@@ -309,7 +309,7 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
         );
       }
       for (const p of m.panes ?? []) {
-        offs.push(ws.registerPane({ ...p, component: () => createComponent(Loaded<PaneDefinition>, { host, what: `the ${p.title} pane`, get: () => host.captured.panes.get(p.id), enabled: () => ws.sidebarOpen(p.side), children: (d) => <Dynamic component={d.component} /> }) }));
+        offs.push(ws.registerPane({ ...p, badge: () => (host.ready() ? host.captured.panes.get(p.id)?.badge?.() ?? null : null), component: () => createComponent(Loaded<PaneDefinition>, { host, what: `the ${p.title} pane`, get: () => host.captured.panes.get(p.id), enabled: () => ws.sidebarOpen(p.side), children: (d) => <Dynamic component={d.component} /> }) }));
       }
       for (const r of m.ribbon ?? []) {
         const { onClick, ...info } = r;

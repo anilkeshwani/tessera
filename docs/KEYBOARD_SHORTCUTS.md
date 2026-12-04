@@ -132,6 +132,7 @@ Conventions for all tables:
 | `workspaces:save` | Workspaces: Save workspace layout | unbound | unbound | - | Tessera |
 | `workspaces:load` | Workspaces: Load workspace layout | unbound | unbound | - | Tessera |
 | `workspaces:manage` | Workspaces: Manage workspace layouts | unbound | unbound | - | Tessera |
+| `app:manage-workspaces` | Manage workspace layouts | unbound | unbound | - | Tessera; hidden from the palette. The native View menu and the ribbon's Manage menu run it: it runs `workspaces:manage`, or says how to turn Workspaces on |
 
 ### Sidebars and panes
 

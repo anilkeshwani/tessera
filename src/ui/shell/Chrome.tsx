@@ -8,9 +8,7 @@ import { wsOf } from './leafMenu';
 
 /** The pane shown in a sidebar: the stored choice when it still exists, else the first. */
 export function activePane(app: App, side: 'left' | 'right'): PaneDefinition | null {
-  const ws = wsOf(app);
-  const panes = ws.sidePanes(side);
-  return panes.find((p) => p.id === ws.sidebars[side].active) ?? panes[0] ?? null;
+  return wsOf(app).shownPane(side);
 }
 
 export function PaneHost(props: { pane: PaneDefinition }) {
@@ -180,6 +178,10 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
     >
       <div ref={inner} class="ws-sidebar-inner" style={{ '--sb-w': `${state().width}px` }}>
         <div class="ws-sidebar-head">
+          {/* The ribbon switches the left views, so its head names the view; with the ribbon hidden the tabs return (shell.css). */}
+          <Show when={props.side === 'left'}>
+            <h2 class="ws-pane-title ws-sidebar-title">{pane()?.title}</h2>
+          </Show>
           <PaneTabs app={props.app} side={props.side} />
           <div class="ws-sidebar-head-fill" />
           <IconButton
@@ -207,29 +209,6 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
       </div>
       <div class="ws-sidebar-resizer" onPointerDown={onResize} role="separator" aria-orientation="vertical" />
     </aside>
-  );
-}
-
-export function Ribbon(props: { app: App }) {
-  const ws = wsOf(props.app);
-  const actions = createMemo(() => [...ws.ribbonList()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100)));
-  return (
-    <nav class="ws-ribbon" aria-label="Ribbon" data-tooltip-side="right">
-      <div class="ws-ribbon-top">
-        <IconButton
-          icon={ws.sidebars.left.open ? 'panel-left-close' : 'panel-left-open'}
-          label="Toggle left sidebar"
-          onClick={() => ws.toggleSidebar('left')}
-        />
-      </div>
-      <div class="ws-ribbon-actions">
-        <For each={actions()}>{(a) => <IconButton icon={a.icon} label={a.title} tooltip onClick={(e) => a.onClick(e)} data-ribbon={a.id} />}</For>
-      </div>
-      <div class="ws-ribbon-bottom">
-        <IconButton icon="library" label="Switch vault" onClick={() => ws.onSwitchVault?.()} />
-        <IconButton icon="settings" label="Settings" onClick={() => props.app.ui.openSettings()} data-testid="open-settings" />
-      </div>
-    </nav>
   );
 }
 

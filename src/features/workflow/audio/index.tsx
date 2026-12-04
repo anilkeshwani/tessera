@@ -108,7 +108,6 @@ export const audioRecorderFeature: Feature = {
       if (recorder && recorder.state !== 'inactive') recorder.stop();
       else if (recording()) release();
     };
-    const toggle = () => (recording() ? stop() : void start());
 
     const offs = [
       app.commands.register({ id: 'audio-recorder:start', name: 'Audio recorder: Start recording', icon: 'mic', check: (c) => {
@@ -121,7 +120,6 @@ export const audioRecorderFeature: Feature = {
         if (!c) stop();
         return true;
       } }),
-      app.workspace.registerRibbonAction({ id: 'audio-recorder:toggle', title: 'Record audio', icon: 'mic', order: 80, onClick: toggle }),
       app.workspace.registerStatusBarItem({
         id: 'audio-recorder:status',
         order: 5,

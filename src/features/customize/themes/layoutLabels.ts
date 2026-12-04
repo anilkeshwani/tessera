@@ -2,7 +2,6 @@ import type { LayoutKey } from '@/core/skin/layout';
 
 /** Names and descriptions of the layout options for the settings and the command palette. */
 export const LAYOUT_LABELS: Record<LayoutKey, { name: string; description: string; command?: string }> = {
-  ribbon: { name: 'Ribbon', description: "The icon strip at the window's left edge. Hidden moves its actions into the sidebar header.", command: 'toggle ribbon' },
   margin: { name: 'Margin notes', description: 'Sets footnotes, properties and citations in a column beside the text.', command: 'toggle margin notes' },
   searchResults: { name: 'Search results', description: 'Concordance aligns the matched term of every search hit in one column.', command: 'toggle concordance search results' },
   recede: { name: 'Recede while typing', description: 'Fades everything but the page while you type.', command: 'toggle recede while typing' },

@@ -43,9 +43,6 @@ export function buildMenu(actions: MenuActions, keymap: MenuKeymap = {}): Menu {
         cmd('New Note', MENU_COMMANDS.newNote),
         cmd('New Folder', MENU_COMMANDS.newFolder),
         { type: 'separator' },
-        cmd('Open Today\'s Daily Note', MENU_COMMANDS.openDaily),
-        cmd('Go to File...', MENU_COMMANDS.quickSwitcher),
-        { type: 'separator' },
         cmd('Switch Vault...', MENU_COMMANDS.switchVault),
         { label: 'Open Vault in New Window...', click: () => actions.openVaultInNewWindow() },
         { type: 'separator' },
@@ -68,6 +65,7 @@ export function buildMenu(actions: MenuActions, keymap: MenuKeymap = {}): Menu {
         cmd('Toggle Right Sidebar', MENU_COMMANDS.toggleRightSidebar),
         cmd('Zen Mode', MENU_COMMANDS.zenMode),
         cmd('Graph View', MENU_COMMANDS.graph),
+        cmd('Manage Workspace Layouts...', MENU_COMMANDS.manageWorkspaces),
         { type: 'separator' },
         cmd('Actual Size', MENU_COMMANDS.resetZoom),
         cmd('Zoom In', MENU_COMMANDS.zoomIn),
@@ -75,6 +73,15 @@ export function buildMenu(actions: MenuActions, keymap: MenuKeymap = {}): Menu {
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : ([{ type: 'separator' }, { role: 'toggleDevTools' }, { role: 'reload' }] as MenuItemConstructorOptions[])),
+      ],
+    },
+    {
+      label: 'Go',
+      submenu: [
+        cmd('Go to File...', MENU_COMMANDS.quickSwitcher),
+        { type: 'separator' },
+        cmd('Open Today\'s Daily Note', MENU_COMMANDS.openDaily),
+        cmd('Open Random Note', MENU_COMMANDS.randomNote),
       ],
     },
     {

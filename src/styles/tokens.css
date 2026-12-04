@@ -98,8 +98,12 @@
 
   /* Floating layers share one spec. */
 
-  /* Window layout */
-  --ribbon-width: 44px;
+  /* Window layout. The ribbon's size is fixed in shell.css so no theme can change it; these color it. */
+  --ribbon-icon: var(--text-muted);
+  --ribbon-icon-active: var(--text-normal);
+  --ribbon-indicator: var(--accent);
+  --ribbon-badge-bg: var(--accent);
+  --ribbon-badge-text: var(--on-accent);
   --tab-height: 38px;
   --header-height: 40px;
   --status-height: 24px;

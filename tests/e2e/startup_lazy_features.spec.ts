@@ -136,7 +136,7 @@ for (const v of VIEWS) {
   });
 }
 
-const LEFT_PANES = new Set(['search', 'bookmarks']);
+const LEFT_PANES = new Set(['search', 'bookmarks', 'tags']);
 const PANES = ['search', 'bookmarks', 'backlinks', 'outgoing-links', 'tags', 'outline', 'file-properties', 'all-properties', 'footnotes', 'calendar'];
 
 for (const pane of PANES) {

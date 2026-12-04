@@ -67,6 +67,8 @@ export interface PaneDefinition {
   /** Sort order within the sidebar's tab strip. Lower comes first. */
   order?: number;
   component: () => JSX.Element;
+  /** A count for the ribbon's view button, read reactively; null or 0 shows none. */
+  badge?: () => number | null;
 }
 
 export interface RibbonAction {

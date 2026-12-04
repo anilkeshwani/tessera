@@ -21,7 +21,6 @@ export const randomNoteFeature: Feature = {
   setup(app) {
     const offs = [
       app.commands.register({ id: 'random-note:open', name: 'Random note: Open random note', icon: 'dices', run: () => openRandomNote(app) }),
-      app.workspace.registerRibbonAction({ id: 'random-note:open', title: 'Open random note', icon: 'dices', order: 60, onClick: () => openRandomNote(app) }),
     ];
     return () => offs.forEach((o) => o());
   },

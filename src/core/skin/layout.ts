@@ -7,8 +7,6 @@
  * select on them, and behavior modules read them through `layoutValue` and `watchLayout`.
  */
 export const LAYOUT_OPTIONS = {
-  /** The icon strip at the window's left edge. 'hidden' moves its actions into the sidebar header. */
-  ribbon: ['show', 'hidden'],
   /** 'notes' sets footnotes, properties and citations in a column beside the text. */
   margin: ['off', 'notes'],
   /** 'concordance' aligns the matched term of every search hit in one column. */

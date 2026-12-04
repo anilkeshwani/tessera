@@ -390,7 +390,8 @@ test.describe('behavior in the real window', () => {
       Commit: 'git:commit', 'Commit All': 'git:commit-all', 'Amend Last Commit': 'git:amend', 'Stage All Changes': 'git:stage-all', 'Unstage All Changes': 'git:unstage-all',
       Pull: 'git:pull', 'Pull (Rebase)': 'git:pull-rebase', Push: 'git:push', Sync: 'git:sync', Fetch: 'git:fetch', 'Checkout to...': 'git:checkout',
       'Create Branch...': 'git:create-branch', Stash: 'git:stash', 'Pop Latest Stash': 'git:stash-pop-latest', 'Show History': 'git:show-history',
-      'Open All Changes': 'git:open-all-changes', 'Source Control': 'git:open',
+      'Open All Changes': 'git:open-all-changes', 'Source Control': 'git:open', 'Open Random Note': 'random-note:open',
+      'Manage Workspace Layouts...': 'app:manage-workspaces',
     };
     // Git items need a repository (and some open dialogs); tests/e2e-electron/git_source_control.spec.ts runs them in one.
     const skip = new Set(['Switch Vault...', ...Object.keys(expected).filter((k) => expected[k].startsWith('git:'))]);

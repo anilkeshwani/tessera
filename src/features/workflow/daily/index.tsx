@@ -47,7 +47,6 @@ export const dailyNotesFeature: Feature = {
     cmd('open-next', 'Open next daily note', () => openRelative(app, 1), 'chevron-right');
     offs.push(
       ...registerPeriodCommands(app),
-      app.workspace.registerRibbonAction({ id: 'daily-notes:open', title: "Open today's daily note", icon: 'calendar', order: 20, onClick: () => void openDailyNote(app) }),
       app.workspace.registerPane({ id: 'calendar', title: 'Calendar', icon: 'calendar-days', side: 'right', order: 30, component: () => <CalendarPane app={app} /> }),
       app.workspace.registerSettingsTab({ id: 'daily-notes', title: 'Periodic notes', icon: 'calendar', section: 'features', order: 10, component: () => <PeriodicSettings app={app} /> }),
     );

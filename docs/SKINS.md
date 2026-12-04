@@ -36,7 +36,7 @@ Everything in the manifest's `tessera` block is Tessera-only. Obsidian ignores i
   "version": "1.0.0",
   "author": "Tessera",
   "tessera": {
-    "layout": { "ribbon": "hidden", "margin": "notes", "recede": "on" },
+    "layout": { "margin": "notes", "recede": "on" },
     "fonts": ["Newsreader", "JetBrains Mono"],
     "modes": ["light", "dark"]
   }
@@ -53,7 +53,6 @@ The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layou
 
 | Option | Values | Behavior | Built-in skin settings |
 | --- | --- | --- | --- |
-| `ribbon` | `show`, `hidden` | `hidden` moves ribbon actions into the sidebar header | Editorial and Instrument: `hidden` |
 | `margin` | `off`, `notes` | `notes` places footnotes and properties beside the text when the pane is wide enough | Editorial: `notes` |
 | `searchResults` | `snippets`, `concordance` | `concordance` aligns search matches in one column | Editorial: `concordance` |
 | `recede` | `off`, `on` | Fades the surrounding interface while you type | Editorial: `on` |
@@ -72,7 +71,9 @@ The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layou
 
 Every option works with every theme, including the default theme and Obsidian themes.
 
-The sidebar mounts the vault name and note count while any layout option has a non-default value. A skin shows the title through `--vault-title-display`, for example `flex` or `block`. The ribbon can remain visible.
+The ribbon is not a layout option. It shows the same items at the same size and place in every theme and skin; a skin can only recolor it (see [Ribbon](#ribbon)). A saved `ribbon` value from an earlier version is ignored, in the manifest, the user's overrides and the cached launch layout. The user can still hide it with the "Show ribbon" setting.
+
+The sidebar mounts the vault name and note count while any layout option has a non-default value. A skin shows the title through `--vault-title-display`, for example `flex` or `block`.
 
 Live preview numbers footnote references in first-reference order, including inline footnotes. Numbering is a general editor feature and does not require margin notes or a skin.
 
@@ -140,9 +141,23 @@ These tokens control workspace surfaces, navigation type, the readout band and k
 | `--recede-opacity-reduced` | `0.5` | Interface opacity with reduced motion |
 | `--recede-margin-opacity-reduced` | `0.7` | Margin-note opacity with reduced motion |
 
+### Ribbon
+
+The ribbon is the view switcher at the window's left edge: the sidebar toggle, one button per left sidebar view (Files, Search, Bookmarks, Tags, Source control in the desktop app, then plugin views), Graph view, plugin actions and the Manage menu. Its width (48 px), button height (40 px), icon size (20 px) and spacing are fixed in `src/styles/shell.css` on `.ws-root`, so no theme changes them. These tokens recolor it:
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--ribbon-icon` | `var(--text-muted)` | Icon color |
+| `--ribbon-icon-active` | `var(--text-normal)` | Icon color of the shown view and of a hovered button |
+| `--ribbon-indicator` | `var(--accent)` | The bar at the leading edge of the shown view |
+| `--ribbon-badge-bg` | `var(--accent)` | Count badge background, such as Source control's changed files |
+| `--ribbon-badge-text` | `var(--on-accent)` | Count badge text |
+
+The ribbon sits on `--chrome-bg`. The built-in skins keep the defaults.
+
 ### Sidebar and vault title
 
-Mode-bar tokens apply with `ribbon: hidden`; `--mode-bar-clear` also controls header clearance with the ribbon shown. Pane-tab tokens also style ordinary sidebar tabs. The vault title requires a non-default layout option and a visible `--vault-title-display` value.
+Pane-tab tokens style the sidebar tabs, which show on the right and, with the ribbon hidden, on the left. With the ribbon shown, the left sidebar head names the shown view. The vault title requires a non-default layout option and a visible `--vault-title-display` value.
 
 | Token | Default | What it does |
 | --- | --- | --- |
@@ -155,20 +170,7 @@ Mode-bar tokens apply with `ribbon: hidden`; `--mode-bar-clear` also controls he
 | `--tree-folder-style` | `normal` | Folder-name font style |
 | `--tree-folder-weight` | `var(--font-weight-medium)` | Folder-name font weight |
 | `--tree-folder-color` | `var(--text-normal)` | Folder-name color |
-| `--mode-bar-icons` | `inline-flex` | Mode-bar icon visibility; narrow segments hide icons with `--mode-bar-container: inline-size` |
-| `--mode-bar-segment-min` | `56px` | Minimum mode-bar segment width |
-| `--mode-bar-font` | `var(--font-interface)` | Mode-bar label font |
-| `--mode-bar-font-size` | `var(--font-size-ui-small)` | Mode-bar label size |
-| `--mode-bar-text` | `var(--text-muted)` | Mode-bar label color |
-| `--mode-bar-text-active` | `var(--text-normal)` | Active and hovered label color |
-| `--mode-bar-rule` | `var(--divider)` | Divider color between segments |
-| `--mode-bar-active-bg` | `var(--tile-bg)` | Active segment background |
-| `--mode-bar-active-mark` | `transparent` | Active segment underline color |
-| `--mode-bar-flex` | `1 0 auto` | Segment flex sizing |
-| `--mode-bar-container` | `normal` | Segment container type; `inline-size` enables responsive icons |
-| `--mode-bar-inset` | `0px` | Left header inset; macOS traffic-light clearance can override it |
-| `--mode-bar-clear` | `1` | Multiplier for the sidebar header's macOS traffic-light clearance; `0` disables that clearance |
-| `--mode-bar-gap` | `0px` | Gap between mode-bar segments |
+| `--sidebar-head-clear` | `1` | Multiplier for the left sidebar head's macOS traffic-light clearance; `0` means the vault title sits above the head, so the head and title start at the ribbon's edge instead |
 | `--traffic-light-band` | `36px` | Height reserved above the vault title for macOS traffic lights |
 | `--pane-tab-min-width` | `0px` | Minimum sidebar tab width |
 | `--pane-tab-active-bg` | `var(--tile-bg)` | Active sidebar tab background |
@@ -183,7 +185,7 @@ Mode-bar tokens apply with `ribbon: hidden`; `--mode-bar-clear` also controls he
 | `--vault-title-color` | `var(--text-normal)` | Vault-name color |
 | `--vault-title-pad` | `var(--space-2) var(--space-5) var(--space-3)` | Title padding |
 | `--vault-title-rule` | `0 solid transparent` | Rule below the title |
-| `--vault-title-pad-left` | `var(--space-5)` with the ribbon hidden; `var(--space-4)` with it shown | Left title padding on macOS; a visible ribbon also imposes a minimum to clear its column |
+| `--vault-title-pad-left` | `var(--space-5)` with the ribbon hidden; `var(--space-4)` with it shown | Left title padding on macOS |
 | `--vault-title-clear` | `1` | Multiplier for macOS traffic-light clearance; `0` disables that clearance |
 | `--vault-head-order` | `0` | Sidebar header order; `-1` places it above the vault title |
 | `--vault-meta-margin` | `var(--space-1) 0 0` | Note-count margin |

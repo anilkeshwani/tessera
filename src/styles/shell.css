@@ -32,12 +32,12 @@
   padding-right: var(--grout);
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-ribbon {
+.hide-ribbon .ws-ribbon {
   display: none;
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .left-collapsed .ws-main,
-:is(.hide-ribbon, [data-layout-ribbon='hidden']).left-collapsed .ws-main {
+.hide-ribbon .left-collapsed .ws-main,
+.hide-ribbon.left-collapsed .ws-main {
   padding-left: var(--grout);
 }
 
@@ -496,44 +496,168 @@
   padding-right: calc(var(--hit-target) + var(--space-3));
 }
 
-/* Ribbon */
+/*
+ * Ribbon: the view switcher at the window's left edge. Its geometry is declared on .ws-root, below any
+ * theme's :root or body rules, so every theme and skin draws the same items at the same size and
+ * place; themes only recolor it through the --ribbon-* color tokens.
+ */
+.ws-root {
+  --ribbon-width: 48px;
+  --ribbon-item-height: 40px;
+  --ribbon-pad-top: 6px;
+  --ribbon-pad-bottom: 8px;
+  --ribbon-tile-inset: 2px 6px;
+  --ribbon-tile-radius: 8px;
+  --ribbon-group-gap: 6px;
+  --ribbon-rule-inset: 12px;
+  --ribbon-rule-width: 1px;
+  --ribbon-indicator-width: 2px;
+  --ribbon-indicator-inset: 8px;
+  --ribbon-badge-size: 16px;
+  --ribbon-badge-pad: 4px;
+  --ribbon-badge-offset: 3px;
+  --ribbon-badge-inset: 4px;
+  --ribbon-badge-font: 10px;
+}
+
 .ws-ribbon {
   flex: none;
+  box-sizing: border-box;
   width: var(--ribbon-width);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: var(--grout) 0 var(--space-2);
-  gap: var(--space-0-5);
+  padding: var(--ribbon-pad-top) 0 var(--ribbon-pad-bottom);
+  overflow: hidden;
 }
 
-.ws-ribbon-top {
-  flex: none;
-  height: calc(var(--chrome-header-height) + 2 * var(--border-width));
-  display: flex;
-  align-items: center;
-}
-
-.ws-ribbon-actions,
+.ws-ribbon-top,
+.ws-ribbon-group,
 .ws-ribbon-bottom {
+  flex: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
 }
 
-.ws-ribbon-actions {
-  padding-top: var(--space-1);
+.ws-ribbon-views {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: var(--ribbon-group-gap);
+  /* Many plugin views on a short window scroll here, so the gear stays in reach. */
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .ws-ribbon-bottom {
   margin-top: auto;
 }
 
-.ws-ribbon .icon-btn {
-  width: var(--hit-target-l);
-  height: var(--hit-target-l);
-  border-radius: var(--radius-m);
+.ws-ribbon-sep {
+  flex: none;
+  height: var(--ribbon-rule-width);
+  margin: var(--ribbon-group-gap) var(--ribbon-rule-inset);
+  background: var(--divider);
+}
+
+.ws-ribbon-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--ribbon-item-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ribbon-icon);
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+/* The hover and focus tile sits inside the full-width hit target. */
+.ws-ribbon-btn::before {
+  content: '';
+  position: absolute;
+  inset: var(--ribbon-tile-inset);
+  border-radius: var(--ribbon-tile-radius);
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.ws-ribbon-btn > .icon {
+  position: relative;
+}
+
+.ws-ribbon-btn:hover {
+  color: var(--ribbon-icon-active);
+}
+
+.ws-ribbon-btn:hover::before {
+  background: var(--bg-hover);
+}
+
+.ws-ribbon-btn:active::before {
+  background: var(--bg-active);
+}
+
+.ws-ribbon-btn.is-selected {
+  color: var(--ribbon-icon-active);
+}
+
+.ws-ribbon-btn.is-selected::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--ribbon-indicator-inset);
+  bottom: var(--ribbon-indicator-inset);
+  width: var(--ribbon-indicator-width);
+  border-radius: 0 var(--ribbon-indicator-width) var(--ribbon-indicator-width) 0;
+  background: var(--ribbon-indicator);
+}
+
+.ws-ribbon-btn:focus-visible {
+  outline: none;
+}
+
+.ws-ribbon-btn:focus-visible::before {
+  box-shadow: var(--focus-ring);
+}
+
+.ws-ribbon-badge {
+  position: absolute;
+  top: var(--ribbon-badge-offset);
+  /* Anchored to the right edge so a wide count such as 99+ grows inward and stays inside the column. */
+  right: var(--ribbon-badge-inset);
+  box-sizing: border-box;
+  min-width: var(--ribbon-badge-size);
+  height: var(--ribbon-badge-size);
+  padding: 0 var(--ribbon-badge-pad);
+  border-radius: var(--ribbon-badge-size);
+  background: var(--ribbon-badge-bg);
+  color: var(--ribbon-badge-text);
+  font: var(--font-weight-strong) var(--ribbon-badge-font) / var(--ribbon-badge-size) var(--font-interface);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* The ribbon names the left view, so the left head shows its title; with the ribbon hidden the tabs come back. */
+.ws-sidebar-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not(.ws-sidebar-title)),
+.hide-ribbon .ws-sidebar.is-left .ws-sidebar-title {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-ribbon-btn,
+  .ws-ribbon-btn::before {
+    transition: none;
+  }
 }
 
 /* Sidebars */
@@ -751,7 +875,7 @@
  * macOS Electron: room for the traffic lights and a draggable title region. The lights sit at
  * (16, 18), centered on the 38 px header band, and end near x = 70, so the first control in the
  * top-left header starts past them at x = 78.
- * `.is-electron-mac` is on <body>; `.hide-ribbon`, `[data-layout-ribbon]` and `.is-fullscreen` are on <html>.
+ * `.is-electron-mac` is on <body>; `.hide-ribbon` and `.is-fullscreen` are on <html>.
  */
 .is-electron-mac {
   --traffic-light-inset: 78px;
@@ -764,7 +888,7 @@
   -webkit-app-region: drag;
 }
 
-.is-electron-mac .ws-ribbon .icon-btn,
+.is-electron-mac .ws-ribbon-btn,
 .is-electron-mac .ws-sidebar-head .icon-btn,
 .is-electron-mac .ws-sidebar-head .ws-pane-title,
 .is-electron-mac .ws-tab,
@@ -791,7 +915,7 @@
   padding-left: calc(var(--traffic-light-inset) - var(--ribbon-width));
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+.hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
   padding-left: calc(var(--traffic-light-inset) + var(--hit-target) + var(--space-1-5));
 }
 
@@ -799,25 +923,25 @@
  * With the ribbon shown and the left sidebar open, the left card reaches under the ribbon so the
  * traffic lights sit inside the card, as in native macOS sidebars, instead of straddling its edge.
  */
-html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-root:not(.left-collapsed) .ws-ribbon {
+html:not(.hide-ribbon) .is-electron-mac .ws-root:not(.left-collapsed) .ws-ribbon {
   position: relative;
   z-index: var(--z-raised);
 }
 
-html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left:not(.is-collapsed) {
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left:not(.is-collapsed) {
   overflow: visible;
 }
 
-html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-inner {
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-inner {
   margin-left: calc(var(--grout) - var(--ribbon-width));
   width: calc(var(--sb-w, 272px) + var(--ribbon-width) - 2 * var(--grout));
 }
 
-html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
   padding-left: calc(var(--traffic-light-inset) - var(--grout));
 }
 
-html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
   margin-left: calc(var(--ribbon-width) - var(--grout) - var(--border-width));
   border-left: var(--border-width) solid var(--divider);
 }
@@ -836,11 +960,11 @@ html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sideb
 }
 
 /* In fullscreen the ribbon's toggle returns to the header row, so the card's head starts past the ribbon. */
-html.is-fullscreen:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+html.is-fullscreen:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
   padding-left: calc(var(--ribbon-width) - var(--grout) + var(--space-1-5));
 }
 
-.is-fullscreen:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+.is-fullscreen.hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
   padding-left: calc(var(--hit-target) + var(--space-3));
 }
 
@@ -850,24 +974,24 @@ html.is-fullscreen:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron
   display: none;
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-sidebar.is-left .ws-sidebar-collapse {
+.hide-ribbon .ws-sidebar.is-left .ws-sidebar-collapse {
   display: flex;
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-left-toggle {
+.hide-ribbon .ws-left-toggle {
   display: flex;
   left: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-left-toggle {
+.hide-ribbon .is-electron-mac .ws-left-toggle {
   left: var(--traffic-light-inset);
 }
 
-.is-fullscreen:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-left-toggle {
+.is-fullscreen.hide-ribbon .is-electron-mac .ws-left-toggle {
   left: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
-:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-group.is-top-left .ws-tabstrip {
+.hide-ribbon .ws-group.is-top-left .ws-tabstrip {
   padding-left: calc(var(--hit-target) + var(--space-3));
 }
 

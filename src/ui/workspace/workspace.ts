@@ -633,6 +633,12 @@ export class WorkspaceImpl implements Workspace {
     return this.panes.list().filter((p) => p.side === side).sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
   }
 
+  /** The pane a sidebar shows: the stored choice while it is still on that side, else the first. */
+  shownPane(side: 'left' | 'right'): PaneDefinition | null {
+    const panes = this.sidePanes(side);
+    return panes.find((p) => p.id === this.sidebars[side].active) ?? panes[0] ?? null;
+  }
+
   // Vault events
 
   /** Keeps tabs and recents in step with renames and deletions. */

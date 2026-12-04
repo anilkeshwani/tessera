@@ -109,7 +109,6 @@ export const workspacesFeature: Feature = {
       app.commands.register({ id: 'workspaces:save', name: 'Workspaces: Save workspace layout', icon: 'save', run: () => saveLayoutAs(app) }),
       app.commands.register({ id: 'workspaces:load', name: 'Workspaces: Load workspace layout', icon: 'layout-dashboard', run: () => loadLayoutPicker(app) }),
       app.commands.register({ id: 'workspaces:manage', name: 'Workspaces: Manage workspace layouts', icon: 'layout-list', run: manage }),
-      app.workspace.registerRibbonAction({ id: 'workspaces:load', title: 'Manage workspace layouts', icon: 'layout-dashboard', order: 70, onClick: manage }),
     ];
     return () => offs.forEach((o) => o());
   },

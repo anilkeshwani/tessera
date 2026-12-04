@@ -150,4 +150,22 @@ describe('lazyFeature', () => {
     expect(load).toHaveBeenCalledTimes(2);
     expect(log).toEqual(['setup', 'run']);
   });
+
+  test('a pane stub reads its ribbon badge from the real pane once it loads', async () => {
+    const { app, panes } = fakeApp();
+    const real: Feature = {
+      ...meta,
+      setup: (a) => {
+        const offs = [
+          a.workspace.registerPane({ id: 'demo-pane', title: 'Demo', icon: 'file', side: 'left', badge: () => 7, component: () => null as never }),
+          a.commands.register({ id: 'demo:run', name: 'Demo: run', run: () => {} }),
+        ];
+        return () => offs.forEach((o) => o());
+      },
+    };
+    createRoot(() => lazyFeature(meta, async () => real, { commands: [{ id: 'demo:run', name: 'Demo: run' }], panes: [{ id: 'demo-pane', title: 'Demo', icon: 'file', side: 'left' }] }).setup(app));
+    expect(panes.get('demo-pane').badge()).toBeNull();
+    await app.commands.get('demo:run')!.run!();
+    expect(panes.get('demo-pane').badge()).toBe(7);
+  });
 });
