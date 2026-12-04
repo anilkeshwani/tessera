@@ -1,5 +1,6 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
+import { folderNote } from '@/core/folderNotes';
 import { loadBases, loadCanvas, parseLinktext, parseMarkdown, resolveSubpath } from '@/editor/deps';
 import { openDocs } from '@/editor/doc/openDocs';
 import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
@@ -68,7 +69,29 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
 
   const run = async (): Promise<void> => {
     const { path, subpath } = parseLinktext(linktext);
-    const target = path ? app.metadata.resolve(path, sourcePath) : sourcePath;
+    let target = path ? app.metadata.resolve(path, sourcePath) : sourcePath;
+    if (target && app.vault.get(target)?.isFolder) {
+      const note = folderNote(app.vault, app.settings.store.files, target);
+      if (note) target = note;
+      else {
+        const children = app.vault.childrenOf(target);
+        const list = el(doc, 'ul', 'md-folder-children');
+        for (const entry of children.slice(0, 12)) {
+          const item = el(doc, 'li');
+          const link = el(doc, 'a', 'internal-link', entry.isFolder ? `${entry.name}/` : entry.stem);
+          const href = entry.path + (entry.isFolder ? '/' : '');
+          link.setAttribute('href', href);
+          link.dataset.href = href;
+          if (!opts.static) openOnClick(app, link, href, sourcePath);
+          item.append(link);
+          list.append(item);
+        }
+        container.replaceChildren(list);
+        if (!children.length) container.append(el(doc, 'p', '', 'This folder is empty.'));
+        if (children.length > 12) container.append(el(doc, 'p', '', `${children.length - 12} more items`));
+        return;
+      }
+    }
     const display = opts.alias && !parseEmbedSize(opts.alias) ? opts.alias : wikilinkDisplay(parseWikilinkInner(linktext));
     container.classList.add('internal-embed');
     if (!target) {

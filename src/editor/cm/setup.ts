@@ -25,6 +25,7 @@ import { liveContext, type LiveContext } from '../live/context';
 import { livePreview, sourceCodeLines, sourceLinkClicks } from '../live';
 import { editorCompletionSources } from '../complete/sources';
 import { searchPanel } from './searchPanel';
+import { lucideIcon } from '../render/icons';
 
 /**
  * CodeMirror actions that are Tessera commands (or moved to other keys), so their CodeMirror key
@@ -168,7 +169,7 @@ export function createExtensions(app: App | null, ctx: LiveContext, settings: Se
     highlightSelectionMatches(),
     EditorView.lineWrapping,
     search({ top: true, createPanel: searchPanel }),
-    app ? autocompletion({ override: editorCompletionSources(app), icons: false, activateOnTypingDelay: 50 }) : [],
+    app ? autocompletion({ override: editorCompletionSources(app), icons: false, activateOnTypingDelay: 50, addToOptions: [{ position: 20, render: (completion) => completion.type === 'folder' ? lucideIcon('folder') : null }] }) : [],
     wrapSelection,
     pasteHandling(),
     Prec.high(

@@ -7,6 +7,7 @@ import { editorCommands } from './commands';
 import { WordCount } from './status/WordCount';
 import type { EditorFeatureContext, EditorStats } from './view/context';
 import { stem } from '@/core/path';
+import { FolderNoteHeader } from './view/FolderNoteHeader';
 import './editor-styles';
 
 export { renderMarkdown, markdownToHtml } from './render/render';
@@ -29,6 +30,10 @@ export const markdownFeature: Feature = {
     setOpenDocs(app, fx.docs);
 
     offs.push(
+      app.workspace.registerHeaderItem({
+        id: 'folder-note',
+        component: (props) => createComponent(FolderNoteHeader, { app, leaf: props.leaf }),
+      }),
       app.workspace.registerView({
         type: 'markdown',
         extensions: ['md', 'markdown'],

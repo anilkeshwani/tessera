@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { App, Feature } from '@/core/app';
+import { folderNote, hiddenFolderNote } from '@/core/folderNotes';
 import { dirname, IMAGE_EXTS, isInside, joinPath } from '@/core/path';
 import { EXPLORER_ORDER_FILE } from '@/core/settings';
 import type { VaultEntry } from '@/core/vault';
@@ -10,10 +11,10 @@ import { IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList, type VirtualListHandle } from '@/ui/primitives/VirtualList';
 import { PATHS_MIME } from '@/ui/shell/Layout';
-import { copyText, hk, wsOf } from '@/ui/shell/leafMenu';
+import { wsOf } from '@/ui/shell/leafMenu';
 import type { UiImpl } from '@/ui/primitives/ui';
 import {
-  deletePaths, displayName, duplicate, importFiles, moveInto, newFolder, newNote, pickFolderAndMove, revealInOs,
+  deletePaths, displayName, importFiles, moveInto, newFolder, newNote,
 } from './fileActions';
 import type { ManualOrder } from './explorerManual';
 import { sorter, type SortKey } from './explorerSort';
@@ -24,6 +25,7 @@ import { buildStickyModel, computeStickyStack, MAX_STICKY } from './stickyFolder
 interface Row {
   entry: VaultEntry;
   depth: number;
+  note: string | null;
 }
 
 const AUDIO = new Set(['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac']);
@@ -57,11 +59,6 @@ function loadNameLib(): void {
     nameLib = m;
     setNameLibReady(true);
   });
-}
-
-/** Shortcut text for a menu: the glyph form on macOS, the spelled form elsewhere. */
-function hot(app: App, mac: string, other: string): string {
-  return app.platform.isMac ? mac : other;
 }
 
 interface SavedExplorer {
@@ -151,10 +148,13 @@ function createExplorerState(app: App) {
     const out: Row[] = [];
     const next = new Map<string, Row>();
     const walk = (folder: string, depth: number) => {
+      const hidden = app.settings.store.files.hideFolderNote !== false ? folderNote(app.vault, app.settings.store.files, folder) : null;
       const kids = man ? man.sorted(folder, app.vault.childrenOf(folder)) : app.vault.childrenOf(folder).sort(cmp);
       for (const e of kids) {
+        if (e.path === hidden) continue;
+        const note = e.isFolder ? folderNote(app.vault, app.settings.store.files, e.path) : null;
         const prev = rowCache.get(e.path);
-        const row = prev && prev.entry === e && prev.depth === depth ? prev : { entry: e, depth };
+        const row = prev && prev.entry === e && prev.depth === depth && prev.note === note ? prev : { entry: e, depth, note };
         next.set(e.path, row);
         out.push(row);
         if (e.isFolder && ex.has(e.path)) walk(e.path, depth + 1);
@@ -181,6 +181,7 @@ function createExplorerState(app: App) {
   };
 
   const reveal = (path: string, scroll: 'auto' | 'center' | false = 'center') => {
+    if (hiddenFolderNote(app.vault, app.settings.store.files, path)) path = dirname(path);
     expandTo(path);
     setSelected(new Set([path]));
     setFocused(path);
@@ -247,55 +248,16 @@ function targetFolder(app: App, st: ExplorerState): string {
   return e.isFolder ? e.path : dirname(e.path);
 }
 
-/** Groups, in order: open, create, change, features' items, copy and reveal, delete. */
-function explorerMenu(app: App, st: ExplorerState, entry: VaultEntry): MenuItem[] {
-  const sel = st.selected();
-  const paths = sel.has(entry.path) && sel.size > 1 ? [...sel] : [entry.path];
-  const multi = paths.length > 1;
-  const folder = entry.isFolder ? entry.path : dirname(entry.path);
-  const reveal = revealInOs(app, entry.path);
-  const groups: MenuItem[][] = [];
-  if (!entry.isFolder && !multi) {
-    groups.push([
-      { label: 'Open in new tab', icon: 'file-plus', hotkey: hot(app, '\u2318\u21b5', 'Ctrl+Enter'), onClick: () => void app.workspace.openFile(entry.path, { target: 'tab' }) },
-      { label: 'Open to the right', icon: 'columns-2', hotkey: hot(app, '\u2318\u2325\u21b5', 'Ctrl+Alt+Enter'), onClick: () => void app.workspace.openFile(entry.path, { target: 'split-right' }) },
-    ]);
-  }
-  if (!multi) {
-    groups.push([
-      { label: 'New note', icon: 'square-pen', onClick: () => void newNoteHere(app, st, folder) },
-      { label: 'New folder', icon: 'folder-plus', onClick: () => void createFolderInline(app, st, folder) },
-    ]);
-    groups.push([
-      { label: 'Rename', icon: 'pencil', hotkey: 'F2', onClick: () => st.setRenaming(entry.path) },
-      { label: 'Duplicate', icon: 'copy', onClick: () => void duplicate(app, entry.path) },
-      { label: 'Move to...', icon: 'folder-input', onClick: () => pickFolderAndMove(app, paths) },
-    ]);
-  } else {
-    groups.push([{ label: `Move ${paths.length} items to...`, icon: 'folder-input', onClick: () => pickFolderAndMove(app, paths) }]);
-  }
-  groups.push(wsOf(app).fileMenuItems(paths));
-  if (!multi) {
-    const out: MenuItem[] = [{ label: 'Copy path', icon: 'clipboard', hotkey: hk(app, 'app:copy-path'), onClick: () => void copyText(app, entry.path, 'Path copied') }];
-    if (reveal) out.push({ label: app.platform.isMac ? 'Reveal in Finder' : 'Show in system explorer', icon: 'external-link', hotkey: hk(app, 'app:reveal-in-finder'), onClick: reveal });
-    groups.push(out);
-  }
-  groups.push([{ label: multi ? `Delete ${paths.length} items` : 'Delete', icon: 'trash-2', danger: true, hotkey: hot(app, '\u2318\u232b', 'Del'), onClick: () => void deletePaths(app, paths) }]);
-  const items: MenuItem[] = [];
-  for (const g of groups.filter((x) => x.length)) {
-    if (items.length) items.push({ type: 'separator' });
-    items.push(...g);
-  }
-  return items;
-}
+const showExplorerMenu = (...args: Parameters<typeof import('./explorerMenu').showExplorerMenu>) =>
+  import('./explorerMenu').then((m) => m.showExplorerMenu(...args));
 
 /** Creates a note in `folder` and makes sure the explorer shows it, selected, even when auto-reveal is off. */
-async function newNoteHere(app: App, st: ExplorerState, folder: string): Promise<void> {
+export async function newNoteHere(app: App, st: ExplorerState, folder: string): Promise<void> {
   const e = await newNote(app, folder);
   if (e) st.reveal(e.path);
 }
 
-async function createFolderInline(app: App, st: ExplorerState, parent: string) {
+export async function createFolderInline(app: App, st: ExplorerState, parent: string) {
   const e = await newFolder(app, parent);
   if (!e) return;
   st.reveal(e.path);
@@ -314,7 +276,7 @@ function ExplorerRow(props: {
   const app = props.app;
   const st = props.st;
   const e = () => props.row.entry;
-  const active = () => app.workspace.activeFile() === e().path;
+  const active = () => app.workspace.activeFile() === (props.row.note ?? e().path);
   const isSel = () => st.selected().has(e().path);
   const isOpen = () => st.expanded().has(e().path);
   const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '';
@@ -341,20 +303,20 @@ function ExplorerRow(props: {
     setSplit(nameEl && width > 0 ? nameLib!.splitName(full, width - 1, nameLib!.measurerFor(nameEl)) : null);
   });
   // Folder item count, recomputed when the tree rebuilds; only visible rows pay for it.
-  const count = createMemo(() => (e().isFolder ? (st.rows(), app.vault.childrenOf(e().path).length) : 0));
+  const count = createMemo(() => (e().isFolder ? (st.rows(), app.vault.childrenOf(e().path).length - (props.row.note && app.settings.store.files.hideFolderNote !== false ? 1 : 0)) : 0));
 
-  const open = () => {
-    if (e().isFolder) {
+  const open = (expand = false) => {
+    if (e().isFolder && (expand || !props.row.note)) {
       st.toggle(e().path);
       if (props.sticky) props.onStickyToggle?.(e().path);
       return;
     }
-    void app.workspace.openFile(e().path, { origin: 'explorer' });
+    void app.workspace.openFile(props.row.note ?? e().path, { origin: 'explorer' });
   };
 
   const menu = (at: MouseEvent | { x: number; y: number }) => {
-    if (!st.selected().has(e().path)) st.select(e().path, 'single');
-    (app.ui as UiImpl).menu(explorerMenu(app, st, e()), at, e().name);
+    if (at instanceof MouseEvent) at.preventDefault();
+    void showExplorerMenu(app, st, e(), at);
   };
 
   const press = longPress((p) => menu(p));
@@ -365,6 +327,7 @@ function ExplorerRow(props: {
       classList={{
         'is-sticky': props.sticky,
         'is-folder': e().isFolder,
+        'has-folder-note': !!props.row.note,
         'is-active': active(),
         'is-selected': isSel(),
         'is-focused': st.focused() === e().path,
@@ -375,6 +338,7 @@ function ExplorerRow(props: {
       aria-level={props.row.depth + 1}
       aria-expanded={e().isFolder ? isOpen() : undefined}
       aria-selected={isSel()}
+      aria-label={props.row.note ? `${e().name}, folder note` : undefined}
       data-path={e().path}
       draggable={st.renaming() !== e().path}
       title={long() ? name() : undefined}
@@ -382,9 +346,9 @@ function ExplorerRow(props: {
         if (st.renaming() === e().path) return;
         if (ev.shiftKey) return st.select(e().path, 'range');
         // Mod-click opens a file in a new tab (Mod-Alt to the right); Alt-click toggles selection.
-        if ((ev.metaKey || ev.ctrlKey) && !e().isFolder) {
+        if ((ev.metaKey || ev.ctrlKey) && (!e().isFolder || props.row.note)) {
           st.select(e().path, 'single');
-          return void app.workspace.openFile(e().path, { target: ev.altKey ? 'split-right' : 'tab' });
+          return void app.workspace.openFile(props.row.note ?? e().path, { target: ev.altKey ? 'split-right' : 'tab' });
         }
         if (ev.metaKey || ev.ctrlKey || ev.altKey) return st.select(e().path, 'toggle');
         st.select(e().path, 'single');
@@ -406,11 +370,19 @@ function ExplorerRow(props: {
       }}
     >
       <span class="fx-indent" />
-      <span class="fx-chevron">
-        <Show when={e().isFolder}>
+      <Show when={e().isFolder} fallback={<span class="fx-chevron" />}>
+        <button type="button" class="fx-chevron fx-folder-toggle" tabIndex={props.sticky ? -1 : 0}
+          aria-label={`${isOpen() ? 'Collapse' : 'Expand'} ${e().name}`}
+          onFocus={() => st.setFocused(e().path)}
+          onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') ev.stopPropagation(); }}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            st.select(e().path, 'single');
+            open(true);
+          }}>
           <Icon name="chevron-right" size={14} strokeWidth={2} class={isOpen() ? 'is-open' : ''} />
-        </Show>
-      </span>
+        </button>
+      </Show>
       <Icon name={iconOf(e(), isOpen())} size={14} class="fx-icon" />
       <Show
         when={st.renaming() === e().path && !props.sticky}
@@ -456,7 +428,7 @@ function RenameInput(props: { app: App; st: ExplorerState; entry: VaultEntry }) 
     const dest = joinPath(dirname(e.path), newName);
     try {
       await props.app.files.rename(e.path, dest);
-      props.st.reveal(dest, false);
+      props.st.reveal(props.app.vault.exists(dest) ? dest : props.st.focused() ?? dest, false);
     } catch (err) {
       props.app.ui.notice(`Could not rename: ${(err as Error).message}`, { kind: 'error' });
     }
@@ -662,6 +634,13 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
     };
     const e = rows[i]?.entry;
     switch (ev.key) {
+      case 'ContextMenu':
+      case 'F10': {
+        if (!e || (ev.key === 'F10' && !ev.shiftKey)) return;
+        const rect = tree.querySelector<HTMLElement>('.fx-row.is-focused')?.getBoundingClientRect() ?? tree.getBoundingClientRect();
+        void showExplorerMenu(app, st, e, { x: rect.left, y: rect.bottom });
+        break;
+      }
       case 'ArrowDown': go(i + 1); break;
       case 'ArrowUp': go(i < 0 ? 0 : i - 1); break;
       case 'Home': go(0); break;
@@ -679,8 +658,8 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
         break;
       case 'Enter':
         if (!e) return;
-        if (e.isFolder) st.toggle(e.path);
-        else void app.workspace.openFile(e.path, { target: ev.metaKey || ev.ctrlKey ? (ev.altKey ? 'split-right' : 'tab') : 'current', origin: 'explorer' });
+        if (e.isFolder && !rows[i].note) st.toggle(e.path);
+        else void app.workspace.openFile(rows[i].note ?? e.path, { target: ev.metaKey || ev.ctrlKey ? (ev.altKey ? 'split-right' : 'tab') : 'current', origin: 'explorer' });
         break;
       case 'F2':
         if (e) st.setRenaming(e.path);
@@ -790,6 +769,7 @@ export const fileExplorerFeature: Feature = {
     const ws = wsOf(app);
     ws.revealInExplorer = (path) => {
       ws.revealPane('file-explorer');
+      if (app.vault.get(path)?.isFolder) st.toggle(path, true);
       st.reveal(path);
     };
     createEffect(

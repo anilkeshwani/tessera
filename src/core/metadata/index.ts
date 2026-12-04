@@ -1,7 +1,8 @@
 import { createStore, delMany, promisifyRequest, setMany, type UseStore } from 'idb-keyval';
 import { Emitter } from '../events';
 import { formatLink } from '../links';
-import { basename, dirname, isMarkdown, joinPath, normalizePath } from '../path';
+import { folderForNote } from '../folderNotes';
+import { basename, dirname, isMarkdown, joinPath, normalizePath, relativePath } from '../path';
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
 import type { ParseRequest, ParseResponse } from './indexer.worker';
@@ -228,7 +229,7 @@ function fileKey(path: string): string {
 }
 
 function linkKey(linkpath: string): string {
-  return stripMdExt(basename(linkpath.replace(/\\/g, '/')).toLowerCase().normalize('NFC'));
+  return stripMdExt(basename(linkpath.replace(/\\/g, '/').replace(/\/+$/, '')).toLowerCase().normalize('NFC'));
 }
 
 function folderDistance(a: string, b: string): number {
@@ -592,7 +593,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private apply(ev: QueuedEvent): void {
     const entry = ev[1];
-    if (entry.isFolder) return;
+    if (entry.isFolder) {
+      this.markKeyDirty(linkKey(entry.path));
+      if (ev[0] === 'rename') this.markKeyDirty(linkKey(ev[2]));
+      this.scheduleResolve();
+      return;
+    }
     switch (ev[0]) {
       case 'create':
         this.addFile(entry.path, true);
@@ -924,6 +930,28 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   resolve(linkpath: string, sourcePath: string): string | null {
+    if (!linkpath.trim().endsWith('/')) {
+      const file = this.resolveFile(linkpath, sourcePath);
+      if (file) return file;
+    }
+    const lp = linkpath.trim().replace(/\\/g, '/');
+    if (!lp) return null;
+    const exact = (p: string) => {
+      const e = this.vault.findCaseInsensitive(normalizePath(p));
+      return e?.isFolder ? e.path : null;
+    };
+    if (lp.startsWith('/')) return exact(lp);
+    if (lp.startsWith('./') || lp.startsWith('../')) return exact(joinPath(dirname(sourcePath), lp));
+    const lower = normalizePath(lp).toLowerCase();
+    const folders = this.vault.foldersNamed(basename(lower));
+    if (!folders) return null;
+    const direct = exact(lp) ?? exact(joinPath(dirname(sourcePath), lp));
+    if (direct) return direct;
+    const candidates = [...folders].filter((p) => p.toLowerCase() === lower || p.toLowerCase().endsWith('/' + lower));
+    return this.closest(candidates, sourcePath);
+  }
+
+  private resolveFile(linkpath: string, sourcePath: string): string | null {
     let lp = linkpath.trim().replace(/\\/g, '/');
     if (!lp) return null;
     lp = lp.normalize('NFC');
@@ -948,6 +976,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       });
       if (!list.length) return null;
     }
+    return this.closest(list, sourcePath);
+  }
+
+  private closest(list: string[], sourcePath: string): string | null {
+    if (!list.length) return null;
     if (list.length === 1) return list[0];
     const from = dirname(sourcePath);
     let best = list[0];
@@ -967,11 +1000,14 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   backlinks(path: string): Backlink[] {
     const out: Backlink[] = [];
-    for (const source of this.backIndex.get(path)?.keys() ?? []) {
+    const folder = folderForNote(this.vault, this.settings.store.files, path);
+    const sources = new Set(this.backIndex.get(path)?.keys());
+    if (folder) for (const source of this.backIndex.get(folder)?.keys() ?? []) sources.add(source);
+    for (const source of sources) {
       const cache = this.view(source);
       if (!cache) continue;
       // Link targets are resolved again here; storing them per link for every note cost memory.
-      const refs = this.refsOf(cache, source).filter(([, t]) => t === path).map(([ref]) => ref);
+      const refs = this.refsOf(cache, source).filter(([, t]) => t === path || (folder !== null && t === folder)).map(([ref]) => ref);
       if (refs.length) out.push({ source, refs });
     }
     return out;
@@ -1051,6 +1087,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   generateLink(targetPath: string, sourcePath: string, subpath?: string, alias?: string): string {
     const f = this.settings.store.files;
+    if (this.vault.get(normalizePath(targetPath))?.isFolder) {
+      const folder = normalizePath(targetPath);
+      const path = f.newLinkFormat === 'relative' ? relativePath(dirname(sourcePath), folder + '/') || './' : folder + '/';
+      return formatLink(path, sourcePath, { useWikilinks: f.useWikilinks, newLinkFormat: 'absolute' }, false, subpath, alias ?? (f.useWikilinks ? undefined : basename(folder)));
+    }
     const unique = (this.nameIndex.get(fileKey(targetPath))?.length ?? 0) <= 1;
     return formatLink(targetPath, sourcePath, { useWikilinks: f.useWikilinks, newLinkFormat: f.newLinkFormat }, unique, subpath, alias);
   }

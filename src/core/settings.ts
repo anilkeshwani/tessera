@@ -81,6 +81,10 @@ export interface Settings {
     showAllExtensions: boolean;
     /** Pin the open folders' rows to the top of the file explorer while scrolling inside them. */
     stickyFolders: boolean;
+    /** Missing values enable folder notes with the folder's name and hide the note row. */
+    folderNotes?: boolean;
+    folderNoteName?: 'folder' | 'index';
+    hideFolderNote?: boolean;
     /**
      * Where a plain click on a link in a note opens, and where one in the explorer opens. Missing means
      * "current"; the defaults are left out of DEFAULT_SETTINGS to keep the entry chunk small.

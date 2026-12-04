@@ -1,7 +1,7 @@
 import type { App } from '@/core/app';
 import { parseLinktext } from '@/editor/deps';
 import { platform } from '@/platform/platform';
-import { stem } from '@/core/path';
+import { basename, stem } from '@/core/path';
 import { renderLinkTarget } from './embed';
 import { lucideIcon } from './icons';
 import type { RenderHandle } from './types';
@@ -62,7 +62,7 @@ export function showHoverPreview(app: App, linktext: string, sourcePath: string,
   const title = doc.createElement('span');
   title.className = 'md-hover-card-title';
   const section = linkSubpath.replace(/^#\^?/, '').replace(/#/g, ' › ');
-  title.textContent = stem(target ?? '') + (section ? ` › ${section}` : '');
+  title.textContent = (target && app.vault.get(target)?.isFolder ? basename(target) : stem(target ?? '')) + (section ? ` › ${section}` : '');
   title.title = target ?? '';
   const open = doc.createElement('button');
   open.type = 'button';

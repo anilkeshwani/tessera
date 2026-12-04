@@ -56,6 +56,15 @@ export default function FilesTab(props: { app: App }) {
       </Pref>
 
       <SettingHeading>File explorer</SettingHeading>
+      <Pref app={app} group="files" key="folderNotes" fallback={true} name="Folder notes" description="Attach a Markdown note to each folder by its file name.">
+        <Toggle value={f().folderNotes !== false} onChange={(v) => s.set('files', 'folderNotes', v)} label="Folder notes" />
+      </Pref>
+      <Pref app={app} group="files" key="folderNoteName" fallback="folder" name="Folder note name" description="Uses existing files with this name. Changing this setting does not rename files.">
+        <Select value={f().folderNoteName ?? 'folder'} options={[{ value: 'folder', label: 'Folder name.md' }, { value: 'index', label: 'index.md' }]} onChange={(v) => s.set('files', 'folderNoteName', v)} aria-label="Folder note name" />
+      </Pref>
+      <Pref app={app} group="files" key="hideFolderNote" fallback={true} name="Hide the folder note in the file list" description="Open the note from the folder name. The file stays in the vault.">
+        <Toggle value={f().hideFolderNote !== false} onChange={(v) => s.set('files', 'hideFolderNote', v)} label="Hide the folder note in the file list" />
+      </Pref>
       <Pref app={app} group="files" key="showAllExtensions" name="Show all file extensions" description="Markdown files always hide their extension.">
         <Toggle value={f().showAllExtensions} onChange={(v) => s.set('files', 'showAllExtensions', v)} label="Show all file extensions" />
       </Pref>

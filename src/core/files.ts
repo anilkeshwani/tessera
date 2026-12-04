@@ -22,7 +22,7 @@ export interface FileManager {
    * moved note, its own relative links) when "always update links" is on.
    * Returns the number of files whose links were rewritten.
    */
-  rename(path: string, newPath: string): Promise<number>;
+  rename(path: string, newPath: string, opts?: { detachFolderNote?: boolean }): Promise<number>;
   /** Deletes using the configured trash mode, asking for confirmation when that setting is on. */
   delete(path: string): Promise<boolean>;
   /** Folder new notes go to, per settings, given the note the user is in. */
