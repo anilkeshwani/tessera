@@ -35,7 +35,7 @@ export const graphFeature: Feature = {
       }),
       app.workspace.registerView({
         type: 'localgraph',
-        icon: 'git-fork',
+        icon: 'local-graph',
         title: (s) => {
           const c = typeof s.state?.center === 'string' ? s.state.center : null;
           return c ? `Local graph of ${app.titles?.get()?.displayTitle(c) ?? c.replace(/^.*\//, '').replace(/\.md$/i, '')}` : 'Local graph';
@@ -55,7 +55,7 @@ export const graphFeature: Feature = {
       app.workspace.registerPane({
         id: 'localgraph',
         title: 'Local graph',
-        icon: 'git-fork',
+        icon: 'local-graph',
         side: 'right',
         order: 40,
         component: () => (
@@ -91,7 +91,7 @@ export const graphFeature: Feature = {
       app.commands.register({
         id: 'graph:open-local',
         name: 'Graph view: Open local graph',
-        icon: 'git-fork',
+        icon: 'local-graph',
         check: (checking) => {
           const file = app.workspace.activeFile();
           if (!file) return false;

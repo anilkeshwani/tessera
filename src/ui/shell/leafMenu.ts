@@ -46,7 +46,7 @@ export function leafMenu(app: App, leaf: Leaf): MenuItem[] {
     items.push(
       { label: 'Rename...', icon: 'pencil', hotkey: hk(app, 'app:rename-file'), onClick: () => app.commands.execute('app:rename-file') },
       { label: 'Move file to...', icon: 'folder-input', onClick: () => app.commands.execute('app:move-file') },
-      { label: 'Reveal in file explorer', icon: 'folder-tree', onClick: () => ws.revealInExplorer?.(file) },
+      { label: 'Reveal in file explorer', icon: 'files', onClick: () => ws.revealInExplorer?.(file) },
       { label: 'Copy path', icon: 'clipboard', onClick: () => void copyText(app, file, 'Path copied') },
       ...ws.fileMenuItems([file]),
       ...recordItems(app, leaf),

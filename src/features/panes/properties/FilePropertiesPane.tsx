@@ -175,7 +175,7 @@ export function FilePropertiesPane(props: { app: App }) {
             </div>
           </Show>
           <Show when={!entries().length && !adding()}>
-            <EmptyState icon="list-checks" title="No properties">
+            <EmptyState icon="file-properties" title="No properties">
               Properties store structured data at the top of a note, such as tags, dates and status.
               <div class="ps-empty-action"><Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add property</Button></div>
             </EmptyState>

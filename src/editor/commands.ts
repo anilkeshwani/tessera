@@ -259,7 +259,7 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     }, { icon: 'chevrons-down-up' }),
     ec('add-property', 'Add file property', addProperty, { icon: 'list-plus' }),
     {
-      id: 'editor:toggle-properties', name: 'Toggle properties', icon: 'list-checks',
+      id: 'editor:toggle-properties', name: 'Toggle properties', icon: 'file-properties',
       check(checking) {
         const leaf = activeMarkdownLeaf(app);
         if (!leaf || ((leaf.viewState().state as MarkdownViewState | undefined)?.mode ?? app.settings.store.editor.defaultMode) === 'source') return false;

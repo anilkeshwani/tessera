@@ -84,7 +84,7 @@ export const syncFeature: Feature = {
           else void ctl.run('manual');
         },
       }),
-      app.commands.register({ id: 'sync:setup', name: 'Sync: Set up or edit connection', icon: 'git-branch', run: () => openSetup(app, ctl) }),
+      app.commands.register({ id: 'sync:setup', name: 'Sync: Set up or edit connection', icon: 'refresh-cw', run: () => openSetup(app, ctl) }),
       app.commands.register({
         id: 'sync:activity',
         name: 'Sync: Show activity',

@@ -783,14 +783,14 @@ export const fileExplorerFeature: Feature = {
       ),
     );
     const offs = [
-      app.workspace.registerPane({ id: 'file-explorer', title: 'Files', icon: 'folder-tree', side: 'left', order: 0, component: () => <FileExplorerPane app={app} st={st} /> }),
-      app.commands.register({ id: 'file-explorer:reveal-active-file', name: 'Reveal current file in navigation', icon: 'folder-tree', check: (checking) => {
+      app.workspace.registerPane({ id: 'file-explorer', title: 'Files', icon: 'files', side: 'left', order: 0, component: () => <FileExplorerPane app={app} st={st} /> }),
+      app.commands.register({ id: 'file-explorer:reveal-active-file', name: 'Reveal current file in navigation', icon: 'files', check: (checking) => {
         const f = app.workspace.activeFile();
         if (!f) return false;
         if (!checking) ws.revealInExplorer?.(f);
         return true;
       } }),
-      app.commands.register({ id: 'file-explorer:open', name: 'Show file explorer', icon: 'folder-tree', run: () => ws.revealPane('file-explorer') }),
+      app.commands.register({ id: 'file-explorer:open', name: 'Show file explorer', icon: 'files', run: () => ws.revealPane('file-explorer') }),
       app.commands.register({ id: 'file-explorer:new-folder', name: 'Create new folder', icon: 'folder-plus', run: () => void createFolderInline(app, st, targetFolder(app, st)) }),
     ];
     return () => {
