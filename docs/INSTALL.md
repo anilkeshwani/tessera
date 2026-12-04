@@ -1,6 +1,6 @@
 # Installing Tessera
 
-Tessera runs as a macOS app, an Android app, an iOS app and a web app. Builds come from GitHub Actions on the private repository `anilkeshwani/tessera`. Open the **Actions** tab, pick a run and download its artifact, or open the **Releases** page for tagged versions (`v*`).
+Tessera runs as a macOS app, an Android app, an iOS app and a web app. Tagged versions (`v*`) are published on the [Releases](https://github.com/anilkeshwani/tessera/releases) page of `anilkeshwani/tessera`. Builds of other commits come from GitHub Actions: open the **Actions** tab, pick a run and download its artifact.
 
 ## macOS
 
