@@ -10,7 +10,7 @@ const rows = (page: Page) => page.locator('.db-tbody .db-tr:not(.db-group-tr)');
 const names = (page: Page) => rows(page).locator('.bs-filename').allTextContents();
 
 async function setup(page: Page) {
-  test.skip(test.info().project.name === 'mobile', 'desktop layout');
+  test.skip(test.info().project.name === 'mobile', 'Desktop grid editing and drag-and-drop coverage; database_ui_defects.spec.ts covers mobile view navigation.');
   await page.setViewportSize({ width: 1440, height: 900 });
   await boot(page);
   await addImage(page, 'Tracker/garden.png');
@@ -120,7 +120,8 @@ test.describe('database views', () => {
     await rows(page).filter({ hasText: 'Rooftop garden' }).locator('.bs-filename').click();
     const peek = page.locator('.db-peek');
     await expect(peek).toBeVisible();
-    await expect(peek.locator('.db-peek-title')).toHaveText('Rooftop garden');
+    await expect(peek.locator('.db-peek-breadcrumb')).toHaveText('Tracker/Rooftop garden.md');
+    await expect(peek.locator('.db-peek-title')).toHaveCount(0);
     await expect(peek.locator('.db-peek-body')).toContainText('Raised beds and a rain barrel.');
     await expect(peek.locator('.db-peek-prop', { hasText: 'status' })).toContainText('In progress');
 
@@ -213,7 +214,7 @@ test.describe('database views', () => {
 });
 
 test('a 10,000-row table scrolls within the frame budget', async ({ app: page }) => {
-  test.skip(test.info().project.name === 'mobile', 'desktop layout');
+  test.skip(test.info().project.name === 'mobile', 'This benchmark measures the desktop table at a fixed 1440 px viewport.');
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await boot(page);

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest';
 import type { App } from '@/core/app';
+import { CommandRegistry } from '@/core/commands';
 import { openRow, rowHotkeys, rowOpenMenu, rowOpenTarget } from '@/features/bases/rowOpen';
 import { WorkspaceImpl } from '@/ui/workspace/workspace';
 
@@ -28,18 +29,18 @@ describe('row open targets', () => {
 
   test('the context menu lists every open action with the explorer shortcuts', () => {
     const openFile = vi.fn();
-    const app = { workspace: { openFile }, platform: { isMac: true } } as unknown as App;
+    const app = { workspace: { openFile }, commands: new CommandRegistry({ os: 'mac' }), platform: { isMac: false } } as unknown as App;
     const peek = vi.fn();
     const items = rowOpenMenu(app, 'a.md', peek) as { label: string; hotkey?: string; onClick: () => void }[];
     expect(items.map((i) => i.label)).toEqual(['Open in side peek', 'Open as page', 'Open in new tab', 'Open to the right']);
-    expect(items.map((i) => i.hotkey)).toEqual(['⇧↵', undefined, '⌘↵', '⌘⌥↵']);
+    expect(items.map((i) => i.hotkey)).toEqual(['⇧↩', undefined, '⌘↩', '⌥⌘↩']);
     items[0].onClick();
     expect(peek).toHaveBeenCalledWith('a.md');
     items[1].onClick();
     expect(openFile).toHaveBeenLastCalledWith('a.md');
     items[2].onClick();
     expect(openFile).toHaveBeenLastCalledWith('a.md', { target: 'tab' });
-    expect(rowHotkeys(false).tab).toBe('Ctrl+Enter');
+    expect(rowHotkeys({ commands: new CommandRegistry({ os: 'windows' }) } as App).tab).toBe('Ctrl+Enter');
   });
 });
 

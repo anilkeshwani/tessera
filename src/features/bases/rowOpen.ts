@@ -19,15 +19,13 @@ export function openRow(app: App, path: string, target: RowOpenTarget, peek: (pa
 }
 
 /** Shortcut text: the glyph form on macOS, the spelled form elsewhere. */
-export function rowHotkeys(isMac: boolean) {
-  return isMac
-    ? { peek: '⇧↵', tab: '⌘↵', right: '⌘⌥↵', close: 'Esc' }
-    : { peek: 'Shift+Enter', tab: 'Ctrl+Enter', right: 'Ctrl+Alt+Enter', close: 'Esc' };
+export function rowHotkeys(app: App) {
+  return { peek: app.commands.label('Shift+Enter'), tab: app.commands.label('Mod+Enter'), right: app.commands.label('Mod+Alt+Enter'), close: 'Esc' };
 }
 
 /** A row's context menu: every way to open its page, with the labels the side peek's bar uses. */
 export function rowOpenMenu(app: App, path: string, peek: (path: string) => void): MenuItem[] {
-  const k = rowHotkeys(app.platform.isMac);
+  const k = rowHotkeys(app);
   return [
     { label: 'Open in side peek', icon: 'panel-right-open', hotkey: k.peek, onClick: () => peek(path) },
     { label: 'Open as page', icon: 'maximize-2', onClick: () => void app.workspace.openFile(path) },

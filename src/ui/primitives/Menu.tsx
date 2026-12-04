@@ -114,7 +114,8 @@ function MenuPanel(props: PanelProps) {
             ) : (
               <div
                 class="menu-item"
-                role="menuitem"
+                role={(m as Item).checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                aria-checked={(m as Item).checked}
                 aria-disabled={(m as Item).disabled}
                 classList={{ 'is-focused': focus() === i(), 'is-disabled': (m as Item).disabled, 'is-danger': (m as Item).danger }}
                 onPointerEnter={(e) => {
@@ -241,6 +242,7 @@ export function SheetMenu(props: { items: MenuItem[]; onClose: () => void; title
           ) : (
             <button
               class="sheet-row"
+              aria-pressed={(m as Item).checked}
               classList={{ 'is-danger': (m as Item).danger }}
               disabled={(m as Item).disabled}
               onClick={() => {

@@ -223,9 +223,9 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
     emptyText: 'No notes found',
     noun: 'notes',
     hints: [
-      { key: '↵', label: 'open' },
-      { key: app.platform.isApple ? '⌘↵' : 'Ctrl+↵', label: 'new tab' },
-      { key: '⇧↵', label: 'create' },
+      { key: app.commands.label('Enter'), label: 'open' },
+      { key: app.commands.label('Mod+Enter'), label: 'new tab' },
+      { key: app.commands.label('Shift+Enter'), label: 'create' },
     ],
   };
 }

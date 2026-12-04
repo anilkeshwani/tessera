@@ -30,6 +30,7 @@ export function Peek(props: {
   let body!: HTMLDivElement;
   let scroller!: HTMLDivElement;
   const [editing, setEditing] = createSignal<{ id: string; el: HTMLElement } | null>(null);
+  const [firstHeading, setFirstHeading] = createSignal('');
   const row = createMemo(() => props.ctl.result()?.rows.find((r) => r.path === props.path));
   const infos = createMemo(() => {
     const r = props.ctl.result();
@@ -42,7 +43,7 @@ export function Peek(props: {
     const p = props.path;
     return p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
   };
-  const keys = rowHotkeys(props.app.platform.isMac);
+  const keys = rowHotkeys(props.app);
   const tip = (label: string, key?: string) => ({
     'aria-label': label,
     'aria-keyshortcuts': key === 'Esc' ? 'Escape' : undefined,
@@ -57,23 +58,29 @@ export function Peek(props: {
   };
 
   let dispose: (() => void) | null = null;
+  let renderVersion = 0;
   const render = async () => {
+    const version = ++renderVersion;
     const path = props.path;
     if (!exists()) return;
     try {
       const [text, editor] = await Promise.all([props.app.vault.read(path), import('@/editor')]);
-      if (path !== props.path || !body) return;
+      if (version !== renderVersion || path !== props.path || !body) return;
       dispose?.();
       const h = editor.renderMarkdown(props.app, text, path, body, { frontmatter: 'hidden', scrollRoot: sheet });
       dispose = () => h.dispose();
+      const updateHeading = () => setFirstHeading(body.querySelector('h1, h2, h3, h4, h5, h6')?.textContent?.trim() ?? '');
+      updateHeading();
+      void h.done.then(() => { if (version === renderVersion) updateHeading(); });
     } catch (e) {
-      body.textContent = `Could not show this page: ${(e as Error).message}`;
+      if (version === renderVersion) body.textContent = `Could not show this page: ${(e as Error).message}`;
     }
   };
   createEffect(
     on(() => props.path, () => {
       // Another row starts at its top, not at the previous page's scroll position.
       if (scroller) scroller.scrollTop = 0;
+      setFirstHeading('');
       void render();
     }),
   );
@@ -84,6 +91,7 @@ export function Peek(props: {
     });
     queueMicrotask(() => sheet.focus({ preventScroll: true }));
     onCleanup(() => {
+      renderVersion++;
       offModify();
       dispose?.();
       hideTooltip();
@@ -186,7 +194,9 @@ export function Peek(props: {
         </button>
       </div>
       <div ref={scroller} class="db-peek-scroll">
-        <h1 class="db-peek-title">{name()}</h1>
+        <Show when={firstHeading() === name().trim()} fallback={<h1 class="db-peek-title">{name()}</h1>}>
+          <div class="db-peek-breadcrumb" title={props.path}>{props.path}</div>
+        </Show>
         <Show when={!exists()}>
           <div class="db-peek-missing">This page no longer exists.</div>
         </Show>

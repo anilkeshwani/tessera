@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
+import { CommandRegistry } from '@/core/commands';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
 import * as fuzzy from '@/core/search/fuzzy';
@@ -15,11 +16,18 @@ async function appWith(paths: string[], aliases: Record<string, string[]> = {}, 
     vault, settings: { store: { files: { excluded: ['Archive'] } } },
     metadata: { aliases: (p: string) => aliases[p] ?? [], unresolvedLinks: new Map() },
     workspace: { recentFiles: () => recent }, platform: { isApple: true },
+    commands: new CommandRegistry({ os: 'mac' }),
   } as unknown as App;
 }
 const pathsOf = (items: NoteItem[]) => items.filter((i) => i.kind === 'file').map((i) => i.entry.path);
 
 describe('note candidates', () => {
+  it('formats footer hints through the command registry on each platform', async () => {
+    const app = await appWith(['Plan.md']);
+    expect(createNotesProvider(app).hints.map((hint) => hint.key)).toEqual(['↩', '⌘↩', '⇧↩']);
+    app.commands = new CommandRegistry({ os: 'windows' });
+    expect(createNotesProvider(app).hints.map((hint) => hint.key)).toEqual(['Enter', 'Ctrl+Enter', 'Shift+Enter']);
+  });
   it('finds folder paths when typing the first slash enables path matching', async () => {
     const app = await appWith(['Projects/Plan.md', 'Elsewhere.md']);
     const p = createNotesProvider(app);
