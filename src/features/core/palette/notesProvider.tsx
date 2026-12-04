@@ -56,10 +56,11 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
     return p;
   };
   const fileName = (e: VaultEntry) => (MARKDOWN_EXTS.has(e.ext) ? e.stem : e.name);
-  // Display titles are part of the snapshot, like names and aliases.
-  const titles = app.titles?.get();
+  // Display titles belong to the snapshot; a title that changes while the switcher is open rebuilds it.
+  let titles = app.titles?.get();
+  let titleVersion = titles?.version() ?? -1;
   const titleOf = (e: VaultEntry) => titles?.peek(e.path)?.text ?? fileName(e);
-  const candidates = files.map((e) => {
+  const build = () => files.map((e) => {
     const r = recentRank.get(e.path);
     const title = titleOf(e);
     const name = fileName(e);
@@ -76,12 +77,22 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
       boost: (r === undefined ? 0 : 40 - Math.min(r, 30)) - (MARKDOWN_EXTS.has(e.ext) ? 0 : 15) - (isExcluded(e.path) ? 200 : 0),
     };
   });
+  let candidates = build();
   type FileCandidate = typeof candidates[number];
   for (const name of unresolved) prep(name);
   let narrowFrom: { query: string; paths: boolean; files: FileCandidate[]; names: string[] } | null = null;
   let emptyItems: NoteItem[] | undefined;
 
   const items = (query: string): NoteItem[] => {
+    const current = app.titles?.get();
+    const version = current?.version() ?? -1;
+    if (current !== titles || version !== titleVersion) {
+      titles = current;
+      titleVersion = version;
+      candidates = build();
+      narrowFrom = null;
+      emptyItems = undefined;
+    }
     lastQuery = query;
     const q = query.trim();
     if (!q) {
