@@ -153,7 +153,7 @@ export function AllPropertiesPane(props: { app: App }) {
       <Show
         when={rows().length > 0}
         fallback={
-          <EmptyState icon="list-checks" title={filter() ? 'No properties match' : 'No properties yet'}>
+          <EmptyState icon="properties" title={filter() ? 'No properties match' : 'No properties yet'}>
             {filter() ? 'Try a different filter.' : 'Add properties to the top of a note and every name used in the vault is listed here.'}
           </EmptyState>
         }

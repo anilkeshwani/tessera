@@ -133,8 +133,8 @@ export const outlineLazyFeature = lazyFeature(
   { id: 'outline', name: 'Outline', description: 'Shows the headings of the current note and lets you jump to or reorder sections.' },
   () => import('./panes/outline').then((m) => m.outlineFeature),
   {
-    commands: [reveal('outline:open', 'Outline: show outline', 'list-tree', 'outline')],
-    panes: [{ id: 'outline', title: 'Outline', icon: 'list-tree', side: 'right', order: 40 }],
+    commands: [reveal('outline:open', 'Outline: show outline', 'document-outline', 'outline')],
+    panes: [{ id: 'outline', title: 'Outline', icon: 'document-outline', side: 'right', order: 40 }],
   },
 );
 
@@ -143,12 +143,12 @@ export const propertiesLazyFeature = lazyFeature(
   () => import('./panes/properties').then((m) => m.propertiesFeature),
   {
     commands: [
-      reveal('properties:open', 'Properties view: show file properties', 'list-checks', 'file-properties'),
-      reveal('properties:open-vault', 'Properties view: show all properties', 'shapes', 'all-properties'),
+      reveal('properties:open', 'Properties view: show file properties', 'file-properties', 'file-properties'),
+      reveal('properties:open-vault', 'Properties view: show all properties', 'properties', 'all-properties'),
     ],
     panes: [
-      { id: 'file-properties', title: 'File properties', icon: 'list-checks', side: 'right', order: 50 },
-      { id: 'all-properties', title: 'All properties', icon: 'shapes', side: 'right', order: 60 },
+      { id: 'file-properties', title: 'File properties', icon: 'file-properties', side: 'right', order: 50 },
+      { id: 'all-properties', title: 'All properties', icon: 'properties', side: 'right', order: 60 },
     ],
   },
 );
@@ -206,7 +206,7 @@ export const syncLazyFeature = lazyFeature(
   {
     commands: [
       { id: 'sync:now', name: 'Sync: Sync now', icon: 'refresh-cw' },
-      { id: 'sync:setup', name: 'Sync: Set up or edit connection', icon: 'git-branch' },
+      { id: 'sync:setup', name: 'Sync: Set up or edit connection', icon: 'refresh-cw' },
       { id: 'sync:activity', name: 'Sync: Show activity', icon: 'activity', available: never },
       { id: 'sync:file-history', name: 'Sync: Show history of the current note', icon: 'history', available: never },
     ],

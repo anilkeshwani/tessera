@@ -171,7 +171,7 @@ export const coreCommandsFeature: Feature = {
       }) },
       { id: 'app:copy-path', name: 'Copy file path', icon: 'clipboard', check: withFile((f) => void copyText(app, f, 'Path copied')) },
       // Same as file-explorer:reveal-active-file; kept hidden so saved palette pins and Obsidian imports still resolve.
-      { id: 'app:reveal-in-explorer', name: 'Reveal file in file explorer', icon: 'folder-tree', hidden: true, check: withFile(() => revealActiveInExplorer(app)) },
+      { id: 'app:reveal-in-explorer', name: 'Reveal file in file explorer', icon: 'files', hidden: true, check: withFile(() => revealActiveInExplorer(app)) },
       { id: 'app:reveal-in-finder', name: app.platform.isMac ? 'Reveal file in Finder' : 'Show file in the system file manager', icon: 'folder-open', check: (c) => {
         const f = file();
         const reveal = f ? revealInOs(app, f) : null;

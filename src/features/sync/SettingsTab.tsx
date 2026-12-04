@@ -31,7 +31,7 @@ export default function SyncSettingsTab(props: { app: App; ctl: SyncController; 
             <Show when={app.platform.shell === 'web'}>
               <p class="sy-msg is-warning">In a browser, sync needs a CORS proxy you run yourself. The desktop and mobile apps connect directly.</p>
             </Show>
-            <Button variant="primary" icon="git-branch" onClick={props.openSetup}>Set up sync</Button>
+            <Button variant="primary" icon="refresh-cw" onClick={props.openSetup}>Set up sync</Button>
           </>
         }
       >

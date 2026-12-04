@@ -26,7 +26,26 @@ import {
   TriangleAlert, Ban, FileJson, CaseSensitive, Regex, WholeWord, TextCursor, TextSelect, BetweenHorizontalEnd, BetweenHorizontalStart, ArrowDownToLine, ArrowRightToLine, ArrowLeftToLine, ClipboardPaste, Maximize, LocateFixed,
 } from 'lucide';
 
+const LocalGraph: IconNode = [
+  ['path', { d: 'm6 7 4 3m4-1 4-4m-3 8 4 3m-9-1-3 4', 'stroke-width': 2 }],
+  ['circle', { cx: 4, cy: 6, r: 2, 'stroke-width': 2 }],
+  ['circle', { cx: 19, cy: 4, r: 2, 'stroke-width': 2 }],
+  ['circle', { cx: 20, cy: 17, r: 2, 'stroke-width': 2 }],
+  ['circle', { cx: 6, cy: 20, r: 2, 'stroke-width': 2 }],
+  ['circle', { cx: 12, cy: 12, r: 3, fill: 'currentColor', 'stroke-width': 2 }],
+];
+const DocumentOutline: IconNode = [
+  ['path', { d: 'M4 5h16M7 10h13M10 15h10M13 20h7', 'stroke-width': 2 }],
+];
+const FileProperties: IconNode = [
+  ['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M7 12h1m4 0h5M7 17h1m4 0h5', 'stroke-width': 2 }],
+];
+const Properties: IconNode = [
+  ['path', { d: 'M3 6h3m5 0h10M3 12h3m5 0h10M3 18h3m5 0h10', 'stroke-width': 2 }],
+];
+
 export const ICONS: Record<string, IconNode> = {
+  'local-graph': LocalGraph, 'document-outline': DocumentOutline, 'file-properties': FileProperties, properties: Properties,
   'triangle-alert': TriangleAlert, 'ban': Ban, 'file-json': FileJson, 'case-sensitive': CaseSensitive, 'regex': Regex, 'whole-word': WholeWord, 'text-cursor': TextCursor, 'text-select': TextSelect, 'between-horizontal-end': BetweenHorizontalEnd, 'between-horizontal-start': BetweenHorizontalStart, 'arrow-down-to-line': ArrowDownToLine, 'arrow-right-to-line': ArrowRightToLine, 'arrow-left-to-line': ArrowLeftToLine, 'clipboard-paste': ClipboardPaste, 'maximize': Maximize, 'locate-fixed': LocateFixed,
   'sigma': Sigma, 'square-code': SquareCode, 'square-check': SquareCheck, 'message-square-quote': MessageSquareQuote, 'superscript': Superscript, 'indent': Indent, 'outdent': Outdent, 'fold-vertical': FoldVertical, 'unfold-vertical': UnfoldVertical, 'list-plus': ListPlus, 'clipboard-copy': ClipboardCopy, 'arrow-down-a-z': ArrowDownAZ, 'arrow-up-z-a': ArrowUpZA, 'brackets': Brackets, 'keyboard-off': KeyboardOff, 'text': Text, 'binary': Binary, 'forward': Forward,
   activity: Activity, 'align-left': AlignLeft, archive: Archive, 'arrow-down': ArrowDown, 'arrow-down-up': ArrowDownUp,

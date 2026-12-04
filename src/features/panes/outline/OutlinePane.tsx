@@ -206,11 +206,11 @@ export function OutlinePane(props: { app: App }) {
         />
       </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter headings" />
-      <Show when={active()} fallback={<EmptyState icon="list-tree" title="No note open">Open a note to see its headings.</EmptyState>}>
+      <Show when={active()} fallback={<EmptyState icon="document-outline" title="No note open">Open a note to see its headings.</EmptyState>}>
         <Show
           when={rows().length > 0}
           fallback={
-            <EmptyState icon="list-tree" title={headings().length ? 'No headings match' : 'No headings'}>
+            <EmptyState icon="document-outline" title={headings().length ? 'No headings match' : 'No headings'}>
               {headings().length ? 'Try a different filter.' : 'Start a line with # to add a heading. It shows up here.'}
             </EmptyState>
           }

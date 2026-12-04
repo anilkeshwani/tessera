@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { createRoot } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { FEATURES } from '@/features';
+import { hasIcon, iconMarkup } from '@/ui/icons';
 
 /**
  * Every lazy feature in `src/features/lazyFeatures.ts` stands in for a real feature until the user
@@ -30,7 +34,7 @@ interface Recorded {
   error?: string;
 }
 
-function record(feature: Feature): Recorded {
+function record(feature: Feature, overrides: Record<string, unknown> = {}): Recorded {
   const out: Recorded = { commands: [], views: [], panes: [], ribbon: [], status: [], tabs: [], fileMenus: 0 };
   const base = permissive();
   const noop = () => () => {};
@@ -43,7 +47,7 @@ function record(feature: Feature): Recorded {
         case 'registerStatusBarItem': return (d: any) => (out.status.push({ id: d.id, order: d.order }), noop());
         case 'registerSettingsTab': return (d: any) => (out.tabs.push({ id: d.id, title: d.title, icon: d.icon, section: d.section, order: d.order }), noop());
         case 'registerFileMenu': return () => (out.fileMenus++, noop());
-        default: return base[k];
+        default: return (overrides.workspace as Record<string, unknown> | undefined)?.[k] ?? base[k];
       }
     },
   });
@@ -53,7 +57,7 @@ function record(feature: Feature): Recorded {
       return base[k];
     },
   });
-  const app = new Proxy(base, { get: (_t, k: string) => (k === 'workspace' ? workspace : k === 'commands' ? commands : base[k]) });
+  const app = new Proxy(base, { get: (_t, k: string) => (k === 'workspace' ? workspace : k === 'commands' ? commands : overrides[k] ?? base[k]) });
   let teardown: void | (() => void) = undefined;
   try {
     teardown = feature.setup(app);
@@ -130,4 +134,62 @@ describe('lazy feature stubs', () => {
       expect(s.fileMenus).toBe(r.fileMenus);
     });
   }
+});
+
+describe('pane icons', () => {
+  test('uses distinct registered icons for the four panes and all properties', () => {
+    const features = FEATURES.filter((f) => ['file-explorer', 'graph', 'outline', 'properties-view'].includes(f.id));
+    const expected: Record<string, string> = {
+      'file-explorer': 'files',
+      localgraph: 'local-graph',
+      outline: 'document-outline',
+      'file-properties': 'file-properties',
+      'all-properties': 'properties',
+    };
+    const panes = features.flatMap((f) => {
+      const result = createRoot((dispose) => {
+        try {
+          return record(f, {
+            fs: { stat: async () => null },
+            settings: { store: { files: {} }, data: (_key: string, fallback: unknown) => fallback },
+            workspace: { activeFile: () => null },
+          });
+        } finally {
+          dispose();
+        }
+      });
+      expect(result.error, f.id).toBeUndefined();
+      return result.panes;
+    });
+    for (const [id, icon] of Object.entries(expected)) {
+      expect(panes.find((p) => p.id === id), id).toMatchObject({ icon });
+      expect(hasIcon(icon), icon).toBe(true);
+    }
+    expect(new Set(Object.values(expected).map(iconMarkup)).size).toBe(5);
+  });
+
+  test('reserves branch icons for source control', () => {
+    const violations: string[] = [];
+    let sourceControl = false;
+    const scan = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) scan(path);
+        else if (/\.tsx?$/.test(path) && !path.startsWith('src/features/git/') && path !== 'src/ui/icons.ts') {
+          const source = readFileSync(path, 'utf8');
+          for (const line of source.split('\n')) {
+            if (!/['"]git-(?:branch|fork)['"]/.test(line)) continue;
+            if (path === 'src/features/lazyFeatures.ts' && /id: 'git', title: 'Source control'/.test(line)) {
+              sourceControl = true;
+              continue;
+            }
+            violations.push(`${path}: ${line.trim()}`);
+          }
+        }
+      }
+    };
+    scan('src');
+    expect(violations).toEqual([]);
+    expect(sourceControl).toBe(true);
+  });
 });
