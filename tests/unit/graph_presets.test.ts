@@ -51,6 +51,17 @@ describe('graph preset snapshots', () => {
     expect(presetModified(p, { ...p, includeLayout: false })).toBe(true);
   });
 
+  it('treats invalid editor options as modified without throwing during rendering', () => {
+    const p = preset();
+    for (const options of [
+      { ...p.options, groups: Array(65).fill({ query: '', color: '#aabbcc' }) },
+      { ...p.options, groups: [{ query: '', color: 'invalid' }] },
+    ]) {
+      expect(presetModified(p, { ...p, options })).toBe(true);
+      expect(presetModified({ ...p, options }, { ...p, options })).toBe(true);
+    }
+  });
+
   it('exports no layout when the checkbox is off', () => {
     expect(JSON.parse(exportGraphPreset({ ...preset(), includeLayout: false })).layout).toBeUndefined();
   });
@@ -117,6 +128,41 @@ describe('graph preset validation', () => {
 });
 
 describe('vault preset storage', () => {
+  it.each(['stat', 'readText'] as const)('retries a failed %s before changing defaults without losing saved presets', async (method) => {
+    const { fs, app, store } = env();
+    const saved = preset();
+    await fs.writeText(GRAPH_PRESETS_FILE, JSON.stringify({ version: 1, presets: [saved], defaults: { local: 'builtin:tags' } }));
+    const read = vi.spyOn(fs, method).mockRejectedValueOnce(new Error('Read failed'));
+    const write = vi.spyOn(fs, 'writeText');
+    await expect(store.load()).rejects.toThrow('Read failed');
+    expect(store.ready()).toBe(false);
+    expect(app.ui.notice).toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    await store.setDefault('global', 'builtin:notes');
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(store.ready()).toBe(true);
+    expect(JSON.parse(await fs.readText(GRAPH_PRESETS_FILE))).toEqual({
+      version: 1, presets: [saved], defaults: { local: 'builtin:tags', global: 'builtin:notes' },
+    });
+  });
+
+  it('blocks every write while storage is unreadable and permits recovery', async () => {
+    const { fs, store } = env();
+    await fs.writeText(GRAPH_PRESETS_FILE, '{damaged');
+    const write = vi.spyOn(fs, 'writeText');
+    await expect(store.load()).rejects.toThrow();
+    await expect(store.setDefault('global', 'builtin:notes')).rejects.toThrow();
+    await expect(store.save(preset())).rejects.toThrow();
+    await expect(store.delete('preset:test')).rejects.toThrow();
+    expect(store.ready()).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(await fs.readText(GRAPH_PRESETS_FILE)).toBe('{damaged');
+    await fs.writeText(GRAPH_PRESETS_FILE, JSON.stringify({ version: 1, presets: [preset()], defaults: {} }));
+    await store.load();
+    expect(store.ready()).toBe(true);
+    expect(store.find('preset:test', 'global')).toEqual(preset());
+  });
+
   it('does not write on load, reads or an unchanged default', async () => {
     const { fs, store } = env();
     const write = vi.spyOn(fs, 'writeText');
