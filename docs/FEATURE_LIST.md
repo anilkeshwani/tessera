@@ -18,6 +18,9 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | File recovery (snapshots) | Built | |
 | External edits merged into open notes | Built | Three-way merge; under review |
 | Attachments: images, audio, video, PDF viewers | Built | No PDF annotation |
+| Attachment management | Built | Five attachment locations (vault root, a fixed folder, the note's folder, a subfolder beside the note, a per-note folder), name patterns for pasted and dropped files with collision handling, optional "attachments follow their note" moves with a preview and undo, and a manager that lists unused and missing attachments. Cleanup re-checks references in notes, canvases, databases and CSS before moving anything to the trash and offers undo. See [ATTACHMENTS.md](ATTACHMENTS.md) |
+| Folder notes and folder links | Built | A note attached to a folder opens from the folder row; create, detach and delete from the context menu; naming and visibility settings; links and embeds that point at folders, with previews of the folder note or a child listing; renaming a folder note offers to rename its folder. See [FOLDER_NOTES.md](FOLDER_NOTES.md) |
+| Display titles | Built | Show a note's `title` property or first heading in place of its file name in the explorer, tabs, quick switcher, autocomplete, backlinks, bookmarks, search and graph. F2 still renames the file; "Edit title" edits the property or heading. Off by default. See [DISPLAY_TITLES.md](DISPLAY_TITLES.md) |
 | Import from an Obsidian vault's `.obsidian` (themes, snippets, hotkeys, settings) | Built | Asks once per vault |
 | Import and export (Markdown, HTML, PDF print) | Partial | PDF export goes through the system print dialog |
 | `tessera://` and `obsidian://` URI actions | Built | |
@@ -27,10 +30,12 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Live preview, source mode and reading view | Built | CodeMirror 6 |
+| Visual editing mode | Built | A fourth editing mode that keeps Markdown syntax hidden: formatting applies to the selection or the next typed text, a toolbar appears on selection, `Cmd+K` edits links, and code and other blocks edit in a popover. The file on disk stays plain Markdown and switching modes does not change it. Choose it per note from the header or status bar, or as the default under Settings, Editor. See [VISUAL_EDITING.md](VISUAL_EDITING.md) |
+| Table editing | Built | Tables in live preview edit in place: only the active cell holds an editor and rows are virtualized, so a 500-row table types as fast as plain text. Row and column handles, context menus and "Table:" commands add, remove, move, sort and align; cells take checkboxes, lists and line breaks; column widths are saved; a cell range can be selected, copied and pasted; pasted HTML, CSV or TSV tables convert; "Edit as Markdown" reveals a table's source and a setting turns table rendering off. Reading view renders the same tables with working checkboxes. See [TABLES.md](TABLES.md) |
 | Tables, task lists, callouts, footnotes, math (KaTeX), Mermaid, code highlighting | Built | Live preview numbers footnote references in first-reference order, including inline footnotes; KaTeX and Mermaid load on demand |
 | Note, heading and block embeds; image embeds with size | Built | Note, heading and block embeds can be edited in place (R1); image, PDF and other file embeds are read-only |
 | Edit embedded notes in place (R1) | Built | In live preview, click an embed's content, press Enter with the embed selected, use its Edit button or run "Edit embed at cursor". The embed becomes a nested live-preview editor that saves through the source note's shared document, so splits, autosave, merges and conflict copies all apply. Escape, Done, a click outside or an arrow key past the first or last line closes it. A heading embed's heading line and a block's `^id` stay read-only inside the embed. Undo inside the embed undoes only its own edits; the host note's history is separate. Edit in reading view switches the tab to live preview and opens the same embed. An embed more than three levels deep, or an embed of a note inside itself, is read-only. Setting: Editor, "Edit embedded notes in place" (on by default). Limits: arrow keys do not enter an embed from the host; text typed at the very end of a heading section stays in that section; renaming the source closes the editor; a rendered embed of a note that is not open does not update when the file changes on disk |
-| Properties editor with typed values | Built | Flat properties only |
+| Properties editor with typed values | Built | Long values fade at the point where they are cut off. Properties collapse to a one-line summary in reading view; date and date-time properties show in a chosen format (system default, five presets or a custom pattern) with optional relative dates. See [PROPERTIES_DISPLAY.md](PROPERTIES_DISPLAY.md) |
 | Link, tag, heading and block autocomplete | Built | |
 | Slash commands and formatting toolbar (mobile) | Built | |
 | Vim key bindings | Planned | |
@@ -62,15 +67,17 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Global and local graph with filters, groups and depth | Built | Typed-array force layout in a worker; WebGL2 renderer with a Canvas fallback. Defaults show existing notes only and hide orphans. Hovering a node highlights its neighbors; clicking opens the note through the link-opening policy; dragged nodes stay pinned across sessions ("Unpin all" in the settings pane). Positions are cached per vault in IndexedDB, and edits to the vault nudge the existing layout. Measured in Electron on an Apple M5 (median of 3 runs, `scripts/perf/scenarios/graph_view_wp4.cjs`): at 2,000 / 10,000 / 25,000 nodes with 22k / 111k / 278k links the layout settles in 0.45 / 1.2 / 2.7 s and reopens from the cache in 33 / 54 / 102 ms; pan, zoom and hover hold 120 fps with no frame over 16 ms at all three sizes |
 | Graph settings in the right sidebar | Built | A "Graph settings" pane edits the active graph tab (filters, groups with reorder, display, forces, local graph options, animate, restore defaults); sections remember their state; the pane opens by itself the first time a graph opens; the canvas keeps a settings button and zoom-to-fit; on phones the button opens the right drawer |
 | Graph colors follow the theme | Built | Nodes, links, labels and the active node read the `--gr-*` tokens and recolor when the theme or color scheme changes |
+| Graph presets | Built | Save the full set of graph options under a name, optionally with camera and pinned positions; switch, update, rename, duplicate and delete presets; separate defaults for the global and local graph; JSON import and export. See [GRAPH_PRESETS.md](GRAPH_PRESETS.md) |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
 | Databases: table, board, gallery and list views over note properties, saved as `.base` files or `base` code blocks | Built | The UI says "Database"; the file format is unchanged, so Obsidian Bases reads the same files. See [DATABASES.md](DATABASES.md). Calendar view is not built |
 | Database editing: inline cell editors per property type, side peek, filter and sort pills, grouping, calculations, column resize, reorder and hide | Built | Edits write only the edited note's frontmatter. Keyboard navigation, copy and paste of cell ranges, row selection with bulk edit and delete |
+| Database row opening | Built | A click opens a row in a side peek docked inside the database tab; the right sidebar describes the peeked note. The peek bar offers "Open as page", "Open in new tab" and close; rows, cards and list items have the same actions in a context menu; Cmd-click opens a new tab. Below 720 px the peek fills the tab |
 
 ### Workflow
 
 | Feature | Status | Notes |
 |---|---|---|
-| Daily notes, templates, unique notes, note composer, random note | Built | |
+| Daily notes, templates, unique notes, note composer, random note | Built | Default templates apply to new notes by folder rule and to notes created from a database view. See [DEFAULT_TEMPLATES.md](DEFAULT_TEMPLATES.md) |
 | Periodic notes | Built | Weekly, monthly, quarterly and yearly notes beside daily ones, each with its own switch, folder, name format and template. Week numbering follows the week start (Monday weeks are ISO 8601). The settings tab checks a name format before saving it and shows an example path. Templates take `{{start:F}}`, `{{end:F}}`, `{{monday:F}}` to `{{sunday:F}}`, `{{previous}}` and `{{next}}`. Commands open this, the previous and the next week, month, quarter and year. Changing a folder or format never renames files. See [PERIODIC_NOTES.md](PERIODIC_NOTES.md) |
 | Calendar pane | Built | Right sidebar: a month grid with week numbers, today filled, the open note's day ringed and dots sized by word count on days that have notes. Clicking a day, week number, month title, quarter or year opens or creates that note, with Undo for 10 seconds after a create (or a confirm dialog, by setting). A day panel lists the day's note, its open tasks and the notes created or edited that day. Full keyboard control and screen-reader labels. In the web build a note shows only on its last edit day, because files there have no creation time |
 | Slides | Built | |
@@ -133,16 +140,16 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 2 | Tab behavior settings | Open links in a new tab by default; switch to a note that is already open | [forum](https://forum.obsidian.md/t/click-links-files-to-open-in-new-tab-by-default/7347), [forum](https://forum.obsidian.md/t/ide-style-navigation-tab-reuse-on-link-opening-tab-management-switch-to-already-open-note/46671) | Built (R3) |
 | 3 | Manual order in the file explorer | Drag files and folders into a custom order | [forum](https://forum.obsidian.md/t/file-explorer-custom-sort/1602) | Built (R2) |
 | 4 | Bulk tag editing | Rename, merge and delete a tag across the vault | [forum](https://forum.obsidian.md/t/tag-mass-action-add-rename-and-delete-a-tag-in-multiple-files-tag-wrangler/567) | Built (R6) |
-| 5 | Bulk property editing and date formats | Rename or remove a property everywhere; choose the date display format | [forum](https://forum.obsidian.md/t/properties-wrangler-add-a-way-to-insert-rename-and-remove-properties-and-values-in-all-files/63806), [forum](https://forum.obsidian.md/t/properties-let-the-user-customize-the-way-dates-times-are-displayed-independently-from-os/64139) | Partial: bulk rename, delete and retype are built; date display formats are not |
+| 5 | Bulk property editing and date formats | Rename or remove a property everywhere; choose the date display format | [forum](https://forum.obsidian.md/t/properties-wrangler-add-a-way-to-insert-rename-and-remove-properties-and-values-in-all-files/63806), [forum](https://forum.obsidian.md/t/properties-let-the-user-customize-the-way-dates-times-are-displayed-independently-from-os/64139) | Built |
 | 6 | Vault-wide find and replace | Replace across every note, with a preview | [forum](https://forum.obsidian.md/t/global-mass-vault-wise-search-replace/4395) | Built |
-| 7 | Default templates | Apply a template to new notes by folder, and to notes created from a Base | [forum](https://forum.obsidian.md/t/default-template-for-new-note-cltr-n-click-to-non-existing-note/10332) | Planned |
-| 8 | Display titles | Show the H1 or a `title` property in place of the file name | [forum](https://forum.obsidian.md/t/use-h1-or-yaml-property-title-instead-of-or-in-addition-to-filename-as-display-name/687) | Planned |
-| 9 | Graph presets and pinned positions | Saved filter presets and node positions that persist | [forum](https://forum.obsidian.md/t/save-node-positions-in-graph-view/1423) | Partial: pinned positions persist; saved filter presets are not built |
-| 10 | Attachment management | Find unused attachments, per-note attachment folders, rename on paste | [forum](https://forum.obsidian.md/t/remove-unused-orphan-attachments/4856) | Planned |
+| 7 | Default templates | Apply a template to new notes by folder, and to notes created from a Base | [forum](https://forum.obsidian.md/t/default-template-for-new-note-cltr-n-click-to-non-existing-note/10332) | Built |
+| 8 | Display titles | Show the H1 or a `title` property in place of the file name | [forum](https://forum.obsidian.md/t/use-h1-or-yaml-property-title-instead-of-or-in-addition-to-filename-as-display-name/687) | Built |
+| 9 | Graph presets and pinned positions | Saved filter presets and node positions that persist | [forum](https://forum.obsidian.md/t/save-node-positions-in-graph-view/1423) | Built |
+| 10 | Attachment management | Find unused attachments, per-note attachment folders, rename on paste | [forum](https://forum.obsidian.md/t/remove-unused-orphan-attachments/4856) | Built |
 | 11 | Stable live preview | No text shift when the cursor reveals syntax; code blocks inside lists | [forum](https://forum.obsidian.md/t/live-preview-better-support-of-code-blocks-in-lists/31352) | Planned |
-| 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) | Planned |
+| 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) | Built |
 | 13 | Periodic notes and a calendar pane | Weekly, monthly and quarterly notes with a sidebar calendar | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1i0orrr/whats_the_1_feature_you_want_to_see_on_obsidian/) | Built |
-| 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) | Planned |
+| 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) | Built |
 | 15 | Start page | A home view with recent notes and pinned items for new users | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1hjdwqq/my_critique_of_the_app_as_an_obsidian_beginner/) | Planned |
 
 ### Tier 2: larger features
@@ -150,7 +157,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | # | Item | What users want | Source | Status |
 |---|---|---|---|---|
 | 16 | Edit embeds in place | Edit an embedded note or block where it appears (top open request, 1.1k likes) | [forum](https://forum.obsidian.md/t/edit-transcluded-embedded-notes-blocks-in-place-likely-requires-wyswyg-first/15339) | Built (R1) |
-| 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) | Planned |
+| 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) | Built |
 | 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) | Planned |
 | 19 | Nested properties | Multi-level YAML in properties and Bases | [forum](https://forum.obsidian.md/t/properties-bases-support-multi-level-yaml-mapping-of-mappings-nested-attributes-nested-properties/63826) | Built (R7) |
 | 20 | Typed links | Links that carry a type and show in the graph | [forum](https://forum.obsidian.md/t/add-support-for-link-types-link-info-link-metadata/6994) | Built (R5) |
@@ -160,7 +167,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) | Planned |
 | 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) | Planned |
 | 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) | Planned |
-| 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) | Planned |
+| 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) | Built |
 | 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) | Planned |
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) | Planned |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) | Planned |
@@ -216,7 +223,7 @@ These are complaints about Obsidian that Tessera should measurably avoid. Each n
 | Graph view | Freezes on very large vaults; impractical above about 25k files | Interactive at 25k nodes |
 | Search | Least relevant hits first, no relevance sort | Backlog item 1 |
 | Live preview | Text jumps when syntax is revealed; long pages re-render while editing | Backlog item 11 |
-| Table editor | Hides raw Markdown and cannot be turned off | Backlog item 17 |
+| Table editor | Hides raw Markdown and cannot be turned off | "Edit as Markdown" on any table; "Render tables in live preview" setting |
 | Sync with file services | `.obsidian` rewrites its files and causes conflicts | `.tessera/` files are written only when a setting changes |
 | Plugin safety | Plugins have full file, network and shell access | Backlog item 26 |
 | Mobile startup | 5 to 15 seconds on Android | Out of scope until mobile work resumes |
