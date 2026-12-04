@@ -78,8 +78,12 @@ export interface Settings {
     newFileFolder: string;
     newLinkFormat: 'shortest' | 'relative' | 'absolute';
     useWikilinks: boolean;
-    attachmentLocation: 'root' | 'folder' | 'current' | 'subfolder';
+    attachmentLocation: 'root' | 'folder' | 'current' | 'subfolder' | 'note';
     attachmentFolder: string;
+    attachmentNamePattern?: string;
+    renameDroppedAttachments?: boolean;
+    attachmentsFollowNote?: boolean;
+    attachmentIgnore?: string[];
     alwaysUpdateLinks: boolean;
     trash: TrashMode;
     confirmDelete: boolean;

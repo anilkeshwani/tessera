@@ -3,12 +3,13 @@
  * while it is still a stub). They keep the shell usable: notes open, save, rename and delete.
  */
 import type { FileManager } from '@/core/files';
+import { attachmentPath } from '@/core/attachmentPath';
 import type { MetadataCache, MetadataEvents } from '@/core/metadata/types';
 import type { SearchEngine, SearchResult } from '@/core/search/types';
 import type { SettingsStore } from '@/core/settings';
 import type { Vault, VaultEntry } from '@/core/vault';
 import type { UiApi } from './api';
-import { basename, dirname, extname, joinPath, sanitizeFileName, stem } from '@/core/path';
+import { basename, dirname, sanitizeFileName, stem } from '@/core/path';
 
 export function fallbackMetadata(vault: Vault): MetadataCache {
   const handlers = new Map<string, Set<(...a: unknown[]) => void>>();
@@ -59,6 +60,7 @@ export function fallbackSearch(vault: Vault): SearchEngine {
 }
 
 export function fallbackFileManager(vault: Vault, settings: SettingsStore, ui: UiApi): FileManager {
+  let saving: Promise<unknown> = Promise.resolve();
   const fm: FileManager = {
     async rename(path, newPath) {
       await vault.rename(path, newPath);
@@ -92,15 +94,15 @@ export function fallbackFileManager(vault: Vault, settings: SettingsStore, ui: U
       return vault.create(path, opts?.content ?? '');
     },
     attachmentPath(fileName, sourcePath) {
-      const f = settings.store.files;
-      let folder = '';
-      if (f.attachmentLocation === 'folder') folder = f.attachmentFolder;
-      else if (f.attachmentLocation === 'current') folder = dirname(sourcePath);
-      else if (f.attachmentLocation === 'subfolder') folder = joinPath(dirname(sourcePath), f.attachmentFolder || 'attachments');
-      return vault.availablePath(folder, stem(fileName), extname(fileName));
+      return attachmentPath(vault, settings.store.files, fileName, sourcePath);
     },
-    async saveAttachment(fileName, data, sourcePath): Promise<VaultEntry> {
-      return vault.create(fm.attachmentPath(fileName, sourcePath), data);
+    async saveAttachment(fileName, data, sourcePath, origin, folder): Promise<VaultEntry> {
+      const next = saving.then(async () => {
+        const { saveAttachment } = await import('../features/attachments/save');
+        return saveAttachment(vault, settings.store.files, fileName, data, sourcePath, origin, folder);
+      });
+      saving = next.catch(() => {});
+      return next;
     },
     async append(path, text) {
       if (vault.exists(path)) await vault.process(path, (t) => t + text);

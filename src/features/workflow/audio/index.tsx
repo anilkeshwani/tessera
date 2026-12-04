@@ -91,7 +91,7 @@ export const audioRecorderFeature: Feature = {
       try {
         const name = `Recording ${formatDate(new Date(), 'YYYYMMDDHHmmss')}.${ext}`;
         const source = note ?? '';
-        const entry = await app.files.saveAttachment(name, new Uint8Array(await blob.arrayBuffer()), source);
+        const entry = await app.files.saveAttachment(name, new Uint8Array(await blob.arrayBuffer()), source, 'recording');
         const ed = app.workspace.activeEditor();
         if (note && ed && ed.path === note) {
           ed.replaceSelection(`!${app.metadata.generateLink(entry.path, note)}\n`);

@@ -28,7 +28,7 @@ export const BUILTIN_SETTINGS: SettingEntry[] = [
   ...rows('files', [
     'Default location for new notes', 'Folder for new notes', 'Use [[Wikilinks]]', 'New link format', 'Update links when files move', 'Open links in',
     'Open files from the explorer in', 'Reuse a tab that already shows the note', 'Show all file extensions', 'Sticky folders', 'New items in manual order',
-    'Excluded files', 'Default location for attachments', 'Attachment folder', 'Confirm before deleting', 'Deleted files',
+    'Excluded files', 'Attachment location', 'Attachment folder', 'Attachment name pattern', 'Rename dropped files', 'Attachments follow their note', 'Keep attachments', 'Confirm before deleting', 'Deleted files',
   ]),
   ...rows('appearance', [
     'Base color scheme', 'Font size', 'Line height', 'Readable line length', 'Show inline title', 'Interface font', 'Text font',

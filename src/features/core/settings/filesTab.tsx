@@ -118,19 +118,32 @@ export default function FilesTab(props: { app: App }) {
       </Pref>
 
       <SettingHeading>Attachments</SettingHeading>
-      <Pref app={app} group="files" key="attachmentLocation" name="Default location for attachments" description="Where pasted and dropped files are saved.">
+      <Pref app={app} group="files" key="attachmentLocation" name="Attachment location" description="Where pasted images, dropped files and audio recordings are saved.">
         <Select
           value={f().attachmentLocation}
           options={[
-            { value: 'root', label: 'Vault folder' }, { value: 'folder', label: 'In the folder specified below' },
-            { value: 'current', label: 'Same folder as current file' }, { value: 'subfolder', label: 'In a subfolder of the current folder' },
+            { value: 'root', label: 'Vault root' }, { value: 'folder', label: 'A fixed folder' },
+            { value: 'current', label: 'Same folder as the note' }, { value: 'subfolder', label: 'A subfolder beside the note' },
+            { value: 'note', label: 'A per-note folder' },
           ]}
           onChange={(v) => s.set('files', 'attachmentLocation', v)}
-          aria-label="Default location for attachments"
+          aria-label="Attachment location"
         />
       </Pref>
-      <Pref app={app} group="files" key="attachmentFolder" name="Attachment folder" description="Used when the location above is a folder or subfolder.">
-        <TextInput value={f().attachmentFolder} placeholder="Example: attachments" onChange={(v) => s.set('files', 'attachmentFolder', trim(v))} aria-label="Attachment folder" />
+      <Pref app={app} group="files" key="attachmentFolder" name="Attachment folder" description="Use {{notename}} for the note name. Empty uses attachments for a subfolder or attachments/{{notename}} for a per-note folder.">
+        <TextInput value={f().attachmentFolder} placeholder={f().attachmentLocation === 'note' ? 'attachments/{{notename}}' : 'attachments'} onChange={(v) => s.set('files', 'attachmentFolder', trim(v))} aria-label="Attachment folder" />
+      </Pref>
+      <Pref app={app} group="files" key="attachmentNamePattern" fallback="{{notename}} {{date:YYYYMMDD-HHmmss}}" name="Attachment name pattern" description="Pasted images use this name. Variables: {{notename}}, {{date:FORMAT}}, {{original}} (without extension) and {{n}}. Collisions add a counter.">
+        <TextInput value={f().attachmentNamePattern ?? '{{notename}} {{date:YYYYMMDD-HHmmss}}'} onChange={(v) => s.set('files', 'attachmentNamePattern', v)} aria-label="Attachment name pattern" />
+      </Pref>
+      <Pref app={app} group="files" key="renameDroppedAttachments" fallback={false} name="Rename dropped files" description="Apply the attachment name pattern to files dropped into notes or canvases.">
+        <Toggle value={f().renameDroppedAttachments ?? false} onChange={(v) => s.set('files', 'renameDroppedAttachments', v)} label="Rename dropped files" />
+      </Pref>
+      <Pref app={app} group="files" key="attachmentsFollowNote" fallback={false} name="Attachments follow their note" description="Move unshared attachments in a per-note folder when the note moves or is renamed. Moves with more than five files show a preview.">
+        <Toggle value={f().attachmentsFollowNote ?? false} onChange={(v) => s.set('files', 'attachmentsFollowNote', v)} label="Attachments follow their note" />
+      </Pref>
+      <Pref app={app} group="files" key="attachmentIgnore" fallback={[]} name="Keep attachments" description="Paths or glob patterns excluded from unused attachments, one per line. * matches a name and ** matches across folders." vertical>
+        <textarea class="text-input" aria-label="Keep attachments" value={(f().attachmentIgnore ?? []).join('\n')} onChange={(e) => s.set('files', 'attachmentIgnore', e.currentTarget.value.split('\n').map((v) => v.trim()).filter(Boolean))} />
       </Pref>
 
       <SettingHeading>Deleting</SettingHeading>

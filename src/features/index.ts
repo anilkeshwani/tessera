@@ -5,6 +5,7 @@ import { snippetsFeature } from './customize/snippets';
 import { themesFeature } from './customize/themes';
 import { graphFeature } from './graph';
 import {
+  attachmentsLazyFeature,
   audioLazyFeature,
   backlinksLazyFeature,
   basesLazyFeature,
@@ -42,6 +43,7 @@ declare const __SHELL__: 'web' | 'electron' | 'capacitor';
  */
 export const FEATURES: Feature[] = [
   ...CORE_FEATURES,
+  attachmentsLazyFeature,
   searchLazyFeature,
   // A constant per build, so web and mobile bundles drop the Git feature entirely.
   ...(__SHELL__ === 'electron' ? [gitLazyFeature()] : []),

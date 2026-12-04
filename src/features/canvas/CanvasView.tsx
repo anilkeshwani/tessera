@@ -696,7 +696,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
     const paths: string[] = [];
     for (const f of files) {
       try {
-        const entry = await app.files.saveAttachment(f.name, new Uint8Array(await f.arrayBuffer()), c.path);
+        const entry = await app.files.saveAttachment(f.name, new Uint8Array(await f.arrayBuffer()), c.path, 'drop');
         paths.push(entry.path);
       } catch (err) {
         app.ui.notice(`Could not add "${f.name}": ${(err as Error).message}`, { kind: 'error' });

@@ -32,7 +32,7 @@ export interface FileManager {
   /** Where an attachment named `fileName` added to `sourcePath` should be saved, made unique. */
   attachmentPath(fileName: string, sourcePath: string): string;
   /** Saves pasted or dropped binary data as an attachment and returns its entry. */
-  saveAttachment(fileName: string, data: Uint8Array, sourcePath: string): Promise<VaultEntry>;
+  saveAttachment(fileName: string, data: Uint8Array, sourcePath: string, origin?: 'paste' | 'drop' | 'recording', folder?: string): Promise<VaultEntry>;
   /** Appends text to a note, creating it when missing. */
   append(path: string, text: string): Promise<void>;
   /** Updates frontmatter through a mutator, preserving the rest of the file. */
