@@ -26,3 +26,7 @@ npm run dev        # web build with an in-browser vault
 npm test           # unit tests
 npm run typecheck
 ```
+
+## License
+
+Tessera is released under the [MIT License](LICENSE). Documentation is at [keshwani.io/projects/tessera](https://keshwani.io/projects/tessera/).
