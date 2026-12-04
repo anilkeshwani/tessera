@@ -7,6 +7,7 @@ import { MathWidget } from './widgets';
 import { parseCalloutHeader } from '../syntax/patterns';
 import { hasCodeBlockProcessor } from '../render/registry';
 import { TableWidget } from './table';
+import { parseTable } from '../logic/tableModel';
 import { RenderedBlockWidget } from './rendered';
 import { HeaderWidget } from './header';
 import { firstHeadingRepeatsTitle, TITLE_SCAN_CHARS } from '../render/inlineTitle';
@@ -68,15 +69,36 @@ export function blockWidgetShown(state: EditorState, node: SyntaxNode): boolean 
   return blockKindOf(state, node) !== null;
 }
 
-function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[]): Range<Decoration> | null {
+function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[], previous?: DecorationSet): Range<Decoration> | null {
   const kind = blockKindOf(state, node, rawTables);
   if (!kind || kind === 'frontmatter') return null;
   const from = state.doc.lineAt(node.from).from;
   const to = state.doc.lineAt(node.to).to;
   const text = state.sliceDoc(from, to);
   switch (kind) {
-    case 'table':
-      return Decoration.replace({ widget: new TableWidget(text), block: true }).range(from, to);
+    case 'table': {
+      let old: TableWidget | undefined;
+      previous?.between(from, from, (start, _end, value) => {
+        if (start === from && value.spec.widget instanceof TableWidget) old = value.spec.widget;
+      });
+      if (old?.text === text) return Decoration.replace({ widget: old, block: true }).range(from, to);
+      const doc = state.doc, first = doc.lineAt(from).number;
+      const prefix = (row: SyntaxNode) => doc.sliceString(doc.lineAt(row.from).from, row.from);
+      const headerText = doc.sliceString(from, doc.line(first + 1).to);
+      if (!old || old.text.slice(0, headerText.length + 1) !== headerText + (text[headerText.length] ?? '')) {
+        const header = node.getChild('TableHeader'), delimiter = node.getChild('TableDelimiter');
+        if (!header || !delimiter || !parseTable(headerText, [prefix(header), prefix(delimiter)])) return null;
+      }
+      return Decoration.replace({ widget: new TableWidget(text, () => {
+        const prefixes: string[] = [];
+        for (let row = node.firstChild; row; row = row.nextSibling) {
+          if (row.name === 'TableHeader' || row.name === 'TableRow' || row.name === 'TableDelimiter') {
+            prefixes[doc.lineAt(row.from).number - first] = prefix(row);
+          }
+        }
+        return parseTable(text, prefixes);
+      }), block: true }).range(from, to);
+    }
     case 'math': {
       const tex = text.trim().replace(/^\$\$/, '').replace(/\$\$$/, '').trim();
       return Decoration.replace({ widget: new MathWidget(tex, true), block: true }).range(from, to);
@@ -89,13 +111,13 @@ function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly num
   }
 }
 
-function widgetsFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[]): Range<Decoration>[] {
+function widgetsFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[], previous?: DecorationSet): Range<Decoration>[] {
   if (node.name === 'Paragraph') return paragraphMath(state, node);
   if (node.name === 'Table' && rawTables.includes(state.doc.lineAt(node.from).from)) return [Decoration.widget({ widget: new TableRawButton(), block: true, side: -1 }).range(state.doc.lineAt(node.from).from)];
-  const d = widgetFor(state, node, rawTables);
+  const d = widgetFor(state, node, rawTables, previous);
   if (d) return [d];
   const children: Range<Decoration>[] = [];
-  if (node.name === 'Blockquote' || node.name === 'BulletList' || node.name === 'OrderedList' || node.name === 'ListItem') for (let c = node.firstChild; c; c = c.nextSibling) children.push(...widgetsFor(state, c, rawTables));
+  if (node.name === 'Blockquote' || node.name === 'BulletList' || node.name === 'OrderedList' || node.name === 'ListItem') for (let c = node.firstChild; c; c = c.nextSibling) children.push(...widgetsFor(state, c, rawTables, previous));
   return children;
 }
 
@@ -165,12 +187,12 @@ function topLevelSpan(tree: Tree, from: number, to: number): { from: number; to:
   return { from: a, to: b, nodes };
 }
 
-function buildRange(state: EditorState, tree: Tree, from: number, to: number, rawTables: readonly number[]): { from: number; to: number; decos: Range<Decoration>[] } {
+function buildRange(state: EditorState, tree: Tree, from: number, to: number, rawTables: readonly number[], previous: DecorationSet): { from: number; to: number; decos: Range<Decoration>[] } {
   const span = topLevelSpan(tree, from, to);
   const decos: Range<Decoration>[] = [];
   for (const n of span.nodes) {
     if (n.name === 'Frontmatter') continue;
-    decos.push(...widgetsFor(state, n, rawTables));
+    decos.push(...widgetsFor(state, n, rawTables, previous));
   }
   return { from: state.doc.lineAt(span.from).from, to: state.doc.lineAt(Math.min(span.to, state.doc.length)).to, decos };
 }
@@ -233,7 +255,7 @@ export const blockField = StateField.define<BlockFieldValue>({
 
     const headerTouched = ranges.some(([a]) => a <= (tree.topNode.firstChild?.name === 'Frontmatter' ? tree.topNode.firstChild.to : 0));
     for (const [a, b] of ranges) {
-      const r = buildRange(state, tree, a, b, rawTables);
+      const r = buildRange(state, tree, a, b, rawTables, decos);
       decos = decos.update({
         filter: (f, _t, d) => (d.spec.widget instanceof HeaderWidget ? true : f < r.from || f > r.to),
         filterFrom: r.from,

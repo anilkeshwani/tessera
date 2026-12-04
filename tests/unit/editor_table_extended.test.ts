@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { displayWidth, moveColumn, moveRow, parseTable, serializeTable, setCell, sortByColumn } from '@/editor/logic/tableModel';
+import { displayWidth, insertRow, moveColumn, moveRow, parseTable, serializeTable, setCell, sortByColumn } from '@/editor/logic/tableModel';
+import { pasteText } from '@/editor/cm/paste';
 import { clipboardCells, cellsToTSV, parseDelimited, pasteRange } from '@/editor/live/tableClipboard';
 import { renderCellHtml } from '@/editor/live/tableInline';
 import { tableViewState, saveTableView, installTableViews } from '@/editor/live/tableViews';
@@ -28,6 +29,21 @@ describe('portable table source', () => {
     const text = '> - | A | B |\n>   | --- | --- |\n>   | 1 | 2 |\n>   | 3 | 4 |';
     const m = moveColumn(moveRow(parseTable(text)!, 0, 1), 0, 1);
     expect(serializeTable(m).split('\n').map(l => l.slice(0, l.indexOf('|')))).toEqual(['> - ', '>   ', '>   ', '>   ']);
+  });
+  it.each([
+    ['- > ', '  > '], ['1. > ', '   > '], ['> - > ', '>   > '], ['- > - > ', '  >   > '],
+  ])('keeps reverse container nesting through edits and appended rows: %s', (first, rest) => {
+    const text = `${first}| A | B |\n${rest}| --- | --- |\n${rest}| value | other |`;
+    const model = parseTable(text)!;
+    expect(model.header).toEqual(['A', 'B']); expect(model.rows).toEqual([['value', 'other']]);
+    expect(serializeTable(model)).toBe(text);
+    const next = serializeTable(insertRow(setCell(model, 0, 1, 'edited'), 1));
+    expect(next.split('\n').map(line => line.slice(0, line.indexOf('|')))).toEqual([first, rest, rest, rest]);
+  });
+  it('uses syntax prefixes without consuming list-like cell text', () => {
+    const text = '- > - Name | B\n  > --- | ---\n  > - value | other';
+    const model = parseTable(text, ['- > ', '  > ', '  > '])!;
+    expect(model.header).toEqual(['- Name', 'B']); expect(model.rows[0]).toEqual(['- value', 'other']);
   });
   it('escapes pipes in code and wikilinks once', () => {
     const m = setCell(parseTable(source)!, 0, 0, '`a|b` [[Note|alias]] a\\|b');
@@ -64,6 +80,27 @@ describe('range clipboard', () => {
     expect(m.header).toHaveLength(3); expect(m.rows).toHaveLength(3); expect(m.rows[1]).toEqual(['B', 'X<br>Y', 'a\\|b']);
   });
   it('leaves ordinary prose alone', () => expect(clipboardCells('A sentence, with a comma.')).toBeNull());
+  it.each([
+    '<p>Introduction</p><table><tr><td>A</td></tr></table><p>Conclusion</p>',
+    '<table><tr><td>A</td></tr></table><table><tr><td>B</td></tr></table>',
+    '<div><table><tr><td>A</td></tr></table><img src="pear.png"></div>',
+    '<table><tr><td>A<table><tr><td>B</td></tr></table></td></tr></table>',
+  ])('rejects mixed HTML even when the plain flavor resembles a table: %s', html => {
+    expect(clipboardCells('Name\tCount\nPear\t2', html)).toBeNull();
+  });
+  it('allows clipboard wrappers and comments around a single table', () => {
+    expect(clipboardCells('', '<html><body><!--StartFragment--><div> \n<table><tr><td>A</td><td>B</td></tr></table></div><!--EndFragment--></body></html>')).toEqual([['A', 'B']]);
+  });
+  it('preserves surrounding HTML prose through ordinary paste', () => {
+    const html = '<p>Introduction</p><table><tr><td>A</td><td>B</td></tr></table><p>Conclusion</p>';
+    const pasted = pasteText({ plain: '', html, selection: '', plainOnly: false });
+    expect(pasted).toContain('Introduction'); expect(pasted).toContain('Conclusion'); expect(pasted).toContain('| A');
+  });
+  it.each(['\nKeep | this | SECRET', '\n\nKeep | this', '\nConclusion', '\n| missing |'])('leaves mixed or ragged Markdown on the ordinary paste path: %s', tail => {
+    const plain = source + tail;
+    expect(clipboardCells(plain)).toBeNull();
+    expect(pasteText({ plain, html: null, selection: '', plainOnly: false })).toBeNull();
+  });
 });
 
 describe('cell rendering', () => {
