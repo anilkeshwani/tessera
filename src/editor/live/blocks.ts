@@ -1,5 +1,5 @@
-import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
-import { StateEffect, StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import { StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { ctxOf, refreshLive, touches } from './context';
@@ -12,8 +12,16 @@ import { HeaderWidget } from './header';
 import { firstHeadingRepeatsTitle, TITLE_SCAN_CHARS } from '../render/inlineTitle';
 import { stem } from '@/core/path';
 
-/** Shows a table at this start position as raw Markdown until the selection leaves it. */
-export const setTableRaw = StateEffect.define<number>();
+import { setTableRaw } from './tableState';
+export { setTableRaw } from './tableState';
+
+class TableRawButton extends WidgetType {
+  toDOM(view: EditorView): HTMLElement {
+    const button = document.createElement('button'); button.className = 'lp-table-raw-toggle'; button.textContent = 'Render table';
+    button.onclick = () => { const from = view.posAtDOM(button); view.dispatch({ selection: { anchor: from }, effects: setTableRaw.of(from) }); };
+    return button;
+  }
+}
 
 type BlockKind = 'table' | 'math' | 'rendered' | 'frontmatter';
 
@@ -26,12 +34,12 @@ function fenceLang(state: EditorState, node: SyntaxNode): string {
 
 /** Which block widget replaces a top-level node in the current state, or null when it shows as text. */
 export function blockKindOf(state: EditorState, node: SyntaxNode, rawTables: readonly number[] = state.field(blockField, false)?.rawTables ?? []): BlockKind | null {
-  if (node.parent && node.parent.parent) return null;
+  if (node.name !== 'Table' && node.parent && node.parent.parent) return null;
   switch (node.name) {
     case 'Frontmatter':
       return node.from === 0 && ctxOf(state).properties() !== 'source' ? 'frontmatter' : null;
     case 'Table': {
-      if (rawTables.includes(node.from)) return null;
+      if (ctxOf(state).app?.settings.store.editor.renderTables === false || rawTables.includes(state.doc.lineAt(node.from).from)) return null;
       for (const r of state.selection.ranges) if (r.from < node.to && r.to > node.from && (r.from > node.from || r.to < node.to)) return null;
       return 'table';
     }
@@ -44,7 +52,7 @@ export function blockKindOf(state: EditorState, node: SyntaxNode, rawTables: rea
     }
     case 'Blockquote': {
       const first = state.doc.lineAt(node.from).text.replace(/^\s*>\s?/, '');
-      if (!parseCalloutHeader(first)) return null;
+      if (!parseCalloutHeader(first) || containsTable(node)) return null;
       return touches(state, node.from, node.to) ? null : 'rendered';
     }
     // Raw HTML renders sanitized, like reading view, until the cursor enters it.
@@ -83,8 +91,18 @@ function widgetFor(state: EditorState, node: SyntaxNode, rawTables: readonly num
 
 function widgetsFor(state: EditorState, node: SyntaxNode, rawTables: readonly number[]): Range<Decoration>[] {
   if (node.name === 'Paragraph') return paragraphMath(state, node);
+  if (node.name === 'Table' && rawTables.includes(state.doc.lineAt(node.from).from)) return [Decoration.widget({ widget: new TableRawButton(), block: true, side: -1 }).range(state.doc.lineAt(node.from).from)];
   const d = widgetFor(state, node, rawTables);
-  return d ? [d] : [];
+  if (d) return [d];
+  const children: Range<Decoration>[] = [];
+  if (node.name === 'Blockquote' || node.name === 'BulletList' || node.name === 'OrderedList' || node.name === 'ListItem') for (let c = node.firstChild; c; c = c.nextSibling) children.push(...widgetsFor(state, c, rawTables));
+  return children;
+}
+
+function containsTable(node: SyntaxNode): boolean {
+  if (node.name === 'Table') return true;
+  for (let c = node.firstChild; c; c = c.nextSibling) if (containsTable(c)) return true;
+  return false;
 }
 
 /** `$$...$$` that fills whole lines inside a paragraph (no blank lines around it) renders as display math. */
@@ -188,21 +206,11 @@ export const blockField = StateField.define<BlockFieldValue>({
     let forceFull = tr.effects.some((e) => e.is(refreshLive)) || tr.reconfigured;
     for (const e of tr.effects) {
       if (e.is(setTableRaw)) {
-        rawTables = [...rawTables, e.value];
+        rawTables = rawTables.includes(e.value) ? rawTables.filter(p => p !== e.value) : [...rawTables, e.value];
         forceFull = true;
       }
     }
     if (tr.docChanged) rawTables = rawTables.map((p) => tr.changes.mapPos(p));
-    // A raw table goes back to its widget once the selection leaves it.
-    if (rawTables.length && (tr.selection || tr.docChanged)) {
-      const tree = syntaxTree(state);
-      const kept = rawTables.filter((p) => {
-        const n = tree.topNode.childAfter(p);
-        return n && n.name === 'Table' && n.from === p && touches(state, n.from, n.to);
-      });
-      if (kept.length !== rawTables.length) forceFull = true;
-      rawTables = kept;
-    }
     if (forceFull) return full(state, rawTables);
 
     const tree = syntaxTree(state);

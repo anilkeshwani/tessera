@@ -14,12 +14,14 @@ import type { App } from '@/core/app';
 import type { Command } from '@/core/commands';
 import type { MarkdownMode, MarkdownViewState } from './api';
 import {
-  cycleChecklist, cycleHeading, insertCallout, insertCodeBlock, insertFootnote, insertHorizontalRule, insertMarkdownLink, insertTable,
+  cycleChecklist, cycleHeading, insertCallout, insertCodeBlock, insertFootnote, insertHorizontalRule, insertMarkdownLink,
   insertWikilink, setHeading, toggleBlockquote, toggleList, toggleWrap,
 } from './cm/formatting';
 import { indentListItems, outdentListItems } from './cm/lists';
 import { addProperty } from './live/header';
 import { linkAt, openLinkFromEvent } from './live';
+import { insertTablePicker } from './live/tableCommands';
+import { tableControllerFor } from './live/table';
 import { ctxOf } from './live/context';
 import { beginEmbedEdit, embedNear } from './embed/host';
 import { requestReplace } from './cm/searchPanel';
@@ -43,8 +45,10 @@ function editorCommand(app: App, id: string, name: string, run: (view: EditorVie
       const ed = app.workspace.activeEditor();
       if (!ed) return false;
       if (!checking) {
-        run(ed.cm);
-        ed.cm.focus();
+        const cell = tableControllerFor(ed.cm)?.cellEditor;
+        const target = cell && /^(toggle-(bold|italic|strikethrough|highlight|code|math|comment)|insert-(link|wikilink))$/.test(id) ? cell : ed.cm;
+        run(target);
+        target.focus();
       }
       return true;
     },
@@ -213,7 +217,7 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     ec('set-paragraph', 'Remove heading', state(setHeading(0)), { icon: 'pilcrow' }),
     ec('toggle-blockquote', 'Toggle blockquote', state(toggleBlockquote), { icon: 'quote' }),
     ec('insert-callout', 'Insert callout', state(insertCallout('note')), { icon: 'message-square-quote' }),
-    ec('insert-table', 'Insert table', state(insertTable), { icon: 'table' }),
+    { id: 'editor:insert-table', name: 'Insert table', icon: 'table', check: checking => { const view = app.workspace.activeEditor()?.cm; if (!view) return false; if (!checking) insertTablePicker(app, view); return true; } },
     ec('insert-hr', 'Insert horizontal rule', state(insertHorizontalRule), { icon: 'minus' }),
     ec('insert-footnote', 'Insert footnote', state(insertFootnote), { icon: 'superscript' }),
     ec('indent', 'Indent list', (v) => indentListItems(v) || indentMore(v), { icon: 'indent' }),

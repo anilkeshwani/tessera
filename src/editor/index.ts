@@ -9,6 +9,8 @@ import type { EditorFeatureContext, EditorStats } from './view/context';
 import { stem } from '@/core/path';
 import { FolderNoteHeader } from './view/FolderNoteHeader';
 import './editor-styles';
+import { installTableViews } from './live/tableViews';
+import { tableCommands } from './live/tableCommands';
 
 export { renderMarkdown, markdownToHtml } from './render/render';
 export { renderEmbed } from './render/embed';
@@ -57,7 +59,8 @@ export const markdownFeature: Feature = {
         component: (props) => createComponent(MarkdownView, { ...props, fx }),
       }),
     );
-    for (const cmd of editorCommands(app, fx)) offs.push(app.commands.register(cmd));
+    offs.push(installTableViews(app));
+    for (const cmd of [...editorCommands(app, fx), ...tableCommands(app)]) offs.push(app.commands.register(cmd));
     offs.push(
       app.workspace.registerStatusBarItem({
         id: 'editor:word-count',

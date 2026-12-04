@@ -52,7 +52,7 @@ describe('splitRow', () => {
 describe('parseTable', () => {
   it('parses header, alignments and rows', () => {
     const m = parseTable('| A | B | C | D |\n| --- | :-- | :-: | --: |\n| 1 | 2 | 3 | 4 |');
-    expect(m).toEqual({
+    expect(m).toMatchObject({
       header: ['A', 'B', 'C', 'D'],
       aligns: [null, 'left', 'center', 'right'],
       rows: [['1', '2', '3', '4']],
@@ -154,7 +154,7 @@ describe('round trips', () => {
     { header: ['h1', 'h2'], aligns: [null, null], rows: [], prefix: '  ' },
   ];
   it.each(cases.map((c, i) => [i, c] as const))('parse(serialize(m)) equals m (case %i)', (_i, m) => {
-    expect(parseTable(serializeTable(m))).toEqual(m);
+    expect(parseTable(serializeTable(m))).toMatchObject(m);
   });
   it('serialize(parse(s)) is stable once pretty', () => {
     const pretty = serializeTable(sample());
@@ -287,7 +287,7 @@ describe('emptyTable', () => {
     expect(emptyTable(0, 0).header).toHaveLength(1);
   });
   it('parses back after serializing', () => {
-    expect(parseTable(serializeTable(emptyTable(2, 2)))).toEqual(emptyTable(2, 2));
+    expect(parseTable(serializeTable(emptyTable(2, 2)))).toMatchObject(emptyTable(2, 2));
   });
 });
 

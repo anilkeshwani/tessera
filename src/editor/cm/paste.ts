@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
 import { ctxOf } from '../live/context';
+import { clipboardCells, cellsToMarkdown } from '../live/tableClipboard';
 import { htmlToMarkdown } from '../logic/htmlToMarkdown';
 
 const URL_RE = /^(https?:\/\/|mailto:|obsidian:\/\/|tessera:\/\/)\S+$/i;
@@ -29,7 +30,10 @@ export function pasteText(opts: { plain: string; html: string | null; selection:
   if (opts.selection && URL_RE.test(plain.trim()) && !/\n/.test(opts.selection) && !URL_RE.test(opts.selection.trim())) {
     return `[${opts.selection}](${plain.trim()})`;
   }
-  if (opts.plainOnly || !opts.html) return null;
+  if (opts.plainOnly) return null;
+  const cells = clipboardCells(plain, opts.html ?? '');
+  if (cells) return '\n' + cellsToMarkdown(cells) + '\n';
+  if (!opts.html) return null;
   // Code editors put syntax-colored HTML on the clipboard; their plain text is what people want.
   if (/<meta[^>]+vscode|data-ccp-|class="?(cm-|monaco)|<pre[^>]*>[\s\S]*<\/pre>\s*$/i.test(opts.html) && /\n/.test(plain)) return null;
   const md = convert(opts.html);

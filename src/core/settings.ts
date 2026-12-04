@@ -68,6 +68,8 @@ export interface Settings {
     backlinksInDocument: boolean;
     /** Clicking a note embed in live preview edits it where it appears. */
     editEmbedsInPlace: boolean;
+    renderTables?: boolean;
+    alignTableSource?: boolean;
   };
   files: {
     displayTitleSource?: 'filename' | 'property' | 'heading' | 'property-heading';

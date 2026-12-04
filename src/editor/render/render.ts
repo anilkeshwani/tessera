@@ -214,6 +214,17 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const tokens = md.parse(text, env);
   const starts = lineStarts(text);
   const sections = splitSections(tokens, starts, text.length);
+  if (!isStatic) for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type !== 'table_open' || !token.map) continue;
+    const [a, b] = token.map;
+    let end = i + 1;
+    while (end < tokens.length && tokens[end].type !== 'table_close') end++;
+    token.type = 'html_block'; token.tag = ''; token.nesting = 0;
+    token.content = '<div class="md-table-host" data-table-start="' + a + '" data-table-end="' + b + '"></div>';
+    for (let j = i + 1; j <= end && j < tokens.length; j++) { tokens[j].type = 'html_block'; tokens[j].content = ''; }
+    i = end;
+  }
   const sectionEls: HTMLElement[] = [];
   const rendered: boolean[] = [];
   // Long reading-view notes get a placeholder per section, sized from its source, and render the
@@ -299,6 +310,14 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   };
 
   const hydrate = (el: HTMLElement): void => {
+    for (const table of el.querySelectorAll<HTMLElement>('.md-table-host')) {
+      const a = Number(table.dataset.tableStart), b = Number(table.dataset.tableEnd);
+      const source = text.slice(starts[a], starts[b] ?? text.length).replace(/\r?\n$/, '');
+      table.dataset.position = String(starts[a]);
+      track(import('../live/tableReading').then(({ readingTable }) => {
+        if (!disposed) cleanups.push(readingTable(app, sourcePath, source, a + lineOffset, table, env.footnotes?.refs));
+      }));
+    }
     hydrateIcons(el);
     for (const img of el.querySelectorAll('img')) watchImageErrors(img);
     if (el.textContent?.includes('::')) labelTypedLinks(el);
