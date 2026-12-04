@@ -36,8 +36,9 @@ export interface KeyLike {
   shiftKey: boolean;
 }
 
-/** What the loading shell hands to the palette: the text typed so far and the navigation keys, in order. */
+export type PaletteEvent = KeyLike | { text: string; isComposing: boolean };
+
+/** Input snapshots and navigation keys in their original order while the chunk loads. */
 export interface PaletteInit {
-  text: string;
-  events: KeyLike[];
+  events: PaletteEvent[];
 }

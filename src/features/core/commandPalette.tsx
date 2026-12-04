@@ -1,7 +1,7 @@
 import type { App, Feature } from '@/core/app';
 import { onCleanup } from 'solid-js';
 import type { ModalHandle } from '@/ui/api';
-import type { KeyLike } from './palette/types';
+import type { PaletteEvent } from './palette/types';
 import type { ScopeId } from './palette/scopes';
 
 interface PaletteData {
@@ -18,7 +18,7 @@ type PaletteModule = typeof import('./palette/openPalette');
 let loaded: PaletteModule | null = null;
 let shell: ModalHandle | null = null;
 
-const NAV_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Tab']);
+const NAV_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Tab', 'Backspace']);
 const SHELL_PLACEHOLDER: Partial<Record<ScopeId, string>> = { commands: 'Type a command...', notes: 'Find or create a note...' };
 
 /**
@@ -30,7 +30,7 @@ const SHELL_PLACEHOLDER: Partial<Record<ScopeId, string>> = { commands: 'Type a 
 export function openPaletteScope(app: App, scope: ScopeId): void {
   if (loaded) return loaded.openPalette(app, scope);
   if (shell) return;
-  const events: KeyLike[] = [];
+  const events: PaletteEvent[] = [];
   let input!: HTMLInputElement;
   let composing = false;
   let cancelled = false;
@@ -55,12 +55,16 @@ export function openPaletteScope(app: App, scope: ScopeId): void {
               spellcheck={false}
               autocomplete="off"
               onCompositionStart={() => (composing = true)}
-              onCompositionEnd={() => (composing = false)}
+              onCompositionEnd={(e) => {
+                composing = false;
+                events.push({ text: e.currentTarget.value, isComposing: false });
+              }}
+              onInput={(e) => events.push({ text: e.currentTarget.value, isComposing: e.isComposing })}
               onKeyDown={(e) => {
                 const nav = NAV_KEYS.has(e.key) || (e.ctrlKey && (e.key === 'n' || e.key === 'p'));
                 if (e.isComposing || composing || !nav) return;
                 events.push({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey });
-                e.preventDefault();
+                if (e.key !== 'Backspace') e.preventDefault();
                 e.stopPropagation();
               }}
             />
@@ -74,9 +78,9 @@ export function openPaletteScope(app: App, scope: ScopeId): void {
       loaded = m;
       while (composing && !cancelled) await new Promise((r) => setTimeout(r, 20));
       if (cancelled) return;
-      const init = { text: input.value, events };
+      const focused = document.activeElement === input;
       shell?.close();
-      m.openPalette(app, scope, init);
+      if (focused) m.openPalette(app, scope, { events });
     })
     .catch((err) => {
       shell?.close();

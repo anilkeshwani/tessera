@@ -1,5 +1,6 @@
 import type { App } from '@/core/app';
-import { fuzzy } from '@/ui/primitives/fuzzy';
+import { fuzzyMatchPrepared, prepareFuzzy, prepareFuzzyQuery } from '@/core/search/fuzzy';
+import { foldBase, lowerFold } from '@/core/search/fold';
 import { SuggestRow } from '../suggestRows';
 import type { PaletteProvider } from './types';
 
@@ -28,7 +29,7 @@ export function createTagsProvider(app: App): PaletteProvider<TagItem> {
   const all: TagItem[] = [...app.metadata.tagCounts()]
     .map(([tag, count]) => ({ tag: tag.replace(/^#/, ''), count }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-  const lower = all.map((t) => t.tag.toLowerCase());
+  const lower = all.map((t) => lowerFold(foldBase(t.tag).text));
   let narrowed: { query: string; indexes: number[] } | null = null;
 
   return {
@@ -38,7 +39,8 @@ export function createTagsProvider(app: App): PaletteProvider<TagItem> {
         narrowed = null;
         return { sections: [{ id: 'tags', items: all.slice(0, TAG_SCORE_LIMIT) }], matches: all.length, total: all.length };
       }
-      const needle = q.toLowerCase();
+      const pq = prepareFuzzyQuery(q);
+      const needle = pq.lower;
       const prev = narrowed && needle.startsWith(narrowed.query) ? narrowed.indexes : null;
       const passed: number[] = [];
       const pool = prev ?? all.keys();
@@ -49,7 +51,7 @@ export function createTagsProvider(app: App): PaletteProvider<TagItem> {
       const scored: (TagItem & { score: number })[] = [];
       for (const i of ordered) {
         if (scored.length >= TAG_SCORE_LIMIT) break;
-        const m = fuzzy(q, all[i].tag);
+        const m = fuzzyMatchPrepared(pq, prepareFuzzy(all[i].tag));
         if (m) scored.push({ ...all[i], ranges: m.ranges, score: m.score });
       }
       scored.sort((a, b) => b.score - a.score || b.count - a.count);

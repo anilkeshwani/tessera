@@ -6,9 +6,9 @@
 import { createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import type { VaultEntry } from '@/core/vault';
-import { parseDailyPath } from '../daily/dailyLogic';
+import { dailyNotePath, parseDailyPath } from '../daily/dailyLogic';
 import { effectiveFormat, naming, parsePeriodPath, periodConfig, periodNotePath, weekSystem, type PeriodConfig, type PeriodNaming } from './config';
-import { dayFromDate, PERIOD_KINDS, type PeriodKind } from './periodDates';
+import { dateFromDay, dayFromDate, PERIOD_KINDS, type PeriodKind } from './periodDates';
 
 export interface PeriodRef {
   kind: PeriodKind;
@@ -238,7 +238,9 @@ export class PeriodicIndex {
   }
 
   canonicalPath(kind: PeriodKind, start: number): string {
-    return periodNotePath(this.kinds.get(kind)!.naming, start);
+    const st = this.kinds.get(kind)!;
+    if (kind === 'day') return dailyNotePath(dateFromDay(start), { folder: st.cfg.folder, format: effectiveFormat(st.cfg), weekSystem: weekSystem(this.app) });
+    return periodNotePath(st.naming, start);
   }
 
   /** The existing note for a period, if any. With several, the one at the canonical path, else the first found. */

@@ -23,6 +23,17 @@ describe('isSubsequence', () => {
 });
 
 describe('tags provider on a very large vault', () => {
+  it('uses fuzzy normalization for accented names, spaced queries and incremental narrowing', () => {
+    const app = appWith(new Map([['#résumé', 4], ['#field-notes', 2]]));
+    const p = createTagsProvider(app);
+    for (const q of ['r', 're', 'res', 'resu', 'resum', 'resume']) {
+      expect(p.query(q).sections[0].items.map((i) => i.tag)).toEqual(['résumé']);
+    }
+    for (const q of ['f', 'field', 'field ', 'field n', 'field notes']) {
+      expect(p.query(q).sections[0].items.map((i) => i.tag)).toEqual(['field-notes']);
+    }
+    expect(p.query('résumé').sections[0].items[0].ranges).toEqual([[0, 6]]);
+  });
   const app = appWith(bigVault(100_000));
   const p = createTagsProvider(app);
 
