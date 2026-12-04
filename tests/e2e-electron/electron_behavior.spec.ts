@@ -427,8 +427,12 @@ test.describe('behavior in the real window', () => {
       ['modal', async () => void (await page.evaluate(() => window.__tessera!.ui.modal({ title: 'x', content: () => document.createElement('div') as unknown as never })))],
       ['context menu', async () => void (await page.locator('.ws-tab').first().click({ button: 'right' }))],
       ['hover card', async () => {
-        await page.locator('a.internal-link, .md-internal-link, a[data-href]').first().hover();
-        await page.waitForSelector('.md-hover-card', { timeout: 4000 });
+        // The reading view can re-render the link after the first hover, and the card opens on a mouseover.
+        await expect(async () => {
+          await page.mouse.move(2, 2);
+          await page.locator('a.internal-link, .md-internal-link, a[data-href]').first().hover();
+          await page.waitForSelector('.md-hover-card', { timeout: 1500 });
+        }).toPass({ timeout: 10_000 });
       }],
     ];
     for (const [name, opener] of openers) {

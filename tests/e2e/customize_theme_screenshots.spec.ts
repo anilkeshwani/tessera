@@ -51,7 +51,7 @@ test('screenshots of every built-in theme in both color schemes', async ({ app: 
     await window.__tessera!.vault.create('Theme sample.md', n);
     await window.__tessera!.workspace.openFile('Theme sample.md', { state: { mode: 'reading' } });
   }, NOTE);
-  await page.waitForSelector('.md-reading .md-section');
+  await page.waitForSelector('.md-reading .md-section:not(.is-empty)');
   const tag = isMobile ? 'mobile' : 'desktop';
   for (const theme of ['', 'builtin:paper', 'builtin:contrast', 'builtin:dusk']) {
     for (const scheme of ['light', 'dark']) {
@@ -77,10 +77,14 @@ test('screenshots of the customize settings tabs', async ({ app: page, isMobile 
   });
   for (const tab of ['themes', 'snippets', 'plugins', 'obsidian-import']) {
     await page.evaluate((t) => window.__tessera!.ui.openSettings(t), tab);
-    await page.waitForSelector('.cz-tab');
+    // The theme picker now lives in the Appearance tab, which has no .cz-tab wrapper.
+    await page.waitForSelector('.modal-settings .settings-content-body .settings-tab');
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${DIR}/settings-${tab}-${tag}.png` });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(150);
+    // The first Escape can close the one-time "Import Obsidian settings?" prompt instead of the window.
+    for (let i = 0; i < 3 && (await page.locator('.modal-settings').count()) > 0; i++) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+    }
   }
 });

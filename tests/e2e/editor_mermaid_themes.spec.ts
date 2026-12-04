@@ -249,7 +249,7 @@ test('live preview renders diagrams at the reading-view size', async ({ app: pag
   await first.screenshot({ path: join(SHOTS, 'live-preview-light-flowchart.png') });
 });
 
-test('diagram toolbar copies the source and opens a zoomable viewer', async ({ app: page }) => {
+test('diagram toolbar copies the source and opens a zoomable viewer', async ({ app: page, isMobile }) => {
   test.setTimeout(120_000);
   await boot(page);
   await setTheme(page, 'light', '');
@@ -262,8 +262,10 @@ test('diagram toolbar copies the source and opens a zoomable viewer', async ({ a
   });
   const block = page.locator('.md-reading .md-mermaid.is-rendered').first();
   const bar = block.locator('.md-mermaid-toolbar');
+  await page.mouse.move(0, 0);
   await block.scrollIntoViewIfNeeded();
-  await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('0');
+  // Touch screens cannot hover, so the mobile toolbar stays faintly visible.
+  await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe(isMobile ? '0.4' : '0');
   await block.hover();
   await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
 

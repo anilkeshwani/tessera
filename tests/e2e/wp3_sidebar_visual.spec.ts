@@ -110,7 +110,8 @@ test.describe('WP3 sidebar screenshots', () => {
   test.setTimeout(1_200_000);
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('explorer and panes in four themes', async ({ app: page }) => {
+  test('explorer and panes in four themes', async ({ app: page, isMobile }) => {
+    test.skip(isMobile, 'the phone layout has drawers, not .ws-sidebar');
     await boot(page);
     await seedVault(page);
     await page.evaluate(() => window.__tessera!.workspace.toggleSidebar?.('right'));
