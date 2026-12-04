@@ -162,6 +162,9 @@
   --gr-node: var(--text-normal);
   --gr-grid-color: color-mix(in srgb, var(--border) 60%, transparent);
   --gr-grid-size: 48px;
+  --gr-caption-font: 500 11px var(--font-mono);
+  --gr-caption-spacing: 0.6px;
+  --gr-caption-color: var(--text-muted);
   --chart-1: var(--text-normal);
   --chart-2: var(--text-muted);
   --chart-3: var(--text-faint);

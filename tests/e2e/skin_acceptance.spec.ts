@@ -424,7 +424,7 @@ const tokenSnapshot = (page: Page) =>
     return out;
   });
 
-const SKIN_DOM = '[class*="skin-"], [data-glaze], [data-glaze-pos], [data-glaze-top], [data-margin-wide], [data-focus-within], [data-item^="readout:"], .gr-mosaic-toggle, .sr.is-concordance, .sr-snip-num, .start-mosaic, [data-layout-option-applied]';
+const SKIN_DOM = '[class*="skin-"], [data-glaze], [data-glaze-pos], [data-glaze-top], [data-margin-wide], [data-focus-within], [data-item^="readout:"], .sr.is-concordance, .sr-snip-num, .start-mosaic, [data-layout-option-applied]';
 
 async function expectNoSkinTraces(page: Page, defaults: Record<string, string>, label: string): Promise<void> {
   expect(await layoutAttrs(page), `${label}: no data-layout-* attributes`).toEqual({});

@@ -27,8 +27,8 @@ export const LAYOUT_OPTIONS = {
   folderColor: ['off', 'on'],
   /** 'ring' draws hollow circles sized by link count. */
   graphNodes: ['circle', 'square', 'ring'],
-  /** 'on' adds the graph's web/mosaic toggle, which settles the layout into folder patches. */
-  graphMosaic: ['off', 'on'],
+  /** 'on' adds the global graph's web/mosaic toggle, which settles the layout into folder patches. The only option that starts on, so the toggle shows in every theme; 'off' hides it. */
+  graphMosaic: ['on', 'off'],
   /** 'on' draws range rings around the current note in the local graph. */
   graphRings: ['off', 'on'],
   /** 'cards' groups diff hunks into cards titled by the nearest Markdown heading. */

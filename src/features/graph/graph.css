@@ -9,6 +9,7 @@
   --gr-node-radius: 0px;
   --gr-captions: 0;
   --gr-caption-spacing: 0px;
+  --gr-caption-color: var(--text-muted);
   /* Node size and label tokens; the defaults reproduce the stock graph. */
   --gr-label-threshold: 4.2;
   --gr-node-base: 3;
@@ -114,6 +115,48 @@
 .gr-corner-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* Web/Mosaic toggle of the global graph (layout option graphMosaic). It reads the same surface, text and focus tokens as the corner buttons, so every theme restyles it with them. */
+.gr-mosaic-toggle {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 var(--border-width) var(--border), var(--elevation-1);
+}
+
+.gr-mosaic-toggle button {
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+}
+
+.gr-mosaic-toggle button:hover {
+  background: var(--row-hover);
+  color: var(--text-normal);
+}
+
+.gr-mosaic-toggle button[aria-pressed='true'] {
+  background: var(--row-active);
+  color: var(--text-normal);
+}
+
+.gr-mosaic-toggle button:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .gr-status {
@@ -227,6 +270,11 @@
 /* Phones: controls grow to touch size. */
 .is-mobile .gr-corner {
   opacity: 1;
+}
+
+.is-mobile .gr-mosaic-toggle button {
+  height: 36px;
+  padding: 0 var(--space-3);
 }
 
 .is-mobile .gr-corner-btn {

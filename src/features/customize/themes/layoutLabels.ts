@@ -12,7 +12,7 @@ export const LAYOUT_LABELS: Record<LayoutKey, { name: string; description: strin
   rulers: { name: 'Rulers', description: 'Adds a character scale above the note and a heading ruler at its right edge.', command: 'toggle rulers' },
   folderColor: { name: 'Folder colors', description: 'Gives each top-level folder a color that follows its notes into tabs, lists, Git changes and the graph.', command: 'toggle folder colors' },
   graphNodes: { name: 'Graph nodes', description: 'The shape of notes in the graph.', command: 'toggle square graph nodes' },
-  graphMosaic: { name: 'Graph mosaic', description: "Adds the graph's web and mosaic toggle, which settles the layout into folder patches." },
+  graphMosaic: { name: 'Graph mosaic', description: "Shows the global graph's web and mosaic toggle, which settles the layout into folder patches. Off hides the toggle." },
   graphRings: { name: 'Graph range rings', description: 'Draws range rings around the current note in the local graph.' },
   diffHunks: { name: 'Diff hunks', description: 'Cards groups diff hunks into cards titled by the nearest Markdown heading.' },
   startScreen: { name: 'Start screen', description: 'The screen shown when no vault is open. Title page sets it like a book, mosaic draws a thumbnail of each vault, and console splits it into a gridded brand half and a column of vaults and actions.' },

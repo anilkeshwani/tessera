@@ -163,7 +163,7 @@ test('graph settings live in the pane, not over the canvas', async ({ context },
 
   // No overlay: the canvas holds one small settings button and fit, nothing else.
   await expect(page.locator('#main .gr-panel, #main .gr-panel-fab, #main .gs-pane, #main .gr-section')).toHaveCount(0);
-  await expect(page.locator('#main .gr-view > *:not(.gr-stage):not(.gr-corner):not(.gr-status):not(.gr-empty)')).toHaveCount(0);
+  await expect(page.locator('#main .gr-view > *:not(.gr-stage):not(.gr-corner):not(.gr-status):not(.gr-empty):not(.gr-mosaic-toggle)')).toHaveCount(0);
   const btn = page.locator('#main .gr-corner-btn[aria-label="Graph settings"]');
   const box = await btn.boundingBox();
   const view = await page.locator('#main .gr-view').boundingBox();

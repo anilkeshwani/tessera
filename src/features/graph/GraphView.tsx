@@ -123,7 +123,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   });
 
   // Layout option `graphMosaic`: a Web/Mosaic toggle that settles the global graph into folder patches.
-  const [mosaicOption, setMosaicOption] = createSignal(false);
+  const [mosaicOption, setMosaicOption] = createSignal(!local);
   const [mosaic, setMosaic] = createSignal(false);
   const chooseMosaic = (on: boolean) => {
     setMosaic(on);
@@ -133,7 +133,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
     onCleanup(
       watchLayout('graphMosaic', (v) => {
         setMosaicOption(v === 'on');
-        if (v !== 'on' && mosaic()) chooseMosaic(false);
+        if (v === 'off' && mosaic()) chooseMosaic(false);
       }),
     );
   }
@@ -363,10 +363,10 @@ export function GraphSurface(props: GraphSurfaceProps) {
     <div ref={host} class="gr-view" classList={{ 'is-local': local, 'is-compact': !!props.compact }} onPointerDown={() => !props.leaf && hub?.activate(handle.id)}>
       <Show when={mosaicOption()}>
         <div class="gr-mosaic-toggle" role="group" aria-label="Graph layout" onPointerDown={(e) => e.stopPropagation()}>
-          <button type="button" aria-pressed={!mosaic()} onClick={() => chooseMosaic(false)}>
+          <button type="button" aria-pressed={!mosaic()} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Notes as a web of links', e)} onPointerLeave={hideTooltip} onClick={() => chooseMosaic(false)}>
             Web
           </button>
-          <button type="button" aria-pressed={mosaic()} onClick={() => chooseMosaic(true)}>
+          <button type="button" aria-pressed={mosaic()} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Notes as tiles, one patch per folder', e)} onPointerLeave={hideTooltip} onClick={() => chooseMosaic(true)}>
             Mosaic
           </button>
         </div>

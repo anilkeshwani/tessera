@@ -10,7 +10,6 @@ The manifest sets these layout options:
 | --- | --- |
 | `folderColor` | `on` |
 | `graphNodes` | `square` |
-| `graphMosaic` | `on` |
 | `diffHunks` | `cards` |
 | `startScreen` | `mosaic` |
 

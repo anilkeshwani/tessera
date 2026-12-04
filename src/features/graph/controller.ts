@@ -767,7 +767,7 @@ export class GraphController {
       if (y + r > y1) y1 = y + r;
     }
     // The last row of captions hangs below the lowest tile.
-    if (this.mosaic && this.theme.captions) y1 += MOSAIC_CELL * 2;
+    if (this.mosaic) y1 += MOSAIC_CELL * 2;
     return x0 === Infinity ? null : { x0, y0, x1, y1 };
   }
 
@@ -1152,7 +1152,7 @@ export class GraphController {
     const t1 = performance.now();
     this.stats.maxRender = Math.max(this.stats.maxRender, t1 - t0);
     // Captions are placed first so node labels give way to them.
-    const captions = this.theme.captions && !this.focusId && m ? this.placeFolderCaptions(m) : [];
+    const captions = (this.theme.captions || !!this.mosaic) && !this.focusId && m ? this.placeFolderCaptions(m) : [];
     const reserved = [...(rings?.labels ?? []), ...captions.map((c) => ({ x0: c.box.x0 - 3, y0: c.box.y0 - 2, x1: c.box.x1 + 3, y1: c.box.y1 + 2 }))];
     const overlay = this.square || this.hollow || !!this.mosaic;
     this.stats.labels = m

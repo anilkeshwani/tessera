@@ -298,48 +298,6 @@
   display: none;
 }
 
-/* ---------- graphMosaic: on ---------- */
-
-[data-layout-graph-mosaic='on'] .gr-mosaic-toggle {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  z-index: 1;
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-m);
-  background: var(--bg-primary);
-  box-shadow: 0 0 0 var(--border-width) var(--border), var(--elevation-1);
-}
-
-[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button {
-  height: 24px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--font-size-ui-small);
-  cursor: pointer;
-}
-
-[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button:hover {
-  background: var(--row-hover);
-  color: var(--text-normal);
-}
-
-[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button[aria-pressed='true'] {
-  background: var(--row-active);
-  color: var(--text-normal);
-}
-
-[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button:focus-visible {
-  box-shadow: var(--focus-ring);
-  outline: none;
-}
-
 /* Replace preview rows: the context still ends at the hit column, and the struck-out text and its
    replacement share that column. */
 [data-layout-search-results='concordance'] .sr.is-concordance .rp-match .sr-match-line {
