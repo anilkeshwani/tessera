@@ -130,6 +130,33 @@
   --on-error: #fff;
   --toggle-knob: #fff;
 
+  /* Switches. A theme sets the shape (radius, size) and the on and off colors. */
+  --toggle-width: 36px;
+  --toggle-height: 22px;
+  --toggle-radius: var(--radius-pill);
+  --toggle-knob-size: 16px;
+  --toggle-knob-radius: var(--radius-pill);
+  --toggle-pad: 3px;
+  --toggle-border-width: 0px;
+  --toggle-off-bg: var(--border-strong);
+  --toggle-off-border: transparent;
+  --toggle-off-knob: var(--toggle-knob);
+  --toggle-on-bg: var(--accent);
+  --toggle-on-border: transparent;
+  --toggle-on-knob: var(--toggle-knob);
+
+  /* Setting section headings: the rule under them and the space above it. */
+  --section-header-rule: 0 solid transparent;
+  --section-header-pad: 0px;
+
+  /* Keycaps inside list rows (command palette) and the focus treatment of text fields. */
+  --keycap-row-bg: var(--bg-tertiary);
+  --keycap-row-border: transparent;
+  --keycap-row-text: var(--text-muted);
+  --field-focus-border: var(--accent);
+  --field-focus-ring: var(--focus-ring);
+  --field-focus-halo: 0 0 0 3px var(--accent-soft);
+
   /* Code colors. Themes set these for their own syntax palette; the defaults follow the extended colors. */
   --syntax-keyword: var(--color-purple);
   --syntax-string: var(--color-green);

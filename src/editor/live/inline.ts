@@ -6,6 +6,7 @@ import { ctxOf, refreshLive, touches, touchesLines } from './context';
 import { BulletWidget, CheckboxWidget, CodeHeaderWidget, EmbedWidget, HrWidget, ImageWidget, MathWidget, TextWidget } from './widgets';
 import { embedKind, isExternalUrl, parseCalloutHeader, parseWikilinkInner, splitHighlightColor, splitImageAlt, wikilinkDisplay } from '../syntax/patterns';
 import { blockWidgetShown } from './blocks';
+import { footnoteNumbers } from './footnoteNumbers';
 import { editInPlaceEnabled, isEditingEmbedAt } from '../embed/host';
 
 const hidden = Decoration.replace({});
@@ -267,6 +268,11 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
           }
           case 'FootnoteRef': {
             const label = node.getChild('FootnoteLabel');
+            const num = label ? state.field(footnoteNumbers, false)?.byLabel.get(doc.sliceString(label.from, label.to)) : undefined;
+            if (num !== undefined && !touches(state, from, to)) {
+              add(Decoration.replace({ widget: new TextWidget(String(num), 'lp-footnote-ref') }).range(from, to), `w${from}`);
+              return false;
+            }
             if (label) add(Decoration.mark({ class: 'lp-footnote-ref' }).range(label.from, label.to));
             if (label && !touches(state, from, to)) {
               hide(from, label.from);

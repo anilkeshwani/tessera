@@ -4,7 +4,11 @@ import { Highlighted } from '@/ui/primitives/controls';
 import { fuzzy } from '@/ui/primitives/fuzzy';
 
 /** Standard picker row: icon, title with highlighted matches, optional note and right-side extra. */
-export function SuggestRow(props: { icon?: string; title: string; ranges?: [number, number][]; note?: JSX.Element; aside?: JSX.Element; muted?: boolean }) {
+export function SuggestRow(props: { icon?: string; title: string; ranges?: [number, number][]; category?: boolean; note?: JSX.Element; aside?: JSX.Element; muted?: boolean }) {
+  const prefixEnd = () => props.category && props.title.indexOf(': ') > 0 ? props.title.indexOf(': ') + 2 : 0;
+  const ranges = (from: number, to: number): [number, number][] => (props.ranges ?? [])
+    .filter(([start, end]) => start < to && end > from)
+    .map(([start, end]) => [Math.max(start, from) - from, Math.min(end, to) - from]);
   return (
     <div class="sg-row" classList={{ 'is-muted': props.muted }}>
       <span class="sg-row-icon">
@@ -14,7 +18,12 @@ export function SuggestRow(props: { icon?: string; title: string; ranges?: [numb
       </span>
       <div class="sg-row-text">
         <span class="sg-row-title">
-          <Highlighted text={props.title} ranges={props.ranges} />
+          <Show when={prefixEnd()} fallback={<Highlighted text={props.title} ranges={props.ranges} />}>
+            {(end) => <>
+              <span class="sg-row-category"><Highlighted text={props.title.slice(0, end())} ranges={ranges(0, end())} /></span>
+              <Highlighted text={props.title.slice(end())} ranges={ranges(end(), props.title.length)} />
+            </>}
+          </Show>
         </span>
         <Show when={props.note}>
           <span class="sg-row-note">{props.note}</span>

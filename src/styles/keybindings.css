@@ -54,8 +54,9 @@
   height: 18px;
   font-size: var(--font-size-ui-xs);
   border-bottom-width: var(--border-width);
-  background: var(--bg-tertiary);
-  border-color: transparent;
+  background: var(--keycap-row-bg);
+  border-color: var(--keycap-row-border);
+  color: var(--keycap-row-text);
 }
 
 /* Chord hint in the status bar */

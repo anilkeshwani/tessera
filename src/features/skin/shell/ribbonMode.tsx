@@ -31,18 +31,53 @@ export function installRibbonMode(app: App): () => void {
   let host: HTMLElement | null = null;
   let unrender: (() => void) | null = null;
   let live = true;
+  let title: HTMLElement | null = null;
 
-  const unmount = () => {
+  const noteCount = () => {
+    let n = 0;
+    for (const f of app.vault.files()) if (f.ext === 'md') n++;
+    return n;
+  };
+
+  // The vault's name and note count above the sidebar head. A theme shows it through --vault-title-display.
+  const mountTitle = () => {
+    const inner = document.querySelector<HTMLElement>('.ws-sidebar.is-left .ws-sidebar-inner');
+    const head = inner?.querySelector('.ws-sidebar-head');
+    if (!inner || !head) return;
+    if (!title?.isConnected) {
+      title?.remove();
+      title = document.createElement('div');
+      title.className = 'skin-vault-title';
+      const name = document.createElement('div');
+      name.className = 'skin-vault-name';
+      const meta = document.createElement('div');
+      meta.className = 'skin-vault-meta';
+      title.append(name, meta);
+      inner.insertBefore(title, head);
+    }
+    title.querySelector('.skin-vault-name')!.textContent = app.vault.name;
+    const n = noteCount();
+    title.querySelector('.skin-vault-meta')!.textContent = `${n.toLocaleString()} ${n === 1 ? 'note' : 'notes'}`;
+  };
+
+  const unmountHost = () => {
     unrender?.();
     host?.remove();
     unrender = null;
     host = null;
   };
 
+  const unmount = () => {
+    title?.remove();
+    title = null;
+    unmountHost();
+  };
+
   const mount = () => {
+    mountTitle();
     const head = document.querySelector<HTMLElement>('.ws-sidebar.is-left .ws-sidebar-head');
     if (!head || (host?.isConnected && head.contains(host))) return;
-    unmount();
+    unmountHost();
     host = document.createElement('div');
     host.className = 'skin-mode-more';
     // Before the collapse button, so the head reads: modes, overflow, collapse.
@@ -73,8 +108,17 @@ export function installRibbonMode(app: App): () => void {
     return d;
   });
 
+  let titleTimer = 0;
+  const refreshTitle = () => {
+    cancelAnimationFrame(titleTimer);
+    titleTimer = requestAnimationFrame(() => live && mountTitle());
+  };
+  const offVault = (['loaded', 'create', 'delete', 'rename'] as const).map((e) => app.vault.on(e, refreshTitle));
+
   return () => {
     live = false;
+    cancelAnimationFrame(titleTimer);
+    offVault.forEach((off) => off());
     dispose();
     unmount();
   };

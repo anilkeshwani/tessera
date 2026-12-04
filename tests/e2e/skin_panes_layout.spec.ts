@@ -61,7 +61,7 @@ test.describe('skin pane layout options', () => {
     await expect.poll(() => glazeCount(page)).toBe(0);
   });
 
-  test('concordance aligns hits in one column when the pane is wide, and falls back when narrow or off', async ({ app: page }) => {
+  test('concordance aligns hits in one column at any pane width and falls back when off', async ({ app: page }) => {
     test.setTimeout(90_000);
     await boot(page);
     await seed(page, FILES);
@@ -85,11 +85,12 @@ test.describe('skin pane layout options', () => {
       await setTheme(page, 'light');
     }
 
-    // Narrower than the breakpoint the pane keeps today's snippets.
-    await page.evaluate(() => (window.__tessera!.workspace as unknown as { setSidebarWidth(side: string, w: number): void }).setSidebarWidth('left', 300));
-    await expect(page.locator('.sr.is-concordance')).toHaveCount(0);
-    await page.evaluate(() => (window.__tessera!.workspace as unknown as { setSidebarWidth(side: string, w: number): void }).setSidebarWidth('left', 520));
+    // The sidebar width keeps the same layout: one hit column.
+    await page.evaluate(() => (window.__tessera!.workspace as unknown as { setSidebarWidth(side: string, w: number): void }).setSidebarWidth('left', 270));
     await expect(page.locator('.sr.is-concordance')).toBeVisible();
+    const narrow = await page.locator('.sr-match .sr-snip-hit').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+    expect(narrow.length).toBeGreaterThan(2);
+    expect(new Set(narrow).size).toBe(1);
 
     await setLayout(page, { searchResults: 'snippets' });
     await expect(page.locator('.sr.is-concordance')).toHaveCount(0);

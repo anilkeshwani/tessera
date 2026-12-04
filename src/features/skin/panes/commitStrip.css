@@ -49,3 +49,17 @@ html[data-layout-folder-color='on'] .is-mobile .cs-tile {
   min-width: var(--space-10);
   min-height: var(--space-10);
 }
+
+html[data-layout-folder-color='on'] .cs-head,
+html[data-layout-folder-color='on'] .cs-dates {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-xs);
+}
+
+html[data-layout-folder-color='on'] .cs-head { padding-top: var(--space-2); }
+html[data-layout-folder-color='on'] .cs-title { color: var(--text-normal); font-weight: var(--font-weight-medium); }

@@ -1,0 +1,117 @@
+/*
+ * Navigation chrome set by tokens: tab bar, file tree, sidebar mode bar and the vault title. Each
+ * token defaults to today's look, so a skin changes only what it sets. A theme sets them in
+ * theme.css; nothing here names a skin.
+ */
+:where(:root) {
+  --tree-icon-display: inline;
+  --tree-folder-style: normal;
+  --tree-folder-weight: var(--font-weight-medium);
+  --tree-folder-color: var(--text-normal);
+  --tab-icon-display: inline;
+  --tab-item-height: var(--hit-target);
+  --tab-radius: var(--radius-row);
+  --tab-ring-color: var(--tile-border);
+  --tab-indicator: transparent;
+  --tab-indicator-height: 0px;
+  --tab-indicator-inset: 0px;
+  --mode-bar-flex: 1 1 0;
+  --mode-bar-container: inline-size;
+  --mode-bar-inset: 0px;
+  --mode-bar-gap: 0px;
+  --vault-title-display: none;
+  --vault-title-font: var(--font-text);
+  --vault-title-size: var(--font-size-title);
+  --vault-title-color: var(--text-normal);
+  --vault-meta-color: var(--text-faint);
+}
+
+/* ---------- Tabs ---------- */
+.ws-tab {
+  font-family: var(--font-nav);
+  font-size: var(--nav-font-size, inherit);
+  height: var(--tab-item-height);
+  border-radius: var(--tab-radius);
+}
+
+.ws-tab .ws-tab-icon {
+  display: var(--tab-icon-display);
+}
+
+.ws-tab.is-active:not(:focus-visible) {
+  box-shadow:
+    0 0 0 var(--border-width) var(--tab-ring-color),
+    var(--elevation-1),
+    inset 0 calc(-1 * var(--tab-indicator-height)) 0 var(--tab-indicator);
+}
+
+/* ---------- File tree ---------- */
+.fx-row {
+  font-family: var(--font-nav);
+  font-size: var(--nav-font-size, inherit);
+}
+
+.fx-row .fx-icon {
+  display: var(--tree-icon-display);
+}
+
+.fx-row.is-folder {
+  color: var(--tree-folder-color);
+}
+
+.fx-row.is-folder .fx-name {
+  font-style: var(--tree-folder-style);
+  font-weight: var(--tree-folder-weight);
+}
+
+.fx-count,
+.fx-row .fx-ext {
+  font-family: var(--font-interface);
+  font-style: normal;
+}
+
+/* ---------- Sidebar mode bar (ribbon: hidden) ---------- */
+html[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn:not(.ws-pane-more) {
+  flex: var(--mode-bar-flex);
+  container-type: var(--mode-bar-container);
+}
+
+html[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: var(--mode-bar-inset);
+}
+
+html[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs {
+  gap: var(--mode-bar-gap);
+}
+
+/* ---------- Vault title (ribbon: hidden) ---------- */
+.skin-vault-title {
+  display: var(--vault-title-display);
+  flex: none;
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  background: var(--tabstrip-bg);
+}
+
+html[data-layout-ribbon='hidden']:not(.is-fullscreen) .is-electron-mac:not(.is-fullscreen) .skin-vault-title {
+  padding-left: max(var(--space-5), calc(var(--traffic-light-inset) - var(--grout)));
+  -webkit-app-region: drag;
+}
+
+.skin-vault-name {
+  overflow: hidden;
+  color: var(--vault-title-color);
+  font-family: var(--vault-title-font);
+  font-size: var(--vault-title-size);
+  font-style: italic;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skin-vault-meta {
+  margin-top: var(--space-1);
+  color: var(--vault-meta-color);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}

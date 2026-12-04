@@ -104,6 +104,29 @@
   --code-bg: var(--bg-tertiary);
   --focus-ring: 0 0 0 1px var(--text-normal), 0 0 0 3px var(--signal);
   --focus-ring-inset: inset 0 0 0 1px var(--text-normal), inset 0 0 0 3px var(--signal);
+
+  /* Chrome: square switches, ruled settings sections, neutral field focus, boxed keycaps */
+  --toggle-width: 30px;
+  --toggle-height: 16px;
+  --toggle-radius: var(--radius-xs);
+  --toggle-knob-size: 10px;
+  --toggle-knob-radius: 0px;
+  --toggle-pad: 2px;
+  --toggle-border-width: 1px;
+  --toggle-off-bg: transparent;
+  --toggle-off-border: var(--text-muted);
+  --toggle-off-knob: var(--text-muted);
+  --toggle-on-bg: var(--text-normal);
+  --toggle-on-border: var(--text-normal);
+  --toggle-on-knob: var(--bg-primary);
+  --section-header-rule: 1px solid var(--text-normal);
+  --section-header-pad: var(--space-1);
+  --field-focus-border: var(--text-normal);
+  --field-focus-ring: 0 0 0 0 transparent;
+  --field-focus-halo: 0 0 0 0 transparent;
+  --keycap-row-bg: var(--bg-primary);
+  --keycap-row-border: var(--border-strong);
+  --keycap-row-text: var(--text-muted);
   --tooltip-bg: var(--band);
   --tooltip-text: var(--band-figure);
   --tooltip-border: var(--band-rule);
@@ -119,6 +142,10 @@
   --gr-accent: var(--signal);
   --gr-text: var(--text-muted);
   --gr-font: var(--font-mono);
+  /* graph */
+  --gr-node: var(--text-normal);
+  --gr-grid-color: color-mix(in srgb, var(--border) 60%, transparent);
+  --gr-grid-size: 48px;
   --chart-1: var(--text-normal);
   --chart-2: var(--text-muted);
   --chart-3: var(--text-faint);

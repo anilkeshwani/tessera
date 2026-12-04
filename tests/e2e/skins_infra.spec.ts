@@ -21,12 +21,12 @@ const setScheme = (page: Page, s: 'light' | 'dark') => page.evaluate((v) => wind
 const SKINS = [
   {
     id: 'editorial',
-    layout: { ribbon: 'hidden', margin: 'notes', 'search-results': 'concordance', recede: 'on', palette: 'index', 'start-screen': 'title-page' },
+    layout: { ribbon: 'hidden', margin: 'notes', 'search-results': 'concordance', recede: 'on', palette: 'index', 'start-screen': 'title-page', 'graph-nodes': 'ring' },
     font: 'Newsreader',
   },
   {
     id: 'instrument',
-    layout: { ribbon: 'hidden', 'focus-tile': 'on', 'status-bar': 'readout', 'key-legends': 'on', rulers: 'on', 'graph-nodes': 'square', 'graph-rings': 'on' },
+    layout: { ribbon: 'hidden', 'focus-tile': 'on', 'status-bar': 'readout', 'key-legends': 'on', rulers: 'on', 'graph-nodes': 'square', 'graph-rings': 'on', 'start-screen': 'console' },
     font: 'Instrument Sans',
   },
   {

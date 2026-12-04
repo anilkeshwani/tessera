@@ -87,6 +87,7 @@ export class Canvas2DRenderer implements GraphRenderer {
     if (!this.n || pos.length < this.n * 2) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const z = cam.zoom;
+    const lin = !!o.linear;
     const ox = this.w / 2 - cam.x * z;
     const oy = this.h / 2 - cam.y * z;
     const W = this.w;
@@ -124,7 +125,7 @@ export class Canvas2DRenderer implements GraphRenderer {
           const dx = x2 - x1;
           const dy = y2 - y1;
           const len = Math.hypot(dx, dy);
-          const rb = screenRadius(radii[b], z);
+          const rb = screenRadius(radii[b], z, lin);
           const L = Math.min(10, Math.max(4, 7 * Math.sqrt(z)));
           if (len > rb + L * 2) {
             const ux = dx / len;
@@ -156,6 +157,13 @@ export class Canvas2DRenderer implements GraphRenderer {
     // Nodes: dimmed ones first, then normal ones, one fill per color group. While a node is
     // hovered, everything except it and its neighbors is dimmed.
     const square = !!o.square;
+    const hollow = !!o.ring;
+    const selectedSolid = !!o.accentSelected && o.selected >= 0;
+    const cr = t.nodeRadius;
+    const box = (x: number, y: number, h: number) => {
+      if (cr > 0) ctx.roundRect(x - h, y - h, h * 2, h * 2, Math.min(cr, h * 0.6));
+      else ctx.rect(x - h, y - h, h * 2, h * 2);
+    };
     const dimmed = (i: number) => hover >= 0 && i !== hover && !(flags[i] & FLAG_HIGHLIGHT);
     for (const pass of [true, false]) {
       if (pass && hover < 0) continue;
@@ -166,14 +174,13 @@ export class Canvas2DRenderer implements GraphRenderer {
         for (let k = 0; k < g.nodes.length; k++) {
           const i = g.nodes[k];
           const f = flags[i];
-          if (f & FLAG_HIDDEN || dimmed(i) !== pass) continue;
+          if (f & FLAG_HIDDEN || dimmed(i) !== pass || (selectedSolid && i === o.selected)) continue;
           const x = pos[i * 2] * z + ox;
           const y = pos[i * 2 + 1] * z + oy;
-          const r = screenRadius(radii[i], z);
+          const r = screenRadius(radii[i], z, lin);
           if (x + r < 0 || x - r > W || y + r < 0 || y - r > H) continue;
           if (square) {
-            const h = r * SQUARE_HALF;
-            ctx.rect(x - h, y - h, h * 2, h * 2);
+            box(x, y, r * SQUARE_HALF);
           } else {
             ctx.moveTo(x + r, y);
             ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -181,18 +188,38 @@ export class Canvas2DRenderer implements GraphRenderer {
           any = true;
         }
         if (any) {
-          ctx.fillStyle = g.color;
-          ctx.fill();
+          if (hollow) {
+            ctx.fillStyle = css(t.bg);
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = g.color;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = g.color;
+            ctx.fill();
+          }
         }
       }
     }
     ctx.globalAlpha = 1;
+    if (selectedSolid) {
+      const i = o.selected;
+      if (i < this.n && !(flags[i] & FLAG_HIDDEN)) {
+        const x = pos[i * 2] * z + ox;
+        const y = pos[i * 2 + 1] * z + oy;
+        const r = screenRadius(radii[i], z, lin) * (hollow ? 1.2 : 1);
+        ctx.beginPath();
+        box(x, y, r * SQUARE_HALF);
+        ctx.fillStyle = css(t.accent);
+        ctx.fill();
+      }
+    }
 
     const ring = (i: number, width: number, color: string) => {
       if (i < 0 || i >= this.n || flags[i] & FLAG_HIDDEN) return;
       const x = pos[i * 2] * z + ox;
       const y = pos[i * 2 + 1] * z + oy;
-      const r = screenRadius(radii[i], z);
+      const r = screenRadius(radii[i], z, lin);
       ctx.beginPath();
       if (square) {
         const h = r * SQUARE_HALF + 1.25 + width / 2;
@@ -206,7 +233,7 @@ export class Canvas2DRenderer implements GraphRenderer {
       const pinColor = css([t.text[0], t.text[1], t.text[2], 0.45]);
       for (const i of this.pinned) if (i !== hover && i !== o.selected) ring(i, 1.5, pinColor);
     }
-    if (o.selected !== hover) ring(o.selected, 2.4, css(t.accent));
+    if (o.selected !== hover && !(hollow && selectedSolid)) ring(o.selected, 2.4, css(t.accent));
     ring(hover, 3, css(t.accent, Math.max(o.dim, 0.35)));
   }
 

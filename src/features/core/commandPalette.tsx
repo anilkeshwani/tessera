@@ -55,6 +55,7 @@ export function openCommandPalette(app: App): void {
       <SuggestRow
         icon={it.cmd.icon}
         title={it.cmd.name}
+        category
         ranges={it.ranges}
         aside={
           <>

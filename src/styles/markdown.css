@@ -1036,10 +1036,21 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 /* ---------- Properties ---------- */
 
+:where(:root) {
+  --md-properties-bg: transparent;
+  --md-properties-border: 0 solid transparent;
+  --md-properties-radius: 0;
+  --md-properties-padding: 0 0 var(--space-3);
+  --md-properties-rule: 1px solid var(--border);
+}
+
 .md-properties {
   margin: 0 0 1.5em;
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
+  padding: var(--md-properties-padding);
+  border: var(--md-properties-border);
+  border-bottom: var(--md-properties-rule);
+  border-radius: var(--md-properties-radius);
+  background: var(--md-properties-bg);
   font-family: var(--font-interface);
   font-size: var(--font-size-ui);
 }

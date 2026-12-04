@@ -16,6 +16,14 @@ export interface GraphTheme {
   /** Folder glazes `--glaze-1` to `--glaze-9` (layout option `folderColor`). */
   glazes: Rgba[];
   font: string;
+  /** Corner radius of square nodes in CSS px (token `--gr-node-radius`); 0 keeps sharp corners. */
+  nodeRadius: number;
+  /** Folder captions in the global graph (token `--gr-captions: 1`). */
+  captions: boolean;
+  /** Canvas font shorthand, letter spacing in px and color of folder captions. */
+  captionFont: string;
+  captionSpacing: number;
+  captionColor: Rgba;
 }
 
 /** Slots in the link type palette; slot 0 stands for untyped links. */
@@ -53,6 +61,12 @@ export interface DrawOptions {
   theme: GraphTheme;
   /** Draw nodes as squares of the same area as their circle (layout option `graphNodes: square`). */
   square?: boolean;
+  /** Draw nodes as hollow rings in their color (layout option `graphNodes: ring`); implies squares for the selected node. */
+  ring?: boolean;
+  /** Draw the selected node in the accent color instead of its own (square and ring nodes). */
+  accentSelected?: boolean;
+  /** Node radius grows in step with zoom, so tiles stay on their lattice (mosaic). */
+  linear?: boolean;
 }
 
 /** Half side of a square node with the area of a circle of radius 1: sqrt(pi) / 2. */
@@ -92,13 +106,16 @@ export const MIN_RADIUS_PX = 1.4;
  * square root, so zooming in spreads nodes apart instead of inflating them, and the result is
  * capped so hubs stay discs instead of filling the view. Mirrored in the WebGL shaders.
  */
-export function screenRadius(r: number, zoom: number): number {
+export function screenRadius(r: number, zoom: number, linear = false): number {
+  if (linear) return Math.max(r * zoom, MIN_RADIUS_PX);
   const s = zoom <= 1 ? r * zoom : r * Math.sqrt(zoom);
   return Math.min(Math.max(s, MIN_RADIUS_PX), 12 + r * 0.6);
 }
 
 export const SCREEN_RADIUS_GLSL = /* glsl */ `
+uniform float u_linear;
 float radiusPx(float r) {
+  if (u_linear > 0.5) return max(r * u_zoom, ${MIN_RADIUS_PX.toFixed(2)});
   float s = u_zoom <= 1.0 ? r * u_zoom : r * sqrt(u_zoom);
   return min(max(s, ${MIN_RADIUS_PX.toFixed(2)}), 12.0 + r * 0.6);
 }`;

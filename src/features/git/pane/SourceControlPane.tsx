@@ -446,9 +446,6 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
               <IconButton icon="arrow-up-down" label="Sync (pull, then push)" size={16} disabled={!!store.busy()} onClick={() => void act.sync(app, store)} />
               <IconButton icon="ellipsis" label="More actions" size={16} onClick={moreMenu} />
             </div>
-            <Show when={folderColor()}>
-              <CommitStrip app={app} store={store} />
-            </Show>
             <Show when={store.busy()}>
               <div class="gs-busy" role="status">
                 <span class="ps-spinner" />
@@ -490,6 +487,9 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
               <VirtualList items={rows()} rowHeight={ROW_H} class="gs-list" role="tree" aria-label="Changes" tabIndex={0} onKeyDown={onListKey} ref={(h) => (list = h)} padding={2}>
                 {(r, i) => <Row r={r} i={i} />}
               </VirtualList>
+            </Show>
+            <Show when={folderColor()}>
+              <CommitStrip app={app} store={store} />
             </Show>
           </Show>
         </Show>

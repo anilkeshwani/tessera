@@ -1,41 +1,52 @@
+/*
+ * startScreen: title-page. A two-column title page: the wordmark, its line and the actions on the
+ * left, the ruled list of recent vaults on the right, and a footer rule with the version below.
+ * Type comes from --font-nav (the serif of a skin that sets it) and falls back to the text font.
+ */
 :root {
   --start-title-page-size: clamp(4rem, 8vw, 7rem);
-  --start-title-page-top: clamp(48px, 12vh, 144px);
+  --start-title-page-top: clamp(48px, 18vh, 192px);
   --start-title-page-tracking: -0.03em;
   --start-title-page-radius: 0;
+  --start-title-page-width: 75rem;
+  --start-title-page-gap: var(--space-12);
+  --start-title-page-name-size: calc(var(--font-size-title) * 1.15);
 }
 
 html[data-layout-start-screen="title-page"] .start {
-  padding-top: calc(var(--start-title-page-top) + var(--safe-top));
+  padding: 0 var(--space-6) calc(var(--space-6) + var(--safe-bottom));
   background: var(--bg-primary);
 }
 
 html[data-layout-start-screen="title-page"] .start-panel {
-  max-width: var(--line-width);
-  margin: 0 auto auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-rows: auto auto 1fr auto auto;
+  column-gap: var(--start-title-page-gap);
+  max-width: var(--start-title-page-width);
+  margin: 0 auto;
+  padding-top: calc(var(--start-title-page-top) + var(--safe-top));
 }
 
 html[data-layout-start-screen="title-page"] .start-brand {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-5);
-  padding-bottom: var(--space-8);
-  margin-bottom: var(--space-6);
-  border-bottom: var(--border-width) solid var(--border);
-  text-align: left;
+  display: contents;
 }
 
-html[data-layout-start-screen="title-page"] .start-brand .tessera-mark {
+html[data-layout-start-screen="title-page"] .start-brand .tessera-mark,
+html[data-layout-start-screen="title-page"] .start-brand .start-version {
   display: none;
 }
 
 html[data-layout-start-screen="title-page"] .start-title {
+  grid-column: 1;
+  grid-row: 1;
   margin: 0;
   font-family: var(--font-nav, var(--font-text));
   font-size: var(--start-title-page-size);
   font-weight: var(--font-weight-normal);
   line-height: var(--line-height-tight);
   letter-spacing: var(--start-title-page-tracking);
+  text-align: left;
 }
 
 html[data-layout-start-screen="title-page"] .start-title::after {
@@ -49,39 +60,75 @@ html[data-layout-start-screen="title-page"] .start-title::after {
 }
 
 html[data-layout-start-screen="title-page"] .start-sub {
-  display: block;
+  grid-column: 1;
+  grid-row: 2;
+  max-width: 24ch;
+  margin: var(--space-6) 0 0;
   font-family: var(--font-nav, var(--font-text));
   font-size: var(--font-size-title);
   font-style: italic;
   line-height: var(--line-height-ui);
+  text-align: left;
+}
+
+html[data-layout-start-screen="title-page"] .start-actions {
+  grid-column: 1;
+  grid-row: 3;
+  align-self: start;
+  margin-top: var(--space-12);
 }
 
 html[data-layout-start-screen="title-page"] .start-actions,
 html[data-layout-start-screen="title-page"] .start-secondary {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
+  align-items: stretch;
+  gap: var(--space-1);
 }
 
 html[data-layout-start-screen="title-page"] .start-actions .btn {
   justify-content: flex-start;
+  gap: var(--space-3);
   min-height: var(--space-10);
   height: auto;
-  max-width: 100%;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
   border: 0;
-  border-radius: var(--start-title-page-radius);
+  border-radius: var(--radius-m);
   background: none;
   box-shadow: none;
-  color: var(--text-accent);
+  color: var(--text-normal);
   font-size: var(--font-size-ui-large);
   font-weight: var(--font-weight-normal);
-  white-space: normal;
   text-align: left;
-  text-decoration: underline;
-  text-decoration-thickness: var(--border-width);
-  text-underline-offset: var(--space-1);
+}
+
+html[data-layout-start-screen="title-page"] .start-actions .btn .lucide,
+html[data-layout-start-screen="title-page"] .start-actions .btn svg {
+  color: var(--text-muted);
+}
+
+html[data-layout-start-screen="title-page"] .start-actions .start-primary {
+  font-weight: var(--font-weight-strong);
+}
+
+html[data-layout-start-screen="title-page"] .start-leader {
+  display: block;
+  flex: 1;
+  min-width: var(--space-6);
+  border-bottom: var(--border-width) dotted var(--border-strong, var(--border));
+  transform: translateY(var(--space-1));
+}
+
+html[data-layout-start-screen="title-page"] .start-keys {
+  display: inline-flex;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+}
+
+html[data-layout-start-screen="title-page"] .start-key {
+  font-family: inherit;
+  font-weight: var(--font-weight-normal);
 }
 
 html[data-layout-start-screen="title-page"] .start-actions .btn:hover:not(:disabled),
@@ -90,22 +137,31 @@ html[data-layout-start-screen="title-page"] .start-actions .btn:active:not(:disa
   color: var(--text-normal);
 }
 
+/* Focus marks the row with an accent bar at its left edge, and only for keyboard focus. */
 html[data-layout-start-screen="title-page"] .start-actions .btn:focus-visible,
 html[data-layout-start-screen="title-page"] .start-vault:focus-visible {
-  outline: var(--focus-ring-width) solid var(--text-accent);
-  outline-offset: calc(-1 * var(--focus-ring-width));
+  outline: none;
+  background: var(--bg-hover);
+  box-shadow: inset var(--focus-ring-width) 0 0 var(--accent);
 }
 
 html[data-layout-start-screen="title-page"] .start-recent {
-  margin-top: var(--space-10);
+  grid-column: 2;
+  grid-row: 1 / 4;
+  min-width: 0;
+  margin-top: 0;
+}
+
+html[data-layout-start-screen="title-page"] .start-recent-head {
+  display: block;
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width) solid var(--text-normal);
 }
 
 html[data-layout-start-screen="title-page"] .start-recent-title {
   margin: 0;
-  padding-bottom: var(--space-2);
-  border-bottom: var(--border-width) solid var(--text-muted);
   font-family: var(--font-nav, var(--font-text));
-  font-size: var(--font-size-text);
+  font-size: var(--font-size-ui-large);
   font-style: italic;
   font-weight: var(--font-weight-normal);
   text-transform: none;
@@ -120,53 +176,80 @@ html[data-layout-start-screen="title-page"] .start-list {
 
 html[data-layout-start-screen="title-page"] .start-vault {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(var(--space-6), 1fr) auto auto;
+  grid-template-columns: var(--space-2) minmax(0, 1fr) auto auto;
   align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-3) var(--space-1);
+  column-gap: var(--space-4);
+  row-gap: var(--space-1);
+  min-height: 0;
+  padding: var(--space-4) var(--space-1);
 }
 
+html[data-layout-start-screen="title-page"] .start-vault + .start-vault {
+  border-top: 0;
+}
+
+html[data-layout-start-screen="title-page"] .start-vault {
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+/* The marker square sits beside the most recent vault, the one Enter reopens. */
 html[data-layout-start-screen="title-page"] .start-vault-tile {
-  display: none;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--accent);
+  font-size: 0;
 }
 
-/* Flatten the text wrapper so the date and leader share the name's baseline. */
+html[data-layout-start-screen="title-page"] .start-vault:not(:first-child) .start-vault-tile {
+  visibility: hidden;
+}
+
+/* Flatten the text wrapper so the date and count share the grid with the name. */
 html[data-layout-start-screen="title-page"] .start-vault-text {
   display: contents;
 }
 
 html[data-layout-start-screen="title-page"] .start-vault-name {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   min-width: 0;
   font-family: var(--font-nav, var(--font-text));
-  font-size: var(--font-size-title);
+  font-size: var(--start-title-page-name-size);
   font-weight: var(--font-weight-normal);
-}
-
-html[data-layout-start-screen="title-page"] .start-vault::after {
-  content: "";
-  grid-column: 2;
-  grid-row: 1;
-  align-self: center;
-  border-bottom: var(--border-width) dotted var(--border);
-  transform: translateY(var(--space-1));
+  line-height: var(--line-height-tight);
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 html[data-layout-start-screen="title-page"] .start-vault-meta {
-  grid-column: 1 / 4;
+  grid-column: 2;
   grid-row: 2;
   min-width: 0;
   color: var(--text-muted);
 }
 
-html[data-layout-start-screen="title-page"] .start-vault-when {
+html[data-layout-start-screen="title-page"] .start-vault-when,
+html[data-layout-start-screen="title-page"] .start-vault-count {
   grid-column: 3;
-  grid-row: 1;
   color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-when {
+  grid-row: 1;
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-count {
+  grid-row: 2;
 }
 
 html[data-layout-start-screen="title-page"] .start-vault-when.is-opening {
@@ -184,27 +267,60 @@ html[data-layout-start-screen="title-page"] .is-mobile .start-vault-remove {
   min-height: var(--space-10);
 }
 
+html[data-layout-start-screen="title-page"] .start-foot {
+  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 4;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: var(--space-12);
+  padding: var(--space-4) 0;
+  border-top: var(--border-width) solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-layout-start-screen="title-page"] .start-note {
+  display: none;
+}
+
+html[data-layout-start-screen="title-page"] .start-status {
+  grid-column: 1 / -1;
+  grid-row: 5;
+  text-align: left;
+}
+
 @media (max-width: 700px) {
+  html[data-layout-start-screen="title-page"] .start-panel {
+    display: block;
+    padding-top: calc(var(--space-8) + var(--safe-top));
+  }
+
+  html[data-layout-start-screen="title-page"] .start-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+
+  html[data-layout-start-screen="title-page"] .start-recent {
+    margin-top: var(--space-10);
+  }
+
   html[data-layout-start-screen="title-page"] .start-vault {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: var(--space-2) minmax(0, 1fr) auto;
   }
 
-  html[data-layout-start-screen="title-page"] .start-vault::after {
-    content: none;
-  }
-
-  html[data-layout-start-screen="title-page"] .start-vault-meta,
-  html[data-layout-start-screen="title-page"] .start-vault-when {
-    grid-column: 1;
+  html[data-layout-start-screen="title-page"] .start-vault-when,
+  html[data-layout-start-screen="title-page"] .start-vault-count {
+    grid-column: 2;
+    grid-row: auto;
     text-align: left;
   }
 
-  html[data-layout-start-screen="title-page"] .start-vault-when {
-    grid-row: 3;
-  }
-
   html[data-layout-start-screen="title-page"] .start-vault-remove {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1 / 4;
   }
 }

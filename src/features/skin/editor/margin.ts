@@ -4,6 +4,7 @@ import { EditorView, ViewPlugin, type PluginValue, type ViewUpdate } from '@code
 import type { App } from '@/core/app';
 import { registerEditorExtension, registerReadingExtension, type ReadingDecoration, type ReadingSurface } from '@/editor/extensionSlot';
 import { findFootnoteRefs, plainInline, scanFootnoteDefs, stackNotes, type FootnoteDef } from './marginModel';
+import { footnoteNumbers } from '@/editor/live/footnoteNumbers';
 import './margin.css';
 
 /** Set on a `.md-view` while it is wide enough for the margin column. */
@@ -195,7 +196,9 @@ export class MarginLayer implements PluginValue {
         if (seen.has(key)) continue;
         seen.add(key);
         const text = ref.label !== null ? this.defs.get(ref.label)!.text : ref.text ?? '';
-        out.wants.push({ key, num: ref.label ?? '*', text, want: docTop + view.lineBlockAt(ref.pos).top });
+        const numbers = view.state.field(footnoteNumbers, false);
+        const n = ref.label !== null ? numbers?.byLabel.get(ref.label) : numbers?.byPos.get(ref.pos);
+        out.wants.push({ key, num: n !== undefined ? String(n) : ref.label ?? '*', text, want: docTop + view.lineBlockAt(ref.pos).top });
       }
     }
     for (const [k, n] of this.notes) if (n.height === 0 && n.el.isConnected) out.heights.set(k, n.el.offsetHeight);

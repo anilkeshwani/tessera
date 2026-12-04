@@ -71,3 +71,20 @@ export function cursorFigures(state: {
   for (const r of state.selection.ranges) selected += r.to - r.from;
   return { line: line.number, col: head - line.from + 1, selected };
 }
+
+export interface VaultFigures {
+  notes: number;
+  links: number;
+}
+
+/** Counts directed pairs between distinct notes, matching the graph's resolved note links. */
+export function vaultFigures(paths: readonly string[], resolvedLinks: ReadonlyMap<string, ReadonlyMap<string, number>>): VaultFigures {
+  const notes = new Set(paths);
+  let links = 0;
+  for (const source of notes) {
+    for (const target of resolvedLinks.get(source)?.keys() ?? []) {
+      if (target !== source && notes.has(target)) links++;
+    }
+  }
+  return { notes: notes.size, links };
+}

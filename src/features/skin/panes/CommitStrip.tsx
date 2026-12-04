@@ -101,6 +101,10 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
 
   return (
     <Show when={commits().length}>
+      <div class="cs-head">
+        <span class="cs-title">Last {commits().length} commits</span>
+        <span class="cs-note">by folder touched</span>
+      </div>
       <div ref={strip} class="cs-strip" role="toolbar" aria-label="Recent commits, newest first" aria-orientation="horizontal" onKeyDown={onKeyDown}>
         <Index each={commits()}>
           {(item, index) => (
@@ -122,6 +126,10 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
             />
           )}
         </Index>
+      </div>
+      <div class="cs-dates" aria-hidden="true">
+        <span>{relativeDate(commits()[commits().length - 1].commit.authorDate)}</span>
+        <span>{relativeDate(commits()[0].commit.authorDate)}</span>
       </div>
     </Show>
   );

@@ -1,6 +1,8 @@
 @import './focusTile.css';
 @import './paletteIndex.css';
 @import './startTitlePage.css';
+@import './startMosaic.css';
+@import './startConsole.css';
 
 /*
  * Shell layout options (see src/core/skin/layout.ts). Every rule below sits under a
@@ -19,6 +21,10 @@
   --mode-bar-rule: var(--divider);
   --mode-bar-active-bg: var(--tile-bg);
   --mode-bar-active-mark: transparent;
+
+  /* Editor text starts this far inside the content box (its padding plus the line's); the tile sits a gap before it. */
+  --focus-tile-text-inset: calc(var(--space-6) + var(--space-2) + var(--space-0-5));
+  --focus-tile-gap: var(--space-4);
 
   /* Readout band (statusBar: readout) */
   --band: var(--chrome-bg);
@@ -149,7 +155,7 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   content: '';
   position: absolute;
   top: calc(anchor(--skin-caret top) + (anchor-size(--skin-caret height) - var(--focus-tile-size)) / 2);
-  left: calc(anchor(--skin-content left) - var(--space-5));
+  left: calc(anchor(--skin-content left) + var(--focus-tile-text-inset) - var(--focus-tile-gap) - var(--focus-tile-size));
   width: var(--focus-tile-size);
   height: var(--focus-tile-size);
   background: var(--signal);
@@ -171,9 +177,20 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   align-self: stretch;
   padding: 0 var(--space-3);
   border-left: var(--border-width) solid var(--band-rule);
+  color: var(--band-text);
+}
+
+/* Features color their own status buttons for the default bar; on the band every entry takes the band's text. */
+[data-layout-status-bar='readout'] .ws-status-item :is(button, [role='button'], a, .kb-chord-status) {
+  color: inherit;
 }
 
 [data-layout-status-bar='readout'] .ws-status-item :is(button, [role='button']):hover {
+  background: transparent;
+  color: var(--band-figure);
+}
+
+[data-layout-status-bar='readout'] .ws-status-item .ro-fig {
   color: var(--band-figure);
 }
 
@@ -195,6 +212,10 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   order: -10;
   flex: 1;
   padding: 0;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:vault'] {
+  order: 9;
 }
 
 [data-layout-status-bar='readout'] .ws-status-item[data-item='readout:links'] {
@@ -237,6 +258,22 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   background: var(--band-accent);
 }
 
+/* ---------- Field focus ----------
+ * Fields keep today's amber ring unless a theme sets the --field-focus-* tokens.
+ */
+.sr-input.is-focused:not(.is-error) {
+  box-shadow: inset 0 0 0 var(--border-width) var(--field-focus-border), var(--field-focus-ring);
+}
+
+:root .ps-filter:focus-within {
+  box-shadow: inset 0 0 0 var(--border-width) var(--field-focus-border), var(--field-focus-ring);
+}
+
+:root .settings-search-input:focus {
+  border-color: var(--field-focus-border);
+  box-shadow: var(--field-focus-halo);
+}
+
 /* ---------- keyLegends: on ---------- */
 .skin-legends {
   position: fixed;
@@ -273,61 +310,4 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   color: var(--text-faint);
   font-size: var(--font-size-ui-xs);
   font-variant-numeric: tabular-nums;
-}
-
-/* ---------- startScreen: mosaic ----------
- * Each vault row leads with a grid of tiles, one per note (to scale past MAX_TILES), colored by
- * top-level folder through the chart palette; recent edits are brightest. vaultMosaic.ts draws
- * them from the summary cached while the vault was open. Rows without a summary keep their letter.
- */
-:root {
-  --mosaic-tile: 7px;
-  --mosaic-gap: var(--border-width);
-  --mosaic-columns: 12;
-  --mosaic-well: var(--bg-tertiary);
-}
-
-[data-layout-start-screen='mosaic'] .start-panel {
-  max-width: calc(2 * var(--line-width) / 3);
-}
-
-[data-layout-start-screen='mosaic'] .start-vault:has(.start-mosaic > i) .start-vault-tile {
-  display: none;
-}
-
-[data-layout-start-screen='mosaic'] .start-mosaic:empty {
-  display: none;
-}
-
-[data-layout-start-screen='mosaic'] .start-mosaic {
-  flex: none;
-  display: grid;
-  grid-template-columns: repeat(var(--mosaic-columns), var(--mosaic-tile));
-  grid-auto-rows: var(--mosaic-tile);
-  align-content: start;
-  gap: var(--mosaic-gap);
-  width: calc(var(--mosaic-columns) * (var(--mosaic-tile) + var(--mosaic-gap)) + var(--space-1));
-  min-height: calc(4 * (var(--mosaic-tile) + var(--mosaic-gap)) + var(--space-1));
-  padding: var(--space-0-5);
-  border-radius: var(--radius-s);
-  background: var(--mosaic-well);
-}
-
-[data-layout-start-screen='mosaic'] .start-mosaic i {
-  border-radius: var(--radius-xs);
-  background: var(--chart-1);
-}
-
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='1'] { background: var(--chart-2); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='2'] { background: var(--chart-3); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='3'] { background: var(--chart-4); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='4'] { background: var(--chart-5); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='5'] { background: var(--chart-6); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='6'] { background: var(--chart-7); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='7'] { background: var(--chart-8); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-age='1'] { opacity: 0.6; }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-age='2'] { opacity: 0.32; }
-
-[data-layout-start-screen='mosaic'] .start-vault[data-notes] .start-vault-meta::after {
-  content: ' · ' attr(data-notes) ' notes';
 }

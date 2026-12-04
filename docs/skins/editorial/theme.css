@@ -82,6 +82,13 @@
   --gr-accent: var(--accent);
   --gr-text: var(--text-normal);
   --gr-font: var(--font-text-default);
+  /* graph */
+  --gr-grid-color: color-mix(in srgb, var(--border) 55%, transparent);
+  --gr-grid-size: 64px;
+  --gr-captions: 1;
+  --gr-caption-font: italic 400 15px var(--font-text-default);
+  --gr-caption-spacing: 2.2px;
+  --gr-caption-color: var(--text-muted);
   --diff-add-text: var(--text-success);
   --diff-del-text: var(--text-error);
   --diff-ws-bg: var(--code-bg);
@@ -91,6 +98,43 @@
   --diff-modified: var(--text-warning);
   --diff-renamed: var(--text-accent);
   --diff-conflict: var(--color-purple);
+  /* editorial chrome: tabs, tree, sidebar modes, vault title, properties, search, palette */
+  --nav-font-size: 15px;
+  --tree-icon-display: none;
+  --tree-folder-style: italic;
+  --tree-folder-weight: 400;
+  --tree-folder-color: var(--text-muted);
+  --tab-icon-display: none;
+  --tab-item-height: 100%;
+  --tab-radius: 0px;
+  --tab-ring-color: transparent;
+  --tab-indicator: var(--accent);
+  --tab-indicator-height: 2px;
+  --mode-bar-icons: none;
+  --mode-bar-rule: transparent;
+  --mode-bar-active-bg: transparent;
+  --mode-bar-active-mark: var(--text-normal);
+  --mode-bar-flex: 0 1 auto;
+  --mode-bar-container: normal;
+  --mode-bar-inset: 14px;
+  --mode-bar-gap: 6px;
+  --mode-bar-segment-min: 40px;
+  --vault-title-display: block;
+  --vault-title-size: 22px;
+  --vault-meta-color: var(--text-faint);
+  --props-heading-font: var(--font-text-default);
+  --props-heading-style: italic;
+  --props-heading-size: 14px;
+  --props-heading-width: 100%;
+  --props-heading-rule: var(--border-width) solid var(--border);
+  --props-pill-bg: transparent;
+  --props-tag-bg: transparent;
+  --props-pill-padding: 0;
+  --props-tag-prefix: '#';
+  --props-pill-x-display: none;
+  --palette-query-size: 24px;
+  --palette-query-height: 64px;
+  --palette-leader-color: var(--border-strong);
 }
 
 .theme-light {

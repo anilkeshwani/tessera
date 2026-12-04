@@ -1,0 +1,36 @@
+/* Properties card and tag dots for skins that set these tokens; defaults leave the app unchanged. */
+:where(:root) {
+  --properties-bg: transparent;
+  --properties-border: 0 solid transparent;
+  --properties-radius: 0;
+  --properties-padding: 0;
+  --tag-dot-display: none;
+  --tag-dot-size: 7px;
+  --tag-dot-radius: 2px;
+  --tag-dot-gap: var(--space-1);
+  --tag-dot-color: var(--glaze-3);
+}
+
+.pp {
+  padding: var(--properties-padding);
+  border: var(--properties-border);
+  border-radius: var(--properties-radius);
+  background: var(--properties-bg);
+}
+
+.pp-pill-tag::before,
+.tag::before {
+  content: '';
+  display: var(--tag-dot-display);
+  width: var(--tag-dot-size);
+  height: var(--tag-dot-size);
+  margin-inline-end: var(--tag-dot-gap);
+  border-radius: var(--tag-dot-radius);
+  background: var(--tag-dot-color);
+  vertical-align: middle;
+  flex: none;
+}
+
+/* Tags cycle through the glazes by position so neighbors differ; the dot is decoration only. */
+html[data-layout-folder-color='on'] .pp-pill-tag:nth-child(3n + 2)::before { background: var(--glaze-7); }
+html[data-layout-folder-color='on'] .pp-pill-tag:nth-child(3n)::before { background: var(--glaze-2); }

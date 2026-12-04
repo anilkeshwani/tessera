@@ -29,6 +29,10 @@ export interface LabelInput {
   textFade: number;
   /** Entrance animation progress, 0..1; labels wait for it. */
   enter: number;
+  /** Node radius follows zoom linearly (mosaic). */
+  linear?: boolean;
+  /** Label only the hovered and selected nodes (mosaic). */
+  namedOnly?: boolean;
 }
 
 /**
@@ -171,7 +175,7 @@ export class LabelLayer {
       alpha *= enterAlpha;
       if (alpha < 0.04) return;
       const x = pos[i * 2] * z + ox;
-      const r = screenRadius(radii[i], z);
+      const r = screenRadius(radii[i], z, input.linear);
       const y = pos[i * 2 + 1] * z + oy + r + 4;
       if (x < -300 || x > W + 300 || y < -20 || y > H + 4) return;
       if (!forced) {
@@ -195,6 +199,7 @@ export class LabelLayer {
 
     if (hover >= 0 && hover < n) draw(hover, true, 0);
     if (selected >= 0 && selected < n && selected !== hover) draw(selected, true, 0);
+    if (input.namedOnly) return this.drawn;
     // Hovered neighbors come first among the rest, so they win the overlap contest.
     if (hovering) {
       for (let k = 0; k < order.length && this.drawn < MAX_LABELS; k++) {

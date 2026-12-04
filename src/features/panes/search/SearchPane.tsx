@@ -40,7 +40,7 @@ export function SearchPane(props: { app: App }) {
   let input!: HTMLInputElement;
   let list: VarListHandle | undefined;
   let root: HTMLDivElement | undefined;
-  const concordance = createConcordance(() => root);
+  const concordance = createConcordance();
 
   const error = createMemo(() => {
     const e = st.query().trim() ? app.search.validate(st.query()) : null;
@@ -484,7 +484,9 @@ function ResultRow(props: {
         }}
       >
         <Icon name="chevron-down" size={12} />
-        <span>{row.hidden.toLocaleString()} more {row.hidden === 1 ? 'line' : 'lines'}</span>
+        <span>
+          {row.hidden.toLocaleString()} more {props.concordance ? 'in this note' : row.hidden === 1 ? 'line' : 'lines'}
+        </span>
       </div>
     );
   }

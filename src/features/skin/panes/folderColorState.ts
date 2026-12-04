@@ -4,6 +4,7 @@ import type { App } from '@/core/app';
 import { watchLayout } from '@/core/skin/layout';
 import { assignFolderColors, folderColorIndex, parsePins, topFolder, type GlazePins } from './glaze';
 import './panes.css';
+import './propertiesAndTags.css';
 
 /** Settings key under `.tessera/settings.json` that holds the pinned folder colors. */
 export const PINS_KEY = 'folder-colors';

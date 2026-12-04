@@ -16,7 +16,7 @@ export const LAYOUT_LABELS: Record<LayoutKey, { name: string; description: strin
   graphMosaic: { name: 'Graph mosaic', description: "Adds the graph's web and mosaic toggle, which settles the layout into folder patches." },
   graphRings: { name: 'Graph range rings', description: 'Draws range rings around the current note in the local graph.' },
   diffHunks: { name: 'Diff hunks', description: 'Cards groups diff hunks into cards titled by the nearest Markdown heading.' },
-  startScreen: { name: 'Start screen', description: 'The screen shown when no vault is open.' },
+  startScreen: { name: 'Start screen', description: 'The screen shown when no vault is open. Title page sets it like a book, mosaic draws a thumbnail of each vault, and console splits it into a gridded brand half and a column of vaults and actions.' },
   vibrancy: { name: 'Sidebar vibrancy', description: 'Makes the sidebar translucent over the desktop.' },
 };
 

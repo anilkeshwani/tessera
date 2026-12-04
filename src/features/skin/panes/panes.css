@@ -142,32 +142,78 @@
 /* ---------- searchResults: concordance ---------- */
 
 :root {
-  /* Narrower than this the pane keeps wrapped snippets; read by the search pane's ResizeObserver. */
-  --sr-concordance-min-width: 420px;
   /* Shares of the line for the left context, the hit and the right context. */
-  --sr-concordance-left: 4fr;
-  --sr-concordance-hit: 2.4fr;
-  --sr-concordance-right: 3fr;
+  --sr-concordance-left: 1fr;
+  --sr-concordance-hit: 1fr;
+  --sr-concordance-right: 1fr;
+  /* The hit column never narrows below this, so the narrow sidebar still shows a whole term. */
+  --sr-concordance-hit-min: 8ch;
   --sr-concordance-fade: 10px;
+  --sr-concordance-font: var(--font-text);
+  --sr-concordance-size: var(--font-size-ui);
+  --sr-concordance-title-size: var(--font-size-ui-large);
+  --sr-concordance-meta-font: var(--font-interface);
+  --sr-concordance-marker: var(--accent);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance {
+  font-family: var(--sr-concordance-font);
+}
+
+/* The query is set large with a rule under it, like the search line of a catalogue. */
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-input {
+  background: transparent;
+  box-shadow: inset 0 calc(-1 * var(--border-width-strong)) 0 var(--text-normal);
+  border-radius: 0;
+  height: 36px;
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-input.is-focused {
+  box-shadow: inset 0 calc(-1 * var(--border-width-strong)) 0 var(--accent);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-input-field {
+  font-family: var(--sr-concordance-font);
+  font-size: var(--font-size-ui-large);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-summary {
+  font-style: italic;
+  font-size: var(--sr-concordance-size);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-match {
+  padding: 0 var(--space-2) 0 var(--space-5);
+  font-size: var(--sr-concordance-size);
+  position: relative;
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-match.is-selected::before {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3px;
+  border-radius: 1px;
+  background: var(--sr-concordance-marker);
 }
 
 /* Every hit sits in the same column: left context right-aligned and clipped at its start. */
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-match-line {
   display: grid;
   grid-template-columns:
-    minmax(0, var(--sr-concordance-left)) minmax(0, var(--sr-concordance-hit))
+    minmax(0, var(--sr-concordance-left)) minmax(var(--sr-concordance-hit-min), var(--sr-concordance-hit))
     minmax(0, var(--sr-concordance-right)) auto;
-  column-gap: var(--space-2);
+  column-gap: var(--space-1-5);
   align-items: baseline;
-}
-
-[data-layout-search-results='concordance'] .sr.is-concordance .sr-match {
-  padding-left: var(--space-1);
 }
 
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-pre {
   grid-column: 1;
   max-width: none;
+  color: var(--text-muted);
   mask-image: linear-gradient(to right, transparent, #000 var(--sr-concordance-fade));
 }
 
@@ -192,13 +238,30 @@
   grid-column: 4;
   min-width: 2ch;
   color: var(--text-faint);
+  font-family: var(--sr-concordance-meta-font);
+  font-size: var(--font-size-ui-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
-/* File headings stay quiet so the hit column carries the eye. */
+/* Note titles are headings in the text face; the folder and the count stay small interface text. */
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-file {
+  padding-left: var(--space-5);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-file-chevron {
+  display: none;
+}
+
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-file .ps-file-name {
   color: var(--text-normal);
+  font-size: var(--sr-concordance-title-size);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-file .ps-file-dir,
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-file .ps-badge {
+  font-family: var(--sr-concordance-meta-font);
+  font-size: var(--font-size-ui-xs);
 }
 
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-file .ps-badge {
@@ -208,6 +271,16 @@
 
 [data-layout-search-results='concordance'] .sr.is-concordance .sr-match.has-context {
   margin-left: 0;
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-more {
+  padding-left: var(--space-5);
+  font-family: var(--sr-concordance-meta-font);
+  font-size: var(--font-size-ui-xs);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-more .icon {
+  display: none;
 }
 
 /* ---------- graphMosaic: on ---------- */
