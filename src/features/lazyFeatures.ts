@@ -1,4 +1,4 @@
-import type { App } from '@/core/app';
+import type { App, Feature } from '@/core/app';
 import { isMarkdown } from '@/core/path';
 import { canOpenFolder } from './customize/shared';
 import { lazyFeature, type CommandSpec } from './lazyFeature';
@@ -39,6 +39,27 @@ export const searchLazyFeature = lazyFeature(
     },
   },
 );
+
+/**
+ * Desktop only: `index.ts` adds it when building for Electron, so the web bundle carries none of it.
+ * The real feature registers its commands itself once it loads after startup.
+ */
+export const gitLazyFeature = (): Feature => {
+  const f = lazyFeature(
+    { id: 'git', name: 'Source control', description: 'Stage, commit, push and review changes with the system git.', defaultOn: true },
+    () => import('./git').then((m) => m.gitFeature),
+    {
+      panes: [{ id: 'git', title: 'Source control', icon: 'git-branch', side: 'left', order: 15 }],
+      // Restored diff and history tabs wait for the feature instead of showing an unknown view.
+      views: [
+        { type: 'git-diff', icon: 'git-compare', title: (s) => (s.state?.spec as { title?: string } | undefined)?.title ?? 'Changes' },
+        { type: 'git-history', icon: 'history', title: (s) => (typeof s.state?.path === 'string' && s.state.path ? `History of ${s.state.path.replace(/^.*\//, '')}` : 'History') },
+      ],
+      background: true,
+    },
+  );
+  return { ...f, setup: (app) => (window.tesseraNative?.git ? f.setup(app) : undefined) };
+};
 
 export const bookmarksLazyFeature = lazyFeature(
   { id: 'bookmarks', name: 'Bookmarks', description: 'Bookmark notes, folders, searches, headings and blocks, and organize them in groups.' },

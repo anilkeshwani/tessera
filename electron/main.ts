@@ -8,6 +8,7 @@ import type { FsEvent } from '../src/core/fs/VaultFS';
 import { mimeOf } from '../src/core/fs/memory';
 import type { NativeVault } from '../src/platform/tesseraNative';
 import * as ops from './fsOps';
+import { registerGitIpc } from './git';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
 import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
@@ -472,6 +473,7 @@ void app.whenReady().then(() => {
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData); // sync: git HTTP channel and credentials, see electron/net.ts
+  registerGitIpc({ handle, vaultPath: (id) => vaultOf(id).path, chooseFolder, watchers });
   const menuActions = {
     openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
     // Falls back to any window so menu commands still land when the app is not frontmost (automation, Dock menu).

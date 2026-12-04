@@ -1,4 +1,5 @@
 import type { DirEntry, FileStat, FsEvent } from '@/core/fs/VaultFS';
+import type { NativeGit } from './gitNative';
 
 /** Vault record kept by the Electron main process. `path` is the absolute folder. */
 export interface NativeVault {
@@ -81,6 +82,8 @@ export interface TesseraNative {
     request(id: string, req: NativeSyncRequest): Promise<NativeSyncResponse>;
   };
   // --- end sync ---
+  /** The system git binary, run by the main process; see electron/git.ts. */
+  git?: NativeGit;
 }
 
 export interface NativeSyncRequest {

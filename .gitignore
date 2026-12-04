@@ -12,3 +12,6 @@ android/app/src/main/assets/public/
 dist-qa/
 release-next*/
 dist-*/
+
+# Design direction screenshots are regenerated from the mockups
+docs/design_directions/*/shots/
