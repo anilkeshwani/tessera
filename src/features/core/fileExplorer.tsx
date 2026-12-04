@@ -17,6 +17,7 @@ import {
 } from './fileActions';
 import type { ManualOrder } from './explorerManual';
 import { sorter, type SortKey } from './explorerSort';
+import type { NameSplit } from './explorerName';
 import { buildStickyModel, computeStickyStack, MAX_STICKY } from './stickyFolders';
 
 
@@ -43,9 +44,20 @@ function iconOf(e: VaultEntry, open: boolean): string {
   return 'file';
 }
 
-/** Names longer than this keep their last few characters visible and shorten in the middle. */
+/** Names longer than this are measured and shortened in the middle when they overflow the row. */
 const MIDDLE_AT = 26;
-const TAIL = 9;
+
+// Measuring is only needed once a long name is on screen, so it stays out of the startup bundle.
+type NameLib = typeof import('./explorerName');
+let nameLib: NameLib | null = null;
+let nameLibLoad: Promise<void> | null = null;
+const [nameLibReady, setNameLibReady] = createSignal(false);
+function loadNameLib(): void {
+  nameLibLoad ??= import('./explorerName').then((m) => {
+    nameLib = m;
+    setNameLibReady(true);
+  });
+}
 
 /** Shortcut text for a menu: the glyph form on macOS, the spelled form elsewhere. */
 function hot(app: App, mac: string, other: string): string {
@@ -308,6 +320,26 @@ function ExplorerRow(props: {
   const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '';
   const name = () => displayName(e(), app.settings.store.files.showAllExtensions);
   const long = () => name().length > MIDDLE_AT;
+  const [split, setSplit] = createSignal<NameSplit | null>(null);
+  const [nameWidth, setNameWidth] = createSignal(0);
+  let nameEl: HTMLElement | undefined;
+  let nameObserver: ResizeObserver | undefined;
+  // The row's own computed font gives the widths, and a font or theme change re-measures.
+  const nameRef = (el: HTMLElement) => {
+    nameEl = el;
+    nameObserver?.disconnect();
+    nameObserver = new ResizeObserver(() => setNameWidth(el.clientWidth));
+    nameObserver.observe(el);
+  };
+  onCleanup(() => nameObserver?.disconnect());
+  createEffect(() => {
+    const full = name();
+    const width = nameWidth();
+    if (!long()) return void setSplit(null);
+    if (!nameLibReady()) return void loadNameLib();
+    nameLib!.fontEpoch();
+    setSplit(nameEl && width > 0 ? nameLib!.splitName(full, width - 1, nameLib!.measurerFor(nameEl)) : null);
+  });
   // Folder item count, recomputed when the tree rebuilds; only visible rows pay for it.
   const count = createMemo(() => (e().isFolder ? (st.rows(), app.vault.childrenOf(e().path).length) : 0));
 
@@ -384,10 +416,14 @@ function ExplorerRow(props: {
         when={st.renaming() === e().path && !props.sticky}
         fallback={
           <>
-            <span class="fx-name" classList={{ 'is-split': long() }}>
-              <Show when={long()} fallback={name()}>
-                <span class="fx-name-head">{name().slice(0, -TAIL)}</span>
-                <span class="fx-name-tail">{name().slice(-TAIL)}</span>
+            <span class="fx-name" classList={{ 'is-split': split() !== null }} ref={nameRef}>
+              <Show when={split()} fallback={name()}>
+                {(s) => (
+                  <>
+                    <span class="fx-name-head">{s().head}</span>
+                    <span class="fx-name-tail">{s().tail}</span>
+                  </>
+                )}
               </Show>
             </span>
             <Show when={showExt()}>

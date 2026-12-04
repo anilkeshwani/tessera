@@ -130,13 +130,27 @@ function plainTextEdit(tr: Transaction, from: number, to: number, inserted: Text
   return true;
 }
 
+function touchesFence(tr: Transaction): boolean {
+  const hasFence = (doc: Text, from: number, to: number) => {
+    for (const line of doc.iterRange(doc.lineAt(from).from, doc.lineAt(to).to)) {
+      if (/`{3}|~{3}/.test(line)) return true;
+    }
+    return false;
+  };
+  let found = false;
+  tr.changes.iterChangedRanges((fa, ta, fb, tb) => {
+    found ||= hasFence(tr.startState.doc, fa, ta) || hasFence(tr.newDoc, fb, tb);
+  });
+  return found;
+}
+
 function regions(tr: Transaction, ranges: RangeSet<Note>): [number, number][] {
   const out: [number, number][] = [];
   tr.changes.iterChanges((fa, ta, fb, tb, inserted) => {
     if (plainTextEdit(tr, fa, ta, inserted)) return;
     let from = tr.newDoc.lineAt(fb).from, to = tr.newDoc.lineAt(tb).to;
     const oldText = tr.startState.doc.sliceString(fa, ta);
-    // Delimiters and line breaks can change the containing block, including a code fence's tail.
+    // Delimiters and line breaks can change the containing block.
     if (/[^\p{L}\p{N}]/u.test(oldText + inserted.toString()) || !tr.startState.doc.lineAt(fa).text.trim()) {
       const [a, b] = blockRange(tr.startState, fa, ta);
       from = Math.min(from, tr.changes.mapPos(a, -1));
@@ -173,6 +187,8 @@ export const footnoteNumbers = StateField.define<Numbers>({
     });
     // Counting raw carets also covers footnotes hidden inside code that an edit could expose.
     if (!carets) return new Numbers(RangeSet.empty, RangeSet.empty, new Map(), true, 0, tr.newDoc.length);
+    // A fence can change every later block, even when the edited block ends nearby.
+    if (touchesFence(tr)) return full(tr.state, carets, ensureSyntaxTree(tr.state, tr.newDoc.length, Infinity) ?? syntaxTree(tr.state));
     let ranges = value.ranges.map(tr.changes);
     let changed = false;
     tr.changes.iterChangedRanges((fa, ta) => {

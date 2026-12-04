@@ -68,7 +68,7 @@ export function installVaultTitle(app: App): () => void {
   // The desktop shell remounts when the window crosses the phone breakpoint; mount again then.
   const dispose = createRoot((d) => {
     createEffect(() => {
-      wsOf(app).isMobile();
+      wsOf(app)?.isMobile?.();
       refresh();
     });
     return d;

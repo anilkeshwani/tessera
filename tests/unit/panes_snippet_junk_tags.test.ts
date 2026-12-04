@@ -51,3 +51,15 @@ describe('isJunkTag', () => {
     for (const t of ['#work', '#project/2024', '#face', '#bad', '#area']) expect(isJunkTag(t)).toBe(false);
   });
 });
+
+describe('snippet footnote references', () => {
+  test('drops a reference no hit touches and keeps one that contains the hit', async () => {
+    const { concordanceOf, snippetOf } = await import('@/features/panes/shared/snippet');
+    const line = 'Text [^citation] after';
+    const at = line.indexOf('citation');
+    expect(concordanceOf(line, [[at, at + 8]])).toMatchObject({ pre: 'Text [^', hit: 'citation', post: '] after' });
+    const other = line.indexOf('after');
+    expect(concordanceOf(line, [[other, other + 5]]).pre).toBe('Text  ');
+    expect(snippetOf(line, [[at, at + 8]], 48, 120, true).hit).toBe('citation');
+  });
+});

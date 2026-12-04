@@ -63,11 +63,6 @@ export function collectLegends(root: ParentNode, keyLabel: (id: string) => strin
   return out;
 }
 
-/** The modifier prefix of the go-to-tab keys ("⌃" from "⌃1"), shown before each tab's number. */
-export function tabKeyPrefix(label: string | undefined): string {
-  return label && label.endsWith('1') ? label.slice(0, -1) : '';
-}
-
 /**
  * `keyLegends: on`. Holding Command (Control off Apple platforms) alone for half a second lays one
  * overlay over the window with a keycap on each control that has a shortcut. Releasing the key,
@@ -115,13 +110,6 @@ export function installKeyLegends(app: App): () => void {
   };
   const onUp = (e: KeyboardEvent) => e.key === holdKey && hide();
 
-  const setPrefix = () => {
-    const p = tabKeyPrefix(app.commands.keyLabel('workspace:goto-tab-1'));
-    document.documentElement.style.setProperty('--tab-key-prefix', JSON.stringify(p));
-  };
-  setPrefix();
-  const offKeymap = app.commands.on('keymap', setPrefix);
-
   window.addEventListener('keydown', onDown, true);
   window.addEventListener('keyup', onUp, true);
   window.addEventListener('pointerdown', hide, true);
@@ -129,8 +117,6 @@ export function installKeyLegends(app: App): () => void {
   document.addEventListener('visibilitychange', hide);
   return () => {
     hide();
-    offKeymap();
-    document.documentElement.style.removeProperty('--tab-key-prefix');
     window.removeEventListener('keydown', onDown, true);
     window.removeEventListener('keyup', onUp, true);
     window.removeEventListener('pointerdown', hide, true);

@@ -185,6 +185,25 @@ describe('mosaicLattice', () => {
     expect(area / (width * height)).toBeGreaterThan(0.9);
   });
 
+
+  it('fills every row of a patch except the last, with hubs in a top band', () => {
+    for (let count = 2; count <= 60; count++) {
+      const nodes = fixture(count, 1);
+      for (let i = 0; i < count; i++) nodes[i].links = i < 2 ? 8 : 0;
+      const result = mosaicLattice(nodes);
+      const [left, top, right, bottom] = bounds(result);
+      const width = Math.round((right - left) / 18);
+      const height = Math.round((bottom - top) / 18);
+      const rows = new Map<number, number>();
+      for (let i = 0; i < count; i++) {
+        const y0 = Math.round((result.y[i] - result.size[i] * 9 - top) / 18);
+        for (let dy = 0; dy < result.size[i]; dy++) rows.set(y0 + dy, (rows.get(y0 + dy) ?? 0) + result.size[i]);
+      }
+      for (let row = 0; row < height - 1; row++) expect(rows.get(row), `${count} notes, row ${row}`).toBe(width);
+      expect(Math.max(width, height) / Math.min(width, height)).toBeLessThanOrEqual(2);
+    }
+  });
+
   it('keeps unobstructed patches near their input centroids', () => {
     for (const [x, y] of [[-1800, 3600], [27000, -54000], [0, 0]]) {
       const nodes = fixture(256, 1).map(node => ({ ...node, x, y }));

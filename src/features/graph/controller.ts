@@ -9,6 +9,8 @@ import { linkTypeSlot } from '@/core/metadata/linkTypes';
 import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
 import { WebGLRenderer } from './render/webgl';
 import { adjacency } from './seed';
+import { placeCaptions, type CaptionAnchor, type PlacedCaption } from './captionLayout';
+import { NodeScreenGrid } from './nodeScreenGrid';
 import { SpatialGrid } from './spatial';
 import { layoutValue, watchLayout } from '@/core/skin/layout';
 import { glazeAssignments } from '@/features/skin/panes/folderColorState';
@@ -25,6 +27,10 @@ interface CaptionItem {
   y: number;
   dx: number;
   dy: number;
+  /** Top edge of the cluster in world units (mosaic), where the active note's label can sit. */
+  top: number;
+  /** Notes in the cluster; larger clusters place their caption first. */
+  count: number;
 }
 
 interface RingGeometry {
@@ -146,6 +152,12 @@ export class GraphController {
   /** Layout option `graphNodes: ring`. */
   private hollow = false;
   private captionCache: { stamp: number; mosaic: boolean; items: CaptionItem[] } | null = null;
+  private captionWidths = new Map<string, number>();
+  private captionStyle = '';
+  /** Links of the active note: far node and link-type slot per link; rebuilt when the model or the note changes. */
+  private activeLinkCache: { model: GraphModel; active: number; far: Uint32Array; slots: Uint8Array } | null = null;
+  /** Mosaic patch of each node, as sent to the layout. */
+  private mosaicGroups: Int32Array | null = null;
   /** Layout option `graphRings: on`: range rings around the local graph's center. */
   private rings = false;
   /**
@@ -540,6 +552,8 @@ export class GraphController {
     const tint: Rgba = [0, 0, 0, 1];
     const mosaicRadii = this.mosaic?.dir === 1 ? this.mosaic.radii : null;
     const bigTile = ((MOSAIC_CELL * 1.5) / 2) * MOSAIC_FILL / SQUARE_HALF;
+    // Single tiles recede less on a dark canvas, where the same alpha leaves them near invisible.
+    const recede = (t.bg[0] * 0.3 + t.bg[1] * 0.59 + t.bg[2] * 0.11) < 0.5 ? 0.72 : 0.38;
     const glazeOn = layoutValue('folderColor') === 'on';
     const active = this.activeIndex();
     const colorsByFolder = glazeOn ? glazeAssignments() : {};
@@ -560,7 +574,7 @@ export class GraphController {
       colors[i * 4 + 1] = Math.round(c[1] * 255);
       colors[i * 4 + 2] = Math.round(c[2] * 255);
       // Linked hubs carry the mosaic's color; single tiles recede so the big ones read first.
-      const faded = mosaicRadii && mosaicRadii[i] < bigTile && i !== focus && i !== active ? 0.38 : 1;
+      const faded = mosaicRadii && mosaicRadii[i] < bigTile && i !== focus && i !== active ? recede : 1;
       colors[i * 4 + 3] = Math.round(c[3] * faded * 255);
     }
     this.renderer.setNodeStyle(this.radii, colors, this.enterOrder);
@@ -1078,17 +1092,21 @@ export class GraphController {
     this.lastLinkFraction = linkFraction;
     const t1 = performance.now();
     this.stats.maxRender = Math.max(this.stats.maxRender, t1 - t0);
+    // Captions are placed first so node labels give way to them.
+    const captions = this.theme.captions && !this.focusId && m ? this.placeFolderCaptions(m) : [];
+    const reserved = [...(rings?.labels ?? []), ...captions.map((c) => ({ x0: c.box.x0 - 3, y0: c.box.y0 - 2, x1: c.box.x1 + 3, y1: c.box.y1 + 2 }))];
+    const overlay = this.square || this.hollow || !!this.mosaic;
     this.stats.labels = m
       ? this.labelLayer.render(
           this.cam,
-          { labels: m.labels, order: this.order, positions: this.positions, radii: this.radii, flags: this.flags, hover, dim: easeInOut(this.dim), neighbors: this.shown >= 0 ? this.adj.start[this.shown + 1] - this.adj.start[this.shown] : 0, selected: active, textFade: this.display.textFade, enter, linear: !!this.mosaic, namedOnly: tiles, reserved: rings?.labels, underlay: (ctx) => {
+          { labels: m.labels, order: this.order, positions: this.positions, radii: this.radii, flags: this.flags, hover, dim: easeInOut(this.dim), neighbors: this.shown >= 0 ? this.adj.start[this.shown + 1] - this.adj.start[this.shown] : 0, selected: active, textFade: this.display.textFade, enter, linear: !!this.mosaic, namedOnly: tiles, selectedAt: tiles ? this.selectedLabelAnchor(m, active) : undefined, reserved: reserved.length ? reserved : undefined, underlay: (ctx) => {
             if (rings) this.drawRings(ctx, rings);
-            if (m && active >= 0) this.drawActiveLinks(ctx, m, active);
+            if (m && active >= 0 && overlay) this.drawActiveLinks(ctx, m, active);
           } },
           this.theme,
         )
       : 0;
-    if (this.theme.captions && !this.focusId && m) this.drawCaptions(m);
+    if (captions.length) this.drawCaptions(captions);
     if (this.awaitingFirstFrame) {
       this.awaitingFirstFrame = false;
       this.firstLayoutFrameAt = performance.now();
@@ -1129,6 +1147,7 @@ export class GraphController {
         if (g === undefined) patch.set(top, (g = patch.size));
         groups[i] = g;
       }
+      this.mosaicGroups = groups;
       this.layout.send({ type: 'mosaic', version: this.version, groups, degree: m.degree, cell: MOSAIC_CELL });
       return;
     }
@@ -1243,6 +1262,12 @@ export class GraphController {
     const z = this.cam.zoom;
     const cx = (fx - this.cam.x) * z + this.width / 2;
     const cy = (fy - this.cam.y) * z + this.height / 2;
+    const near = new NodeScreenGrid();
+    const mosaicMode = !!this.mosaic;
+    for (let i = 0; i < this.flags.length; i++) {
+      if (this.flags[i] & FLAG_HIDDEN) continue;
+      near.add((p[i * 2] - this.cam.x) * z + this.width / 2, (p[i * 2 + 1] - this.cam.y) * z + this.height / 2, screenRadius(this.radii[i], z, mosaicMode) + 2);
+    }
     ctx.save();
     ctx.font = `500 11px ${this.theme.font}`;
     const centerLabel = Math.min(48, m!.labels[focus].length) * 6.5;
@@ -1263,7 +1288,7 @@ export class GraphController {
         const x = cx + Math.cos(angle) * r + (Math.cos(angle) < -0.3 ? -4 - w : 4);
         const y = cy + Math.sin(angle) * r - 3;
         if (!(x > 6 && x + w < this.width - 6 && y > 16 && y < this.height - 6)) continue;
-        let cost = this.nodesNear(x, y - 11, x + w, y + 3);
+        let cost = near.count(x, y - 11, x + w, y + 3);
         // The center's own label sits right under it.
         if (x + w > cx - centerLabel / 2 && x < cx + centerLabel / 2 && y + 3 > cy && y - 11 < cy + 26) cost += 5;
         if (cost < best) {
@@ -1277,21 +1302,6 @@ export class GraphController {
     }
     ctx.restore();
     return { cx, cy, rings, labels };
-  }
-
-  /** Number of visible nodes whose screen box touches the given screen box. */
-  private nodesNear(x0: number, y0: number, x1: number, y1: number): number {
-    const z = this.cam.zoom;
-    const p = this.positions;
-    let c = 0;
-    for (let i = 0; i < this.flags.length; i++) {
-      if (this.flags[i] & FLAG_HIDDEN) continue;
-      const x = (p[i * 2] - this.cam.x) * z + this.width / 2;
-      const y = (p[i * 2 + 1] - this.cam.y) * z + this.height / 2;
-      const r = screenRadius(this.radii[i], z, !!this.mosaic) + 2;
-      if (x + r >= x0 && x - r <= x1 && y + r >= y0 && y - r <= y1) c++;
-    }
-    return c;
   }
 
   private drawRings(ctx: CanvasRenderingContext2D, g: RingGeometry): void {
@@ -1327,33 +1337,98 @@ export class GraphController {
     ctx.restore();
   }
 
-  /** Links of the active note in the accent color, stopping at the edge of each node. */
+  /** The active note's links with their type slots, cached until the model or the note changes. */
+  private activeLinks(m: GraphModel, active: number): { far: Uint32Array; slots: Uint8Array } {
+    const c = this.activeLinkCache;
+    if (c && c.model === m && c.active === active) return c;
+    const far: number[] = [];
+    const slots: number[] = [];
+    for (let k = 0; k < m.linkCount; k++) {
+      const a = m.links[k * 2];
+      const b = m.links[k * 2 + 1];
+      const j = a === active ? b : b === active ? a : -1;
+      if (j < 0 || j === active) continue;
+      far.push(j);
+      slots.push(m.linkTypes?.[k] ?? 0);
+    }
+    const out = { model: m, active, far: Uint32Array.from(far), slots: Uint8Array.from(slots) };
+    this.activeLinkCache = out;
+    return out;
+  }
+
+  /** True when the link type of `slot` is hidden in the palette, as both renderers test it. */
+  private slotHidden(slot: number): boolean {
+    return slot > 0 && slot < LINK_PALETTE_SLOTS && this.palette[slot * 4 + 3] === 0;
+  }
+
+  /**
+   * Links of the active note in the accent color, stopping at the edge of each node. In the mosaic
+   * one light line per linked patch runs to the patch's center, and tiles are cut out of the strokes
+   * so the lines pass beneath them.
+   */
   private drawActiveLinks(ctx: CanvasRenderingContext2D, m: GraphModel, active: number): void {
     const n = this.flags.length;
     if (active >= n || this.positions.length < n * 2 || this.flags[active] & FLAG_HIDDEN) return;
-    const { start, list } = this.adj;
+    const { far, slots } = this.activeLinks(m, active);
     const z = this.cam.zoom;
     const lin = !!this.mosaic;
     const p = this.positions;
     const px = (i: number) => (p[i * 2] - this.cam.x) * z + this.width / 2;
     const py = (i: number) => (p[i * 2 + 1] - this.cam.y) * z + this.height / 2;
-    const degree = start[active + 1] - start[active];
     const a = this.theme.accent;
-    ctx.save();
-    ctx.strokeStyle = css([a[0], a[1], a[2], a[3] * Math.max(0.4, Math.min(1, Math.sqrt(14 / Math.max(1, degree))))]);
-    ctx.lineWidth = Math.max(1.2, this.display.linkThickness * 1.5);
-    ctx.lineCap = 'round';
     const x0 = px(active);
     const y0 = py(active);
-    const r0 = lin ? 0 : screenRadius(this.radii[active], z, lin) * SQUARE_HALF;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (lin) {
+      const groups = this.mosaicGroups;
+      if (this.mosaic?.dir !== 1 || !groups) {
+        ctx.restore();
+        return;
+      }
+      const patch = new Map<number, { x: number; y: number; k: number }>();
+      for (let k = 0; k < far.length; k++) {
+        const j = far[k];
+        if (this.flags[j] & FLAG_HIDDEN || this.slotHidden(slots[k]) || groups[j] === groups[active]) continue;
+        const g = patch.get(groups[j]) ?? { x: 0, y: 0, k: 0 };
+        g.x += px(j);
+        g.y += py(j);
+        g.k++;
+        patch.set(groups[j], g);
+      }
+      for (const g of patch.values()) {
+        ctx.strokeStyle = css([a[0], a[1], a[2], a[3] * 0.32]);
+        ctx.lineWidth = Math.min(3, 1 + Math.log2(g.k) * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(g.x / g.k, g.y / g.k);
+        ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = '#000';
+      for (let i = 0; i < n; i++) {
+        if (this.flags[i] & FLAG_HIDDEN) continue;
+        const h = screenRadius(this.radii[i], z, true) * SQUARE_HALF + 0.5;
+        const x = px(i);
+        const y = py(i);
+        if (x + h < 0 || x - h > this.width || y + h < 0 || y - h > this.height) continue;
+        ctx.fillRect(x - h, y - h, h * 2, h * 2);
+      }
+      ctx.restore();
+      return;
+    }
+    const degree = far.length;
+    ctx.strokeStyle = css([a[0], a[1], a[2], a[3] * Math.max(0.4, Math.min(1, Math.sqrt(14 / Math.max(1, degree))))]);
+    ctx.lineWidth = Math.max(1.2, this.display.linkThickness * 1.5);
+    const r0 = screenRadius(this.radii[active], z, lin) * SQUARE_HALF;
     ctx.beginPath();
-    for (let k = start[active]; k < start[active + 1]; k++) {
-      const j = list[k];
-      if (j === active || this.flags[j] & FLAG_HIDDEN || m.kinds[j] === undefined) continue;
+    for (let k = 0; k < far.length; k++) {
+      const j = far[k];
+      if (this.flags[j] & FLAG_HIDDEN || this.slotHidden(slots[k])) continue;
       const x1 = px(j);
       const y1 = py(j);
       const len = Math.hypot(x1 - x0, y1 - y0);
-      const r1 = lin ? 0 : screenRadius(this.radii[j], z, lin) * SQUARE_HALF;
+      const r1 = screenRadius(this.radii[j], z, lin) * SQUARE_HALF;
       if (len <= r0 + r1 + 2) continue;
       const ux = (x1 - x0) / len;
       const uy = (y1 - y0) / len;
@@ -1364,100 +1439,134 @@ export class GraphController {
     ctx.restore();
   }
 
-  /**
-   * Folder captions (token `--gr-captions`): the top-level folder's name at the center of its
-   * nodes, or under its tile patch in the mosaic. Positions are cached per layout step.
-   */
-  private drawCaptions(m: GraphModel): void {
+  /** Builds the cluster anchors of the folder captions in world units; cached per layout step. */
+  private captionItems(m: GraphModel, mosaic: boolean): CaptionItem[] {
     const n = this.flags.length;
-    if (this.positions.length < n * 2) return;
-    const mosaic = this.isMosaic || (!!this.mosaic && this.mosaic.dir === -1);
-    if (!this.captionCache || this.captionCache.stamp !== this.posStamp || this.captionCache.mosaic !== mosaic) {
-      const acc = new Map<string, { sx: number; sy: number; x0: number; x1: number; y1: number; k: number; nodes: number[] }>();
-      for (let i = 0; i < n; i++) {
-        if (m.kinds[i] !== NodeKind.Note || this.flags[i] & FLAG_HIDDEN) continue;
-        const top = topFolder(m.ids[i]);
-        if (!top) continue;
-        const x = this.positions[i * 2];
-        const y = this.positions[i * 2 + 1];
-        // A tile's drawn half side; a tile fills its radius's square, so this is its true edge.
-        const h = mosaic ? this.radii[i] * SQUARE_HALF : 0;
-        const a = acc.get(top) ?? { sx: 0, sy: 0, x0: Infinity, x1: -Infinity, y1: -Infinity, k: 0, nodes: [] };
-        a.sx += x;
-        a.sy += y;
-        a.x0 = Math.min(a.x0, x - h);
-        a.x1 = Math.max(a.x1, x + h);
-        a.y1 = Math.max(a.y1, y + h);
-        a.k++;
-        a.nodes.push(i);
-        acc.set(top, a);
-      }
-      let gx = 0;
-      let gy = 0;
-      let total = 0;
-      for (const a of acc.values()) {
-        gx += a.sx;
-        gy += a.sy;
-        total += a.k;
-      }
-      gx /= total || 1;
-      gy /= total || 1;
-      const items: CaptionItem[] = [];
-      if (acc.size >= 2) {
-        let spare = 0;
-        for (const [text, a] of acc) {
-          if (mosaic) {
-            // Directly under the patch, which the lattice keeps clear for it.
-            items.push({ text, x: (a.x0 + a.x1) / 2, y: a.y1 + MOSAIC_CELL * 0.25, dx: 0, dy: 0 });
-            continue;
-          }
-          // Outside the cluster, on the ray from the graph's center through the cluster's center.
-          let ux = a.sx / a.k - gx;
-          let uy = a.sy / a.k - gy;
-          let len = Math.hypot(ux, uy);
-          if (len < 1e-3) {
-            const angle = (spare++ * 2.399963) % (Math.PI * 2);
-            ux = Math.cos(angle);
-            uy = Math.sin(angle);
-            len = 1;
-          }
-          ux /= len;
-          uy /= len;
-          let reach = 0;
-          for (const i of a.nodes) reach = Math.max(reach, (this.positions[i * 2] - gx) * ux + (this.positions[i * 2 + 1] - gy) * uy + this.radii[i]);
-          items.push({ text, x: gx + ux * reach, y: gy + uy * reach, dx: ux, dy: uy });
-        }
-      }
-      this.captionCache = { stamp: this.posStamp, mosaic, items };
+    if (this.captionCache && this.captionCache.stamp === this.posStamp && this.captionCache.mosaic === mosaic) return this.captionCache.items;
+    const acc = new Map<string, { sx: number; sy: number; x0: number; x1: number; y0: number; y1: number; k: number; nodes: number[] }>();
+    for (let i = 0; i < n; i++) {
+      if (m.kinds[i] !== NodeKind.Note || this.flags[i] & FLAG_HIDDEN) continue;
+      const top = topFolder(m.ids[i]);
+      if (!top) continue;
+      const x = this.positions[i * 2];
+      const y = this.positions[i * 2 + 1];
+      // A tile's drawn half side; a tile fills its radius's square, so this is its true edge.
+      const h = mosaic ? this.radii[i] * SQUARE_HALF : 0;
+      const a = acc.get(top) ?? { sx: 0, sy: 0, x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, k: 0, nodes: [] };
+      a.sx += x;
+      a.sy += y;
+      a.x0 = Math.min(a.x0, x - h);
+      a.x1 = Math.max(a.x1, x + h);
+      a.y0 = Math.min(a.y0, y - h);
+      a.y1 = Math.max(a.y1, y + h);
+      a.k++;
+      a.nodes.push(i);
+      acc.set(top, a);
     }
+    let gx = 0;
+    let gy = 0;
+    let total = 0;
+    for (const a of acc.values()) {
+      gx += a.sx;
+      gy += a.sy;
+      total += a.k;
+    }
+    gx /= total || 1;
+    gy /= total || 1;
+    const items: CaptionItem[] = [];
+    if (acc.size >= 2) {
+      let spare = 0;
+      for (const [text, a] of acc) {
+        if (mosaic) {
+          // Directly under the patch, which the lattice keeps clear for it.
+          items.push({ text, x: (a.x0 + a.x1) / 2, y: a.y1 + MOSAIC_CELL * 0.25, dx: 0, dy: 0, top: a.y0, count: a.k });
+          continue;
+        }
+        // On the ray from the graph's center through the cluster's center, at the edge of most of its nodes.
+        let ux = a.sx / a.k - gx;
+        let uy = a.sy / a.k - gy;
+        let len = Math.hypot(ux, uy);
+        if (len < 1e-3) {
+          const angle = (spare++ * 2.399963) % (Math.PI * 2);
+          ux = Math.cos(angle);
+          uy = Math.sin(angle);
+          len = 1;
+        }
+        ux /= len;
+        uy /= len;
+        const reaches = a.nodes.map((i) => (this.positions[i * 2] - gx) * ux + (this.positions[i * 2 + 1] - gy) * uy + this.radii[i]).sort((p, q) => p - q);
+        const reach = reaches[Math.min(reaches.length - 1, Math.floor(reaches.length * 0.85))];
+        items.push({ text, x: gx + ux * reach, y: gy + uy * reach, dx: ux, dy: uy, top: 0, count: a.k });
+      }
+      items.sort((p, q) => q.count - p.count);
+    }
+    this.captionCache = { stamp: this.posStamp, mosaic, items };
+    return items;
+  }
+
+  /**
+   * Folder captions (token `--gr-captions`) at the edge of each cluster's nodes, or under its tile
+   * patch in the mosaic, kept inside the canvas and clear of each other.
+   */
+  private placeFolderCaptions(m: GraphModel): PlacedCaption[] {
+    if (this.positions.length < this.flags.length * 2) return [];
+    const mosaic = this.isMosaic || (!!this.mosaic && this.mosaic.dir === -1);
+    const items = this.captionItems(m, mosaic);
+    if (!items.length) return [];
+    const ctx = this.labelCanvas.getContext('2d');
+    if (!ctx) return [];
+    const th = this.theme;
+    const style = `${th.captionFont}|${th.captionSpacing}`;
+    if (style !== this.captionStyle) {
+      this.captionStyle = style;
+      this.captionWidths.clear();
+    }
+    ctx.save();
+    ctx.font = th.captionFont;
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${th.captionSpacing}px`;
+    const z = this.cam.zoom;
+    const h = Math.ceil(parseFloat(th.captionFont.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? '12') * 1.25);
+    const anchors: CaptionAnchor[] = [];
+    for (const c of items) {
+      let w = this.captionWidths.get(c.text);
+      if (w === undefined) {
+        w = ctx.measureText(c.text).width;
+        this.captionWidths.set(c.text, w);
+      }
+      anchors.push({ text: c.text, x: (c.x - this.cam.x) * z + this.width / 2, y: (c.y - this.cam.y) * z + this.height / 2, dx: c.dx, dy: c.dy, w, h, below: mosaic });
+    }
+    ctx.restore();
+    return placeCaptions(anchors, this.width, this.height);
+  }
+
+  private drawCaptions(placed: PlacedCaption[]): void {
     const ctx = this.labelCanvas.getContext('2d');
     if (!ctx) return;
     const th = this.theme;
-    const z = this.cam.zoom;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.font = th.captionFont;
     (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${th.captionSpacing}px`;
-    ctx.textBaseline = mosaic ? 'top' : 'middle';
+    ctx.textBaseline = this.isMosaic || (!!this.mosaic && this.mosaic.dir === -1) ? 'top' : 'middle';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = `rgba(${th.bg.slice(0, 3).map((c) => Math.round(c * 255)).join(',')},0.8)`;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = `rgba(${th.bg.slice(0, 3).map((c) => Math.round(c * 255)).join(',')},0.92)`;
     ctx.fillStyle = css(th.captionColor);
-    for (const c of this.captionCache.items) {
-      const gap = 14;
-      const x = (c.x - this.cam.x) * z + this.width / 2 + c.dx * gap;
-      const y = (c.y - this.cam.y) * z + this.height / 2 + c.dy * gap;
-      if (x < -200 || x > this.width + 200 || y < -20 || y > this.height + 20) continue;
-      const align = c.dx > 0.35 ? 'left' : c.dx < -0.35 ? 'right' : 'center';
-      ctx.textAlign = align;
-      // A caption at the edge of the view slides inward so it stays readable.
-      const w = ctx.measureText(c.text).width;
-      const left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
-      const cx = Math.min(Math.max(left, 8), this.width - 8 - w) + (x - left);
-      ctx.strokeText(c.text, cx, y);
-      ctx.fillText(c.text, cx, y);
+    for (const c of placed) {
+      ctx.textAlign = c.align;
+      ctx.strokeText(c.text, c.x, c.y);
+      ctx.fillText(c.text, c.x, c.y);
     }
     ctx.restore();
+  }
+
+  /** Where the active tile's label goes when its tile cannot hold it: centered above its patch, clear of tiles. */
+  private selectedLabelAnchor(m: GraphModel, active: number): { x: number; y: number } | undefined {
+    if (active < 0 || !this.captionCache || !this.captionCache.mosaic) return undefined;
+    const item = this.captionCache.items.find((c) => c.text === topFolder(m.ids[active]));
+    if (!item) return undefined;
+    const z = this.cam.zoom;
+    return { x: (item.x - this.cam.x) * z + this.width / 2, y: (item.top - this.cam.y) * z + this.height / 2 - 24 };
   }
 
   /** Number of link depths that have a ring, for tests; 0 while rings are off. */

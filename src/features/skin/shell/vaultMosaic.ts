@@ -78,6 +78,16 @@ export function mosaicTiles(s: VaultSummary, max = MAX_TILES): Tile[] {
   return out;
 }
 
+/** Width over height of the thumbnail frame (startMosaic.css), which the grid shape follows. */
+export const MOSAIC_FRAME_ASPECT = 5 / 3;
+
+/** Columns and rows for `n` tiles so the grid is about the frame's shape and fills it. */
+export function mosaicGrid(n: number, aspect = MOSAIC_FRAME_ASPECT): { columns: number; rows: number } {
+  const count = Math.max(1, Math.floor(n));
+  const columns = Math.min(count, Math.max(1, Math.round(Math.sqrt(count * aspect))));
+  return { columns, rows: Math.ceil(count / columns) };
+}
+
 const isCount = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0 && (x as number) <= MAX_NOTES;
 
 /** A stored summary, or null when anything in it is out of shape or out of range. The total is recomputed. */
@@ -148,7 +158,11 @@ export function decorateStartScreen(panel: HTMLElement, layout: string = 'mosaic
         grid.className = 'start-mosaic';
         grid.setAttribute('aria-hidden', 'true');
         if (s) {
-          for (const t of mosaicTiles(s)) {
+          const tiles = mosaicTiles(s);
+          const { columns, rows } = mosaicGrid(tiles.length);
+          grid.style.setProperty('--mosaic-columns', String(columns));
+          grid.style.setProperty('--mosaic-rows', String(rows));
+          for (const t of tiles) {
             const i = document.createElement('i');
             i.dataset.g = String(t.group % 8);
             i.dataset.age = String(t.age);

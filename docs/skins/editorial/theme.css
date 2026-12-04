@@ -119,7 +119,8 @@
   --mode-bar-rule: transparent;
   --mode-bar-active-bg: transparent;
   --mode-bar-active-mark: var(--text-normal);
-  --mode-bar-flex: 0 1 auto;
+  --mode-bar-flex: 0 0 auto;
+  --mode-bar-clear: 0;
   --mode-bar-container: normal;
   --mode-bar-inset: 14px;
   --mode-bar-gap: 6px;

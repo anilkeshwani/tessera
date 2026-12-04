@@ -1,7 +1,7 @@
 import { EditorView, ViewPlugin, type PluginValue, type ViewUpdate } from '@codemirror/view';
 import type { App } from '@/core/app';
 import { registerEditorExtension } from '@/editor/extensionSlot';
-import { headingAt, scanHeadings, tickPositions, visibleTicks, type HeadingMark } from './rulerModel';
+import { currentTicks, headingAt, scanHeadings, tickPositions, visibleTicks, type HeadingMark } from './rulerModel';
 import './rulers.css';
 
 const HEADINGS_DEBOUNCE_MS = 250;
@@ -15,7 +15,7 @@ interface Measured {
     charW: number;
     cursorX: number | null;
     ruler: { ticks: number[] } | null;
-    shown: boolean[];
+    shown: Set<number> | null;
     current: number;
     here: number;
   } | null;
@@ -43,6 +43,8 @@ export class Rulers implements PluginValue {
   private contentHeight = -1;
   private activeTick = 0;
   private tickYs: number[] = [];
+  private baseTicks: number[] = [];
+  private shownTicks = new Set<number>();
   private currentTick = -1;
   /** Padding of the text column, read again only when the editor's geometry changes. */
   private geo: { pad: number; padTop: number; rulerH: number } | null = null;
@@ -204,7 +206,7 @@ export class Rulers implements PluginValue {
       charW: view.defaultCharacterWidth,
       cursorX: c ? c.left - textLeft : null,
       ruler: null,
-      shown: [],
+      shown: null,
       current: headingAt(this.headings, head),
       here: (view.lineBlockAt(head).top / Math.max(view.contentHeight, 1)) * geo.rulerH,
     };
@@ -213,9 +215,10 @@ export class Rulers implements PluginValue {
       const h = geo.rulerH;
       const tops = this.headings.map((x) => view.lineBlockAt(Math.min(x.from, view.state.doc.length)).top);
       this.tickYs = tickPositions(tops, total, h);
+      this.baseTicks = visibleTicks(this.headings.map((x) => x.level), this.tickYs, h).flatMap((shown, i) => shown ? [i] : []);
       m.ruler = { ticks: this.tickYs };
     }
-    m.shown = visibleTicks(this.headings.map((x) => x.level), this.tickYs, geo.rulerH, m.current);
+    if (m.ruler || m.current !== this.currentTick) m.shown = currentTicks(this.baseTicks, this.tickYs, geo.rulerH, m.current);
     measured.details = m;
     return measured;
   }
@@ -233,16 +236,24 @@ export class Rulers implements PluginValue {
     this.mark.hidden = m.cursorX === null || m.cursorX < 0 || m.cursorX > m.scaleWidth;
     if (m.cursorX !== null) this.mark.style.transform = `translateX(${Math.round(m.cursorX)}px)`;
     this.here.style.transform = `translateY(${m.here}px)`;
-    if (m.ruler) m.ruler.ticks.forEach((y, i) => this.tickEls[i] && (this.tickEls[i].style.transform = `translateY(${y}px)`));
+    if (m.ruler) m.ruler.ticks.forEach((y, i) => {
+      const el = this.tickEls[i];
+      if (!el) return;
+      el.style.transform = `translateY(${y}px)`;
+      el.toggleAttribute('data-quiet', !m.shown!.has(i));
+    });
     if (m.current !== this.currentTick) {
       this.tickEls[this.currentTick]?.removeAttribute('data-current');
       this.currentTick = m.current;
       this.tickEls[m.current]?.setAttribute('data-current', '');
     }
-    this.tickEls.forEach((el, i) => {
-      const quiet = m.shown[i] === false;
-      if (quiet !== el.hasAttribute('data-quiet')) el.toggleAttribute('data-quiet', quiet);
-    });
+    if (m.shown) {
+      if (!m.ruler) {
+        for (const i of this.shownTicks) if (!m.shown.has(i)) this.tickEls[i]?.toggleAttribute('data-quiet', true);
+        for (const i of m.shown) if (!this.shownTicks.has(i)) this.tickEls[i]?.toggleAttribute('data-quiet', false);
+      }
+      this.shownTicks = m.shown;
+    }
   }
 
   onScroll(): void {

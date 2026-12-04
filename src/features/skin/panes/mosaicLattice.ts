@@ -70,6 +70,73 @@ function morton(x: number, y: number): number {
   return (spread(x) | (spread(y) << 1)) >>> 0;
 }
 
+
+interface Arrangement {
+  width: number;
+  height: number;
+  /** Cells left empty in the last row. */
+  empty: number;
+}
+
+/**
+ * Cell slots of a rectangle: hubs (2x2) fill bands along the top, small tiles fill the rest of
+ * each band in columns of two, then whole rows follow, so only the last row can be short.
+ * Writes tile centers to the slot arrays when given.
+ */
+function arrange(
+  big: number, small: number,
+  slotX?: Float32Array, slotY?: Float32Array, slotSize?: Uint8Array,
+  width = 0,
+): Arrangement & { written: number } {
+  const area = small + big * 4;
+  if (!width) {
+    // Fewest empty cells wins, with a mild pull toward a square.
+    let best = Infinity;
+    const root = Math.sqrt(area);
+    for (let w = Math.max(big ? 2 : 1, Math.floor(root * 0.7)); w <= Math.ceil(root * 1.5); w++) {
+      const a = arrange(big, small, undefined, undefined, undefined, w);
+      const score = a.empty + 0.5 * root * Math.abs(a.width - a.height);
+      if (score < best) {
+        best = score;
+        width = w;
+      }
+    }
+  }
+  const perBand = Math.max(1, Math.floor(width / 2));
+  const bands = Math.ceil(big / perBand);
+  let written = 0;
+  let smallLeft = small;
+  const put = (x: number, y: number, extent: number) => {
+    if (slotX && slotY && slotSize) {
+      slotX[written] = x + extent / 2;
+      slotY[written] = y + extent / 2;
+      slotSize[written] = extent;
+    }
+    written++;
+  };
+  let hubsLeft = big;
+  for (let band = 0; band < bands; band++) {
+    const hubs = Math.min(hubsLeft, perBand);
+    hubsLeft -= hubs;
+    for (let h = 0; h < hubs; h++) put(h * 2, band * 2, 2);
+    for (let col = hubs * 2; col < width && smallLeft > 0; col++) {
+      for (let row = 0; row < 2 && smallLeft > 0; row++, smallLeft--) put(col, band * 2 + row, 1);
+    }
+  }
+  let row = bands * 2;
+  let col = 0;
+  while (smallLeft > 0) {
+    put(col, row, 1);
+    smallLeft--;
+    if (++col === width) {
+      col = 0;
+      row++;
+    }
+  }
+  const height = col > 0 ? row + 1 : Math.max(row, bands * 2);
+  return { width, height, empty: width * height - area, written };
+}
+
 /** Output indices match input indices; positions are tile centers in input coordinate units. */
 export function mosaicLattice(
   nodes: readonly MosaicNode[],
@@ -150,56 +217,10 @@ export function mosaicLattice(
   const occupied = new Occupancy();
   for (const group of groups) {
     const small = group.count - group.big;
-    const fullBlocks = group.big + Math.floor(small / 4);
-    const blocks = fullBlocks + (small % 4 ? 1 : 0);
-    let bx = 0, by = 0, dx = 1, dy = 0;
-    let leg = 1, remaining = 1, turns = 0;
-    let previousX = 0, previousY = 0;
-    let written = 0;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (let block = 0; block < blocks; block++) {
-      // Full blocks connect every spiral step; only the last block can be partial.
-      const big = block < group.big;
-      const tiles = big ? 1 : block < fullBlocks ? 4 : small % 4;
-      for (let tile = 0; tile < tiles; tile++) {
-        let tx = tile & 1;
-        let ty = tile >> 1;
-        if (block === fullBlocks && block > 0) {
-          // A partial block starts on the edge touching its predecessor.
-          if (previousX !== bx) {
-            tx = tile >> 1;
-            ty = tile & 1;
-            if (previousX > bx) tx = 1 - tx;
-          } else if (previousY > by) ty = 1 - ty;
-        }
-        const extent = big ? 2 : 1;
-        const left = bx * 2 + (big ? 0 : tx);
-        const top = by * 2 + (big ? 0 : ty);
-        slotX[written] = left + extent / 2;
-        slotY[written] = top + extent / 2;
-        slotSize[written] = extent;
-        slotOrder[written] = written;
-        written++;
-        minX = Math.min(minX, left);
-        minY = Math.min(minY, top);
-        maxX = Math.max(maxX, left + extent);
-        maxY = Math.max(maxY, top + extent);
-      }
-      previousX = bx;
-      previousY = by;
-      bx += dx;
-      by += dy;
-      if (--remaining === 0) {
-        const nextDx = -dy;
-        dy = dx;
-        dx = nextDx;
-        if (++turns % 2 === 0) leg++;
-        remaining = leg;
-      }
-    }
-
-    const width = maxX - minX;
-    const height = maxY - minY;
+    const { width, height, written } = arrange(group.big, small, slotX, slotY, slotSize);
+    const minX = 0;
+    const minY = 0;
+    for (let i = 0; i < written; i++) slotOrder[i] = i;
     for (let i = 0; i < written; i++) {
       slotKey[i] = morton(
         Math.floor((slotX[i] - minX) / width * 65535),
@@ -215,11 +236,7 @@ export function mosaicLattice(
     const homeX = Math.round(group.x / group.count / cell - width / 2);
     const homeY = Math.round(group.y / group.count / cell - height / 2);
     let left = homeX, top = homeY;
-    bx = by = 0;
-    dx = 1;
-    dy = 0;
-    leg = remaining = 1;
-    turns = 0;
+    let bx = 0, by = 0, dx = 1, dy = 0, leg = 1, remaining = 1, turns = 0;
     // Patch-sized steps bound collision search work when many centroids coincide.
     const stride = Math.max(1, Math.floor(Math.min(width, height) / 2));
     const free = () => occupied.rectangle(left - PAD_X, top - PAD_TOP, width + PAD_X * 2, height + PAD_TOP + PAD_BOTTOM);

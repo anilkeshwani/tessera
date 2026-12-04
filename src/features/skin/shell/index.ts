@@ -45,10 +45,12 @@ export function installShellSkin(app: App): () => void {
       return;
     }
     stopTitle = () => {};
-    void import('./ribbonMode').then((m) => {
-      if (disposed || gen !== titleGen) return;
-      stopTitle = m.installVaultTitle(app);
-    });
+    void import('./ribbonMode')
+      .then((m) => {
+        if (disposed || gen !== titleGen) return;
+        stopTitle = m.installVaultTitle(app);
+      })
+      .catch((err) => console.error('vault title failed to mount', err));
   };
   syncTitle();
   window.addEventListener(LAYOUT_CHANGE_EVENT, syncTitle);

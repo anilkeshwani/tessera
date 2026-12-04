@@ -6,8 +6,10 @@
  * A row without a summary keeps its letter tile.
  */
 :root {
-  --mosaic-tile: 6px;
+  --mosaic-tile-max: var(--space-8);
   --mosaic-gap: var(--space-0-5);
+  --mosaic-frame-width: 11rem;
+  --mosaic-frame-height: 6.6rem;
   --mosaic-columns: 20;
   --mosaic-rows: 12;
   --mosaic-well: var(--bg-tertiary);
@@ -226,17 +228,23 @@
   align-self: center;
 }
 
+/* vaultMosaic.ts sets the columns and rows from the tile count; the tile size is the largest that fits the frame, up to the cap, so small vaults get big tiles and the grid stays centered. */
 [data-layout-start-screen='mosaic'] .start-mosaic {
+  --mosaic-pad: var(--space-1-5);
+  --mosaic-fit-w: calc((var(--mosaic-frame-width) - 2 * var(--mosaic-pad) - (var(--mosaic-columns) - 1) * var(--mosaic-gap)) / var(--mosaic-columns));
+  --mosaic-fit-h: calc((var(--mosaic-frame-height) - 2 * var(--mosaic-pad) - (var(--mosaic-rows) - 1) * var(--mosaic-gap)) / var(--mosaic-rows));
+  --mosaic-tile: min(var(--mosaic-tile-max), var(--mosaic-fit-w), var(--mosaic-fit-h));
   display: grid;
   grid-template-columns: repeat(var(--mosaic-columns), var(--mosaic-tile));
   grid-auto-rows: var(--mosaic-tile);
-  align-content: start;
+  align-content: center;
+  justify-content: center;
   gap: var(--mosaic-gap);
-  box-sizing: content-box;
+  box-sizing: border-box;
   overflow: hidden;
-  width: calc(var(--mosaic-columns) * (var(--mosaic-tile) + var(--mosaic-gap)) - var(--mosaic-gap));
-  height: calc(var(--mosaic-rows) * (var(--mosaic-tile) + var(--mosaic-gap)) - var(--mosaic-gap));
-  padding: var(--space-1-5);
+  width: var(--mosaic-frame-width);
+  height: var(--mosaic-frame-height);
+  padding: var(--mosaic-pad);
   border-radius: var(--radius-m);
   background: var(--mosaic-well);
 }

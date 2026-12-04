@@ -811,13 +811,28 @@
   display: flex;
   justify-content: flex-end;
   overflow: hidden;
-  /* A cut character fades out instead of showing half a glyph. */
-  mask-image: linear-gradient(to right, transparent, #000 10px);
 }
 
-/* The text keeps its width and overflows toward the start, so the end next to the hit stays visible. */
-.sr-snip-pre-text {
-  flex: none;
+/* Words fill the context from its right edge, next to the hit; the ones that do not fit wrap to a hidden second line, so a cut never splits a word. */
+.sr-snip-pre-words {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+}
+
+.sr-snip-pre-words {
+  position: relative;
+}
+
+/* Sits just left of the first visible word. */
+.sr-snip-pre-cut {
+  position: absolute;
+  top: 0;
 }
 
 .sr-snip-hit {

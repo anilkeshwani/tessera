@@ -112,6 +112,7 @@
   /* Mosaic chrome: notes without file icons, a vault title, tile-shaped sidebar tabs */
   --tree-file-icon-display: none;
   --vault-title-display: block;
+  --mode-bar-clear: 0;
   --vault-title-font: var(--font-interface);
   --vault-title-size: 16px;
   --vault-title-style: normal;

@@ -127,9 +127,14 @@
   border-radius: var(--radius-row);
 }
 
-/* macOS: with no ribbon the traffic lights sit over the sidebar head, so the mode bar starts past them. */
+/* macOS: with no ribbon the traffic lights sit over the sidebar head, so the mode bar starts past them. A skin whose vault title sits above the head (--mode-bar-clear: 0) keeps the head below the lights. */
 html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
-  padding-left: var(--traffic-light-inset);
+  padding-left: max(var(--mode-bar-inset), calc(var(--traffic-light-inset) * var(--mode-bar-clear, 1)));
+}
+
+/* Ribbon shown: the card's head starts past the window buttons unless the vault title (a row of its own below them) sits above it; then it only clears the ribbon column. */
+html:root:not(.is-fullscreen, .hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: max(calc(var(--ribbon-width) - var(--grout) + var(--space-2)), calc((var(--traffic-light-inset) - var(--grout)) * var(--mode-bar-clear, 1)));
 }
 
 /* ---------- focusTile: on ----------
@@ -155,7 +160,8 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   content: '';
   position: absolute;
   top: calc(anchor(--skin-caret top) + (anchor-size(--skin-caret height) - var(--focus-tile-size)) / 2);
-  left: calc(anchor(--skin-content left) + var(--focus-tile-text-inset) - var(--focus-tile-gap) - var(--focus-tile-size));
+  /* A caret inside the Properties block is drawn zero-height (header.ts), so there is no line to mark: the second term moves the tile off the left edge, where the scroller clips it. */
+  left: calc(anchor(--skin-content left) + var(--focus-tile-text-inset) - var(--focus-tile-gap) - var(--focus-tile-size) - (1px - clamp(0px, anchor-size(--skin-caret height) * 1000, 1px)) * 100000);
   width: var(--focus-tile-size);
   height: var(--focus-tile-size);
   background: var(--signal);
@@ -295,7 +301,7 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   box-shadow: var(--shadow-s);
 }
 
-/* Tabs always carry their go-to key; the prefix comes from the keymap (set by keyLegends.ts). */
+/* Tabs carry their go-to digit at rest; the modifier shows in the keycap legends while it is held. */
 [data-layout-key-legends='on'] .ws-tabs {
   counter-reset: skin-tab;
 }
@@ -305,7 +311,7 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
 }
 
 [data-layout-key-legends='on'] .ws-tab:nth-child(-n + 8) .ws-tab-title::before {
-  content: var(--tab-key-prefix, '') counter(skin-tab);
+  content: counter(skin-tab);
   margin-right: var(--space-1-5);
   color: var(--text-faint);
   font-size: var(--font-size-ui-xs);

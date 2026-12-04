@@ -595,8 +595,17 @@
   }
 }
 
+/* Suggest.tsx sizes rows from the same breakpoint. The list shows whole rows only, so the last one never hides behind the footer. */
 .suggest-list {
+  --suggest-row: 40px;
   height: min(420px, 52vh);
+  height: round(down, min(420px, 52vh), var(--suggest-row));
+}
+
+@media (max-width: 700px) {
+  .suggest-list {
+    --suggest-row: 52px;
+  }
 }
 
 .suggest-item {

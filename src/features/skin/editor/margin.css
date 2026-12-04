@@ -17,6 +17,13 @@
 
 .skin-margin-col { display: none; }
 
+/* The page is centered with its margin column, which leaves wide panes with a wide strip between the pane's edge and
+   the text. The gutter (change bars, fold arrows) takes that strip as its own margin and sits one inset left of the text. */
+[data-layout-margin='notes'] .md-view .cm-editor.is-readable .cm-gutters {
+  margin-inline-start: max(0px, calc((100% - var(--line-width) - var(--lp-gutter-w, 0px)) / 2 - var(--cm-inset)));
+}
+[data-layout-margin='notes'] .md-view .cm-editor.is-readable .cm-scroller:has(> .cm-gutters) > .cm-content { margin-inline-start: var(--cm-inset); }
+
 [data-layout-margin='notes'] .md-view[data-margin-wide] .skin-margin-col:not([hidden]) {
   display: block;
   position: absolute;

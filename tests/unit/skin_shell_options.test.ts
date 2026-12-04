@@ -4,7 +4,7 @@ import { render } from 'solid-js/web';
 import { applyLayout, defaultLayout, mergeLayout } from '@/core/skin/layout';
 import type { App } from '@/core/app';
 import { watchModule } from '@/features/skin/shell/index';
-import { collectLegends, tabKeyPrefix } from '@/features/skin/shell/keyLegends';
+import { collectLegends } from '@/features/skin/shell/keyLegends';
 import { cursorFigures, formatSaveAge, LatencyRing, saveAgeRefreshMs, sparkHeights, vaultFigures } from '@/features/skin/shell/readoutModel';
 import { mosaicTiles, MAX_TILES, pruneVaultSummaries, readVaultSummary, summarizeNotes } from '@/features/skin/shell/vaultMosaic';
 import { SuggestRow } from '@/features/core/suggestRows';
@@ -107,12 +107,6 @@ describe('key legends', () => {
     const keys: Record<string, string> = { 'workspace:new-tab': '⌘T', 'global-search:open': '⇧⌘F', 'workspace:goto-tab-2': '⌃2', 'custom:thing': '⌘J', 'app:toggle-right-sidebar': '⌥⌘B' };
     const labels = collectLegends(document, (id) => keys[id]).map((l) => l.label).sort();
     expect(labels).toEqual(['⇧⌘F', '⌃2', '⌘J', '⌘T'].sort());
-  });
-
-  it('takes the tab prefix from the first go-to-tab binding', () => {
-    expect(tabKeyPrefix('⌃1')).toBe('⌃');
-    expect(tabKeyPrefix('Alt+1')).toBe('Alt+');
-    expect(tabKeyPrefix(undefined)).toBe('');
   });
 });
 
