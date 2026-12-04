@@ -122,7 +122,8 @@
 
 /* Links look the same in reading view and live preview (`.lp-link` carries the same classes). */
 .md-rendered a,
-.is-live-preview .lp-link {
+.is-live-preview .lp-link,
+.lp-embed .md-embed-missing a {
   color: var(--md-link, var(--text-accent));
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
@@ -133,12 +134,14 @@
 }
 
 .md-rendered a:hover,
-.is-live-preview .lp-link:hover {
+.is-live-preview .lp-link:hover,
+.lp-embed .md-embed-missing a:hover {
   text-decoration-color: currentColor;
 }
 
 .md-rendered a.internal-link.is-unresolved,
-.is-live-preview .lp-link.internal-link.is-unresolved {
+.is-live-preview .lp-link.internal-link.is-unresolved,
+.lp-embed .md-embed-missing a.is-unresolved {
   color: color-mix(in srgb, var(--md-link, var(--text-accent)) 70%, var(--text-muted));
   text-decoration-style: dashed;
   text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
@@ -305,8 +308,15 @@
   text-align: start;
 }
 
+/* Header cells never wrap mid-word and body cells keep a readable width; wide tables scroll. */
+.md-rendered td,
+.lp-table td {
+  min-width: 6em;
+}
+
 .md-rendered th,
 .lp-table th {
+  white-space: nowrap;
   border-bottom-color: var(--border-strong);
   color: var(--text-normal);
   font-weight: var(--font-weight-strong);
@@ -1112,6 +1122,12 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   max-width: 100%;
   height: auto;
   border-radius: var(--md-image-radius);
+}
+
+/* An image embed on its own line is centered, as a Markdown image alone in its paragraph is. */
+.internal-embed.is-block.mod-image img,
+.lp-embed.mod-image img {
+  margin-inline: auto;
 }
 
 /* A missing embed target reads as an unresolved link with a small badge, not a card. */

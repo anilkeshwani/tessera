@@ -192,13 +192,16 @@ describe('renderMarkdown', () => {
     expect(el.querySelector('.md-embed-cycle')).not.toBeNull();
   });
 
-  it('shows a not-found card for unresolved embeds', async () => {
+  it('shows unresolved embeds as an inline link with a missing badge', async () => {
     const { app } = fakeApp();
     const el = container();
     const h = renderEmbed(app, 'Ghost', 'a.md', el);
     await h.done;
-    expect(el.querySelector('.md-embed-missing')?.textContent).toContain('"Ghost" not found.');
+    const missing = el.querySelector<HTMLElement>('.md-embed-missing');
+    expect(missing?.title).toContain('"Ghost" not found.');
+    expect(missing?.querySelector('.md-embed-missing-badge')?.textContent).toBe('missing');
     expect(el.querySelector<HTMLElement>('.md-embed-create')?.dataset.href).toBe('Ghost');
+    expect(el.querySelector<HTMLElement>('.md-embed-create')?.textContent).toBe('Ghost');
   });
 
   it('sizes image embeds', async () => {
@@ -221,5 +224,25 @@ describe('renderMarkdown', () => {
     el.querySelector<HTMLElement>('a.internal-link')!.click();
     expect(openLink).toHaveBeenCalledTimes(1);
     expect(el.querySelectorAll('.md-section')).toHaveLength(1);
+  });
+});
+
+describe('long lists', () => {
+  it('split into sections that keep numbering and read as one list', () => {
+    const { app } = fakeApp();
+    const el = container();
+    const items = Array.from({ length: 600 }, (_, i) => `${i + 1}. Item number ${i + 1} with enough text to make the list long`).join('\n');
+    const h = renderMarkdown(app, items, 'a.md', el, { sync: true });
+    const lists = [...el.querySelectorAll('.md-section > ol')];
+    expect(lists.length).toBeGreaterThan(2);
+    expect(lists[0].getAttribute('start')).toBeNull();
+    const second = lists[1];
+    expect(Number(second.getAttribute('start'))).toBe(lists[0].children.length + 1);
+    expect(lists.slice(0, -1).every((l) => l.classList.contains('md-list-split'))).toBe(true);
+    expect(lists[lists.length - 1].classList.contains('md-list-split')).toBe(false);
+    expect(el.querySelectorAll('li')).toHaveLength(600);
+    // Task lines still map to their source lines.
+    expect(h.ensureLine(599)?.textContent).toContain('Item number 600');
+    h.dispose();
   });
 });

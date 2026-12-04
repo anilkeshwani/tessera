@@ -50,5 +50,7 @@ export interface MarkdownViewState {
   /** Character range to select, e.g. a search hit. */
   select?: { from: number; to: number };
   scroll?: number;
+  /** Zero-based source line at the top of reading view, so a reopened long note lands on it. */
+  scrollLine?: number;
   cursor?: number;
 }

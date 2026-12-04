@@ -26,8 +26,13 @@
 .md-view[data-mode='reading'] .md-reading-scroll { display: block; }
 .md-reading {
   padding: var(--space-6) calc(var(--space-6) + var(--space-2)) 40vh;
+  font-family: var(--font-text);
+  font-size: var(--font-size-text);
+  line-height: var(--line-height-text);
 }
 .md-reading.is-readable .md-reading-title { max-width: var(--line-width); margin-left: auto; margin-right: auto; }
+/* Editor lines have 2px of side padding for the caret; the reading column matches it. */
+.md-reading > :is(.md-reading-title, .md-reading-properties, .md-rendered) { padding-inline: 2px; box-sizing: border-box; }
 .md-view-error {
   margin: var(--space-6);
   padding: var(--space-3) var(--space-4);
@@ -67,6 +72,7 @@
   box-sizing: border-box;
 }
 .md-view .cm-editor.is-readable .cm-content { flex: 1 1 auto; }
+.md-view .cm-editor.is-readable .cm-scroller { padding-inline-end: var(--lp-gutter-w, 0px); }
 .md-view .cm-line { padding: 0 2px; }
 .md-view .cm-cursor, .md-view .cm-dropCursor { border-left: 2px solid var(--text-accent); }
 .md-view .cm-selectionBackground,
@@ -333,7 +339,8 @@
   font-variant-numeric: tabular-nums;
 }
 .lp-table th, .lp-table td { min-width: 4em; padding: 0 !important; }
-.lp-cell { padding: 0.45em 0.9em; outline: none; min-height: 1.5em; white-space: pre-wrap; word-break: break-word; }
+.lp-cell { padding: 0.45em 0.9em; outline: none; min-height: 1.5em; white-space: pre-wrap; overflow-wrap: break-word; }
+.lp-table th .lp-cell { white-space: pre; }
 .lp-table tr > :first-child .lp-cell { padding-inline-start: 0.25em; }
 .lp-cell:focus { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 1px; background: var(--bg-primary); }
 .lp-cell a { color: var(--text-accent); text-decoration: none; cursor: pointer; }
@@ -414,7 +421,9 @@
 }
 .lp-inline-title:empty::before { content: 'Untitled'; color: var(--text-faint); }
 .md-reading-title { cursor: default; }
-.lp-properties, .md-reading-properties { margin-bottom: var(--md-line); }
+/* Live preview keeps the blank line after the frontmatter, so its properties need less space below. */
+.lp-properties { margin-bottom: var(--space-2); }
+.md-reading-properties { margin-bottom: var(--md-line); }
 .lp-properties > .pp, .md-reading-properties > .pp { margin: 0; }
 .md-reading.is-readable .md-reading-properties { max-width: var(--line-width); margin-left: auto; margin-right: auto; }
 

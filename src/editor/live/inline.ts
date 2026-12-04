@@ -4,7 +4,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { ctxOf, refreshLive, touches, touchesLines } from './context';
 import { BulletWidget, CheckboxWidget, CodeHeaderWidget, EmbedWidget, HrWidget, ImageWidget, MathWidget, TextWidget } from './widgets';
-import { isExternalUrl, parseCalloutHeader, parseWikilinkInner, splitHighlightColor, splitImageAlt, wikilinkDisplay } from '../syntax/patterns';
+import { embedKind, isExternalUrl, parseCalloutHeader, parseWikilinkInner, splitHighlightColor, splitImageAlt, wikilinkDisplay } from '../syntax/patterns';
 import { blockWidgetShown } from './blocks';
 
 const hidden = Decoration.replace({});
@@ -19,6 +19,8 @@ const MARK_CLASS: Record<string, string> = {
 
 /** Inline HTML tags that live preview renders. Attributes are ignored, so nothing here can run code or load anything. */
 const HTML_INLINE = new Set(['sub', 'sup', 'u', 'i', 'b', 'em', 'strong', 'mark', 'kbd', 's', 'del', 'ins', 'small', 'code', 'abbr', 'cite', 'q', 'var', 'samp']);
+/** Tags that hide in live preview, leaving their text; links among them stay clickable. */
+const HTML_COLLAPSE = new Set(['span', 'a', 'font', 'br', 'wbr', 'div', 'p', 'center', 'section', 'article', 'figure', 'figcaption', 'label', 'time', 'button']);
 const HTML_TAG_RE = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?:\s[^>]*)?>$/;
 
 const MARK_CHILD = new Set(['EmphasisMark', 'StrikethroughMark', 'HighlightMark', 'CodeMark']);
@@ -35,6 +37,9 @@ function linkHref(raw: string): string {
   }
 }
 
+/** Width in px of `text` in the editor's text font; supplied by the view, absent in tests. */
+export type MeasureText = (text: string) => number;
+
 export interface InlineResult {
   decorations: Range<Decoration>[];
   /** Widgets the cursor should jump over in one step. */
@@ -45,7 +50,7 @@ export interface InlineResult {
  * Live-preview decorations for the given ranges (normally the viewport). Pure function of the
  * state, so tests can check ranges without a DOM.
  */
-export function buildInline(state: EditorState, ranges: readonly { from: number; to: number }[]): InlineResult {
+export function buildInline(state: EditorState, ranges: readonly { from: number; to: number }[], measure?: MeasureText): InlineResult {
   const out: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
   const seen = new Set<string>();
@@ -73,13 +78,19 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
     const b = Math.min(last, doc.lineAt(Math.min(to, rTo)).number);
     for (let n = a; n <= b; n++) fn(doc.line(n).from, n, n === first, n === last);
   };
+  /** Hanging indent for a list line: the width of everything before the item text. */
+  const hang = (indent: string, marker: string, extraEm = 0): Record<string, string> | undefined => {
+    if (!measure || indent.includes('>')) return undefined;
+    const px = measure(indent.replace(/\t/g, ' '.repeat(state.tabSize)) + marker);
+    return px > 0 ? { style: extraEm ? `--lp-hang:calc(${px.toFixed(1)}px + ${extraEm}em)` : `--lp-hang:${px.toFixed(1)}px` } : undefined;
+  };
   const linkAttrs = (href: string, internal: boolean, resolved: boolean) => {
     const cls = internal ? `lp-link internal-link${resolved ? '' : ' is-unresolved'}` : 'lp-link external-link';
     return { class: cls, attributes: { 'data-href': href } };
   };
 
   for (const { from: rFrom, to: rTo } of ranges) {
-    const htmlOpen: { tag: string; from: number; to: number }[] = [];
+    const htmlOpen: { tag: string; from: number; to: number; href?: string }[] = [];
     tree.iterate({
       from: rFrom,
       to: rTo,
@@ -181,6 +192,8 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             if (!m) return false;
             const { alt, size } = splitImageAlt(m[1]);
             const src = m[2].replace(/^<|>$/g, '');
+            const imgLine = doc.lineAt(from);
+            if (doc.sliceString(imgLine.from, imgLine.to).trim() === text) lineClass(imgLine.from, 'lp-image-line');
             if (!touches(state, from, to)) {
               add(Decoration.replace({ widget: new ImageWidget(src, alt, size, false) }).range(from, to), `i${from}`);
             } else {
@@ -220,6 +233,8 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             const parsed = parseWikilinkInner(inner);
             const revealed = touches(state, from, to);
             const widget = new EmbedWidget(parsed.linktext, parsed.alias, ctx.path(), revealed);
+            const embedLine = doc.lineAt(from);
+            if (embedKind(parsed.linktext) === 'image' && doc.sliceString(embedLine.from, embedLine.to).trim() === doc.sliceString(from, to)) lineClass(embedLine.from, 'lp-image-line');
             if (!revealed) add(Decoration.replace({ widget }).range(from, to), `e${from}`);
             else {
               add(Decoration.mark({ class: 'lp-embed-src' }).range(from, to));
@@ -313,11 +328,16 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             if (!item || !list) return false;
             const task = item.getChild('Task');
             const line = doc.lineAt(from);
+            const indent = doc.sliceString(line.from, from);
             if (task) {
               const marker = task.getChild('TaskMarker');
               if (marker) {
                 const status = doc.sliceString(marker.from + 1, marker.to - 1);
-                lineClass(line.from, `lp-list-line lp-task${status !== ' ' ? ' is-checked' : ''}`, { 'data-task': status });
+                const shown = touches(state, from, marker.to);
+                const after = doc.sliceString(marker.to, marker.to + 1) === ' ' ? ' ' : '';
+                // The checkbox widget is 1.05em wide plus 0.4em of margin.
+                const h = shown ? hang(indent, doc.sliceString(from, marker.to) + after) : hang(indent, after, 1.45);
+                lineClass(line.from, `lp-list-line lp-task${status !== ' ' ? ' is-checked' : ''}`, { 'data-task': status, ...h });
                 if (!touches(state, from, marker.to)) {
                   hide(from, marker.from);
                   const w = Decoration.replace({ widget: new CheckboxWidget(status) }).range(marker.from, marker.to);
@@ -327,7 +347,10 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
               }
               return false;
             }
-            lineClass(line.from, 'lp-list-line');
+            const after = doc.sliceString(to, to + 1) === ' ' ? ' ' : '';
+            // The bullet widget is 1ch wide (the width of "0").
+            const bulletShown = list.name === 'OrderedList' || touches(state, from, to + 1);
+            lineClass(line.from, 'lp-list-line', hang(indent, (bulletShown ? doc.sliceString(from, to) : '0') + after));
             if (list.name === 'OrderedList') {
               add(Decoration.mark({ class: 'lp-list-number' }).range(from, to));
               return false;
@@ -354,7 +377,8 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             const marks = node.getChildren('CodeMark');
             eachLine(from, to, rFrom, rTo, (lf, _n, first, last) => {
               const closed = marks.length > 1;
-              lineClass(lf, `lp-code-line${first ? ' lp-code-first' : ''}${last && closed ? ' lp-code-last' : ''}`);
+              const fence = !revealed && (first || (last && closed));
+              lineClass(lf, `lp-code-line${first ? ' lp-code-first' : ''}${last && closed ? ' lp-code-last' : ''}${fence ? ' lp-code-fence' : ''}`);
               if (revealed) return;
               const line = doc.lineAt(lf);
               if (first) {
@@ -380,9 +404,28 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             eachLine(from, to, rFrom, rTo, (lf) => lineClass(lf, 'lp-frontmatter-line'));
             return false;
           case 'HTMLTag': {
-            const m = HTML_TAG_RE.exec(doc.sliceString(from, to));
+            const raw = doc.sliceString(from, to);
+            const m = HTML_TAG_RE.exec(raw);
             const tag = m?.[2].toLowerCase();
-            if (!m || !tag || !HTML_INLINE.has(tag)) return false;
+            if (!m || !tag) return false;
+            if (!HTML_INLINE.has(tag)) {
+              // Other tags (span, a, font, br) collapse to their text while the cursor is elsewhere.
+              if (HTML_COLLAPSE.has(tag) && !touches(state, from, to)) hide(from, to);
+              else if (HTML_COLLAPSE.has(tag)) add(Decoration.mark({ class: 'lp-formatting' }).range(from, to));
+              if (tag === 'a') {
+                if (!m[1]) {
+                  const href = /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(raw);
+                  htmlOpen.push({ tag: 'a', from, to, href: href ? (href[1] ?? href[2] ?? href[3]) : undefined });
+                } else {
+                  let i = htmlOpen.length - 1;
+                  while (i >= 0 && htmlOpen[i].tag !== 'a') i--;
+                  const open = i >= 0 ? htmlOpen[i] : null;
+                  if (open) htmlOpen.length = i;
+                  if (open?.href && from > open.to && isExternalUrl(open.href)) add(Decoration.mark(linkAttrs(open.href, false, true)).range(open.to, from));
+                }
+              }
+              return false;
+            }
             // Tags pair only inside one paragraph.
             const top = htmlOpen[htmlOpen.length - 1];
             if (top && /\n[ \t]*\n/.test(doc.sliceString(top.to, from))) htmlOpen.length = 0;
@@ -417,12 +460,38 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
   return { decorations: out, atomic };
 }
 
+/** Measures text in the editor's font with a shared canvas; widths are cached per font. */
+function textMeasurer(view: EditorView): MeasureText | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const ctx = (measureCanvas ??= document.createElement('canvas')).getContext('2d');
+  if (!ctx) return undefined;
+  const cs = getComputedStyle(view.contentDOM);
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  if (font !== measureFont) {
+    measureFont = font;
+    measureCache.clear();
+  }
+  return (text) => {
+    let w = measureCache.get(text);
+    if (w === undefined) {
+      ctx.font = font;
+      w = ctx.measureText(text).width;
+      measureCache.set(text, w);
+    }
+    return w;
+  };
+}
+
+let measureCanvas: HTMLCanvasElement | null = null;
+let measureFont = '';
+const measureCache = new Map<string, number>();
+
 class InlinePlugin {
   decorations: DecorationSet;
   atomic: DecorationSet;
 
   constructor(view: EditorView) {
-    const r = buildInline(view.state, view.visibleRanges);
+    const r = buildInline(view.state, view.visibleRanges, textMeasurer(view));
     this.decorations = Decoration.set(r.decorations, true);
     this.atomic = Decoration.set(r.atomic, true);
   }
@@ -431,7 +500,7 @@ class InlinePlugin {
     const treeChanged = syntaxTree(u.startState) !== syntaxTree(u.state);
     const refreshed = u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLive)));
     if (u.docChanged || u.viewportChanged || u.selectionSet || treeChanged || refreshed) {
-      const r = buildInline(u.state, u.view.visibleRanges);
+      const r = buildInline(u.state, u.view.visibleRanges, textMeasurer(u.view));
       this.decorations = Decoration.set(r.decorations, true);
       this.atomic = Decoration.set(r.atomic, true);
     }

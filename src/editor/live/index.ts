@@ -9,6 +9,9 @@ import { blockField } from './blocks';
 import { backlinksFooter } from './backlinksFooter';
 import { ctxOf, touches } from './context';
 import { installHoverPreview } from '../render/hover';
+import { installImageZoom } from '../render/images';
+
+const imageZoom = ViewPlugin.define((view) => ({ destroy: installImageZoom(view.contentDOM, '.lp-image img, .lp-embed-image img') }));
 
 export function isModEvent(e: MouseEvent | KeyboardEvent): boolean {
   return platform.isApple ? e.metaKey : e.ctrlKey;
@@ -58,6 +61,32 @@ const clickHandlers = EditorView.domEventHandlers({
   },
 });
 
+/** First line of the code block a hovered line belongs to, which holds the copy button. */
+function codeBlockHead(line: Element | null): Element | null {
+  for (let l = line; l && l.classList.contains('lp-code-line'); l = l.previousElementSibling) {
+    if (l.classList.contains('lp-code-first')) return l;
+  }
+  return null;
+}
+
+// The copy button shows while the pointer is anywhere over its code block, as in reading view.
+let hoveredCode: Element | null = null;
+const codeHover = EditorView.domEventHandlers({
+  mouseover(e) {
+    const head = codeBlockHead((e.target as Element | null)?.closest?.('.cm-line') ?? null);
+    if (head === hoveredCode) return false;
+    hoveredCode?.classList.remove('is-code-hover');
+    head?.classList.add('is-code-hover');
+    hoveredCode = head;
+    return false;
+  },
+  mouseleave() {
+    hoveredCode?.classList.remove('is-code-hover');
+    hoveredCode = null;
+    return false;
+  },
+});
+
 const hoverPlugin = ViewPlugin.define((view) => {
   const app = ctxOf(view.state).app;
   const off = app ? installHoverPreview(app, view.contentDOM, () => ctxOf(view.state).path(), { editor: true }) : () => {};
@@ -66,7 +95,7 @@ const hoverPlugin = ViewPlugin.define((view) => {
 
 /** Everything live preview adds on top of the source editor. */
 export function livePreview(): Extension {
-  return [blockField, inlinePreview, clickHandlers, hoverPlugin, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
+  return [blockField, inlinePreview, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
 }
 
 /** Link handling that source mode keeps: Mod+click opens links. */
