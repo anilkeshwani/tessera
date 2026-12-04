@@ -121,7 +121,8 @@ export interface MetadataCache {
   /**
    * Resolves a link target (no subpath) to a vault path, or null when unresolved.
    * Order: exact path, path with ".md", then shortest-path match on the file name,
-   * preferring the candidate closest to `sourcePath`.
+   * preferring the candidate closest to `sourcePath`. Files win over folders unless
+   * the target ends in "/". Folder paths resolve from the in-memory vault tree.
    */
   resolve(linkpath: string, sourcePath: string): string | null;
   /** source -> target path -> number of links. Embeds count as links. */

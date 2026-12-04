@@ -33,7 +33,7 @@ function fakeApp({ files = {} }: FakeOptions = {}) {
       resolve: (p: string) => (files[p] !== undefined ? p : files[`${p}.md`] !== undefined ? `${p}.md` : null),
       getCache: () => undefined,
     },
-    vault: { read: async (p: string) => files[p] ?? '', resourceUrl: async (p: string) => `blob:${p}`, process },
+    vault: { get: (p: string) => files[p] === undefined ? undefined : { path: p, isFolder: false }, read: async (p: string) => files[p] ?? '', resourceUrl: async (p: string) => `blob:${p}`, process },
     workspace: { openLink, openFile: vi.fn() },
     commands: { get: () => undefined, execute: vi.fn() },
     search: { search: async () => [], validate: () => null },

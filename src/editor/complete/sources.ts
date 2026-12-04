@@ -4,6 +4,8 @@ import type { App } from '@/core/app';
 import { fuzzyMatch } from '../deps';
 import { ctxOf } from '../live/context';
 import { CALLOUT_TYPE_NAMES } from '../syntax/patterns';
+import { folderNote } from '@/core/folderNotes';
+import { yieldTask } from '@/core/yieldTask';
 
 interface LinkCandidate {
   path: string;
@@ -11,6 +13,7 @@ interface LinkCandidate {
   text: string;
   alias?: string;
   markdown: boolean;
+  folder?: boolean;
 }
 
 /** Candidate list cached briefly so a burst of keystrokes does not rescan the vault. */
@@ -26,6 +29,7 @@ function candidateCache(app: App): () => LinkCandidate[] {
       out.push({ path: e.path, text: md ? e.stem : e.name, markdown: md });
       if (md) for (const a of app.metadata.aliases(e.path)) out.push({ path: e.path, text: a, alias: a, markdown: true });
     }
+    for (const e of app.vault.folders()) out.push({ path: e.path, text: `${e.name}/`, markdown: false, folder: true });
     cached = out;
     at = now;
     return out;
@@ -52,7 +56,8 @@ const MAX = 50;
 
 export function linkSource(app: App): CompletionSource {
   const candidates = candidateCache(app);
-  return (cx: CompletionContext): CompletionResult | null => {
+  let previous: { all: LinkCandidate[]; query: string; matches: LinkCandidate[] } | undefined;
+  return (cx: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const m = cx.matchBefore(/\[\[[^[\]]*$/);
     if (!m) return null;
     const query = m.text.slice(2);
@@ -61,34 +66,52 @@ export function linkSource(app: App): CompletionSource {
     const sourcePath = ctxOf(cx.state).path();
     const hash = query.indexOf('#');
     if (hash >= 0 || query.startsWith('^^')) return subpathCompletions(app, cx, query, from, sourcePath);
-    let scored: { c: LinkCandidate; score: number }[];
-    if (!query) {
-      scored = candidates().filter((c) => c.markdown && !c.alias).slice(0, MAX).map((c) => ({ c, score: 0 }));
-    } else {
-      scored = [];
-      for (const c of candidates()) {
+    const all = candidates();
+    const list = previous?.all === all && previous.query && query.startsWith(previous.query) ? previous.matches : all;
+    const scored: { c: LinkCandidate; score: number }[] = [];
+    const score = (c: LinkCandidate) => {
+      if (!query) {
+        if ((c.markdown && !c.alias) || c.folder) scored.push({ c, score: 0 });
+      } else {
         const fm = fuzzyMatch(query, c.text) ?? (c.alias ? null : fuzzyMatch(query, c.path));
         if (fm) scored.push({ c, score: fm.score + (c.markdown ? 0.5 : 0) });
       }
+    };
+    const result = (): CompletionResult => {
+      previous = { all, query, matches: scored.map(({ c }) => c) };
       scored.sort((a, b) => b.score - a.score);
-      scored = scored.slice(0, MAX);
+      const matches = [...scored.filter(({ c }) => !c.folder).slice(0, MAX), ...scored.filter(({ c }) => c.folder).slice(0, 10)];
+      const options: Completion[] = matches.map(({ c }, i) => ({
+        label: c.text,
+        detail: c.alias ? `alias of ${c.path.replace(/\.md$/, '')}` : folderOf(c.path),
+        type: c.folder ? 'folder' : c.markdown ? 'note' : 'file',
+        boost: -i,
+        apply: linkApply(app, sourcePath, c.path, undefined, c.alias),
+      }));
+      if (query.trim() && !app.metadata.resolve(query.trim(), sourcePath)) {
+        options.push({ label: query.trim(), detail: 'Link to a new note', type: 'new-note', boost: -1000, apply: (view, _c, f, t) => {
+          const after = view.state.sliceDoc(t, t + 2);
+          const end = after === ']]' ? t + 2 : t;
+          const text = `[[${query.trim()}]]`;
+          view.dispatch({ changes: { from: f - 2, to: end, insert: text }, selection: { anchor: f - 2 + text.length } });
+        } });
+      }
+      return { from, options, filter: false };
+    };
+    if (list.length < 1000) {
+      list.forEach(score);
+      return result();
     }
-    const options: Completion[] = scored.map(({ c }, i) => ({
-      label: c.text,
-      detail: c.alias ? `alias of ${c.path.replace(/\.md$/, '')}` : folderOf(c.path),
-      type: c.markdown ? 'note' : 'file',
-      boost: -i,
-      apply: linkApply(app, sourcePath, c.path, undefined, c.alias),
-    }));
-    if (query.trim()) {
-      options.push({ label: query.trim(), detail: 'Link to a new note', type: 'new-note', boost: -1000, apply: (view, _c, f, t) => {
-        const after = view.state.sliceDoc(t, t + 2);
-        const end = after === ']]' ? t + 2 : t;
-        const text = `[[${query.trim()}]]`;
-        view.dispatch({ changes: { from: f - 2, to: end, insert: text }, selection: { anchor: f - 2 + text.length } });
-      } });
-    }
-    return { from, options, filter: false };
+    return (async () => {
+      for (let i = 0; i < list.length; i++) {
+        if (i % 500 === 0) {
+          await yieldTask();
+          if (cx.aborted) return null;
+        }
+        score(list[i]);
+      }
+      return result();
+    })();
   };
 }
 
@@ -114,7 +137,8 @@ function subpathCompletions(app: App, cx: CompletionContext, query: string, from
   const hash = query.indexOf('#');
   const note = query.slice(0, hash);
   const sub = query.slice(hash + 1);
-  const target = note ? app.metadata.resolve(note, sourcePath) : sourcePath;
+  let target = note ? app.metadata.resolve(note, sourcePath) : sourcePath;
+  if (target && app.vault.get(target)?.isFolder) target = folderNote(app.vault, app.settings.store.files, target);
   if (!target) return null;
   const cache = app.metadata.getCache(target);
   if (!cache) return null;

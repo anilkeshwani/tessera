@@ -76,6 +76,29 @@
   font-weight: var(--font-weight-medium);
 }
 
+.fx-row.has-folder-note .fx-name {
+  text-decoration: underline;
+  text-decoration-color: var(--text-muted);
+  text-underline-offset: var(--space-0-5);
+  text-decoration-thickness: var(--border-width);
+}
+
+.fx-folder-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.fx-folder-toggle:focus-visible {
+  outline: var(--border-width-strong) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
+.is-mobile .fx-folder-toggle {
+  min-width: var(--space-10);
+  min-height: var(--space-10);
+}
+
 .fx-row.is-selected {
   background: var(--row-selected);
   color: var(--text-normal);

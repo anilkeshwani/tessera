@@ -558,8 +558,16 @@ export class WorkspaceImpl implements Workspace {
     const target = parsed.path ? this.resolveLink(parsed.path, sourcePath) : sourcePath;
     opts = { origin: 'link', ...opts };
     const state = parsed.subpath ? { ...(opts.state ?? {}), subpath: parsed.subpath } : opts.state;
+    if (target && this.app.vault.get(target)?.isFolder) {
+      const { openFolderLink } = await import('./folderLinks');
+      return openFolderLink(this.app, target, { ...opts, state });
+    }
     if (target) return this.openFile(target, { ...opts, state });
     if (!parsed.path) return null;
+    if (parsed.path.endsWith('/')) {
+      this.app.ui.notice(`Folder not found: ${parsed.path}`);
+      return null;
+    }
     try {
       const entry = await this.app.files.createNote({ name: parsed.path.split('/').pop()!, folder: parsed.path.includes('/') ? parsed.path.slice(0, parsed.path.lastIndexOf('/')) : undefined, sourcePath });
       return this.openFile(entry.path, { ...opts, state });

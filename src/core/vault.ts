@@ -37,6 +37,7 @@ export class Vault extends Emitter<VaultEvents> {
   private children = new Map<string, Set<string>>();
   /** Lowercase path to the paths that have it, for case-insensitive lookups. */
   private lowerIndex = new Map<string, Set<string>>();
+  private folderNames = new Map<string, Set<string>>();
   private stopWatch?: () => void;
   /** Stats of our own recent writes, used to ignore the watcher echo. */
   private ownWrites = new Map<string, number>();
@@ -59,6 +60,7 @@ export class Vault extends Emitter<VaultEvents> {
     this.entries.clear();
     this.children.clear();
     this.lowerIndex.clear();
+    this.folderNames.clear();
     this.children.set('', new Set());
     for (const e of await this.fs.listAll()) this.track(e.path, e.stat);
     this.stopWatch?.();
@@ -79,6 +81,12 @@ export class Vault extends Emitter<VaultEvents> {
     let same = this.lowerIndex.get(lower);
     if (!same) this.lowerIndex.set(lower, (same = new Set()));
     same.add(path);
+    if (isFolder) {
+      const key = name.toLowerCase();
+      let paths = this.folderNames.get(key);
+      if (!paths) this.folderNames.set(key, (paths = new Set()));
+      paths.add(path);
+    }
     const parent = dirname(path);
     if (parent && !this.entries.has(parent)) this.track(parent, { type: 'folder', size: 0, mtime: stat.mtime, ctime: stat.ctime });
     let set = this.children.get(parent);
@@ -89,6 +97,12 @@ export class Vault extends Emitter<VaultEvents> {
   }
 
   private untrack(path: string): void {
+    if (this.entries.get(path)?.isFolder) {
+      const key = basename(path).toLowerCase();
+      const paths = this.folderNames.get(key);
+      paths?.delete(path);
+      if (!paths?.size) this.folderNames.delete(key);
+    }
     this.entries.delete(path);
     const lower = path.toLowerCase();
     const same = this.lowerIndex.get(lower);
@@ -106,6 +120,10 @@ export class Vault extends Emitter<VaultEvents> {
 
   exists(path: string): boolean {
     return path === '' || this.entries.has(path);
+  }
+
+  foldersNamed(name: string): ReadonlySet<string> | undefined {
+    return this.folderNames.get(name.toLowerCase().normalize('NFC'));
   }
 
   /** Case-insensitive lookup, for link resolution on case-preserving file systems. */

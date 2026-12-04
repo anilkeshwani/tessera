@@ -1,6 +1,6 @@
 import {
   ArrowDown, ArrowUp, Code, Plus, Bug, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleHelp, ClipboardList, Copy, ExternalLink, File, FilePlus,
-  FileText, Flame, Hash, Image, Info, Link, List, Pencil, Quote, Search, TriangleAlert, X, Zap, createElement,
+  FileText, Flame, Folder, Hash, Image, Info, Link, List, Pencil, Quote, Search, TriangleAlert, X, Zap, createElement,
   type IconNode,
 } from 'lucide';
 
@@ -9,7 +9,7 @@ const ICONS: Record<string, IconNode> = {
   bug: Bug, check: Check, 'chevron-down': ChevronDown, 'chevron-right': ChevronRight, circle: Circle,
   'circle-check': CircleCheck, 'circle-help': CircleHelp, 'clipboard-list': ClipboardList, copy: Copy,
   'external-link': ExternalLink, file: File, 'file-plus': FilePlus, 'file-text': FileText, flame: Flame, hash: Hash,
-  image: Image, info: Info, link: Link, list: List, pencil: Pencil, quote: Quote, search: Search,
+  folder: Folder, image: Image, info: Info, link: Link, list: List, pencil: Pencil, quote: Quote, search: Search,
   'triangle-alert': TriangleAlert, x: X, zap: Zap,
 };
 

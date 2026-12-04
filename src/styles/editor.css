@@ -1,5 +1,18 @@
 /* Markdown editor: CodeMirror chrome, source highlighting, live preview, search panel, mobile toolbar. */
 
+.fn-header {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  padding-inline: var(--space-1);
+}
+
+.cm-tooltip-autocomplete .md-icon-folder {
+  width: var(--icon-size-s);
+  height: var(--icon-size-s);
+  margin-inline-end: var(--space-1);
+}
+
 .md-view {
   position: relative;
   display: flex;

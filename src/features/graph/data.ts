@@ -1,21 +1,28 @@
 import type { App } from '@/core/app';
+import { folderNote } from '@/core/folderNotes';
 import { substringMatcher, type GraphModel, type GraphSource } from './model';
 import type { GroupColoring } from './controller';
 import type { GraphGroup } from './settings';
 
 export function sourceFromApp(app: App): GraphSource {
   const files = app.vault.files().map((f) => ({ path: f.path, ext: f.ext, ctime: f.stat.ctime }));
+  const folderNotes = new Map<string, string>();
+  for (const folder of app.vault.folders()) {
+    const note = folderNote(app.vault, app.settings.store.files, folder.path);
+    if (note) folderNotes.set(folder.path, note);
+  }
   return {
     files,
     resolvedLinks: app.metadata.resolvedLinks,
     unresolvedLinks: app.metadata.unresolvedLinks,
     tagsOf: (p) => app.metadata.allTags(p),
-    typedLinks: typedLinks(app),
+    typedLinks: typedLinks(app, folderNotes),
+    folderNotes,
   };
 }
 
 /** Source -> target node id -> type for every typed link. The first type seen for a pair wins. */
-function typedLinks(app: App): Map<string, Map<string, string>> {
+function typedLinks(app: App, folderNotes: ReadonlyMap<string, string>): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
   const visit = (source: string) => {
     if (out.has(source)) return;
@@ -24,7 +31,8 @@ function typedLinks(app: App): Map<string, Map<string, string>> {
     let m: Map<string, string> | undefined;
     for (const l of links) {
       if (!l.type || !l.path) continue;
-      const target = app.metadata.resolve(l.path, source) ?? `?${l.path.toLowerCase()}`;
+      const resolved = app.metadata.resolve(l.path, source) ?? `?${l.path.toLowerCase()}`;
+      const target = folderNotes.get(resolved) ?? resolved;
       m ??= new Map();
       if (!m.has(target)) m.set(target, l.type);
     }

@@ -17,6 +17,7 @@ export interface GraphSource {
   files: Iterable<GraphFile>;
   resolvedLinks: ReadonlyMap<string, ReadonlyMap<string, number>>;
   unresolvedLinks: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  folderNotes?: ReadonlyMap<string, string>;
   /** Tags of a note with the leading "#". Only called when tags are shown. */
   tagsOf?: (path: string) => readonly string[];
   /** Typed links: source path -> target node id (vault path, or "?name" lowercased when unresolved) -> type. */
@@ -148,7 +149,7 @@ export function buildGraph(src: GraphSource, filter: GraphFilter): GraphModel {
     const s = b.index.get(source);
     if (s === undefined) continue;
     for (const target of targets.keys()) {
-      const t = b.index.get(target);
+      const t = b.index.get(src.folderNotes?.get(target) ?? target);
       if (t !== undefined) b.link(s, t);
     }
   }

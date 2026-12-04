@@ -12,7 +12,7 @@ const files = [
   { path: 'img/photo.png', stem: 'photo', name: 'photo.png', ext: 'png' },
 ];
 const app = {
-  vault: { files: () => files, markdownFiles: () => files.filter((f) => f.ext === 'md') },
+  vault: { files: () => files, markdownFiles: () => files.filter((f) => f.ext === 'md'), folders: () => [{ path: 'Projects', name: 'Projects' }], get: () => undefined },
   metadata: {
     aliases: (p: string) => (p === 'Projects/Alpha.md' ? ['First project'] : []),
     tagCounts: () => new Map([['#project', 3], ['#reading', 1]]),
@@ -37,6 +37,11 @@ describe('autocomplete sources', () => {
   it('suggests headings and blocks after #', () => {
     expect(complete(linkSource(app), '[[Alpha#bud')!.options.map((o) => o.label)).toEqual(['Budget']);
     expect(complete(linkSource(app), '[[Alpha#^a')!.options.map((o) => o.label)).toEqual(['^abc']);
+  });
+  it('offers folders after notes with a folder type', () => {
+    const options = complete(linkSource(app), '[[')!.options;
+    expect(options.at(-1)).toMatchObject({ label: 'Projects/', type: 'folder' });
+    expect(options[0].type).toBe('note');
   });
   it('suggests tags, slash commands and callout types', () => {
     expect(complete(tagSource(app), 'text #pro')!.options[0].label).toBe('project');
