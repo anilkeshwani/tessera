@@ -29,14 +29,14 @@ export default defineConfig(({ mode }) => {
               manifest: false,
               workbox: {
                 globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm,webmanifest}'],
-                globIgnores: ['assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4}-*'],
+                globIgnores: ['assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4,newsreader,instrument-sans,figtree,bricolage-grotesque,commit-mono}-*'],
                 navigateFallback: '/index.html',
                 cleanupOutdatedCaches: true,
                 maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
                 runtimeCaching: [
                   {
                     // Hashed file names never change content, so the first fetched copy is kept.
-                    urlPattern: ({ url }) => url.pathname.startsWith('/assets/lazy/') || url.pathname.startsWith('/assets/KaTeX_') || /^\/assets\/(inter|fira-code|jetbrains-mono|source-serif-4)-/.test(url.pathname),
+                    urlPattern: ({ url }) => url.pathname.startsWith('/assets/lazy/') || url.pathname.startsWith('/assets/KaTeX_') || /^\/assets\/(inter|fira-code|jetbrains-mono|source-serif-4|newsreader|instrument-sans|figtree|bricolage-grotesque|commit-mono)-/.test(url.pathname),
                     handler: 'CacheFirst',
                     options: { cacheName: 'tessera-lazy', expiration: { maxEntries: 400 } },
                   },
