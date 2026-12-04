@@ -1,0 +1,18 @@
+/* Find bar for reading view. It reuses the editor find panel's .sp-* classes from editor.css. */
+
+.rf-bar {
+  flex: none;
+  background: var(--bg-primary);
+  color: var(--text-normal);
+  border-bottom: 1px solid var(--border);
+}
+.md-view:not([data-mode='reading']) .rf-bar { display: none; }
+.rf-bar.is-readable .sp-panel {
+  max-width: calc(var(--line-width) + 2 * (var(--space-6) + var(--space-2)));
+  margin: 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+::highlight(reading-find) { background-color: var(--text-highlight); }
+::highlight(reading-find-current) { background-color: var(--accent); color: var(--on-accent); }

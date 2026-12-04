@@ -3,7 +3,8 @@ import { Portal } from 'solid-js/web';
 import { Annotation, EditorSelection, Prec, Transaction, type ChangeSet, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import type { ViewProps } from '@/ui/api';
-import type { MarkdownMode, MarkdownViewState } from '../api';
+import type { EditorHandle, MarkdownMode, MarkdownViewState } from '../api';
+import { beginEmbedEdit, embedsIn } from '../embed/host';
 import type { DocModel, DocPeer } from '../doc/registry';
 import { createCompartments, createExtensions, modeExtension, reconfigureSettings } from '../cm/setup';
 import { refreshLive, type LiveContext } from '../live/context';
@@ -21,6 +22,7 @@ import { normalizeCssClasses } from '../cssClasses';
 import { Properties } from '../properties/Properties';
 import { firstHeadingRepeatsTitle, TITLE_SCAN_CHARS } from '../render/inlineTitle';
 import { installImageZoom } from '../render/images';
+import { createReadingFindHost } from './readingFindHost';
 
 /** Frontmatter YAML without its fences, or null when the note has none. */
 function frontmatterYaml(text: string): string | null {
@@ -85,6 +87,13 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   const compartments = createCompartments();
 
   const path = () => model?.path ?? file();
+  /** The handle of this tab's own editor, which an embed editor's handle stands in for while it has focus. */
+  let ownHandle: EditorHandle | null = null;
+
+  const finder = createReadingFindHost(leaf.id, {
+    root: () => root, scroll: () => readingScroll, host: () => readingHost, text: readingText, reading: () => reading,
+  });
+  onCleanup(() => finder.dispose());
 
   const ctx: LiveContext = {
     app,
@@ -93,6 +102,17 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     properties: () => app.settings.store.editor.properties,
     showInlineTitle: () => app.settings.store.appearance.showInlineTitle,
     backlinksInDocument: () => app.settings.store.editor.backlinksInDocument,
+    // Commands act on the focused embed editor, and save its note.
+    setNestedEditor(nested, nestedPath) {
+      if (mode() === 'reading' || !view) return;
+      if (!nested) {
+        if (leaf.editor !== ownHandle) leaf.editor = ownHandle;
+        return;
+      }
+      const handle = createEditorHandle(nested, () => nestedPath);
+      handle.save = () => fx.docs.get(nestedPath)?.flush() ?? Promise.resolve();
+      leaf.editor = handle;
+    },
   };
 
   /** Zero-based source line at the top of the reading view, from its rendered sections. */
@@ -192,6 +212,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     const propsVisible = app.settings.store.editor.properties === 'visible' && frontmatterYaml(text) !== null;
     reading = renderMarkdown(app, text, m.path, readingHost, {
       scrollRoot: readingScroll,
+      onEmbedEdit: app.settings.store.editor.editEmbedsInPlace ? editEmbedFromReading : undefined,
       frontmatter: propsVisible ? 'hidden' : undefined,
       onTaskToggle: (line, next) => {
         if (line + 1 > m.doc.lines) return;
@@ -204,6 +225,32 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       },
     });
     if (anchor) scrollReadingToLine(anchor.line, anchor.offset);
+    finder.refresh();
+  };
+
+  /**
+   * Reading view's Edit button: switches the tab to live preview and opens the same embed there,
+   * found by its section's lines and its position among the section's embeds of that link.
+   */
+  const editEmbedFromReading = (el: HTMLElement, linktext: string) => {
+    const sec = el.closest<HTMLElement>('.md-section');
+    if (!sec) return;
+    const lineStart = Number(sec.dataset.lineStart);
+    const lineEnd = Number(sec.dataset.lineEnd);
+    const same = [...sec.querySelectorAll<HTMLElement>('.internal-embed[data-src]')]
+      .filter((e) => e.dataset.src === linktext && !e.parentElement?.closest('.internal-embed'));
+    const nth = Math.max(0, same.indexOf(el));
+    leaf.patchState({ mode: 'live' });
+    requestAnimationFrame(() => {
+      const v = view;
+      if (!v || Number.isNaN(lineStart) || lineStart + 1 > v.state.doc.lines) return;
+      const from = v.state.doc.line(lineStart + 1).from;
+      const to = v.state.doc.line(Math.min(v.state.doc.lines, Math.max(lineStart, lineEnd) + 1)).to;
+      const span = embedsIn(v.state, from, to).filter((e) => e.linktext === linktext)[nth];
+      if (!span) return;
+      v.dispatch({ effects: EditorView.scrollIntoView(span.from, { y: 'center' }) });
+      void beginEmbedEdit(v, span, 'start');
+    });
   };
 
   const createEditor = (m: DocModel) => {
@@ -330,6 +377,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     setCmView(null);
     reading?.dispose();
     reading = null;
+    ownHandle = null;
     if (leaf.editor) leaf.editor = null;
   };
 
@@ -346,7 +394,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       // Switching from the editor keeps the same passage at the top.
       const fromLine = prev && prev !== 'reading' && view.scrollDOM.scrollTop > 0 ? editorTopLine(view) : null;
       void model.flush();
-      leaf.editor = null;
+      leaf.editor = ownHandle = null;
       renderReading();
       const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
       if (fromLine !== null) scrollReadingToLine(fromLine);
@@ -363,7 +411,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       view.dispatch({ effects: compartments.mode.reconfigure(modeExtension(m)) });
       const handle = createEditorHandle(view, path);
       handle.save = () => model?.flush() ?? Promise.resolve();
-      leaf.editor = handle;
+      leaf.editor = ownHandle = handle;
       view.requestMeasure();
       if (leaf.active()) requestAnimationFrame(() => view?.focus());
     }
@@ -387,7 +435,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   });
   createEffect(() => {
     const s = app.settings.store;
-    void [s.editor.properties, s.appearance.showInlineTitle, s.editor.backlinksInDocument];
+    void [s.editor.properties, s.appearance.showInlineTitle, s.editor.backlinksInDocument, s.editor.editEmbedsInPlace];
     const v = cmView();
     if (v) v.dispatch({ effects: refreshLive.of(null) });
     readingStale = true;

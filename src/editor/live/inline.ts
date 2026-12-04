@@ -6,6 +6,7 @@ import { ctxOf, refreshLive, touches, touchesLines } from './context';
 import { BulletWidget, CheckboxWidget, CodeHeaderWidget, EmbedWidget, HrWidget, ImageWidget, MathWidget, TextWidget } from './widgets';
 import { embedKind, isExternalUrl, parseCalloutHeader, parseWikilinkInner, splitHighlightColor, splitImageAlt, wikilinkDisplay } from '../syntax/patterns';
 import { blockWidgetShown } from './blocks';
+import { editInPlaceEnabled, isEditingEmbedAt } from '../embed/host';
 
 const hidden = Decoration.replace({});
 
@@ -57,6 +58,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
   const ctx = ctxOf(state);
   const doc = state.doc;
   const tree = syntaxTree(state);
+  const inPlace = editInPlaceEnabled(state);
 
   const add = (r: Range<Decoration>, key?: string) => {
     if (key) {
@@ -231,8 +233,9 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
           case 'Embed': {
             const inner = doc.sliceString(from + 3, to - 2);
             const parsed = parseWikilinkInner(inner);
-            const revealed = touches(state, from, to);
-            const widget = new EmbedWidget(parsed.linktext, parsed.alias, ctx.path(), revealed);
+            const editing = isEditingEmbedAt(state, from);
+            const revealed = !editing && touches(state, from, to);
+            const widget = new EmbedWidget(parsed.linktext, parsed.alias, ctx.path(), revealed, editing, inPlace);
             const embedLine = doc.lineAt(from);
             if (embedKind(parsed.linktext) === 'image' && doc.sliceString(embedLine.from, embedLine.to).trim() === doc.sliceString(from, to)) lineClass(embedLine.from, 'lp-image-line');
             if (!revealed) add(Decoration.replace({ widget }).range(from, to), `e${from}`);

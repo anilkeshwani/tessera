@@ -396,8 +396,36 @@
 .lp-rendered-edit:hover { color: var(--text-normal); }
 
 /* Embeds and images. An image alone on its line is centered, as in reading view. */
-.lp-embed { display: block; margin: var(--space-1) 0; }
-.lp-embed.is-revealed { margin-top: var(--space-1); }
+.lp-embed { display: block; padding: var(--space-1) 0; }
+
+/* An embed open for editing: the rendered frame with an accent rule, its header pinned on. */
+.md-embed.is-editing,
+.md-embed.is-editing:hover { border-inline-start-color: var(--accent); }
+.md-embed.is-editing .md-embed-header { align-items: center; gap: 2px; }
+.md-embed.is-editing .md-embed-header > * { background: var(--bg-primary); }
+.md-embed.is-editing .md-embed-action { opacity: 1; }
+.md-embed-source {
+  padding: 2px var(--space-2);
+  margin-inline-end: auto;
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.md-embed.is-editing .md-embed-header { justify-content: flex-end; }
+.md-embed.is-editing .md-embed-source { margin-inline-end: 0; }
+.md-embed.is-editing .md-embed-done { color: var(--text-accent); }
+/* The nested editor takes the embed's typography and width, not the note editor's page layout. */
+/* Editor lines keep 2px of side padding for the caret; pulling the editor out by as much keeps the text where the rendered embed had it. */
+.md-view .lp-embed-editor { margin-inline: -2px; }
+.md-view .lp-embed-editor .cm-editor { height: auto; flex: none; min-height: 0; }
+.md-view .lp-embed-editor .cm-scroller { overflow: visible; }
+.md-view .lp-embed-editor .cm-content { padding: 0; max-width: none; margin: 0; }
+.md-view .lp-embed-editor .cm-content > .cm-line.lp-heading:first-child { padding-top: 0; }
+.lp-embed-locked { cursor: default; }
 .lp-embed-image, .lp-embed-audio, .lp-embed-video { display: block; }
 .lp-image-line { text-align: center; }
 .lp-image-line .lp-embed-image { display: inline-block; vertical-align: top; }

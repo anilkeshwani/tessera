@@ -20,10 +20,13 @@ import {
 import { indentListItems, outdentListItems } from './cm/lists';
 import { addProperty } from './live/header';
 import { linkAt, openLinkFromEvent } from './live';
+import { ctxOf } from './live/context';
+import { beginEmbedEdit, embedNear } from './embed/host';
 import { requestReplace } from './cm/searchPanel';
 import { armPlainPaste } from './cm/paste';
 import { openHeadingPicker } from './headingPicker';
 import { markdownToHtml } from './render/render';
+import { readingFindFor, type ReadingFindHost } from './view/readingFindHost';
 import type { EditorFeatureContext } from './view/context';
 
 type EditorCommandOpts = { icon?: string; hidden?: boolean; allowDefault?: boolean };
@@ -90,6 +93,21 @@ const toggleSearchOption = (opt: 'caseSensitive' | 'regexp' | 'wholeWord') => (v
 function activeMarkdownLeaf(app: App) {
   const leaf = app.workspace.activeLeaf();
   return leaf && leaf.viewState().type === 'markdown' && leaf.viewState().file ? leaf : null;
+}
+
+/** In reading view the find commands drive the reading find bar, since there is no editor. */
+function orInReading(app: App, cmd: Command, run: (find: ReadingFindHost) => void): Command {
+  return {
+    ...cmd,
+    check(checking) {
+      const leaf = activeMarkdownLeaf(app);
+      const mode = ((leaf?.viewState().state ?? {}) as MarkdownViewState).mode ?? app.settings.store.editor.defaultMode;
+      const find = leaf && mode === 'reading' ? readingFindFor(leaf.id) : null;
+      if (!find) return cmd.check!(checking);
+      if (!checking) run(find);
+      return true;
+    },
+  };
 }
 
 function setMode(app: App, next: (current: MarkdownMode) => MarkdownMode): Command['check'] {
@@ -235,13 +253,26 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     ec('follow-link', 'Follow link under cursor', followLink('current'), { icon: 'external-link' }),
     ec('follow-link-new-tab', 'Open link under cursor in new tab', followLink('tab'), { icon: 'external-link' }),
     ec('follow-link-split', 'Open link under cursor to the right', followLink('split-right'), { icon: 'columns-2' }),
-    ec('find', 'Search current file', (v) => openSearchPanel(v), { icon: 'search' }),
+    ec('edit-embed', 'Edit embed at cursor', (v) => {
+      const e = embedNear(v.state, v.state.selection.main.head);
+      if (e) void beginEmbedEdit(v, e, 'start');
+      else app.ui.notice('No embed on this line');
+    }, { icon: 'pencil' }),
+    ec('open-embed', 'Open embedded note', (v) => {
+      const ctx = ctxOf(v.state);
+      const e = embedNear(v.state, v.state.selection.main.head);
+      if (e) openLinkFromEvent(app, e.linktext, ctx.path(), null);
+      // Inside an embed editor with no embed at the cursor: the note being edited.
+      else if (ctx.embedDepth) void app.workspace.openFile(ctx.path());
+      else app.ui.notice('No embed on this line');
+    }, { icon: 'external-link' }),
+    orInReading(app, ec('find', 'Search current file', (v) => openSearchPanel(v), { icon: 'search' }), (f) => f.open()),
     ec('replace', 'Search and replace in current file', (v) => {
       requestReplace(v);
       openSearchPanel(v);
     }, { icon: 'replace' }),
-    panelCommand('find-next', 'Find next', (v) => (searchPanelOpen(v.state) ? findNext(v) : (openSearchPanel(v), true)), 'arrow-down'),
-    panelCommand('find-previous', 'Find previous', (v) => (searchPanelOpen(v.state) ? findPrevious(v) : (openSearchPanel(v), true)), 'arrow-up'),
+    orInReading(app, panelCommand('find-next', 'Find next', (v) => (searchPanelOpen(v.state) ? findNext(v) : (openSearchPanel(v), true)), 'arrow-down'), (f) => f.step(1)),
+    orInReading(app, panelCommand('find-previous', 'Find previous', (v) => (searchPanelOpen(v.state) ? findPrevious(v) : (openSearchPanel(v), true)), 'arrow-up'), (f) => f.step(-1)),
     panelCommand('find-toggle-case', 'Find: toggle match case', toggleSearchOption('caseSensitive'), 'case-sensitive'),
     panelCommand('find-toggle-regex', 'Find: toggle regular expression', toggleSearchOption('regexp'), 'regex'),
     panelCommand('find-toggle-word', 'Find: toggle whole word', toggleSearchOption('wholeWord'), 'whole-word'),

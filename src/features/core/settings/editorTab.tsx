@@ -41,6 +41,7 @@ export default function EditorTab(props: { app: App }) {
       {toggle('lineNumbers', 'Line numbers')}
       {toggle('showIndentGuides', 'Indentation guides', 'Draw a vertical guide for each indent level.')}
       {toggle('backlinksInDocument', 'Backlinks in document', 'Show the notes that link here at the bottom of each note.')}
+      {toggle('editEmbedsInPlace', 'Edit embedded notes in place', 'Click an embedded note, heading or block in live preview to edit it where it appears.')}
       {toggle('foldHeadings', 'Fold headings', 'Show fold arrows beside headings.')}
       {toggle('foldIndent', 'Fold indented lines', 'Show fold arrows beside lines with indented children.')}
 

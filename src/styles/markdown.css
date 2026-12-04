@@ -1224,6 +1224,12 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   margin-bottom: calc(-1 * var(--space-4));
   position: relative;
   z-index: 1;
+  /* The header overlaps the first line; only its buttons take clicks. */
+  pointer-events: none;
+}
+
+.md-embed-header > * {
+  pointer-events: auto;
 }
 
 .md-embed-link,
@@ -1251,9 +1257,56 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   color: var(--text-accent);
 }
 
+/* Edit and Done sit beside the title link and show the same way: on hover, always on mobile. */
+.md-embed-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  line-height: inherit;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.md-embed:hover .md-embed-action,
+.md-embed-action:focus-visible,
+.is-mobile .md-embed-action {
+  opacity: 1;
+}
+
+.md-embed-action:hover {
+  background: var(--bg-hover);
+  color: var(--text-accent);
+}
+
+.md-embed-readonly {
+  padding: 2px var(--space-2);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.md-embed:hover .md-embed-readonly {
+  opacity: 1;
+}
+
 .md-embed-content {
   max-height: 80vh;
   overflow-y: auto;
+}
+
+.md-embed-content > .md-section:first-child > :first-child,
+.md-embed-content > .md-section.is-empty:first-child + .md-section > :first-child {
+  margin-top: 0;
 }
 
 .md-embed-content > .md-section:last-child > :last-child {

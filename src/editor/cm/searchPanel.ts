@@ -26,7 +26,7 @@ function countMatches(view: EditorView, q: SearchQuery): { index: number; total:
   return { index, total };
 }
 
-function iconButton(icon: string, title: string, onClick: () => void, cls = ''): HTMLButtonElement {
+export function iconButton(icon: string, title: string, onClick: () => void, cls = ''): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = `sp-btn ${cls}`;
@@ -38,7 +38,7 @@ function iconButton(icon: string, title: string, onClick: () => void, cls = ''):
   return b;
 }
 
-function toggle(label: string, title: string, onChange: () => void): HTMLButtonElement {
+export function toggle(label: string, title: string, onChange: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'sp-toggle';

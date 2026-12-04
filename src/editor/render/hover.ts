@@ -140,7 +140,9 @@ export function installHoverPreview(app: App, root: HTMLElement, getSourcePath: 
 
   const linkOf = (t: EventTarget | null): HTMLElement | null => {
     const el = (t as Element | null)?.closest?.<HTMLElement>('.internal-link[data-href], [data-hover-link]');
-    return el && root.contains(el) ? el : null;
+    // An embed editor nested in this editor previews its own links, resolved from its own note.
+    if (!el || !root.contains(el) || (opts.editor && el.closest('.cm-content') !== root)) return null;
+    return el;
   };
 
   const onOver = (e: MouseEvent): void => {

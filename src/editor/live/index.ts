@@ -10,6 +10,8 @@ import { backlinksFooter } from './backlinksFooter';
 import { ctxOf, touches } from './context';
 import { installHoverPreview } from '../render/hover';
 import { installImageZoom } from '../render/images';
+import { embedEditing } from '../embed/host';
+import { typedLinkLabels } from './typedLinkLabels';
 
 const imageZoom = ViewPlugin.define((view) => ({ destroy: installImageZoom(view.contentDOM, '.lp-image img, .lp-embed-image img') }));
 
@@ -95,7 +97,7 @@ const hoverPlugin = ViewPlugin.define((view) => {
 
 /** Everything live preview adds on top of the source editor. */
 export function livePreview(): Extension {
-  return [blockField, inlinePreview, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
+  return [embedEditing(), blockField, inlinePreview, typedLinkLabels, clickHandlers, codeHover, hoverPlugin, imageZoom, backlinksFooter, EditorView.editorAttributes.of({ class: 'is-live-preview' })];
 }
 
 /** Link handling that source mode keeps: Mod+click opens links. */

@@ -9,6 +9,7 @@ import { toggleTaskAt } from '../cm/formatting';
 import { ctxOf } from './context';
 import { brokenImagePlaceholder, watchImageErrors } from '../render/images';
 import { UNSUPPORTED_DIAGRAMS } from '../render/plugins/fence';
+import { beginEmbedEdit, detachEditingFrame, editingFrame, embedEditability, embedNear, entryFromClick, type EntryPoint } from '../embed/host';
 
 export class BulletWidget extends WidgetType {
   constructor(readonly depth: number) {
@@ -173,39 +174,92 @@ export class MermaidWidget extends WidgetType {
   }
 }
 
-/** `![[target]]` rendered through the reading-view embed renderer. */
+const INTERACTIVE = 'a, button, input, summary, video, audio, iframe, .md-callout-title, .md-embed-base, .md-embed-canvas';
+
+/**
+ * `![[target]]` rendered through the reading-view embed renderer. With editing in place on, a
+ * click in a note embed's content (or its Edit button) opens it in a nested editor; `editing`
+ * marks the widget that holds that editor.
+ */
 export class EmbedWidget extends WidgetType {
   private handle: RenderHandle | null = null;
-  constructor(readonly linktext: string, readonly alias: string | undefined, readonly sourcePath: string, readonly revealed: boolean) {
+  private view: EditorView | null = null;
+  constructor(
+    readonly linktext: string,
+    readonly alias: string | undefined,
+    readonly sourcePath: string,
+    readonly revealed: boolean,
+    readonly editing = false,
+    readonly inPlace = false,
+  ) {
     super();
   }
   eq(other: EmbedWidget): boolean {
-    return other.linktext === this.linktext && other.alias === this.alias && other.sourcePath === this.sourcePath && other.revealed === this.revealed;
+    return other.linktext === this.linktext && other.alias === this.alias && other.sourcePath === this.sourcePath && other.revealed === this.revealed
+      && other.editing === this.editing && other.inPlace === this.inPlace;
   }
   get estimatedHeight(): number {
     return embedKind(this.linktext) === 'image' ? 200 : embedKind(this.linktext) === 'note' ? 160 : 60;
   }
   toDOM(view: EditorView): HTMLElement {
+    if (this.editing) {
+      this.view = view;
+      return editingFrame(view, this.linktext, this.alias);
+    }
     const kind = embedKind(this.linktext);
     const el = document.createElement('div');
     el.className = `lp-embed lp-embed-${kind}${this.revealed ? ' is-revealed' : ''}`;
-    const app = ctxOf(view.state).app;
+    const ctx = ctxOf(view.state);
+    const app = ctx.app;
     if (!app) {
       el.textContent = this.linktext;
       return el;
     }
-    this.handle = renderEmbed(app, this.linktext, this.sourcePath, el, { alias: this.alias, depth: 1 });
+    const ed = this.inPlace ? embedEditability(view.state, this.linktext) : null;
+    const open = (entry: EntryPoint) => {
+      let pos: number;
+      try {
+        pos = view.posAtDOM(el);
+      } catch {
+        return;
+      }
+      const span = embedNear(view.state, pos);
+      if (span) void beginEmbedEdit(view, span, entry);
+    };
+    this.handle = renderEmbed(app, this.linktext, this.sourcePath, el, {
+      alias: this.alias,
+      depth: (ctx.embedDepth ?? 0) + 1,
+      visited: new Set([...(ctx.embedChain ?? []), ctx.path()]),
+      edit: ed?.editable ? { onEdit: () => open('start') } : ed?.reason ? { readOnly: ed.reason } : undefined,
+      onUpdate: () => view.requestMeasure(),
+    });
     void this.handle.done.then(() => view.requestMeasure());
     el.addEventListener('load', () => view.requestMeasure(), true);
+    if (ed?.editable) {
+      el.classList.add('is-editable');
+      el.addEventListener('mousedown', (e) => {
+        const t = e.target as HTMLElement;
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        if (!t.closest('.md-embed-content') || !el.querySelector(':scope > .md-embed') || t.closest(INTERACTIVE)) return;
+        e.preventDefault();
+        const content = el.querySelector<HTMLElement>(':scope > .md-embed > .md-embed-content');
+        open(content ? entryFromClick(content, e) : { x: e.clientX, y: e.clientY });
+      });
+    }
     return el;
   }
-  destroy(): void {
+  destroy(dom: HTMLElement): void {
     this.handle?.dispose();
     this.handle = null;
+    if (this.editing && this.view) detachEditingFrame(this.view, dom);
   }
   ignoreEvent(e: Event): boolean {
+    if (this.editing) return true;
+    const t = e.target as HTMLElement;
+    // A click in an editable note embed opens its editor (handled on the widget); the host must not move its cursor.
+    if (e.type === 'mousedown' && t.closest('.lp-embed.is-editable .md-embed-content')) return true;
     // Base and canvas embeds are interactive surfaces; clicks there must not move the cursor into the source.
-    return e.type !== 'mousedown' || !!(e.target as HTMLElement).closest('a, button, input, video, audio, iframe, .md-callout-title, .md-embed-base, .md-embed-canvas');
+    return e.type !== 'mousedown' || !!t.closest(INTERACTIVE);
   }
 }
 
