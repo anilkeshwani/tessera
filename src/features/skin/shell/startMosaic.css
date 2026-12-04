@@ -1,7 +1,7 @@
 /*
  * startScreen: mosaic. A window split in two: the brand and the actions on a tinted side panel,
  * and on the right the vaults, each with a thumbnail of its notes. The thumbnail has one tile per
- * note (to scale past MAX_TILES), colored by top-level folder through the chart palette; recent
+ * note (to scale past MAX_TILES), colored by top-level folder with the same glaze colors the explorer uses; recent
  * edits are brightest. vaultMosaic.ts draws it from the summary stored while the vault was open.
  * A row without a summary keeps its letter tile.
  */
@@ -13,6 +13,17 @@
   --mosaic-columns: 20;
   --mosaic-rows: 12;
   --mosaic-well: var(--bg-tertiary);
+  /* The explorer's folder colors (--glaze-N in panes.css), repeated because the start screen loads before the panes stylesheet. A test keeps the two in step. */
+  --mosaic-root-tile: var(--text-muted);
+  --mosaic-glaze-1: color-mix(in srgb, var(--color-blue) 82%, var(--text-normal));
+  --mosaic-glaze-2: color-mix(in srgb, var(--color-green) 78%, var(--text-normal));
+  --mosaic-glaze-3: color-mix(in srgb, var(--color-cyan) 74%, var(--text-normal));
+  --mosaic-glaze-4: color-mix(in srgb, var(--color-yellow) 70%, var(--text-normal));
+  --mosaic-glaze-5: color-mix(in srgb, var(--color-red) 82%, var(--text-normal));
+  --mosaic-glaze-6: color-mix(in srgb, var(--color-purple) 82%, var(--text-normal));
+  --mosaic-glaze-7: color-mix(in srgb, var(--color-blue) 22%, var(--text-muted));
+  --mosaic-glaze-8: color-mix(in srgb, var(--color-pink) 78%, var(--text-normal));
+  --mosaic-glaze-9: color-mix(in srgb, var(--color-orange) 78%, var(--text-normal));
   --start-mosaic-side-width: 21rem;
   --start-mosaic-height: 36rem;
   --start-mosaic-side: var(--chrome-bg);
@@ -251,16 +262,18 @@
 
 [data-layout-start-screen='mosaic'] .start-mosaic i {
   border-radius: calc(var(--mosaic-tile) / 4);
-  background: var(--chart-1);
+  background: var(--mosaic-root-tile);
 }
 
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='1'] { background: var(--chart-2); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='2'] { background: var(--chart-3); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='3'] { background: var(--chart-4); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='4'] { background: var(--chart-5); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='5'] { background: var(--chart-6); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='6'] { background: var(--chart-7); }
-[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='7'] { background: var(--chart-8); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='1'] { background: var(--mosaic-glaze-1); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='2'] { background: var(--mosaic-glaze-2); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='3'] { background: var(--mosaic-glaze-3); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='4'] { background: var(--mosaic-glaze-4); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='5'] { background: var(--mosaic-glaze-5); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='6'] { background: var(--mosaic-glaze-6); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='7'] { background: var(--mosaic-glaze-7); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='8'] { background: var(--mosaic-glaze-8); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='9'] { background: var(--mosaic-glaze-9); }
 [data-layout-start-screen='mosaic'] .start-mosaic i[data-age='1'] { opacity: 0.6; }
 [data-layout-start-screen='mosaic'] .start-mosaic i[data-age='2'] { opacity: 0.32; }
 

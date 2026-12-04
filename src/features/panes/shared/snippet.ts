@@ -129,3 +129,28 @@ export function contextOf(line: string, start: number, end: number, lead = 60, t
   const s = snippetOf(line, [[start, end]], lead, tail);
   return { before: s.pre, hit: s.hit, after: s.post };
 }
+
+/**
+ * The source line around [start, end) of `text`, unrendered, for previews that must show the exact
+ * characters a change touches. `pre` and `post` are cut to `lead` and `tail` characters with
+ * ellipses; `line` is zero-based.
+ */
+export function sourceSnippet(text: string, start: number, end: number, lead = 60, tail = 120): { pre: string; hit: string; post: string; line: number } {
+  const ls = text.lastIndexOf('\n', start - 1) + 1;
+  let le = text.indexOf('\n', end);
+  if (le < 0) le = text.length;
+  if (le > ls && text.charCodeAt(le - 1) === 13) le--;
+  const hitEnd = Math.min(end, Math.max(le, start));
+  let from = Math.max(ls, start - lead);
+  if (from > ls && isLowSurrogate(text, from)) from++;
+  // List, task, quote and heading markers before the hit are left out, as search snippets leave them out.
+  if (from === ls) from += LEADING.exec(text.slice(ls, start))?.[0].length ?? 0;
+  let to = Math.min(le, hitEnd + tail);
+  if (to < le && isLowSurrogate(text, to)) to--;
+  let line = 0;
+  for (let i = text.indexOf('\n'); i >= 0 && i < start; i = text.indexOf('\n', i + 1)) line++;
+  const pre = (from > ls ? '…' : '') + text.slice(from, start).replace(/^[ \t]+/, from > ls ? '' : '');
+  // A hit across lines shows its first line, with a return sign where it continues.
+  const hit = end > le ? text.slice(start, le) + ' ⏎' : text.slice(start, end);
+  return { pre: pre.replace(/\t/g, ' '), hit, post: text.slice(hitEnd, to).replace(/\t/g, ' ') + (to < le ? '…' : ''), line };
+}

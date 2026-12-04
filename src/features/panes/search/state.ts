@@ -23,6 +23,23 @@ export interface SearchPaneState {
   /** Set when a command asked the pane to focus its input; the pane clears it. */
   focusRequested: Accessor<number>;
   requestFocus(): void;
+  /** The Replace field under the query is shown. */
+  replaceOpen: Accessor<boolean>;
+  setReplaceOpen(v: boolean): void;
+  replacement: Accessor<string>;
+  setReplacement(v: string): void;
+  /** Replacements take the case of the text they replace. Off by default. */
+  preserveCase: Accessor<boolean>;
+  setPreserveCase(v: boolean): void;
+  /** Replace leaves code blocks and inline code alone. On by default. */
+  skipCode: Accessor<boolean>;
+  setSkipCode(v: boolean): void;
+  /** Replace leaves link targets alone, so links keep pointing where they did. On by default. */
+  skipLinks: Accessor<boolean>;
+  setSkipLinks(v: boolean): void;
+  /** Set when a command asked for the Replace field to take focus. */
+  replaceFocusRequested: Accessor<number>;
+  requestReplaceFocus(): void;
 }
 
 interface Saved {
@@ -33,6 +50,9 @@ interface Saved {
   /** Stored under a new key so panes saved before relevance ranking existed start on relevance. */
   order: SearchSort;
   history: string[];
+  preserveCase: boolean;
+  skipCode: boolean;
+  skipLinks: boolean;
 }
 
 const DATA_KEY = 'search-pane';
@@ -51,9 +71,16 @@ export function searchState(app: App): SearchPaneState {
   const [sort, setSort] = createSignal<SearchSort>(saved.order ?? 'relevance');
   const [history, setHistory] = createSignal<string[]>(saved.history ?? []);
   const [focusRequested, setFocusRequested] = createSignal(0);
+  const [replaceOpen, setReplaceOpen] = createSignal(false);
+  const [replacement, setReplacement] = createSignal('');
+  const [preserveCase, setPreserveCase] = createSignal(saved.preserveCase ?? false);
+  const [skipCode, setSkipCode] = createSignal(saved.skipCode ?? true);
+  const [skipLinks, setSkipLinks] = createSignal(saved.skipLinks ?? true);
+  const [replaceFocusRequested, setReplaceFocusRequested] = createSignal(0);
   const persist = () =>
     app.settings.setData(DATA_KEY, {
       matchCase: matchCase(), matchAccents: matchAccents(), collapse: collapse(), context: context(), order: sort(), history: history(),
+      preserveCase: preserveCase(), skipCode: skipCode(), skipLinks: skipLinks(),
     } satisfies Saved);
   st = {
     query,
@@ -79,6 +106,18 @@ export function searchState(app: App): SearchPaneState {
     },
     focusRequested,
     requestFocus: () => setFocusRequested((n) => n + 1),
+    replaceOpen,
+    setReplaceOpen,
+    replacement,
+    setReplacement,
+    preserveCase,
+    setPreserveCase: (v) => (setPreserveCase(v), persist()),
+    skipCode,
+    setSkipCode: (v) => (setSkipCode(v), persist()),
+    skipLinks,
+    setSkipLinks: (v) => (setSkipLinks(v), persist()),
+    replaceFocusRequested,
+    requestReplaceFocus: () => setReplaceFocusRequested((n) => n + 1),
   };
   states.set(app, st);
   return st;

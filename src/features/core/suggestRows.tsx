@@ -17,11 +17,14 @@ export function SuggestRow(props: { icon?: string; title: string; ranges?: [numb
         </Show>
       </span>
       <div class="sg-row-text">
-        <span class="sg-row-title">
+        <span class="sg-row-title" classList={{ 'has-category': prefixEnd() > 0 }}>
           <Show when={prefixEnd()} fallback={<Highlighted text={props.title} ranges={props.ranges} />}>
             {(end) => <>
-              <span class="sg-row-category"><Highlighted text={props.title.slice(0, end())} ranges={ranges(0, end())} /></span>
-              <Highlighted text={props.title.slice(end())} ranges={ranges(end(), props.title.length)} />
+              <span class="sg-row-category">
+                <Highlighted text={props.title.slice(0, end() - 2)} ranges={ranges(0, end() - 2)} />
+                <span class="sg-row-category-sep"><Highlighted text={props.title.slice(end() - 2, end())} ranges={ranges(end() - 2, end())} /></span>
+              </span>
+              <span class="sg-row-name"><Highlighted text={props.title.slice(end())} ranges={ranges(end(), props.title.length)} /></span>
             </>}
           </Show>
         </span>

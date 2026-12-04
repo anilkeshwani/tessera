@@ -5,7 +5,7 @@ import type { EditorHandle } from '@/editor/api';
 import { basename, extname, joinPath, isInside, stem } from '@/core/path';
 import { parseLinktext } from '@/core/links';
 import type {
-  Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewState, Workspace,
+  HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewState, Workspace,
 } from '../api';
 import {
   addTab, allTabs, findGroup, goBackHistory, goForwardHistory, group, groupOfTab, groups, moveTab, newId, parseLayout,
@@ -152,6 +152,7 @@ export class WorkspaceImpl implements Workspace {
   private panes = registry<PaneDefinition>();
   private ribbon = registry<RibbonAction>();
   private status = registry<StatusBarItem>();
+  private headerItems = registry<HeaderItem>();
   private settingsTabs = registry<SettingsTab>();
   private toolbars = registry<{ id: string; component: () => JSX.Element }>();
   private fileMenus = registry<{ id: string; fn: (paths: string[]) => MenuItem[] }>();
@@ -160,6 +161,7 @@ export class WorkspaceImpl implements Workspace {
   readonly paneList = this.panes.list;
   readonly ribbonList = this.ribbon.list;
   readonly statusList = this.status.list;
+  readonly headerItemList = this.headerItems.list;
   readonly settingsTabList = this.settingsTabs.list;
   readonly mobileToolbars = this.toolbars.list;
 
@@ -268,6 +270,9 @@ export class WorkspaceImpl implements Workspace {
   }
   registerStatusBarItem(item: StatusBarItem): () => void {
     return this.status.add(item, (i) => i.id);
+  }
+  registerHeaderItem(item: HeaderItem): () => void {
+    return this.headerItems.add(item, (i) => i.id);
   }
   registerSettingsTab(tab: SettingsTab): () => void {
     return this.settingsTabs.add(tab, (t) => t.id);
@@ -605,7 +610,10 @@ export class WorkspaceImpl implements Workspace {
       this.setMobileDrawer(want ? side : null);
       return;
     }
-    this.setSidebars(side, 'open', open ?? !this.sidebars[side].open);
+    const next = open ?? !this.sidebars[side].open;
+    // A collapsing sidebar takes its focused control with it, which would leave focus on <body>.
+    if (!next && this.sidebars[side].open && document.activeElement?.closest(`.ws-sidebar.is-${side}`)) this.activeEditor()?.focus();
+    this.setSidebars(side, 'open', next);
     this.scheduleSave();
   }
 

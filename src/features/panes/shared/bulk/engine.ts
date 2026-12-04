@@ -1,7 +1,7 @@
 import { ChangeSet } from '@codemirror/state';
 import type { App } from '@/core/app';
 import { openDocs } from '@/editor/doc/openDocs';
-import { lineChanges } from '@/editor/doc/registry';
+import { lineChanges, type DocModel } from '@/editor/doc/registry';
 import { diffLines } from '@/core/sync/diff3';
 import { yieldTask } from '@/core/yieldTask';
 
@@ -32,12 +32,38 @@ export interface BulkJob {
   /** Files that may contain the target. Files that turn out unchanged drop out of the preview. */
   paths: string[];
   transform(text: string, path: string): TransformResult | null;
+  /**
+   * Used by `apply` instead of `transform` when set, for transforms that wait on other work (a worker).
+   * The note is read again after it resolves and skipped with `BulkChanged` when it changed meanwhile.
+   */
+  transformAsync?(text: string, path: string): Promise<TransformResult | null>;
   /** Shown above the list, for example when a rename collides with an existing tag. */
   warning?: string;
   danger?: boolean;
   /** Runs after the notes changed (and again, reversed, through `revert` on undo). */
   afterApply?(): Promise<void> | void;
   revert?(): Promise<void> | void;
+  /**
+   * Open notes change through their editor when one shows them, so the change joins that editor's
+   * undo history (Cmd+Z reverts it there). Otherwise they change through the shared document only.
+   */
+  throughEditor?: boolean;
+}
+
+/** Thrown by a transform to skip a note on purpose; `apply` reports it without logging an error. */
+export class BulkSkip extends Error {}
+/** The note changed while it was being edited; it was left as it is. */
+export class BulkChanged extends BulkSkip {}
+/** The note was renamed or deleted before it could be edited. */
+export class BulkMissing extends BulkSkip {}
+
+export interface ApplyResult {
+  journal: JournalEntry[];
+  failed: string[];
+  /** Why each failed note failed, in the order of `failed`. */
+  errors: { path: string; error: Error }[];
+  /** Every item the run reached, in order; the rest were not reached because of a cancel. */
+  reached: string[];
 }
 
 export interface PlanItem {
@@ -61,6 +87,8 @@ export interface JournalEntry {
   after: string;
   /** Written through an open editor document: texts use "\n" line breaks. */
   viaDoc: boolean;
+  /** For `viaDoc` entries, the line break the note is saved with, so undo on disk restores it. */
+  eol?: '\n' | '\r\n';
 }
 
 export interface Progress {
@@ -91,7 +119,7 @@ function slicer() {
 }
 
 /** Text of a note: the open editor's document (with "\n" breaks) when open, else the file. */
-async function readNote(app: App, path: string): Promise<{ text: string; viaDoc: boolean } | null> {
+export async function readNote(app: App, path: string): Promise<{ text: string; viaDoc: boolean } | null> {
   const model = openDocs(app)?.get(path);
   if (model && !model.disposed) {
     await model.loaded;
@@ -153,10 +181,14 @@ export async function scan(app: App, job: BulkJob, onProgress: (p: Progress) => 
 /**
  * Applies the plan in batches of APPLY_BATCH notes. Open notes change through their editor document;
  * closed notes through the vault. Stops between batches when cancelled; the journal covers what was applied.
+ * Every item reached gets an outcome: a journal entry, nothing (the transform left it as it was) or
+ * an error in `errors` (`BulkMissing` for a note renamed or deleted, `BulkChanged` for one edited meanwhile).
  */
-export async function apply(app: App, job: BulkJob, plan: Plan, onProgress: (p: Progress) => void, cancel: Cancel): Promise<{ journal: JournalEntry[]; failed: string[] }> {
+export async function apply(app: App, job: BulkJob, plan: Plan, onProgress: (p: Progress) => void, cancel: Cancel): Promise<ApplyResult> {
   const journal: JournalEntry[] = [];
   const failed: string[] = [];
+  const errors: ApplyResult['errors'] = [];
+  const reached: string[] = [];
   const pause = slicer();
   const items = plan.items;
   const isOpen = (p: string) => {
@@ -168,35 +200,55 @@ export async function apply(app: App, job: BulkJob, plan: Plan, onProgress: (p: 
     const paths = items.slice(i, i + APPLY_BATCH).map((it) => it.path);
     const entries = new Map<string, JournalEntry | null | Error>();
     for (const path of paths.filter(isOpen)) entries.set(path, await applyOne(app, job, plan, path).catch(toError));
-    const closed = paths.filter((p) => !isOpen(p) && app.vault.get(p));
-    if (closed.length) {
-      // Read from disk again right before writing, so an edit made since the scan is transformed rather than overwritten.
-      const texts = await app.vault.fs.readTextMany(closed).catch(() => closed.map(() => null));
-      await Promise.all(closed.map(async (path, k) => entries.set(path, await writeClosed(app, job, plan, path, texts[k]))));
-    }
+    const closed = paths.filter((p) => !isOpen(p));
+    await Promise.all(closed.map(async (path) => entries.set(path, await writeClosed(app, job, plan, path))));
     for (const path of paths) {
+      reached.push(path);
       const r = entries.get(path);
       if (r instanceof Error) {
-        console.error(`bulk edit failed for ${path}`, r);
+        if (!(r instanceof BulkSkip)) console.error(`bulk edit failed for ${path}`, r);
         failed.push(path);
+        errors.push({ path, error: r });
       } else if (r) journal.push(r);
     }
     onProgress({ done: Math.min(i + APPLY_BATCH, items.length), total: items.length });
     await pause();
   }
   if (journal.length) await job.afterApply?.();
-  return { journal, failed };
+  return { journal, failed, errors, reached };
 }
 
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-async function writeClosed(app: App, job: BulkJob, plan: Plan, path: string, text: string | null): Promise<JournalEntry | null | Error> {
-  if (text === null) return new Error(`could not read ${path}`);
+const missing = (path: string) => new BulkMissing(`${path} was renamed or deleted`);
+
+/**
+ * Reads a closed note, transforms it and writes it with no await on other work between the last
+ * read and the write call, so an edit or rename that lands before the write is seen and the note is
+ * skipped. The vault has no compare-and-swap: a change made on disk between that read and the
+ * write itself (one file system round trip) is still overwritten.
+ */
+async function writeClosed(app: App, job: BulkJob, plan: Plan, path: string): Promise<JournalEntry | null | Error> {
+  const entry = app.vault.get(path);
+  if (!entry) return missing(path);
+  let text: string;
   try {
-    const after = transformed(job, plan, path, text);
+    text = await app.vault.fs.readText(path);
+  } catch (err) {
+    return app.vault.get(path) === entry ? toError(err) : missing(path);
+  }
+  try {
+    const after = job.transformAsync ? await transformedAsync(job, plan, path, text) : transformed(job, plan, path, text);
     if (after === null) return null;
+    if (job.transformAsync) {
+      // The transform awaited other work: read again and write only if nothing changed meanwhile.
+      const again = await app.vault.fs.readText(path).catch(() => null);
+      if (again === null) return app.vault.get(path) === entry ? new Error(`could not read ${path}`) : missing(path);
+      if (again !== text) return new BulkChanged(`${path} changed while it was being replaced`);
+    }
+    if (app.vault.get(path) !== entry) return missing(path);
     await app.vault.modify(path, after);
     return { path, before: text, after, viaDoc: false };
   } catch (err) {
@@ -211,19 +263,36 @@ function transformed(job: BulkJob, plan: Plan, path: string, text: string): stri
   return r && r.text !== text ? r.text : null;
 }
 
+async function transformedAsync(job: BulkJob, plan: Plan, path: string, text: string): Promise<string | null> {
+  const cached = plan.cache.get(path);
+  if (cached && cached.source === text) return cached.result;
+  const r = await job.transformAsync!(text, path);
+  return r && r.text !== text ? r.text : null;
+}
+
+const eolOf = (model: DocModel): '\n' | '\r\n' => (model.text().includes('\r\n') ? '\r\n' : '\n');
+
 async function applyOne(app: App, job: BulkJob, plan: Plan, path: string): Promise<JournalEntry | null> {
   const model = openDocs(app)?.get(path);
   if (model && !model.disposed) {
     await model.loaded;
     if (!model.loadError) {
       const before = model.doc.toString();
-      const after = transformed(job, plan, path, before);
+      const after = job.transformAsync ? await transformedAsync(job, plan, path, before) : transformed(job, plan, path, before);
       if (after === null) return null;
-      model.applyLocal(null, ChangeSet.of(lineChanges(before, after), model.doc.length));
-      return { path, before, after, viaDoc: true };
+      // An edit typed while an asynchronous transform ran would be lost.
+      if (model.disposed || model.doc.toString() !== before) throw new BulkChanged(`${path} changed while it was being replaced`);
+      // Taken before the change: a change that joins every line leaves no break to read it from.
+      const eol = eolOf(model);
+      changeDoc(app, job, model, before, after);
+      return { path, before, after, viaDoc: true, eol };
     }
   }
-  if (!app.vault.get(path)) return null;
+  if (!app.vault.get(path)) throw missing(path);
+  if (job.transformAsync) return writeClosed(app, job, plan, path).then((r) => {
+    if (r instanceof Error) throw r;
+    return r;
+  });
   let entry: JournalEntry | null = null;
   const current = await app.vault.read(path);
   const after = transformed(job, plan, path, current);
@@ -238,6 +307,22 @@ async function applyOne(app: App, job: BulkJob, plan: Plan, path: string): Promi
 }
 
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
+
+/** Turns the open document's `before` into `after`, through an editor showing it when the job asks for that. */
+function changeDoc(app: App, job: BulkJob | undefined, model: DocModel, before: string, after: string): void {
+  const changes = ChangeSet.of(lineChanges(before, after), model.doc.length);
+  if (job?.throughEditor) {
+    for (const leaf of app.workspace.leavesForFile(model.path)) {
+      const cm = leaf.editor?.cm;
+      // The view's own update listener hands the change to the shared document and the other tabs.
+      if (cm && cm.state.doc.length === model.doc.length && cm.state.doc.eq(model.doc)) {
+        cm.dispatch({ changes, userEvent: 'input.replace' });
+        return;
+      }
+    }
+  }
+  model.applyLocal(null, changes);
+}
 
 /**
  * Restores every journaled note that still holds the text the edit wrote. Notes edited since are
@@ -257,15 +342,18 @@ export async function undo(app: App, journal: JournalEntry[], job?: BulkJob): Pr
           skipped.push(e.path);
           continue;
         }
-        model.applyLocal(null, ChangeSet.of(lineChanges(cur, lf(e.before)), model.doc.length));
+        changeDoc(app, job, model, cur, lf(e.before));
         restored++;
       } else if (app.vault.get(e.path)) {
+        const entry = app.vault.get(e.path);
         const cur = await app.vault.read(e.path);
-        if (e.viaDoc ? lf(cur) !== e.after : cur !== e.after) {
+        // Compare and write with no await between them, and never recreate a note renamed meanwhile.
+        if (app.vault.get(e.path) !== entry || (e.viaDoc ? lf(cur) !== e.after : cur !== e.after)) {
           skipped.push(e.path);
           continue;
         }
-        const before = e.viaDoc && cur.includes('\r\n') ? e.before.replace(/\n/g, '\r\n') : e.before;
+        const eol = e.viaDoc ? (e.eol ?? (cur.includes('\r\n') ? '\r\n' : '\n')) : null;
+        const before = eol === '\r\n' ? e.before.replace(/\r?\n/g, '\r\n') : e.before;
         await app.vault.modify(e.path, before);
         restored++;
       } else skipped.push(e.path);

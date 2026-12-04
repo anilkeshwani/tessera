@@ -123,6 +123,55 @@
   --pane-tab-active-bg: var(--row-selected);
   --pane-tab-active-color: var(--text-accent);
   --pane-tab-active-shadow: none;
+  /* palette */
+  --palette-query-size: 17px;
+  --palette-query-height: 56px;
+  --palette-query-pad-start: var(--space-3);
+  --palette-tabs-display: none;
+  --palette-chip-display: inline-flex;
+  --palette-chip-margin: 0 0 0 var(--space-4);
+  --palette-chip-bg: var(--accent-soft);
+  --palette-chip-color: var(--text-accent);
+  --palette-chip-radius: var(--radius-s);
+  --palette-chip-icon-display: inline-block;
+  --palette-esc-display: inline-block;
+  --palette-head-weight: 600;
+  --palette-head-color: var(--text-muted);
+  --palette-row-radius: var(--radius-m);
+  --palette-match-weight: 650;
+  --palette-selected-bg: var(--accent);
+  --palette-selected-text: var(--on-accent);
+  --palette-selected-icon: var(--on-accent);
+  --palette-selected-note: var(--on-accent);
+  --palette-selected-category: var(--on-accent);
+  --palette-selected-hit: var(--on-accent);
+  --palette-selected-keycap-text: var(--on-accent);
+  --palette-selected-keycap-bg: transparent;
+  --palette-selected-keycap-border: color-mix(in srgb, var(--on-accent) 32%, transparent);
+  --palette-selected-badge-text: var(--on-accent);
+  --palette-selected-badge-bg: transparent;
+
+
+  /* settings */
+  --settings-close-align: flex-start;
+  --settings-head-rule: 0 solid transparent;
+  --settings-title-font: var(--font-heading);
+  --settings-title-size: 24px;
+  --settings-title-weight: 650;
+  --settings-title-tracking: -0.012em;
+  --settings-deck-display: block;
+  --settings-deck-size: 14px;
+  --settings-section-font: var(--font-heading);
+  --settings-section-size: 15px;
+  --settings-section-weight: 650;
+  --settings-section-color: var(--text-normal);
+  --settings-seg-radius: var(--radius-row);
+  --swatch-radius: 6px;
+  --swatch-gap: 6px;
+
+  /* calendar */
+  --cal-cell-radius: var(--radius-s);
+  --cal-chip-radius: var(--radius-s);
 }
 
 .theme-light {
@@ -146,7 +195,7 @@
   --text-normal: #1b2325;
   --text-muted: #495456;
   --text-faint: #4b5455;
-  --text-accent: #2a4999;
+  --text-accent: var(--accent-link, #2a4999);
   --text-error: #8d2e33;
   --text-success: #1b5d3b;
   --text-warning: #6e4c0c;
@@ -220,7 +269,7 @@
   --text-normal: #e4e8e3;
   --text-muted: #bfc7c4;
   --text-faint: #c0c7c5;
-  --text-accent: #b4c4f6;
+  --text-accent: var(--accent-link, #b4c4f6);
   --text-error: #f5b5b5;
   --text-success: #8fd6ae;
   --text-warning: #e3c179;

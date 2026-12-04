@@ -1,3 +1,4 @@
+import { diffTitle } from '../diff/labels';
 import type { GitStash } from '@/platform/gitNative';
 import { absoluteDate, relativeDate, stashRef } from '../history/format';
 import { read, type Ctx } from './ctx';
@@ -65,7 +66,7 @@ export async function dropStash(ctx: Ctx, stash?: GitStash): Promise<void> {
 }
 
 export function viewStash(ctx: Ctx, s: GitStash): void {
-  ctx.deps.openDiff(ctx.app, { request: { kind: 'stash', ref: stashRef(s.index) }, title: `${stashRef(s.index)} ${s.message}`.trim() });
+  ctx.deps.openDiff(ctx.app, { request: { kind: 'stash', ref: stashRef(s.index) }, title: diffTitle.stash(stashRef(s.index), s.message) });
 }
 
 export async function stashList(ctx: Ctx): Promise<void> {

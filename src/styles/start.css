@@ -93,6 +93,15 @@
   display: contents;
 }
 
+/*
+ * A skin layout's own markup (src/features/skin/shell/startScreenSkin.ts) arrives in a lazy chunk.
+ * The panel keeps its place but stays transparent until then, so the version line, lede, readout and
+ * footer do not push the rest around. It is not hidden, so the first vault can still take focus.
+ */
+html[data-layout-start-screen] .start-panel:not([data-skin-ready]) {
+  opacity: 0;
+}
+
 /* Recent vaults */
 .start-recent {
   margin-top: var(--space-8, 32px);

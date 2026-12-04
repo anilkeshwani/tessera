@@ -16,11 +16,8 @@ import type { SearchEngine } from '@/core/search/types';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
 import { FEATURES } from '@/features';
-import { fallbackMarkdownFeature } from '@/features/core/fallbackMarkdownView';
-import { installElectronBridge } from '@/platform/electronBridge';
 import { platform } from '@/platform/platform';
 import { applyAppearance } from '@/ui/appearance';
-import { fallbackFileManager, fallbackMetadata, fallbackSearch } from '@/ui/fallbacks';
 import { UiImpl } from '@/ui/primitives/ui';
 import { WorkspaceImpl } from '@/ui/workspace/workspace';
 
@@ -44,14 +41,17 @@ export function mark(stage: string): void {
   performance.mark(`tessera:${stage}`);
 }
 
-function guard<T>(what: string, make: () => T, fallback: () => T): T {
+/** The service, or undefined after a warning when it cannot be built. The stand-ins load only on that path. */
+function guard<T>(what: string, make: () => T): T | undefined {
   try {
     return make();
   } catch (err) {
     console.warn(`${what} is unavailable, using a fallback:`, (err as Error).message);
-    return fallback();
+    return undefined;
   }
 }
+
+const fallbacks = () => import('@/ui/fallbacks');
 
 export function isFeatureEnabled(app: App, f: Feature): boolean {
   if (f.core) return true;
@@ -86,10 +86,10 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   const workspace = new WorkspaceImpl(mobileQuery);
   ui.isMobile = workspace.isMobile;
 
-  const metadata: MetadataCache = guard('Metadata index', () => createMetadataCache(vault, settings), () => fallbackMetadata(vault));
-  const search: SearchEngine = guard('Search engine', () => createSearchEngine(vault, metadata, settings), () => fallbackSearch(vault));
+  const metadata: MetadataCache = guard('Metadata index', () => createMetadataCache(vault, settings)) ?? (await fallbacks()).fallbackMetadata(vault);
+  const search: SearchEngine = guard('Search engine', () => createSearchEngine(vault, metadata, settings)) ?? (await fallbacks()).fallbackSearch(vault);
   const app: App = { fs, vault, metadata, search, files: null as unknown as FileManager, commands, settings, workspace, ui, platform };
-  app.files = guard('File manager', () => createFileManager(app), () => fallbackFileManager(vault, settings, ui));
+  app.files = guard('File manager', () => createFileManager(app)) ?? (await fallbacks()).fallbackFileManager(vault, settings, ui);
   workspace.app = app;
   commands.setContextProvider((target) =>
     createContext(commands.os, target, {
@@ -186,10 +186,10 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   const editorFeature = await editorPromise;
   mark('editor-chunk');
   if (editorFeature && !FEATURES.some((f) => f.id === editorFeature!.id)) setup(editorFeature);
-  if (!workspace.viewList().some((v) => v.extensions?.includes('md'))) setup(fallbackMarkdownFeature);
+  if (!workspace.viewList().some((v) => v.extensions?.includes('md'))) setup((await import('@/features/core/fallbackMarkdownView')).fallbackMarkdownFeature);
 
   window.addEventListener('keydown', onKeydown, true);
-  if (platform.shell === 'electron') disposers.push(installElectronBridge(app));
+  if (platform.shell === 'electron') disposers.push((await import('@/platform/electronBridge')).installElectronBridge(app));
 
   await workspace.restore();
   mark('restored');

@@ -56,6 +56,81 @@ export function explicitAccent(accent: string): [number, number, number] | null 
   return [hsl[0], hsl[1], Math.max(38, Math.min(68, hsl[2]))];
 }
 
+/** Relative luminance of an `hsl()` color (WCAG 2.x). */
+function hslLuminance(h: number, s: number, l: number): number {
+  const sat = s / 100;
+  const light = l / 100;
+  const a = sat * Math.min(light, 1 - light);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const c = light - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(0) + 0.7152 * f(8) + 0.0722 * f(4);
+}
+
+export const ON_ACCENT_DARK = '#14151a';
+export const ON_ACCENT_LIGHT = '#ffffff';
+const DARK_TEXT_LUM = 0.0074;
+const contrastOf = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** Contrast of the better of the two on-accent text colors against an accent, and which one it is. */
+function bestOnAccent(h: number, s: number, l: number): { color: string; ratio: number } {
+  const lum = hslLuminance(h, s, l);
+  const light = contrastOf(lum, 1);
+  const dark = contrastOf(lum, DARK_TEXT_LUM);
+  return light >= dark ? { color: ON_ACCENT_LIGHT, ratio: light } : { color: ON_ACCENT_DARK, ratio: dark };
+}
+
+/** Pages the accent link text sits on, as the lightest dark surface and the darkest light surface the built-in themes use. */
+const LINK_SURFACE = { light: 0.89, dark: 0.027 };
+const MIN_TEXT_CONTRAST = 4.5;
+
+/** The lightness for accent-colored text on a page of the given scheme, searched until it reaches 4.5:1. */
+function linkLightness(h: number, s: number, dark: boolean): number {
+  const surface = dark ? LINK_SURFACE.dark : LINK_SURFACE.light;
+  let l = dark ? 74 : 36;
+  while (l > 4 && l < 96 && contrastOf(hslLuminance(h, s, l), surface) < MIN_TEXT_CONTRAST + 0.05) l += dark ? 1 : -1;
+  return l;
+}
+
+export interface AppliedAccent {
+  h: number;
+  s: number;
+  l: number;
+  /** Text on an accent fill: the better of near-black and white, at least 4.5:1. */
+  onAccent: string;
+  /** Lightness of the hover fill, moved the way that keeps `onAccent` readable. */
+  hoverL: number;
+  /** Link-colored text on page backgrounds, `hsl()`. */
+  link: string;
+}
+
+/**
+ * Everything the accent setting writes, or null when the theme supplies the accent. Lightness is
+ * first clamped to 38-68 so the accent works on both schemes; when neither text color reaches 4.5:1
+ * on the fill, lightness moves by the smallest step that gets there.
+ */
+export function appliedAccent(accent: string, dark: boolean): AppliedAccent | null {
+  const base = explicitAccent(accent);
+  if (!base) return null;
+  const [h, s, l0] = base;
+  let l = l0;
+  for (let d = 0; d <= 40 && bestOnAccent(h, s, l).ratio < MIN_TEXT_CONTRAST + 0.05; d++) {
+    const up = bestOnAccent(h, s, l0 + d);
+    const down = bestOnAccent(h, s, l0 - d);
+    if (up.ratio >= MIN_TEXT_CONTRAST + 0.05 || down.ratio >= MIN_TEXT_CONTRAST + 0.05) l = up.ratio >= down.ratio ? l0 + d : l0 - d;
+  }
+  const { color } = bestOnAccent(h, s, l);
+  const ll = linkLightness(h, Math.max(s, dark ? 60 : 55), dark);
+  return { h, s, l, onAccent: color, hoverL: color === ON_ACCENT_DARK ? l + 5 : l - 5, link: `hsl(${h} ${Math.max(s, dark ? 60 : 55)}% ${ll}%)` };
+}
+
+/** Contrast of `onAccent` against a lightness of the given accent, for tests and the hover fill. */
+export function onAccentContrast(h: number, s: number, l: number, onAccent: string): number {
+  return contrastOf(hslLuminance(h, s, l), onAccent === ON_ACCENT_LIGHT ? 1 : DARK_TEXT_LUM);
+}
+
 /**
  * The theme classes are mirrored onto `<body>`, so a theme's `.theme-dark { --accent: ... }` rule also
  * matches `<body>` and would shadow an inline value on `<html>`. User choices are therefore set on both.
@@ -92,19 +167,19 @@ export function applyAppearance(settings: SettingsStore): void {
   });
 
   createEffect(() => {
-    const hsl = explicitAccent(settings.store.appearance.accent);
+    const a = appliedAccent(settings.store.appearance.accent, dark());
     for (const p of ACCENT_PROPS) clearVar(p);
-    if (!hsl) return;
-    const [h, s, l] = hsl;
+    if (!a) return;
+    const { h, s, l } = a;
     const set = setVar;
     set('--accent-h', String(h));
     set('--accent-s', `${s}%`);
     set('--accent-l', `${l}%`);
     set('--accent', `hsl(${h} ${s}% ${l}%)`);
-    set('--accent-hover', `hsl(${h} ${s}% ${l + 5}%)`);
+    set('--accent-hover', `hsl(${h} ${s}% ${a.hoverL}%)`);
     set('--accent-soft', `hsl(${h} ${s}% ${l}% / 0.14)`);
-    set('--accent-link', dark() ? `hsl(${h} ${Math.max(s, 60)}% 74%)` : `hsl(${h} ${Math.max(s, 55)}% 36%)`);
-    set('--on-accent', l >= 58 ? '#14151a' : '#ffffff');
+    set('--accent-link', a.link);
+    set('--on-accent', a.onAccent);
   });
 
   createEffect(() => {

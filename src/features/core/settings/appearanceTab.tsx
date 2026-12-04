@@ -1,13 +1,12 @@
 import { createSignal, For, lazy, Show, Suspense } from 'solid-js';
 import type { App } from '@/core/app';
 import type { Settings } from '@/core/settings';
-import { explicitAccent } from '@/ui/appearance';
 import { BUNDLED_FONTS, bundledFont, fontStack, type FontRole } from '@/ui/fonts';
 import { Icon } from '@/ui/Icon';
-import { Select, SettingHeading, SettingRow, Slider, TextInput, Toggle } from '@/ui/primitives/controls';
+import { Select, SettingHeading, Slider, TextInput, Toggle } from '@/ui/primitives/controls';
+import { AccentRow } from './accentRow';
 import { Pref, PrefRow, prefs } from './prefRows';
 
-const SWATCHES = ['#6c5ce7', '#2f6fde', '#0f8b8d', '#2e9d5b', '#c2781a', '#d0463c', '#c2417f', '#5f6673'];
 const CUSTOM = '__custom';
 const SAMPLE = 'The quick brown fox jumps over the lazy dog. 0123456789';
 
@@ -63,6 +62,30 @@ function FontRow(props: { app: App; role: FontRole; key: FontKey; name: string; 
   );
 }
 
+/** A sample page set in the live theme, fonts, accent and text size. It reads only CSS variables, so it follows every change as it happens. */
+function PagePreview() {
+  return (
+    <div class="settings-sample settings-page-preview" aria-hidden="true" data-testid="appearance-preview">
+      <div class="settings-page-body settings-text-sample">
+        <div class="settings-page-text">
+          <h4>A note about reading</h4>
+          <p>
+            Good typography keeps long notes easy on the eyes. This paragraph follows your text font, size and line height, with a <a class="settings-page-link">link</a>, <mark>a highlight</mark>
+            <sup class="settings-page-note-ref">1</sup> and <code>inline code</code> in your monospace font.
+          </p>
+          <p class="settings-page-chips">
+            <span class="settings-page-chip">Primary</span>
+            <span class="settings-page-selection">Selected text</span>
+          </p>
+        </div>
+        <aside class="settings-page-margin">
+          <sup>1</sup> Margin notes sit beside the line that cites them.
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 const SCHEMES = [{ v: 'light', l: 'Light', i: 'sun' }, { v: 'dark', l: 'Dark', i: 'moon' }, { v: 'system', l: 'System', i: 'monitor' }] as const;
 
 export default function AppearanceTab(props: { app: App }) {
@@ -79,6 +102,7 @@ export default function AppearanceTab(props: { app: App }) {
   );
   return (
     <div class="settings-tab">
+      <PagePreview />
       <SettingHeading>Color</SettingHeading>
       <Pref app={app} group="appearance" key="theme" name="Base color scheme" description={forced() ? `The selected theme only has a ${forced()} variant, so it sets the scheme.` : 'Light, dark, or follow the operating system.'}>
         <div class="seg" role="radiogroup" aria-label="Base color scheme">
@@ -92,28 +116,7 @@ export default function AppearanceTab(props: { app: App }) {
           </For>
         </div>
       </Pref>
-      <PrefRow name="Accent color" description="Links, selection, focus rings and primary buttons. Theme default follows the selected theme." dirty={!!a().accent} onReset={() => s.set('appearance', 'accent', '')}>
-        <div class="swatches" role="group" aria-label="Accent color">
-          <button type="button" class="swatch swatch-theme" classList={{ 'is-on': !explicitAccent(a().accent) }} aria-label="Accent from theme" title="Theme default" onClick={() => s.set('appearance', 'accent', '')}>
-            <span class="swatch-theme-mark" aria-hidden="true" />
-          </button>
-          <For each={SWATCHES}>
-            {(c) => (
-              <button
-                type="button"
-                class="swatch"
-                classList={{ 'is-on': explicitAccent(a().accent) !== null && a().accent.toLowerCase() === c }}
-                style={{ background: c }}
-                aria-label={`Accent ${c}`}
-                onClick={() => s.set('appearance', 'accent', c)}
-              />
-            )}
-          </For>
-          <label class="swatch swatch-custom" title="Custom color">
-            <input type="color" value={a().accent || '#6c5ce7'} onInput={(e) => s.set('appearance', 'accent', e.currentTarget.value)} aria-label="Custom accent color" />
-          </label>
-        </div>
-      </PrefRow>
+      <AccentRow app={app} />
 
       <SettingHeading>Theme</SettingHeading>
       <Suspense fallback={<div class="cz-picker-loading" />}>
@@ -141,15 +144,6 @@ export default function AppearanceTab(props: { app: App }) {
           aria-label="Line height"
         />
       </PrefRow>
-      <SettingRow name="Sample" class="settings-sample-row" vertical>
-        <div class="settings-sample settings-text-sample">
-          <h4>A note about reading</h4>
-          <p>
-            Good typography keeps long notes easy on the eyes. This paragraph follows your text font, size and line height, with <code>inline code</code> in your monospace font.
-          </p>
-          <pre><code>{'const same = a => b; // ligatures: => != === <='}</code></pre>
-        </div>
-      </SettingRow>
       {toggle('readableLineLength', 'Readable line length', 'Limit the width of note text.')}
       {toggle('showInlineTitle', 'Show inline title', 'The file name as an editable heading at the top of a note.')}
 

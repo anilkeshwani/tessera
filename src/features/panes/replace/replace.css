@@ -1,0 +1,373 @@
+/* Vault-wide replace in the search pane ("rp-"): the Replace field, the preview rows, the run's
+   progress and its undo banner. Loaded with the replace code, never at startup. */
+
+:root,
+.theme-light {
+  /* The text a replace removes and the text it inserts. Tints only, so the text keeps its contrast. */
+  --replace-old-bg: color-mix(in srgb, var(--color-red) 15%, transparent);
+  --replace-new-bg: color-mix(in srgb, var(--color-green) 18%, transparent);
+  --replace-old-line: color-mix(in srgb, var(--color-red) 75%, var(--text-normal));
+}
+
+.theme-dark {
+  --replace-old-bg: color-mix(in srgb, var(--color-red) 24%, transparent);
+  --replace-new-bg: color-mix(in srgb, var(--color-green) 24%, transparent);
+  --replace-old-line: color-mix(in srgb, var(--color-red) 70%, var(--text-normal));
+}
+
+.rp {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rp-bar {
+  gap: var(--space-1);
+}
+
+.btn.rp-all {
+  flex: none;
+  height: 24px;
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
+.rp-notes {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-3) var(--space-1-5);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  line-height: 1.45;
+}
+
+.rp-link-btn {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rp-link-btn:hover {
+  text-decoration: underline;
+}
+
+.rp-link-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.rp-link-btn:disabled {
+  color: var(--text-faint);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* The last run: what it did on its own line, "Undo replace" under it, kept until the next run. */
+.rp-banner {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-2);
+  row-gap: var(--space-0-5);
+  margin: 0 var(--space-2) var(--space-1-5);
+  padding: var(--space-1-5) var(--space-1) var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text-normal);
+  font-size: var(--font-size-ui-small);
+  line-height: 1.45;
+}
+
+.rp-banner-icon {
+  grid-area: 1 / 1;
+  margin-top: 2px;
+  color: var(--text-accent);
+}
+
+.rp-banner-text {
+  grid-area: 1 / 2;
+  min-width: 0;
+}
+
+.rp-banner-warn {
+  color: var(--text-normal);
+}
+
+.rp-banner .rp-undo {
+  grid-area: 2 / 2;
+  justify-self: start;
+  font-weight: var(--font-weight-strong);
+  white-space: nowrap;
+}
+
+.rp-banner-close.icon-btn {
+  grid-area: 1 / 3;
+  width: 20px;
+  height: 20px;
+  margin-top: -1px;
+}
+
+.rp-progress-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1-5) var(--space-3);
+}
+
+.rp-progress {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.rp-progress-text {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-progress-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+}
+
+.rp-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--duration-fast) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-progress-fill {
+    transition: none;
+  }
+}
+
+.rp-why {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  line-height: 1.5;
+}
+
+.rp-why .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-faint);
+}
+
+/* Preview rows: one line per match, actions at the end on hover, selection or touch. */
+.sr-match.rp-match {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  padding-right: var(--space-1);
+}
+
+.rp-match .sr-match-line {
+  flex: 1 1 auto;
+}
+
+/* The context gives way first, so the change itself stays readable in a narrow pane. It keeps its
+   end next to the hit and loses its start behind an ellipsis: right-to-left block, left-to-right text. */
+.sr-snip-pre.rp-pre {
+  display: block;
+  flex: 0 100 auto;
+  min-width: 0;
+  max-width: 38%;
+  overflow: hidden;
+  /* One spare pixel: a context that fits to a fraction of a pixel must not get an ellipsis. */
+  padding-left: 1px;
+  direction: rtl;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.sr-snip-pre.rp-pre:not(.is-empty),
+.rp-match .sr-snip-post:not(:empty) {
+  /* A little context stays on both sides; the struck-out text and its replacement ellipsize first. */
+  min-width: 2em;
+}
+
+.rp-pre-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* The folder of a note row, readable at body-text contrast. */
+.rp-file .ps-file-dir {
+  color: var(--text-muted);
+}
+
+/* The summary wraps under a long count instead of losing it behind "Replace all". */
+.sr-bar.rp-bar {
+  height: auto;
+  min-height: 30px;
+  padding-block: var(--space-0-5);
+}
+
+.rp-bar .sr-summary-text {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.sr-snip-hit.rp-hit {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  max-width: 100%;
+}
+
+.rp-old,
+.rp-new {
+  /* Both stay at least a few letters wide, so a narrow row still shows that something replaces something. */
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 1px;
+  border-radius: var(--radius-xs);
+  color: var(--text-normal);
+}
+
+.rp-old {
+  flex: 0 1 auto;
+  background: var(--replace-old-bg);
+  text-decoration: line-through;
+  text-decoration-color: var(--replace-old-line);
+  text-decoration-thickness: 1.5px;
+}
+
+.rp-new {
+  flex: 0 2 auto;
+  margin-left: 1px;
+  background: var(--replace-new-bg);
+  text-decoration: none;
+}
+
+.rp-link-icon {
+  flex: none;
+  align-self: center;
+  margin-right: 2px;
+  color: var(--text-warning);
+}
+
+.rp-actions {
+  flex: none;
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+}
+
+.rp-act.icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.rp-file .rp-actions {
+  margin-left: auto;
+}
+
+.rp-file .ps-badge + .rp-actions {
+  margin-left: 0;
+}
+
+.rp-match:hover .rp-actions,
+.rp-match.is-selected .rp-actions,
+.rp-file:hover .rp-actions,
+.rp-file.is-selected .rp-actions,
+.rp-actions:focus-within,
+.is-mobile .rp-actions {
+  opacity: 1;
+}
+
+/* A note held back after a change: its matches are hidden until the user includes it again. */
+.rp-stale {
+  flex: none;
+  margin-left: auto;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--text-warning) 16%, transparent);
+  color: var(--text-normal);
+  font-size: var(--font-size-ui-xs);
+}
+
+.rp-file.is-stale .rp-link-btn {
+  flex: none;
+  font-size: var(--font-size-ui-small);
+}
+
+.rp-file.is-stale .sr-file-chevron {
+  visibility: hidden;
+}
+
+.rp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.is-mobile .rp-act.icon-btn {
+  width: var(--hit-target);
+  height: var(--hit-target);
+}
+
+.is-mobile .btn.rp-all {
+  height: var(--hit-target-s);
+}
+
+/* On match rows the buttons float over the end of the line, so the change keeps the full width. */
+.sr-match.rp-match {
+  position: relative;
+}
+
+.rp-match .rp-actions {
+  position: absolute;
+  top: 50%;
+  right: var(--space-1);
+  transform: translateY(-50%);
+  padding-left: var(--space-1);
+  border-radius: var(--radius-s);
+  /* Opaque, in the row's own tint, so the text under the buttons does not show through. */
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--sidebar-bg, var(--bg-secondary));
+}
+
+.rp-match.is-selected .rp-actions {
+  background: linear-gradient(var(--row-selected), var(--row-selected)), var(--sidebar-bg, var(--bg-secondary));
+}
+
+/* While the buttons show, the line ends before them, so the replacement ellipsizes instead of being cut. */
+.rp-match:hover .sr-match-line,
+.rp-match.is-selected .sr-match-line,
+.rp-match:focus-within .sr-match-line {
+  padding-right: calc(44px + 1px + var(--space-1) * 2);
+}
+
+.is-mobile .rp-match .sr-match-line {
+  padding-right: calc(var(--hit-target) * 2 + 1px + var(--space-1) * 2);
+}
+
+/* Rows are rebuilt after every replace; the browser must not move the scroll to follow one of them. */
+.rp-list {
+  overflow-anchor: none;
+}

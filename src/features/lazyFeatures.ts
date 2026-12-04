@@ -25,7 +25,11 @@ export const searchLazyFeature = lazyFeature(
   { id: 'search', name: 'Search', description: 'Search the vault with operators, regular expressions and property filters.' },
   () => import('./panes/search').then((m) => m.searchFeature),
   {
-    commands: [{ id: 'global-search:open', name: 'Search: search in all files', icon: 'search', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'f' }] }],
+    commands: [
+      { id: 'global-search:open', name: 'Search: search in all files', icon: 'search', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'f' }] },
+      { id: 'global-search:replace', name: 'Search: replace in all notes', icon: 'replace', hotkeys: [{ modifiers: ['Mod', 'Alt', 'Shift'], key: 'f' }] },
+      { id: 'global-search:undo-replace', name: 'Search: undo last replace', icon: 'undo-2', available: never, conditional: true },
+    ],
     panes: [{ id: 'search', title: 'Search', icon: 'search', side: 'left', order: 10 }],
     // The URI handler and tag links dispatch this event; replay it once the pane code has loaded.
     eager(_app, lazy) {
@@ -206,21 +210,24 @@ export const syncLazyFeature = lazyFeature(
   },
 );
 
-const day = (id: string, name: string, icon: string) => ({ id: `daily-notes:${id}`, name: `Daily notes: ${name}`, icon });
+// One generated set of commands per period, in step with `workflow/periodic/commands.ts`.
+const periodCommands = ['Dai', 'Week', 'Month', 'Quarter', 'Year'].flatMap((P, i) => {
+  const p = P.toLowerCase();
+  const c = (id: string, name: string, icon: string) => ({ id: `daily-notes:open-${id}${i ? '-' + p : ''}`, name: `${P}ly notes: Open ${name}`, icon });
+  return [
+    ...(i ? [c('this', `this ${p}'s note`, 'calendar')] : [c('today', "today's daily note", 'calendar'), c('yesterday', "yesterday's daily note", 'arrow-left'), c('tomorrow', "tomorrow's daily note", 'arrow-right')]),
+    c('previous', `previous ${p}ly note`, 'chevron-left'),
+    c('next', `next ${p}ly note`, 'chevron-right'),
+  ];
+});
 export const dailyLazyFeature = lazyFeature(
-  { id: 'daily-notes', name: 'Daily notes', description: 'Opens or creates a note for today, with a calendar to jump between days.', defaultOn: true },
+  { id: 'daily-notes', name: 'Periodic notes', description: 'Daily, weekly, monthly, quarterly and yearly notes, with a calendar.', defaultOn: true },
   () => import('./workflow/daily').then((m) => m.dailyNotesFeature),
   {
-    commands: [
-      day('open-today', "Open today's daily note", 'calendar'),
-      day('open-yesterday', "Open yesterday's daily note", 'arrow-left'),
-      day('open-tomorrow', "Open tomorrow's daily note", 'arrow-right'),
-      day('open-previous', 'Open previous daily note', 'chevron-left'),
-      day('open-next', 'Open next daily note', 'chevron-right'),
-    ],
+    commands: periodCommands,
     panes: [{ id: 'calendar', title: 'Calendar', icon: 'calendar-days', side: 'right', order: 30 }],
     ribbon: [{ id: 'daily-notes:open', title: "Open today's daily note", icon: 'calendar', order: 20 }],
-    tabs: [{ id: 'daily-notes', title: 'Daily notes', icon: 'calendar', section: 'features', order: 10 }],
+    tabs: [{ id: 'daily-notes', title: 'Periodic notes', icon: 'calendar', section: 'features', order: 10 }],
     background: (app) => !!app.settings.store.dailyNotes?.openOnStartup,
   },
 );

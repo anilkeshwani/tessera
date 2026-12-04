@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render } from 'solid-js/web';
+import { assignFolderColors, GLAZE_COUNT } from '@/features/skin/panes/glaze';
 import { applyLayout, defaultLayout, mergeLayout } from '@/core/skin/layout';
 import type { App } from '@/core/app';
 import { watchModule } from '@/features/skin/shell/index';
@@ -121,21 +124,50 @@ describe('vault mosaic summary', () => {
 
   it('counts notes per top-level group in recency buckets, root first, names dropped', () => {
     const s = summarizeNotes(notes, now);
-    expect(s).toEqual({ v: 1, at: now, total: 4, groups: [[1, 0, 0], [0, 0, 1], [1, 1, 0]] });
+    expect(s).toEqual({ v: 2, at: now, total: 4, groups: [[1, 0, 0, 0], [0, 0, 1, 1], [1, 1, 0, 2]] });
     expect(JSON.stringify(s)).not.toMatch(/One|Top|"a"|"b"/);
+  });
+
+  it('gives each folder the explorer glaze: first folder 1, note-free folders and pins counted, root 0', () => {
+    const mixed = [
+      { path: 'Root.md', mtime: now },
+      { path: 'beta/B.md', mtime: now },
+      { path: 'Alpha/A.md', mtime: now },
+    ];
+    // No folder list: assigned among the folders that hold notes, in the explorer's case-insensitive order.
+    const plain = summarizeNotes(mixed, now);
+    expect(plain.groups.map((g) => g[3])).toEqual([0, 1, 2]);
+    expect(mosaicTiles(plain).map((t) => t.glaze)).toEqual([0, 1, 2]);
+    // An empty folder "Aaa" sorts first and takes glaze 1; pinning beta to 1 pushes Alpha to 2.
+    const colors = assignFolderColors(['Aaa', 'Alpha', 'beta']);
+    expect(summarizeNotes(mixed, now, colors).groups.map((g) => g[3])).toEqual([0, 2, 3]);
+    expect(summarizeNotes(mixed, now, assignFolderColors(['Alpha', 'beta'], { beta: 1 })).groups.map((g) => g[3])).toEqual([0, 2, 1]);
+    expect(JSON.stringify(summarizeNotes(mixed, now, colors))).not.toMatch(/Alpha|beta|Aaa/);
+  });
+
+  it('keeps the thumbnail palette in startMosaic.css equal to the explorer glazes in panes.css', () => {
+    const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8');
+    const panes = read('src/features/skin/panes/panes.css');
+    const mosaic = read('src/features/skin/shell/startMosaic.css');
+    for (let n = 1; n <= GLAZE_COUNT; n++) {
+      const explorer = new RegExp(`--glaze-${n}: ([^;]+);`).exec(panes)?.[1];
+      expect(explorer, `--glaze-${n}`).toBeTruthy();
+      expect(new RegExp(`--mosaic-glaze-${n}: ([^;]+);`).exec(mosaic)?.[1]).toBe(explorer);
+      expect(mosaic).toContain(`i[data-g='${n}'] { background: var(--mosaic-glaze-${n}); }`);
+    }
   });
 
   it('caps the tiles and keeps every group visible', () => {
     const many = Array.from({ length: 5000 }, (_, i) => ({ path: `big/${i}.md`, mtime: now }));
     const tiles = mosaicTiles(summarizeNotes([...many, { path: 'small/x.md', mtime: now - 100 * DAY }], now));
     expect(tiles.length).toBeLessThanOrEqual(MAX_TILES);
-    expect(tiles.some((t) => t.group === 1 && t.age === 2)).toBe(true);
+    expect(tiles.some((t) => t.glaze === 2 && t.age === 2)).toBe(true);
   });
 
   it('reads back valid summaries, rejects malformed ones and prunes removed vaults', () => {
     localStorage.setItem('tessera:vault-mosaic:keep', JSON.stringify(summarizeNotes(notes, now)));
     localStorage.setItem('tessera:vault-mosaic:gone', JSON.stringify(summarizeNotes(notes, now)));
-    localStorage.setItem('tessera:vault-mosaic:bad', JSON.stringify({ v: 1, total: 1, groups: [['x']] }));
+    localStorage.setItem('tessera:vault-mosaic:bad', JSON.stringify({ v: 2, total: 1, groups: [['x']] }));
     localStorage.setItem('unrelated', '1');
     expect(readVaultSummary('keep')?.total).toBe(4);
     expect(readVaultSummary('bad')).toBeNull();
@@ -147,15 +179,17 @@ describe('vault mosaic summary', () => {
 
   it('rejects hostile or malformed summaries and never draws past the cap', () => {
     const put = (v: unknown) => localStorage.setItem('tessera:vault-mosaic:x', JSON.stringify(v));
-    put({ v: 1, at: 0, total: 1, groups: [[1_000_000_000, 0, 0]] });
+    put({ v: 2, at: 0, total: 1, groups: [[1_000_000_000, 0, 0, 1]] });
     expect(readVaultSummary('x')).toBeNull();
     for (const bad of [
-      { v: 1, at: 0, total: 3, groups: [[1, 1, 0]] },
-      { v: 1, at: 0, total: 1, groups: [[1.5, 0, 0]] },
-      { v: 1, at: 0, total: 1, groups: [[-1, 2, 0]] },
-      { v: 1, at: 0, total: 0, groups: Array.from({ length: 501 }, () => [0, 0, 0]) },
-      { v: 1, at: 'now', total: 1, groups: [[1, 0, 0]] },
+      { v: 2, at: 0, total: 3, groups: [[1, 1, 0, 1]] },
+      { v: 2, at: 0, total: 1, groups: [[1.5, 0, 0, 1]] },
+      { v: 2, at: 0, total: 1, groups: [[-1, 2, 0, 1]] },
+      { v: 2, at: 0, total: 0, groups: Array.from({ length: 501 }, () => [0, 0, 0, 0]) },
+      { v: 2, at: 'now', total: 1, groups: [[1, 0, 0, 1]] },
+      { v: 2, at: 0, total: 1, groups: [[1, 0, 0, 10]] },
       { v: 2, at: 0, total: 1, groups: [[1, 0, 0]] },
+      { v: 1, at: 0, total: 1, groups: [[1, 0, 0]] },
       [1, 2, 3],
       'x',
     ]) {
@@ -165,9 +199,9 @@ describe('vault mosaic summary', () => {
     localStorage.setItem('tessera:vault-mosaic:x', '{not json');
     expect(readVaultSummary('x')).toBeNull();
     // Even a summary built in memory with huge counts yields at most MAX_TILES tiles.
-    const tiles = mosaicTiles({ v: 1, at: 0, total: 1, groups: [[1_000_000_000, 0, 0], [5, 5, 5]] });
+    const tiles = mosaicTiles({ v: 2, at: 0, total: 1, groups: [[1_000_000_000, 0, 0, 1], [5, 5, 5, 2]] });
     expect(tiles.length).toBeLessThanOrEqual(MAX_TILES);
-    expect(mosaicTiles({ v: 1, at: 0, total: 2, groups: [[1, 1, 0]] }, 1e9).length).toBe(2);
+    expect(mosaicTiles({ v: 2, at: 0, total: 2, groups: [[1, 1, 0, 1]] }, 1e9).length).toBe(2);
   });
 });
 

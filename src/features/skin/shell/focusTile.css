@@ -48,6 +48,11 @@ html[data-layout-focus-tile="on"] :is(.ws-tab, .suggest-item) {
   --ft-left: var(--border-width);
 }
 
+/* An icon-only tab has 6px beside its icon, exactly the tile's size, so the tile sits at the button's edge instead of over the icon. */
+html[data-layout-focus-tile="on"] .ws-pane-tabs > .icon-btn {
+  --ft-left: 0px;
+}
+
 html[data-layout-focus-tile="on"] .sr-match {
   --ft-left: var(--space-1);
 }

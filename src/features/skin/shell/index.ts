@@ -1,6 +1,7 @@
 import type { App } from '@/core/app';
 import { LAYOUT_CHANGE_EVENT, LAYOUT_KEYS, LAYOUT_OPTIONS, layoutValue, watchLayout, type LayoutKey } from '@/core/skin/layout';
 import { getVaultHost } from '@/platform/host';
+import { markVaultOpened } from './sessionState';
 
 type Installer = (app: App, value: string) => () => void;
 
@@ -29,6 +30,7 @@ const MODULES: Partial<Record<LayoutKey, (app: App) => Promise<Installer>>> = {
 
 /** Starts the shell's layout behaviors for one open vault. Returns the function that removes them all. */
 export function installShellSkin(app: App): () => void {
+  markVaultOpened();
   const offs: (() => void)[] = [];
   for (const key of Object.keys(MODULES) as LayoutKey[]) offs.push(watchModule(app, key, MODULES[key]!));
   // The vault title is shown by a theme token, not a layout option, so it mounts while any option is on.

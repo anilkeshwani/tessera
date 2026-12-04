@@ -87,8 +87,9 @@
 .md-view .cm-line { padding: 0 2px; }
 .md-view .cm-cursor, .md-view .cm-dropCursor { border-left: 2px solid var(--text-accent); }
 .md-view .cm-selectionBackground,
-.md-view .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
-.md-view .cm-content ::selection { background: var(--text-selection) !important; }
+.md-view .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--text-selection) !important; }
+/* No !important: inside lines CodeMirror hides the native selection so only its drawn layer paints. */
+.md-view .cm-content ::selection { background: var(--text-selection); }
 .md-view .cm-selectionMatch { background: var(--accent-soft); border-radius: var(--radius-xs); }
 .md-view .cm-searchMatch { background: var(--text-highlight); border-radius: var(--radius-xs); }
 .md-view .cm-searchMatch-selected { background: var(--accent); color: var(--on-accent); }

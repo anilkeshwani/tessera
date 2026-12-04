@@ -66,7 +66,8 @@ it('cancels theme work started before unmount', async () => {
 
 it.each(['console', 'title-page'] as const)('blocks shortcuts in editable targets and modals in %s', async (startScreen) => {
   applyLayout(mergeLayout({ startScreen }));
-  const { ui, prompt, host } = mount();
+  const { ui, prompt, host, root } = mount();
+  await vi.waitFor(() => expect(root.querySelector('.start-keys')).not.toBeNull());
   for (const tag of ['input', 'textarea', 'select', 'div']) {
     const target = document.createElement(tag);
     if (tag === 'div') target.contentEditable = 'true';
@@ -92,6 +93,7 @@ it.each(['console', 'title-page'] as const)('blocks shortcuts in editable target
 it('checks busy state before opening a prompt and holds the guard until it resolves', async () => {
   applyLayout(mergeLayout({ startScreen: 'console' }));
   const { prompt, host, root, setBusy } = mount('opening');
+  await vi.waitFor(() => expect(root.querySelector('.start-keys')).not.toBeNull());
   expect(key('n').defaultPrevented).toBe(false);
   expect(prompt).not.toHaveBeenCalled();
   setBusy(null);

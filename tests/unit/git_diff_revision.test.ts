@@ -29,7 +29,7 @@ function setup(kind: OpenDiffSpec['request']['kind'] = 'staged') {
   };
   const host = document.body.appendChild(document.createElement('div'));
   dispose = render(() => createComponent(DiffView, {
-    app: { vault: { get: () => ({}), read } } as unknown as App,
+    app: { vault: { get: () => ({}), read }, workspace: { activeLeaf: () => null }, commands: { keyLabel: () => undefined } } as unknown as App,
     store: store as unknown as GitStoreImpl,
     leaf: { viewState: () => ({ state: { spec: spec() } }) } as unknown as Leaf,
   }), host);

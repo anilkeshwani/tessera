@@ -5,9 +5,10 @@ import type { App } from '@/core/app';
 import type { EditorHandle } from '@/editor/api';
 import type { GitStore } from '../api';
 import { blameText, gitBlame, setBlameLines } from './blame';
-import { gitGutter, setGutterBase } from './extension';
+import { carriesHunks, gitGutter, gutterHunks, setGutterBase } from './extension';
 import { hunkPatch } from './hunkOps';
 import { splitLines } from './lineDiff';
+import type { NoteStats } from './noteStats';
 import { gitSettings } from './settings';
 
 const BLAME_DEBOUNCE_MS = 900;
@@ -28,7 +29,7 @@ interface Attached {
  * editor has no extension hook for features, so this reconfigures the live CodeMirror view through
  * `EditorHandle.cm`. Returns the dispose function; call it from the feature's teardown.
  */
-export function installGutter(app: App, store: GitStore): () => void {
+export function installGutter(app: App, store: GitStore, stats?: NoteStats): () => void {
   const views = new Map<EditorView, Attached>();
   let disposed = false;
 
@@ -83,13 +84,17 @@ export function installGutter(app: App, store: GitStore): () => void {
     const self = a;
     // Typing clears the blame (its lines have moved); read it again once typing pauses.
     const onEdit = EditorView.updateListener.of((u) => u.docChanged && self.blameOn && scheduleBlame(self, ed));
-    view.dispatch({ effects: StateEffect.appendConfig.of([a.gutter.of([]), a.blame.of([]), onEdit]) });
+    const onHunks = EditorView.updateListener.of((u) => {
+      if (stats && self.gutterOn && u.transactions.some(carriesHunks)) stats.set(self.path, gutterHunks(u.state));
+    });
+    view.dispatch({ effects: StateEffect.appendConfig.of([a.gutter.of([]), a.blame.of([]), onEdit, onHunks]) });
     return a;
   };
 
   const sync = (ed: EditorHandle | null) => {
     for (const [v, a] of views) if (!v.dom.isConnected) {
       clearTimeout(a.blameTimer);
+      stats?.set(a.path, null);
       views.delete(v);
     }
     if (!ed) return;
@@ -102,6 +107,7 @@ export function installGutter(app: App, store: GitStore): () => void {
     if (wantGutter !== a.gutterOn) {
       a.gutterOn = wantGutter;
       a.baseText = undefined;
+      if (!wantGutter) stats?.set(a.path, null);
       a.view.dispatch({ effects: a.gutter.reconfigure(wantGutter ? gitGutter({ stage: stage(a) }) : []) });
     }
     if (wantBlame !== a.blameOn) {

@@ -1,4 +1,5 @@
 import { createMemo, createResource, For, onCleanup, Show, type JSX } from 'solid-js';
+import { parseLayout } from '@/core/skin/layout';
 import type { App } from '@/core/app';
 import { Button } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/Icon';
@@ -6,6 +7,8 @@ import { builtinThemeMeta, type Swatch, type ThemeMode } from '@/ui/themeCatalog
 import { canOpenFolder, openFolder, THEMES_DIR } from '../shared';
 import type { ThemeController } from './controller';
 import { themeControllerReady } from './index';
+import type { CardLook } from './cardLook';
+import { loadCardLooks } from './cardPreview';
 import { LayoutSettings } from './LayoutSettings';
 import { SOURCE_LABEL, type ThemeInfo } from './themes';
 
@@ -37,23 +40,71 @@ function modeLabel(swatches?: Partial<Record<ThemeMode, Swatch>>): string | unde
   return modes.length === 2 ? 'Light and dark' : modes[0] === 'dark' ? 'Dark only' : 'Light only';
 }
 
-/** A miniature of the app drawn with a theme's own colors: sidebar, page, heading, text lines and an accent chip. */
-function Mini(props: { swatches?: Partial<Record<ThemeMode, Swatch>> }) {
-  const modes = () => (['light', 'dark'] as ThemeMode[]).filter((m) => props.swatches?.[m]);
+/** The card look drawn from a catalog swatch, shown until the theme's own tokens have been read. */
+function swatchLook(sw: Swatch): CardLook {
+  return { chrome: sw[0], side: sw[0], surface: sw[1], text: sw[2], muted: sw[2], accent: sw[3], border: sw[2], hues: [sw[3], sw[3], sw[3]], font: 'sans-serif', radius: 2, gap: 0 };
+}
+
+/**
+ * A miniature of the app drawn with a theme's own tokens: its colors, heading font, corner radius
+ * and pane gap, plus a small schematic of any signature layout the theme turns on. One half per
+ * color scheme the theme defines, cut along a diagonal when there are two.
+ */
+function Mini(props: { theme: Row | null; swatches?: Partial<Record<ThemeMode, Swatch>> }) {
+  const [looks] = createResource(
+    () => [props.theme?.load ? (props.theme as ThemeInfo) : null] as const,
+    ([t]) => loadCardLooks(t),
+  );
+  const loaded = looks;
+  const layout = () => parseLayout(props.theme?.layout);
+  const modes = createMemo<ThemeMode[]>(() => {
+    const from = props.theme?.modes?.length ? props.theme.modes : (['light', 'dark'] as ThemeMode[]);
+    return from.filter((m) => loaded()?.[m] ?? props.swatches?.[m]);
+  });
+  const lookOf = (m: ThemeMode): CardLook | undefined => loaded()?.[m] ?? (props.swatches?.[m] ? swatchLook(props.swatches[m]!) : undefined);
   return (
-    <span class="cz-mini" classList={{ 'is-split': modes().length === 2 }} aria-hidden="true">
+    <span
+      class="cz-mini"
+      classList={{ 'is-split': modes().length === 2 }}
+      data-margin={layout().margin === 'notes' ? '' : undefined}
+      data-band={layout().statusBar === 'readout' ? '' : undefined}
+      data-dots={layout().folderColor === 'on' ? '' : undefined}
+      data-focus={layout().focusTile === 'on' ? '' : undefined}
+      aria-hidden="true"
+    >
       <Show when={modes().length} fallback={<span class="cz-mini-unknown">Custom colors</span>}>
         <For each={modes()}>
           {(mode) => {
-            const sw = () => props.swatches![mode]!;
+            const l = () => lookOf(mode)!;
             return (
-              <span class="cz-swatch-half" data-mode={mode} style={{ '--sw-chrome': sw()[0], '--sw-surface': sw()[1], '--sw-text': sw()[2], '--sw-accent': sw()[3] }}>
+              <span
+                class="cz-swatch-half"
+                data-mode={mode}
+                data-tiles={l().gap > 0 ? '' : undefined}
+                style={{
+                  '--sw-chrome': l().chrome,
+                  '--sw-side': l().side,
+                  '--sw-surface': l().surface,
+                  '--sw-text': l().text,
+                  '--sw-muted': l().muted,
+                  '--sw-accent': l().accent,
+                  '--sw-border': l().border,
+                  '--sw-h1': l().hues[0],
+                  '--sw-h2': l().hues[1],
+                  '--sw-h3': l().hues[2],
+                  '--sw-font': l().font,
+                  '--sw-radius': `${l().radius}px`,
+                  '--sw-gap': `${l().gap}px`,
+                }}
+              >
                 <span class="cz-mini-side"><i /><i /><i /></span>
                 <span class="cz-mini-page">
-                  <b />
+                  <b>Aa</b>
                   <i /><i /><i />
                   <u />
                 </span>
+                <span class="cz-mini-margin"><i /><i /></span>
+                <span class="cz-mini-band"><i /><i /><i /></span>
               </span>
             );
           }}
@@ -76,7 +127,7 @@ export function ThemePicker(props: { app: App }) {
 
 /** The layout options, with the active theme's values as defaults. */
 export function ThemeLayout(props: { app: App }) {
-  return <WithController app={props.app}>{(c) => <LayoutSettings c={c} />}</WithController>;
+  return <WithController app={props.app}>{(c) => <LayoutSettings c={c} app={props.app} />}</WithController>;
 }
 
 function ThemePickerView(props: { app: App; c: ThemeController }) {
@@ -93,11 +144,28 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
     return [...by].sort((a, b) => FAMILY_ORDER.indexOf(a[0]) - FAMILY_ORDER.indexOf(b[0]));
   });
   const detail = (t: Row) => [t.description, t.author && `by ${t.author}`, t.version && `v${t.version}`].filter(Boolean).join(' · ');
-  const hover = (key: string | null) => (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') c.preview(key);
+  // A preview changes the window's own heading, deck and fonts, which moves the cards under a
+  // resting pointer. The browser then reports enter and leave events without any movement, so the
+  // preview would flip back and forth. Only real movement over a card starts a preview, and only a
+  // leave at a new position ends one.
+  let rest = { x: -1, y: -1 };
+  let shown: string | null = null;
+  const show = (key: string | null) => {
+    if (shown === key) return;
+    shown = key;
+    c.preview(key);
+  };
+  const move = (key: string) => (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse' || (e.clientX === rest.x && e.clientY === rest.y)) return;
+    rest = { x: e.clientX, y: e.clientY };
+    show(key);
+  };
+  const leave = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.clientX === rest.x && e.clientY === rest.y) return;
+    show(null);
   };
   return (
-    <div class="cz-picker" data-anchor="themes" onPointerLeave={() => c.preview(null)} onPointerCancel={() => c.preview(null)}>
+    <div class="cz-picker" data-anchor="themes" onPointerLeave={leave} onPointerCancel={() => show(null)}>
       <p class="settings-muted cz-intro">
         Hover a theme to preview it, then click to keep it. Add your own as <code>{THEMES_DIR}/Name/theme.css</code> or <code>{THEMES_DIR}/Name.css</code>.
       </p>
@@ -114,9 +182,9 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
             <div class="cz-grid" role="list">
               <For each={themes}>
                 {(t) => (
-                  <div class="cz-item" role="listitem" classList={{ 'is-active': c.active() === t.key }} data-theme-key={t.key} onPointerEnter={hover(t.key)} onPointerLeave={hover(null)}>
+                  <div class="cz-item" role="listitem" classList={{ 'is-active': c.active() === t.key }} data-theme-key={t.key} onPointerMove={move(t.key)}>
                     <button type="button" class="cz-card" aria-label={`Use theme ${t.name}`} aria-pressed={c.active() === t.key} onClick={() => c.apply(t.key)}>
-                      <Mini swatches={swatchesOf(t.key)} />
+                      <Mini theme={t.key ? t : null} swatches={swatchesOf(t.key)} />
                       <span class="cz-card-head">
                         <span class="cz-card-name">{t.name}</span>
                         <Show when={c.active() === t.key}>

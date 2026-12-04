@@ -222,7 +222,7 @@ body.is-mobile .cz-item .setting-row {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--font-size-ui-xs, 11px);
 }
 
@@ -285,6 +285,7 @@ body.is-mobile .cz-item .setting-row {
 }
 
 .cz-mini-side i {
+  position: relative;
   display: block;
   height: 4px;
   border-radius: 2px;
@@ -305,10 +306,10 @@ body.is-mobile .cz-item .setting-row {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 9px 8px;
-  border-radius: var(--radius-row, 6px) var(--radius-row, 6px) 0 0;
+  padding: 7px 8px;
+  border-radius: var(--sw-radius) var(--sw-radius) 0 0;
   background: var(--sw-surface);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sw-text) 10%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sw-border) 70%, transparent);
 }
 
 .cz-mini-page::after {
@@ -318,16 +319,16 @@ body.is-mobile .cz-item .setting-row {
   right: 8px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: calc(var(--sw-radius) * 3);
   background: var(--sw-accent);
 }
 
 .cz-mini-page b {
   display: block;
-  width: 52%;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--sw-text);
+  height: 12px;
+  color: var(--sw-text);
+  font: 400 12px/12px var(--sw-font);
+  letter-spacing: 0;
 }
 
 .cz-mini-page i {
@@ -349,6 +350,176 @@ body.is-mobile .cz-item .setting-row {
   display: block;
   width: 30px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: calc(var(--sw-radius) * 1.5);
   background: var(--sw-accent);
+}
+
+.cz-mini-margin,
+.cz-mini-band {
+  display: none;
+}
+
+/* Signature layouts, drawn from the theme's own layout options. */
+
+/* Margin notes: a ruled column of small italic-looking lines beside the text. */
+.cz-mini[data-margin] .cz-mini-page {
+  padding-right: 34%;
+}
+
+.cz-mini[data-margin] .cz-mini-page::after {
+  display: none;
+}
+
+.cz-mini[data-margin] .cz-mini-page i {
+  width: 100%;
+}
+
+.cz-mini[data-margin] .cz-mini-margin {
+  position: absolute;
+  top: 22px;
+  right: 14px;
+  width: 24%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 5px;
+  border-left: 1px solid var(--sw-border);
+}
+
+.cz-mini[data-margin] .cz-mini-margin i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--sw-accent) 60%, var(--sw-muted));
+}
+
+.cz-mini[data-margin] .cz-mini-margin i:last-child {
+  width: 70%;
+}
+
+/* Readout band: a strip of cells along the bottom, the last one lit. */
+.cz-mini[data-band] .cz-mini-page {
+  bottom: 12px;
+  border-radius: var(--sw-radius);
+}
+
+.cz-mini[data-band] .cz-mini-band {
+  position: absolute;
+  inset: auto 0 0;
+  height: 9px;
+  display: flex;
+  gap: 1px;
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--sw-text) 14%, var(--sw-chrome));
+}
+
+.cz-mini[data-band] .cz-mini-band i {
+  display: block;
+  width: 14%;
+  height: 3px;
+  background: color-mix(in srgb, var(--sw-text) 45%, transparent);
+}
+
+.cz-mini[data-band] .cz-mini-band i:last-child {
+  background: var(--sw-accent);
+}
+
+/* Focus tile and folder dots mark rows in the sidebar sketch. */
+.cz-mini[data-focus] .cz-mini-side i:first-child::before,
+.cz-mini[data-dots] .cz-mini-side i::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--sw-accent);
+}
+
+.cz-mini[data-dots] .cz-mini-side i:nth-child(1)::before {
+  background: var(--sw-h1);
+}
+
+.cz-mini[data-dots] .cz-mini-side i:nth-child(2)::before {
+  background: var(--sw-h2);
+}
+
+.cz-mini[data-dots] .cz-mini-side i:nth-child(3)::before {
+  background: var(--sw-h3);
+}
+
+.cz-mini[data-dots] .cz-mini-side,
+.cz-mini[data-focus] .cz-mini-side {
+  left: 14px;
+}
+
+/* Tiles on grout: the sidebar and the page are separate rounded tiles with a gap between them. */
+.cz-swatch-half[data-tiles] .cz-mini-side {
+  top: var(--sw-gap);
+  bottom: var(--sw-gap);
+  left: var(--sw-gap);
+  width: calc(26% - var(--sw-gap));
+  padding: 10px 6px 0 12px;
+  border-radius: var(--sw-radius);
+  background: var(--sw-side);
+}
+
+.cz-swatch-half[data-tiles] .cz-mini-page {
+  inset: var(--sw-gap) var(--sw-gap) var(--sw-gap) calc(26% + var(--sw-gap));
+  border-radius: var(--sw-radius);
+  box-shadow: none;
+}
+
+.cz-mini[data-band] .cz-swatch-half[data-tiles] .cz-mini-page {
+  bottom: calc(var(--sw-gap) + 9px);
+}
+
+/* Colors by folder: one line per top-level folder, with its color and a select to change it. */
+.cz-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cz-folder-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--hit-target-l);
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--bg-secondary);
+  color: var(--text-normal);
+}
+
+.cz-folder-dot {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-xs);
+}
+
+.cz-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-folder-reset:disabled {
+  visibility: hidden;
+}
+
+.cz-folder-empty {
+  margin: 0;
+}
+
+.settings-tab .cz-folder-item .select-wrap .select {
+  width: 160px;
 }

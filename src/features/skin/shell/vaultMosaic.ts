@@ -1,20 +1,21 @@
 import type { App } from '@/core/app';
 import { getVaultHost } from '@/platform/host';
+import { assignFolderColors, GLAZE_COUNT, parsePins, type GlazePins } from '@/features/skin/panes/glaze';
 
 /**
  * Per-vault summary for the mosaic start screen, which shows before any vault is open. It holds
- * counts only: notes per top-level folder (folders by sorted position, never by name) split into
- * recency buckets. No note or folder name is stored, because the start screen is visible before a
- * vault is chosen.
+ * numbers only: notes per top-level folder split into recency buckets, plus the folder's glaze
+ * (the explorer's folder color, pins included). No note or folder name is stored, because the start
+ * screen is visible before a vault is chosen.
  */
 export interface VaultSummary {
-  v: 1;
+  v: 2;
   /** When the summary was written, ms since epoch. */
   at: number;
   /** Notes in the vault. */
   total: number;
-  /** One entry per top-level group, root notes first: [this week, this month, older] counts. */
-  groups: [number, number, number][];
+  /** One entry per top-level group, root notes first: [this week, this month, older] counts, then the glaze 1..9 (0 for root notes, which the explorer leaves uncolored). */
+  groups: [number, number, number, number][];
 }
 
 const KEY = 'tessera:vault-mosaic:';
@@ -25,7 +26,15 @@ export const MAX_TILES = 240;
 const MAX_GROUPS = 500;
 const MAX_NOTES = 10_000_000;
 
-export function summarizeNotes(notes: Iterable<{ path: string; mtime: number }>, now = Date.now()): VaultSummary {
+/** The key of the pinned folder colors in per-vault settings; the same as `PINS_KEY` in panes/folderColorState.ts, which this file cannot import without loading the panes stylesheet. */
+const PINS_KEY = 'folder-colors';
+
+/**
+ * `colors` maps every top-level folder of the vault (empty ones too, since the explorer counts them)
+ * to its glaze, as `assignFolderColors` computes it. Without it the folders that hold notes are
+ * assigned on their own, which matches the explorer unless the vault has note-free folders or pins.
+ */
+export function summarizeNotes(notes: Iterable<{ path: string; mtime: number }>, now = Date.now(), colors?: GlazePins): VaultSummary {
   const byGroup = new Map<string, [number, number, number]>();
   let total = 0;
   for (const n of notes) {
@@ -38,13 +47,16 @@ export function summarizeNotes(notes: Iterable<{ path: string; mtime: number }>,
     const age = now - n.mtime;
     g[age < 7 * DAY ? 0 : age < 30 * DAY ? 1 : 2]++;
   }
-  const groups = [...byGroup.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b))).map((k) => byGroup.get(k)!);
-  return { v: 1, at: now, total, groups };
+  const glazes = colors ?? assignFolderColors([...byGroup.keys()].filter((k) => k !== ''));
+  const groups = [...byGroup.keys()]
+    .sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)))
+    .map((k): [number, number, number, number] => [...byGroup.get(k)!, k === '' ? 0 : (glazes[k] ?? 1)]);
+  return { v: 2, at: now, total, groups };
 }
 
 export interface Tile {
-  /** Index into the folder colors. */
-  group: number;
+  /** Glaze 1..9 of the note's top-level folder, 0 for a root note. */
+  glaze: number;
   /** 0 this week (brightest), 1 this month, 2 older. */
   age: 0 | 1 | 2;
 }
@@ -72,7 +84,7 @@ export function mosaicTiles(s: VaultSummary, max = MAX_TILES): Tile[] {
       // Position within the group, mapped back to the bucket it falls in at full size.
       const at = ((i + 0.5) / k) * n;
       const age = at < buckets[0] ? 0 : at < buckets[0] + buckets[1] ? 1 : 2;
-      out.push({ group, age });
+      out.push({ glaze: buckets[3], age });
     }
   }
   return out;
@@ -96,15 +108,15 @@ export function readVaultSummary(id: string, store: Storage = localStorage): Vau
     const raw = JSON.parse(store.getItem(KEY + id) ?? 'null') as unknown;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const r = raw as Record<string, unknown>;
-    if (r.v !== 1 || !Array.isArray(r.groups) || r.groups.length > MAX_GROUPS || !Number.isSafeInteger(r.at)) return null;
-    const groups: [number, number, number][] = [];
+    if (r.v !== 2 || !Array.isArray(r.groups) || r.groups.length > MAX_GROUPS || !Number.isSafeInteger(r.at)) return null;
+    const groups: [number, number, number, number][] = [];
     for (const g of r.groups as unknown[]) {
-      if (!Array.isArray(g) || g.length !== 3 || !g.every(isCount)) return null;
-      groups.push([g[0], g[1], g[2]]);
+      if (!Array.isArray(g) || g.length !== 4 || !g.every(isCount) || g[3] > GLAZE_COUNT) return null;
+      groups.push([g[0], g[1], g[2], g[3]]);
     }
     const total = groups.reduce((a, g) => a + g[0] + g[1] + g[2], 0);
     if (total > MAX_NOTES || r.total !== total) return null;
-    return { v: 1, at: r.at as number, total, groups };
+    return { v: 2, at: r.at as number, total, groups };
   } catch {
     return null;
   }
@@ -126,7 +138,9 @@ export function installVaultSummaryWriter(app: App, value: string, id: string | 
     const notes = app.vault.files().filter((f) => f.ext === 'md').map((f) => ({ path: f.path, mtime: f.stat.mtime }));
     if (!notes.length) return;
     try {
-      localStorage.setItem(KEY + id, JSON.stringify(summarizeNotes(notes)));
+      const folders = app.vault.childrenOf('').filter((e) => e.isFolder).map((e) => e.path);
+      const pins = parsePins(app.settings.data(PINS_KEY, {}));
+      localStorage.setItem(KEY + id, JSON.stringify(summarizeNotes(notes, Date.now(), assignFolderColors(folders, pins))));
     } catch {
       // Storage full or blocked: the start screen falls back to the plain list.
     }
@@ -164,7 +178,7 @@ export function decorateStartScreen(panel: HTMLElement, layout: string = 'mosaic
           grid.style.setProperty('--mosaic-rows', String(rows));
           for (const t of tiles) {
             const i = document.createElement('i');
-            i.dataset.g = String(t.group % 8);
+            i.dataset.g = String(t.glaze);
             i.dataset.age = String(t.age);
             grid.append(i);
           }

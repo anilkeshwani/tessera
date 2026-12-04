@@ -5,6 +5,14 @@
   "tessera": {
     "modes": ["light", "dark"],
     "fonts": ["Instrument Sans", "Commit Mono"],
+    "accentLabel": "Signal color",
+    "accents": [
+      { "name": "Rose", "color": "#ff5fa8" },
+      { "name": "Vermilion", "color": "#ff6947" },
+      { "name": "Green", "color": "#4ade91" },
+      { "name": "Sky", "color": "#47bfff" },
+      { "name": "Violet", "color": "#a55cff" }
+    ],
     "layout": {
       "ribbon": "hidden",
       "focusTile": "on",

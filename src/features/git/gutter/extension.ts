@@ -1,4 +1,4 @@
-import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { StateEffect, StateField, type EditorState, type Extension, type Transaction } from '@codemirror/state';
 import { Decoration, EditorView, gutter, GutterMarker, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { revertReplacement } from './hunkOps';
 import { diffLines, hunkKind, splitLines, type HunkKind, type LineHunk } from './lineDiff';
@@ -227,6 +227,9 @@ export function gitGutter(actions: GutterActions = {}): Extension {
 
 /** Gives the gutter its index text (null when the file is not in the index). */
 export const setGutterBase = (text: string | null) => setBase.of(text);
+
+/** True when the transaction delivers a freshly computed hunk list. */
+export const carriesHunks = (tr: Transaction): boolean => tr.effects.some((e) => e.is(setHunks));
 
 export function gutterHunks(state: EditorState): LineHunk[] {
   return state.field(gutterField, false)?.hunks.map((p) => p.hunk) ?? [];

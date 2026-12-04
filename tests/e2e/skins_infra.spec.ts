@@ -76,7 +76,7 @@ test.describe('skins', () => {
     await expect.poll(() => layoutAttrs(page)).toMatchObject({ margin: 'notes' });
     await page.evaluate(() => window.__tessera!.ui.openSettings('appearance'));
     const select = page.locator('[data-layout-option="margin"] select');
-    await expect(select.locator('option').first()).toHaveText('Theme default (currently notes)');
+    await expect(select.locator('option').first()).toHaveText('Default (notes)');
     await select.selectOption('off');
     await expect.poll(() => layoutAttrs(page)).not.toHaveProperty('margin');
     await select.selectOption('');

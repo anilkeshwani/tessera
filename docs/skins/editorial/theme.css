@@ -138,9 +138,30 @@
   --props-pill-padding: 0;
   --props-tag-prefix: '#';
   --props-pill-x-display: none;
+  /* palette */
   --palette-query-size: 24px;
   --palette-query-height: 64px;
+  --palette-query-font: var(--font-text);
+  --palette-query-pad-start: var(--space-5);
   --palette-leader-color: var(--border-strong);
+  --palette-tabs-display: none;
+  --palette-chip-display: inline-flex;
+  --palette-chip-order: 1;
+  --palette-chip-margin: 0 var(--space-5) 0 var(--space-2);
+  --palette-chip-bg: transparent;
+  --palette-chip-color: var(--text-muted);
+  --palette-chip-weight: var(--font-weight-normal);
+  --palette-chip-size: var(--font-size-ui-xs);
+  --palette-head-font: var(--font-text);
+  --palette-head-style: italic;
+  --palette-head-size: 14px;
+  --palette-head-weight: 400;
+  --palette-head-color: var(--text-muted);
+  --palette-head-inset: calc(var(--space-1-5) + var(--space-5));
+  --palette-category-color: var(--text-muted);
+  --palette-match-color: var(--accent);
+  --palette-count-order: 2;
+  --palette-count-margin: 0 0 0 auto;
   /* Properties as a flush ruled block: no type icons, short label column, tags inline. */
   --props-icon-display: none;
   --props-row-columns: minmax(64px, 84px) minmax(0, 1fr);
@@ -152,6 +173,56 @@
   --props-key-width: 84px;
   --props-name-color: var(--text-muted);
   --props-pill-border: 0 solid transparent;
+
+
+  /* settings */
+  --settings-close-align: flex-start;
+  --settings-head-rule: 0 solid transparent;
+  --settings-title-font: var(--font-text-default);
+  --settings-title-size: 34px;
+  --settings-title-weight: 400;
+  --settings-title-tracking: -0.012em;
+  --settings-deck-display: block;
+  --settings-deck-font: var(--font-text-default);
+  --settings-deck-size: 16.5px;
+  --settings-deck-style: italic;
+  --settings-section-font: var(--font-text-default);
+  --settings-section-style: italic;
+  --settings-section-size: 15.5px;
+  --settings-section-weight: 400;
+  --settings-section-color: var(--text-muted);
+  --section-header-rule: var(--border-width) solid var(--border-strong);
+  --section-header-pad: 6px;
+  --settings-nav-font: var(--font-text-default);
+  --settings-nav-size: 15.5px;
+  --settings-nav-icon-display: none;
+  --settings-nav-indent: 14px;
+  --settings-nav-label-font: var(--font-text-default);
+  --settings-nav-label-style: italic;
+  --settings-nav-mark: var(--accent);
+  --settings-field-font: var(--font-text-default);
+  --settings-seg-bg: transparent;
+  --settings-seg-border: var(--border-width) solid var(--border-strong);
+  --settings-seg-radius: var(--radius-s);
+  --settings-seg-active-bg: var(--text-normal);
+  --settings-seg-active-text: var(--bg-primary);
+  --swatch-radius: var(--radius-xs);
+  --swatch-gap: 12px;
+  --swatch-label-display: block;
+  --toggle-width: 36px;
+  --toggle-height: 20px;
+  --toggle-radius: 3px;
+  --toggle-knob-size: 14px;
+  --toggle-knob-radius: 2px;
+  --toggle-off-bg: var(--border-strong);
+  --toggle-off-knob: var(--bg-elevated);
+  --toggle-on-bg: var(--text-normal);
+  --toggle-on-knob: var(--bg-primary);
+
+  /* calendar */
+  --cal-cell-radius: var(--radius-pill);
+  --cal-dot-radius: 50%;
+  --cal-chip-radius: var(--radius-pill);
 }
 
 .theme-light {
@@ -167,7 +238,7 @@
   --text-normal: #1e1d1b;
   --text-muted: #4f4c46;
   --text-faint: #5f5b53;
-  --text-accent: #2a3ca6;
+  --text-accent: var(--accent-link, #2a3ca6);
   --text-error: #a3332a;
   --text-success: #28673a;
   --text-warning: #825000;
@@ -244,7 +315,7 @@
   --text-normal: #ebe8e1;
   --text-muted: #c0bcb3;
   --text-faint: #c0bcb3;
-  --text-accent: #abb8ff;
+  --text-accent: var(--accent-link, #abb8ff);
   --text-error: #ffa59b;
   --text-success: #8fcb9e;
   --text-warning: #e1b761;

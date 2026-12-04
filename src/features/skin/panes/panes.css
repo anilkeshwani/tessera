@@ -339,3 +339,24 @@
   box-shadow: var(--focus-ring);
   outline: none;
 }
+
+/* Replace preview rows: the context still ends at the hit column, and the struck-out text and its
+   replacement share that column. */
+[data-layout-search-results='concordance'] .sr.is-concordance .rp-match .sr-match-line {
+  /* Context keeps a little room on both sides and the hit column never takes more than 40% of a narrow pane. */
+  grid-template-columns:
+    minmax(2em, 1fr)
+    min(max(var(--sr-concordance-hit-min), calc(var(--sr-hit-ch, 8) * 0.95ch)), var(--sr-concordance-hit-max), 40%)
+    minmax(2em, 1.25fr) var(--sr-concordance-num);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .rp-match .sr-snip-num {
+  color: var(--text-muted);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-hit.rp-hit {
+  display: inline-flex;
+  /* Fills its column exactly, so the struck-out text and its replacement ellipsize inside it. */
+  justify-self: stretch;
+  font-weight: var(--font-weight-normal, normal);
+}

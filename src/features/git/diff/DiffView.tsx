@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type JSX } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { buildHunkPatch, buildLinesPatch, parsePatch } from '@/core/git/patch';
 import type { DiffLine, FileDiff } from '@/core/git/patchTypes';
@@ -9,7 +9,9 @@ import { VirtualList, type VirtualListHandle } from '@/ui/primitives/VirtualList
 import { gitError, type OpenDiffSpec } from '../api';
 import type { GitStoreImpl } from '../store';
 import { codeHtml, highlightFile, type FileSpans } from './highlight';
+import { describeSides, diffSides, emptyDiff } from './labels';
 import { buildRows, changeStarts, displayPath, hunkEmphasis, type HunkEmphasis, type Layout, type Row } from './model';
+import { registerDiffNav } from './navigation';
 import { specOf } from './open';
 import { layoutValue, watchLayout } from '@/core/skin/layout';
 
@@ -508,19 +510,54 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
     return !!s && s.f === f && s.keys.has(lineKey(h, l));
   };
 
-  // Navigation.
+  // Navigation. F7 keeps its own position, so it moves on even when the diff is too short to scroll.
+  const [cursor, setCursor] = createSignal(-1);
+  let expectedTop = -1;
   const scrollToRow = (i: number) => {
     if (!list || i < 0) return;
     list.element.scrollTop = Math.max(0, tops()[i] - FILE_H - LINE_H * 2);
-    setScrollTop(list.element.scrollTop);
+    expectedTop = list.element.scrollTop;
+    setScrollTop(expectedTop);
   };
+  const onListScroll = (t: number) => {
+    setScrollTop(t);
+    if (Math.abs(t - expectedTop) > 1) setCursor(-1);
+  };
+  createEffect(on(changes, () => setCursor(-1)));
   const currentRow = () => rowAt(scrollTop() + FILE_H + LINE_H * 2 + 1);
   const nextChange = (dir: 1 | -1) => {
     const cs = changes();
     if (!cs.length) return;
-    const cur = currentRow();
-    const target = dir > 0 ? cs.find((c) => c > cur) ?? cs[0] : [...cs].reverse().find((c) => c < cur) ?? cs[cs.length - 1];
-    scrollToRow(target);
+    let i = cursor();
+    if (i < 0 || i >= cs.length) {
+      const cur = currentRow();
+      i = dir > 0 ? cs.findIndex((c) => c > cur) : cs.findLastIndex((c) => c < cur);
+      if (i < 0) i = dir > 0 ? 0 : cs.length - 1;
+    } else i = (i + dir + cs.length) % cs.length;
+    setCursor(i);
+    scrollToRow(cs[i]);
+  };
+  /** Rows of the change the cursor is on: from its first row to the last row of the block. */
+  const currentBlock = createMemo(() => {
+    const start = changes()[cursor()];
+    if (start === undefined) return null;
+    const rs = rows();
+    const fs = files();
+    let end = start;
+    const changed = (r: Row) => {
+      if (r.k === 'line') return fs[r.f].hunks[r.h].lines[r.l].kind !== 'context';
+      if (r.k === 'split') {
+        const lines = fs[r.f].hunks[r.h].lines;
+        return (r.left >= 0 && lines[r.left].kind !== 'context') || (r.right >= 0 && lines[r.right].kind !== 'context');
+      }
+      return false;
+    };
+    while (end + 1 < rs.length && changed(rs[end + 1])) end++;
+    return { from: start, to: end };
+  });
+  const isCurrent = (index: number) => {
+    const b = currentBlock();
+    return !!b && index >= b.from && index <= b.to;
   };
   const nextFile = (dir: 1 | -1) => {
     const fr = fileRow();
@@ -564,11 +601,17 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       }),
     );
 
+  onMount(() => {
+    if (app.workspace.activeLeaf() === props.leaf) root.focus({ preventScroll: true });
+  });
+
+  /** A button label with the key now bound to the command. */
+  const keyed = (text: string, id: string, fallback: string) => `${text} (${app.commands.keyLabel(id) ?? fallback})`;
+
+  onCleanup(registerDiffNav(props.leaf, { change: nextChange }));
+
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'F7') {
-      e.preventDefault();
-      nextChange(e.shiftKey ? -1 : 1);
-    } else if (e.key === 'Escape' && selection()) {
+    if (e.key === 'Escape' && selection()) {
       e.stopPropagation();
       setSelection(null);
     }
@@ -606,7 +649,7 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
   const UnifiedLine = (p: { row: Extract<Row, { k: 'line' }>; index: number }) => {
     const l = () => lineOf(p.row.f, p.row.h, p.row.l)!;
     return (
-      <div class={`gd-line ${lineClass(p.row.f, p.row.h, p.row.l, l())}`} onDblClick={() => openFileAt(p.row.f, l().newLine ?? l().oldLine)}>
+      <div class={`gd-line ${lineClass(p.row.f, p.row.h, p.row.l, l())}`} classList={{ 'is-current': isCurrent(p.index) }} onDblClick={() => openFileAt(p.row.f, l().newLine ?? l().oldLine)}>
         <span class="gd-gutter" onMouseDown={(e) => onGutterDown(e, p.index)} onMouseEnter={() => onGutterEnter(p.index)}>
           <span class="gd-num">{l().oldLine ?? ''}</span>
           <span class="gd-num">{l().newLine ?? ''}</span>
@@ -623,7 +666,7 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       {(() => {
         const l = () => lineOf(p.f, p.h, p.li)!;
         return (
-          <div class={`gd-cell gd-${p.side} ${lineClass(p.f, p.h, p.li, l())}`} onDblClick={() => openFileAt(p.f, l().newLine ?? null)}>
+          <div class={`gd-cell gd-${p.side} ${lineClass(p.f, p.h, p.li, l())}`} classList={{ 'is-current': isCurrent(p.index) }} onDblClick={() => openFileAt(p.f, l().newLine ?? null)}>
             <span class="gd-gutter" onMouseDown={(e) => onGutterDown(e, p.index)} onMouseEnter={() => onGutterEnter(p.index)}>
               <span class="gd-num">{p.side === 'left' ? l().oldLine ?? '' : l().newLine ?? ''}</span>
               <span class="gd-sign">{sign(l())}</span>
@@ -678,11 +721,13 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
         <Show when={file().binary}>
           <span class="gd-tag">Binary</span>
         </Show>
-        <span class="gd-counts">
-          <span class="gd-count-add">+{file().additions}</span>
-          <span class="gd-count-del">−{file().deletions}</span>
-        </span>
-        <Bar add={file().additions} del={file().deletions} />
+        <Show when={!file().binary}>
+          <span class="gd-counts">
+            <span class="gd-count-add">+{file().additions}</span>
+            <span class="gd-count-del">−{file().deletions}</span>
+          </span>
+          <Bar add={file().additions} del={file().deletions} />
+        </Show>
         <IconButton icon="file-text" label={outside() ? 'Outside the vault' : 'Open file'} size={14} class="gd-file-open" disabled={!file().newPath || outside()} onClick={() => openFileAt(p.f)} />
       </div>
     );
@@ -702,15 +747,15 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
             <Show
               when={kind() === 'worktree'}
               fallback={
-                <button type="button" class="gd-hunk-btn" onClick={() => void hunkAction(p.row.f, p.row.h, 'unstage')}>
+                <button type="button" class="gd-hunk-btn" title="Move this hunk back out of the index" onClick={() => void hunkAction(p.row.f, p.row.h, 'unstage')}>
                   Unstage hunk
                 </button>
               }
             >
-              <button type="button" class="gd-hunk-btn" onClick={() => void hunkAction(p.row.f, p.row.h, 'discard')}>
+              <button type="button" class="gd-hunk-btn" title="Return this hunk to its staged or committed text" onClick={() => void hunkAction(p.row.f, p.row.h, 'discard')}>
                 Discard hunk
               </button>
-              <button type="button" class="gd-hunk-btn is-primary" onClick={() => void hunkAction(p.row.f, p.row.h, 'stage')}>
+              <button type="button" class="gd-hunk-btn is-primary" title="Add this hunk to the index" onClick={() => void hunkAction(p.row.f, p.row.h, 'stage')}>
                 Stage hunk
               </button>
             </Show>
@@ -790,12 +835,37 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       <span class="gd-measure" ref={measure} aria-hidden="true">
         0000000000
       </span>
+      <Show when={spec()}>
+        {(sp) => {
+          const sides = () => diffSides(sp().request);
+          return (
+            <div class="gd-sides" role="group" aria-label={describeSides(sp().request)} data-testid="git-diff-sides">
+              <span class="gd-sides-label">Comparing</span>
+              <span class="gd-side gd-side-from" title="Left side: the removed lines">
+                <span class="gd-side-mark" aria-hidden="true">−</span>
+                {sides().from}
+              </span>
+              <Icon name="arrow-right" size={12} class="gd-side-arrow" />
+              <span class="gd-side gd-side-to" title="Right side: the added lines">
+                <span class="gd-side-mark" aria-hidden="true">+</span>
+                {sides().to}
+              </span>
+              <span class="gd-sides-scope">{sides().scope}</span>
+              <Show when={!actions()}>
+                <span class="gd-sides-ro">Read only</span>
+              </Show>
+            </div>
+          );
+        }}
+      </Show>
       <div class="gd-toolbar">
         <span class="gd-summary">
           <Show when={data()} fallback={loading() ? 'Reading changes...' : ''}>
-            {totals().n} file{totals().n === 1 ? '' : 's'} changed
-            <span class="gd-count-add">+{totals().add}</span>
-            <span class="gd-count-del">−{totals().del}</span>
+            <Show when={totals().n} fallback="No files changed">
+              {totals().n} file{totals().n === 1 ? '' : 's'} changed
+              <span class="gd-count-add">+{totals().add}</span>
+              <span class="gd-count-del">−{totals().del}</span>
+            </Show>
           </Show>
         </span>
         <Show when={actions() && selChanged() > 0}>
@@ -820,8 +890,12 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
           </span>
         </Show>
         <span class="gd-toolbar-fill" />
-        <IconButton icon="arrow-up" label="Previous change (Shift+F7)" size={16} onClick={() => nextChange(-1)} disabled={!changes().length} />
-        <IconButton icon="arrow-down" label="Next change (F7)" size={16} onClick={() => nextChange(1)} disabled={!changes().length} />
+        <span class="gd-changepos" role="status" aria-live="polite">
+          <Show when={cursor() >= 0}>{`Change ${cursor() + 1} of ${changes().length}`}</Show>
+        </span>
+        <IconButton icon="arrow-up" label={keyed('Previous change', 'git:previous-change', 'Shift+F7')} size={16} onClick={() => nextChange(-1)} disabled={!changes().length} />
+        <IconButton icon="arrow-down" label={keyed('Next change', 'git:next-change', 'F7')} size={16} onClick={() => nextChange(1)} disabled={!changes().length} />
+        <span class="gd-sep" />
         <IconButton icon="chevron-up" label="Previous file" size={16} onClick={() => nextFile(-1)} disabled={totals().n < 2} />
         <IconButton icon="chevron-down" label="Next file" size={16} onClick={() => nextFile(1)} disabled={totals().n < 2} />
         <span class="gd-sep" />
@@ -854,7 +928,13 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
             <div class="gd-state">
               <Show when={!loading()} fallback={<div class="ps-spinner" />}>
                 <Icon name="check" size={24} />
-                <div>No changes</div>
+                <div class="gd-state-title">{emptyDiff(spec()?.request ?? { kind: 'head' }).title}</div>
+                <div class="gd-state-hint">{emptyDiff(spec()?.request ?? { kind: 'head' }).hint}</div>
+                <Show when={kind() === 'worktree' || kind() === 'staged' || kind() === 'head'}>
+                  <button type="button" class="btn btn-default gd-state-action" onClick={() => app.workspace.revealPane('git')}>
+                    Open source control
+                  </button>
+                </Show>
               </Show>
             </div>
           }
@@ -865,7 +945,7 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
             class="gd-list"
             overscan={12}
             ref={attachList}
-            onScroll={(t) => setScrollTop(t)}
+            onScroll={onListScroll}
             overlay={stickyLayer}
             aria-label="Diff"
           >

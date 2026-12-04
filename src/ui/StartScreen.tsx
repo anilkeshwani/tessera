@@ -1,22 +1,11 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
-import { layoutValue, watchLayout } from '@/core/skin/layout';
-import { isEditableElement } from '@/core/keybindings/context';
-import { platform } from '@/platform/platform';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
-import { Icon } from './Icon';
 import { Button, IconButton } from './primitives/controls';
 import type { UiImpl } from './primitives/ui';
 import { TesseraMark } from './shell/Mark';
 
-declare const __APP_VERSION__: string | undefined;
-
-/**
- * Time from page load to the first start screen, kept for the readout of the console layout. A start
- * screen that first appears long after launch (the user opened a vault, then switched) has no
- * launch figure to show.
- */
-let launchMs: number | null | undefined;
-const LAUNCH_WINDOW_MS = 15_000;
+/** Page time of the first start screen, for the readout of the console layout (see `startScreenSkin.ts`). */
+let launchAt: number | undefined;
 
 const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
@@ -27,18 +16,6 @@ function ago(ms: number): string {
   const [n, unit]: [number, Intl.RelativeTimeFormatUnit] = s < 3600 ? [s / 60, 'minute'] : s < 86400 ? [s / 3600, 'hour'] : s < 86400 * 30 ? [s / 86400, 'day'] : [s / (86400 * 30), 'month'];
   if (s >= 86400 * 365) return `Opened ${new Date(ms).toLocaleDateString()}`;
   return `Opened ${RELATIVE.format(-Math.round(n), unit)}`;
-}
-
-/** The shortcut printed on an action. Shown only by layouts that answer to the keys; hidden from assistive tech because the button carries `aria-keyshortcuts`. */
-function Keys(props: { keys: string[] }) {
-  return (
-    <>
-      <span class="start-leader" aria-hidden="true" />
-      <span class="start-keys" aria-hidden="true">
-        <For each={props.keys}>{(k) => <kbd class="start-key">{k}</kbd>}</For>
-      </span>
-    </>
-  );
 }
 
 /** Focuses `el` once it is in the document; a ref callback runs before the element is inserted. */
@@ -63,48 +40,45 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
   const disabled = () => working() || !!props.busy;
   const opening = () => vaults()?.find((v) => v.id === props.busy)?.name;
   let panel!: HTMLDivElement;
-  const [mode, setMode] = createSignal(layoutValue('startScreen'));
-  // Only the layouts that print the shortcuts on screen answer to them.
-  const shortcuts = () => mode() === 'title-page' || mode() === 'console';
-  const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0';
-  if (launchMs === undefined) launchMs = performance.now() <= LAUNCH_WINDOW_MS ? Math.round(performance.now()) : null;
-  const mod = platform.isMac ? '\u2318' : 'Ctrl';
+  launchAt ??= performance.now();
 
   onMount(() => {
     let disposed = false;
-    let generation = 0;
-    let stop: (() => void) | undefined;
-    const off = watchLayout('startScreen', (value) => {
-      const current = ++generation;
-      stop?.();
-      stop = undefined;
-      setMode(value);
-      if (value === 'standard') return;
-      void import('@/features/skin/shell/vaultMosaic').then((m) => {
-        if (current === generation) stop = m.decorateStartScreen(panel, value);
-      }).catch((err) => console.error('start screen decoration failed to load', err));
-    });
+    let stopSkin: (() => void) | undefined;
+    // The skin layouts add their own markup, so their code loads only when `<html>` names one.
+    // `data-layout-start-screen` is absent at the default, and the module checks the value itself.
+    let skinRequested = false;
+    const loadSkin = () => {
+      if (skinRequested || !document.documentElement.dataset.layoutStartScreen) return;
+      skinRequested = true;
+      void import('@/features/skin/shell/startScreenSkin')
+        .then((m) => {
+          if (disposed) return;
+          stopSkin = m.mountStartScreenSkin(panel, {
+            launchAt: launchAt!,
+            vaultCount: () => vaults()?.length,
+            blocked: () => disabled() || props.ui.hasModal(),
+            open: canPick() ? openFolder : undefined,
+            create: () => void create(),
+          });
+        })
+        .catch((err) => {
+          console.error('start screen layout failed to load', err);
+          panel.dataset.skinReady = '';
+        });
+    };
+    loadSkin();
+    window.addEventListener('tessera:layout-change', loadSkin);
     // The built-in theme of the last session, so colors and fonts match the layout. Loads after first paint.
     let cancelTheme: (() => void) | undefined;
     void import('@/features/customize/themes/startTheme')
       .then((m) => { if (!disposed) cancelTheme = m.applyStartScreenTheme(); })
       .catch((err) => console.error('start screen theme failed to load', err));
-    const onKey = (e: KeyboardEvent) => {
-      if (!shortcuts() || disabled() || props.ui.hasModal() || isEditableElement(e.target instanceof Element ? e.target : null) || e.altKey || e.defaultPrevented || !(platform.isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
-      const key = e.key.toLowerCase();
-      if (key === 'o' && !e.shiftKey && canPick()) openFolder();
-      else if (key === 'n' && !e.shiftKey) void create();
-      else return;
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey);
     onCleanup(() => {
       disposed = true;
-      generation++;
-      off();
-      stop?.();
+      window.removeEventListener('tessera:layout-change', loadSkin);
+      stopSkin?.();
       cancelTheme?.();
-      window.removeEventListener('keydown', onKey);
     });
   });
 
@@ -195,29 +169,25 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
           <TesseraMark size={56} />
           <h1 class="start-title">Tessera</h1>
           <p class="start-sub">Your notes stay plain Markdown files in a folder you choose.</p>
-          <p class="start-version">Version {version}</p>
         </header>
 
         <section class="start-actions" aria-label="Get started">
           <Show
             when={canPick()}
             fallback={
-              <Button variant="primary" class="start-primary" icon="plus" disabled={disabled()} onClick={() => void create()} aria-keyshortcuts={shortcuts() ? `${platform.isMac ? 'Meta' : 'Control'}+N` : undefined}>
+              <Button variant="primary" class="start-primary" icon="plus" disabled={disabled()} onClick={() => void create()} data-start-key="N">
                 <span class="start-action-label">Create new vault</span>
-                <Keys keys={[mod, 'N']} />
               </Button>
             }
           >
-            <Button variant="primary" class="start-primary" icon="folder-open" disabled={disabled()} onClick={openFolder} aria-keyshortcuts={shortcuts() ? `${platform.isMac ? 'Meta' : 'Control'}+O` : undefined}>
+            <Button variant="primary" class="start-primary" icon="folder-open" disabled={disabled()} onClick={openFolder} data-start-key="O">
               <span class="start-action-label">Open folder as vault</span>
-              <Keys keys={[mod, 'O']} />
             </Button>
           </Show>
           <div class="start-secondary">
             <Show when={canPick()}>
-              <Button class="start-secondary-btn" icon="plus" disabled={disabled()} onClick={() => void create()} aria-keyshortcuts={shortcuts() ? `${platform.isMac ? 'Meta' : 'Control'}+N` : undefined}>
+              <Button class="start-secondary-btn" icon="plus" disabled={disabled()} onClick={() => void create()} data-start-key="N">
                 <span class="start-action-label">Create new vault</span>
-                <Keys keys={[mod, 'N']} />
               </Button>
             </Show>
             <Button class="start-secondary-btn" icon="sparkles" disabled={disabled()} onClick={demo} data-testid="create-demo">
@@ -230,9 +200,7 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
           <section class="start-recent" aria-labelledby="start-recent-title">
             <div class="start-recent-head">
               <h2 class="start-recent-title" id="start-recent-title"><span class="start-recent-prefix">Recent </span>vaults</h2>
-              <span class="start-hint" aria-hidden="true">{'\u2191\u2193 choose, \u21b5 open'}</span>
             </div>
-            <p class="start-lede">Each tile is a note, colored by folder. Brighter tiles changed this week.</p>
             <div class="start-list" role="group" aria-label="Recent vaults">
               <For each={vaults()}>
                 {(v, i) => (
@@ -269,31 +237,6 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
             </div>
           </section>
         </Show>
-        <dl class="start-readout">
-          <div>
-            <dt>Version</dt>
-            <dd>{version}</dd>
-          </div>
-          <Show when={launchMs !== null}>
-            <div>
-              <dt>Ready in</dt>
-              <dd>{launchMs} ms</dd>
-            </div>
-          </Show>
-          <Show when={vaults()}>
-            <div>
-              <dt>Vaults</dt>
-              <dd>{vaults()!.length}</dd>
-            </div>
-          </Show>
-        </dl>
-        <footer class="start-foot">
-          <span class="start-foot-version">Version {version}</span>
-          <span class="start-note">
-            <Icon name="info" size={14} />
-            Each vault is a folder of plain Markdown files.
-          </span>
-        </footer>
         <p class="start-status" role="status" aria-live="polite">
           <Show when={opening()}>Opening {opening()}…</Show>
         </p>

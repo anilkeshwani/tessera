@@ -205,6 +205,13 @@ const PALETTES: Record<string, () => Promise<{ default: string }>> = {
   mosaic: () => import('../../../../docs/skins/mosaic/theme.css?raw'),
 };
 
+/** The skins' manifests as raw text, so the accent presets load with the theme list and cost nothing at startup. */
+export const SKIN_MANIFESTS: Record<string, () => Promise<{ default: string }>> = {
+  editorial: () => import('../../../../docs/skins/editorial/manifest.json?raw'),
+  instrument: () => import('../../../../docs/skins/instrument/manifest.json?raw'),
+  mosaic: () => import('../../../../docs/skins/mosaic/manifest.json?raw'),
+};
+
 const INLINE: Record<string, string> = { paper: PAPER, contrast: CONTRAST, dusk: DUSK };
 
 export const BUILTIN_THEMES: BuiltinTheme[] = BUILTIN_THEME_META.map((m) => ({

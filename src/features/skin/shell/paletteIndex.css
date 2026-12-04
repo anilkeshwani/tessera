@@ -1,23 +1,17 @@
 @import './navChrome.css';
 
-html[data-layout-palette="index"] .sg-row-category {
-  color: var(--text-muted);
-}
+/* The index layout: commands read like a printed index, with dotted leaders from name to shortcut. */
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-input {
-  font-family: var(--font-nav, var(--font-interface));
-}
-
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-icon {
+html[data-layout-palette="index"] .palette .sg-row-icon {
   display: none;
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-text {
+html[data-layout-palette="index"] .palette .sg-row-text {
   flex: 1;
   min-width: 0;
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-title {
+html[data-layout-palette="index"] .palette .sg-row-title {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -25,28 +19,35 @@ html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder=
 }
 
 /* A flex leader preserves the fixed row geometry used by the virtual list. */
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-text::after {
+html[data-layout-palette="index"] .palette .sg-row-text::after {
   content: "";
   flex: 1 0 var(--space-6);
   align-self: center;
   min-width: var(--space-6);
   margin: 0;
-  border-bottom: var(--border-width) dotted var(--border);
+  border-bottom: var(--border-width) dotted var(--palette-leader-color);
   transform: translateY(var(--space-1));
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-note {
+/* Meta text (a note's folder, a setting's tab) sits after the leader, at the right like a page number. */
+html[data-layout-palette="index"] .palette .sg-row-note {
+  order: 2;
+  flex: none;
   max-width: 40%;
   color: var(--text-muted);
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-aside {
+html[data-layout-palette="index"] .palette .sg-row-text::after {
+  order: 1;
+}
+
+html[data-layout-palette="index"] .palette .sg-row-aside {
   justify-content: flex-end;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-aside :is(.kc, .kbd) {
+html[data-layout-palette="index"] .palette .sg-row-aside :is(.kc, .kbd) {
   min-width: 0;
   padding: 0;
   border: 0;
@@ -57,40 +58,21 @@ html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder=
   font-variant-numeric: tabular-nums;
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .kc-chord {
+html[data-layout-palette="index"] .palette .kc-chord {
   gap: var(--space-1);
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item:hover {
+html[data-layout-palette="index"] .palette .suggest-item:hover {
   background: var(--bg-hover);
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected {
+html[data-layout-palette="index"] .palette .suggest-item.is-selected {
+  position: relative;
   background: var(--row-selected);
 }
 
-:where(:root) {
-  --palette-query-size: var(--font-size-ui-large);
-  --palette-query-height: 52px;
-  --palette-leader-color: var(--border);
-  --palette-marker: var(--accent);
-}
-
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-input {
-  height: var(--palette-query-height);
-  font-size: var(--palette-query-size);
-}
-
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-text::after {
-  border-bottom-color: var(--palette-leader-color);
-}
-
 /* The selected row carries a small square in the left margin, like a cursor in a printed index. */
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected {
-  position: relative;
-}
-
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected::before {
+html[data-layout-palette="index"] .palette .suggest-item.is-selected::before {
   content: "";
   position: absolute;
   left: var(--space-2);
@@ -102,6 +84,6 @@ html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder=
   background: var(--palette-marker);
 }
 
-html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item {
+html[data-layout-palette="index"] .palette .suggest-item {
   padding-left: var(--space-5);
 }

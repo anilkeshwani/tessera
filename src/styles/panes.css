@@ -302,6 +302,12 @@
   text-overflow: ellipsis;
 }
 
+/* Search and replace rows keep room for a few letters of the folder, so a narrow pane shows "Hab…"
+   and never a clipped first letter; the note name gives way first. */
+.sr-file .ps-file-dir {
+  min-width: 3.5em;
+}
+
 /* ---------- Empty, loading and notes ---------- */
 
 .ps-empty {
@@ -561,6 +567,17 @@
 .sr-toggle.is-active {
   background: var(--row-active);
   color: var(--text-accent);
+}
+
+/* The Replace field sits under the query and reuses its box; its toggles hold icons. */
+.sr-replacewrap {
+  flex: none;
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.sr-toggle > .icon {
+  display: block;
+  margin: 0 auto;
 }
 
 /* Suggestions: recent searches and operators stacked in one scroll container. */

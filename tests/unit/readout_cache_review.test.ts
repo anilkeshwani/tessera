@@ -38,7 +38,7 @@ it('reuses vault totals on key-to-paint refreshes and invalidates them on vault 
     vault: { markdownFiles, on: on(vaultEvents), get: () => null },
     metadata: { resolvedLinks: links, on: on(metadataEvents), getCache: () => null },
     commands: { on: () => () => {} },
-    workspace: { activeFile, activeEditor: () => null, registerStatusBarItem: (item: StatusBarItem) => { items.push(item); return () => {}; } },
+    workspace: { activeFile, activeEditor: () => null, activeLeaf: () => null, registerStatusBarItem: (item: StatusBarItem) => { items.push(item); return () => {}; } },
   } as unknown as App;
   const dispose = installReadout(app);
   disposers.push(dispose);
@@ -82,4 +82,30 @@ it('reuses vault totals on key-to-paint refreshes and invalidates them on vault 
   dispose();
   expect(vaultEvents.size).toBe(0);
   expect(metadataEvents.size).toBe(0);
+});
+
+it('hides the caret and selection figures in reading view, which has neither', () => {
+  vi.useFakeTimers();
+  const items: StatusBarItem[] = [];
+  const [mode, setMode] = createSignal<'live' | 'reading'>('live');
+  const cm = { state: { selection: { main: { head: 5 }, ranges: [{ from: 0, to: 216 }] }, doc: { lineAt: () => ({ number: 3, from: 0 }) } } };
+  const app = {
+    vault: { markdownFiles: () => [], on: () => () => {}, get: () => null },
+    metadata: { resolvedLinks: new Map(), on: () => () => {}, getCache: () => null },
+    commands: { on: () => () => {} },
+    workspace: {
+      activeFile: () => 'a.md',
+      activeEditor: () => ({ cm }),
+      activeLeaf: () => ({ viewState: () => ({ state: { mode: mode() } }) }),
+      registerStatusBarItem: (item: StatusBarItem) => { items.push(item); return () => {}; },
+    },
+  } as unknown as App;
+  disposers.push(installReadout(app));
+  const host = document.createElement('div');
+  document.body.append(host);
+  disposers.push(render(items.find((item) => item.id === 'readout:selection')!.component, host));
+  expect(host.textContent).toContain('selected 216');
+  setMode('reading');
+  vi.advanceTimersByTime(300);
+  expect(host.textContent).toBe('');
 });

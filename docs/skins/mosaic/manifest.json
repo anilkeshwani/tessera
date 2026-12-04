@@ -5,6 +5,16 @@
   "tessera": {
     "modes": ["light", "dark"],
     "fonts": ["Figtree", "Bricolage Grotesque", "JetBrains Mono"],
+    "accentLabel": "Accent glaze",
+    "accents": [
+      { "name": "Slate", "color": "#5a6772" },
+      { "name": "Verdigris", "color": "#1c7e79" },
+      { "name": "Celadon", "color": "#4f8a6d" },
+      { "name": "Ochre", "color": "#a26f12" },
+      { "name": "Oxblood", "color": "#a2393f" },
+      { "name": "Aubergine", "color": "#6f4c8f" },
+      { "name": "Rose", "color": "#b0506f" }
+    ],
     "layout": {
       "folderColor": "on",
       "graphNodes": "square",

@@ -1,20 +1,12 @@
-import { Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
-import type { Command } from '@/core/commands';
-import { fuzzy } from '@/ui/primitives/fuzzy';
-import { Icon } from '@/ui/Icon';
-import { KeyCombo } from '@/ui/KeyCombo';
-import { SuggestRow } from './suggestRows';
+import { onCleanup } from 'solid-js';
+import type { ModalHandle } from '@/ui/api';
+import type { KeyLike } from './palette/types';
+import type { ScopeId } from './palette/scopes';
 
 interface PaletteData {
   pinned: string[];
   recent: string[];
-}
-
-interface Item {
-  cmd: Command;
-  ranges?: [number, number][];
-  pinned: boolean;
 }
 
 export function paletteData(app: App): PaletteData {
@@ -22,65 +14,77 @@ export function paletteData(app: App): PaletteData {
   return { pinned: d.pinned ?? [], recent: d.recent ?? [] };
 }
 
-export function openCommandPalette(app: App): void {
-  const data = paletteData(app);
-  const available = app.commands.available();
-  const pinned = new Set(data.pinned);
-  const recentRank = new Map(data.recent.map((id, i) => [id, i]));
+type PaletteModule = typeof import('./palette/openPalette');
+let loaded: PaletteModule | null = null;
+let shell: ModalHandle | null = null;
 
-  const items = (query: string): Item[] => {
-    const q = query.trim();
-    if (!q) {
-      const rank = (c: Command) => (pinned.has(c.id) ? -1000 + data.pinned.indexOf(c.id) : recentRank.get(c.id) ?? 1000);
-      return [...available]
-        .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-        .map((cmd) => ({ cmd, pinned: pinned.has(cmd.id) }));
-    }
-    const out: (Item & { score: number })[] = [];
-    for (const cmd of available) {
-      const m = fuzzy(q, cmd.name);
-      if (!m) continue;
-      const r = recentRank.get(cmd.id);
-      // Recent commands rank higher; shorter names win among equal matches.
-      const score = m.score + (r !== undefined ? 30 - Math.min(r, 25) : 0) + (pinned.has(cmd.id) ? 10 : 0) - cmd.name.length * 0.1;
-      out.push({ cmd, ranges: m.ranges, pinned: pinned.has(cmd.id), score });
-    }
-    return out.sort((a, b) => b.score - a.score);
-  };
+const NAV_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Tab']);
+const SHELL_PLACEHOLDER: Partial<Record<ScopeId, string>> = { commands: 'Type a command...', notes: 'Find or create a note...' };
 
-  app.ui.suggest<Item>({
-    placeholder: 'Type a command...',
-    items,
-    render: (it) => (
-      <SuggestRow
-        icon={it.cmd.icon}
-        title={it.cmd.name}
-        category
-        ranges={it.ranges}
-        aside={
-          <>
-            <Show when={it.pinned}>
-              <Icon name="pin" size={13} class="sg-pin" />
-            </Show>
-            <Show when={app.commands.primaryBinding(it.cmd.id)}>{(b) => <KeyCombo commands={app.commands} sequence={b().key} />}</Show>
-          </>
-        }
-      />
-    ),
-    onChoose: (it) => {
-      const recent = [it.cmd.id, ...data.recent.filter((id) => id !== it.cmd.id)].slice(0, 20);
-      app.settings.setData('command-palette', { ...data, recent });
-      // Let the palette close and restore focus before the command runs.
-      setTimeout(() => app.commands.execute(it.cmd.id), 0);
+/**
+ * Opens the palette in a scope. The code loads on first use, so none of it is in the startup bundle.
+ * While it loads, a plain input in a real dialog takes the keys (text, IME composition, navigation
+ * keys with their modifiers) and hands them over, so nothing typed is lost and Escape cancels the open.
+ * Later opens skip the shell and render in the same task as the shortcut.
+ */
+export function openPaletteScope(app: App, scope: ScopeId): void {
+  if (loaded) return loaded.openPalette(app, scope);
+  if (shell) return;
+  const events: KeyLike[] = [];
+  let input!: HTMLInputElement;
+  let composing = false;
+  let cancelled = false;
+  shell = app.ui.modal({
+    class: 'modal-suggest modal-palette',
+    content: () => {
+      onCleanup(() => {
+        cancelled = true;
+        shell = null;
+      });
+      return (
+        <div class="suggest palette">
+          <div class="suggest-input-row">
+            <input
+              ref={(el) => {
+                input = el;
+                queueMicrotask(() => el.focus());
+              }}
+              class="suggest-input"
+              placeholder={SHELL_PLACEHOLDER[scope]}
+              aria-label={SHELL_PLACEHOLDER[scope]}
+              spellcheck={false}
+              autocomplete="off"
+              onCompositionStart={() => (composing = true)}
+              onCompositionEnd={() => (composing = false)}
+              onKeyDown={(e) => {
+                const nav = NAV_KEYS.has(e.key) || (e.ctrlKey && (e.key === 'n' || e.key === 'p'));
+                if (e.isComposing || composing || !nav) return;
+                events.push({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey });
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+            />
+          </div>
+        </div>
+      );
     },
-    instructions: [
-      { key: '↑↓', label: 'navigate' },
-      { key: '↵', label: 'run' },
-      { key: 'esc', label: 'dismiss' },
-    ],
-    emptyText: 'No matching commands',
   });
+  void import('./palette/openPalette')
+    .then(async (m) => {
+      loaded = m;
+      while (composing && !cancelled) await new Promise((r) => setTimeout(r, 20));
+      if (cancelled) return;
+      const init = { text: input.value, events };
+      shell?.close();
+      m.openPalette(app, scope, init);
+    })
+    .catch((err) => {
+      shell?.close();
+      app.ui.notice(`Could not open the palette: ${(err as Error).message}`, { kind: 'error' });
+    });
 }
+
+export const openCommandPalette = (app: App): void => openPaletteScope(app, 'commands');
 
 export const commandPaletteFeature: Feature = {
   id: 'command-palette',
@@ -92,6 +96,9 @@ export const commandPaletteFeature: Feature = {
       app.commands.register({ id: 'command-palette:open', name: 'Open command palette', icon: 'command', run: () => openCommandPalette(app) }),
       app.workspace.registerRibbonAction({ id: 'command-palette', title: 'Open command palette', icon: 'command', order: 90, onClick: () => openCommandPalette(app) }),
     ];
-    return () => offs.forEach((o) => o());
+    return () => {
+      shell?.close();
+      offs.forEach((o) => o());
+    };
   },
 };
