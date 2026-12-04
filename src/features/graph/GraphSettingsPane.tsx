@@ -1,9 +1,10 @@
-import { createSignal, For, Index, Show, type JSX } from 'solid-js';
+import { createEffect, createSignal, onCleanup, For, Index, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { linkTypeColor } from '@/core/metadata/linkTypes';
 import { Button, IconButton, Slider, TextInput, Toggle } from '@/ui/primitives';
 import { EmptyState, FilterBox, SectionHeader } from '../panes/shared/common';
 import { GRAPH_SETTINGS_PANE, type GraphSettingsHub, type GraphSurfaceHandle } from './settingsHub';
+import { GraphPresets } from './GraphPresets';
 import './settingsPane.css';
 
 export { GRAPH_SETTINGS_PANE };
@@ -49,12 +50,20 @@ function Section(props: { hub: GraphSettingsHub; id: string; title: string; chil
   );
 }
 
-function Settings(props: { hub: GraphSettingsHub; s: GraphSurfaceHandle }) {
+function Settings(props: { app: App; hub: GraphSettingsHub; s: GraphSurfaceHandle }) {
   const o = () => props.s.opts;
   const set = props.s.set;
   const local = () => props.s.mode === 'local';
   const [draft, setDraft] = createSignal<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  onCleanup(() => clearTimeout(timer));
+  createEffect(() => {
+    void props.s.preset?.id();
+    void o().search;
+    clearTimeout(timer);
+    setDraft(null);
+  });
 
   const updateGroup = (i: number, patch: Partial<{ query: string; color: string }>) =>
     set('groups', o().groups.map((g, k) => (k === i ? { ...g, ...patch } : g)));
@@ -68,6 +77,11 @@ function Settings(props: { hub: GraphSettingsHub; s: GraphSurfaceHandle }) {
 
   return (
     <>
+      <Show when={props.s.preset}>
+        <Section hub={props.hub} id="presets" title="Presets">
+          <GraphPresets app={props.app} hub={props.hub} surface={props.s} />
+        </Section>
+      </Show>
       <Section hub={props.hub} id="filters" title="Filters">
         <FilterBox
           value={draft() ?? o().search}
@@ -192,7 +206,7 @@ export function GraphSettingsPane(props: { app: App; hub: GraphSettingsHub }) {
           <>
             <div class="gs-target" data-testid="graph-settings-target">{s.label()}</div>
             <div class="ps-scroll gs-scroll">
-              <Settings hub={props.hub} s={s} />
+              <Settings app={props.app} hub={props.hub} s={s} />
             </div>
           </>
         )}

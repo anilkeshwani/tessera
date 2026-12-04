@@ -28,6 +28,8 @@ export type LayoutInMessage =
       pins?: Float32Array;
       /** Persist the settled layout under this key and start from it next time. */
       cacheKey?: string;
+      restorePins?: Float64Array;
+      transitionMs?: number;
     }
   | { type: 'forces'; params: ForceParams }
   | { type: 'drag'; index: number; x: number; y: number }
@@ -66,6 +68,7 @@ export interface LayoutTick {
   pinned?: Uint8Array;
   /** How the layout started: "cache" (stored layout, exact), "partial" (some stored or known positions), "fresh". */
   origin?: 'cache' | 'partial' | 'fresh';
+  restoring?: boolean;
 }
 
 const BATCH_MS = 10;
@@ -147,6 +150,7 @@ export class LayoutEngine {
   private lastPost = 0;
   private pool: ArrayBuffer[] = [];
   private pinsChanged = false;
+  private pinTransition: { start: number; ms: number; nodes: { i: number; x: number; y: number; tx: number; ty: number }[] } | null = null;
   private origin: LayoutTick['origin'] = 'fresh';
   private cacheKey: string | undefined;
   private hash = '';
@@ -175,6 +179,7 @@ export class LayoutEngine {
         this.reheat(0.35);
         break;
       case 'drag':
+        this.finishPinTransition();
         if (msg.index < 0 || msg.index >= sim.n) break;
         this.touched = true;
         this.dragging = msg.index;
@@ -196,6 +201,7 @@ export class LayoutEngine {
         this.reheat(this.alpha);
         break;
       case 'unpin':
+        this.finishPinTransition();
         this.touched = true;
         if (msg.index < 0) {
           sim.fx.fill(NaN);
@@ -253,6 +259,7 @@ export class LayoutEngine {
   private async setGraph(msg: Extract<LayoutInMessage, { type: 'graph' }>): Promise<void> {
     const token = ++this.loadToken;
     this.stop();
+    this.pinTransition = null;
     const { ids, links } = msg;
     const n = ids.length;
     const hash = graphHash(ids, links);
@@ -324,6 +331,7 @@ export class LayoutEngine {
         px = msg.pins[i * 2];
         py = msg.pins[i * 2 + 1];
       }
+      if (msg.restorePins) px = py = NaN;
       if (fromView && ((msg.seeds && msg.seeds[i * 2] === msg.seeds[i * 2]) || px === px)) fromView[i] = 1;
       if (sx === sx) {
         sim.x[i] = sx;
@@ -342,6 +350,24 @@ export class LayoutEngine {
     for (let i = 0; i < n; i++) if (!placed[i]) fresh++;
     const seededPlaced = late ? placed.slice() : null;
     if (fresh) seedPositions(sim.x, sim.y, placed, links, sim.random);
+    if (msg.restorePins) {
+      const nodes: NonNullable<LayoutEngine['pinTransition']>['nodes'] = [];
+      for (let i = 0; i < n; i++) {
+        const x = msg.restorePins[i * 2], y = msg.restorePins[i * 2 + 1];
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        if (fromView) fromView[i] = 1;
+        if (seededPlaced) seededPlaced[i] = 1;
+        if ((msg.transitionMs ?? 0) > 0 && (sim.x[i] !== x || sim.y[i] !== y)) {
+          nodes.push({ i, x: sim.x[i], y: sim.y[i], tx: x, ty: y });
+          sim.fx[i] = sim.x[i];
+          sim.fy[i] = sim.y[i];
+        } else {
+          sim.x[i] = sim.fx[i] = x;
+          sim.y[i] = sim.fy[i] = y;
+        }
+      }
+      if (nodes.length) this.pinTransition = { start: now(), ms: msg.transitionMs!, nodes };
+    }
     sim.setLinks(links);
     this.alphaDecay = n > 5000 ? 0.045 : n > 1500 ? 0.03 : 0.0228;
 
@@ -358,18 +384,18 @@ export class LayoutEngine {
       if (token !== this.loadToken || this.disposed) return;
       this.holding = false;
       const usable = s && !this.touched ? s : null;
-      fresh = usable ? this.applyStored(usable, fromView!, seededPlaced!, links) : fresh;
-      this.start(usable, fresh, n);
+      fresh = usable ? this.applyStored(usable, fromView!, seededPlaced!, links, !!msg.restorePins) : fresh;
+      this.start(msg.restorePins ? null : usable, fresh, n);
       return;
     }
-    this.start(exact ? stored : null, fresh, n);
+    this.start(exact && !msg.restorePins ? stored : null, fresh, n);
   }
 
   /**
    * Moves the nodes the view did not place to their stored positions, re-seeds the rest beside
    * their neighbors, and returns how many nodes had no position.
    */
-  private applyStored(stored: StoredLayout, fromView: Uint8Array, placed: Uint8Array, links: Uint32Array): number {
+  private applyStored(stored: StoredLayout, fromView: Uint8Array, placed: Uint8Array, links: Uint32Array, restorePins = false): number {
     const sim = this.sim;
     const n = sim.n;
     const index = new Map(stored.ids.map((id, i) => [id, i]));
@@ -379,8 +405,8 @@ export class LayoutEngine {
       if (j === undefined) continue;
       sim.x[i] = stored.pos[j * 2];
       sim.y[i] = stored.pos[j * 2 + 1];
-      sim.fx[i] = stored.pins ? stored.pins[j * 2] : NaN;
-      sim.fy[i] = stored.pins ? stored.pins[j * 2 + 1] : NaN;
+      sim.fx[i] = !restorePins && stored.pins ? stored.pins[j * 2] : NaN;
+      sim.fy[i] = !restorePins && stored.pins ? stored.pins[j * 2 + 1] : NaN;
       placed[i] = 1;
     }
     let fresh = 0;
@@ -419,6 +445,7 @@ export class LayoutEngine {
   }
 
   private get settled(): boolean {
+    if (this.pinTransition) return false;
     return this.dragging < 0 && (this.alpha < ALPHA_MIN || this.calm >= CALM_TICKS);
   }
 
@@ -435,7 +462,27 @@ export class LayoutEngine {
     });
   }
 
+  private finishPinTransition(): void {
+    if (!this.pinTransition) return;
+    for (const p of this.pinTransition.nodes) {
+      this.sim.fx[p.i] = p.tx;
+      this.sim.fy[p.i] = p.ty;
+    }
+    this.pinTransition = null;
+    this.pinsChanged = true;
+  }
+
   private tickOnce(): void {
+    const a = this.pinTransition;
+    if (a) {
+      const t = Math.min(1, (now() - a.start) / a.ms);
+      const e = t * t * (3 - 2 * t);
+      for (const p of a.nodes) {
+        this.sim.fx[p.i] = p.x + (p.tx - p.x) * e;
+        this.sim.fy[p.i] = p.y + (p.ty - p.y) * e;
+      }
+      if (t === 1) this.finishPinTransition();
+    }
     this.alpha += (this.alphaTarget - this.alpha) * this.alphaDecay;
     const meanSq = this.sim.tick(this.alpha, this.sp);
     const scale = 1000 / this.extent();
@@ -485,7 +532,7 @@ export class LayoutEngine {
       out[i * 2 + 1] = y[i];
     }
     const settled = this.settled;
-    const msg: LayoutTick = { type: 'tick', version: this.version, positions: out, alpha: this.alpha, settled };
+    const msg: LayoutTick = { type: 'tick', version: this.version, positions: out, alpha: this.alpha, settled, restoring: !!this.pinTransition };
     if (this.pinsChanged) {
       const pinned = new Uint8Array(n);
       for (let i = 0; i < n; i++) pinned[i] = sim.fx[i] === sim.fx[i] ? 1 : 0;

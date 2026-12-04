@@ -1,15 +1,17 @@
-import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
-import { createStore, unwrap } from 'solid-js/store';
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
+import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { App } from '@/core/app';
 import { watchLayout } from '@/core/skin/layout';
 import type { Leaf, MenuItem, ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
-import { GraphController } from './controller';
+import { GraphController, type GroupColoring } from './controller';
 import { assignGroups, QueryRunner, sourceFromApp } from './data';
 import { buildGraph, linkTypeCounts, localGraph, NodeKind, type GraphModel } from './model';
 import { GraphSettingsHub } from './settingsHub';
-import { DEFAULT_GRAPH_OPTIONS, DEFAULT_LOCAL_OPTIONS, loadOptions, saveOptions, type LocalGraphOptions } from './settings';
+import { DEFAULT_LOCAL_OPTIONS, loadOptions, saveOptions, type LocalGraphOptions } from './settings';
+import { graphPresets, presetActions } from './presetActions';
+import { builtinGraphPresets, parseGraphOptions, parseGraphTabSnapshot, presetModified, type GraphLayout, type GraphPreset, type GraphSnapshot } from './presets';
 import './graph.css';
 
 export interface GraphSurfaceProps {
@@ -32,7 +34,35 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const app = props.app;
   const local = props.mode === 'local';
   const scope = local ? 'local' : 'global';
+  const graphCenter = local ? createMemo(() => props.center?.() ?? null) : () => null;
   const [opts, setOpts] = createStore<LocalGraphOptions>(local ? loadOptions(app, 'local') : ({ ...DEFAULT_LOCAL_OPTIONS, ...loadOptions(app, 'global') } as LocalGraphOptions));
+  const store = props.hub ? graphPresets(app, props.hub) : null;
+  const tabState = props.leaf?.viewState?.().state?.graphPreset;
+  let restored: (GraphSnapshot & { id?: string }) | null = null;
+  try {
+    if (tabState) restored = { ...parseGraphTabSnapshot(tabState, scope), id: typeof (tabState as { id?: unknown }).id === 'string' ? (tabState as { id: string }).id : undefined };
+  } catch { /* Invalid workspace data falls back to the vault settings. */ }
+  if (restored) setOpts(reconcile(restored.options));
+  const [presetId, setPresetId] = createSignal<string | null>(restored?.id ?? null, { equals: false });
+  const [includeLayout, setIncludeLayout] = createSignal(restored?.includeLayout ?? false);
+  const [savedLayout, setSavedLayout] = createSignal<GraphLayout | undefined>(restored?.layout);
+  const [initialized, setInitialized] = createSignal(!store);
+  let pendingLayout = restored?.layout;
+  let changed = false;
+  let disposed = false;
+  const encodedPins = new WeakMap<GraphLayout['pins'], string>();
+  const persistTab = () => {
+    if (!props.leaf?.patchState) return;
+    const layout = savedLayout();
+    // Workspace saves clone each tab; JSON avoids repeatedly cloning thousands of pin objects.
+    if (layout && !encodedPins.has(layout.pins)) encodedPins.set(layout.pins, JSON.stringify(layout.pins));
+    props.leaf.patchState({ graphPreset: { id: presetId(), options: structuredClone(unwrap(opts)), includeLayout: includeLayout(), layout: layout ? { camera: layout.camera, pins: encodedPins.get(layout.pins) } : undefined } });
+  };
+  const layoutChanged = () => {
+    if (disposed || !initialized()) return;
+    setSavedLayout(controller.captureLayout());
+    persistTab();
+  };
   const [counts, setCounts] = createSignal({ nodes: 0, links: 0 });
   const [ready, setReady] = createSignal(false);
   const [settling, setSettling] = createSignal(false);
@@ -40,6 +70,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const [linkTypes, setLinkTypes] = createSignal<{ name: string; count: number }[]>([], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const runner = new QueryRunner(app);
   let model: GraphModel | null = null;
+  const models = new Map<string, { model: GraphModel; groups: GroupColoring | null; error: string | null }>();
   let full: { key: string; model: GraphModel } | null = null;
   let host!: HTMLDivElement;
 
@@ -86,7 +117,8 @@ export function GraphSurface(props: GraphSurfaceProps) {
       if (kind !== NodeKind.Tag) items.push({ label: 'Copy name', icon: 'copy', onClick: () => void navigator.clipboard?.writeText(m.labels[i]) });
       app.ui.menu(items, ev ?? at);
     },
-    onSettledChange: (settled) => setSettling(!settled),
+    onLayoutChange: layoutChanged,
+    onSettledChange: (settled) => { setSettling(!settled); if (settled) layoutChanged(); },
     onMosaicChange: (on) => setMosaic(on),
   });
 
@@ -109,27 +141,60 @@ export function GraphSurface(props: GraphSurfaceProps) {
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const set = <K extends keyof LocalGraphOptions>(key: K, value: LocalGraphOptions[K]) => {
     setOpts(key as never, (typeof value === 'object' && value !== null ? structuredClone(value) : value) as never);
+    changed = true;
+    persistTab();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => saveOptions(app, scope, unwrap(opts)), 400);
   };
-  const reset = () => {
-    const defaults = local ? DEFAULT_LOCAL_OPTIONS : { ...DEFAULT_LOCAL_OPTIONS, ...DEFAULT_GRAPH_OPTIONS };
-    for (const k of Object.keys(defaults) as (keyof LocalGraphOptions)[]) {
-      set(k, defaults[k] as never);
-    }
+  const snapshot = (): GraphSnapshot => ({ options: parseGraphOptions(opts, scope), includeLayout: includeLayout(), ...(includeLayout() ? { layout: pendingLayout ?? controller.captureLayout() } : {}) });
+  const apply = (preset: GraphPreset) => {
+    pendingLayout = preset.includeLayout ? preset.layout : undefined;
+    batch(() => {
+      setPresetId(preset.id);
+      setIncludeLayout(preset.includeLayout);
+      if (pendingLayout) setSavedLayout(pendingLayout);
+      setOpts(reconcile(structuredClone(preset.options)));
+    });
+    changed = true;
+    persistTab();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveOptions(app, scope, unwrap(opts)), 400);
+    if (pendingLayout) scheduleRebuild(0);
   };
+  const reset = () => apply(builtinGraphPresets(scope)[1]);
 
   // ---- model building ----
   let buildToken = 0;
   let rebuildTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleRebuild = (ms: number) => {
+    buildToken++;
     clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(() => void rebuild(), ms);
   };
 
+  const showModel = (next: GraphModel, groups: GroupColoring | null) => {
+    model = next;
+    if (local) controller.setFocus(graphCenter());
+    controller.setModel(next, groups, { cacheKey: local ? undefined : app.vault.name + ':global', layout: pendingLayout });
+    pendingLayout = undefined;
+    setCounts({ nodes: next.ids.length, links: next.linkCount });
+    const typeCounts = linkTypeCounts(next);
+    setLinkTypes((next.typeNames ?? []).map((name, i) => ({ name, count: typeCounts[i] })).filter((t) => t.count > 0));
+    setReady(true);
+  };
+
   async function rebuild(): Promise<void> {
     const token = ++buildToken;
-    const o = unwrap(opts);
+    const o = structuredClone(unwrap(opts));
+    const key = JSON.stringify([o, graphCenter(), app.settings.store.files.excluded]);
+    const cached = models.get(key);
+    if (cached) {
+      models.delete(key);
+      models.set(key, cached);
+      setSearchError(cached.error);
+      showModel(cached.model, cached.groups);
+      return;
+    }
     const q = o.search.trim();
     let error: string | null = null;
     try {
@@ -145,27 +210,23 @@ export function GraphSurface(props: GraphSurfaceProps) {
     if (local) {
       const key = JSON.stringify([filter.showTags, filter.showAttachments, filter.existingOnly, q, filter.excluded]);
       if (!full || full.key !== key) full = { key, model: buildGraph(sourceFromApp(app), filter) };
-      const center = props.center?.() ?? null;
+      const center = graphCenter();
       next = (center && localGraph(full.model, center, { depth: o.depth, incoming: o.incoming, outgoing: o.outgoing, neighborLinks: o.neighborLinks })) || emptyModel(center, app);
-      controller.setFocus(center);
     } else {
       next = buildGraph(sourceFromApp(app), filter);
     }
     const groups = await assignGroups(next, o.groups, runner);
     if (token !== buildToken) return;
-    model = next;
-    controller.setModel(next, groups, { cacheKey: local ? undefined : `${app.vault.name}:global` });
-    setCounts({ nodes: next.ids.length, links: next.linkCount });
-    const typeCounts = linkTypeCounts(next);
-    setLinkTypes((next.typeNames ?? []).map((name, i) => ({ name, count: typeCounts[i] })).filter((t) => t.count > 0));
-    setReady(true);
+    models.set(key, { model: next, groups, error });
+    if (models.size > 2) models.delete(models.keys().next().value!);
+    showModel(next, groups);
   }
 
   // Data-affecting options rebuild the model; display and force options do not.
   createEffect(
     on(
-      () => [opts.search, opts.showTags, opts.showAttachments, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), props.center?.()],
-      () => scheduleRebuild(ready() ? 30 : 0),
+      () => [opts.search, opts.showTags, opts.showAttachments, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), graphCenter(), initialized()],
+      () => { if (initialized()) scheduleRebuild(ready() ? 30 : 0); },
     ),
   );
   // Display and force changes reach the controller at most once per animation frame, so dragging a
@@ -217,6 +278,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
 
   const invalidate = () => {
     runner.invalidate();
+    models.clear();
     full = null;
     scheduleRebuild(400);
   };
@@ -241,12 +303,20 @@ export function GraphSurface(props: GraphSurfaceProps) {
     mode: props.mode,
     label: () => {
       if (!local) return 'Graph view';
-      const c = props.center?.();
+      const c = graphCenter();
       return c ? `Local graph of ${app.titles?.get()?.displayTitle(c) ?? c.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '')}` : 'Local graph';
     },
     opts,
     set,
     reset,
+    preset: {
+      id: presetId, includeLayout,
+      setIncludeLayout: (value: boolean) => { setIncludeLayout(value); changed = true; persistTab(); },
+      snapshot,
+      modified: (preset: GraphPreset) => presetModified(preset, { options: parseGraphOptions(opts, scope), includeLayout: includeLayout(), layout: savedLayout() }),
+      apply,
+      select: (id: string | null) => { setPresetId(id); persistTab(); },
+    },
     animate: () => controller.playTimelapse(),
     unpinAll: () => controller.unpin(-1),
     searchError,
@@ -262,16 +332,29 @@ export function GraphSurface(props: GraphSurfaceProps) {
     if (props.leaf) onMount(() => hub.noteGraphOpened());
   }
 
+  if (store) void store.load().then(() => {
+    if (disposed) return;
+    if (!restored && !changed) {
+      const preset = store.default(scope);
+      if (preset) apply(preset);
+    }
+    setInitialized(true);
+    persistTab();
+  });
+
   onMount(() => {
     host.prepend(controller.el);
     controller.attach();
     (host as unknown as { __graph: GraphController }).__graph = controller;
   });
   onCleanup(() => {
+    disposed = true;
+    buildToken++;
+    models.clear();
     clearTimeout(rebuildTimer);
     clearTimeout(saveTimer);
     cancelAnimationFrame(flushRaf);
-    saveOptions(app, scope, unwrap(opts));
+    if (changed) saveOptions(app, scope, unwrap(opts));
     for (const off of offs) off();
     controller.dispose();
   });
@@ -290,7 +373,17 @@ export function GraphSurface(props: GraphSurfaceProps) {
       </Show>
       <div class="gr-corner" onPointerDown={(e) => e.stopPropagation()}>
         <Show when={hub}>
-          <button type="button" class="gr-corner-btn" aria-label="Graph settings" onClick={() => hub!.openSettings(handle.id)} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Graph settings', e)} onPointerLeave={hideTooltip}>
+          <button type="button" class="gr-corner-btn" aria-label="Graph presets" aria-haspopup="menu" onPointerEnter={(e) => showTooltip(e.currentTarget, 'Graph presets', e)} onPointerLeave={hideTooltip} onClick={(e) => {
+            hub!.activate(handle.id);
+            const r = e.currentTarget.getBoundingClientRect();
+            app.ui.menu(presetActions(app, hub!, handle).menu(), { x: r.left, y: r.bottom });
+          }}>
+            <Icon name="ellipsis" />
+          </button>
+          <button type="button" class="gr-corner-btn" aria-label="Graph settings" onClick={() => hub!.openSettings(handle.id)} onContextMenu={(ev) => {
+            hub!.activate(handle.id);
+            app.ui.menu([{ label: 'Show graph settings', onClick: () => hub!.openSettings(handle.id) }, ...presetActions(app, hub!, handle).menu()], ev);
+          }} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Graph settings', e)} onPointerLeave={hideTooltip}>
             <Icon name="sliders-horizontal" size={15} />
           </button>
         </Show>

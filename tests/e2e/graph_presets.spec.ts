@@ -1,0 +1,254 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './harness';
+import { boot, seed } from './panes_harness';
+
+const picker = (page: Page) => page.getByRole('combobox', { name: /^Graph preset:/ });
+const pane = (page: Page) => page.locator('.gs-pane');
+async function start(page: Page) {
+  await boot(page);
+  await seed(page, { 'Sable.md': '# Sable\n\n[[Lumen]] #sky\n', 'Lumen.md': '# Lumen\n\n[[Sable]]\n', 'Alone.md': '# Alone\n' });
+  await page.evaluate(() => window.__tessera!.workspace.openView('graph'));
+  await expect(picker(page)).toBeVisible();
+  await expect(page.locator('.gr-status').first()).toContainText('nodes');
+  await picker(page).selectOption('builtin:notes');
+}
+async function menu(page: Page, label: string) {
+  await pane(page).getByRole('button', { name: 'Preset actions' }).click();
+  await page.getByRole('menuitem', { name: label, exact: true }).click();
+}
+async function nameDialog(page: Page, title: string, name: string, action: string) {
+  const dialog = page.getByRole('dialog', { name: title });
+  await dialog.getByRole('textbox').fill(name);
+  await dialog.getByRole('button', { name: action, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+async function selected(page: Page, name: string) {
+  await expect(picker(page)).toHaveAttribute('aria-label', `Graph preset: ${name}`);
+}
+const stored = (page: Page) => page.evaluate(async () => JSON.parse(await window.__tessera!.fs.readText('.tessera/graph-presets.json')));
+
+test('saves, switches, updates, renames, duplicates, exports, imports and restores presets', async ({ app: page }) => {
+  test.setTimeout(120_000);
+  await start(page);
+  await pane(page).getByRole('switch', { name: 'Tags', exact: true }).click();
+  await selected(page, 'Notes only (modified)');
+  await pane(page).getByRole('button', { name: 'Save as new', exact: true }).click();
+  await nameDialog(page, 'Save graph preset', 'Sky notes', 'Save');
+  await selected(page, 'Sky notes');
+  const id = await picker(page).inputValue();
+  await picker(page).selectOption('builtin:everything');
+  await expect(pane(page).getByRole('switch', { name: 'Attachments', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await picker(page).selectOption(id);
+  await expect(pane(page).getByRole('switch', { name: 'Attachments', exact: true })).toHaveAttribute('aria-checked', 'false');
+  await pane(page).getByRole('switch', { name: 'Tags', exact: true }).click();
+  await selected(page, 'Sky notes (modified)');
+  await pane(page).getByRole('button', { name: 'Update', exact: true }).click();
+  await selected(page, 'Sky notes');
+  await menu(page, 'Rename');
+  await nameDialog(page, 'Rename graph preset', 'Star maps', 'Rename');
+  await selected(page, 'Star maps');
+  await menu(page, 'Duplicate');
+  await nameDialog(page, 'Duplicate graph preset', 'Star maps copy', 'Duplicate');
+  await selected(page, 'Star maps copy');
+  await menu(page, 'Delete');
+  await page.getByRole('dialog', { name: 'Delete graph preset' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await selected(page, 'Unsaved settings');
+  await picker(page).selectOption(id);
+
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).__presetClipboard = text; } } }));
+  await menu(page, 'Export preset...');
+  const json = await page.getByRole('dialog', { name: 'Export graph preset' }).getByRole('textbox', { name: 'Preset JSON' }).inputValue();
+  await page.getByRole('button', { name: 'Copy to clipboard' }).click();
+  expect(await page.evaluate(() => (window as any).__presetClipboard)).toBe(json);
+  await menu(page, 'Import preset...');
+  const imported = JSON.parse(json);
+  imported.name = 'Imported stars';
+  await page.getByRole('dialog', { name: 'Import graph preset' }).getByRole('textbox', { name: 'Preset JSON' }).fill(JSON.stringify(imported));
+  await page.getByRole('dialog', { name: 'Import graph preset' }).getByRole('button', { name: 'Import', exact: true }).click();
+  await selected(page, 'Imported stars');
+  const importedId = await picker(page).inputValue();
+  await menu(page, 'Set as default for new global graph tabs');
+  await expect.poll(async () => (await stored(page)).defaults.global).toBe(importedId);
+  await page.evaluate(() => window.__tessera!.workspace.openView('graph', { target: 'tab' }));
+  await selected(page, 'Imported stars');
+  await expect(picker(page)).toHaveValue(importedId);
+  await page.evaluate(() => window.__tessera!.workspace.openView('localgraph', { target: 'tab', state: { center: 'Sable.md' } }));
+  await expect(pane(page).locator('.gs-target')).toContainText('Local graph');
+  await picker(page).selectOption('builtin:tags');
+  await menu(page, 'Set as default for new local graph tabs');
+  await expect.poll(async () => (await stored(page)).defaults.local).toBe('builtin:tags');
+  await page.evaluate(() => window.__tessera!.workspace.openView('localgraph', { target: 'tab', state: { center: 'Lumen.md' } }));
+  await selected(page, 'Tags and notes');
+  await page.evaluate(() => window.__tessera!.workspace.openView('graph', { target: 'tab' }));
+  await selected(page, 'Imported stars');
+  await pane(page).getByPlaceholder('Search files').fill('Sable');
+  await selected(page, 'Imported stars (modified)');
+  const before = await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.settings.flush();
+    await (app.workspace as any).flush();
+    return app.workspace.activeLeaf()!.viewState().state!.graphPreset;
+  });
+  await page.reload();
+  await page.waitForSelector('.ws-root');
+  await expect(picker(page)).toHaveValue(importedId);
+  await selected(page, 'Imported stars (modified)');
+  await expect(pane(page).getByPlaceholder('Search files')).toHaveValue('Sable');
+  expect(await page.evaluate(() => {
+    const p = window.__tessera!.workspace.activeLeaf()!.viewState().state!.graphPreset as any;
+    return { id: p.id, options: p.options, includeLayout: p.includeLayout };
+  })).toEqual({ id: (before as any).id, options: (before as any).options, includeLayout: (before as any).includeLayout });
+  await menu(page, 'Reset to defaults');
+  await selected(page, 'Notes only');
+  await expect(pane(page).getByPlaceholder('Search files')).toHaveValue('');
+  await page.evaluate(() => {
+    const input = document.querySelector('.gs-pane input[placeholder="Search files"]') as HTMLInputElement;
+    input.value = 'discard this draft';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const reset = [...document.querySelectorAll<HTMLButtonElement>('.gs-pane button')].find((b) => b.textContent === 'Restore defaults');
+    reset!.click();
+  });
+  await page.waitForTimeout(350);
+  await expect(pane(page).getByPlaceholder('Search files')).toHaveValue('');
+  await page.evaluate(() => window.__tessera!.commands.execute('graph:preset-next'));
+  await selected(page, 'Tags and notes');
+  await page.evaluate(() => window.__tessera!.commands.execute('graph:preset-previous'));
+  await selected(page, 'Notes only');
+  await page.evaluate(() => window.__tessera!.commands.execute('graph:preset-apply'));
+  await expect(page.getByPlaceholder('Apply graph preset')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Graph presets', exact: true }).last().click();
+  await expect(page.getByRole('menuitem', { name: 'Apply preset...', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('validates pasted JSON and keeps built-in presets read-only', async ({ app: page }) => {
+  await start(page);
+  await pane(page).getByRole('button', { name: 'Preset actions' }).click();
+  for (const name of ['Update', 'Rename', 'Delete']) await expect(page.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await menu(page, 'Import preset...');
+  const dialog = page.getByRole('dialog', { name: 'Import graph preset' });
+  await dialog.getByRole('textbox').fill('{"version":1,"name":"Unsafe","scope":"global","options":{"groups":[{"query":"<script>alert(1)</script>","color":"url(https://invalid)"}]}}');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('hex digits');
+  await expect(picker(page)).toHaveValue('builtin:notes');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('refreshes cached preset models when the vault changes', async ({ app: page }) => {
+  await start(page);
+  await picker(page).selectOption('builtin:everything');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Alone.md'))).toBe(true);
+  await page.evaluate(() => { (window as any).__presetModel = (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model; });
+  await picker(page).selectOption('builtin:notes');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Alone.md'))).toBe(false);
+  await picker(page).selectOption('builtin:everything');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model === (window as any).__presetModel)).toBe(true);
+  await picker(page).selectOption('builtin:notes');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Alone.md'))).toBe(false);
+  await page.evaluate(async () => {
+    await window.__tessera!.vault.create('Harbor.md', '# Harbor\n\n[[Sable]]\n');
+  });
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Harbor.md'))).toBe(true);
+  await picker(page).selectOption('builtin:everything');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Alone.md'))).toBe(true);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Harbor.md'))).toBe(true);
+  await picker(page).selectOption('builtin:notes');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Alone.md'))).toBe(false);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.model.index.has('Harbor.md'))).toBe(true);
+});
+
+test('keeps an idle local graph stable while persisting its layout', async ({ app: page }) => {
+  await start(page);
+  await page.evaluate(() => window.__tessera!.workspace.openView('localgraph', { target: 'tab', state: { center: 'Sable.md' } }));
+  await expect(pane(page).locator('.gs-target')).toContainText('Local graph');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view.is-local:not(.is-compact)') as any)?.__graph.getStats().settled)).toBe(true);
+  await page.waitForTimeout(500);
+  const version = await page.evaluate(() => (document.querySelector('.gr-view.is-local:not(.is-compact)') as any).__graph.version);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (document.querySelector('.gr-view.is-local:not(.is-compact)') as any).__graph.version)).toBe(version);
+});
+
+for (const reducedMotion of ['reduce', 'no-preference'] as const) test(`restores camera and pinned targets with motion=${reducedMotion}`, async ({ app: page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion });
+  await start(page);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.getStats().frames)).toBeGreaterThan(0);
+  const node = await page.evaluate(() => {
+    const host = document.querySelector('.gr-view:not(.is-compact)') as any;
+    const g = host.__graph;
+    const p = g.screenPosition('Sable.md');
+    const r = host.getBoundingClientRect();
+    return { x: p.x + r.left, y: p.y + r.top };
+  });
+  await page.mouse.move(node.x, node.y);
+  await page.mouse.down();
+  await page.mouse.move(node.x + 40, node.y + 25, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.pinnedCount)).toBeGreaterThan(0);
+  await page.mouse.wheel(0, -150);
+  await page.waitForTimeout(500);
+  await pane(page).getByRole('checkbox', { name: 'Include layout' }).check();
+  await page.evaluate(() => window.__tessera!.commands.execute('graph:preset-save'));
+  await nameDialog(page, 'Save graph preset', 'Pinned sky', 'Save');
+  await selected(page, 'Pinned sky');
+  const id = await picker(page).inputValue();
+  const saved = (await stored(page)).presets.find((p: any) => p.id === id).layout;
+  await pane(page).getByRole('button', { name: 'Unpin all', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.pinnedCount)).toBe(0);
+  await picker(page).selectOption('builtin:notes');
+  await page.locator('.gr-view:not(.is-compact)').hover();
+  await page.mouse.wheel(0, 180);
+  await page.waitForTimeout(350);
+  await picker(page).selectOption(id);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.captureLayout())).toEqual(saved);
+  await page.waitForTimeout(350);
+  await selected(page, 'Pinned sky');
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.settings.flush();
+    await (app.workspace as any).flush();
+  });
+  await page.reload();
+  await selected(page, 'Pinned sky');
+  await expect.poll(() => page.evaluate(() => (document.querySelector('.gr-view:not(.is-compact)') as any).__graph.captureLayout())).toEqual(saved);
+});
+
+test('presets fit the default theme and every skin in light and dark', async ({ app: page }, info) => {
+  test.setTimeout(90_000);
+  await start(page);
+  for (const themeName of ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic']) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate(({ themeName, theme }) => {
+        window.__tessera!.settings.set('appearance', 'themeName', themeName);
+        window.__tessera!.settings.set('appearance', 'theme', theme);
+      }, { themeName, theme });
+      await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${theme}`));
+      await page.waitForTimeout(250);
+      await expect(picker(page)).toBeVisible();
+      const clipped = await pane(page).locator('[data-section="presets"] .gs-body').evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(clipped).toBe(false);
+      const contrast = await pane(page).locator('.gs-preset-status').first().evaluate((el) => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const rgb = (color: string) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data]; };
+        const layers: number[][] = [];
+        for (let e: Element | null = el; e; e = e.parentElement) layers.push(rgb(getComputedStyle(e).backgroundColor));
+        const bg = layers.reverse().reduce((under, c) => c.slice(0, 3).map((v, i) => v * c[3] / 255 + under[i] * (1 - c[3] / 255)), [255, 255, 255]);
+        const lum = (c: number[]) => c.slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+        const a = lum(rgb(getComputedStyle(el).color)), b = lum(bg);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      });
+      expect(contrast).toBeGreaterThanOrEqual(4.5);
+      await picker(page).focus();
+      await expect(picker(page)).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(pane(page).getByRole('button', { name: 'Preset actions' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      const layout = pane(page).getByRole('checkbox', { name: 'Include layout' });
+      await expect(layout).toBeFocused();
+      expect(await layout.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+      await page.screenshot({ path: info.outputPath(`graph-presets-${themeName.replace(':', '-') || 'default'}-${theme}.png`) });
+    }
+  }
+});

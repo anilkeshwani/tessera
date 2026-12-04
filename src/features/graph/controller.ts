@@ -1,4 +1,5 @@
 import { createEffect, createRoot, on } from 'solid-js';
+import type { GraphLayout } from './presets';
 import type { ForceParams, LayoutMosaic, LayoutTick } from './layoutCore';
 import { createLayoutClient, type LayoutClient } from './layoutClient';
 import { degreeRanks, NodeKind, nodeRadius, type GraphModel } from './model';
@@ -74,6 +75,7 @@ export interface ControllerHooks {
   onSettledChange?(settled: boolean): void;
   /** Called when the mosaic ends without being asked, such as when the graph changes under it. */
   onMosaicChange?(on: boolean): void;
+  onLayoutChange?(): void;
 }
 
 export interface FrameStats {
@@ -119,6 +121,8 @@ export class GraphController {
   private labelLayer: LabelLayer;
   private resolver: ColorResolver;
   private theme: GraphTheme;
+  private layoutTarget?: GraphLayout;
+  private capturedPins: GraphLayout['pins'] | null = null;
   private layout: LayoutClient | null = null;
   private layoutReady: Promise<void>;
   private disposed = false;
@@ -359,11 +363,20 @@ export class GraphController {
    * layout (from its stored layout when `cacheKey` is given). The current graph stays on screen
    * until the layout answers, so updates never flash.
    */
-  setModel(model: GraphModel, groups: GroupColoring | null, opts: { cacheKey?: string } = {}): void {
+  setModel(model: GraphModel, groups: GroupColoring | null, opts: { cacheKey?: string; layout?: GraphLayout } = {}): void {
+    this.layoutTarget = opts.layout;
+    this.capturedPins = null;
     const n = model.ids.length;
     const prev = this.model;
     const seeds = new Float32Array(n * 2).fill(NaN);
     const pins = new Float32Array(n * 2).fill(NaN);
+    const targets = opts.layout ? new Float64Array(n * 2).fill(NaN) : undefined;
+    if (targets) for (const pin of opts.layout!.pins) {
+      const i = model.index.get(pin.id);
+      if (i === undefined) continue;
+      targets[i * 2] = pin.x;
+      targets[i * 2 + 1] = pin.y;
+    }
     let known = 0;
     // While the mosaic shows, the force positions are the ones the layout should continue from.
     const from = this.mosaic?.force ?? this.positions;
@@ -384,15 +397,36 @@ export class GraphController {
     this.pending = { model, groups, version };
     this.settled = false;
     this.settledAt = 0;
-    if (!prev || known === 0) this.autoFit = true;
+    let transitionMs = 0;
+    if (opts.layout) {
+      this.autoFit = false;
+      const token = getComputedStyle(this.el).getPropertyValue('--duration').trim();
+      const duration = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000);
+      transitionMs = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : duration;
+      this.animateTo(opts.layout.camera, transitionMs);
+    } else if (!prev || known === 0) this.autoFit = true;
     void this.layoutReady.then(() => {
       if (this.disposed || this.pending?.version !== version) return;
       if (this.forces) this.layout?.send({ type: 'forces', params: this.forces });
+      const transfer: Transferable[] = known ? [seeds.buffer, pins.buffer] : [];
+      if (targets) transfer.push(targets.buffer);
       this.layout?.send(
-        { type: 'graph', version, ids: model.ids, links: model.links, seeds: known ? seeds : undefined, pins: known ? pins : undefined, cacheKey: opts.cacheKey },
-        known ? [seeds.buffer, pins.buffer] : [],
+        { type: 'graph', version, ids: model.ids, links: model.links, seeds: known ? seeds : undefined, pins: known ? pins : undefined, cacheKey: opts.cacheKey, restorePins: targets, transitionMs },
+        transfer,
       );
     });
+  }
+
+  captureLayout(): GraphLayout {
+    const camera = { ...(this.camAnim?.to ?? this.cam) };
+    if (this.layoutTarget) return { camera, pins: this.layoutTarget.pins };
+    if (this.capturedPins) return { camera, pins: this.capturedPins };
+    const pins: GraphLayout['pins'] = [];
+    if (this.model) for (let i = 0; i < this.model.ids.length; i++) {
+      if (this.flags[i] & FLAG_PINNED) pins.push({ id: this.model.ids[i], x: this.positions[i * 2], y: this.positions[i * 2 + 1] });
+    }
+    this.capturedPins = pins.sort((a, b) => a.id.localeCompare(b.id));
+    return { camera, pins: this.capturedPins };
   }
 
   /** Makes the pending model current once its first positions arrive. */
@@ -641,7 +675,13 @@ export class GraphController {
       this.recycle(old);
     }
     this.alpha = t.alpha;
-    if (t.pinned) this.rebuildFlags(t.pinned);
+    if (t.pinned) {
+      this.capturedPins = this.layoutTarget ? this.layoutTarget.pins.filter((p) => this.model!.index.has(p.id)) : null;
+      if (this.layoutTarget && this.capturedPins?.length === this.layoutTarget.pins.length) this.capturedPins = this.layoutTarget.pins;
+      this.rebuildFlags(t.pinned);
+      this.hooks.onLayoutChange?.();
+    }
+    if (!t.restoring) this.layoutTarget = undefined;
     if (t.origin) this.origin = t.origin;
     if (t.settled !== this.settled) {
       this.settled = t.settled;
@@ -748,6 +788,13 @@ export class GraphController {
 
   private animateTo(to: Camera, ms = 420): void {
     this.zoomAnim = null;
+    if (ms <= 0 || (this.cam.x === to.x && this.cam.y === to.y && this.cam.zoom === to.zoom)) {
+      this.cam = { ...to };
+      this.camAnim = null;
+      this.hooks.onLayoutChange?.();
+      this.request();
+      return;
+    }
     this.camAnim = { from: { ...this.cam }, to, start: performance.now(), ms };
     this.request();
   }
@@ -922,6 +969,7 @@ export class GraphController {
     });
 
     const end = (e: PointerEvent, cancelled: boolean) => {
+      this.hooks.onLayoutChange?.();
       this.pointers.delete(e.pointerId);
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       if (this.pinch) {
@@ -1038,7 +1086,7 @@ export class GraphController {
       const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       const lz = Math.log(a.from.zoom) + (Math.log(a.to.zoom) - Math.log(a.from.zoom)) * e;
       this.cam = { x: a.from.x + (a.to.x - a.from.x) * e, y: a.from.y + (a.to.y - a.from.y) * e, zoom: Math.exp(lz) };
-      if (p >= 1) this.camAnim = null;
+      if (p >= 1) { this.cam = { ...a.to }; this.camAnim = null; this.hooks.onLayoutChange?.(); }
       else again = true;
     }
     if (this.zoomAnim) {
@@ -1047,7 +1095,7 @@ export class GraphController {
       const tgt = Math.log(z.target);
       const next = Math.abs(tgt - cur) < 0.002 ? tgt : cur + (tgt - cur) * 0.32;
       this.applyZoom(z.sx, z.sy, Math.exp(next));
-      if (next === tgt) this.zoomAnim = null;
+      if (next === tgt) { this.zoomAnim = null; this.hooks.onLayoutChange?.(); }
       else again = true;
     }
     if (this.timelapse) {

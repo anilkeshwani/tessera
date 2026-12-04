@@ -37,6 +37,22 @@ afterEach(() => {
 });
 
 describe('layout engine: stored layout lookup', () => {
+  it.each([1, 120])('keeps cached positions and replaces saved pins with a %i ms lookup', async (delay) => {
+    lookup.delay = delay;
+    lookup.value = stored();
+    lookup.value.pins = lookup.value.pos.slice();
+    const { e } = engine();
+    e.handle({ type: 'pause', paused: true });
+    e.handle({ type: 'graph', version: 1, ids, links, cacheKey: 'k', restorePins: Float64Array.from([-10, -20, NaN, NaN, NaN, NaN, NaN, NaN]), transitionMs: 0 });
+    await wait(delay + 80);
+    expect(e.sim.x[0]).toBe(-10);
+    expect(e.sim.y[0]).toBe(-20);
+    expect(e.sim.fx[0]).toBe(-10);
+    expect(e.sim.x[1]).toBe(1100);
+    expect(e.sim.fx[1]).toBeNaN();
+    e.handle({ type: 'dispose' });
+  });
+
   it('waits for a quick lookup and starts from the stored layout', async () => {
     lookup.delay = 1;
     lookup.value = stored();
