@@ -73,7 +73,7 @@ test.describe('themes', () => {
     await expect(row('Ocean')).toContainText('by Ada');
     await expect(row('Flat')).toBeVisible();
     await expect(row('obsidian:Minimal')).toContainText('From Obsidian config');
-    await expect(row('builtin:dusk')).toContainText('Built-in');
+    await expect(row('builtin:dusk')).toContainText('Soft dusk');
 
     if (!isMobile) {
       await row('Ocean').hover();
@@ -191,7 +191,7 @@ test.describe('snippets', () => {
     await boot(page);
     await page.evaluate(() => window.__tessera!.ui.openSettings('snippets'));
     await page.getByRole('button', { name: 'New snippet' }).click();
-    await page.locator('.modal input').fill('mine');
+    await page.locator('.dialog-input').fill('mine');
     await page.locator('.modal button[type=submit]').click();
     await expect(page.locator('.cz-item[data-snippet-key="mine"]')).toBeVisible();
     const text = await page.evaluate(() => window.__tessera!.fs.readText('.tessera/snippets/mine.css'));

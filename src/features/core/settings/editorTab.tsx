@@ -1,53 +1,57 @@
 import type { App } from '@/core/app';
 import type { Settings } from '@/core/settings';
-import { Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives/controls';
+import { Select, SettingHeading, Slider, Toggle } from '@/ui/primitives/controls';
+import { Pref } from './prefRows';
 
 type EditorKey = keyof Settings['editor'];
 
 export default function EditorTab(props: { app: App }) {
-  const s = props.app.settings;
+  const app = props.app;
+  const s = app.settings;
   const e = () => s.store.editor;
   const toggle = (key: EditorKey, name: string, desc?: string) => (
-    <SettingRow name={name} description={desc}>
+    <Pref app={app} group="editor" key={key} name={name} description={desc}>
       <Toggle value={e()[key] as boolean} onChange={(v) => s.set('editor', key, v as never)} label={name} />
-    </SettingRow>
+    </Pref>
   );
   return (
     <div class="settings-tab">
-      <SettingHeading>General</SettingHeading>
-      <SettingRow name="Default view for new tabs" description="How notes open: Live Preview shows formatting while you type.">
+      <SettingHeading>Editing</SettingHeading>
+      <Pref app={app} group="editor" key="defaultMode" name="Default view for new tabs" description="How notes open. Live Preview shows formatting while you type.">
         <Select
           value={e().defaultMode}
           options={[{ value: 'live', label: 'Live Preview' }, { value: 'source', label: 'Source mode' }, { value: 'reading', label: 'Reading view' }]}
           onChange={(v) => s.set('editor', 'defaultMode', v)}
           aria-label="Default view"
         />
-      </SettingRow>
-      <SettingRow name="Properties in document" description="How the frontmatter block at the top of a note is shown.">
+      </Pref>
+      <Pref app={app} group="editor" key="properties" name="Properties in document" description="How the frontmatter block at the top of a note is shown.">
         <Select
           value={e().properties}
           options={[{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }, { value: 'source', label: 'Source' }]}
           onChange={(v) => s.set('editor', 'properties', v)}
           aria-label="Properties in document"
         />
-      </SettingRow>
-      {toggle('spellcheck', 'Spellcheck')}
+      </Pref>
+      {toggle('spellcheck', 'Spellcheck', 'Underline misspelled words while you type.')}
       {toggle('strictLineBreaks', 'Strict line breaks', 'Single line breaks are ignored in reading view, as in standard Markdown.')}
+      {toggle('vimMode', 'Vim key bindings', 'Edit with Vim modes and motions.')}
+
       <SettingHeading>Display</SettingHeading>
       {toggle('lineNumbers', 'Line numbers')}
-      {toggle('showIndentGuides', 'Indentation guides')}
+      {toggle('showIndentGuides', 'Indentation guides', 'Draw a vertical guide for each indent level.')}
       {toggle('backlinksInDocument', 'Backlinks in document', 'Show the notes that link here at the bottom of each note.')}
-      {toggle('foldHeadings', 'Fold headings')}
-      {toggle('foldIndent', 'Fold indented lines')}
-      <SettingHeading>Behavior</SettingHeading>
-      {toggle('autoPairBrackets', 'Auto-pair brackets')}
+      {toggle('foldHeadings', 'Fold headings', 'Show fold arrows beside headings.')}
+      {toggle('foldIndent', 'Fold indented lines', 'Show fold arrows beside lines with indented children.')}
+
+      <SettingHeading>Typing</SettingHeading>
+      {toggle('autoPairBrackets', 'Auto-pair brackets', 'Typing ( or [ also inserts the closing character.')}
       {toggle('autoPairMarkdown', 'Auto-pair Markdown syntax', 'Typing ** or _ around a selection wraps it.')}
       {toggle('smartLists', 'Smart lists', 'Continue and renumber lists on Enter.')}
-      {toggle('indentWithTabs', 'Indent with tabs')}
-      <SettingRow name="Tab size">
+      {toggle('indentWithTabs', 'Indent with tabs', 'Off indents with spaces.')}
+      <Pref app={app} group="editor" key="tabSize" name="Tab size" description="Columns per indent level.">
         <Slider value={e().tabSize} min={2} max={8} onChange={(v) => s.set('editor', 'tabSize', v)} aria-label="Tab size" />
-      </SettingRow>
-      {toggle('vimMode', 'Vim key bindings')}
+      </Pref>
     </div>
   );
 }

@@ -13,6 +13,8 @@ function lazyTab(app: App, load: () => Promise<{ default: Component<{ app: App }
   );
 }
 
+const loadWindow = () => import('./SettingsWindow');
+
 export const settingsFeature: Feature = {
   id: 'settings',
   name: 'Settings',
@@ -24,24 +26,36 @@ export const settingsFeature: Feature = {
     let open: { close(): void } | null = null;
     ui.settingsOpener = (tabId) => {
       open?.close();
-      void import('@/ui/primitives/SettingsModal').then(({ SettingsView }) => {
+      void loadWindow().then(({ SettingsWindow }) => {
         open = ui.modal({
           class: 'modal-settings',
-          content: (close) => <SettingsView tabs={ws.settingsTabList} initial={tabId} close={close} mobile={ws.isMobile()} />,
+          content: (close) => <SettingsWindow tabs={ws.settingsTabList} initial={tabId} close={close} mobile={ws.isMobile()} />,
         });
       });
     };
+    // Warm the dialog and the largest tab when the pointer or focus reaches the settings button.
+    let warmed = false;
+    const warm = (e: Event) => {
+      if (warmed || !(e.target as Element | null)?.closest?.('[data-testid="open-settings"]')) return;
+      warmed = true;
+      void loadWindow();
+      void import('./appearanceTab');
+    };
+    document.addEventListener('pointerover', warm, { passive: true });
+    document.addEventListener('focusin', warm, { passive: true });
     const tabs = [
+      { id: 'general', title: 'General', icon: 'settings', order: 5, load: () => import('./generalTab') },
       { id: 'editor', title: 'Editor', icon: 'pencil-line', order: 10, load: () => import('./editorTab') },
       { id: 'files', title: 'Files and links', icon: 'folder', order: 20, load: () => import('./filesTab') },
       { id: 'appearance', title: 'Appearance', icon: 'palette', order: 30, load: () => import('./appearanceTab') },
-      { id: 'hotkeys', title: 'Hotkeys', icon: 'keyboard', order: 40, load: () => import('./hotkeysTab') },
-      { id: 'features', title: 'Features', icon: 'puzzle', order: 50, load: () => import('./featuresTab') },
-      { id: 'about', title: 'About', icon: 'info', order: 90, load: () => import('./aboutTab') },
+      { id: 'hotkeys', title: 'Keyboard shortcuts', icon: 'keyboard', order: 40, load: () => import('./hotkeysTab') },
+      { id: 'features', title: 'Feature toggles', icon: 'sliders-horizontal', order: 50, load: () => import('./featuresTab') },
     ];
     const offs = tabs.map((t) => app.workspace.registerSettingsTab({ id: t.id, title: t.title, icon: t.icon, order: t.order, section: 'options', component: lazyTab(app, t.load) }));
     return () => {
       offs.forEach((o) => o());
+      document.removeEventListener('pointerover', warm);
+      document.removeEventListener('focusin', warm);
       ui.settingsOpener = null;
     };
   },

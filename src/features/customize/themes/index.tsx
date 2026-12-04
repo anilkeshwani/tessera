@@ -1,3 +1,4 @@
+import { createEffect } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { canOpenFolder, ensureStyleRoot, openFolder, removeFromStyleRoot, THEMES_DIR } from '../shared';
 import { lazyTab } from '../lazyTab';
@@ -18,6 +19,25 @@ function mirrorThemeClasses(): () => void {
   };
 }
 
+const LINE_HEIGHT_VAR = '--line-height-text';
+
+/**
+ * Applies the line-height setting (stored under `data.lineHeight`) to the note text token. It sets the
+ * value on `<html>` and `<body>` because themes can override the token on either through mirrored classes.
+ */
+function applyLineHeight(app: App): () => void {
+  const targets = () => [document.documentElement, document.body];
+  createEffect(() => {
+    const v = Number(app.settings.data('lineHeight', 1.6));
+    const custom = Number.isFinite(v) && v >= 1 && v <= 3 && v !== 1.6;
+    for (const el of targets()) {
+      if (custom) el.style.setProperty(LINE_HEIGHT_VAR, String(v));
+      else el.style.removeProperty(LINE_HEIGHT_VAR);
+    }
+  });
+  return () => targets().forEach((el) => el.style.removeProperty(LINE_HEIGHT_VAR));
+}
+
 export const themesFeature: Feature = {
   id: 'themes',
   name: 'Themes',
@@ -30,6 +50,7 @@ export const themesFeature: Feature = {
       compat: root.querySelector<HTMLStyleElement>('#tessera-compat')!,
     });
     const stopMirror = mirrorThemeClasses();
+    const stopLineHeight = applyLineHeight(app);
     const offs = [
       app.workspace.registerSettingsTab({ id: 'themes', title: 'Themes', icon: 'sparkles', order: 31, section: 'options', component: lazyTab(app, () => import('./ThemesTab')) }),
       app.commands.register({ id: 'themes:reload', name: 'Themes: reload themes', icon: 'refresh-cw', run: () => controller.reload().then(() => app.ui.notice('Themes reloaded')) }),
@@ -38,6 +59,7 @@ export const themesFeature: Feature = {
     return () => {
       offs.forEach((o) => o());
       stopMirror();
+      stopLineHeight();
       controller.dispose();
       removeFromStyleRoot(['tessera-compat', 'tessera-theme'], false);
     };

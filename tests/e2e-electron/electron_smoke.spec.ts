@@ -381,7 +381,7 @@ test.describe('vault lifecycle', () => {
     let l = await launch({ userData, env: { TESSERA_TEST_PICK_FOLDER: picked } });
     await l.page.waitForSelector('.start-panel', { timeout: 30_000 });
     await shoot(l.page, l.app, '04-start-screen');
-    await l.page.getByText('Open a folder').click();
+    await l.page.getByText('Open folder as vault').click();
     await waitForWorkspace(l.page);
     await expect(l.page.locator('.fx-row[data-path="Hello.md"]')).toBeVisible();
     await l.app.close();
@@ -397,7 +397,7 @@ test.describe('vault lifecycle', () => {
     await waitForWorkspace(l.page);
     await l.page.evaluate(() => window.__tessera!.commands.execute('app:switch-vault'));
     await l.page.waitForSelector('.start-panel', { timeout: 15_000 });
-    await l.page.getByText('Create a vault').click();
+    await l.page.getByText('Create new vault').click();
     await l.page.locator('input').first().fill('Fresh vault');
     await l.page.keyboard.press('Enter');
     await waitForWorkspace(l.page);

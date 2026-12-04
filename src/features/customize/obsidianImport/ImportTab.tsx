@@ -1,6 +1,6 @@
 import { createSignal, Show } from 'solid-js';
 import type { App } from '@/core/app';
-import { Button, SettingHeading, SettingRow } from '@/ui/primitives/controls';
+import { Button, SettingRow } from '@/ui/primitives/controls';
 import { runImportCommand } from './run';
 
 export default function ImportTab(props: { app: App }) {
@@ -9,7 +9,6 @@ export default function ImportTab(props: { app: App }) {
   void props.app.fs.stat('.obsidian').then((s) => setExists(!!s), () => setExists(false));
   return (
     <div class="settings-tab cz-tab">
-      <SettingHeading>Import from Obsidian</SettingHeading>
       <p class="settings-muted cz-intro">
         Reads <code>.obsidian/app.json</code>, <code>appearance.json</code>, <code>daily-notes.json</code>, <code>templates.json</code>, <code>hotkeys.json</code> and <code>bookmarks.json</code> and applies what Tessera understands. It never writes to <code>.obsidian</code>.
       </p>

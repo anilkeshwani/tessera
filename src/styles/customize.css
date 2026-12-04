@@ -1,12 +1,12 @@
 /* Settings tabs for themes, snippets, plugins and the Obsidian import. Prefix: cz- (customize), plug- (plugin hosts). */
 .cz-intro {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
   line-height: 1.5;
 }
 
 .cz-intro code,
 .cz-hint code {
-  padding: 1px 4px;
+  padding: 1px var(--space-1);
   border-radius: var(--radius-s);
   background: var(--code-bg);
   font-family: var(--font-mono);
@@ -14,49 +14,54 @@
 }
 
 .cz-hint {
-  margin: 6px 0 12px;
+  margin: var(--space-1) 0 var(--space-3);
   font-size: var(--font-size-ui-small);
 }
 
 .cz-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 4px 0 12px;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-3);
 }
 
+/* Lists of plugins, snippets and samples: one bordered block, rows divided by hairlines. */
 .cz-list {
   display: flex;
   flex-direction: column;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg-primary);
+  overflow: hidden;
 }
 
-.cz-item {
-  border-radius: var(--radius-m);
+.cz-list > .cz-item {
+  padding: 0 var(--space-3);
   transition: background var(--duration-fast) var(--ease);
 }
 
-.cz-item:hover {
+.cz-list > .cz-item + .cz-item {
+  border-top: 1px solid var(--border);
+}
+
+.cz-list > .cz-item:hover {
   background: var(--bg-hover);
 }
 
-.cz-item.is-active {
-  background: var(--accent-soft);
-}
-
-.cz-item .setting-row {
-  padding-inline: 8px;
+.cz-list .setting-row {
+  border-top: 0;
 }
 
 .cz-badge {
   display: inline-block;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
+  margin-left: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill, 999px);
   background: var(--bg-tertiary);
   color: var(--text-muted);
-  font-size: var(--font-size-ui-small);
-  font-weight: 400;
+  font-size: var(--font-size-ui-xs, 11px);
+  font-weight: 500;
   vertical-align: 1px;
 }
 
@@ -73,13 +78,14 @@
 .cz-active {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-  font-size: var(--font-size-ui);
+  gap: var(--space-1);
+  color: var(--text-accent);
+  font-size: var(--font-size-ui-small);
+  font-weight: 500;
 }
 
 .cz-error {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   word-break: break-word;
 }
 
@@ -91,26 +97,26 @@
 .cz-summary {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   max-height: 60vh;
   overflow-y: auto;
 }
 
 .cz-summary-head {
-  margin: 8px 0 2px;
+  margin: var(--space-2) 0 2px;
   font-size: var(--font-size-ui);
 }
 
 .cz-summary-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--space-4);
   line-height: 1.5;
 }
 
 .cz-summary-actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 /* Plugin-provided views and panes */
@@ -138,40 +144,211 @@ body.is-mobile .cz-item .setting-row {
   min-height: 48px;
 }
 
-/* Theme preview swatch: one mini window per color scheme the theme defines. */
-.cz-swatch {
-  display: inline-flex;
-  vertical-align: middle;
-  margin-right: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-s);
+/* Theme picker: cards of a miniature app drawn in the theme's own colors, grouped by family. */
+.cz-picker-loading {
+  min-height: 320px;
+}
+
+.cz-family {
+  margin-top: var(--space-4);
+}
+
+.cz-family-title {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  font-weight: 600;
+}
+
+.cz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-3);
+}
+
+.cz-grid > .cz-item {
+  display: flex;
+}
+
+.cz-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg-primary);
+  color: var(--text-normal);
+  text-align: left;
+  transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+}
+
+.cz-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.cz-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cz-item.is-active .cz-card {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.cz-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.cz-card-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-ui);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-xs, 11px);
+}
+
+.cz-card-meta:empty {
+  display: none;
+}
+
+.cz-card-meta .cz-badge {
+  margin-left: 0;
+}
+
+.cz-card-desc {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  line-height: 1.4;
+}
+
+.cz-card-desc:empty {
+  display: none;
+}
+
+.cz-mini {
+  position: relative;
+  display: block;
+  height: 84px;
+  border-radius: var(--radius-row, 6px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-normal) 10%, transparent);
   overflow: hidden;
 }
 
-.cz-swatch-half {
-  display: block;
-  width: 30px;
-  height: 20px;
-  padding: 3px;
+.cz-mini-unknown {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  background: var(--bg-tertiary);
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-small);
 }
 
-.cz-swatch-surface {
+.cz-swatch-half {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: var(--sw-chrome);
+}
+
+.cz-mini.is-split .cz-swatch-half[data-mode="dark"] {
+  clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%);
+}
+
+.cz-mini-side {
+  position: absolute;
+  top: 12px;
+  left: 8px;
+  width: 22%;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  width: 100%;
-  height: 100%;
-  padding: 0 3px;
-  border-radius: 2px;
+  gap: 6px;
 }
 
-.cz-swatch-surface i {
+.cz-mini-side i {
   display: block;
-  height: 2px;
-  border-radius: 1px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sw-text) 28%, transparent);
 }
 
-.cz-swatch-surface i:last-child {
-  width: 40%;
+.cz-mini-side i:first-child {
+  width: 80%;
+}
+
+.cz-mini-side i:last-child {
+  width: 55%;
+}
+
+.cz-mini-page {
+  position: absolute;
+  inset: 8px 8px 0 34%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 8px;
+  border-radius: var(--radius-row, 6px) var(--radius-row, 6px) 0 0;
+  background: var(--sw-surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sw-text) 10%, transparent);
+}
+
+.cz-mini-page::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sw-accent);
+}
+
+.cz-mini-page b {
+  display: block;
+  width: 52%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sw-text);
+}
+
+.cz-mini-page i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sw-text) 35%, transparent);
+}
+
+.cz-mini-page i:nth-of-type(2) {
+  width: 80%;
+}
+
+.cz-mini-page i:nth-of-type(3) {
+  width: 62%;
+}
+
+.cz-mini-page u {
+  display: block;
+  width: 30px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sw-accent);
 }

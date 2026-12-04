@@ -8,11 +8,12 @@ test.describe('start screen and vaults', () => {
     await shot(page, info, 'start-empty');
     await page.click('[data-testid=create-demo]');
     await page.waitForSelector('.ws-root', { timeout: 20_000 });
+    await page.waitForFunction(() => !!window.__tessera);
     // Back to the start screen through the vault switcher.
     await page.evaluate(() => window.__tessera!.commands.execute('app:switch-vault'));
     await page.waitForSelector('.start-panel');
     await expect(page.locator('.start-vault')).toHaveCount(1);
-    await page.locator('.start-action', { hasText: /create a vault/i }).click();
+    await page.getByRole('button', { name: 'Create new vault' }).click();
     await page.locator('.dialog-input').fill('QA vault');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.ws-root', { timeout: 20_000 });

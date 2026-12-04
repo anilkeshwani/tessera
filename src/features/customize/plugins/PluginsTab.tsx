@@ -1,6 +1,7 @@
 import { For, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { Button, SettingHeading, SettingRow, Toggle } from '@/ui/primitives/controls';
+import { Icon } from '@/ui/Icon';
 import { canOpenFolder, openFolder, PLUGINS_DIR } from '../shared';
 import { pluginManager } from './index';
 import { SAMPLE_PLUGINS, sampleFiles } from './samples';
@@ -64,7 +65,6 @@ export default function PluginsTab(props: { app: App }) {
 
   return (
     <div class="settings-tab cz-tab">
-      <SettingHeading>Plugins</SettingHeading>
       <p class="settings-muted cz-intro">
         Tessera plugins use Tessera's own API, documented in <code>docs/PLUGIN_API.md</code>. They are not compatible with Obsidian plugins.
       </p>
@@ -87,7 +87,15 @@ export default function PluginsTab(props: { app: App }) {
       <p class="settings-muted cz-hint">Install from files expects manifest.json and main.js selected together.</p>
 
       <SettingHeading>Installed</SettingHeading>
-      <Show when={m.records().length} fallback={<p class="settings-muted">No plugins installed.</p>}>
+      <Show
+        when={m.records().length}
+        fallback={
+          <div class="settings-empty" data-search-unit>
+            <Icon name="puzzle" size={20} />
+            <p>No plugins installed. Install one from files, or add a sample below.</p>
+          </div>
+        }
+      >
         <div class="cz-list" role="list">
           <For each={m.records()}>
             {(r) => (
