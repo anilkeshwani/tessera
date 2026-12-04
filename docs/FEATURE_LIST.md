@@ -156,6 +156,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) |
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) |
+| 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) |
 
 ### Instant vault search
 
@@ -178,7 +179,7 @@ Status: Planned, requested by the owner on 2026-12-03. Not started.
 - Unlocking asks for the password once and keeps the item open until the vault closes, the app locks or a timeout set by the user passes. Unlock with Touch ID through the macOS keychain is optional.
 - A standard, audited library does the cryptography; nothing is hand-written. The candidates are the `age` file format (through its maintained TypeScript implementation) and libsodium. Keys come from the password through a memory-hard function (scrypt or Argon2id), and content uses authenticated encryption, so a tampered file fails to open.
 - Encrypted files stay ordinary files in the vault with their own extension, so sync and backup tools carry them unchanged, and a documented format lets the user decrypt them without Tessera.
-- Decrypted text never touches the disk: no search index entry, no recovery snapshot, no cache. Search and the graph show locked items by name only, or hide them if the user chooses to encrypt file names too.
+- Decrypted text never touches the disk: no search index entry, no recovery snapshot, no cache. The search index that Tessera saves between launches (IndexedDB, `tessera-search:<vault>`) and the saved metadata cache must both skip encrypted notes, and encrypting a note must remove its existing entries from both. Search and the graph show locked items by name only, or hide them if the user chooses to encrypt file names too.
 - There is no password recovery. The setup screen states this and offers a printable recovery key.
 
 ### Pain points to beat

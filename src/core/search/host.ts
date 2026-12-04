@@ -26,12 +26,16 @@ export interface SearchReply {
   error?: string;
   /** For a restore: the files whose text came from the persisted index. */
   paths?: string[];
+  /** Sent (with id 0) once the index is loaded and no write of it is pending, so the page can reclaim memory. */
+  persisted?: boolean;
 }
 
 /** Changed docs, as a share of all docs, after which the persisted index is written again; fewer are re-read at launch instead. */
 const PERSIST_SHARE = 0.02;
 const PERSIST_MIN = 20;
 const PERSIST_DELAY_MS = 100;
+/** Notes per persisted piece; a launch restores one piece at a time and searches between pieces. */
+const CHUNK_DOCS = 6000;
 
 /** Yields to the event loop so queued messages run first. A message channel avoids the 4 ms clamp of nested timeouts. */
 function makeYield(): (fn: () => void) => void {
@@ -60,15 +64,36 @@ export function createSearchHost(
   let scheduled = false;
   const defer = makeYield();
   let store: SnapshotStore | null = null;
-  let snap: Promise<IndexSnapshot | undefined> | null = null;
+  let reading: { it: AsyncGenerator<IndexSnapshot>; first: Promise<IteratorResult<IndexSnapshot>> } | null = null;
+  // True from a restore request until its first piece is in: a query then waits instead of answering from an empty index.
+  let awaitingFirstPiece = false;
   let loaded = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving = false;
 
-  const read = () => (snap ??= store ? store.load().catch(() => undefined) : Promise.resolve(undefined));
+  /** Starts reading the persisted pieces; the first is fetched at once so it is ready when the listing arrives. */
+  const read = () => {
+    if (reading || !store) return reading;
+    const s = store;
+    const it = s.chunks ? s.chunks() : (async function* () {
+      const whole = await s.load();
+      if (whole) yield whole;
+    })();
+    reading = { it, first: it.next() };
+    return reading;
+  };
+  const cancelRunning = () => {
+    // Restoring renumbers the postings under a running query; the engine runs it again once loaded.
+    if (!running) return;
+    reply({ id: running.id, results: [], done: true });
+    running = null;
+  };
   const maybeSave = () => {
     if (!store || !loaded || saveTimer || saving || core.changed < Math.max(PERSIST_MIN, core.size * PERSIST_SHARE)) return;
     saveTimer = setTimeout(save, PERSIST_DELAY_MS);
+  };
+  const reportIfSettled = () => {
+    if (loaded && !saveTimer && !saving) reply({ id: 0, results: [], done: true, persisted: true });
   };
   const save = () => {
     saveTimer = undefined;
@@ -77,16 +102,18 @@ export function createSearchHost(
     if (!store || !loaded) return;
     saving = true;
     store
-      .save(core.snapshot())
+      .save(core.snapshotChunks(CHUNK_DOCS))
       .catch((err) => console.warn('search index could not be persisted', err))
       .finally(() => {
         saving = false;
         maybeSave();
+        reportIfSettled();
       });
   };
 
   const step = () => {
     scheduled = false;
+    if (awaitingFirstPiece) return;
     if (next) {
       if (running) reply({ id: running.id, results: [], done: true });
       running = { id: next.id, steps: core.query(next.query, next.options) };
@@ -136,32 +163,48 @@ export function createSearchHost(
       case 'clear':
         core.clear();
         loaded = false;
-        snap = null;
+        reading = null;
         break;
       case 'open':
         store = openStore(msg.vault);
         void read();
         break;
-      case 'restore':
-        void read().then((s) => {
-          snap = null;
-          let paths: string[] = [];
-          // Restoring renumbers the postings under a running query; the engine runs it again once loaded.
-          if (running) {
-            reply({ id: running.id, results: [], done: true });
-            running = null;
+      case 'restore': {
+        const r = read();
+        reading = null;
+        awaitingFirstPiece = !!r;
+        void (async () => {
+          const paths: string[] = [];
+          if (r) {
+            try {
+              let res = await r.first;
+              while (!res.done) {
+                // The next piece is read while this one is restored, and queries run between pieces.
+                const following = r.it.next();
+                cancelRunning();
+                for (const p of core.restore(res.value, false)) paths.push(p);
+                if (awaitingFirstPiece) {
+                  awaitingFirstPiece = false;
+                  schedule();
+                }
+                res = await following;
+              }
+            } catch (err) {
+              console.warn('persisted search index could not be read', err);
+            }
+            cancelRunning();
+            core.finishRestore();
           }
-          try {
-            if (s) paths = core.restore(s);
-          } catch (err) {
-            console.warn('persisted search index could not be read', err);
-          }
+          awaitingFirstPiece = false;
+          schedule();
           reply({ id: msg.id, results: [], done: true, paths });
-        });
+        })();
         break;
+      }
       case 'loaded':
         loaded = true;
         maybeSave();
+        reportIfSettled();
         break;
       case 'structure':
         core.setStructure(msg.items);

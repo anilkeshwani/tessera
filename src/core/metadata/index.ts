@@ -6,6 +6,7 @@ import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
 import type { ParseRequest, ParseResponse } from './indexer.worker';
 import { yieldTask } from '../yieldTask';
+import { isCurrentPack, lazyCache, linkPaths, tagNames, type PackedCache } from './packed';
 import { PARSER_VERSION } from './parserVersion';
 import { nestedPaths } from './propertyPath';
 import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, MetadataEvents, PropertyType } from './types';
@@ -13,6 +14,8 @@ import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, Metada
 export { PARSER_VERSION } from './parserVersion';
 
 const BATCH = 200;
+/** Notes whose decoded FileCache view is kept, so repeated reads of open and recent notes decode once. */
+const VIEW_CACHE = 64;
 const PARSE_DEBOUNCE_MS = 30;
 const RESOLVE_DEBOUNCE_MS = 100;
 const PERSIST_DEBOUNCE_MS = 1000;
@@ -78,7 +81,7 @@ export function metadataEventsApplied(cache: MetadataCache): Promise<void> {
 // ---- parsing pool ----
 
 interface ParsePool {
-  parse(texts: string[]): Promise<FileCache[]>;
+  parse(texts: string[]): Promise<PackedCache[]>;
   /** Ends the worker once its queue is empty; the next parse starts a new one. */
   release(): void;
   dispose(): void;
@@ -96,14 +99,16 @@ export interface IndexStats {
 /** A worker idle this long after an incremental parse is ended, so its heap goes back to the OS. */
 const WORKER_IDLE_MS = 60_000;
 
+async function parseInThread(stats: IndexStats, texts: string[]): Promise<PackedCache[]> {
+  stats.mainThreadParsed += texts.length;
+  // The parser and its YAML library stay out of the startup bundle; workers parse normally.
+  const [{ parseMarkdown }, { pack }] = await Promise.all([import('./parse'), import('./packWrite')]);
+  return texts.map((t) => pack(parseMarkdown(t)));
+}
+
 function inThreadPool(stats: IndexStats): ParsePool {
   return {
-    parse: async (texts) => {
-      stats.mainThreadParsed += texts.length;
-      // The parser and its YAML library stay out of the startup bundle; workers parse normally.
-      const { parseMarkdown } = await import('./parse');
-      return texts.map(parseMarkdown);
-    },
+    parse: (texts) => parseInThread(stats, texts),
     release() {},
     dispose() {},
   };
@@ -111,17 +116,13 @@ function inThreadPool(stats: IndexStats): ParsePool {
 
 function createParsePool(stats: IndexStats): ParsePool {
   if (typeof Worker === 'undefined') return inThreadPool(stats);
-  const inThread = async (texts: string[]) => {
-    stats.mainThreadParsed += texts.length;
-    const { parseMarkdown } = await import('./parse');
-    return texts.map(parseMarkdown);
-  };
+  const inThread = (texts: string[]) => parseInThread(stats, texts);
   let worker: Worker | null = null;
   let broken = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let releaseWhenIdle = false;
   let seq = 0;
-  const pending = new Map<number, { texts: string[]; resolve: (c: FileCache[]) => void }>();
+  const pending = new Map<number, { texts: string[]; resolve: (c: PackedCache[]) => void }>();
   const stop = () => {
     clearTimeout(idleTimer);
     idleTimer = undefined;
@@ -159,9 +160,13 @@ function createParsePool(stats: IndexStats): ParsePool {
       const p = pending.get(ev.data.id);
       if (!p) return;
       pending.delete(ev.data.id);
-      if ('caches' in ev.data) {
+      if ('packed' in ev.data) {
+        stats.workerParsed += ev.data.packed.length;
+        p.resolve(ev.data.packed);
+      } else if ('caches' in ev.data) {
         stats.workerParsed += ev.data.caches.length;
-        p.resolve(ev.data.caches);
+        const { caches } = ev.data;
+        void import('./packWrite').then(({ pack }) => p.resolve(caches.map(pack)));
       } else void inThread(p.texts).then(p.resolve);
       settle();
     };
@@ -191,11 +196,12 @@ function createParsePool(stats: IndexStats): ParsePool {
 
 // ---- persistence ----
 
+/** `c` carries its layout version (`PACK_FORMAT`) in `c.b[0]`; records of an older layout (or plain FileCaches) are parsed again. */
 interface Persisted {
   m: number;
   s: number;
   v: number;
-  c: FileCache;
+  c: PackedCache;
 }
 
 function openPersistStore(vaultName: string): UseStore | null {
@@ -286,12 +292,6 @@ interface PropStat {
   values: Map<string, number>;
 }
 
-interface FileProp {
-  key: string;
-  type: PropertyType | null;
-  values: string[];
-}
-
 function summarize(stats: Map<string, PropStat>): Map<string, { count: number; type: PropertyType }> {
   const out = new Map<string, { count: number; type: PropertyType }>();
   for (const st of stats.values()) {
@@ -339,25 +339,18 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   readonly stats: IndexStats = { workerParsed: 0, mainThreadParsed: 0, restored: 0 };
 
-  private caches = new Map<string, FileCache>();
-  /** Canonical copies of strings that repeat across notes; see shareCacheStrings. */
-  private stringPool = new Map<string, string>();
+  private caches = new Map<string, PackedCache>();
+  /** Decoded views of recently read notes, oldest first. */
+  private views = new Map<string, FileCache>();
   private pathIndex = new Map<string, string>();
   private nameIndex = new Map<string, string[]>();
-  /** Per source: resolved target of each entry of `links` then `embeds` (null when unresolved or a self link). */
-  private targets = new Map<string, (string | null)[]>();
-  private sourceKeys = new Map<string, Set<string>>();
   private keySources = new Map<string, Set<string>>();
   readonly resolvedLinks = new Map<string, Map<string, number>>();
   readonly unresolvedLinks = new Map<string, Map<string, number>>();
   private backIndex = new Map<string, Map<string, number>>();
   private unresolvedBack = new Map<string, Map<string, number>>();
-  private fileTags = new Map<string, string[]>();
   private tagFiles = new Map<string, Set<string>>();
-  private fileProps = new Map<string, FileProp[]>();
   private propStats = new Map<string, PropStat>();
-  /** Nested paths ("author.name"), counted per file like top-level properties. */
-  private filePaths = new Map<string, FileProp[]>();
   private pathStats = new Map<string, PropStat>();
   // Summary of pathStats, rebuilt on the first read after a change: rows and columns read it often.
   private pathSummary: Map<string, { count: number; type: PropertyType }> | null = null;
@@ -434,7 +427,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       for (const f of md) {
         slice = await yieldAfterSlice(slice);
         const p = persisted.get(f.path);
-        if (p && p.v === PARSER_VERSION && p.m === f.stat.mtime && p.s === f.stat.size) {
+        if (p && p.v === PARSER_VERSION && p.m === f.stat.mtime && p.s === f.stat.size && isCurrentPack(p.c)) {
           this.setCache(f.path, p.c, false);
           this.stats.restored++;
         }
@@ -489,9 +482,9 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private clear(): void {
-    for (const m of [this.caches, this.pathIndex, this.nameIndex, this.targets, this.sourceKeys, this.keySources, this.resolvedLinks,
-      this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.fileTags, this.tagFiles, this.fileProps, this.propStats, this.filePaths, this.pathStats,
-      this.stringPool]) m.clear();
+    for (const m of [this.caches, this.pathIndex, this.nameIndex, this.keySources, this.resolvedLinks,
+      this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.tagFiles, this.propStats, this.pathStats,
+      this.views]) m.clear();
     this.pathSummary = null;
     this.dirty.clear();
   }
@@ -634,11 +627,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     this.generation.delete(old);
     const cache = this.caches.get(old);
     if (cache) {
+      const view = this.views.get(old);
       this.dropCache(old);
       this.persistQueue.set(old, null);
       this.emit('deleted', old);
       if (isMarkdown(path)) {
-        this.setCache(path, cache, true);
+        this.setCache(path, cache, true, view);
         this.persistQueue.set(path, { m: entry.stat.mtime, s: entry.stat.size, v: PARSER_VERSION, c: cache });
       }
       this.schedulePersist();
@@ -767,110 +761,131 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   // ---- per-file contributions ----
 
-  private setCache(path: string, cache: FileCache, emit: boolean): void {
-    if (this.caches.has(path)) this.removeContributions(path);
-    shareCacheStrings(cache, this.stringPool);
-    this.caches.set(path, cache);
-    const keys = new Set<string>();
-    for (const l of cache.links) if (l.path) keys.add(linkKey(l.path));
-    for (const l of cache.embeds) if (l.path) keys.add(linkKey(l.path));
-    this.sourceKeys.set(path, keys);
-    for (const k of keys) {
-      let set = this.keySources.get(k);
-      if (!set) this.keySources.set(k, (set = new Set()));
-      set.add(path);
+  /** The decoded view of a note, kept in a small LRU so open notes decode once. */
+  private view(path: string): FileCache | undefined {
+    let v = this.views.get(path);
+    if (v) {
+      this.views.delete(path);
+      this.views.set(path, v);
+      return v;
     }
+    const p = this.caches.get(path);
+    if (!p) return undefined;
+    v = lazyCache(p);
+    this.keepView(path, v);
+    return v;
+  }
+
+  private keepView(path: string, v: FileCache): void {
+    this.views.delete(path);
+    this.views.set(path, v);
+    if (this.views.size > VIEW_CACHE) this.views.delete(this.views.keys().next().value!);
+  }
+
+  packed(path: string): PackedCache | undefined {
+    return this.caches.get(path);
+  }
+
+  /**
+   * What one note adds to the shared indexes. Recomputed from the packed cache when the note goes away
+   * instead of being kept per note, which saved about 15 MB of maps on a 25,000-note vault.
+   */
+  private contributions(cache: PackedCache): { keys: Set<string>; tags: Set<string>; props: [string, unknown][]; paths: [string, unknown][] } {
+    const keys = new Set<string>();
+    for (const lp of linkPaths(cache)) if (lp) keys.add(linkKey(lp));
     const tags = new Set<string>();
     const addTag = (t: string) => {
       const parts = t.toLowerCase().split('/');
       for (let i = 1; i <= parts.length; i++) if (parts[i - 1]) tags.add('#' + parts.slice(0, i).join('/'));
     };
-    for (const t of cache.tags) addTag(t.tag.slice(1));
-    for (const t of frontmatterTags(cache.frontmatter)) addTag(t);
-    const tagList = [...tags];
-    this.fileTags.set(path, tagList);
-    for (const t of tagList) {
+    for (const t of tagNames(cache)) addTag(t.slice(1));
+    for (const t of frontmatterTags(cache.fm)) addTag(t);
+    const fm = cache.fm ?? {};
+    const paths: [string, unknown][] = [];
+    const seenPaths = new Set<string>();
+    for (const e of nestedPaths(fm, 500)) {
+      if (seenPaths.has(e.path.toLowerCase())) continue;
+      seenPaths.add(e.path.toLowerCase());
+      paths.push([e.path, e.group ? undefined : e.value]);
+    }
+    return { keys, tags, props: Object.entries(fm), paths };
+  }
+
+  private setCache(path: string, cache: PackedCache, emit: boolean, view?: FileCache): void {
+    if (this.caches.has(path)) this.removeContributions(path);
+    this.views.delete(path);
+    this.caches.set(path, cache);
+    const { keys, tags, props, paths } = this.contributions(cache);
+    for (const k of keys) {
+      let set = this.keySources.get(k);
+      if (!set) this.keySources.set(k, (set = new Set()));
+      set.add(path);
+    }
+    for (const t of tags) {
       let set = this.tagFiles.get(t);
       if (!set) this.tagFiles.set(t, (set = new Set()));
       set.add(path);
     }
-    const count = (stats: Map<string, PropStat>, out: FileProp[], name: string, v: unknown) => {
+    const count = (stats: Map<string, PropStat>, name: string, v: unknown) => {
       const key = name.toLowerCase();
-      const prop: FileProp = { key, type: inferType(name, v), values: toStringList(v) };
-      out.push(prop);
+      const type = inferType(name, v);
       let st = stats.get(key);
       if (!st) stats.set(key, (st = { display: name, count: 0, types: new Map(), values: new Map() }));
       st.count++;
-      if (prop.type) st.types.set(prop.type, (st.types.get(prop.type) ?? 0) + 1);
-      for (const val of prop.values) st.values.set(val, (st.values.get(val) ?? 0) + 1);
+      if (type) st.types.set(type, (st.types.get(type) ?? 0) + 1);
+      for (const val of toStringList(v)) st.values.set(val, (st.values.get(val) ?? 0) + 1);
     };
-    const props: FileProp[] = [];
-    const fm = cache.frontmatter ?? {};
-    for (const [name, v] of Object.entries(fm)) count(this.propStats, props, name, v);
-    this.fileProps.set(path, props);
-    const paths: FileProp[] = [];
-    const seenPaths = new Set<string>();
-    this.pathSummary = null;
-    for (const e of nestedPaths(fm, 500)) {
-      if (seenPaths.has(e.path.toLowerCase())) continue;
-      seenPaths.add(e.path.toLowerCase());
-      count(this.pathStats, paths, e.path, e.group ? undefined : e.value);
-    }
-    if (paths.length) this.filePaths.set(path, paths);
+    for (const [name, v] of props) count(this.propStats, name, v);
+    if (paths.length) this.pathSummary = null;
+    for (const [name, v] of paths) count(this.pathStats, name, v);
     this.dirty.add(path);
-    if (emit) this.emit('changed', path, cache);
+    if (emit) {
+      // Listeners get a lazy view, so one that reads only the path decodes nothing.
+      const v = view ?? lazyCache(cache);
+      this.keepView(path, v);
+      this.emit('changed', path, v);
+    }
   }
 
+  /** Undoes `setCache`'s additions; must run while `caches` still holds the note's old cache. */
   private removeContributions(path: string): void {
-    for (const k of this.sourceKeys.get(path) ?? []) {
+    const cache = this.caches.get(path);
+    if (!cache) return;
+    const { keys, tags, props, paths } = this.contributions(cache);
+    for (const k of keys) {
       const set = this.keySources.get(k);
       set?.delete(path);
       if (set && !set.size) this.keySources.delete(k);
     }
-    this.sourceKeys.delete(path);
-    for (const t of this.fileTags.get(path) ?? []) {
+    for (const t of tags) {
       const set = this.tagFiles.get(t);
       set?.delete(path);
       if (set && !set.size) this.tagFiles.delete(t);
     }
-    this.fileTags.delete(path);
-    for (const p of this.fileProps.get(path) ?? []) {
-      const st = this.propStats.get(p.key);
-      if (!st) continue;
+    const dec = (m: Map<string, number>, k: string) => {
+      const n = (m.get(k) ?? 1) - 1;
+      if (n > 0) m.set(k, n);
+      else m.delete(k);
+    };
+    const uncount = (stats: Map<string, PropStat>, name: string, v: unknown) => {
+      const key = name.toLowerCase();
+      const st = stats.get(key);
+      if (!st) return;
       st.count--;
-      if (p.type) {
-        const n = (st.types.get(p.type) ?? 1) - 1;
-        if (n > 0) st.types.set(p.type, n);
-        else st.types.delete(p.type);
-      }
-      for (const val of p.values) {
-        const n = (st.values.get(val) ?? 1) - 1;
-        if (n > 0) st.values.set(val, n);
-        else st.values.delete(val);
-      }
-      if (st.count <= 0) this.propStats.delete(p.key);
-    }
-    this.fileProps.delete(path);
-    if (this.filePaths.has(path)) this.pathSummary = null;
-    for (const p of this.filePaths.get(path) ?? []) {
-      const st = this.pathStats.get(p.key);
-      if (!st) continue;
-      st.count--;
-      const dec = (m: Map<string, number>, k: string) => {
-        const n = (m.get(k) ?? 1) - 1;
-        if (n > 0) m.set(k, n);
-        else m.delete(k);
-      };
-      if (p.type) dec(st.types as Map<string, number>, p.type);
-      for (const val of p.values) dec(st.values, val);
-      if (st.count <= 0) this.pathStats.delete(p.key);
-    }
-    this.filePaths.delete(path);
+      const type = inferType(name, v);
+      if (type) dec(st.types as Map<string, number>, type);
+      for (const val of toStringList(v)) dec(st.values, val);
+      if (st.count <= 0) stats.delete(key);
+    };
+    for (const [name, v] of props) uncount(this.propStats, name, v);
+    if (paths.length) this.pathSummary = null;
+    for (const [name, v] of paths) uncount(this.pathStats, name, v);
   }
 
   private dropCache(path: string): void {
     this.removeContributions(path);
     this.caches.delete(path);
+    this.views.delete(path);
     this.clearResolution(path);
     this.dirty.delete(path);
   }
@@ -882,7 +897,6 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     for (const [name, n] of this.unresolvedLinks.get(source) ?? []) bump(this.unresolvedBack, name.toLowerCase(), source, -n);
     this.resolvedLinks.delete(source);
     this.unresolvedLinks.delete(source);
-    this.targets.delete(source);
   }
 
   private resolveSource(source: string): void {
@@ -891,20 +905,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     if (!cache) return;
     const resolved = new Map<string, number>();
     const unresolved = new Map<string, number>();
-    const targets: (string | null)[] = [];
-    const visit = (l: LinkRef) => {
-      if (!l.path) {
-        targets.push(null);
-        return;
-      }
-      const t = this.resolve(l.path, source);
-      targets.push(t);
+    for (const lp of linkPaths(cache)) {
+      if (!lp) continue;
+      const t = this.resolve(lp, source);
       if (t) resolved.set(t, (resolved.get(t) ?? 0) + 1);
-      else unresolved.set(l.path, (unresolved.get(l.path) ?? 0) + 1);
-    };
-    cache.links.forEach(visit);
-    cache.embeds.forEach(visit);
-    this.targets.set(source, targets);
+      else unresolved.set(lp, (unresolved.get(lp) ?? 0) + 1);
+    }
     if (resolved.size) this.resolvedLinks.set(source, resolved);
     if (unresolved.size) this.unresolvedLinks.set(source, unresolved);
     for (const [t, n] of resolved) bump(this.backIndex, t, source, n);
@@ -962,14 +968,10 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   backlinks(path: string): Backlink[] {
     const out: Backlink[] = [];
     for (const source of this.backIndex.get(path)?.keys() ?? []) {
-      const cache = this.caches.get(source);
-      const targets = this.targets.get(source);
-      if (!cache || !targets) continue;
-      const refs: LinkRef[] = [];
-      const n = cache.links.length;
-      targets.forEach((t, i) => {
-        if (t === path) refs.push(i < n ? cache.links[i] : cache.embeds[i - n]);
-      });
+      const cache = this.view(source);
+      if (!cache) continue;
+      // Link targets are resolved again here; storing them per link for every note cost memory.
+      const refs = this.refsOf(cache, source).filter(([, t]) => t === path).map(([ref]) => ref);
       if (refs.length) out.push({ source, refs });
     }
     return out;
@@ -979,24 +981,23 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     const lower = name.toLowerCase();
     const out: Backlink[] = [];
     for (const source of this.unresolvedBack.get(lower)?.keys() ?? []) {
-      const cache = this.caches.get(source);
-      const targets = this.targets.get(source);
-      if (!cache || !targets) continue;
-      const refs: LinkRef[] = [];
-      const n = cache.links.length;
-      targets.forEach((t, i) => {
-        const ref = i < n ? cache.links[i] : cache.embeds[i - n];
-        if (t === null && ref.path && ref.path.toLowerCase() === lower) refs.push(ref);
-      });
+      const cache = this.view(source);
+      if (!cache) continue;
+      const refs = this.refsOf(cache, source).filter(([ref, t]) => t === null && ref.path && ref.path.toLowerCase() === lower).map(([ref]) => ref);
       if (refs.length) out.push({ source, refs });
     }
     return out;
   }
 
+  /** Each link and embed of a note with the path it resolves to (null when unresolved or empty). */
+  private refsOf(cache: FileCache, source: string): [LinkRef, string | null][] {
+    return [...cache.links, ...cache.embeds].map((ref) => [ref, ref.path ? this.resolve(ref.path, source) : null]);
+  }
+
   // ---- queries ----
 
   getCache(path: string): FileCache | undefined {
-    return this.caches.get(path);
+    return this.view(path);
   }
 
   allTags(path: string): string[] {
@@ -1010,13 +1011,13 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       seen.add(l);
       out.push('#' + t);
     };
-    for (const t of frontmatterTags(cache.frontmatter)) add(t);
-    for (const t of cache.tags) add(t.tag.slice(1));
+    for (const t of frontmatterTags(cache.fm)) add(t);
+    for (const t of tagNames(cache)) add(t.slice(1));
     return out;
   }
 
   aliases(path: string): string[] {
-    const fm = this.caches.get(path)?.frontmatter;
+    const fm = this.caches.get(path)?.fm;
     if (!fm) return [];
     const raw = fm.aliases;
     const items = typeof raw === 'string' ? raw.split(',') : toStringList(raw);
@@ -1058,6 +1059,14 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   isNameUnique(targetPath: string): boolean {
     return (this.nameIndex.get(fileKey(targetPath))?.length ?? 0) <= 1;
   }
+}
+
+/**
+ * The packed form of a note's cache, for readers that walk every note (the search structure feed) and
+ * should not decode each one. Undefined for caches not made by `createMetadataCache`.
+ */
+export function packedCache(cache: MetadataCache, path: string): PackedCache | undefined {
+  return cache instanceof MetadataCacheImpl ? cache.packed(path) : undefined;
 }
 
 /** True when no other file shares the link name of `targetPath`; false for caches not made here. */

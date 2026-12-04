@@ -78,9 +78,16 @@ class SearchEngineImpl implements SearchEngine {
   private loaded = false;
   private unsubs: (() => void)[] = [];
   private shared: boolean;
+  private persistWaiters: (() => void)[] = [];
+  private persistSettled = false;
 
   constructor(private vault: Vault, private metadata: MetadataCache, private settings: SettingsStore) {
     const onReply = (r: SearchReply) => {
+      if (r.persisted) {
+        this.persistSettled = true;
+        for (const w of this.persistWaiters.splice(0)) w();
+        return;
+      }
       const w = this.restoring.get(r.id);
       if (w) {
         this.restoring.delete(r.id);
@@ -201,6 +208,7 @@ class SearchEngineImpl implements SearchEngine {
       await this.readPipelined(files.filter((f) => hasText(f.path) && !this.withText.has(f.path)));
       this.stats.loadMs = performance.now() - t0;
       this.loaded = true;
+      this.persistSettled = false;
       this.send({ type: 'loaded' });
     })();
     return this.loading;
@@ -268,6 +276,16 @@ class SearchEngineImpl implements SearchEngine {
     return full;
   }
 
+  /** Resolves once the index is loaded and its write to IndexedDB (if one was due) has finished. */
+  settled(): Promise<void> {
+    return this.ensureLoaded().then(() => (this.persistSettled ? undefined : new Promise<void>((r) => this.persistWaiters.push(r))));
+  }
+
+  /** Resolves after the next write of the index to IndexedDB finishes. */
+  nextWrite(): Promise<void> {
+    return new Promise<void>((r) => this.persistWaiters.push(r));
+  }
+
   validate(query: string): string | null {
     return validateQuery(query);
   }
@@ -276,6 +294,19 @@ class SearchEngineImpl implements SearchEngine {
     for (const u of this.unsubs) u();
     this.backend.dispose();
   }
+}
+
+/**
+ * Resolves when the search index has loaded and finished writing itself to disk, the last large allocation
+ * of a launch. Resolves at once for engines not made by `createSearchEngine`.
+ */
+export function searchSettled(engine: SearchEngine): Promise<void> {
+  return engine instanceof SearchEngineImpl ? engine.settled() : Promise.resolve();
+}
+
+/** Resolves after the engine's next index write; never for engines not made by `createSearchEngine`. */
+export function searchNextWrite(engine: SearchEngine): Promise<void> {
+  return engine instanceof SearchEngineImpl ? engine.nextWrite() : new Promise(() => {});
 }
 
 export function createSearchEngine(vault: Vault, metadata: MetadataCache, settings: SettingsStore): SearchEngine {
