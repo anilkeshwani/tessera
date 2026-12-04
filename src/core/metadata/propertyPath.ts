@@ -97,6 +97,11 @@ export function resolvePath(obj: Record<string, unknown> | undefined | null, pat
   return out;
 }
 
+/** Keys that reach the prototype chain when assigned. Property names come from note files, which are untrusted. */
+function isUnsafeKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
 /**
  * Sets the value at `path`, creating mappings on the way. Existing keys keep their casing.
  * Returns false when a step runs into a scalar or an out-of-range list index.
@@ -107,6 +112,7 @@ export function setPath(obj: Record<string, unknown>, path: string, value: unkno
     return true;
   }
   const keys = parsePath(path);
+  if (keys.some(isUnsafeKey)) return false;
   let cur: unknown = obj;
   for (let i = 0; i < keys.length; i++) {
     const last = i === keys.length - 1;
@@ -125,9 +131,10 @@ export function setPath(obj: Record<string, unknown>, path: string, value: unkno
     if (!isRecord(cur)) return false;
     const lower = key.toLowerCase();
     const k = Object.prototype.hasOwnProperty.call(cur, key) ? key : (Object.keys(cur).find((x) => x.toLowerCase() === lower) ?? key);
+    const own = Object.prototype.hasOwnProperty.call(cur, k);
     if (last) cur[k] = value;
     else {
-      if (cur[k] === undefined || cur[k] === null) cur[k] = {};
+      if (!own || cur[k] === undefined || cur[k] === null) cur[k] = {};
       cur = cur[k];
     }
   }
@@ -157,7 +164,7 @@ export function renamePathKey(obj: Record<string, unknown>, path: string, newKey
   if (typeof last !== 'string') return false;
   let parent: unknown = obj;
   for (let i = 0; i < resolved.length - 1; i++) parent = (parent as Record<PathSegment, unknown>)[resolved[i]];
-  if (!isRecord(parent)) return false;
+  if (!isRecord(parent) || isUnsafeKey(newKey)) return false;
   if (newKey === last) return true;
   if (Object.keys(parent).some((k) => k !== last && k.toLowerCase() === newKey.toLowerCase())) return false;
   const entries = Object.entries(parent);

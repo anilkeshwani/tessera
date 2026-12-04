@@ -87,3 +87,15 @@ describe('property paths', () => {
     expect(paths.sort(comparePaths)).toEqual(['author', 'author.name', 'items.2', 'items.2.title', 'items.10', 'items.10.title']);
   });
 });
+
+describe('prototype safety', () => {
+  it('refuses paths that would reach the prototype chain', async () => {
+    const { setPath, renamePathKey } = await import('@/core/metadata/propertyPath');
+    const obj: Record<string, unknown> = { a: { b: 1 } };
+    expect(setPath(obj, '__proto__.polluted', 'x')).toBe(false);
+    expect(setPath(obj, 'a.constructor.prototype.polluted', 'x')).toBe(false);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(renamePathKey(obj, 'a.b', '__proto__')).toBe(false);
+    expect(Object.getPrototypeOf(obj.a)).toBe(Object.prototype);
+  });
+});
