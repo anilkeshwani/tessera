@@ -23,6 +23,23 @@ export const MENU_COMMANDS = {
   zoomIn: 'window:zoom-in',
   zoomOut: 'window:zoom-out',
   resetZoom: 'window:reset-zoom',
+  gitCommit: 'git:commit',
+  gitCommitAll: 'git:commit-all',
+  gitAmend: 'git:amend',
+  gitStageAll: 'git:stage-all',
+  gitUnstageAll: 'git:unstage-all',
+  gitPull: 'git:pull',
+  gitPullRebase: 'git:pull-rebase',
+  gitPush: 'git:push',
+  gitSync: 'git:sync',
+  gitFetch: 'git:fetch',
+  gitCheckout: 'git:checkout',
+  gitCreateBranch: 'git:create-branch',
+  gitStash: 'git:stash',
+  gitPopStash: 'git:stash-pop-latest',
+  gitHistory: 'git:show-history',
+  gitAllChanges: 'git:open-all-changes',
+  gitSourceControl: 'git:open',
 } as const;
 
 export const MENU_COMMAND_IDS: string[] = Object.values(MENU_COMMANDS);

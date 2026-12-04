@@ -13,6 +13,7 @@ import {
   composerLazyFeature,
   dailyLazyFeature,
   footnotesLazyFeature,
+  gitLazyFeature,
   importExportLazyFeature,
   obsidianImportLazyFeature,
   outgoingLazyFeature,
@@ -32,6 +33,8 @@ import {
 } from './lazyFeatures';
 import { uriFeature } from './workflow/uri';
 
+declare const __SHELL__: 'web' | 'electron' | 'capacitor';
+
 /**
  * Every built-in feature, in setup order. Panes, Bases, canvas, sync, the workflow features
  * (except the URI handler) and plugins are lazy stubs that load their code on first use; see
@@ -40,6 +43,8 @@ import { uriFeature } from './workflow/uri';
 export const FEATURES: Feature[] = [
   ...CORE_FEATURES,
   searchLazyFeature,
+  // A constant per build, so web and mobile bundles drop the Git feature entirely.
+  ...(__SHELL__ === 'electron' ? [gitLazyFeature()] : []),
   bookmarksLazyFeature,
   backlinksLazyFeature,
   outgoingLazyFeature,

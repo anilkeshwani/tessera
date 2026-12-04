@@ -1,4 +1,4 @@
-import { createSignal, lazy, onCleanup, Show, Suspense } from 'solid-js';
+import { createEffect, createSignal, lazy, onCleanup, Show, Suspense } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { Icon } from '@/ui/Icon';
 import { SyncController } from './controller';
@@ -29,6 +29,8 @@ function StatusItem(props: { app: App; ctl: SyncController }) {
   const timer = setInterval(() => setNow(Date.now()), 30_000);
   onCleanup(() => clearInterval(timer));
   const s = () => ctl.status();
+  // The Git feature refuses its own writes while a sync runs: both write the same index and branch ref.
+  createEffect(() => window.dispatchEvent(new CustomEvent('tessera:sync-busy', { detail: s().state === 'syncing' })));
   const icon = () => (s().state === 'error' ? 'info' : 'refresh-cw');
   const short = () => {
     const st = s();

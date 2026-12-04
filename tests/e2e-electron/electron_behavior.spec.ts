@@ -387,8 +387,13 @@ test.describe('behavior in the real window', () => {
       'Search in Vault': 'global-search:open', 'Find in Note': 'editor:find', 'Toggle Reading View': 'editor:toggle-reading', 'Toggle Left Sidebar': 'app:toggle-left-sidebar',
       'Toggle Right Sidebar': 'app:toggle-right-sidebar', 'Graph View': 'graph:open', 'Actual Size': 'window:reset-zoom', 'Zoom In': 'window:zoom-in', 'Zoom Out': 'window:zoom-out',
       'Keyboard Shortcuts': 'app:open-hotkeys', 'Go to File...': 'switcher:open', 'Find Next': 'editor:find-next', 'Zen Mode': 'app:toggle-zen-mode',
+      Commit: 'git:commit', 'Commit All': 'git:commit-all', 'Amend Last Commit': 'git:amend', 'Stage All Changes': 'git:stage-all', 'Unstage All Changes': 'git:unstage-all',
+      Pull: 'git:pull', 'Pull (Rebase)': 'git:pull-rebase', Push: 'git:push', Sync: 'git:sync', Fetch: 'git:fetch', 'Checkout to...': 'git:checkout',
+      'Create Branch...': 'git:create-branch', Stash: 'git:stash', 'Pop Latest Stash': 'git:stash-pop-latest', 'Show History': 'git:show-history',
+      'Open All Changes': 'git:open-all-changes', 'Source Control': 'git:open',
     };
-    const skip = new Set(['Switch Vault...']);
+    // Git items need a repository (and some open dialogs); tests/e2e-electron/git_source_control.spec.ts runs them in one.
+    const skip = new Set(['Switch Vault...', ...Object.keys(expected).filter((k) => expected[k].startsWith('git:'))]);
     for (const label of labels.filter((x) => expected[x] && !skip.has(x))) {
       await page.keyboard.press('Escape');
       await open(page, 'Alpha.md', 'live');
