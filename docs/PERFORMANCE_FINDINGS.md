@@ -430,7 +430,8 @@ Opportunity 6 is implemented, and the search index persists between launches. On
 ### What changed
 
 - Structured operators (`tag:`, `[property]`, `block:`, `section:`, `task:`) read the structure the metadata indexer already parsed. `src/core/search/structureFeed.ts` sends each note's tags, frontmatter and section, heading and task positions to the worker once the metadata index is ready, then each re-parsed note. Each note's positions travel as one `Int32Array` (`src/core/search/structure.ts`), and the worker interns tag names. A structure applies only when stamped with the mtime of the text the worker holds; otherwise the worker parses that one note and keeps the same compact form, never a full `FileCache`.
-- The worker persists its index in IndexedDB (`tessera-search:<vault>`, one record: texts, fold patches, per-note mtime and size, the postings and a `SNAPSHOT_VERSION`). On launch the engine sends the listing, the worker takes every note whose mtime and size match, and the engine reads only the rest. Notes that changed, were deleted or renamed keep nothing from the snapshot. The index is written 1 s after loading finishes, and again only once 2% of notes (at least 20) have changed; fewer changes are cheaper to re-read at launch than to rewrite 40 MB. Snapshot, clone and restore cost 14, 8 and 18 ms in Node; in the app the IndexedDB read takes 115 to 141 ms.
+- The worker persists its index in IndexedDB (`tessera-search:<vault>`, one record: texts, fold patches, per-note mtime and size, the postings and a `SNAPSHOT_VERSION`). On launch the engine sends the listing, the worker takes every note whose mtime and size match, and the engine reads only the rest. Notes that changed, were deleted or renamed keep nothing from the snapshot. The index is written 100 ms after loading finishes (later if a query is running), and again only once 2% of notes (at least 20) have changed; fewer changes are cheaper to re-read at launch than to rewrite 40 MB. Snapshot, clone and restore cost 14, 8 and 18 ms in Node; in the app the whole restore round trip (IndexedDB read, merge, reply) takes 115 to 141 ms. I did not measure how long a save holds up the worker in the app.
+- Nested property paths also match with folded keys, so `[auteur.prenom]` still finds `auteur: {prénom: …}` now that the structure comes from the original text, and `[auteur.prénom]` finds it too (it did not before).
 - Words seen in four or fewer notes keep their postings in a plain array (about half the 18,000 words in the synthetic vault occur once), line starts are no longer kept per note, and the folded path is computed only for `path:` queries.
 - Ranking picks the 150 notes to re-rank and the 500 to return with a threshold on a typed array of scores instead of sorting every match twice, and re-scores only the re-ranked notes. Order and ties are unchanged.
 - The worker already held one folded copy of each note (the original is rebuilt from the fold patch) and answered word queries from postings, so the per-query lowercasing in the Search section above was gone before this work.
@@ -450,7 +451,9 @@ Result equivalence: 24 queries on the synthetic vault with length-changing folds
 | Complete results, first query after a warm start | 464.7, 861.4, 457.6 ms | 32.5, 29.0, 30.7 ms | under 300 ms |
 | All steady queries, median | 9.9, 11.0, 9.5 ms | 9.5, 8.7, 10.9 ms | |
 
-The worker heap is V8's used size after two forced collections; typed-array contents are outside it. The structures cost 1.8 MB of it before any structured query. The warm-start figure assumes the index was written in the previous session; a session closed within about 2 s of the first full build writes nothing, and the next launch builds again.
+The worker heap is V8's used size after two forced collections; typed-array contents are outside it. The table's heap figures are for a restored index; after a cold build with no snapshot, one run read 38.3 MB after a `lorem` and a `tag:#project` query. The structures cost 1.8 MB before any structured query. The warm-start figure assumes the previous session wrote the index; one that closes before the write finishes leaves nothing, and the next launch builds again. In `tests/e2e/perf_large_vault.spec.ts` (one run each), which reloads right after the cold index is persisted, the first `lorem` after the warm start went from 542 ms to 16 ms.
+
+The persisted index holds a folded copy of every note's text in IndexedDB. The encryption plan in `docs/FEATURE_LIST.md` ("no search index entry" for decrypted text) has to exclude encrypted notes from it.
 
 ### Bulk tag rename
 
@@ -464,7 +467,7 @@ The worker heap is V8's used size after two forced collections; typed-array cont
 | Scan (preview) | 2.2, 2.1, 2.2 s | 2.3, 2.0, 2.0 s |
 | Worst timer gap during apply | 88 to 128 ms | 73 to 86 ms |
 
-Overlapping 32 writes instead of 8 gave 7.6 s, and reading the next batch while writing the current one gave nothing measurable, so OPFS writes (`createWritable`, write, close, then a `stat` per file) set the floor in the web build. The Electron build was not measured.
+Overlapping 32 writes instead of 8 gave 7.6 s, and reading the next batch while writing the current one gave nothing measurable. I did not profile the apply, so the claim that OPFS writes (`createWritable`, write, close, then a `stat` per file) set the remaining floor is an inference from those two experiments. An earlier run of the search-only build (no bulk changes) took 17.6 s, so the gain comes from the bulk change. The Electron build was not measured.
 
 ### Remaining
 

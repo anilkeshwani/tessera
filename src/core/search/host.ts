@@ -31,7 +31,7 @@ export interface SearchReply {
 /** Changed docs, as a share of all docs, after which the persisted index is written again; fewer are re-read at launch instead. */
 const PERSIST_SHARE = 0.02;
 const PERSIST_MIN = 20;
-const PERSIST_DELAY_MS = 1000;
+const PERSIST_DELAY_MS = 100;
 
 /** Yields to the event loop so queued messages run first. A message channel avoids the 4 ms clamp of nested timeouts. */
 function makeYield(): (fn: () => void) => void {
