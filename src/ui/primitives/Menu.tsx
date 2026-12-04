@@ -124,9 +124,9 @@ function MenuPanel(props: PanelProps) {
                 onClick={(e) => activate(i(), e.currentTarget)}
               >
                 <span class="menu-item-icon">
-                  <Show when={(m as Item).checked !== undefined} fallback={<Show when={(m as Item).icon}><Icon name={(m as Item).icon!} size={15} /></Show>}>
+                  <Show when={(m as Item).checked !== undefined} fallback={<Show when={(m as Item).icon}><Icon name={(m as Item).icon!} size={16} /></Show>}>
                     <Show when={(m as Item).checked}>
-                      <Icon name="check" size={15} />
+                      <Icon name="check" size={16} />
                     </Show>
                   </Show>
                 </span>

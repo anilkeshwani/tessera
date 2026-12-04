@@ -1,44 +1,4 @@
-/* Shell variables layered on tokens.css. */
-:root {
-  --font-interface-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-text-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono-default: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
-
-  /* The gap between tiles: chrome shows through it. */
-  --grout: 6px;
-  --tile-radius: 10px;
-  --row-height: 28px;
-  --header-height: 40px;
-  --titlebar-inset: 0px;
-  --sidebar-pad: 6px;
-  --drawer-width: min(86vw, 340px);
-  --keyboard-inset: 0px;
-  --mobile-topbar-height: 52px;
-  --mobile-navbar-height: 56px;
-  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
-  --chrome-bg: var(--bg-secondary);
-  --tile-bg: var(--bg-primary);
-  --tile-border: color-mix(in srgb, var(--border) 85%, transparent);
-  --tab-active-bg: color-mix(in srgb, var(--text-normal) 6%, transparent);
-  --row-hover: var(--bg-hover);
-  --row-selected: color-mix(in srgb, var(--accent) 13%, transparent);
-  --row-active: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.theme-light {
-  --chrome-bg: #eeeeeb;
-  --tile-border: #e0e0dc;
-  --tab-active-bg: #ececea;
-}
-
-.theme-dark {
-  --chrome-bg: #121315;
-  --tile-border: #26272c;
-  --tab-active-bg: #26272b;
-  --row-selected: color-mix(in srgb, var(--accent) 20%, transparent);
-  --row-active: color-mix(in srgb, var(--accent) 26%, transparent);
-}
-
+/* Element defaults. Every variable comes from tokens.css. */
 *,
 *::before,
 *::after {
@@ -56,7 +16,7 @@ body {
 body {
   font-family: var(--font-interface);
   font-size: var(--font-size-ui);
-  line-height: 1.4;
+  line-height: var(--line-height-ui);
   color: var(--text-normal);
   background: var(--chrome-bg);
   -webkit-font-smoothing: antialiased;
@@ -103,7 +63,7 @@ summary:focus-visible,
 mark.fuzzy-hit {
   background: none;
   color: var(--text-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .icon {
@@ -111,30 +71,45 @@ mark.fuzzy-hit {
   display: block;
 }
 
-/* Scrollbars: thin and quiet, visible on hover. */
+/* Icons drawn at the default stroke follow the icon tokens; an explicit strokeWidth keeps its own. */
+.icon[stroke-width='1.75'] {
+  stroke-width: var(--icon-stroke-s);
+}
+
+.icon[stroke-width='1.75']:is([width='16'], [width='18'], [width='20'], [width='22'], [width='24'], [width='28']) {
+  stroke-width: var(--icon-stroke);
+}
+
+/* Scrollbars: thin and quiet. The thumb shows while the pointer is over the scroller and darkens on hover. */
 * {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
 
 *:hover {
-  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 
 ::-webkit-scrollbar-thumb {
   background-clip: padding-box;
   border: 3px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background-color: transparent;
+  min-height: 32px;
 }
 
 *:hover::-webkit-scrollbar-thumb {
-  background-color: var(--border-strong);
+  background-color: var(--scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-hover) !important;
 }
 
 ::-webkit-scrollbar-track,
@@ -160,11 +135,18 @@ body.is-resizing-row * {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration: 0ms;
+  }
+
   *,
   *::before,
   *::after {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
   }
 }
 

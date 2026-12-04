@@ -274,11 +274,14 @@ export function UiLayer(props: { ui: UiImpl }) {
       <div class="notice-stack" aria-live="polite">
         <For each={ui.notices()}>
           {(n) => (
-            <div class="notice" classList={{ 'is-error': n.kind === 'error', 'is-leaving': n.leaving }} onClick={() => ui.dismissNotice(n.id)} role="status">
+            <div class="notice" classList={{ 'is-error': n.kind === 'error', 'is-leaving': n.leaving }} onClick={() => ui.dismissNotice(n.id)} role={n.kind === 'error' ? 'alert' : 'status'}>
               <Show when={n.kind === 'error'}>
-                <Icon name="info" size={15} class="notice-icon" />
+                <Icon name="info" size={16} class="notice-icon" />
               </Show>
-              <span>{n.message}</span>
+              <span class="notice-text">{n.message}</span>
+              <button type="button" class="icon-btn notice-close" aria-label="Dismiss" onClick={(e) => (e.stopPropagation(), ui.dismissNotice(n.id))}>
+                <Icon name="x" size={14} />
+              </button>
             </div>
           )}
         </For>

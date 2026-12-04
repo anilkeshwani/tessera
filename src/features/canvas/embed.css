@@ -49,14 +49,14 @@
 .cv-embed-group-label {
   padding: var(--space-1) var(--space-2);
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 .cv-embed-text {
   white-space: pre-wrap;
   word-break: break-word;
 }
 .cv-embed-file {
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   word-break: break-word;
 }
 .cv-embed-message {

@@ -67,7 +67,9 @@ Override the token variables for each color scheme. The root element carries `.t
 Rules for a theme:
 
 - Override variables first and add selectors only where a variable does not exist.
-- Set the chrome tokens (`--chrome-bg`, `--tile-border`, `--tab-active-bg`) together with the surfaces. The stock schemes give them literal colors, so changing `--bg-secondary` alone does not recolor the sidebar.
+- Set the chrome tokens (`--chrome-bg`, `--tile-border`, `--tab-active-bg`) together with the surfaces. The stock schemes give them literal colors in `tokens.css`, so changing `--bg-secondary` alone does not recolor the window background.
+- Shape the layout with tokens. Sidebars and tab groups are cards on the chrome by default; `--sidebar-bg: transparent; --sidebar-border: transparent; --sidebar-radius: 0;` lays the sidebars flat on the chrome instead, and `--grout` and `--tile-radius` set the gap between cards and their corners.
+- Override the base names (`--radius-s`, `--radius-m`, `--radius-l`, `--grout`, `--chrome-bg`, `--shadow-m`). Derived tokens such as `--radius-row`, `--elevation-2` and `--popover-radius` follow them.
 - Keep text at 4.5:1 contrast against the surface it sits on. The built-in themes are tested for this in both schemes, against every accent hue.
 - `--text-accent` should follow the user's accent: either derive it from the hue, as in `hsl(var(--accent-h) 60% 25%)`, or write `var(--accent-link, #hex)` so an explicit accent tints links and the theme's color applies otherwise.
 - Do not load remote resources. Themes and snippets cannot: see "Remote resources" below.
@@ -112,7 +114,7 @@ Themes and snippets cannot load remote resources, because a vault can come from 
 
 ## Tokens
 
-Defaults are in `src/styles/tokens.css` and `src/styles/base.css`.
+Every default is in `src/styles/tokens.css`: scheme-independent scales first, then the light and dark color blocks.
 
 ### Surfaces and borders
 
@@ -127,13 +129,21 @@ Defaults are in `src/styles/tokens.css` and `src/styles/base.css`.
 | `--bg-overlay` | Dimmed backdrop behind dialogs |
 | `--border` | Dividers and outlines |
 | `--border-strong` | Emphasized borders and input outlines |
-| `--chrome-bg` | Window background behind the tiles (ribbon, tab strip, status bar) |
-| `--tile-bg` | Background of the tiles that hold views. Defaults to `--bg-primary` |
-| `--tile-border` | Outline of those tiles |
+| `--chrome-bg` | Window background behind the cards (ribbon, status bar, the gaps between cards) |
+| `--tile-bg` | Background of the cards that hold views. Defaults to `--bg-primary` |
+| `--tile-border` | Outline of those cards |
+| `--sidebar-bg`, `--sidebar-border` | Sidebar cards. Default to `--tile-bg` and `--tile-border` |
+| `--tabstrip-bg` | Header band of every card: the tab strip and the sidebar header. A light mix of `--chrome-bg` into `--tile-bg` |
+| `--divider` | Hairline under the header bands and between resting tabs. Defaults to `--tile-border` |
 | `--tab-active-bg` | Fill of the active tab |
-| `--row-hover`, `--row-selected`, `--row-active` | List rows (explorer, search results) |
+| `--row-hover`, `--row-selected`, `--row-active` | List rows (explorer, search results). Selected is the accent at 12% (light) or 20% (dark); active at 18% or 26% |
 | `--code-bg` | Inline code and code block background |
-| `--shadow-s`, `--shadow-m`, `--shadow-l` | Elevation shadows |
+| `--shadow-s`, `--shadow-m`, `--shadow-l` | Shadows per scheme |
+| `--elevation-1`, `--elevation-2`, `--elevation-3` | Raised controls (active tab, buttons), floating layers (menus, popovers, notices, tooltips), modals. Default to the three shadows |
+| `--popover-bg`, `--popover-border`, `--popover-radius`, `--popover-padding`, `--popover-shadow` | The shared spec for menus, popovers, notices and toolbars that float over content |
+| `--modal-radius`, `--modal-padding`, `--modal-shadow` | Dialogs, the command palette and the quick switcher |
+| `--tooltip-bg`, `--tooltip-text`, `--tooltip-border` | Tooltips: inverted in light, elevated in dark |
+| `--scrollbar-thumb`, `--scrollbar-thumb-hover`, `--scrollbar-size` | Scrollbars, which show while the pointer is over the scroller |
 
 ### Text and accent
 
@@ -148,25 +158,64 @@ Defaults are in `src/styles/tokens.css` and `src/styles/base.css`.
 | `--text-highlight` | Background of `==highlighted==` text |
 | `--accent`, `--accent-hover`, `--accent-soft` | Buttons, toggles and focus. Built from `--accent-h`, `--accent-s`, `--accent-l` |
 | `--on-accent` | Text on an accent fill |
-| `--focus-ring` | Box shadow for keyboard focus |
+| `--focus-ring`, `--focus-ring-inset` | Box shadow for keyboard focus, outside or inside the element |
 
 ### Extended colors
 
 `--color-red`, `--color-orange`, `--color-yellow`, `--color-green`, `--color-cyan`, `--color-blue`, `--color-purple`, `--color-pink`. Callouts, tags and the graph use them.
 
-### Type, shape and spacing
+### Type
 
 | Token | Default |
 | --- | --- |
 | `--font-interface`, `--font-text`, `--font-mono` | System stacks |
 | `--font-size-text` | `16px`, set by the font size setting |
-| `--font-size-ui`, `--font-size-ui-small`, `--font-size-ui-large` | `13px`, `12px`, `15px` |
-| `--line-height-text` | `1.6` |
-| `--line-width` | `44rem`, the readable line length |
-| `--radius-s`, `--radius-m`, `--radius-l` | `4px`, `8px`, `12px` |
-| `--space-1` to `--space-4`, `--space-6` | `4px`, `8px`, `12px`, `16px`, `24px` |
-| `--ribbon-width`, `--tab-height`, `--status-height`, `--row-height`, `--header-height` | Layout sizes |
-| `--ease`, `--duration-fast`, `--duration` | Motion |
+| `--font-size-ui-xs` | `11px`, badges and key hints only |
+| `--font-size-ui-small` | `12px`, secondary text and section headers |
+| `--font-size-ui` | `13px`, interface body text |
+| `--font-size-ui-large` | `15px`, dialog titles |
+| `--font-size-title` | `20px`, page titles in settings and the start screen |
+| `--font-weight-normal`, `--font-weight-medium`, `--font-weight-strong`, `--font-weight-bold` | `400`, `500`, `600`, `700` |
+| `--line-height-tight`, `--line-height-ui`, `--line-height-text` | `1.25`, `1.4`, `1.6` |
+| `--line-width` | `40rem`, the readable line length |
+| `--section-header-size`, `--section-header-weight`, `--section-header-transform`, `--section-header-tracking`, `--section-header-color` | Section headers in sidebars, menus and settings: `12px`, `600`, `none`, `0`, `--text-muted` |
+
+### Shape and spacing
+
+| Token | Default |
+| --- | --- |
+| `--space-0-5`, `--space-1`, `--space-1-5`, `--space-2`, `--space-3`, `--space-4`, `--space-5`, `--space-6`, `--space-8`, `--space-10`, `--space-12` | `2px`, `4px`, `6px`, `8px`, `12px`, `16px`, `20px`, `24px`, `32px`, `40px`, `48px` |
+| `--radius-xs`, `--radius-s`, `--radius-m`, `--radius-l` | `2px` (small marks), `4px` (chips, inputs), `8px` (cards, menus), `12px` (modals) |
+| `--radius-row` | Halfway between `--radius-s` and `--radius-m` (`6px` by default): rows, tabs, menu items, buttons |
+| `--radius-pill` | `999px` |
+| `--border-width`, `--border-width-strong`, `--focus-ring-width` | `1px`, `1.5px`, `2px` |
+| `--icon-size-xs`, `--icon-size-s`, `--icon-size-m`, `--icon-size-l` | `12px`, `14px`, `16px`, `20px` |
+| `--icon-stroke`, `--icon-stroke-s` | `1.5` for icons of 16 px and up, `1.75` below. Icons with an explicit stroke keep it |
+| `--hit-target-s`, `--hit-target`, `--hit-target-l` | `24px`, `28px`, `32px` |
+| `--control-height`, `--control-height-s` | `30px`, `24px`: buttons, inputs and selects |
+
+### Layout
+
+| Token | Default |
+| --- | --- |
+| `--ribbon-width` | `44px` |
+| `--tab-height`, `--chrome-header-height` | `38px`: the tab strip and every sidebar header share this height, so their hairlines line up |
+| `--header-height` | `40px`, the view header with the breadcrumb |
+| `--status-height` | `24px` |
+| `--row-height` | `28px` |
+| `--grout` | `6px`, the gap between cards |
+| `--tile-radius`, `--sidebar-radius` | `--radius-m`; the sidebar follows the tile |
+| `--titlebar-inset`, `--sidebar-pad`, `--drawer-width`, `--keyboard-inset`, `--mobile-toolbar-height`, `--mobile-topbar-height`, `--mobile-navbar-height` | Phone and window insets |
+
+### Layers and motion
+
+| Token | Default |
+| --- | --- |
+| `--z-raised`, `--z-sticky`, `--z-pane-overlay` | `1`, `10`, `20`: inside a view |
+| `--z-popover`, `--z-modal`, `--z-menu`, `--z-notice`, `--z-tooltip`, `--z-fullscreen` | `50`, `60`, `65`, `70`, `80`, `90`. Menus sit above modals because dialogs open menus |
+| `--duration-fast`, `--duration` | `120ms` for hover, press and small reveals; `200ms` for panels and dialogs. Both are `0ms` under `prefers-reduced-motion` |
+| `--duration-flash` | `1.2s`, the highlight on a heading you jump to |
+| `--ease`, `--ease-in`, `--ease-in-out` | Easing curves; `--ease` is the default for every transition |
 
 ## Stable class names
 

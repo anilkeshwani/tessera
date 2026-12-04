@@ -121,7 +121,7 @@ export function Button(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { va
   return (
     <button type="button" {...rest} class={`btn btn-${local.variant ?? 'default'} ${local.class ?? ''}`}>
       <Show when={local.icon}>
-        <Icon name={local.icon!} size={15} />
+        <Icon name={local.icon!} size={16} />
       </Show>
       {local.children}
     </button>

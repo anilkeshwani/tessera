@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '../Icon';
 import { IconButton } from '../primitives/controls';
@@ -137,8 +137,38 @@ export function TabGroup(props: { app: App; node: GroupNode; topLeft?: boolean; 
   const isActiveGroup = () => ws.activeGroup() === props.node.id;
   const [zone, setZone] = createSignal<Edge | 'center' | null>(null);
   const [insertAt, setInsertAt] = createSignal<number | null>(null);
+  const [overflow, setOverflow] = createSignal(false);
   let strip!: HTMLDivElement;
+  let tabsEl!: HTMLDivElement;
   let body!: HTMLDivElement;
+
+  // The tab list button appears only while the tabs scroll; measured on resize and when tabs come or go.
+  // A narrower strip also scrolls the active tab back into view, clear of the edge fades.
+  const measure = () => {
+    if (!tabsEl) return;
+    setOverflow(tabsEl.scrollWidth > tabsEl.clientWidth + 1);
+    const a = tabsEl.querySelector<HTMLElement>('.ws-tab.is-active');
+    if (!a) return;
+    const pad = 24;
+    const left = a.offsetLeft;
+    const right = left + a.offsetWidth;
+    if (left - pad < tabsEl.scrollLeft) tabsEl.scrollLeft = left - pad;
+    else if (right + pad > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollLeft = right + pad - tabsEl.clientWidth;
+  };
+  onMount(() => {
+    const ro = new ResizeObserver(measure);
+    ro.observe(tabsEl);
+    onCleanup(() => ro.disconnect());
+  });
+  createEffect(() => {
+    leaves().length;
+    queueMicrotask(measure);
+  });
+  const openTabList = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const items = leaves().map((l) => ({ label: ws.leafTitle(l), icon: ws.leafIcon(l), onClick: () => ws.setActiveLeaf(l) }));
+    app.ui.menu(items, { x: Math.max(8, r.right - 240), y: r.bottom + 4 });
+  };
 
   const tabIndexAt = (x: number) => {
     const tabs = [...strip.querySelectorAll<HTMLElement>('.ws-tab')];
@@ -202,9 +232,9 @@ export function TabGroup(props: { app: App; node: GroupNode; topLeft?: boolean; 
         onDragOver={onStripOver}
         onDragLeave={(e) => !strip.contains(e.relatedTarget as Node) && setInsertAt(null)}
         onDrop={onStripDrop}
-        onDblClick={(e) => e.target === strip && ws.newTab(undefined, props.node.id)}
+        onDblClick={(e) => (e.target === strip || (e.target as HTMLElement).classList.contains('ws-tabstrip-fill')) && ws.newTab(undefined, props.node.id)}
       >
-        <div class="ws-tabs">
+        <div ref={tabsEl} class="ws-tabs">
           <For each={leaves()}>
             {(leaf, i) => (
               <Tab app={app} leaf={leaf} groupId={props.node.id} active={props.node.active === leaf.id} dropBefore={insertAt() === i()} />
@@ -213,9 +243,12 @@ export function TabGroup(props: { app: App; node: GroupNode; topLeft?: boolean; 
           <Show when={insertAt() === leaves().length}>
             <span class="ws-tab-drop-end" />
           </Show>
-          <IconButton class="ws-tab-new" icon="plus" label="New tab" onClick={() => ws.newTab(undefined, props.node.id)} />
         </div>
+        <IconButton class="ws-tab-new" icon="plus" label="New tab" onClick={() => ws.newTab(undefined, props.node.id)} />
         <div class="ws-tabstrip-fill" />
+        <Show when={overflow()}>
+          <IconButton class="ws-tab-list" icon="chevron-down" label="Show all tabs" aria-haspopup="menu" onClick={openTabList} />
+        </Show>
       </div>
       <div ref={body} class="ws-group-body" onDragOver={onBodyOver} onDragLeave={(e) => !body.contains(e.relatedTarget as Node) && setZone(null)} onDrop={(e) => void onBodyDrop(e)}>
         <Show when={activeLeaf()} keyed>
@@ -272,8 +305,13 @@ function Tab(props: { app: App; leaf: LeafImpl; groupId: string; active: boolean
         e.dataTransfer!.setData(LEAF_MIME, props.leaf.id);
         e.dataTransfer!.effectAllowed = 'move';
         document.body.classList.add('is-dragging-tab');
+        // Deferred so the drag image is taken from the tab before it fades.
+        requestAnimationFrame(() => el.classList.add('is-dragging'));
       }}
-      onDragEnd={() => document.body.classList.remove('is-dragging-tab')}
+      onDragEnd={() => {
+        el.classList.remove('is-dragging');
+        document.body.classList.remove('is-dragging-tab');
+      }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           ws.cycleTab(e.key === 'ArrowRight' ? 1 : -1);
@@ -300,7 +338,7 @@ function Tab(props: { app: App; leaf: LeafImpl; groupId: string; active: boolean
             ws.closeLeaf(props.leaf);
           }}
         >
-          <Icon name="x" size={13} />
+          <Icon name="x" size={14} />
         </button>
       </Show>
     </div>

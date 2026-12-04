@@ -1,6 +1,8 @@
 /*
- * Desktop shell. Tab groups are tiles set into the chrome; the gap between them (the grout)
- * holds the resize handles, so splits read as separate pieces of one surface.
+ * Desktop shell. Tab groups and both sidebars are cards (tiles) set into the gray chrome; the gap
+ * between them (the grout) holds the resize handles, so splits read as separate pieces of one
+ * surface. Card color, border and radius come from tokens, so a theme can flatten the sidebars by
+ * setting --sidebar-bg, --sidebar-border and --sidebar-radius.
  */
 .ws-root {
   display: flex;
@@ -20,11 +22,11 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  padding: var(--grout) var(--grout) 0 0;
+  padding: var(--grout) 0 0 0;
 }
 
-.left-collapsed .ws-main {
-  padding-left: 0;
+.right-collapsed .ws-main {
+  padding-right: var(--grout);
 }
 
 .hide-ribbon .ws-ribbon {
@@ -72,10 +74,13 @@
   flex: 1;
 }
 
-.ws-resizer {
+/* Resize handles: the grout itself. A hairline in the accent color appears on hover and while dragging. */
+.ws-resizer,
+.ws-sidebar-resizer {
   position: relative;
   flex: none;
-  z-index: 2;
+  z-index: var(--z-raised);
+  touch-action: none;
 }
 
 .ws-resizer.is-col {
@@ -88,36 +93,40 @@
   cursor: row-resize;
 }
 
-.ws-resizer::after {
+.ws-resizer::after,
+.ws-sidebar-resizer::after {
   content: '';
   position: absolute;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease);
 }
 
-.ws-resizer.is-col::after {
-  top: 30%;
-  bottom: 30%;
-  left: 2px;
+.ws-resizer.is-col::after,
+.ws-sidebar-resizer::after {
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: calc(50% - 1px);
   width: 2px;
 }
 
 .ws-resizer.is-row::after {
-  left: 30%;
-  right: 30%;
-  top: 2px;
+  left: var(--space-2);
+  right: var(--space-2);
+  top: calc(50% - 1px);
   height: 2px;
 }
 
 .ws-resizer:hover::after,
-.ws-resizer.is-dragging::after {
-  opacity: 0.6;
-  transition-delay: 150ms;
+.ws-sidebar-resizer:hover::after {
+  opacity: 0.5;
+  transition-delay: var(--duration-fast);
 }
 
-.ws-resizer.is-dragging::after {
+.ws-resizer.is-dragging::after,
+.ws-sidebar-resizer.is-dragging::after {
+  opacity: 0.8;
   transition-delay: 0ms;
 }
 
@@ -129,25 +138,28 @@
   min-width: 0;
   min-height: 0;
   border-radius: var(--tile-radius);
-  border: 1px solid var(--tile-border);
+  border: var(--border-width) solid var(--tile-border);
   background: var(--tile-bg);
   overflow: hidden;
 }
 
+/* Tab strip */
 .ws-tabstrip {
   flex: none;
   display: flex;
-  align-items: flex-end;
-  height: 38px;
-  padding: 0 6px;
-  background: color-mix(in srgb, var(--chrome-bg) 45%, var(--tile-bg));
-  border-bottom: 1px solid var(--tile-border);
+  align-items: center;
+  gap: var(--space-0-5);
+  height: var(--tab-height);
+  padding: 0 var(--space-1-5);
+  background: var(--tabstrip-bg);
+  border-bottom: var(--border-width) solid var(--divider);
 }
 
 .ws-tabs {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
   height: 100%;
   overflow-x: auto;
@@ -181,7 +193,7 @@
 }
 
 .ws-tabs {
-  scroll-padding-inline: 24px;
+  scroll-padding-inline: var(--space-6);
   mask-image: linear-gradient(90deg, transparent 0, #000 var(--tabs-fade-l), #000 calc(100% - var(--tabs-fade-r)), transparent 100%);
   animation: tabs-fade-l linear both, tabs-fade-r linear both;
   animation-timeline: scroll(self inline);
@@ -197,17 +209,36 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 28px;
+  gap: var(--space-1-5);
+  height: var(--hit-target);
   min-width: 96px;
   max-width: 200px;
   flex: 0 1 auto;
-  padding: 0 4px 0 10px;
-  border-radius: 7px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-row);
   color: var(--text-muted);
   cursor: default;
   user-select: none;
-  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+  contain: layout style;
+  transition: background-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), opacity var(--duration-fast) var(--ease);
+}
+
+/* Hairline separators between resting tabs; they hide next to the active or hovered tab. */
+.ws-tab::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  width: var(--border-width);
+  background: var(--divider);
+  pointer-events: none;
+}
+
+.ws-tab:is(.is-active, :hover)::after,
+.ws-tab:has(+ .ws-tab:is(.is-active, :hover))::after,
+.ws-tab:not(:has(+ .ws-tab))::after {
+  display: none;
 }
 
 .ws-tab:hover {
@@ -218,15 +249,23 @@
 .ws-tab.is-active {
   background: var(--tile-bg);
   color: var(--text-normal);
-  box-shadow: 0 0 0 1px var(--tile-border), var(--shadow-s);
+  box-shadow: 0 0 0 var(--border-width) var(--tile-border), var(--elevation-1);
 }
 
-.ws-group.is-active .ws-tab.is-active .ws-tab-icon {
-  color: var(--text-accent);
+.ws-tab:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.ws-tab.is-dragging {
+  opacity: 0.4;
 }
 
 .ws-tab-icon {
   color: var(--text-faint);
+}
+
+.ws-group.is-active .ws-tab.is-active .ws-tab-icon {
+  color: var(--text-accent);
 }
 
 .ws-tab-title {
@@ -237,6 +276,10 @@
   white-space: nowrap;
 }
 
+.ws-group:not(.is-active) .ws-tab.is-active .ws-tab-title {
+  color: var(--text-muted);
+}
+
 .ws-tab-close {
   display: inline-flex;
   align-items: center;
@@ -244,17 +287,19 @@
   width: 20px;
   height: 20px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-s);
   padding: 0;
   background: transparent;
   color: var(--text-faint);
   opacity: 0;
   flex: none;
+  transition: opacity var(--duration-fast) var(--ease), background-color var(--duration-fast) var(--ease);
 }
 
 .ws-tab:hover .ws-tab-close,
 .ws-tab.is-active .ws-tab-close,
-.ws-tab.is-pinned .ws-tab-close {
+.ws-tab.is-pinned .ws-tab-close,
+.ws-tab-close:focus-visible {
   opacity: 1;
 }
 
@@ -265,7 +310,12 @@
 
 .ws-tab.is-pinned {
   min-width: 0;
-  padding-right: 2px;
+  max-width: 160px;
+  padding-right: var(--space-0-5);
+}
+
+.ws-tab.is-pinned .ws-tab-close {
+  color: var(--text-muted);
 }
 
 .ws-tab.drop-before::before,
@@ -273,27 +323,35 @@
   content: '';
   position: absolute;
   left: -2px;
-  top: 6px;
-  bottom: 6px;
+  top: var(--space-1-5);
+  bottom: var(--space-1-5);
   width: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
 }
 
 .ws-tab-drop-end {
   position: relative;
   left: 0;
-  height: 16px;
+  height: var(--icon-size-m);
   top: 0;
   flex: none;
 }
 
-.ws-tab-new {
-  margin-left: 2px;
-  width: 26px;
-  height: 26px;
+.ws-tab-new,
+.ws-tab-list {
+  border-radius: var(--radius-row);
 }
 
+.ws-tab-new {
+  margin-left: var(--space-0-5);
+}
+
+.ws-tab-list {
+  color: var(--text-faint);
+}
+
+/* Leaves */
 .ws-group-body {
   position: relative;
   flex: 1;
@@ -313,9 +371,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   height: var(--header-height);
-  padding: 0 8px;
+  padding: 0 var(--space-2);
 }
 
 .hide-view-header .ws-root.is-desktop .ws-view-header {
@@ -326,7 +384,7 @@
 .ws-view-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   flex: none;
 }
 
@@ -336,7 +394,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -348,6 +406,7 @@
   cursor: pointer;
   flex-shrink: 1;
   min-width: 0;
+  transition: color var(--duration-fast) var(--ease);
 }
 
 .ws-crumb-folder:hover {
@@ -359,13 +418,16 @@
 }
 
 .ws-crumb-title {
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-1-5);
   border-radius: var(--radius-s);
   color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 3em;
   max-width: 70%;
+  transition: background-color var(--duration-fast) var(--ease);
 }
 
 .ws-crumb-title.is-renamable:hover {
@@ -376,7 +438,7 @@
 .ws-crumb-title[contenteditable='plaintext-only'],
 .ws-crumb-title[contenteditable='true'] {
   background: var(--bg-primary);
-  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft);
+  box-shadow: 0 0 0 var(--border-width) var(--accent), 0 0 0 4px var(--accent-soft);
   text-overflow: clip;
 }
 
@@ -389,44 +451,45 @@
 
 .ws-drop-zone {
   position: absolute;
-  z-index: 5;
+  z-index: var(--z-pane-overlay);
   border-radius: var(--radius-m);
   background: var(--accent-soft);
-  border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border: var(--border-width-strong) solid color-mix(in srgb, var(--accent) 55%, transparent);
   pointer-events: none;
-  transition: inset 100ms var(--ease);
+  transition: inset var(--duration-fast) var(--ease);
 }
 
-.ws-drop-zone.is-center { inset: 8px; }
-.ws-drop-zone.is-left { inset: 8px 50% 8px 8px; }
-.ws-drop-zone.is-right { inset: 8px 8px 8px 50%; }
-.ws-drop-zone.is-top { inset: 8px 8px 50% 8px; }
-.ws-drop-zone.is-bottom { inset: 50% 8px 8px 8px; }
+.ws-drop-zone.is-center { inset: var(--space-2); }
+.ws-drop-zone.is-left { inset: var(--space-2) 50% var(--space-2) var(--space-2); }
+.ws-drop-zone.is-right { inset: var(--space-2) var(--space-2) var(--space-2) 50%; }
+.ws-drop-zone.is-top { inset: var(--space-2) var(--space-2) 50% var(--space-2); }
+.ws-drop-zone.is-bottom { inset: 50% var(--space-2) var(--space-2) var(--space-2); }
 
 .ws-view-error {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 48px 24px;
+  gap: var(--space-3);
+  padding: var(--space-12) var(--space-6);
   color: var(--text-muted);
   text-align: center;
 }
 
-.ws-right-toggle {
+/* Floating sidebar toggles, centered on the tab strip of the corner tile. */
+.ws-right-toggle,
+.ws-left-toggle {
   position: absolute;
-  top: calc(var(--grout) + 6px);
-  right: calc(var(--grout) + 6px);
-  z-index: 3;
+  top: calc(var(--grout) + var(--border-width) + (var(--tab-height) - var(--hit-target)) / 2);
+  z-index: var(--z-raised);
 }
 
-.ws-main .ws-group:last-child .ws-tabstrip {
-  padding-right: 6px;
+.ws-right-toggle {
+  right: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
 /* Room for the floating right sidebar toggle. */
 .ws-main .ws-group.is-top-right .ws-tabstrip {
-  padding-right: 40px;
+  padding-right: calc(var(--hit-target) + var(--space-3));
 }
 
 /* Ribbon */
@@ -436,35 +499,37 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--grout) 0 8px;
-  gap: 2px;
+  padding: var(--grout) 0 var(--space-2);
+  gap: var(--space-0-5);
 }
 
 .ws-ribbon-top {
-  height: 38px;
+  flex: none;
+  height: calc(var(--chrome-header-height) + 2 * var(--border-width));
   display: flex;
   align-items: center;
 }
 
-.ws-ribbon-actions {
+.ws-ribbon-actions,
+.ws-ribbon-bottom {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding-top: 6px;
+  gap: var(--space-1);
+}
+
+.ws-ribbon-actions {
+  padding-top: var(--space-1);
 }
 
 .ws-ribbon-bottom {
   margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
 }
 
 .ws-ribbon .icon-btn {
-  width: 32px;
-  height: 32px;
+  width: var(--hit-target-l);
+  height: var(--hit-target-l);
+  border-radius: var(--radius-m);
 }
 
 /* Sidebars */
@@ -472,30 +537,46 @@
   position: relative;
   flex: none;
   overflow: hidden;
+  --fx-sticky-bg: var(--sidebar-bg);
 }
 
 .ws-sidebar.is-collapsed {
   visibility: hidden;
 }
 
+/* The inner card keeps the stored width (--sb-w) so content does not reflow while the sidebar is hidden. */
 .ws-sidebar-inner {
-  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  padding-top: var(--grout);
+  width: calc(var(--sb-w, 272px) - var(--grout));
+  height: calc(100% - var(--grout));
+  margin-top: var(--grout);
+  padding-top: 0;
+  border: var(--border-width) solid var(--sidebar-border);
+  border-radius: var(--sidebar-radius);
+  background: var(--sidebar-bg);
+  overflow: hidden;
 }
 
 .ws-sidebar.is-right .ws-sidebar-inner {
-  padding-left: 0;
+  width: calc(var(--sb-w, 272px) - 2 * var(--grout));
+  margin-left: var(--grout);
+}
+
+.hide-status-bar .ws-sidebar-inner {
+  height: calc(100% - 2 * var(--grout));
 }
 
 .ws-sidebar-head {
   flex: none;
   display: flex;
   align-items: center;
-  height: 38px;
-  padding: 0 6px;
-  gap: 2px;
+  height: var(--chrome-header-height);
+  padding: 0 var(--space-1-5);
+  gap: var(--space-0-5);
+  background: var(--tabstrip-bg);
+  border-bottom: var(--border-width) solid var(--divider);
 }
 
 .ws-sidebar.is-right .ws-sidebar-head {
@@ -504,29 +585,49 @@
 
 .ws-pane-tabs {
   display: flex;
-  gap: 2px;
+  align-items: center;
+  gap: var(--space-0-5);
   min-width: 0;
   overflow: hidden;
 }
 
 .ws-pane-tabs .icon-btn {
   flex: none;
+  border-radius: var(--radius-row);
 }
 
 .ws-pane-title {
-  padding: 0 6px;
-  color: var(--text-muted);
-  font-weight: 600;
+  padding: 0 var(--space-1-5);
+  color: var(--section-header-color);
+  font-size: var(--section-header-size);
+  font-weight: var(--section-header-weight);
+  text-transform: var(--section-header-transform);
+  letter-spacing: var(--section-header-tracking);
   white-space: nowrap;
 }
 
 .ws-pane-tabs .icon-btn.is-active {
-  background: var(--bg-active);
+  background: var(--tile-bg);
   color: var(--text-normal);
+  box-shadow: 0 0 0 var(--border-width) var(--tile-border), var(--elevation-1);
+}
+
+.ws-pane-tabs .icon-btn:focus-visible,
+.ws-sidebar-head .icon-btn:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.ws-pane-more {
+  color: var(--text-faint);
+}
+
+.ws-sidebar-head .ws-sidebar-collapse {
+  border-radius: var(--radius-row);
 }
 
 .ws-sidebar-head-fill {
   flex: 1;
+  align-self: stretch;
 }
 
 .ws-sidebar-body {
@@ -542,18 +643,40 @@
   min-height: 0;
 }
 
+/* Shown when no pane is registered for a side, and as the shared look for empty panes. */
 .ws-sidebar-empty {
-  padding: 24px 16px;
-  color: var(--text-faint);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  color: var(--text-muted);
   text-align: center;
 }
 
+.ws-sidebar-empty .icon {
+  margin-bottom: var(--space-1);
+  color: var(--text-faint);
+}
+
+.ws-sidebar-empty-title {
+  color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.ws-sidebar-empty-text {
+  max-width: 200px;
+  font-size: var(--font-size-ui-small);
+  line-height: var(--line-height-ui);
+}
+
+/* Sidebar resize handles sit in the grout between the card and the main area. */
 .ws-sidebar-resizer {
   position: absolute;
-  top: 0;
+  top: var(--grout);
   bottom: 0;
-  width: 8px;
-  z-index: 4;
+  width: calc(var(--grout) + 4px);
   cursor: col-resize;
 }
 
@@ -571,18 +694,19 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 14px;
+  gap: var(--space-4);
   height: var(--status-height);
-  padding: 0 14px;
+  padding: 0 calc(var(--grout) + var(--space-2));
   color: var(--text-faint);
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
+  contain: layout style;
 }
 
 .ws-status-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   white-space: nowrap;
 }
 
@@ -590,12 +714,22 @@
   display: none;
 }
 
+.ws-status-item :is(button, [role='button']) {
+  border-radius: var(--radius-s);
+  transition: background-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+}
+
+.ws-status-item :is(button, [role='button']):hover {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
 .status-index {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding-left: 18px;
+  gap: var(--space-2);
+  padding-left: var(--space-4);
 }
 
 .status-index .status-spinner {
@@ -605,10 +739,18 @@
   margin-top: -5px;
   width: 10px;
   height: 10px;
-  border-width: 1.5px;
+  border-width: var(--border-width-strong);
 }
 
-/* macOS Electron: room for the traffic lights and a draggable title region. */
+/*
+ * macOS Electron: room for the traffic lights and a draggable title region. The lights sit at
+ * (14, 14) and end near x = 78, so the first control in the top-left header starts past them.
+ * `.is-electron-mac` is on <body>; `.hide-ribbon` and `.is-fullscreen` are on <html>.
+ */
+.is-electron-mac {
+  --traffic-light-inset: 78px;
+}
+
 .is-electron-mac .ws-ribbon-top,
 .is-electron-mac .ws-sidebar-head,
 .is-electron-mac .ws-tabstrip-fill,
@@ -618,8 +760,12 @@
 
 .is-electron-mac .ws-ribbon .icon-btn,
 .is-electron-mac .ws-sidebar-head .icon-btn,
+.is-electron-mac .ws-sidebar-head .ws-pane-title,
 .is-electron-mac .ws-tab,
-.is-electron-mac .ws-tab-new {
+.is-electron-mac .ws-tab-new,
+.is-electron-mac .ws-tab-list,
+.is-electron-mac .ws-right-toggle,
+.is-electron-mac .ws-left-toggle {
   -webkit-app-region: no-drag;
 }
 
@@ -629,15 +775,42 @@
 }
 
 .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
-  padding-left: calc(78px - var(--ribbon-width));
+  padding-left: calc(var(--traffic-light-inset) - var(--ribbon-width));
 }
 
 .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
-  padding-left: calc(78px - var(--ribbon-width));
+  padding-left: calc(var(--traffic-light-inset) - var(--ribbon-width));
 }
 
 .hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
-  padding-left: 112px;
+  padding-left: calc(var(--traffic-light-inset) + var(--hit-target) + var(--space-1-5));
+}
+
+/*
+ * With the ribbon shown and the left sidebar open, the left card reaches under the ribbon so the
+ * traffic lights sit inside the card, as in native macOS sidebars, instead of straddling its edge.
+ */
+html:not(.hide-ribbon) .is-electron-mac .ws-root:not(.left-collapsed) .ws-ribbon {
+  position: relative;
+  z-index: var(--z-raised);
+}
+
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left:not(.is-collapsed) {
+  overflow: visible;
+}
+
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-inner {
+  margin-left: calc(var(--grout) - var(--ribbon-width));
+  width: calc(var(--sb-w, 272px) + var(--ribbon-width) - 2 * var(--grout));
+}
+
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: calc(var(--traffic-light-inset) - var(--grout));
+}
+
+html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
+  margin-left: calc(var(--ribbon-width) - var(--grout) - var(--border-width));
+  border-left: var(--border-width) solid var(--divider);
 }
 
 /* Fullscreen has no traffic lights, so the insets that make room for them go away. */
@@ -650,7 +823,16 @@
 .is-fullscreen .is-electron-mac .ws-group.is-top-left .ws-tabstrip,
 .is-fullscreen.is-electron-mac .ws-sidebar.is-left .ws-sidebar-head,
 .is-fullscreen.is-electron-mac .ws-group.is-top-left .ws-tabstrip {
-  padding-left: 6px;
+  padding-left: var(--space-1-5);
+}
+
+/* In fullscreen the ribbon's toggle returns to the header row, so the card's head starts past the ribbon. */
+html.is-fullscreen:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: calc(var(--ribbon-width) - var(--grout) + var(--space-1-5));
+}
+
+.is-fullscreen.hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+  padding-left: calc(var(--hit-target) + var(--space-3));
 }
 
 /* Left sidebar controls for when the ribbon is hidden. */
@@ -665,18 +847,19 @@
 
 .hide-ribbon .ws-left-toggle {
   display: flex;
-  position: absolute;
-  top: calc(var(--grout) + 6px);
-  left: calc(var(--grout) + 4px);
-  z-index: 3;
+  left: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
 .hide-ribbon .is-electron-mac .ws-left-toggle {
-  left: 78px;
+  left: var(--traffic-light-inset);
+}
+
+.is-fullscreen.hide-ribbon .is-electron-mac .ws-left-toggle {
+  left: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
 .hide-ribbon .ws-group.is-top-left .ws-tabstrip {
-  padding-left: 38px;
+  padding-left: calc(var(--hit-target) + var(--space-3));
 }
 
 /* Fallback plain-text Markdown view */
@@ -689,9 +872,9 @@
 .md-plain-text {
   flex: 1;
   width: 100%;
-  max-width: calc(var(--line-width) + 96px);
+  max-width: calc(var(--line-width) + 2 * var(--space-12));
   height: 100%;
-  padding: 20px 48px 40vh;
+  padding: var(--space-5) var(--space-12) 40vh;
   border: 0;
   resize: none;
   background: transparent;

@@ -84,7 +84,7 @@ async function boot(page: Page): Promise<void> {
 
 const openNote = async (page: Page, mode: 'live' | 'source' | 'reading') => {
   await page.evaluate((m) => window.__tessera!.workspace.openFile('Theme sample.md', { state: { mode: m } }), mode);
-  await page.waitForSelector(mode === 'reading' ? '.md-reading .md-section' : '.cm-content');
+  await page.waitForSelector(mode === 'reading' ? '.md-reading .md-section:not(.is-empty)' : '.cm-content');
   await page.waitForTimeout(700);
 };
 
@@ -297,7 +297,7 @@ test('bundled fonts load lazily, apply, and nothing leaves the app', async ({ ap
   expect(fontFiles, 'no bundled font is fetched before one is selected').toEqual([]);
   const fonts: [string, 'interfaceFont' | 'textFont' | 'monoFont', string][] = [
     ['Inter', 'interfaceFont', 'body'],
-    ['Source Serif 4', 'textFont', '.md-reading .md-section'],
+    ['Source Serif 4', 'textFont', '.md-reading .md-section:not(.is-empty)'],
     ['Fira Code', 'monoFont', '.md-reading pre'],
     ['JetBrains Mono', 'monoFont', '.md-reading pre'],
   ];

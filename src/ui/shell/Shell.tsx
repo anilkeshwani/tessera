@@ -30,10 +30,87 @@ export function Shell(props: { app: App }) {
   );
 }
 
+type Side = 'left' | 'right';
+
+/** Window widths below which each sidebar folds away on its own. */
+const COLLAPSE_BELOW: Record<Side, number> = { right: 1100, left: 760 };
+const AUTO_KEY = 'auto-collapsed-sidebars';
+
+/**
+ * Folds sidebars away when the window gets narrow and brings back the ones it folded when it gets
+ * wide again. It acts only when the width crosses a threshold, so a sidebar the user reopens while
+ * the window is narrow stays open. The folded set is saved, so a restart while narrow still
+ * restores the user's layout later.
+ */
+function responsiveSidebars(app: App, root: HTMLElement): () => void {
+  const ws = wsOf(app);
+  const auto = { left: false, right: false, ...app.settings.data<Partial<Record<Side, boolean>>>(AUTO_KEY, {}) };
+  let width = -1;
+  const save = () => app.settings.setData(AUTO_KEY, { ...auto });
+  const narrow = (side: Side, w: number) => w >= 0 && w < COLLAPSE_BELOW[side];
+
+  const update = (w: number) => {
+    const prev = width;
+    width = w;
+    let changed = false;
+    for (const side of ['right', 'left'] as const) {
+      const now = narrow(side, w);
+      if (now === narrow(side, prev) && prev >= 0) continue;
+      if (now && ws.sidebars[side].open) {
+        auto[side] = true;
+        ws.toggleSidebar(side, false);
+        changed = true;
+      } else if (!now && auto[side]) {
+        auto[side] = false;
+        if (!ws.sidebars[side].open) ws.toggleSidebar(side, true);
+        changed = true;
+      }
+    }
+    if (changed) save();
+  };
+
+  // A sidebar the user opens by hand is theirs again.
+  createEffect(() => {
+    for (const side of ['left', 'right'] as const) {
+      if (ws.sidebars[side].open && auto[side] && narrow(side, width)) {
+        auto[side] = false;
+        save();
+      }
+    }
+  });
+
+  // Saved layouts are applied after the shell mounts, so nothing changes until the restore is done.
+  let ready = (ws as unknown as { restored?: boolean }).restored === true;
+  let measured = -1;
+  const ro = new ResizeObserver((entries) => {
+    measured = Math.round(entries[entries.length - 1].contentRect.width);
+    if (!ready || measured <= 0) return;
+    if (width < 0 || narrow('left', measured) !== narrow('left', width) || narrow('right', measured) !== narrow('right', width)) update(measured);
+  });
+  ro.observe(root);
+
+  let po: PerformanceObserver | undefined;
+  if (!ready && typeof PerformanceObserver !== 'undefined') {
+    po = new PerformanceObserver((list) => {
+      if (!list.getEntriesByName('tessera:restored').length) return;
+      ready = true;
+      po?.disconnect();
+      if (measured > 0) update(measured);
+    });
+    po.observe({ type: 'mark' });
+  } else ready = true;
+  return () => {
+    ro.disconnect();
+    po?.disconnect();
+  };
+}
+
 function DesktopShell(props: { app: App }) {
   const ws = wsOf(props.app);
+  let root!: HTMLDivElement;
+  onMount(() => onCleanup(responsiveSidebars(props.app, root)));
   return (
-    <div class="ws-root is-desktop" classList={{ 'left-collapsed': !ws.sidebars.left.open, 'right-collapsed': !ws.sidebars.right.open }}>
+    <div ref={root} class="ws-root is-desktop" classList={{ 'left-collapsed': !ws.sidebars.left.open, 'right-collapsed': !ws.sidebars.right.open }}>
       <div class="ws-body">
         <Ribbon app={props.app} />
         <Sidebar app={props.app} side="left" />

@@ -1,7 +1,8 @@
 import { createSignal, onCleanup, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 
-const [tip, setTip] = createSignal<{ text: string; x: number; y: number; below: boolean } | null>(null);
+type Side = 'above' | 'below' | 'right';
+const [tip, setTip] = createSignal<{ text: string; x: number; y: number; side: Side } | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastHide = 0;
 
@@ -14,8 +15,10 @@ export function showTooltip(el: Element, text: string, ev?: PointerEvent): void 
   timer = setTimeout(() => {
     if (!el.isConnected) return;
     const r = el.getBoundingClientRect();
+    // Vertical strips (the ribbon) mark themselves so their tooltips open beside the button.
+    if (el.closest('[data-tooltip-side="right"]')) return setTip({ text, x: r.right + 8, y: r.top + r.height / 2, side: 'right' });
     const below = r.top < 48;
-    setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom + 6 : r.top - 6, below });
+    setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom + 6 : r.top - 6, side: below ? 'below' : 'above' });
   }, delay);
 }
 
@@ -62,7 +65,7 @@ export function TooltipLayer() {
         <Portal>
           <div
             class="tooltip"
-            classList={{ 'is-below': t().below }}
+            classList={{ 'is-below': t().side === 'below', 'is-right': t().side === 'right' }}
             style={{ left: `${t().x}px`, top: `${t().y}px` }}
             role="tooltip"
             ref={(el) => requestAnimationFrame(() => keepInView(el))}
