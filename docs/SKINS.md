@@ -63,7 +63,7 @@ The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layou
 | `rulers` | `off`, `on` | Adds a character scale above the note and a heading ruler at its right edge | Instrument: `on` |
 | `folderColor` | `off`, `on` | Carries top-level folder colors into the explorer, tabs, lists, Git changes and graph; colors the source control commit strip by folder | Mosaic: `on` |
 | `graphNodes` | `circle`, `square`, `ring` | Selects filled circles, squares or hollow rings sized by link count | Editorial: `ring`; Instrument and Mosaic: `square` |
-| `graphMosaic` | `off`, `on` | Adds a web/mosaic toggle that settles nodes into folder patches | Mosaic: `on` |
+| `graphMosaic` | `on`, `off` | `on` shows a Web/Mosaic toggle in the global graph that settles nodes into folder patches; `off` hides the toggle. This is the one option that starts on, so every theme has the toggle | None |
 | `graphRings` | `off`, `on` | Draws range rings around the current note in the local graph | Instrument: `on` |
 | `diffHunks` | `plain`, `cards` | `cards` groups hunks under the nearest Markdown heading and separates cards with unchanged-line counts | Mosaic: `cards` |
 | `startScreen` | `standard`, `title-page`, `mosaic`, `console` | Selects the default screen, a book-like title page, vault thumbnails or a gridded brand panel with a readout and a vault/action column | Editorial: `title-page`; Mosaic: `mosaic`; Instrument: `console` |
@@ -405,6 +405,8 @@ These tokens apply with `focusTile: on`. The readout band and current heading ti
 
 Graph ground and geometry tokens live in `src/features/graph/graph.css`. Font and caption fallbacks also come from `src/features/graph/render/theme.ts`. Numeric node sizes use graph world units; the label threshold uses screen pixels.
 
+The global graph has a Web/Mosaic toggle in every theme (layout option `graphMosaic`). In the mosaic view the nodes settle into one rectangular patch of tiles per top-level folder, and the tiles are square whatever `graphNodes` says. A theme without folder colors tells the patches apart by the gap between them and a caption under each, set in the `--gr-caption-*` tokens. Tile color follows the node tokens, user color groups and the active or hovered node as in the web view; with `folderColor` on, tiles take the folder glazes. The toggle uses the surface, text, hover, active and focus tokens, so it follows the theme's other graph controls, and the transition runs for `--duration-settle` and finishes at once under `prefers-reduced-motion`. The view is not part of a graph preset: presets save filters, groups, display settings and forces, and each tab starts in the web view.
+
 | Token | Default | What it does |
 | --- | --- | --- |
 | `--gr-grid-color` | `transparent` | Background grid color |
@@ -412,10 +414,10 @@ Graph ground and geometry tokens live in `src/features/graph/graph.css`. Font an
 | `--gr-dot-color` | `transparent` | Background dot color |
 | `--gr-dot-size` | `24px` | Background dot spacing |
 | `--gr-node-radius` | `0px` | Square-node corner radius in CSS pixels |
-| `--gr-captions` | `0` | Set to `1` to show top-level folder captions in the global graph |
+| `--gr-captions` | `0` | Set to `1` to show top-level folder captions in the web view of the global graph; the mosaic view always shows them |
 | `--gr-caption-spacing` | `0px` | Folder caption letter spacing in pixels |
 | `--gr-caption-font` | `500 12px` plus the resolved `--gr-font` family | Folder caption CSS font shorthand; the family falls back to `sans-serif` |
-| `--gr-caption-color` | `rgb(102 102 102)` | Folder caption color |
+| `--gr-caption-color` | `var(--text-muted)` | Folder caption color |
 | `--gr-label-font` | `var(--gr-font)` | Node-label font family |
 | `--gr-label-threshold` | `4.2` | Base zoomed-radius threshold for labels; text-fade settings and node importance adjust visibility |
 | `--gr-node-base` | `3` | Base node radius |

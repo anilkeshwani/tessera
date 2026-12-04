@@ -31,7 +31,7 @@ const SKINS = [
   },
   {
     id: 'mosaic',
-    layout: { 'folder-color': 'on', 'graph-nodes': 'square', 'graph-mosaic': 'on', 'diff-hunks': 'cards', 'start-screen': 'mosaic' },
+    layout: { 'folder-color': 'on', 'graph-nodes': 'square', 'diff-hunks': 'cards', 'start-screen': 'mosaic' },
     font: 'Figtree',
   },
 ] as const;

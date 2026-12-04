@@ -136,3 +136,20 @@ describe('boot cache', () => {
     expect(localStorage.getItem('tessera:theme:Notes')).toBeNull();
   });
 });
+
+describe('graphMosaic', () => {
+  it('starts on, so every theme shows the graph toggle and no attribute is written', () => {
+    expect(defaultLayout().graphMosaic).toBe('on');
+    applyLayout(defaultLayout());
+    expect(layoutValue('graphMosaic')).toBe('on');
+    expect(layoutAttrs()).not.toContain('data-layout-graph-mosaic');
+  });
+
+  it('keeps saved choices: an explicit on or off survives parsing and merging', () => {
+    expect(parseLayout({ graphMosaic: 'on' })).toEqual({ graphMosaic: 'on' });
+    expect(mergeLayout({ graphMosaic: 'on' }, { graphMosaic: 'off' }).graphMosaic).toBe('off');
+    applyLayout(mergeLayout({ graphMosaic: 'off' }));
+    expect(layoutValue('graphMosaic')).toBe('off');
+    expect(document.documentElement.dataset.layoutGraphMosaic).toBe('off');
+  });
+});

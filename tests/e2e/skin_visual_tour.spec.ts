@@ -252,7 +252,6 @@ for (const theme of THEMES) {
         // The local graph opened in a split; close it so later screens keep a single pane group.
         await page.evaluate(() => window.__tessera!.commands.execute('workspace:close')).catch(() => undefined);
         await shot('graph-mosaic', async () => {
-          if (theme !== 'builtin:mosaic') return false;
           await mainScreen(page);
           await command(page, 'graph:open');
           await expect(page.locator('.gr-view:not(.is-local) .gr-status')).toContainText('60 nodes', { timeout: 20_000 });
@@ -265,7 +264,6 @@ for (const theme of THEMES) {
           await page.waitForTimeout(1500);
         });
         await shot('graph-mosaic-zoomed', async () => {
-          if (theme !== 'builtin:mosaic') return false;
           const view = page.locator('.gr-view:not(.is-local)').first();
           if (await view.locator('.gr-mosaic-toggle button[aria-pressed="true"]', { hasText: 'Mosaic' }).count() === 0) return false;
           const box = await view.boundingBox();

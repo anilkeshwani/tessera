@@ -12,7 +12,7 @@ Everything, Notes only and Tags and notes are read-only presets. Everything incl
 
 **Set as default for new global graph tabs** chooses the starting preset for global graphs. Local graphs have a separate default. Updating a default preset affects future tabs. Open tabs keep their own settings until a preset is applied to them.
 
-Each graph tab saves its preset ID and a complete snapshot of its options in the workspace. The snapshot preserves unsaved changes even if the preset is edited or deleted. The tab also saves its camera and pins independently of the Include layout checkbox, which controls what a reusable preset captures.
+Each graph tab saves its preset ID and a complete snapshot of its options in the workspace. The snapshot preserves unsaved changes even if the preset is edited or deleted. The tab also saves its camera and pins independently of the Include layout checkbox, which controls what a reusable preset captures. The Web/Mosaic toggle is a view state outside presets and saved tabs: every global graph opens in the web view, and a change to the graph's nodes returns it there.
 
 Presets and default selections live in `.tessera/graph-presets.json` through the vault’s configuration filesystem. Reading or applying a preset does not rewrite that file. Save, update, rename, duplicate, import, delete and default changes write it. Presets are separate for each vault. Global and local presets appear in their respective pickers.
 
