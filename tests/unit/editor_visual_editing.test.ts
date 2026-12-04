@@ -349,7 +349,7 @@ describe('visual popover sessions', () => {
     vi.useFakeTimers();
     try {
       const cache = parseMarkdown('# Section\n\nA paragraph. ^block');
-      const app = { metadata: { resolve: () => 'Note.md', getCache: () => cache } } as unknown as App;
+      const app = { vault: { get: () => undefined }, metadata: { resolve: () => 'Note.md', getCache: () => cache } } as unknown as App;
       const { view, form } = open('[text](Note)', 'link', '', 12, app);
       const input = form.querySelector<HTMLInputElement>('[aria-label="Target"]')!;
       input.value = query;
