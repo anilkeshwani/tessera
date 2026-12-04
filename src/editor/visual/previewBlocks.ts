@@ -1,7 +1,7 @@
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
-import { syntaxTree } from '@codemirror/language';
-import type { SyntaxNode, Tree } from '@lezer/common';
+import { DocInput, ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
+import { TreeFragment, type SyntaxNode, type Tree } from '@lezer/common';
 import { ctxOf, refreshLive, visualBehavior } from '../live/context';
 import { parseCalloutHeader } from '../syntax/patterns';
 import { TableWidget } from '../live/table';
@@ -30,9 +30,8 @@ function widgetsFor(state: EditorState, node: SyntaxNode): Range<Decoration>[] {
 }
 
 /** The inline title and the properties widget at the top of the note. */
-function headerDecoration(state: EditorState): Range<Decoration> | null {
+function headerDecoration(state: EditorState, tree = syntaxTree(state)): Range<Decoration> | null {
   const ctx = ctxOf(state);
-  const tree = syntaxTree(state);
   const first = tree.topNode.firstChild;
   const fm = first && first.name === 'Frontmatter' && first.from === 0 ? first : null;
   const mode = ctx.properties() === 'source' ? 'visible' : ctx.properties();
@@ -56,6 +55,40 @@ interface BlockFieldValue {
   /** Parsed extent of the syntax tree when `decos` was computed. */
   parsedTo: number;
   tree: Tree;
+  boundaryTrees: WeakMap<EditorState, Tree>;
+}
+
+export function blockTreeAt(state: EditorState, pos: number): Tree {
+  const value = state.field(blockField, false);
+  const tree = syntaxTree(state);
+  const upto = Math.min(state.doc.length, state.doc.lineAt(pos).to + 1);
+  if (tree.length >= upto) return tree;
+  const cached = value?.boundaryTrees.get(state);
+  if (cached && cached.length >= upto) return cached;
+  let complete = ensureSyntaxTree(state, upto, 5);
+  if (!complete) {
+    // A time budget cannot decide where an edit goes. Reuse the parsed prefix and
+    // finish through this block if the incremental parser yields again.
+    const parser = state.facet(language)?.parser;
+    if (!parser) return tree;
+    const parse = parser.startParse(new DocInput(state.doc), TreeFragment.addTree(cached ?? tree, [], true));
+    if (upto < state.doc.length) parse.stopAt(upto);
+    while (!(complete = parse.advance())) { }
+  }
+  value?.boundaryTrees.set(state, complete);
+  return complete;
+}
+
+export function blocksAt(state: EditorState, from: number, to: number): DecorationSet {
+  const value = state.field(blockField, false);
+  if (!value) return Decoration.none;
+  if (value.tree.length >= Math.min(state.doc.length, to + 1)) return value.decos;
+  const tree = blockTreeAt(state, to);
+  if (tree === value.tree) return value.decos;
+  const ranges = buildRange(state, tree, from, to).decos;
+  const header = headerDecoration(state, tree);
+  if (header && header.from <= to && header.to >= from) ranges.push(header);
+  return Decoration.set(ranges, true);
 }
 
 function topLevelSpan(tree: Tree, from: number, to: number): { from: number; to: number; nodes: SyntaxNode[] } {
@@ -102,7 +135,7 @@ export function buildBlocks(state: EditorState): Range<Decoration>[] {
 
 function full(state: EditorState): BlockFieldValue {
   const tree = syntaxTree(state);
-  return { decos: Decoration.set(buildBlocks(state), true), parsedTo: tree.length, tree };
+  return { decos: Decoration.set(buildBlocks(state), true), parsedTo: tree.length, tree, boundaryTrees: new WeakMap() };
 }
 
 function referenceIn(tree: Tree, from: number, to: number): boolean {
@@ -133,7 +166,10 @@ export const blockField = StateField.define<BlockFieldValue>({
       decos = decos.map(tr.changes);
       tr.changes.iterChangedRanges((_fa, _ta, fb, tb) => ranges.push([fb, tb]));
     }
-    if (tree !== value.tree && !tr.docChanged) ranges.push([Math.max(0, Math.min(value.parsedTo, tree.length) - 1), tree.length]);
+    if (tree !== value.tree && (!tr.docChanged || value.parsedTo < tr.startState.doc.length)) {
+      const parsedTo = tr.changes.mapPos(value.parsedTo);
+      if (!tr.docChanged || tree.length > parsedTo) ranges.push([Math.max(0, Math.min(parsedTo, tree.length) - 1), tree.length]);
+    }
     if (!ranges.length) return { ...value, tree };
 
     const headerTouched = ranges.some(([a]) => a <= (tree.topNode.firstChild?.name === 'Frontmatter' ? tree.topNode.firstChild.to : 0));
@@ -152,7 +188,7 @@ export const blockField = StateField.define<BlockFieldValue>({
       decos = decos.update({ filter: (_f, _t, d) => !(d.spec.widget instanceof HeaderWidget), filterFrom: 0, filterTo: 0 });
       if (header) decos = decos.update({ add: [header], sort: true });
     }
-    return { decos, parsedTo: tree.length, tree };
+    return { decos, parsedTo: tree.length, tree, boundaryTrees: value.boundaryTrees };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
 });

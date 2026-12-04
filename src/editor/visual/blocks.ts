@@ -1,7 +1,8 @@
 import { EditorSelection, type EditorState, type StateCommand, type Transaction } from '@codemirror/state';
 import { indentListItems, outdentListItems, parseListLine, indentColumns, listEnter } from '../cm/lists';
-import { indentUnit, syntaxTree } from '@codemirror/language';
+import { indentUnit } from '@codemirror/language';
 import { spansAt } from './marks';
+import { blockTreeAt } from './previewBlocks';
 
 export function openingFence(state: EditorState): string | null {
   const r = state.selection.main;
@@ -10,7 +11,7 @@ export function openingFence(state: EditorState): string | null {
   if (r.head !== line.to) return null;
   const fence = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line.text);
   if (!fence || fence[1][0] === '`' && fence[2].includes('`')) return null;
-  for (let node = syntaxTree(state).resolveInner(r.head, -1); node.parent; node = node.parent) {
+  for (let node = blockTreeAt(state, r.head).resolveInner(r.head, -1); node.parent; node = node.parent) {
     if (node.name !== 'FencedCode') continue;
     const marks = node.getChildren('CodeMark');
     return marks.length === 1 && state.doc.lineAt(marks[0].from).from === line.from ? fence[1] : null;

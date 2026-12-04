@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Compartment, EditorSelection, EditorState, Transaction, type StateCommand, type TransactionSpec } from '@codemirror/state';
-import { ensureSyntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { history, redo, undo } from '@codemirror/commands';
 import { EditorView, runScopeHandlers, showTooltip } from '@codemirror/view';
 import { markdownSupport } from '@/editor/cm/language';
 import { liveContext, visualBehavior, visualMode } from '@/editor/live/context';
 import { buildInline } from '@/editor/visual/previewInline';
-import { blockField } from '@/editor/visual/previewBlocks';
+import { blockField, blockTreeAt } from '@/editor/visual/previewBlocks';
 import { footnoteNumbers } from '@/editor/live/footnoteNumbers';
 import { visualEditing } from '@/editor/visual';
 import { deleteVisual, hiddenAt, safeCaret } from '@/editor/visual/caret';
@@ -28,9 +28,15 @@ import { buildInline as buildLiveInline } from '@/editor/live/inline';
 const context = liveContext.of({ app: null, path: () => 'Synthetic.md', resolve: () => 'Note.md', properties: () => 'visible', showInlineTitle: () => false });
 const visual = () => [visualMode.of(true), visualEditing(), blockField, footnoteNumbers];
 function create(doc: string, anchor = 0, head = anchor): EditorState {
-  const state = EditorState.create({ doc, selection: EditorSelection.range(anchor, head), extensions: [EditorState.allowMultipleSelections.of(true), markdownSupport(), context, history(), visual()] });
-  ensureSyntaxTree(state, state.doc.length, 2000);
-  return state.update({}).state;
+  // Completed-tree fixtures must not depend on the parser's wall-clock budget.
+  const now = Date.now;
+  const tick = now();
+  Date.now = () => tick;
+  try {
+    const state = EditorState.create({ doc, selection: EditorSelection.range(anchor, head), extensions: [EditorState.allowMultipleSelections.of(true), markdownSupport(), context, history(), visual()] });
+    expect(ensureSyntaxTree(state, state.doc.length, 2000)).not.toBeNull();
+    return state.update({}).state;
+  } finally { Date.now = now; }
 }
 function command(state: EditorState, run: StateCommand): EditorState {
   let next = state;
@@ -69,6 +75,22 @@ describe('visual mode isolation', () => {
 });
 
 describe('visual caret ranges', () => {
+  it('adds blocks parsed while an unrelated paragraph changes', () => {
+    const doc = 'Intro\n\n~~~\nfirst\n~~~\n\n~~~\nsecond\n~~~\n\nEnd';
+    let tick = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => tick += 100);
+    try {
+      let state = EditorState.create({ doc, extensions: [markdownSupport(), context, visual()] });
+      expect(syntaxTree(state).length).toBeLessThan(7);
+      expect(state.field(blockField).decos.size).toBe(0);
+      clock.mockImplementation(() => tick);
+      expect(ensureSyntaxTree(state, state.doc.length, 5)).not.toBeNull();
+      state = state.update({ changes: { from: 2, insert: 'x' } }).state;
+      expect(state.field(blockField).decos.size).toBe(2);
+      expect(safeCaret(state, 8, 1)).toBe(7);
+    } finally { clock.mockRestore(); }
+  });
+
   it.each([
     ['emphasis', '*word*'], ['strong', '**word**'], ['strike', '~~word~~'], ['highlight', '==word=='],
     ['code', '`word`'], ['link', '[word](Note.md)'], ['multiline link', '[word](\nNote.md\n)'], ['reference link', '[word][ref]\n\n[ref]: Note.md'], ['wikilink', '[[Note|word]]'], ['heading', '## word'],
@@ -123,7 +145,12 @@ describe('visual caret ranges', () => {
 
   it('rebuilds only the touched items in a 10,000-item list', () => {
     const text = '- First\n\n  <div>Cliff</div>\n\n' + Array.from({ length: 10_000 }, (_, i) => `- item ${i}`).join('\n');
-    let state = create(text, text.indexOf('item 5000') + 5);
+    let tick = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => tick += 100);
+    let state: EditorState;
+    try { state = create(text, text.indexOf('item 5000') + 5); }
+    finally { clock.mockRestore(); }
+    expect(syntaxTree(state).length).toBe(state.doc.length);
     const build = vi.spyOn(state.facet(visualBehavior)!, 'block');
     state = state.update({ selection: { anchor: state.selection.main.head + 1 } }).state;
     expect(build).not.toHaveBeenCalled();
@@ -420,7 +447,10 @@ describe('visual lists and blocks', () => {
   });
 });
 
-describe('visual block boundary keys', () => {
+describe.each(['complete', 'expired'] as const)('visual block boundary keys (%s parse budget)', (budget) => {
+  // Let the worker deliver Vitest's pending messages between destroyed views.
+  afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
+
   const table = '| Name | Value |\n| :-- | --: |\n| Apple | 2 |';
   const blocks = [table, '> [!note] Tide\n> Rising', '$$\nx^2\n$$', '> Quote\n> More', '<div>\nHTML\n</div>'];
   const corpus = blocks.map((block) => 'Intro\n\n' + block + '\n\nEnd');
@@ -432,18 +462,57 @@ describe('visual block boundary keys', () => {
     }
   }
 
-  function viewFor(doc: string, pos: number) {
+  function viewFor(doc: string, pos: number, incomplete = false) {
     const c = createCompartments();
     const ctx = { app: null, path: () => 'Synthetic.md', resolve: () => 'Note.md', properties: () => 'visible' as const, showInlineTitle: () => false };
-    let state = EditorState.create({ doc, selection: { anchor: pos }, extensions: [createExtensions(null, ctx, DEFAULT_SETTINGS, 'source', c), EditorState.lineSeparator.of(doc.includes('\r\n') ? '\r\n' : '\n')] });
-    state = state.update({ effects: c.mode.reconfigure(visual()) }).state;
-    state = state.update({ selection: state.selection }).state;
-    return new EditorView({ state, parent: document.body });
+    let tick = Date.now();
+    // Expiring every parser slice exercises recovery without depending on CPU load.
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => tick += incomplete || budget === 'expired' ? 100 : 0);
+    try {
+      let state = EditorState.create({ doc, selection: { anchor: pos }, extensions: [createExtensions(null, ctx, DEFAULT_SETTINGS, 'source', c), EditorState.lineSeparator.of(doc.includes('\r\n') ? '\r\n' : '\n')] });
+      if (incomplete) expect(syntaxTree(state).length).toBeLessThan(pos);
+      if (incomplete && budget === 'complete') clock.mockImplementation(() => tick);
+      state = state.update({ effects: c.mode.reconfigure(visual()) }).state;
+      state = state.update({ selection: state.selection }).state;
+      return new EditorView({ state, parent: document.body });
+    } finally { clock.mockRestore(); }
   }
 
   function press(view: EditorView, key: string, shiftKey = false) {
-    return runScopeHandlers(view, new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }), 'editor');
+    let tick = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => tick += budget === 'expired' ? 100 : 0);
+    try {
+      return runScopeHandlers(view, new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }), 'editor');
+    } finally { clock.mockRestore(); }
   }
+
+  it('places the caret beside a fence when the initial parse stops before it', () => {
+    const doc = 'Intro\n\n~~~\ncode\n~~~\n\nEnd';
+    const view = viewFor(doc, 7, true);
+    try {
+      expect(view.state.selection.main.head).toBe(6);
+      expect(press(view, 'Enter')).toBe(true);
+      expect(view.state.doc.toString()).toBe('Intro\n\n\n~~~\ncode\n~~~\n\nEnd');
+    } finally { view.destroy(); }
+  });
+
+  it('recovers a boundary beyond the initial viewport without parsing the remaining note', () => {
+    const prefix = 'Intro\n\n'.repeat(1000);
+    const code = '~~~\ncode\n~~~';
+    const end = prefix.length + code.length;
+    const doc = prefix + code + '\n\n' + 'Tail\n\n'.repeat(1000);
+    const view = viewFor(doc, end, true);
+    try {
+      expect(view.state.selection.main.head).toBe(end + 1);
+      const tree = blockTreeAt(view.state, end);
+      expect(tree.length).toBeGreaterThanOrEqual(end);
+      expect(tree.length).toBeLessThan(end + 100);
+      expect(press(view, 'Enter')).toBe(true);
+      expect(view.state.doc.toString()).toBe(doc.slice(0, end + 1) + '\n' + doc.slice(end + 1));
+      expect(undo(view)).toBe(true);
+      expect(view.state.doc.toString()).toBe(doc);
+    } finally { view.destroy(); }
+  });
 
   function paragraphCarets(doc: string): { requested: number; paragraph: number }[] {
     const state = create(doc);
@@ -460,49 +529,45 @@ describe('visual block boundary keys', () => {
     return positions;
   }
 
-  it.each(corpus)('Enter changes only the caret line and undo restores every byte in %s', (doc) => {
-    for (const { requested, paragraph: offset } of paragraphCarets(doc)) {
-      for (const separator of ['\n', '\r\n']) {
-        const original = doc.replace(/\n/g, separator);
-        const view = viewFor(original, requested);
-        try {
-          expect(view.state.selection.main.head).toBe(offset);
-          expect(press(view, 'Enter')).toBe(true);
-          expect(view.state.sliceDoc()).toBe((doc.slice(0, offset) + '\n' + doc.slice(offset)).replace(/\n/g, separator));
-          expect(view.state.field(popup)).toBeNull();
-          expect(undo(view)).toBe(true);
-          expect(view.state.sliceDoc()).toBe(original);
-        } finally { view.destroy(); }
-      }
-    }
+  const carets = corpus.flatMap((doc, index) => paragraphCarets(doc).map(({ requested, paragraph }) => ({ doc, index, requested, offset: paragraph })));
+  const enters = carets.flatMap((caret) => ['\n', '\r\n'].map((separator) => ({ ...caret, separator, ending: separator === '\n' ? 'LF' : 'CRLF' })));
+
+  it.each(enters)('Enter changes only the caret line and undo restores every byte in document $index at $requested ($ending)', ({ doc, requested, offset, separator }) => {
+    const original = doc.replace(/\n/g, separator);
+    const view = viewFor(original, requested);
+    try {
+      expect(view.state.selection.main.head).toBe(offset);
+      expect(press(view, 'Enter')).toBe(true);
+      expect(view.state.sliceDoc()).toBe((doc.slice(0, offset) + '\n' + doc.slice(offset)).replace(/\n/g, separator));
+      expect(view.state.field(popup)).toBeNull();
+      expect(undo(view)).toBe(true);
+      expect(view.state.sliceDoc()).toBe(original);
+    } finally { view.destroy(); }
   });
 
-  it.each(['Shift-Enter', 'Backspace', 'Delete', 'Tab', 'Shift-Tab', ' ', '`'])('keeps %s local at every blank block boundary', (key) => {
-    for (const doc of corpus) {
-      for (const { requested, paragraph: offset } of paragraphCarets(doc)) {
-        const view = viewFor(doc, requested);
-        try {
-          expect(view.state.selection.main.head).toBe(offset);
-          let expected = doc;
-          if (key === ' ' || key === '`') {
-            const insert = () => view.state.update(view.state.replaceSelection(key), { userEvent: 'input.type' });
-            if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, offset, offset, key, insert))) view.dispatch(insert());
-            expected = doc.slice(0, offset) + key + doc.slice(offset);
-          } else {
-            press(view, key.replace('Shift-', ''), key.startsWith('Shift-'));
-            if (key === 'Shift-Enter' || key === 'Tab') expected = doc.slice(0, offset) + (key === 'Shift-Enter' ? '\n' : '\t') + doc.slice(offset);
-            if (key === 'Backspace' && offset > 0) expected = doc.slice(0, offset - 1) + doc.slice(offset);
-            if (key === 'Delete' && offset < doc.length) expected = doc.slice(0, offset) + doc.slice(offset + 1);
-          }
-          expect(view.state.doc.toString(), `${key} at ${offset} in ${doc}`).toBe(expected);
-          expect(view.state.field(popup)).toBeNull();
-          if (expected !== doc) {
-            expect(undo(view)).toBe(true);
-            expect(view.state.doc.toString()).toBe(doc);
-          }
-        } finally { view.destroy(); }
+  const keys = carets.flatMap((caret) => ['Shift-Enter', 'Backspace', 'Delete', 'Tab', 'Shift-Tab', ' ', '`'].map((key) => ({ ...caret, key })));
+  it.each(keys)('keeps $key local in document $index at $requested', ({ doc, requested, offset, key }) => {
+    const view = viewFor(doc, requested);
+    try {
+      expect(view.state.selection.main.head).toBe(offset);
+      let expected = doc;
+      if (key === ' ' || key === '`') {
+        const insert = () => view.state.update(view.state.replaceSelection(key), { userEvent: 'input.type' });
+        if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, offset, offset, key, insert))) view.dispatch(insert());
+        expected = doc.slice(0, offset) + key + doc.slice(offset);
+      } else {
+        press(view, key.replace('Shift-', ''), key.startsWith('Shift-'));
+        if (key === 'Shift-Enter' || key === 'Tab') expected = doc.slice(0, offset) + (key === 'Shift-Enter' ? '\n' : '\t') + doc.slice(offset);
+        if (key === 'Backspace' && offset > 0) expected = doc.slice(0, offset - 1) + doc.slice(offset);
+        if (key === 'Delete' && offset < doc.length) expected = doc.slice(0, offset) + doc.slice(offset + 1);
       }
-    }
+      expect(view.state.doc.toString(), `${key} at ${offset} in ${doc}`).toBe(expected);
+      expect(view.state.field(popup)).toBeNull();
+      if (expected !== doc) {
+        expect(undo(view)).toBe(true);
+        expect(view.state.doc.toString()).toBe(doc);
+      }
+    } finally { view.destroy(); }
   });
 
   it.each(['```', '~~~'])('Enter at the closing %s edge leaves the following blocks intact', (fence) => {

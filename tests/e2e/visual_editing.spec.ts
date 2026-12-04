@@ -84,6 +84,43 @@ test('typing at rendered fence edges uses the adjacent empty paragraphs', async 
   }
 });
 
+test('boundary keys preserve fences when every incremental parse budget expires', async ({ app: page }) => {
+  await start(page);
+  const code = 'Intro\n\n~~~ts\nconst count = 1;\n~~~';
+  const doc = code + '\n\n| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
+  for (const requested of [7, code.length]) {
+    for (const key of ['Enter', 'Shift-Enter', 'Backspace', 'Delete', 'Tab']) {
+      const result = await page.evaluate(({ doc, requested, key }) => {
+        const editor = window.__tessera!.workspace.activeEditor()!;
+        const view = editor.cm;
+        const now = Date.now;
+        let tick = now();
+        Date.now = () => tick += 100;
+        try {
+          editor.setValue(doc);
+          view.dispatch({ selection: { anchor: requested } });
+          view.focus();
+          const caret = view.state.selection.main.head;
+          const name = key.replace('Shift-', '');
+          const codes: Record<string, number> = { Enter: 13, Backspace: 8, Delete: 46, Tab: 9 };
+          const keyCode = codes[name];
+          view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: name, code: name, keyCode, shiftKey: key.startsWith('Shift-'), bubbles: true, cancelable: true }));
+          return { caret, text: editor.getValue() };
+        } finally { Date.now = now; }
+      }, { doc, requested, key });
+      const caret = requested === 7 ? 6 : code.length + 1;
+      expect(result.caret).toBe(caret);
+      const expected = key === 'Backspace' ? doc.slice(0, caret - 1) + doc.slice(caret)
+        : key === 'Delete' ? doc.slice(0, caret) + doc.slice(caret + 1)
+        : doc.slice(0, caret) + (key === 'Tab' ? '\t' : '\n') + doc.slice(caret);
+      expect(result.text).toBe(expected);
+      await expect(page.getByRole('dialog', { name: 'Edit code' })).toHaveCount(0);
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await value(page)).toBe(doc);
+    }
+  }
+});
+
 test('Enter after clicking the bottom of a rendered code block never pairs its closing fence', async ({ app: page }) => {
   const code = 'Intro\n\n```ts\nconst a = 1;\n```';
   const doc = code + '\n\n| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';

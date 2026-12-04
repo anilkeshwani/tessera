@@ -2,7 +2,7 @@ import { EditorSelection, EditorState, type SelectionRange } from '@codemirror/s
 import type { EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { buildInline } from './previewInline';
-import { blockField } from './previewBlocks';
+import { blocksAt } from './previewBlocks';
 import { BulletWidget, CheckboxWidget, TextWidget } from '../live/widgets';
 import { continueMark, markContinuation, spansAt } from './marks';
 
@@ -12,7 +12,7 @@ const CARET_WINDOW = 64;
 export function hiddenAt(state: EditorState, pos: number): HiddenRange[] {
   const ranges: HiddenRange[] = [];
   const line = state.doc.lineAt(pos);
-  state.field(blockField, false)?.decos.between(line.from, line.to, (from, to) => {
+  blocksAt(state, line.from, line.to).between(line.from, line.to, (from, to) => {
     if (to > from) ranges.push({ from, to, block: true, content: true });
   });
   if (!ranges.some((r) => r.from <= pos && r.to >= pos)) {
