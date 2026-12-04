@@ -33,22 +33,28 @@ export async function editDisplayTitle(app: App, path: string): Promise<void> {
   if (!title || title === record.text) return;
   try {
     if (!app.vault.exists(path)) throw new Error('The file was moved or deleted');
-    const model = openDocs(app)?.get(path);
-    if (model) await model.loaded;
-    const text = model ? model.text() : await app.vault.read(path);
-    const next = record.source === 'property'
-      ? updateFrontmatter(text, (fm) => { fm[titles.property] = title; })
-      : replaceTitleHeading(text, title);
-    if (model) {
+    const docs = openDocs(app);
+    if (!docs) throw new Error('The Markdown editor is not available');
+    const model = docs.acquire(path);
+    try {
+      await model.loaded;
+      if (model.loadError) throw model.loadError;
+      if (model.disposed) throw new Error('The file was moved or deleted');
+      const text = model.text();
+      const next = record.source === 'property'
+        ? updateFrontmatter(text, (fm) => { fm[titles.property] = title; })
+        : replaceTitleHeading(text, title);
       const before = model.doc.toString();
       const change = minimalChange(before, next.replace(/\r\n/g, '\n'));
       if (change) {
-        const editor = app.workspace.leavesForFile(path).find((leaf) => leaf.editor)?.editor;
+        const editor = app.workspace.leavesForFile(model.path).find((leaf) => leaf.editor)?.editor;
         if (editor) editor.cm.dispatch({ changes: change, userEvent: 'input.title' });
         else model.replace(change.from, change.to, change.insert);
       }
       await model.flush();
-    } else await app.vault.modify(path, next);
+    } finally {
+      docs.release(model);
+    }
   } catch (error) {
     app.ui.notice(`Could not edit title: ${(error as Error).message}`, { kind: 'error' });
   }
