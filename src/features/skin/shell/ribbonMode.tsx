@@ -42,7 +42,12 @@ export function installVaultTitle(app: App): () => void {
     const head = inner?.querySelector('.ws-sidebar-head');
     if (!inner || !head) return;
     const existing = inner.querySelector<HTMLElement>(':scope > .skin-vault-title');
-    if (existing && !owner) return;
+    // Two callers can run this; after a shell remount whichever mounts first owns the title.
+    if (existing && existing !== title) {
+      owner = false;
+      title = null;
+      return;
+    }
     if (!title?.isConnected) {
       title?.remove();
       title = document.createElement('div');

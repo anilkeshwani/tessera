@@ -12,13 +12,38 @@ Run “Git: Open source control” (`git:open`). The pane shows the branch, ahea
 
 Enter a message and press Command+Enter to commit. With nothing staged, Commit offers to stage everything, including untracked files; accepting remembers that choice. Resolve conflicts, stage the files and choose Continue, or choose Abort.
 
+## Branch menu in the status bar
+
+The status bar shows the branch with a dot for uncommitted changes and ahead or behind counts, such as `main ● ↑1`. Click it, or focus it and press Enter, Space or the Up or Down arrow, to open the Git menu. Its tooltip says what the click does and gives the state in words, and a screen reader hears the branch, the number of changed files and the ahead and behind counts.
+
+The menu offers:
+
+- Open source control
+- Open all changes, with the number of changed files in the label. It is disabled when nothing changed.
+- Open changes of current note, enabled only when the active note has changes
+- Open changes of last commit
+- Show history
+- Commit, Pull, Push, Sync and Switch branch. Pull and Push show how many commits are behind or ahead, and Push reads Publish branch for a branch without an upstream. While a merge, rebase, cherry-pick or revert waits, Continue and Abort appear as well.
+
+Each item runs the palette command of the same name, so keyboard shortcuts you assign to those commands show in the menu. The refresh button next to the branch runs Sync.
+
+## Changes of the open note
+
+A note with uncommitted changes shows a Changes control at the right of its header row, before the action buttons. It shows the lines added and removed in the open editor when change markers are on (the editor already computes them; no extra Git process runs while you type). Click it to open that note's diff: the working tree against the index, or the index against HEAD when the note has only staged changes. A new note that Git does not track yet shows New instead.
+
+The note's More options menu, the tab menu and the file explorer's context menu add Open changes for a file with changes and Show history for a file that exists in HEAD. Nothing appears when the vault is not in a Git repository.
+
 ## Diff view
 
-Open a diff by clicking a file in the source control pane, running “Git: Open changes of current file”, “Git: Open staged changes”, “Git: Open all changes” or “Git: Open changes of last commit” from the palette or selecting a commit in history and choosing Open changes.
+Open a diff from the branch menu, by clicking a file in the source control pane, from the Changes control in a note header, from the Open changes item in a note's menus, from the palette (“Git: Open changes of current file”, “Git: Open staged changes”, “Git: Open all changes”, “Git: Open changes of last commit”) or by selecting a commit in history and choosing Open changes.
 
-Choose Unified or Side by side; side by side always wraps text. F7 and Shift+F7 navigate changes.
+The tab title says what the diff shows: “Changes: Note”, “Staged: Note”, “All changes”, “abc1234: Note” or “abc1234: Subject” for a commit. A line above the diff names the two sides, the removed side with a minus sign and the added side with a plus sign (for example Index and Working tree), the scope and a Read only label where staging is not offered.
 
-Working-tree diffs offer Stage hunk and Discard hunk. Staged diffs offer Unstage hunk. Click, drag or Shift-click the line-number gutter within one file, then choose Stage selected lines, Unstage selected lines or Discard. “Git: Open all changes” compares the working tree with `HEAD`, including staged and unstaged changes, and is read-only. Commit and stash diffs are also read-only. Binary content is omitted; a banner identifies truncated diffs.
+Choose Unified or Side by side in the toolbar; side by side always wraps text. F7 moves to the next change and Shift+F7 to the previous one while a diff tab has focus. The toolbar shows the position (“Change 2 of 5”), marks the current change in the line number column and wraps around at the ends. The buttons at the right of the toolbar run the same commands (“Git: Next change in diff” and “Git: Previous change in diff”), and you can rebind them.
+
+A diff with no changes says why and where changes would come from. A binary file shows a Binary label and no line counts.
+
+Working-tree diffs offer Stage hunk and Discard hunk in each hunk header. Staged diffs offer Unstage hunk. Click, drag or Shift-click the line-number gutter within one file, then choose Stage selected lines, Unstage selected lines or Discard. “Git: Open all changes” compares the working tree with `HEAD`, including staged and unstaged changes, and is read-only. Commit and stash diffs are also read-only. Binary content is omitted; a banner identifies truncated diffs.
 
 ## History
 

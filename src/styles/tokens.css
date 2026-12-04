@@ -124,7 +124,7 @@
   --accent-s: 72%;
   --accent-l: 63%;
   --accent: hsl(var(--accent-h) var(--accent-s) var(--accent-l));
-  --accent-hover: hsl(var(--accent-h) var(--accent-s) calc(var(--accent-l) + 5%));
+  --accent-hover: hsl(var(--accent-h) var(--accent-s) calc(var(--accent-l) - 5%));
   --accent-soft: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.14);
   --on-accent: #fff;
   --on-error: #fff;
@@ -190,6 +190,52 @@ body {
   --section-header-size: var(--font-size-ui-small);
   --section-header-weight: var(--font-weight-strong);
   --section-header-color: var(--text-muted);
+  /*
+   * Settings window. The defaults reproduce the stock look; a theme sets them to restyle the dialog.
+   * Title: the tab heading. Deck: the one-line description under it. Section: headings that group rows
+   * (the rule under them is --section-header-rule). Nav: the left list. Value: figures in controls.
+   */
+  --settings-head-rule: 1px solid var(--border);
+  --settings-close-align: center;
+  --settings-title-font: inherit;
+  --settings-title-size: var(--font-size-title);
+  --settings-title-weight: var(--font-weight-strong);
+  --settings-title-style: normal;
+  --settings-title-tracking: -0.01em;
+  --settings-deck-display: none;
+  --settings-deck-font: inherit;
+  --settings-deck-size: var(--font-size-ui);
+  --settings-deck-style: normal;
+  --settings-deck-color: var(--text-muted);
+  --settings-section-font: inherit;
+  --settings-section-style: normal;
+  --settings-section-size: var(--section-header-size);
+  --settings-section-weight: var(--section-header-weight);
+  --settings-section-color: var(--section-header-color);
+  --settings-nav-font: inherit;
+  --settings-nav-size: var(--font-size-ui);
+  --settings-nav-icon-display: block;
+  --settings-nav-label-font: inherit;
+  --settings-nav-label-style: normal;
+  --settings-nav-indent: 0px;
+  --settings-nav-mark: transparent;
+  --settings-nav-mark-size: 7px;
+  --settings-nav-mark-radius: 1px;
+  --settings-value-font: inherit;
+  --settings-field-font: inherit;
+  --settings-field-height: var(--control-height);
+  --settings-seg-radius: var(--radius-m);
+  --settings-seg-bg: var(--bg-tertiary);
+  --settings-seg-active-bg: var(--bg-primary);
+  --settings-seg-active-text: var(--text-normal);
+  --settings-seg-border: 0 solid transparent;
+  --settings-preview-display: block;
+  --swatch-size: 22px;
+  --swatch-radius: var(--radius-pill);
+  --swatch-gap: var(--space-2);
+  --swatch-label-display: none;
+  --swatch-label-font: inherit;
+  --swatch-label-size: var(--font-size-ui-xs);
   --radius-row: calc((var(--radius-s) + var(--radius-m)) / 2);
   --focus-ring: 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
   --focus-ring-inset: inset 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);

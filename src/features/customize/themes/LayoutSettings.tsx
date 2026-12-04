@@ -1,4 +1,5 @@
-import { For } from 'solid-js';
+import { For, lazy, Show, Suspense } from 'solid-js';
+import type { App } from '@/core/app';
 import { LAYOUT_KEYS, LAYOUT_OPTIONS, mergeLayout, type LayoutKey } from '@/core/skin/layout';
 import { PrefRow } from '@/features/core/settings/prefRows';
 import { platform } from '@/platform/platform';
@@ -8,14 +9,17 @@ import { LAYOUT_LABELS, layoutValueLabel } from './layoutLabels';
 
 const THEME_DEFAULT = '';
 
+// The folder colors live with the skin modules, so their code loads only while the option is on.
+const FolderColorSettings = lazy(() => import('./FolderColorSettings'));
+
 /** Vibrancy needs the macOS window material, which only the Electron app on a Mac has. */
 const shownKeys = (): LayoutKey[] => LAYOUT_KEYS.filter((k) => k !== 'vibrancy' || (platform.shell === 'electron' && platform.isMac));
 
 /**
- * One row per layout option. Each select offers "Theme default (currently X)" and every explicit
+ * One row per layout option. Each select offers "Default (X)", the theme's own value, and every explicit
  * value; picking the theme default removes the override, so a later theme change carries through.
  */
-export function LayoutSettings(props: { c: ThemeController }) {
+export function LayoutSettings(props: { c: ThemeController; app: App }) {
   const c = props.c;
   const fromTheme = () => mergeLayout(c.themeLayout(c.active()));
   const hasOverrides = () => Object.keys(c.overrides()).length > 0;
@@ -27,7 +31,7 @@ export function LayoutSettings(props: { c: ThemeController }) {
           const label = LAYOUT_LABELS[key];
           const override = () => c.overrides()[key] as string | undefined;
           const options = () => [
-            { value: THEME_DEFAULT, label: `Theme default (currently ${layoutValueLabel(fromTheme()[key]).toLowerCase()})` },
+            { value: THEME_DEFAULT, label: `Default (${layoutValueLabel(fromTheme()[key]).toLowerCase()})` },
             ...(LAYOUT_OPTIONS[key] as readonly string[]).map((v) => ({ value: v, label: layoutValueLabel(v) })),
           ];
           return (
@@ -39,6 +43,11 @@ export function LayoutSettings(props: { c: ThemeController }) {
           );
         }}
       </For>
+      <Show when={c.effectiveLayout().folderColor === 'on'}>
+        <Suspense fallback={null}>
+          <FolderColorSettings app={props.app} />
+        </Suspense>
+      </Show>
       <div class="cz-toolbar">
         <Button icon="rotate-ccw" disabled={!hasOverrides()} onClick={() => c.resetLayout()}>Reset layout to theme default</Button>
       </div>

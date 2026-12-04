@@ -1,0 +1,358 @@
+/*
+ * The command palette and quick switcher: scope tabs and chip, section heads, row columns and footer.
+ * Every value comes from a `--palette-*` token whose default is the plain look, so skins restyle the
+ * palette from `theme.css` alone. This file loads with the palette, not at startup.
+ */
+
+:where(:root) {
+  --palette-query-size: var(--font-size-ui-large);
+  --palette-query-height: 52px;
+  --palette-query-font: inherit;
+  --palette-query-pad-start: var(--space-5);
+  --palette-leader-color: var(--border);
+  --palette-marker: var(--accent);
+
+  /* Scope switcher: hairline tabs, or a single chip beside the query. */
+  --palette-tabs-display: flex;
+  --palette-tabs-height: 32px;
+  --palette-tab-indicator: var(--accent);
+  --palette-tab-indicator-height: 2px;
+  --palette-tab-active-color: var(--text-normal);
+  --palette-chip-display: none;
+  --palette-chip-order: 0;
+  --palette-chip-margin: 0;
+  --palette-chip-bg: var(--accent-soft);
+  --palette-chip-color: var(--text-accent);
+  --palette-chip-radius: var(--radius-s);
+  --palette-chip-weight: var(--font-weight-strong);
+  --palette-chip-size: var(--font-size-ui-small);
+  --palette-chip-icon-display: none;
+  --palette-prompt-display: none;
+  --palette-prompt-pad: var(--space-4);
+  --palette-esc-display: none;
+
+  /* Section heads. */
+  --palette-head-font: inherit;
+  --palette-head-style: normal;
+  --palette-head-size: var(--font-size-ui-small);
+  --palette-head-weight: var(--font-weight-medium);
+  --palette-head-color: var(--text-muted);
+  --palette-head-inset: calc(var(--space-1-5) + var(--space-3));
+
+  /* Rows. */
+  --palette-row-radius: var(--radius-row);
+  --palette-icon-display: flex;
+  /* Category of "Category: Name" commands: muted inline text (title display block), or a column at the right (title display contents). */
+  --palette-title-display: block;
+  --palette-title-flex: none;
+  --palette-title-max: 70%;
+  --palette-name-first-transform: none;
+  --palette-aside-width: 0px;
+  --palette-category-color: inherit;
+  --palette-category-order: 0;
+  --palette-category-margin: 0;
+  --palette-category-pad: 0;
+  --palette-category-size: inherit;
+  --palette-category-sep-display: inline;
+  --palette-match-decoration: none;
+  --palette-match-thickness: 2px;
+  --palette-match-offset: 3px;
+  --palette-match-color: var(--text-accent);
+  --palette-match-weight: var(--font-weight-strong);
+  --palette-keycap-font: var(--font-interface);
+
+  /* Selected row. The defaults keep the plain tint and leave text colors as they are. */
+  --palette-selected-bg: var(--row-selected);
+  --palette-selected-text: inherit;
+  --palette-selected-icon: var(--text-accent);
+  --palette-selected-note: var(--text-faint);
+  --palette-selected-category: var(--palette-category-color);
+  --palette-selected-hit: var(--palette-match-color);
+  --palette-selected-badge-bg: var(--bg-tertiary);
+  --palette-selected-badge-text: var(--text-muted);
+  --palette-selected-keycap-bg: var(--keycap-row-bg);
+  --palette-selected-keycap-border: var(--keycap-row-border);
+  --palette-selected-keycap-text: var(--keycap-row-text);
+
+  /* Footer. */
+  --palette-footer-line: 22px;
+  --palette-count-order: 0;
+  --palette-count-margin: 0 auto 0 0;
+  --palette-timing-display: none;
+}
+
+/* Input row */
+.palette .suggest-input-row {
+  display: flex;
+  align-items: center;
+}
+
+.palette .suggest-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: var(--palette-query-height);
+  padding-left: var(--palette-query-pad-start);
+  font-family: var(--palette-query-font);
+  font-size: var(--palette-query-size);
+}
+
+.palette-prompt {
+  display: var(--palette-prompt-display);
+  padding-left: var(--palette-prompt-pad);
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--palette-query-size);
+}
+
+.palette-chip {
+  display: var(--palette-chip-display);
+  order: var(--palette-chip-order);
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: none;
+  height: 24px;
+  margin: var(--palette-chip-margin);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--palette-chip-radius);
+  background: var(--palette-chip-bg);
+  color: var(--palette-chip-color);
+  font-family: var(--font-interface);
+  font-size: var(--palette-chip-size);
+  font-weight: var(--palette-chip-weight);
+  cursor: pointer;
+}
+
+.palette-chip svg {
+  display: var(--palette-chip-icon-display);
+}
+
+.palette-esc {
+  display: var(--palette-esc-display);
+  order: 2;
+  flex: none;
+  margin-right: var(--space-4);
+  padding: 2px var(--space-1-5);
+  border: var(--border-width) solid var(--keycap-row-border);
+  border-radius: var(--radius-s);
+  background: var(--keycap-row-bg);
+  color: var(--keycap-row-text);
+  font-family: var(--palette-keycap-font);
+  font-size: var(--font-size-ui-xs);
+  line-height: 1;
+}
+
+/* Scope tabs */
+.palette-scopes {
+  display: var(--palette-tabs-display);
+  align-items: stretch;
+  height: var(--palette-tabs-height);
+  padding: 0 var(--space-2);
+  border-bottom: var(--border-width) solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.palette-scope {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--font-size-ui-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.palette-scope:hover,
+.palette-scope.is-active {
+  color: var(--palette-tab-active-color);
+}
+
+.palette-scope.is-active::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: calc(-1 * var(--border-width));
+  height: var(--palette-tab-indicator-height);
+  background: var(--palette-tab-indicator);
+}
+
+.palette-scope-key {
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-ui-xs);
+}
+
+/* Section heads share the row height, so the list keeps whole rows. */
+.suggest-head {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0 var(--space-4) var(--space-1) var(--palette-head-inset);
+  color: var(--palette-head-color);
+  font-family: var(--palette-head-font);
+  font-size: var(--palette-head-size);
+  font-style: var(--palette-head-style);
+  font-weight: var(--palette-head-weight);
+  pointer-events: none;
+}
+
+/* Rows */
+.palette .suggest-item {
+  border-radius: var(--palette-row-radius);
+}
+
+.palette .sg-row-icon {
+  display: var(--palette-icon-display);
+}
+
+.palette .sg-row-title.has-category {
+  display: var(--palette-title-display);
+  flex: var(--palette-title-flex);
+  max-width: var(--palette-title-max);
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.palette .sg-row-aside {
+  min-width: var(--palette-aside-width);
+  justify-content: flex-end;
+}
+
+.palette .sg-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette .sg-row-name::first-letter {
+  text-transform: var(--palette-name-first-transform);
+}
+
+.palette .sg-row-category {
+  flex: none;
+  order: var(--palette-category-order);
+  margin: var(--palette-category-margin);
+  padding: var(--palette-category-pad);
+  color: var(--palette-category-color);
+  font-size: var(--palette-category-size);
+}
+
+.palette .sg-row-category-sep {
+  display: var(--palette-category-sep-display);
+}
+
+.palette .sg-row-aside .kc {
+  font-family: var(--palette-keycap-font);
+}
+
+.palette mark.fuzzy-hit {
+  color: var(--palette-match-color);
+  font-weight: var(--palette-match-weight);
+  text-decoration: var(--palette-match-decoration);
+  text-decoration-thickness: var(--palette-match-thickness);
+  text-underline-offset: var(--palette-match-offset);
+}
+
+.palette .suggest-item.is-selected {
+  background: var(--palette-selected-bg);
+  color: var(--palette-selected-text);
+}
+
+.palette .suggest-item.is-selected .sg-row-icon {
+  color: var(--palette-selected-icon);
+}
+
+.palette .suggest-item.is-selected :is(.sg-row-note, .sg-pin) {
+  color: var(--palette-selected-note);
+}
+
+.palette .suggest-item.is-selected .sg-row-category {
+  color: var(--palette-selected-category);
+}
+
+.palette .suggest-item.is-selected .sg-badge {
+  background: var(--palette-selected-badge-bg);
+  color: var(--palette-selected-badge-text);
+}
+
+.palette .suggest-item.is-selected mark.fuzzy-hit {
+  color: var(--palette-selected-hit);
+}
+
+.palette .suggest-item.is-selected .sg-row-aside .kc {
+  background: var(--palette-selected-keycap-bg);
+  border-color: var(--palette-selected-keycap-border);
+  color: var(--palette-selected-keycap-text);
+}
+
+/* Footer: one line; the hints give way before the count does. */
+.palette .suggest-footer {
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.suggest-hints {
+  /* Wrapped hints fall below the one visible line, so each hint shows whole or not at all. */
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--space-6) var(--space-4);
+  min-width: 0;
+  height: var(--palette-footer-line);
+  overflow: hidden;
+}
+
+.suggest-hint {
+  flex: none;
+}
+
+.suggest-count,
+.suggest-timing {
+  flex: none;
+}
+
+.suggest-count {
+  order: var(--palette-count-order);
+  margin: var(--palette-count-margin);
+  font-variant-numeric: tabular-nums;
+}
+
+.suggest-timing {
+  display: var(--palette-timing-display);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-layout-status-bar='readout'] .suggest-timing {
+  display: inline;
+}
+
+/* Landing spot of a jump from the Settings scope. */
+.setting-row.is-palette-target {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--space-2);
+  border-radius: var(--radius-row);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .setting-row.is-palette-target {
+    animation: palette-target-flash var(--duration-flash) var(--ease);
+  }
+}
+
+@keyframes palette-target-flash {
+  from {
+    background: var(--accent-soft);
+  }
+}

@@ -1,12 +1,17 @@
 import { GitCommitHorizontal, GitCompare, Play, TextWrap } from 'lucide';
-import { lazy, Suspense } from 'solid-js';
+import { lazy, Show, Suspense } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { Command } from '@/core/commands';
 import { ICONS } from '@/ui/icons';
 import * as act from './actions';
 import type { OpenDiffSpec } from './api';
+import { diffTitle } from './diff/labels';
+import { openNoteChanges } from './diff/noteDiff';
+import { hasChanges, noteMenu } from './entryModel';
+import { createNoteStats } from './gutter/noteStats';
 import { gitCommands } from './commands';
 import { installGutter } from './gutter/controller';
+import { diffNavFor } from './diff/navigation';
 import { openDiff, DIFF_VIEW, specOf } from './diff/open';
 import { historyViewDefinition } from './history/view';
 import { openHistory } from './history/open';
@@ -15,14 +20,13 @@ import { disposeGitStore, gitStore, type GitStoreImpl } from './store';
 import './git.css';
 
 const SourceControlPane = lazy(() => import('./pane/SourceControlPane').then((m) => ({ default: m.SourceControlPane })));
+const NoteChangesBadge = lazy(() => import('./header/NoteChangesBadge').then((m) => ({ default: m.NoteChangesBadge })));
 const DiffView = lazy(() => import('./diff/DiffView').then((m) => ({ default: m.DiffView })));
 
 /** Icons only Git uses ship in this chunk instead of the startup registry. */
 function registerIcons(): void {
   Object.assign(ICONS, { 'wrap-text': TextWrap, 'git-compare': GitCompare, 'git-commit-horizontal': GitCommitHorizontal, play: Play });
 }
-
-const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 
 /** The commands this module owns. All run without a `check`, so the native menu can always fire them. */
 function sourceControlCommands(app: App, store: GitStoreImpl): Command[] {
@@ -45,7 +49,22 @@ function sourceControlCommands(app: App, store: GitStoreImpl): Command[] {
   const diff = (spec: OpenDiffSpec) => () => openDiff(app, spec);
   const fileOf = (repoPath: string) => store.status()?.files.find((f) => f.path === repoPath);
 
+  const changeNav = (id: string, name: string, icon: string, dir: 1 | -1, key: Command['hotkeys']): Command => ({
+    id,
+    name,
+    icon,
+    hotkeys: key,
+    check: (checking) => {
+      const nav = diffNavFor(app.workspace.activeLeaf());
+      if (!nav) return false;
+      if (!checking) nav.change(dir);
+      return true;
+    },
+  });
+
   return [
+    changeNav('git:next-change', 'Git: Next change in diff', 'arrow-down', 1, [{ modifiers: [], key: 'F7' }]),
+    changeNav('git:previous-change', 'Git: Previous change in diff', 'arrow-up', -1, [{ modifiers: ['Shift'], key: 'F7' }]),
     cmd('git:open', 'Git: Open source control', 'git-branch', () => app.workspace.revealPane('git')),
     cmd('git:refresh', 'Git: Refresh', 'refresh-cw', () => store.refresh()),
     withFile('git:stage-file', 'Git: Stage current file', 'plus', (p) => act.stagePaths(store, [p])),
@@ -78,12 +97,15 @@ function sourceControlCommands(app: App, store: GitStoreImpl): Command[] {
       if (store.repo()?.root) return app.ui.notice('This vault is already in a Git repository');
       return act.initRepository(app, store);
     }),
-    withFile('git:open-changes', 'Git: Open changes of current file', 'git-compare', (p, vp) =>
-      openDiff(app, { request: { kind: 'worktree', paths: [p] }, title: `${baseName(vp)} (Working tree)`, actions: true }),
-    ),
-    cmd('git:open-staged', 'Git: Open staged changes', 'git-compare', diff({ request: { kind: 'staged' }, title: 'Staged changes', actions: true })),
-    cmd('git:open-all-changes', 'Git: Open all changes', 'git-compare', diff({ request: { kind: 'head' }, title: 'All changes' })),
-    cmd('git:open-last-commit', 'Git: Open changes of last commit', 'git-commit-horizontal', diff({ request: { kind: 'commit', ref: 'HEAD' }, title: 'Last commit' })),
+    withFile('git:open-changes', 'Git: Open changes of current file', 'git-compare', (_p, vp) => openNoteChanges(app, store, vp)),
+    cmd('git:open-staged', 'Git: Open staged changes', 'git-compare', diff({ request: { kind: 'staged' }, title: diffTitle.staged(), actions: true })),
+    cmd('git:open-all-changes', 'Git: Open all changes', 'git-compare', diff({ request: { kind: 'head' }, title: diffTitle.head() })),
+    cmd('git:open-last-commit', 'Git: Open changes of last commit', 'git-commit-horizontal', async () => {
+      const head = store.status()?.head;
+      if (!head) return app.ui.notice('This repository has no commits yet');
+      const subject = await store.native?.commitDetails(store.vaultId, head).then((d) => d.commit.subject, () => '');
+      openDiff(app, { request: { kind: 'commit', ref: head }, title: diffTitle.commit(head, { subject }) });
+    }),
   ];
 }
 
@@ -98,6 +120,10 @@ export const gitFeature: Feature = {
     registerIcons();
     const store = gitStore(app);
     const deps = { openDiff, openHistory };
+    const stats = createNoteStats();
+    const probed = new Set<string>();
+    const noHistory = new Set<string>();
+    let probedHead: string | null = null;
     store.onOffer = (offer) => {
       if (offer === 'publish') {
         void app.ui.confirm({ title: 'Publish branch?', message: 'This branch has no upstream branch. Publish it to the remote and set its upstream?', confirmLabel: 'Publish branch' }).then((ok) => ok && act.publish(app, store));
@@ -131,7 +157,41 @@ export const gitFeature: Feature = {
       }),
       app.workspace.registerView(historyViewDefinition(app, store, deps)),
       app.workspace.registerStatusBarItem(gitStatusBarItem(app, store, deps, { onSync: () => void act.sync(app, store) })),
-      installGutter(app, store),
+      app.workspace.registerHeaderItem({
+        id: 'git:note-changes',
+        order: 5,
+        component: (p) => (
+          <Show when={p.leaf.viewState().file && hasChanges(store.status(), store.toRepoPath(p.leaf.viewState().file!))}>
+            <Suspense fallback={null}>
+              <NoteChangesBadge app={app} store={store} stats={stats} leaf={p.leaf} />
+            </Suspense>
+          </Show>
+        ),
+      }),
+      // Feeds the file explorer, the tab menu and the header's "More options" menu.
+      app.workspace.registerFileMenu((paths) => {
+        const head = store.status()?.head ?? null;
+        if (head !== probedHead) {
+          probedHead = head;
+          probed.clear();
+          noHistory.clear();
+        }
+        const only = paths.length === 1 && !app.vault.get(paths[0])?.isFolder ? paths[0] : null;
+        if (!only || !store.repo()?.root) return [];
+        const repoPath = store.toRepoPath(only);
+        // Git has no cheap tracked-file list, so the first menu of a file probes its history and later menus hide Show history when it is empty.
+        if (head && !probed.has(repoPath) && !hasChanges(store.status(), repoPath)) {
+          probed.add(repoPath);
+          void native.log(store.vaultId, { path: repoPath, limit: 1 }).then((r) => r.length || noHistory.add(repoPath), () => {});
+        }
+        return noteMenu({
+          status: store.status(),
+          noHistory,
+          repoPaths: [repoPath],
+          run: (what, repoPath) => (what === 'open-changes' ? void openNoteChanges(app, store, only) : deps.openHistory(app, { path: repoPath })),
+        });
+      }),
+      installGutter(app, store, stats),
     ];
     for (const c of [...sourceControlCommands(app, store), ...gitCommands(app, store, deps)]) offs.push(app.commands.register(c));
     return () => {

@@ -2,7 +2,7 @@
 /* Indented rows give up name width so values line up at every depth. */
 .pp-row[style*="--pp-depth"],
 .pp-group-head {
-  grid-template-columns: 28px minmax(48px, calc(160px - var(--pp-depth, 0) * 18px)) minmax(0, 1fr);
+  grid-template-columns: 28px minmax(48px, min(calc(160px - var(--pp-depth, 0) * 18px), 38%)) minmax(0, 1fr);
 }
 
 .pp-row,

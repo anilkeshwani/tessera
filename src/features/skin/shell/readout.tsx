@@ -59,7 +59,9 @@ export function installReadout(app: App): () => void {
   let cachedVault: VaultFigures | undefined;
 
   const read = (): Figures => {
-    const ed = ws.activeEditor();
+    // Reading view has no caret or selection, but the hidden editor keeps the last ones.
+    const reading = (ws.activeLeaf()?.viewState().state as { mode?: string } | undefined)?.mode === 'reading';
+    const ed = reading ? null : ws.activeEditor();
     const path = ws.activeFile();
     const latency = ring.latest();
     const cache = path ? app.metadata.getCache(path) : undefined;
@@ -122,6 +124,7 @@ export function installReadout(app: App): () => void {
       createEffect(() => {
         ws.activeEditor();
         ws.activeFile();
+        ws.activeLeaf()?.viewState();
         dirty();
       });
       return dispose;

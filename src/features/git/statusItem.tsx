@@ -1,10 +1,10 @@
-import { Show } from 'solid-js';
+import { createSignal, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '@/ui/Icon';
 import type { StatusBarItem } from '@/ui/api';
 import type { GitStore, OpenDiff, OpenHistory } from './api';
 import { createGitFlows } from './flows';
-import { shortHash } from './history/format';
+import { branchLabel, stateWords, statusTooltip as tooltip } from './entryModel';
 import './history.css';
 
 type Deps = { openDiff: OpenDiff; openHistory: OpenHistory };
@@ -29,31 +29,68 @@ export async function syncRepository(app: App, store: GitStore, deps: Deps): Pro
 
 export function GitStatusItem(props: { app: App; store: GitStore; deps: Deps; onSync?: () => void }) {
   const { app, store } = props;
-  const flows = createGitFlows(app, store, props.deps);
   const status = () => store.status();
-  const label = () => {
-    const s = status();
-    if (!s) return '';
-    return s.branch ?? (s.head ? `detached ${shortHash(s.head)}` : 'No commits');
-  };
   const dirty = () => (status()?.files.length ?? 0) > 0;
-  const tooltip = () => {
-    const s = status();
-    if (!s) return '';
-    const lines = [s.describe ? `Describe: ${s.describe}` : 'No commits yet'];
-    if (s.upstream) lines.push(`Upstream: ${s.upstream}${s.ahead || s.behind ? ` (${s.ahead} ahead, ${s.behind} behind)` : ' (up to date)'}`);
-    else if (s.branch) lines.push('No upstream branch');
-    if (s.operation) lines.push(`A ${s.operation} is in progress`);
-    if (dirty()) lines.push(`${s.files.length} changed file${s.files.length === 1 ? '' : 's'}`);
-    return lines.join('\n');
-  };
   const busy = () => store.busy() !== null;
+  const [open, setOpen] = createSignal(false);
+  let button!: HTMLButtonElement;
+  let watch: ReturnType<typeof setInterval> | undefined;
+  // Bumped on cleanup and on each request, so a menu whose model was still loading is dropped.
+  let request = 0;
+
+  // The menu model loads on first use, so the status bar carries only the button.
+  const openMenu = async () => {
+    const s = status();
+    if (!s) return;
+    const mine = ++request;
+    const { statusMenu } = await import('./entryMenu');
+    if (mine !== request) return;
+    const file = app.workspace.activeFile();
+    const items = statusMenu({
+      status: s,
+      activePath: file ? store.toRepoPath(file) : null,
+      busy: busy(),
+      run: (id) => app.commands.execute(id),
+      hotkey: (id) => app.commands.keyLabel(id),
+    });
+    const r = button.getBoundingClientRect();
+    setOpen(true);
+    app.ui.menu(items, { x: r.left, y: r.top });
+    // The menu does not report that it closed, so the pressed state follows its layer.
+    clearInterval(watch);
+    watch = setInterval(() => {
+      if (document.querySelector('.menu-layer')) return;
+      clearInterval(watch);
+      setOpen(false);
+    }, 150);
+  };
+  onCleanup(() => {
+    request++;
+    clearInterval(watch);
+  });
+
   return (
     <Show when={store.repo()?.root && status()}>
       <span class="gh-status-item">
-        <button type="button" class="gh-status-btn" title={tooltip()} aria-label={`Branch ${label()}. Check out another branch`} onClick={() => void flows.checkoutPicker()}>
+        <button
+          ref={button}
+          type="button"
+          class="gh-status-btn"
+          classList={{ 'is-open': open() }}
+          title={tooltip(status()!)}
+          aria-label={`Git: ${stateWords(status()!)}. Open Git menu`}
+          aria-haspopup="menu"
+          aria-expanded={open()}
+          onClick={() => void openMenu()}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              void openMenu();
+            }
+          }}
+        >
           <Icon name="git-branch" size={13} />
-          <span>{label()}</span>
+          <span>{branchLabel(status()!)}</span>
           <Show when={dirty()}>
             <span class="gh-status-dirty" role="img" aria-label="Uncommitted changes" />
           </Show>

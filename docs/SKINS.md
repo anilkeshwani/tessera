@@ -264,21 +264,81 @@ These tokens apply with `searchResults: concordance`. The app measures the match
 
 ### Command palette
 
-The `--palette-*` tokens apply with `palette: index`. The index uses `--font-nav`. Row keycap tokens style ordinary shortcut keycaps; the index layout removes their boxes.
+The palette has five scopes, chosen by a first-character prefix or the scope tabs: Commands `>`, Notes `/`, Headings `#`, Tags `@` and Settings `,`. Commands lists a "Recently used" section above "Commands" for short queries. The footer shows the result count and, when `--palette-timing-display` allows it, the search time.
+
+The `--palette-*` tokens are declared in `src/features/core/palette/palette.css` and apply to every palette layout. Only `--palette-leader-color` and `--palette-marker` need `palette: index` because the index layout in `src/features/skin/shell/paletteIndex.css` is their only consumer. The index uses `--font-nav`. The three `--keycap-row-*` tokens style ordinary shortcut keycaps; the index layout removes their boxes.
 
 | Token | Default | What it does |
 | --- | --- | --- |
 | `--palette-query-size` | `var(--font-size-ui-large)` | Query text size |
 | `--palette-query-height` | `52px` | Query field height |
-| `--palette-leader-color` | `var(--border)` | Dotted leader color |
-| `--palette-marker` | `var(--accent)` | Selected command marker color |
+| `--palette-query-font` | `inherit` | Query text font |
+| `--palette-query-pad-start` | `var(--space-5)` | Left padding of the query text |
+| `--palette-leader-color` | `var(--border)` | Dotted leader color in the index layout |
+| `--palette-marker` | `var(--accent)` | Selected command marker color in the index layout |
+| `--palette-tabs-display` | `flex` | Scope tab row visibility; `none` hides the tabs |
+| `--palette-tabs-height` | `32px` | Scope tab row height |
+| `--palette-tab-indicator` | `var(--accent)` | Active scope tab underline color |
+| `--palette-tab-indicator-height` | `2px` | Active scope tab underline thickness |
+| `--palette-tab-active-color` | `var(--text-normal)` | Active and hovered scope tab text color |
+| `--palette-chip-display` | `none` | Scope chip visibility beside the query; `flex` shows it |
+| `--palette-chip-order` | `0` | Chip position in the query row |
+| `--palette-chip-margin` | `0` | Chip margin |
+| `--palette-chip-bg` | `var(--accent-soft)` | Chip background |
+| `--palette-chip-color` | `var(--text-accent)` | Chip text color |
+| `--palette-chip-radius` | `var(--radius-s)` | Chip corner radius |
+| `--palette-chip-weight` | `var(--font-weight-strong)` | Chip font weight |
+| `--palette-chip-size` | `var(--font-size-ui-small)` | Chip text size |
+| `--palette-chip-icon-display` | `none` | Chip icon visibility |
+| `--palette-prompt-display` | `none` | Visibility of the prompt mark before the query |
+| `--palette-prompt-pad` | `var(--space-4)` | Left padding of the prompt mark |
+| `--palette-esc-display` | `none` | Visibility of the Esc keycap in the query row |
+| `--palette-head-font` | `inherit` | Section head font |
+| `--palette-head-style` | `normal` | Section head font style |
+| `--palette-head-size` | `var(--font-size-ui-small)` | Section head text size |
+| `--palette-head-weight` | `var(--font-weight-medium)` | Section head font weight |
+| `--palette-head-color` | `var(--text-muted)` | Section head color |
+| `--palette-head-inset` | `calc(var(--space-1-5) + var(--space-3))` | Section head left inset |
+| `--palette-row-radius` | `var(--radius-row)` | Row corner radius |
+| `--palette-icon-display` | `flex` | Row icon visibility |
+| `--palette-title-display` | `block` | `block` shows the category as muted inline text; `contents` moves it to a column at the right |
+| `--palette-category-color` | `inherit` | Category text color |
+| `--palette-category-order` | `0` | Category position in the row |
+| `--palette-category-margin` | `0` | Category margin |
+| `--palette-category-pad` | `0` | Category padding |
+| `--palette-category-size` | `inherit` | Category text size |
+| `--palette-category-sep-display` | `inline` | Visibility of the separator after the category |
+| `--palette-match-decoration` | `none` | Text decoration on matched characters |
+| `--palette-match-thickness` | `2px` | Match decoration thickness |
+| `--palette-match-offset` | `3px` | Match decoration offset from the text |
+| `--palette-match-color` | `var(--text-accent)` | Matched character color |
+| `--palette-match-weight` | `var(--font-weight-strong)` | Matched character font weight |
+| `--palette-keycap-font` | `var(--font-interface)` | Keycap font in rows and the Esc keycap |
+| `--palette-selected-bg` | `var(--row-selected)` | Selected row background |
+| `--palette-selected-text` | `inherit` | Selected row text color |
+| `--palette-selected-icon` | `var(--text-accent)` | Selected row icon color |
+| `--palette-selected-note` | `var(--text-faint)` | Selected row note color |
+| `--palette-selected-category` | `var(--palette-category-color)` | Selected row category color |
+| `--palette-selected-hit` | `var(--palette-match-color)` | Selected row matched character color |
+| `--palette-selected-badge-bg` | `var(--bg-tertiary)` | Selected row badge background |
+| `--palette-selected-badge-text` | `var(--text-muted)` | Selected row badge text color |
+| `--palette-selected-keycap-bg` | `var(--keycap-row-bg)` | Selected row keycap background |
+| `--palette-selected-keycap-border` | `var(--keycap-row-border)` | Selected row keycap border color |
+| `--palette-selected-keycap-text` | `var(--keycap-row-text)` | Selected row keycap text color |
+| `--palette-count-order` | `0` | Footer count position |
+| `--palette-count-margin` | `0 auto 0 0` | Footer count margin |
+| `--palette-timing-display` | `none` | Footer timing readout visibility; `inline` or `block` shows it |
 | `--keycap-row-bg` | `var(--bg-tertiary)` | Row keycap background |
 | `--keycap-row-border` | `transparent` | Row keycap border color |
 | `--keycap-row-text` | `var(--text-muted)` | Row keycap text color |
 
+### Settings window
+
+`src/styles/tokens.css` declares the `--settings-*` and `--swatch-*` tokens, and `docs/SETTINGS_SKINNING.md` lists each with its default and meaning. The manifest's `tessera` block can also set `accentLabel` (what the Appearance tab calls the accent row) and `accents` (named accent colors); see "Named accents" in that file. A manifest keeps at most 12 accents, each `#rrggbb` only, and cuts names and the label to 24 characters. The shared `--toggle-*` and `--field-focus-*` tokens below also apply to the settings window.
+
 ### Toggles and fields
 
-These tokens control shared switch shapes and field focus treatments. They do not provide a skinned settings window.
+These tokens control shared switch shapes and field focus treatments, including those in the settings window.
 
 | Token | Default | What it does |
 | --- | --- | --- |
@@ -381,7 +441,7 @@ The renderer also reads the following component-scoped tokens. `graph.css` decla
 
 ### Start screen
 
-These tokens style the selected start-screen layout. Mosaic thumbnail colors use the shared `--chart-1` through `--chart-8` palette in `src/styles/tokens.css`.
+These tokens style the selected start-screen layout. Mosaic thumbnail tiles use the explorer's folder colors through `--mosaic-glaze-1` to `--mosaic-glaze-9`, which repeat `--glaze-1` to `--glaze-9`. Root notes use `--mosaic-root-tile`.
 
 Each thumbnail computes `--mosaic-columns` and `--mosaic-rows` from its tile count and writes them inline. Their root defaults of `20` and `12` are placeholders. CSS computes `--mosaic-tile` on the thumbnail to fit its frame, capped by `--mosaic-tile-max`. Use the frame dimensions and tile cap to size thumbnails.
 
@@ -467,6 +527,42 @@ These tokens apply with `diffHunks: cards`. Cards show hunk actions and use dash
 | `--diff-card-border` | `var(--border)` | Card edge and separator color |
 | `--diff-card-head-bg` | `var(--bg-secondary)` | Card heading background |
 
+### Find and replace
+
+The replace preview in the search pane (`src/features/panes/replace/replace.css`) tints the text a replace removes and the text it inserts. The dark scheme has its own defaults.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--replace-old-bg` | `color-mix(in srgb, var(--color-red) 15%, transparent)` | Background of text to be replaced; dark default mixes `--color-red` at `24%` |
+| `--replace-new-bg` | `color-mix(in srgb, var(--color-green) 18%, transparent)` | Background of the inserted text; dark default mixes `--color-green` at `24%` |
+| `--replace-old-line` | `color-mix(in srgb, var(--color-red) 75%, var(--text-normal))` | Strike-through color on text to be replaced; dark default mixes `--color-red` at `70%` |
+
+### Calendar pane
+
+The calendar pane uses local `--cal-*` tokens declared in `src/features/panes/calendar/calendar.css`. The first group sits on `:where(:root)`, with no specificity, and a theme can override it. The second group is declared on `.cal`, so a root override has no effect. On phones, `.is-mobile .cal` sets `--cal-num-size` to `var(--hit-target-s)` and makes `--cal-cell-height` at least `var(--hit-target-l)`. When the pane is narrower than 220 px, a container query sets `--cal-num-size` to `18px`, `--cal-week-col` to `18px` and shows one-letter weekday names.
+
+Every mark on a day or week number (hover, selection, keyboard focus, today and the open note's ring) sits on the number and takes the shape `--cal-cell-radius`. Rings are inset, so they stay inside the number and clear of the dot below it.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--cal-num-size` | `22px` | Day and week number size |
+| `--cal-cell-radius` | `var(--radius-pill)` | Shape of every mark on a day or week number |
+| `--cal-dot-radius` | `var(--radius-pill)` | Shape of the note dots |
+| `--cal-chip-radius` | `var(--radius-pill)` | Shape of the year and quarter chips and the word-count badge |
+| `--cal-figure-font` | `var(--font-nav, var(--font-interface))` | Font of the day and week numbers |
+| `--cal-cell-pad` | `var(--space-0-5)` | Space above and below a day's number and dot |
+| `--cal-week-col` | `26px` | Week-number column width |
+| `--cal-dot-1` | `3px` | Dot size for a note under 100 words |
+| `--cal-dot-2` | `4px` | Dot size for a note of 100 to 499 words |
+| `--cal-dot-3` | `5px` | Dot size for a note of 500 words or more |
+| `--cal-dot-gap` | `3px` | Gap between a number and its dot |
+| `--cal-head-height` | `28px` | Month heading height |
+| `--cal-picker-cell` | `28px` | Month and year picker cell size |
+| `--cal-cell-height` | `calc(var(--cal-cell-pad) * 2 + var(--cal-num-size) + var(--cal-dot-gap) + var(--cal-dot-3))` | Day cell height; component-scoped on `.cal` |
+| `--cal-dot-color` | `var(--text-accent)` | Dot color; component-scoped on `.cal` |
+| `--cal-today-bg` | `var(--accent)` | Today marker background; component-scoped on `.cal` |
+| `--cal-today-text` | `var(--on-accent)` | Today marker text color; component-scoped on `.cal` |
+
 ## Your overrides
 
 Settings, Appearance, Layout has one row per option. "Theme default" follows the active theme and shows its current value; any other choice is your override and wins over every theme. "Reset layout to theme default" clears all overrides. The command palette has toggles for the main options, such as "Appearance: toggle margin notes". Overrides are stored in `.tessera/settings.json` under `appearance.layout` and also apply to Obsidian themes.
@@ -475,7 +571,7 @@ Settings, Appearance, Layout has one row per option. "Theme default" follows the
 
 Navigation and tab tokens in `src/features/skin/shell/navChrome.css` work without a layout option because `src/styles/shell.css` loads that stylesheet through `skin_shell.css` and `paletteIndex.css` at startup. The vault-title element mounts only while a layout option has a non-default value, so a variables-only theme that turns no layout option on gets no effect from vault-title tokens.
 
-The settings window is not skinned. Command palette section heads and scope tabs are not built. Property tag dot colors cycle by position, so a tag has no stable color identity. Sidebar vibrancy is unverified. Margin backlinks and citations are not built.
+Property tag dot colors cycle by position, so a tag has no stable color identity. Sidebar vibrancy is unverified. Margin backlinks and citations are not built.
 
 ## Safety
 

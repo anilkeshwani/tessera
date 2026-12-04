@@ -101,6 +101,8 @@ Conventions for all tables:
 | `editor:follow-link` | Follow link under cursor | `F12` | `F12` | `editorTextFocus` | Go to Definition (F12) |
 | `editor:follow-link-new-tab` | Open link under cursor in new tab | `Cmd+Option+Enter` | `Ctrl+Alt+Enter` | `editorTextFocus` | Tessera |
 | `editor:follow-link-split` | Open link under cursor to the right | `Cmd+K F12` | `Ctrl+K F12` | `editorTextFocus` | Open Definition to the Side (⌘K F12) |
+| `git:next-change` | Git: Next change in diff | `F7` | `F7` | A diff view is active | Go to Next Change (F7) |
+| `git:previous-change` | Git: Previous change in diff | `Shift+F7` | `Shift+F7` | A diff view is active | Go to Previous Change (⇧F7) |
 | `random-note:open` | Random note: Open random note | unbound | unbound | - | Tessera |
 
 ### Tabs and panes
@@ -245,6 +247,7 @@ Mouse gestures keep CodeMirror's defaults: `Option+drag` selects a rectangle and
 | Command id | Command | macOS default | Windows/Linux default | When | VS Code equivalent |
 | --- | --- | --- | --- | --- | --- |
 | `global-search:open` | Search: search in all files | `Cmd+Shift+F` | `Ctrl+Shift+F` | - | Show Search (⇧⌘F) |
+| `global-search:replace` | Search: replace in all notes | `Cmd+Option+Shift+F` | `Ctrl+Alt+Shift+F` | - | Replace in Files (⇧⌘H, see decision D6) |
 | `editor:find` | Search current file | `Cmd+F` | `Ctrl+F` | - | Find (⌘F) |
 | `editor:replace` | Search and replace in current file | `Cmd+Option+F` | `Ctrl+H`, `Ctrl+Alt+F` | - | Replace (⌥⌘F; Windows `Ctrl+H`) |
 | `editor:find-next` | Find next | `Cmd+G` | `F3` | `editorFocus` (editor text or its find panel) | Find Next (⌘G in the PDF; Enter in the page) |
@@ -382,7 +385,7 @@ The focus contexts (`editorTextFocus`, `searchPanelFocus`, `inputFocus`, `explor
 - **D3. `Cmd+Shift+V` is Reading view.** VS Code binds it to Markdown preview. Plain paste uses the macOS system key `Cmd+Option+Shift+V`.
 - **D4. `Cmd+L` is Select line (VS Code).** The checkbox toggle is `Cmd+Option+X`; the Obsidian preset puts it back on `Cmd+L`.
 - **D5. `Cmd+E` is inline code.** `Cmd+Shift+E` shows the explorer (VS Code), and `Cmd+E` is the inline-code key in Notion and Slack.
-- **D6. `Cmd+Shift+H` is Highlight.** VS Code uses it for Replace in Files, which Tessera lacks. If Replace in Files arrives, either Highlight moves (candidate: `Cmd+K Cmd+H`) or Replace in Files takes `Cmd+Option+Shift+F`.
+- **D6. `Cmd+Shift+H` is Highlight.** VS Code uses it for Replace in Files. Tessera binds that command (`global-search:replace`) to `Cmd+Option+Shift+F` (`Ctrl+Alt+Shift+F`) and keeps Highlight on `Cmd+Shift+H`.
 - **D7. Graph is `Ctrl+Shift+G`.** `Cmd+G` is Find Next in VS Code and every macOS app. `Ctrl+Shift+G` is VS Code's slot for a sidebar view (Source Control).
 - **D8. Tab cycling never uses `Cmd+Tab`,** which macOS keeps. `Ctrl+Tab` cycles in tab order, while VS Code's `Ctrl+Tab` walks most-recently-used order; `workspace:recent-tabs` does not exist (section 7).
 - **D9. `Cmd+1` to `Cmd+3` focus tab groups, `Ctrl+1` to `Ctrl+9` pick a tab.** On Windows and Linux `Alt+1` to `Alt+9` pick tabs. Obsidian picks tabs with `Cmd+1` to `Cmd+9`, which the Obsidian preset restores.
@@ -457,7 +460,6 @@ Commands from the design that do not exist:
 
 - `editor:peek-link` (`Option+F12`): Tessera has no inline link preview to open.
 - `editor:shrink-selection`: CodeMirror keeps no history of expanded selections.
-- `search:replace-in-files`: the search pane has no replace.
 - `graph:zoom-to-fit`, and the canvas commands for zoom, select all, duplicate, group, delete, undo, redo, edit card and clear selection: the canvas and graph keep their keys in their own handlers (section 2, Canvas), so these keys cannot be rebound or found in the shortcut editor.
 - `app:open-vault-new-window` and `app:close-window`: the Electron menu items do these. The `close` role owns `Cmd+Shift+W` natively.
 - `workspace:recent-tabs` (most-recently-used order for `Ctrl+Tab`), `editor:cut-line` and `editor:copy-line`, `editor:toggle-line-wrap` and `app:toggle-bottom-panel`.

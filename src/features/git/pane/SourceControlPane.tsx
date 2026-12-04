@@ -9,6 +9,7 @@ import { VirtualList, type VirtualListHandle } from '@/ui/primitives/VirtualList
 import { EmptyState, Skeleton } from '@/features/panes/shared/common';
 import * as act from '../actions';
 import { badgeOf, groupChanges, primaryAction, type GroupId } from '../commitState';
+import { diffTitle } from '../diff/labels';
 import { openDiff } from '../diff/open';
 import { openHistory } from '../history/open';
 import type { GitStoreImpl } from '../store';
@@ -124,9 +125,8 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
   };
 
   const openChanges = (g: GroupId, f: GitFileChange, target?: 'tab') => {
-    const name = baseName(f.path);
-    if (g === 'staged') openDiff(app, { request: { kind: 'staged', paths: [f.path] }, title: `${name} (Index)`, actions: true }, { target });
-    else openDiff(app, { request: { kind: 'worktree', paths: [f.path] }, title: `${name} (Working tree)`, actions: g === 'changes' }, { target });
+    if (g === 'staged') openDiff(app, { request: { kind: 'staged', paths: [f.path] }, title: diffTitle.staged(f.path), actions: true }, { target });
+    else openDiff(app, { request: { kind: 'worktree', paths: [f.path] }, title: diffTitle.worktree(f.path), actions: g === 'changes' }, { target });
   };
   const openNote = (f: GitFileChange) => {
     const p = store.toVaultPath(f.path);

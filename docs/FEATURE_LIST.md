@@ -42,8 +42,9 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 |---|---|---|
 | Tabs, splits, stacked panes, pinned tabs, workspaces | Built | Pop-out windows are not built |
 | Link and tab behavior (R3) | Built | "Open links in" and "Open files from the explorer in": current tab, new tab or new tab in the background. "Reuse a tab that already shows the note" (on by default) focuses the open tab and scrolls to the heading or block. Cmd+click, middle click and the "Open in new tab" and "Open to the right" entries always open a new tab or split; pinned tabs are never replaced |
-| Quick switcher and command palette | Built | Fuzzy matching that ignores case and accents and highlights the original characters; the switcher prefers prefix, word-start and contiguous matches, file names over paths, then aliases, lists recent files first for an empty query and keeps tied results in a fixed order while typing |
+| Quick switcher and command palette | Built | Fuzzy matching that ignores case and accents and highlights the original characters; the switcher prefers prefix, word-start and contiguous matches, file names over paths, then aliases, lists recent files first for an empty query and keeps tied results in a fixed order while typing. The two share one window with five scopes: Commands, Notes, Headings (of the open note), Tags and Settings (jumps to a setting by name). A prefix typed first, Tab or a click switches scope, and Backspace on an empty query goes back. Commands are grouped under section heads with a "Recently used" section first, and a footer counts the matches. Skins style the window through `--palette-*` tokens |
 | Full-text search with operators (`path:`, `tag:`, `file:`, `line:`, regex) | Built | Runs in a worker over an inverted index of folded words, kept in IndexedDB so a warm start reads only notes changed since; structured operators use the structure the metadata index already parsed. Relevance is the default sort: BM25 over the file name and aliases (highest), headings, tags and properties, then the body, with whole words over substrings, a proximity and phrase bonus, exact-accent and exact-case tie-breakers and a mild boost for recently modified and recently opened notes. Name, modified and created sorts stay available. Words ignore case and accents ("resume" finds "résumé", "strasse" finds "Straße"); quoted phrases, `match-accents:` and the pane's Match accents toggle match accents exactly, and regular expressions are never folded. Each file lists its best lines first and counts the rest; results stream in, a newer query cancels an older one, and results page past 500 files |
+| Find and replace across notes | Built | In the search pane: the query picks the matches (one word, quoted phrase or regular expression, with `path:`, `tag:` and the other note operators), and the preview shows each match struck through beside its replacement. Replace one match, one note or everything; dismiss matches to leave them out. Options: match case, match accents, preserve case, skip code and skip link targets (both on by default). Regular expressions take `$1`, `$<name>` and `$&`. Every note is read again before it is written and skipped if it changed; open notes change through their editor; "Undo replace" restores the last run. Key: `Cmd+Option+Shift+F`. See [FIND_AND_REPLACE.md](FIND_AND_REPLACE.md) |
 | Backlinks, outgoing links, unlinked mentions | Built | |
 | Tags, outline, bookmarks, file properties, all properties, footnotes panes | Built | |
 | Bulk tag editing (R6) | Built | The tags pane menu renames, merges, nests, copies, searches and deletes a tag across the vault, and dragging one tag onto another nests or merges it. Renames cover nested tags (`#a/b` follows `#a`), inline tags and the frontmatter `tags` list, and skip code, URLs and links. A preview lists the notes and counts and warns when the new name exists already. The apply runs in 6 ms time slices with progress and a Stop button, open notes change through the editor so unsaved edits survive, and "Undo tag rename" restores every changed note in one step. Palette commands: "Tags: Rename tag...", "Tags: Merge tags...", "Tags: Delete tag..." |
@@ -69,6 +70,8 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Daily notes, templates, unique notes, note composer, random note | Built | |
+| Periodic notes | Built | Weekly, monthly, quarterly and yearly notes beside daily ones, each with its own switch, folder, name format and template. Week numbering follows the week start (Monday weeks are ISO 8601). The settings tab checks a name format before saving it and shows an example path. Templates take `{{start:F}}`, `{{end:F}}`, `{{monday:F}}` to `{{sunday:F}}`, `{{previous}}` and `{{next}}`. Commands open this, the previous and the next week, month, quarter and year. Changing a folder or format never renames files. See [PERIODIC_NOTES.md](PERIODIC_NOTES.md) |
+| Calendar pane | Built | Right sidebar: a month grid with week numbers, today filled, the open note's day ringed and dots sized by word count on days that have notes. Clicking a day, week number, month title, quarter or year opens or creates that note, with Undo for 10 seconds after a create (or a confirm dialog, by setting). A day panel lists the day's note, its open tasks and the notes created or edited that day. Full keyboard control and screen-reader labels. In the web build a note shows only on its last edit day, because files there have no creation time |
 | Slides | Built | |
 | Audio recorder | Built | |
 | Web viewer | Built | |
@@ -77,12 +80,13 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 
 | Feature | Status | Notes |
 |---|---|---|
-| Light and dark mode, accent color, font sizes | Built | |
+| Light and dark mode, accent color, font sizes | Built | Named accent swatches (eight stock colors, or the active theme's own presets), a theme-default swatch and a custom picker; a live sample page at the top of Settings, Appearance follows font, size, accent and theme |
+| Theme cards and skinned settings window | Built | Each theme card draws that theme's colors, heading font, corner radius and, for a skin, a sketch of its layout, read from the theme's custom properties only. Themes style the settings window through `--settings-*` and `--swatch-*` tokens, and a manifest can name accent presets (`accentLabel`, `accents`). Under Mosaic with folder colors on, a row assigns a color to each top-level folder. See [SETTINGS_SKINNING.md](SETTINGS_SKINNING.md). Not built: counts beside the settings nav items, borderless fields |
 | Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors), Border and the skins Editorial, Instrument and Mosaic; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
 | Bundled fonts | Built | Inter, Source Serif 4, Fira Code, JetBrains Mono, Newsreader, Instrument Sans, Commit Mono, Figtree and Bricolage Grotesque, with a ligatures toggle; loaded on first use, no network |
 | Skins | Built | A theme folder's `manifest.json` can carry a Tessera-only `tessera` block with layout options (closed enums), bundled fonts and color modes; Settings, Appearance, Layout overrides each option and resets to the theme default; palette toggles; the last layout paints before the app loads. The start screen takes the last active built-in theme's colors and fonts from the app bundle through a validated theme ID; no CSS text is cached and vault themes supply no start-screen colors. A token controls the sidebar vault title while any layout option is on; see `docs/SKINS.md` for tokens and known limits |
 | Built-in skins | Built | Editorial (paper sheet, Newsreader, margin notes, concordance search, recede, index palette, ring graph nodes, title-page start screen), Instrument (hairlines, amber signal, focus tile, readout band, key legends, rulers, square graph nodes with range rings, console start screen) and Mosaic (tiles on grout, folder colors, square graph nodes, graph mosaic, recent-commit strip, diff cards with unchanged-line separators, mosaic start screen); light and dark; copyable folders in `docs/skins/` |
-| VS Code-style keyboard shortcuts and shortcut editor | Built | Defaults follow VS Code, with `Cmd+K` chords and `when` contexts; shortcut editor (`Cmd+K Cmd+S`) with key recording, conflict warnings, reset, JSON editing and a printable cheat sheet; rules in `.tessera/keybindings.json`; Obsidian keymap preset and `.obsidian/hotkeys.json` import; native menu shows the live keys. Not built: canvas and graph keys as commands, peek link, shrink selection, replace in files; see `docs/KEYBOARD_SHORTCUTS.md` section 7 |
+| VS Code-style keyboard shortcuts and shortcut editor | Built | Defaults follow VS Code, with `Cmd+K` chords and `when` contexts; shortcut editor (`Cmd+K Cmd+S`) with key recording, conflict warnings, reset, JSON editing and a printable cheat sheet; rules in `.tessera/keybindings.json`; Obsidian keymap preset and `.obsidian/hotkeys.json` import; native menu shows the live keys. Not built: canvas and graph keys as commands, peek link, shrink selection; see `docs/KEYBOARD_SHORTCUTS.md` section 7 |
 | User themes and CSS snippets | Built | CSS is sanitized: no remote loads |
 | Plugins | Partial | Tessera's own plugin API with per-device trust and hash approval; Obsidian plugins do not run |
 
@@ -91,7 +95,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Sync through any Git remote, with three-way merge | Built | Free and self-hostable; no hosted service |
-| Native Git (macOS app) | Built | Source control pane, diff view with hunk and line staging, history with a commit graph, branches, tags, stashes, remotes, worktrees, gutter change markers and a Git menu, all through the system git binary; see `docs/GIT.md` |
+| Native Git (macOS app) | Built | Source control pane, diff view with hunk and line staging, history with a commit graph, branches, tags, stashes, remotes, worktrees, gutter change markers and a Git menu, all through the system git binary. Diffs open from the status bar branch menu, a "Changes +N −M" indicator in the note header, "Open changes" and "Show history" in file menus and four palette commands; F7 and Shift+F7 step between changes; see `docs/GIT.md` |
 | macOS app (Electron, Apple silicon and Intel) | Built | Unsigned build |
 | Web app (PWA) | Built | Paused while the macOS app is finished |
 | iOS and Android (Capacitor) | Partial | Paused; Android APK builds in CI, iOS build is unverified |
@@ -104,7 +108,7 @@ Obsidian Publish, hosted Obsidian Sync, the Obsidian community plugin directory 
 
 These seven requests are committed. They are the most-voted open requests on the Obsidian forum (likes in brackets).
 
-**Gate:** the remaining items start only after measurements show Tessera far ahead of Obsidian on the same vault for startup time, idle memory, typing latency, search and graph view. R1, R2, R3, R4, R6 and R7 are built; the others stay Planned until then.
+All seven are built. The backlog below holds what comes next.
 
 | # | Feature | What it does | Backlog row | Status |
 |---|---|---|---|---|
@@ -118,49 +122,49 @@ These seven requests are committed. They are the most-voted open requests on the
 
 ## Backlog from user research
 
-Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. The seven roadmap items above come first, behind their performance gate. The rest follow in the order listed.
+Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. The Status column says what is built. Planned items follow in the order listed.
 
 ### Tier 1: frequent requests that fit the current architecture
 
-| # | Item | What users want | Source |
-|---|---|---|---|
-| 1 | Search ranked by relevance | Best matches first, fuzzy and accent-insensitive matching | [forum](https://forum.obsidian.md/t/global-search-sort-search-results-by-relevance-and-what-relevance-is/5933?page=2), [forum](https://forum.obsidian.md/t/ignore-accents-diacritics-in-link-suggestion-quick-switcher-find-in-file/1655) |
-| 2 | Tab behavior settings | Open links in a new tab by default; switch to a note that is already open | [forum](https://forum.obsidian.md/t/click-links-files-to-open-in-new-tab-by-default/7347), [forum](https://forum.obsidian.md/t/ide-style-navigation-tab-reuse-on-link-opening-tab-management-switch-to-already-open-note/46671) |
-| 3 | Manual order in the file explorer | Drag files and folders into a custom order | [forum](https://forum.obsidian.md/t/file-explorer-custom-sort/1602) |
-| 4 | Bulk tag editing | Rename, merge and delete a tag across the vault | [forum](https://forum.obsidian.md/t/tag-mass-action-add-rename-and-delete-a-tag-in-multiple-files-tag-wrangler/567) |
-| 5 | Bulk property editing and date formats | Rename or remove a property everywhere; choose the date display format | [forum](https://forum.obsidian.md/t/properties-wrangler-add-a-way-to-insert-rename-and-remove-properties-and-values-in-all-files/63806), [forum](https://forum.obsidian.md/t/properties-let-the-user-customize-the-way-dates-times-are-displayed-independently-from-os/64139) |
-| 6 | Vault-wide find and replace | Replace across every note, with a preview | [forum](https://forum.obsidian.md/t/global-mass-vault-wise-search-replace/4395) |
-| 7 | Default templates | Apply a template to new notes by folder, and to notes created from a Base | [forum](https://forum.obsidian.md/t/default-template-for-new-note-cltr-n-click-to-non-existing-note/10332) |
-| 8 | Display titles | Show the H1 or a `title` property in place of the file name | [forum](https://forum.obsidian.md/t/use-h1-or-yaml-property-title-instead-of-or-in-addition-to-filename-as-display-name/687) |
-| 9 | Graph presets and pinned positions | Saved filter presets and node positions that persist | [forum](https://forum.obsidian.md/t/save-node-positions-in-graph-view/1423) |
-| 10 | Attachment management | Find unused attachments, per-note attachment folders, rename on paste | [forum](https://forum.obsidian.md/t/remove-unused-orphan-attachments/4856) |
-| 11 | Stable live preview | No text shift when the cursor reveals syntax; code blocks inside lists | [forum](https://forum.obsidian.md/t/live-preview-better-support-of-code-blocks-in-lists/31352) |
-| 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) |
-| 13 | Periodic notes and a calendar pane | Weekly, monthly and quarterly notes with a sidebar calendar | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1i0orrr/whats_the_1_feature_you_want_to_see_on_obsidian/) |
-| 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) |
-| 15 | Start page | A home view with recent notes and pinned items for new users | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1hjdwqq/my_critique_of_the_app_as_an_obsidian_beginner/) |
+| # | Item | What users want | Source | Status |
+|---|---|---|---|---|
+| 1 | Search ranked by relevance | Best matches first, fuzzy and accent-insensitive matching | [forum](https://forum.obsidian.md/t/global-search-sort-search-results-by-relevance-and-what-relevance-is/5933?page=2), [forum](https://forum.obsidian.md/t/ignore-accents-diacritics-in-link-suggestion-quick-switcher-find-in-file/1655) | Built (R4) |
+| 2 | Tab behavior settings | Open links in a new tab by default; switch to a note that is already open | [forum](https://forum.obsidian.md/t/click-links-files-to-open-in-new-tab-by-default/7347), [forum](https://forum.obsidian.md/t/ide-style-navigation-tab-reuse-on-link-opening-tab-management-switch-to-already-open-note/46671) | Built (R3) |
+| 3 | Manual order in the file explorer | Drag files and folders into a custom order | [forum](https://forum.obsidian.md/t/file-explorer-custom-sort/1602) | Built (R2) |
+| 4 | Bulk tag editing | Rename, merge and delete a tag across the vault | [forum](https://forum.obsidian.md/t/tag-mass-action-add-rename-and-delete-a-tag-in-multiple-files-tag-wrangler/567) | Built (R6) |
+| 5 | Bulk property editing and date formats | Rename or remove a property everywhere; choose the date display format | [forum](https://forum.obsidian.md/t/properties-wrangler-add-a-way-to-insert-rename-and-remove-properties-and-values-in-all-files/63806), [forum](https://forum.obsidian.md/t/properties-let-the-user-customize-the-way-dates-times-are-displayed-independently-from-os/64139) | Partial: bulk rename, delete and retype are built; date display formats are not |
+| 6 | Vault-wide find and replace | Replace across every note, with a preview | [forum](https://forum.obsidian.md/t/global-mass-vault-wise-search-replace/4395) | Built |
+| 7 | Default templates | Apply a template to new notes by folder, and to notes created from a Base | [forum](https://forum.obsidian.md/t/default-template-for-new-note-cltr-n-click-to-non-existing-note/10332) | Planned |
+| 8 | Display titles | Show the H1 or a `title` property in place of the file name | [forum](https://forum.obsidian.md/t/use-h1-or-yaml-property-title-instead-of-or-in-addition-to-filename-as-display-name/687) | Planned |
+| 9 | Graph presets and pinned positions | Saved filter presets and node positions that persist | [forum](https://forum.obsidian.md/t/save-node-positions-in-graph-view/1423) | Partial: pinned positions persist; saved filter presets are not built |
+| 10 | Attachment management | Find unused attachments, per-note attachment folders, rename on paste | [forum](https://forum.obsidian.md/t/remove-unused-orphan-attachments/4856) | Planned |
+| 11 | Stable live preview | No text shift when the cursor reveals syntax; code blocks inside lists | [forum](https://forum.obsidian.md/t/live-preview-better-support-of-code-blocks-in-lists/31352) | Planned |
+| 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) | Planned |
+| 13 | Periodic notes and a calendar pane | Weekly, monthly and quarterly notes with a sidebar calendar | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1i0orrr/whats_the_1_feature_you_want_to_see_on_obsidian/) | Built |
+| 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) | Planned |
+| 15 | Start page | A home view with recent notes and pinned items for new users | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1hjdwqq/my_critique_of_the_app_as_an_obsidian_beginner/) | Planned |
 
 ### Tier 2: larger features
 
-| # | Item | What users want | Source |
-|---|---|---|---|
-| 16 | Edit embeds in place | Edit an embedded note or block where it appears (top open request, 1.1k likes) | [forum](https://forum.obsidian.md/t/edit-transcluded-embedded-notes-blocks-in-place-likely-requires-wyswyg-first/15339) |
-| 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) |
-| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) |
-| 19 | Nested properties | Multi-level YAML in properties and Bases | [forum](https://forum.obsidian.md/t/properties-bases-support-multi-level-yaml-mapping-of-mappings-nested-attributes-nested-properties/63826) |
-| 20 | Typed links | Links that carry a type and show in the graph | [forum](https://forum.obsidian.md/t/add-support-for-link-types-link-info-link-metadata/6994) |
-| 21 | Bases calendar and Kanban views | Calendar view, manual card order, quick column filters | [forum](https://forum.obsidian.md/t/base-calendar-view/104383) |
-| 22 | Canvas completion | Card links counted as backlinks and in the graph, readable canvas embeds, hotkeys | [forum](https://forum.obsidian.md/t/canvas-links-in-cards-and-outgoing-arrows-in-graph-view/49697) |
-| 23 | PDF annotation and PDF text search | Highlight and annotate PDFs; find text inside them | [forum](https://forum.obsidian.md/t/highlighting-annotation-of-pdfs-as-a-core-feature-of-obsidian-annotate/31015) |
-| 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) |
-| 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) |
-| 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) |
-| 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) |
-| 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) |
-| 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) |
-| 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) |
-| 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) |
-| 32 | Read aloud | See "Read aloud with on-device speech" below | Requested by the project owner |
+| # | Item | What users want | Source | Status |
+|---|---|---|---|---|
+| 16 | Edit embeds in place | Edit an embedded note or block where it appears (top open request, 1.1k likes) | [forum](https://forum.obsidian.md/t/edit-transcluded-embedded-notes-blocks-in-place-likely-requires-wyswyg-first/15339) | Built (R1) |
+| 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) | Planned |
+| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) | Planned |
+| 19 | Nested properties | Multi-level YAML in properties and Bases | [forum](https://forum.obsidian.md/t/properties-bases-support-multi-level-yaml-mapping-of-mappings-nested-attributes-nested-properties/63826) | Built (R7) |
+| 20 | Typed links | Links that carry a type and show in the graph | [forum](https://forum.obsidian.md/t/add-support-for-link-types-link-info-link-metadata/6994) | Built (R5) |
+| 21 | Bases calendar and Kanban views | Calendar view, manual card order, quick column filters | [forum](https://forum.obsidian.md/t/base-calendar-view/104383) | Planned |
+| 22 | Canvas completion | Card links counted as backlinks and in the graph, readable canvas embeds, hotkeys | [forum](https://forum.obsidian.md/t/canvas-links-in-cards-and-outgoing-arrows-in-graph-view/49697) | Planned |
+| 23 | PDF annotation and PDF text search | Highlight and annotate PDFs; find text inside them | [forum](https://forum.obsidian.md/t/highlighting-annotation-of-pdfs-as-a-core-feature-of-obsidian-annotate/31015) | Planned |
+| 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) | Planned |
+| 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) | Planned |
+| 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) | Planned |
+| 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) | Planned |
+| 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) | Planned |
+| 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) | Planned |
+| 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) | Planned |
+| 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Planned |
+| 32 | Read aloud | See "Read aloud with on-device speech" below | Requested by the project owner | Planned |
 
 ### Instant vault search
 

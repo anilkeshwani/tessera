@@ -111,6 +111,8 @@
 .settings-nav-label {
   padding: var(--space-4) var(--space-2) var(--space-1);
   color: var(--text-muted);
+  font-family: var(--settings-nav-label-font);
+  font-style: var(--settings-nav-label-style);
   font-size: var(--section-header-size, var(--font-size-ui-small));
   font-weight: var(--section-header-weight, 600);
   text-transform: var(--section-header-transform, none);
@@ -124,17 +126,35 @@
 }
 
 .settings-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   height: 30px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-2) 0 calc(var(--space-2) + var(--settings-nav-indent));
   border: 0;
   border-radius: var(--radius-row, 6px);
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--font-size-ui);
+  font-family: var(--settings-nav-font);
+  font-size: var(--settings-nav-size);
   text-align: left;
+}
+
+.settings-nav-item .settings-nav-icon {
+  display: var(--settings-nav-icon-display);
+}
+
+/* A small square before the open section; transparent unless the theme sets a color. */
+.settings-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - var(--settings-nav-mark-size) / 2);
+  left: calc(var(--space-2) + var(--settings-nav-indent) / 2 - var(--settings-nav-mark-size) / 2);
+  width: var(--settings-nav-mark-size);
+  height: var(--settings-nav-mark-size);
+  border-radius: var(--settings-nav-mark-radius);
+  background: var(--settings-nav-mark);
 }
 
 .settings-nav-item:hover {
@@ -178,15 +198,35 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-4) var(--space-3) var(--space-8, 32px);
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--settings-head-rule);
+}
+
+.settings-content-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-content-head .settings-close {
+  align-self: var(--settings-close-align);
 }
 
 .settings-content-head h2 {
-  flex: 1;
   margin: 0;
-  font-size: var(--font-size-title, 20px);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-family: var(--settings-title-font);
+  font-size: var(--settings-title-size);
+  font-style: var(--settings-title-style);
+  font-weight: var(--settings-title-weight);
+  letter-spacing: var(--settings-title-tracking);
+}
+
+.settings-content-deck {
+  display: var(--settings-deck-display);
+  margin: var(--space-1) 0 0;
+  color: var(--settings-deck-color);
+  font-family: var(--settings-deck-font);
+  font-size: var(--settings-deck-size);
+  font-style: var(--settings-deck-style);
+  line-height: 1.4;
 }
 
 .settings-content-body {
@@ -203,9 +243,11 @@
 
 .settings-tab .setting-heading {
   margin: var(--space-6) 0 var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--section-header-size, var(--font-size-ui-small));
-  font-weight: var(--section-header-weight, 600);
+  color: var(--settings-section-color);
+  font-family: var(--settings-section-font);
+  font-style: var(--settings-section-style);
+  font-size: var(--settings-section-size);
+  font-weight: var(--settings-section-weight);
   text-transform: var(--section-header-transform, none);
   letter-spacing: var(--section-header-tracking, 0);
 }
@@ -233,6 +275,27 @@
 .settings-tab .settings-inline .text-input {
   width: 232px;
   max-width: none;
+}
+
+.settings-tab .select,
+.settings-tab .text-input {
+  height: var(--settings-field-height);
+  font-family: var(--settings-field-font);
+}
+
+.settings-tab .slider-value {
+  font-family: var(--settings-value-font);
+}
+
+.settings-tab .seg {
+  border: var(--settings-seg-border);
+  border-radius: var(--settings-seg-radius);
+  background: var(--settings-seg-bg);
+}
+
+.settings-tab .seg-item.is-on {
+  background: var(--settings-seg-active-bg);
+  color: var(--settings-seg-active-text);
 }
 
 .settings-tab .settings-inline .select-wrap .select {
@@ -463,31 +526,80 @@
   color: inherit;
 }
 
-/* Accent swatches */
+/* A swatch row wraps below its label when the pane is too narrow for both. */
+.settings-tab .setting-row:has(.swatches) {
+  flex-wrap: wrap;
+}
+
+.settings-tab .setting-row:has(.swatches) .setting-row-info {
+  flex: 1 1 240px;
+}
+
+.settings-tab .setting-row:has(.swatches) .setting-row-control {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Accent swatches: a dot per color, with its name below when the theme shows names. */
 .swatches {
   display: flex;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--swatch-gap);
+  align-items: flex-start;
+}
+
+.swatch-item {
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--swatch-label-font);
+  font-size: var(--swatch-label-size);
+  cursor: pointer;
+}
+
+.swatch-item.is-on {
+  color: var(--text-normal);
+}
+
+.swatch-name {
+  display: var(--swatch-label-display);
+  max-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .swatch {
   position: relative;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill, 999px);
+  display: block;
+  width: var(--swatch-size);
+  height: var(--swatch-size);
+  border-radius: var(--swatch-radius);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-normal) 14%, transparent);
 }
 
-.swatch.is-on {
+.swatch-item.is-on .swatch {
   box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--text-normal);
+}
+
+.swatch-item:focus-visible {
+  outline: none;
+}
+
+.swatch-item:focus-visible .swatch,
+.swatch-custom-item:focus-within .swatch {
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--accent);
 }
 
 .swatch-custom {
   overflow: hidden;
   background: conic-gradient(var(--color-red), var(--color-orange), var(--color-yellow), var(--color-green), var(--color-cyan), var(--color-blue), var(--color-purple), var(--color-pink), var(--color-red));
-  cursor: pointer;
 }
 
 .swatch-custom input {
@@ -498,13 +610,87 @@
 }
 
 .swatch-theme {
-  position: relative;
   background: linear-gradient(135deg, var(--bg-tertiary) 50%, var(--accent) 50%);
 }
 
-.swatch-theme-mark {
-  position: absolute;
-  inset: 0;
+/* Page preview: a sample page set in the live theme, fonts, accent and text size. */
+.settings-page-preview {
+  display: var(--settings-preview-display);
+  margin-bottom: var(--space-2);
+}
+
+.settings-page-body.settings-text-sample {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-5);
+  background: var(--bg-primary);
+}
+
+.settings-page-body h4 {
+  font-family: var(--font-heading);
+  font-weight: var(--heading-weight, 700);
+}
+
+.settings-page-body p {
+  margin: 0 0 var(--space-2);
+}
+
+.settings-page-link {
+  color: var(--text-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.settings-page-body mark {
+  background: var(--text-highlight);
+  color: inherit;
+}
+
+.settings-page-note-ref {
+  color: var(--text-accent);
+  font-weight: var(--font-weight-strong);
+}
+
+.settings-page-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui);
+}
+
+.settings-page-chip {
+  padding: var(--space-0-5) var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--font-weight-medium);
+}
+
+.settings-page-selection {
+  padding: 0 var(--space-1);
+  background: var(--text-selection, var(--accent-soft));
+}
+
+.settings-page-margin {
+  display: none;
+  align-self: start;
+  padding-left: var(--space-3);
+  border-left: var(--border-width) solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.8em;
+  font-style: italic;
+  line-height: 1.45;
+}
+
+[data-layout-margin="notes"] .settings-page-body.settings-text-sample {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
+}
+
+[data-layout-margin="notes"] .settings-page-margin {
+  display: block;
 }
 
 /* About */
@@ -576,8 +762,8 @@ body:has(.is-mobile) .swatches {
 }
 
 body:has(.is-mobile) .swatch {
-  width: 32px;
-  height: 32px;
+  width: max(var(--swatch-size), 32px);
+  height: max(var(--swatch-size), 32px);
 }
 
 body:has(.is-mobile) .modal-layer:has(.modal-settings) {

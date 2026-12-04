@@ -16,6 +16,28 @@ const MAIN_ORDER = ['general', 'editor', 'files', 'appearance', 'snippets', 'hot
 /** Tabs whose content lives inside another tab. Opening one by id shows its host and scrolls to the anchor. */
 const ALIASES: Record<string, { tab: string; anchor: string }> = { themes: { tab: 'appearance', anchor: 'themes' }, about: { tab: 'general', anchor: 'about' } };
 
+/**
+ * One-line description of each built-in tab, shown under the tab's heading when the theme turns the
+ * deck on (`--settings-deck-display`). Tabs from plugins have none and show no deck.
+ */
+export const TAB_DECKS: Record<string, string> = {
+  general: 'Window, zoom and how Tessera starts.',
+  editor: 'How notes open and how typing behaves.',
+  files: 'Where new notes go, how links are written and what the explorer shows.',
+  appearance: 'How the page is set: theme, color, type and layout.',
+  snippets: 'Your own CSS, applied on top of the theme.',
+  hotkeys: 'Keymap presets and shortcut rules.',
+  'obsidian-import': 'Bring settings and themes over from an Obsidian vault.',
+  features: 'Turn optional parts of Tessera on or off.',
+  'daily-notes': 'A note for each day, created from a template.',
+  templates: 'Reusable note skeletons.',
+  'note-composer': 'Merge notes and split a note in two.',
+  'file-recovery': 'Snapshots of your notes, kept so you can restore an earlier version.',
+  'unique-note': 'Notes named with a timestamp, for Zettelkasten-style ids.',
+  plugins: 'Plugins installed in this vault.',
+  sync: 'Keeps this vault in step across devices through a private Git repository.',
+};
+
 function groupOf(t: SettingsTab): GroupId {
   if (t.id === 'features') return 'features';
   if (t.id === 'plugins' || t.id === 'sync' || t.id.startsWith('plugin-')) return 'plugins';
@@ -147,9 +169,9 @@ export function SettingsWindow(props: { tabs: Accessor<SettingsTab[]>; initial?:
       data-tab={p.t.id}
     >
       <Show when={p.t.icon}>
-        <Icon name={p.t.icon!} size={16} />
+        <Icon name={p.t.icon!} size={16} class="settings-nav-icon" />
       </Show>
-      <span>{p.t.title}</span>
+      <span class="settings-nav-title">{p.t.title}</span>
       <Show when={props.mobile}>
         <Icon name="chevron-right" size={16} class="settings-nav-more" />
       </Show>
@@ -209,7 +231,12 @@ export function SettingsWindow(props: { tabs: Accessor<SettingsTab[]>; initial?:
               <Icon name="chevron-left" size={20} />
             </button>
           </Show>
-          <h2>{searching() ? 'Search results' : tab()?.title}</h2>
+          <div class="settings-content-title">
+            <h2>{searching() ? 'Search results' : tab()?.title}</h2>
+            <Show when={!searching() && tab() && TAB_DECKS[tab()!.id]}>
+              {(deck) => <p class="settings-content-deck">{deck()}</p>}
+            </Show>
+          </div>
           <Show when={!props.mobile}>
             <button type="button" class="icon-btn settings-close" aria-label="Close settings" onClick={props.close}>
               <Icon name="x" size={16} />

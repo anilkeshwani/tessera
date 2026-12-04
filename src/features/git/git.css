@@ -436,6 +436,72 @@
   pointer-events: none;
 }
 
+.gd-sides {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.gd-sides-label {
+  flex: none;
+  margin-right: var(--space-0-5);
+  color: var(--text-muted);
+}
+
+.gd-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 20px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-ui-xs);
+  white-space: nowrap;
+}
+
+.gd-side-from { background: var(--diff-del-bg); }
+.gd-side-to { background: var(--diff-add-bg); }
+.gd-side-from .gd-side-mark { color: var(--diff-del-text); }
+.gd-side-to .gd-side-mark { color: var(--diff-add-text); }
+
+.gd-side-mark {
+  font-weight: var(--font-weight-strong);
+}
+
+.gd-side-arrow {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.gd-sides-scope {
+  flex: none;
+  margin-left: var(--space-1);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.gd-sides-ro {
+  flex: none;
+  margin-left: auto;
+  padding: 0 var(--space-1-5);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-xs);
+  white-space: nowrap;
+}
+
 .gd-toolbar {
   flex: none;
   display: flex;
@@ -458,6 +524,13 @@
 
 .gd-toolbar-fill {
   flex: 1;
+}
+
+.gd-changepos {
+  margin-right: var(--space-1);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .gd-sep {
@@ -509,6 +582,22 @@
   font-size: var(--font-size-ui);
 }
 
+.gd-state-title {
+  color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.gd-state-hint {
+  max-width: 36em;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  text-align: center;
+}
+
+.gd-state-action {
+  margin-top: var(--space-2);
+}
+
 .gd-list.vlist {
   flex: 1;
   min-height: 0;
@@ -550,6 +639,11 @@
   position: sticky;
   left: 0;
   max-width: 100cqw;
+}
+
+/* Hunk cards (diffHunks: cards) set side margins; the sticky header then fits what is left, so its buttons stay in view. */
+.gd:not(.is-wrap) .gd-hunk {
+  max-width: calc(100cqw - 2 * var(--diff-card-inset, 0px));
 }
 
 .gd-list {
@@ -723,13 +817,6 @@
 .gd-hunk-actions {
   display: flex;
   gap: var(--space-1);
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease);
-}
-
-.gd-hunk:hover .gd-hunk-actions,
-.gd-hunk-actions:focus-within {
-  opacity: 1;
 }
 
 .gd-hunk-btn {
@@ -751,6 +838,12 @@
 }
 
 .gd-hunk-btn.is-primary {
+  border-color: var(--accent);
+  color: var(--text-accent);
+}
+
+.gd-hunk-btn.is-primary:hover,
+.gd-hunk:hover .gd-hunk-btn.is-primary {
   border-color: transparent;
   background: var(--accent);
   color: var(--on-accent);
@@ -847,6 +940,11 @@
 .gd-em-add { background: var(--diff-add-emph); border-radius: var(--radius-xs); }
 .gd-em-del { background: var(--diff-del-emph); border-radius: var(--radius-xs); }
 
+.gd-line.is-current .gd-gutter,
+.gd-cell.is-current .gd-gutter {
+  box-shadow: inset var(--space-0-5) 0 0 var(--accent);
+}
+
 .gd-line.is-sel .gd-gutter,
 .gd-cell.is-sel .gd-gutter {
   box-shadow: inset 3px 0 0 var(--accent);
@@ -883,3 +981,46 @@
 .gd-t-comment { color: var(--syntax-comment); }
 .gd-t-math { color: var(--color-purple); }
 .gd-t-hl { background: var(--text-highlight); }
+
+/* ---------- Note header indicator ---------- */
+
+.gh-note-changes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--hit-target);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+}
+
+.gh-note-changes:hover {
+  background: var(--bg-hover);
+  color: var(--text-normal);
+}
+
+.gh-note-changes:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
+.gh-note-changes-counts {
+  display: inline-flex;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.gh-count-add { color: var(--diff-add-text); }
+.gh-count-del { color: var(--diff-del-text); }
+
+.gh-status-btn.is-open {
+  background: var(--row-hover);
+  color: var(--text-normal);
+}

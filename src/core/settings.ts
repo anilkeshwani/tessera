@@ -96,6 +96,12 @@ export interface Settings {
     manualOrderNewItems?: 'top' | 'bottom';
   };
   dailyNotes: { format: string; folder: string; template: string; openOnStartup: boolean };
+  /**
+   * Periodic notes by period. The daily entry holds only `enabled`; its folder, format and template
+   * stay in `dailyNotes`. Missing values take the defaults in `features/workflow/periodic/config.ts`,
+   * left out of DEFAULT_SETTINGS to keep the entry chunk small.
+   */
+  periodicNotes?: Partial<Record<'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly', { enabled?: boolean; folder?: string; format?: string; template?: string }>>;
   templates: { folder: string; dateFormat: string; timeFormat: string };
   uniqueNote: { folder: string; template: string; format: string };
   /** Feature id -> enabled. Missing means the feature default. */

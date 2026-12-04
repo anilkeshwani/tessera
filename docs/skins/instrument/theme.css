@@ -200,6 +200,66 @@
   --props-pill-x-display: none;
   --props-field-pad-y: 2px;
   --props-cell-pad-y: 1px;
+  /* palette */
+  --palette-query-size: 17px;
+  --palette-query-height: 48px;
+  --palette-query-pad-start: var(--space-2);
+  --palette-prompt-display: inline;
+  --palette-prompt-pad: 14px;
+  --palette-esc-display: inline-block;
+  --palette-tabs-height: 32px;
+  --palette-tab-indicator: var(--text-normal);
+  --palette-tab-active-color: var(--text-normal);
+  --palette-icon-display: none;
+  --palette-title-display: flex;
+  --palette-title-flex: 1 1 auto;
+  --palette-title-max: 100%;
+  --palette-name-first-transform: uppercase;
+  --palette-aside-width: 88px;
+  --palette-category-order: 3;
+  --palette-category-margin: 0 0 0 auto;
+  --palette-category-pad: 0;
+  --palette-category-color: var(--text-muted);
+  --palette-category-size: var(--font-size-ui-small);
+  --palette-category-sep-display: none;
+  --palette-match-decoration: underline;
+  --palette-match-color: var(--text-normal);
+  --palette-match-weight: var(--font-weight-normal);
+  --palette-keycap-font: var(--font-mono);
+  --palette-head-inset: 30px;
+  --palette-head-weight: var(--font-weight-normal);
+  --palette-timing-display: inline;
+
+
+  /* settings */
+  --settings-close-align: flex-start;
+  --settings-head-rule: 0 solid transparent;
+  --settings-title-size: 22px;
+  --settings-title-weight: 600;
+  --settings-title-tracking: -0.015em;
+  --settings-deck-display: block;
+  --settings-section-color: var(--text-normal);
+  --settings-nav-icon-display: none;
+  --settings-nav-indent: 14px;
+  --settings-nav-mark: var(--signal);
+  --settings-nav-mark-size: 6px;
+  --settings-nav-mark-radius: 0px;
+  --settings-value-font: var(--font-mono);
+  --settings-field-height: 28px;
+  --settings-seg-bg: transparent;
+  --settings-seg-border: var(--border-width) solid var(--border-strong);
+  --settings-seg-radius: var(--radius-s);
+  --settings-seg-active-bg: var(--text-normal);
+  --settings-seg-active-text: var(--bg-primary);
+  --swatch-size: 18px;
+  --swatch-radius: 0px;
+  --swatch-gap: 6px;
+
+  /* calendar */
+  --cal-cell-radius: var(--radius-xs);
+  --cal-dot-radius: 0px;
+  --cal-chip-radius: var(--radius-xs);
+  --cal-figure-font: var(--font-mono);
 }
 
 .theme-light {
@@ -217,12 +277,13 @@
   --text-muted: #4b4e55;
   /* Small labels need 4.5:1 even on selected chrome. */
   --text-faint: #5a5d65;
-  --signal: #ffb000;
+  --signal: hsl(var(--accent-h) var(--accent-s) var(--accent-l));
   --on-signal: #17181b;
+  --accent-h: 41.41;
   --accent-l: 50%;
-  --text-selection: rgb(255 176 0 / 0.34);
+  --text-selection: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.34);
   /* Highlighted secondary text must retain 4.5:1 on chrome. */
-  --text-highlight: rgb(255 176 0 / 0.34);
+  --text-highlight: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.34);
   --color-red: #8a2a20;
   --color-green: #1c5a31;
   --color-blue: #3c5a74;
@@ -256,12 +317,13 @@
   --text-normal: #ececea;
   --text-muted: #babdc3;
   --text-faint: #9b9ea6;
-  --signal: #ffb81f;
+  --signal: hsl(var(--accent-h) var(--accent-s) var(--accent-l));
   --on-signal: #17181b;
+  --accent-h: 40.98;
   --accent-l: 56.08%;
   /* Lower amber opacity keeps faint text readable when selected or highlighted. */
-  --text-selection: rgb(255 184 31 / 0.11);
-  --text-highlight: rgb(255 184 31 / 0.11);
+  --text-selection: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.11);
+  --text-highlight: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 0.11);
   --color-red: #f2a69d;
   --color-green: #93d6a8;
   --color-blue: #a9c3da;

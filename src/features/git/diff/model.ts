@@ -207,7 +207,7 @@ export function buildRows(files: readonly FileDiff[], layout: Layout, collapsed:
   files.forEach((file, f) => {
     rows.push({ k: 'file', f });
     if (!collapsed.has(f)) {
-      if (file.binary) rows.push({ k: 'note', f, text: 'Binary file not shown' });
+      if (file.binary) rows.push({ k: 'note', f, text: 'Binary file changed. Its content is not shown.' });
       else if (!file.hunks.length) {
         const text = file.status === 'renamed' ? 'Renamed without changes' : file.oldMode !== file.newMode && file.oldMode && file.newMode ? `Mode changed from ${file.oldMode} to ${file.newMode}` : file.status === 'added' ? 'Empty file' : 'No changes to show';
         rows.push({ k: 'note', f, text });

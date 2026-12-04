@@ -14,6 +14,7 @@ import { GraphCell, graphWidth } from './GraphCell';
 import { emptyGraphState, layoutGraph, type GraphRow, type GraphState } from './layoutGraph';
 import { RefChips } from './RefChips';
 import { refChips } from './refs';
+import { diffTitle } from '../diff/labels';
 
 const PAGE = 200;
 /** Rows below the viewport that trigger the next page. */
@@ -241,7 +242,7 @@ export function HistoryView(props: { app: App; store: GitStore; flows: GitFlows;
   const openChanges = (hash: string, paths?: string[]) => {
     const row = rows().find((r) => r.commit.hash === hash);
     const subject = row?.commit.subject ?? '';
-    const title = paths?.length === 1 ? `${paths[0].replace(/^.*\//, '')} (${shortHash(hash)})` : `${shortHash(hash)} ${subject}`.trim();
+    const title = diffTitle.commit(hash, { path: paths?.length === 1 ? paths[0] : undefined, subject });
     props.openDiff(app, { request: { kind: 'commit', ref: hash, paths }, title });
   };
 

@@ -83,6 +83,13 @@ export interface StatusBarItem {
   component: () => JSX.Element;
 }
 
+/** A control a feature adds to a tab's header row, left of the view's action buttons. It renders for every tab: return nothing when it does not apply to `leaf`. */
+export interface HeaderItem {
+  id: string;
+  order?: number;
+  component: (props: { leaf: Leaf }) => JSX.Element;
+}
+
 export type MenuItem =
   | { type?: 'item'; label: string; icon?: string; hotkey?: string; checked?: boolean; disabled?: boolean; danger?: boolean; onClick?: () => void; submenu?: MenuItem[] }
   | { type: 'separator' };
@@ -147,6 +154,7 @@ export interface Workspace {
   registerPane(def: PaneDefinition): () => void;
   registerRibbonAction(action: RibbonAction): () => void;
   registerStatusBarItem(item: StatusBarItem): () => void;
+  registerHeaderItem(item: HeaderItem): () => void;
   registerSettingsTab(tab: SettingsTab): () => void;
 
   /** Focused tab, or null when no tab is open. */

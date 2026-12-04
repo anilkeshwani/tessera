@@ -1,0 +1,710 @@
+/*
+ * Calendar pane and the periodic notes settings. Loaded with the pane's lazy chunk. Every value
+ * comes from a theme token or from the calendar tokens below, so skins restyle it through tokens.
+ */
+
+/* Zero specificity, so a skin's theme.css overrides these whichever stylesheet loads last. */
+:where(:root) {
+  --cal-num-size: 22px;
+  /* Every mark on a day or week number (hover, selection, focus, today, open note) takes this shape. */
+  --cal-cell-radius: var(--radius-pill);
+  --cal-dot-radius: var(--radius-pill);
+  /* The year and quarter chips and the word-count badge. */
+  --cal-chip-radius: var(--radius-pill);
+  /* Day and week numbers; a skin can set its figure face, as Instrument sets its mono. */
+  --cal-figure-font: var(--font-nav, var(--font-interface));
+  /* Room above the number, then the number, a gap and the largest dot. */
+  --cal-cell-pad: var(--space-0-5);
+  --cal-week-col: 26px;
+  --cal-dot-1: 3px;
+  --cal-dot-2: 4px;
+  --cal-dot-3: 5px;
+  --cal-dot-gap: 3px;
+  --cal-head-height: 28px;
+  --cal-picker-cell: 28px;
+}
+
+.cal {
+  --cal-dot-color: var(--text-accent);
+  --cal-today-bg: var(--accent);
+  --cal-today-text: var(--on-accent);
+  --cal-cell-height: calc(var(--cal-cell-pad) * 2 + var(--cal-num-size) + var(--cal-dot-gap) + var(--cal-dot-3));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--sidebar-pad) var(--space-4);
+  font-size: var(--font-size-ui);
+  /* The sidebar's navigation face: the interface font unless a skin sets --font-nav, as Editorial does. */
+  font-family: var(--font-nav, var(--font-interface));
+  color: var(--text-normal);
+  container: cal / inline-size;
+  /* Dates line up in columns in every skin; Instrument's figures read as a readout. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Header ---------- */
+
+.cal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-height: var(--cal-head-height);
+}
+
+.cal-titles {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.cal-period,
+.cal-head .is-plain,
+.cal-strip .is-plain {
+  position: relative;
+  padding: var(--space-0-5) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.cal-period {
+  cursor: pointer;
+}
+
+.cal-period:hover {
+  background: var(--bg-hover);
+}
+
+.cal-period:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cal-month {
+  min-width: 0;
+  font-family: var(--font-heading, var(--font-interface));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-ui-large);
+  font-weight: var(--font-weight-strong);
+  color: var(--text-normal);
+}
+
+.cal-pick-toggle {
+  color: var(--text-muted);
+}
+
+/* The small header: the year and the quarter, each a link to its note, then the way back to today. */
+.cal-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: calc(var(--space-1) * -1);
+  padding-left: var(--space-1);
+}
+
+.cal-chip {
+  padding: 0 var(--space-1-5);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--cal-chip-radius);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-xs);
+  line-height: var(--line-height-ui);
+}
+
+button.cal-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-normal);
+}
+
+/* A period that has its note carries the same accent dot as a day. */
+.cal-period.has-note::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: var(--cal-dot-2);
+  height: var(--cal-dot-2);
+  margin-left: calc(var(--cal-dot-2) / -2);
+  border-radius: var(--cal-dot-radius);
+  background: var(--cal-dot-color);
+}
+
+.cal-chip.has-note::after {
+  bottom: calc(var(--cal-dot-2) * -1.5);
+}
+
+.cal-period.is-active {
+  color: var(--text-accent);
+  background: var(--accent-soft);
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  margin-left: auto;
+}
+
+.cal-chip.is-active {
+  border-color: var(--text-accent);
+}
+
+.cal-today {
+  margin-left: auto;
+  height: var(--control-height-s);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  cursor: pointer;
+}
+
+.cal-today:hover {
+  color: var(--text-normal);
+  background: var(--bg-hover);
+}
+
+.cal-today.is-here {
+  color: var(--text-muted);
+}
+
+.cal-today:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Month and year picker ---------- */
+
+.cal-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--popover-border);
+  border-radius: var(--popover-radius);
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
+}
+
+.cal-pick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-pick-year {
+  font-weight: var(--font-weight-strong);
+}
+
+.cal-pick-months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-0-5);
+}
+
+.cal-pick-month {
+  min-height: var(--cal-picker-cell);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cal-pick-month:hover {
+  background: var(--bg-hover);
+}
+
+.cal-pick-month.is-today {
+  color: var(--text-accent);
+}
+
+.cal-pick-month.is-current {
+  background: var(--row-active);
+  font-weight: var(--font-weight-strong);
+}
+
+.cal-pick-month:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Grid ---------- */
+
+.cal-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  outline: none;
+}
+
+.cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-0-5);
+}
+
+.cal.has-weeks .cal-row {
+  grid-template-columns: var(--cal-week-col) repeat(7, minmax(0, 1fr));
+}
+
+.cal-dow,
+.cal-corner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: var(--space-0-5);
+  font-size: var(--font-size-ui-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-muted);
+  text-transform: var(--section-header-transform);
+  letter-spacing: var(--section-header-tracking);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cal-dow abbr {
+  text-decoration: none;
+}
+
+.cal-dow-narrow {
+  display: none;
+}
+
+.cal-day,
+.cal-week {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  height: var(--cal-cell-height);
+  padding-top: var(--cal-cell-pad);
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.cal-day {
+  color: var(--text-normal);
+}
+
+/*
+ * Every mark sits on the number, never on the cell, so a state has one marker and all share one
+ * shape. Rings are inset and stack through --cal-ring and --cal-focus, so the open note's ring and
+ * the focus ring show together without reaching a neighbor or the dot.
+ */
+.cal-num,
+.cal-week-num {
+  display: grid;
+  place-items: center;
+  font-family: var(--cal-figure-font);
+  min-width: var(--cal-num-size);
+  height: var(--cal-num-size);
+  padding: 0 var(--space-0-5);
+  border-radius: var(--cal-cell-radius);
+  line-height: 1;
+  box-shadow: var(--cal-ring, 0 0 0 0 transparent), var(--cal-focus, 0 0 0 0 transparent);
+}
+
+.cal-day:hover .cal-num,
+.cal-week:not(.is-off):hover .cal-week-num {
+  background: var(--row-hover);
+}
+
+.cal-day.is-outside {
+  color: var(--text-muted);
+}
+
+.cal-day.is-focus .cal-num {
+  background: var(--row-selected);
+}
+
+.cal-day.is-today .cal-num {
+  background: var(--cal-today-bg);
+  color: var(--cal-today-text);
+  font-weight: var(--font-weight-strong);
+}
+
+/* The day of the note open in the editor: a ring, so it reads apart from today and the selection. */
+.cal-day.is-active .cal-num {
+  --cal-ring: inset 0 0 0 var(--border-width-strong) var(--text-accent);
+}
+
+/* On today's fill, a ring in the page color just inside the edge. */
+.cal-day.is-today.is-active .cal-num {
+  --cal-ring: inset 0 0 0 var(--border-width-strong) var(--cal-today-bg), inset 0 0 0 calc(var(--border-width-strong) * 2) var(--bg-primary);
+}
+
+.cal-grid.is-focused .is-focus .cal-num,
+.cal-grid.is-focused .is-focus .cal-week-num {
+  --cal-focus: var(--focus-ring-inset);
+}
+
+/* The accent focus ring would vanish on today's accent fill: an inner ring in the fill's text color. */
+.cal-grid.is-focused .cal-day.is-today.is-focus .cal-num {
+  --cal-focus: inset 0 0 0 var(--focus-ring-width) var(--cal-today-bg), inset 0 0 0 calc(var(--focus-ring-width) * 1.5) var(--cal-today-text);
+}
+
+/* Below the number with a gap, so it never touches a ring or the today fill. */
+.cal-dot {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--cal-cell-pad) + var(--cal-num-size) + var(--cal-dot-gap));
+  width: var(--cal-dot-2);
+  height: var(--cal-dot-2);
+  transform: translateX(-50%);
+  border-radius: var(--cal-dot-radius);
+  background: var(--cal-dot-color);
+  opacity: 0;
+}
+
+.cal-day[data-level] .cal-dot {
+  opacity: 1;
+}
+
+.cal-day[data-level='1'] .cal-dot {
+  width: var(--cal-dot-1);
+  height: var(--cal-dot-1);
+}
+
+.cal-day[data-level='3'] .cal-dot {
+  width: var(--cal-dot-3);
+  height: var(--cal-dot-3);
+}
+
+.cal-day.is-outside[data-level] .cal-dot {
+  opacity: 0.45;
+}
+
+.cal-week {
+  font-size: var(--font-size-ui-xs);
+  color: var(--text-muted);
+}
+
+.cal-week.is-off {
+  cursor: default;
+}
+
+.cal-week.has-note {
+  color: var(--text-normal);
+}
+
+.cal-week.has-note .cal-dot {
+  opacity: 1;
+  width: var(--cal-dot-1);
+  height: var(--cal-dot-1);
+}
+
+.cal-week.is-active {
+  color: var(--text-accent);
+}
+
+.cal-week.is-active .cal-week-num {
+  background: var(--accent-soft);
+}
+
+.cal-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A narrow sidebar: one-letter weekdays, smaller numbers, no gaps and a slimmer week column. */
+@container cal (max-width: 220px) {
+  .cal-grid {
+    --cal-num-size: 18px;
+    --cal-week-col: 18px;
+    --cal-cell-height: calc(var(--cal-cell-pad) * 2 + var(--cal-num-size) + var(--cal-dot-gap) + var(--cal-dot-3));
+    gap: 0;
+  }
+
+  .cal-row {
+    gap: 0;
+  }
+
+  .cal-num,
+  .cal-week-num {
+    padding: 0;
+    font-size: var(--font-size-ui-small);
+  }
+
+  .cal-dow-short {
+    display: none;
+  }
+
+  .cal-dow-narrow {
+    display: inline;
+  }
+}
+
+/* ---------- Undo ---------- */
+
+.cal-live:empty {
+  display: none;
+}
+
+.cal-undo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.cal-undo.is-done {
+  padding: var(--space-1-5) var(--space-2);
+}
+
+.cal-undo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-undo-text strong {
+  color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.cal-undo-btn {
+  height: var(--control-height-s);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-accent);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.cal-undo-btn:hover {
+  background: var(--accent-soft);
+}
+
+.cal-undo-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Selected day ---------- */
+
+.cal-daypanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--divider);
+}
+
+.cal-dayhead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-1) var(--space-1);
+}
+
+.cal-dayname {
+  font-weight: var(--font-weight-strong);
+}
+
+.cal-badge {
+  padding: 0 var(--space-1-5);
+  border-radius: var(--cal-chip-radius);
+  background: var(--accent-soft);
+  color: var(--text-accent);
+  font-size: var(--font-size-ui-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.cal-section {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-1);
+  font-size: var(--section-header-size);
+  font-weight: var(--section-header-weight);
+  color: var(--section-header-color);
+  letter-spacing: var(--section-header-tracking);
+  text-transform: var(--section-header-transform);
+}
+
+.cal-count {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-normal);
+}
+
+.cal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 100%;
+  min-height: var(--row-height);
+  padding: var(--space-0-5) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cal-item > .icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.cal-item:hover {
+  background: var(--row-hover);
+}
+
+.cal-item:focus-visible,
+.cal-more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+
+.cal-item .ps-file-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal-create {
+  color: var(--text-muted);
+}
+
+.cal-create:hover {
+  color: var(--text-normal);
+}
+
+.cal-meta {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-xs);
+}
+
+.cal-task {
+  align-items: flex-start;
+}
+
+.cal-check {
+  flex: none;
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+  margin-top: var(--space-0-5);
+  border: var(--border-width-strong) solid var(--text-muted);
+  border-radius: var(--radius-xs);
+}
+
+.cal-task-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: var(--line-height-tight);
+}
+
+.cal-more {
+  align-self: flex-start;
+  margin-left: var(--space-1);
+  padding: var(--space-0-5) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  cursor: pointer;
+}
+
+.cal-more:hover {
+  color: var(--text-normal);
+  background: var(--row-hover);
+}
+
+.cal-empty {
+  margin: 0;
+  padding: var(--space-0-5) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+/* ---------- Phones: larger targets ---------- */
+
+.is-mobile .cal {
+  --cal-num-size: var(--hit-target-s);
+  --cal-cell-height: max(var(--hit-target-l), calc(var(--cal-cell-pad) * 2 + var(--cal-num-size) + var(--cal-dot-gap) + var(--cal-dot-3)));
+}
+
+/* ---------- Periodic notes settings ---------- */
+
+.cal-settings-intro {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  line-height: var(--line-height-ui);
+}
+
+.cal-settings .text-input.cal-format-input {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-ui-small);
+}
+
+.cal-format-status {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.cal-format-status.is-error {
+  color: var(--text-error);
+}
+
+.cal-format-status.is-warning {
+  color: var(--text-warning);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cal-day,
+  .cal-week,
+  .cal-period,
+  .cal-item {
+    transition: background-color var(--duration-fast) var(--ease);
+  }
+}

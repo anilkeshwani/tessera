@@ -49,6 +49,7 @@ export function ViewHeader(props: { app: App; leaf: LeafImpl; compact?: boolean 
       return [];
     }
   });
+  const headerItems = createMemo(() => [...ws.headerItemList()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100)));
   let titleEl!: HTMLSpanElement;
 
   const startRename = () => {
@@ -110,6 +111,13 @@ export function ViewHeader(props: { app: App; leaf: LeafImpl; compact?: boolean 
         </span>
       </div>
       <div class="ws-view-actions">
+        <For each={headerItems()}>
+          {(it) => (
+            <ErrorBoundary fallback={null}>
+              <Dynamic component={it.component} leaf={props.leaf as Leaf} />
+            </ErrorBoundary>
+          )}
+        </For>
         <For each={actions()}>{(a) => <IconButton icon={a.icon} label={a.label} active={a.active} onClick={(e) => a.onClick(e)} />}</For>
         <IconButton icon="ellipsis" label="More options" onClick={(e) => app.ui.menu(leafMenu(app, props.leaf), menuAnchor(e))} />
       </div>

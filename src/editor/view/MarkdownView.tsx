@@ -438,6 +438,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     if (prev === undefined) return;
     void model?.flush();
     applyMode(m, prev);
+    if (leaf.active()) updateStats();
   }));
 
   // One-shot navigation targets can arrive while the tab is already open.

@@ -1,7 +1,8 @@
 :where(:root) {
   /* Skin hooks for the properties block; the defaults reproduce the stock look. */
   --props-icon-display: inline-flex;
-  --props-row-columns: 28px minmax(80px, 160px) minmax(0, 1fr);
+  /* The name column takes at most a share of the row, so a narrow editor shrinks it before the value. */
+  --props-row-columns: 28px minmax(48px, min(160px, 38%)) minmax(0, 1fr);
   --props-row-columns-margin: var(--icon-size-m) minmax(0, var(--margin-props-key, 72px)) minmax(0, 1fr);
   --props-row-min-height: 30px;
   --props-row-align: center;
@@ -23,6 +24,8 @@
   font-family: var(--font-interface);
   font-size: var(--font-size-ui);
   color: var(--text-normal);
+  /* Lets the rows react to the width the block is given, not the window's. */
+  container: pp / inline-size;
 }
 
 .pp-header {
@@ -55,6 +58,15 @@
   border-bottom: var(--props-row-rule);
 }
 .pp-row:hover { background: var(--bg-hover); }
+/* Too narrow for a name and a value side by side: the value drops under the name. A wrapping flex
+   row does this whatever columns a skin sets and whether it hides the icon. Group headers keep
+   their meta cell beside the name, and the margin layout sets its own columns. */
+@container pp (max-width: 240px) {
+  .pp .pp-row:not(.pp-group-head, [data-margin-wide] *) { display: flex; flex-wrap: wrap; }
+  .pp .pp-row:not(.pp-group-head, [data-margin-wide] *) > :not(.pp-type, .pp-value-cell) { flex: 1 1 0; min-width: 0; }
+  .pp .pp-row:not(.pp-group-head, [data-margin-wide] *) > .pp-value-cell { flex: 0 0 100%; padding-top: 0; }
+  .pp .pp-row:not(.pp-group-head, [data-margin-wide] *) .pp-input { padding-inline: var(--space-1); }
+}
 .is-mobile .pp-row { min-height: 40px; }
 
 .pp-type {

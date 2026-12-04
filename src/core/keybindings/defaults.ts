@@ -128,6 +128,8 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
 
   // Search
   r('global-search:open', 'mod+shift+f'),
+  // Cmd+Shift+H, the usual replace-in-files key, is Highlight here (docs/KEYBOARD_SHORTCUTS.md, D6).
+  r('global-search:replace', 'mod+alt+shift+f'),
   r('editor:find', 'mod+f'),
   r('editor:replace', 'mod+alt+f'),
   r('editor:replace', { win: 'ctrl+h' }),

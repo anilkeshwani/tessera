@@ -11,6 +11,14 @@
       "Newsreader",
       "JetBrains Mono"
     ],
+    "accentLabel": "Ink",
+    "accents": [
+      { "name": "Plum", "color": "#7a3b8c" },
+      { "name": "Oxblood", "color": "#962c3a" },
+      { "name": "Viridian", "color": "#2c967c" },
+      { "name": "Graphite", "color": "#696963" },
+      { "name": "Ochre", "color": "#c27b00" }
+    ],
     "layout": {
       "ribbon": "hidden",
       "margin": "notes",

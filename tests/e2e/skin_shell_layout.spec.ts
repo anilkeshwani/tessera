@@ -198,7 +198,7 @@ test.describe('shell layout options', () => {
     expect(await shellMarkup(page)).toBe(before);
   });
 
-  test('palette index: command palette rows get leaders, the quick switcher keeps its look', async ({ app: page }) => {
+  test('palette index: rows get leaders in the command palette and in the quick switcher', async ({ app: page }) => {
     await boot(page);
     await setLayout(page, { palette: 'index' });
     await page.evaluate(() => window.__tessera!.commands.execute('command-palette:open'));
@@ -211,7 +211,7 @@ test.describe('shell layout options', () => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__tessera!.commands.execute('switcher:open'));
     await expect(page.locator('.modal-suggest .suggest-item').first()).toBeVisible();
-    expect(await page.locator('.modal-suggest .sg-row-text').first().evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none');
+    expect(await page.locator('.modal-suggest .sg-row-text').first().evaluate((el) => getComputedStyle(el, '::after').borderBottomStyle)).toBe('dotted');
     await page.keyboard.press('Escape');
     await setLayout(page, {});
   });

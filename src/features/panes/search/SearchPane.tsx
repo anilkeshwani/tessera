@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import type { App } from '@/core/app';
 import type { SearchResult } from '@/core/search/types';
 import { Icon } from '@/ui/Icon';
@@ -15,6 +15,9 @@ import {
   type SearchRow,
 } from './searchLogic';
 import { searchState } from './state';
+import type { ReplaceHandle } from '../replace/ReplacePanel';
+
+const ReplacePanel = lazy(() => import('../replace/ReplacePanel'));
 
 const DEBOUNCE_MS = 100;
 /** Files per page of results; "Show more files" asks the engine for the next page. */
@@ -37,7 +40,10 @@ export function SearchPane(props: { app: App }) {
   const [focused, setFocused] = createSignal(false);
   const [caret, setCaret] = createSignal(0);
   const [hintIndex, setHintIndex] = createSignal(-1);
+  const [replaceFocused, setReplaceFocused] = createSignal(false);
   let input!: HTMLInputElement;
+  let replaceInput: HTMLInputElement | undefined;
+  let replacer: ReplaceHandle | undefined;
   let list: VarListHandle | undefined;
   let root: HTMLDivElement | undefined;
   const concordance = createConcordance();
@@ -97,9 +103,11 @@ export function SearchPane(props: { app: App }) {
       setSearched(query);
     };
     try {
+      // Replace lists every note the query finds and reads its hits itself, so it asks for all notes and one line each.
+      const replacing = st.replaceOpen();
       const res = await app.search.search(query, {
-        matchCase: st.matchCase(), matchAccents: st.matchAccents(), sort: st.sort(), limit: PAGE * pages(),
-        recentFiles: app.workspace.recentFiles(), onResults: show,
+        matchCase: st.matchCase(), matchAccents: st.matchAccents(), sort: st.sort(), limit: replacing ? Number.MAX_SAFE_INTEGER : PAGE * pages(),
+        maxMatchesPerFile: replacing ? 1 : undefined, recentFiles: app.workspace.recentFiles(), onResults: show,
       });
       show(res);
     } catch (err) {
@@ -114,7 +122,7 @@ export function SearchPane(props: { app: App }) {
     seq++;
   });
 
-  createEffect(on([st.query, st.matchCase, st.matchAccents, st.sort], () => (setPages(1), runDebounced()), { defer: false }));
+  createEffect(on([st.query, st.matchCase, st.matchAccents, st.sort, st.replaceOpen], () => (setPages(1), runDebounced()), { defer: false }));
   // Results follow index changes while a query is active, without clearing them first.
   const version = useMetadataVersion(app, 800);
   createEffect(on(version, () => st.query().trim() && void run(), { defer: true }));
@@ -126,6 +134,41 @@ export function SearchPane(props: { app: App }) {
       });
     }),
   );
+  createEffect(
+    on(
+      st.replaceFocusRequested,
+      (n) => {
+        if (!n) return;
+        queueMicrotask(() => {
+          const target = st.query().trim() ? replaceInput : input;
+          target?.focus();
+          target?.select();
+        });
+      },
+      { defer: true },
+    ),
+  );
+  const toggleReplace = () => {
+    const open = !st.replaceOpen();
+    st.setReplaceOpen(open);
+    queueMicrotask(() => (open ? replaceInput : input)?.focus());
+  };
+  function onReplaceKey(e: KeyboardEvent): void {
+    if (e.key === 'Enter' && isMod(e)) {
+      e.preventDefault();
+      replacer?.replaceAll();
+    } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      if (replacer?.focusList()) e.preventDefault();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      input.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (st.replacement()) st.setReplacement('');
+      else input.focus();
+    }
+  }
+
   // Commit to history when a search settles, not on every keystroke.
   const commit = debounce(() => st.query().trim() && !error() && st.remember(st.query()), 1500);
   createEffect(on(st.query, () => commit(), { defer: true }));
@@ -219,7 +262,10 @@ export function SearchPane(props: { app: App }) {
         return;
       }
     }
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' && st.replaceOpen()) {
+      e.preventDefault();
+      replaceInput?.focus();
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       const first = rows()[0];
       if (first) {
@@ -354,6 +400,19 @@ export function SearchPane(props: { app: App }) {
           >
             é
           </button>
+          <button
+            type="button"
+            class="sr-toggle sr-replace-toggle"
+            classList={{ 'is-active': st.replaceOpen() }}
+            aria-label="Replace"
+            aria-pressed={st.replaceOpen()}
+            aria-expanded={st.replaceOpen()}
+            title="Replace in all notes"
+            data-testid="replace-toggle"
+            onClick={toggleReplace}
+          >
+            <Icon name="replace" size={14} />
+          </button>
         </div>
         <Show when={popItems().length > 0}>
           <div class="sr-pop" role="listbox" aria-label="Search suggestions">
@@ -391,6 +450,66 @@ export function SearchPane(props: { app: App }) {
         </Show>
       </div>
 
+      <Show when={st.replaceOpen()}>
+        <div class="sr-replacewrap">
+          <div class="sr-input sr-replace" classList={{ 'is-focused': replaceFocused() }}>
+            <Icon name="replace" size={14} class="sr-input-icon" />
+            <input
+              ref={replaceInput}
+              type="text"
+              class="sr-input-field"
+              placeholder="Replace"
+              aria-label="Replace with"
+              aria-keyshortcuts="Meta+Enter Control+Enter"
+              autocapitalize="off"
+              autocomplete="off"
+              spellcheck={false}
+              value={st.replacement()}
+              onInput={(e) => st.setReplacement(e.currentTarget.value)}
+              onFocus={() => setReplaceFocused(true)}
+              onBlur={() => setReplaceFocused(false)}
+              onKeyDown={onReplaceKey}
+              data-testid="replace-input"
+            />
+            <span class="sr-input-sep" aria-hidden="true" />
+            <button
+              type="button"
+              class="sr-toggle"
+              classList={{ 'is-active': st.preserveCase() }}
+              aria-label="Preserve case"
+              aria-pressed={st.preserveCase()}
+              title="Preserve case: Otter becomes Seal, OTTER becomes SEAL"
+              onClick={() => st.setPreserveCase(!st.preserveCase())}
+            >
+              AB
+            </button>
+            <button
+              type="button"
+              class="sr-toggle"
+              classList={{ 'is-active': st.skipCode() }}
+              aria-label="Skip code"
+              aria-pressed={st.skipCode()}
+              title="Skip code: leave code blocks and inline code alone"
+              onClick={() => st.setSkipCode(!st.skipCode())}
+            >
+              <Icon name="code" size={14} />
+            </button>
+            <button
+              type="button"
+              class="sr-toggle"
+              classList={{ 'is-active': st.skipLinks() }}
+              aria-label="Skip link targets"
+              aria-pressed={st.skipLinks()}
+              title="Skip link targets: links keep pointing where they did"
+              onClick={() => st.setSkipLinks(!st.skipLinks())}
+            >
+              <Icon name="link" size={14} />
+            </button>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={!st.replaceOpen()}>
       <div class="sr-bar">
         <div class="sr-summary" aria-live="polite" title={summary()}>
           <span class="sr-summary-text">{error() ? '' : shortSummary()}</span>
@@ -405,10 +524,28 @@ export function SearchPane(props: { app: App }) {
         <IconButton icon="align-left" label="Show more context" size={15} active={st.context()} onClick={() => st.setContext(!st.context())} />
         <IconButton icon="ellipsis" label="More options" size={15} onClick={moreMenu} />
       </div>
+      </Show>
+
+      <Show when={st.replaceOpen()}>
+        <Suspense fallback={<Skeleton rows={5} />}>
+          <ReplacePanel
+            app={app}
+            results={results}
+            searching={searching}
+            searched={searched}
+            concordance={concordance}
+            onEscape={() => replaceInput?.focus()}
+            ref={(h) => (replacer = h)}
+          />
+        </Suspense>
+      </Show>
 
       <Show
-        when={rows().length > 0}
+        when={!st.replaceOpen() && rows().length > 0}
         fallback={
+          <Show
+            when={!st.replaceOpen()}
+          >
           <Show
             when={!error()}
             fallback={
@@ -440,6 +577,7 @@ export function SearchPane(props: { app: App }) {
                 </EmptyState>
               </Show>
             </Show>
+          </Show>
           </Show>
         }
       >

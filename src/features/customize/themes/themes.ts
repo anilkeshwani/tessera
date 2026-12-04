@@ -3,7 +3,7 @@ import { parseLayout, type SkinLayout } from '@/core/skin/layout';
 import { BUNDLED_FONTS } from '@/ui/fonts';
 import type { ThemeMode } from '@/ui/themeCatalog';
 import { OBSIDIAN_DIR, THEMES_DIR, baseName, isSafeName, listEntries, readOptional, titleCase } from '../shared';
-import { BUILTIN_THEMES } from './builtin';
+import { BUILTIN_THEMES, SKIN_MANIFESTS } from './builtin';
 
 export { prepareCss } from './css';
 
@@ -25,6 +25,9 @@ export interface ThemeInfo {
   layout?: Partial<SkinLayout>;
   /** Bundled families the theme uses, as spelled in `BUNDLED_FONTS`. */
   fonts?: string[];
+  /** Named accents the Appearance tab offers while this theme is active. */
+  accents?: AccentPreset[];
+  accentLabel?: string;
   load(): Promise<string>;
 }
 
@@ -34,6 +37,12 @@ export const SOURCE_LABEL: Record<ThemeSource, string> = {
   obsidian: 'From Obsidian config',
 };
 
+/** A named accent a theme offers in the Appearance tab. `color` is a lowercase `#rrggbb`. */
+export interface AccentPreset {
+  name: string;
+  color: string;
+}
+
 export interface Manifest {
   name?: string;
   version?: string;
@@ -41,7 +50,15 @@ export interface Manifest {
   layout?: Partial<SkinLayout>;
   fonts?: string[];
   modes?: ThemeMode[];
+  /** Named accent presets, at most `MAX_ACCENTS`. */
+  accents?: AccentPreset[];
+  /** What the theme calls the accent row ("Signal color"), at most `MAX_ACCENT_LABEL` characters. */
+  accentLabel?: string;
 }
+
+export const MAX_ACCENTS = 12;
+export const MAX_ACCENT_NAME = 24;
+export const MAX_ACCENT_LABEL = 24;
 
 /** A manifest is a few hundred bytes; anything far larger is not a theme manifest. */
 export const MANIFEST_MAX_BYTES = 64 * 1024;
@@ -72,6 +89,30 @@ export function parseManifestText(text: string): unknown {
 
 const own = (o: object, k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
 
+/** Display text for a label: control characters and angle brackets removed, whitespace collapsed, capped. */
+function label(v: unknown, max: number): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t ? t.slice(0, max).trim() : undefined;
+}
+
+/** Accent presets from untrusted JSON. Each entry keeps only a plain name and a six-digit hex color; other keys and bad entries are dropped. */
+export function parseAccents(raw: unknown): AccentPreset[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AccentPreset[] = [];
+  for (const item of raw.slice(0, MAX_ACCENTS * 2)) {
+    if (out.length >= MAX_ACCENTS) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const name = label(own(item, 'name'), MAX_ACCENT_NAME);
+    const color = own(item, 'color');
+    if (!name || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color.trim())) continue;
+    const hex = color.trim().toLowerCase();
+    if (out.some((a) => a.color === hex || a.name.toLowerCase() === name.toLowerCase())) continue;
+    out.push({ name, color: hex });
+  }
+  return out;
+}
+
 /**
  * Reads a theme manifest. Everything that leaves this function is either a trimmed display string
  * (rendered as text only) or a value taken from a closed list, so a vault theme cannot inject
@@ -95,6 +136,10 @@ export function parseManifest(raw: unknown, opts: { tessera?: boolean } = {}): M
   const named = list(own(t, 'modes'));
   const modes = MODES.filter((m) => named.includes(m));
   if (modes.length) out.modes = modes;
+  const accents = parseAccents(own(t, 'accents'));
+  if (accents.length) out.accents = accents;
+  const accentLabel = label(own(t, 'accentLabel'), MAX_ACCENT_LABEL);
+  if (accentLabel) out.accentLabel = accentLabel;
   return out;
 }
 
@@ -113,7 +158,7 @@ async function scanFolder(fs: VaultFS, folder: string, source: Exclude<ThemeSour
     if (seen.has(key)) return;
     seen.add(key);
     out.push({
-      key, name, source, author: m.author, version: m.version, path, modes: m.modes, layout: m.layout, fonts: m.fonts,
+      key, name, source, author: m.author, version: m.version, path, modes: m.modes, layout: m.layout, fonts: m.fonts, accents: m.accents, accentLabel: m.accentLabel,
       load: async () => {
         const css = await readCapped(fs, path, THEME_CSS_MAX_BYTES);
         if (css === null && (await fs.stat(path).catch(() => null))) console.warn(`theme "${name}" is larger than ${THEME_CSS_MAX_BYTES} bytes and was not applied`);
@@ -141,8 +186,19 @@ async function scanFolder(fs: VaultFS, folder: string, source: Exclude<ThemeSour
 
 /** Built-in themes, then vault themes, then read-only themes from the Obsidian config folder. */
 export async function discoverThemes(fs: VaultFS): Promise<ThemeInfo[]> {
+  const presentation = new Map<string, Manifest>();
+  await Promise.all(
+    Object.entries(SKIN_MANIFESTS).map(async ([id, load]) => {
+      try {
+        presentation.set(id, parseManifest(parseManifestText((await load()).default)));
+      } catch (err) {
+        console.warn(`manifest of built-in theme "${id}" could not be read`, err);
+      }
+    }),
+  );
   const builtin: ThemeInfo[] = BUILTIN_THEMES.map((t) => ({
-    key: `builtin:${t.id}`, name: t.name, source: 'builtin', description: t.description, modes: t.modes, layout: t.layout, fonts: t.fonts, load: t.load,
+    key: `builtin:${t.id}`, name: t.name, source: 'builtin', description: t.description, modes: t.modes, layout: t.layout, fonts: t.fonts,
+    accents: presentation.get(t.id)?.accents, accentLabel: presentation.get(t.id)?.accentLabel, load: t.load,
   }));
   const [vault, obsidian] = await Promise.all([
     scanFolder(fs, THEMES_DIR, 'vault', true),
