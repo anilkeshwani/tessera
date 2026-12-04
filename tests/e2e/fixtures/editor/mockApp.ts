@@ -125,6 +125,7 @@ export async function createMockApp(initial: Record<string, string>) {
       return () => views.delete(def.type);
     },
     registerPane: () => () => {},
+    registerHeaderItem: () => () => {},
     registerRibbonAction: () => () => {},
     registerStatusBarItem(item: { id: string; component: () => unknown }) {
       setStatus((s) => [...s, item]);
