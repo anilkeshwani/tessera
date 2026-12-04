@@ -5,6 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { longPress } from '@/ui/primitives/gestures';
 import { VirtualList } from '@/ui/primitives';
 import { copyToClipboard, FileLabel, isMod, openFileFor, type TextCache } from '../shared/common';
+import { TypeChip } from '../shared/linkTypes';
 import { contextOf, plainText } from '../shared/snippet';
 import './mentionsList.css';
 
@@ -79,7 +80,7 @@ export function ContextLine(props: { texts: TextCache; path: string; start: numb
 }
 
 function refLabel(r: LinkRef): string {
-  return r.frontmatterKey ? `${r.frontmatterKey}: ${r.original}` : r.original;
+  return r.frontmatterKey && !r.type ? `${r.frontmatterKey}: ${r.original}` : r.original;
 }
 
 /** One row of the flattened list: a file heading, or one of its mentions. */
@@ -179,6 +180,7 @@ export function LinkedMentions(props: {
           class="bl-ref"
           onClick={(e) => openFileFor(props.app, b.source, e, r.frontmatterKey ? {} : { state: { select: { from: r.pos.start, to: r.pos.end } } })}
         >
+          <Show when={r.type}>{(t) => <TypeChip type={t()} />}</Show>
           <Show when={r.frontmatterKey} fallback={<ContextLine texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} />}>
             <span class="bl-context"><span class="bl-context-line"><mark class="bl-hit">{refLabel(r)}</mark></span></span>
           </Show>

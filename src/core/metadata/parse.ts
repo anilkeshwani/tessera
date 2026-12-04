@@ -1,4 +1,5 @@
 import { parseYaml, splitFrontmatter } from '../frontmatter';
+import { isLinkTypeChar, normalizeLinkType } from './linkTypes';
 import type { FileCache, FootnoteRef, LinkRef, Pos, SectionRef, SectionType } from './types';
 
 export { PARSER_VERSION } from './parserVersion';
@@ -33,6 +34,7 @@ const RE_TABLE_DELIM = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*
 const RE_FOOTNOTE = /^\[\^([^\]\s]+)\]:/;
 const RE_HTML = /^<(?:[A-Za-z][A-Za-z0-9-]*(?:[\s/>]|$)|\/[A-Za-z]|!--)/;
 const RE_FM_LINK = /(!?)\[\[([^[\]]+?)\]\]/g;
+const RE_FM_WHOLE_LINK = /^\s*\[\[[^[\]]+?\]\]\s*$/;
 const RE_TAG_UNICODE = /[\p{L}\p{N}\p{M}\p{So}\p{Sk}\p{Pc}\p{Pd}‍]/u;
 const RE_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
@@ -59,6 +61,9 @@ class Parser {
   private opaque: Opaque | null = null;
   private blankPending = false;
   private lastClosed: SectionRef | null = null;
+  /** Type of the inline field being scanned, applied to links that start before `fieldEnd`. */
+  private fieldType: string | null = null;
+  private fieldEnd = 0;
 
   constructor(private readonly text: string) {}
 
@@ -96,24 +101,27 @@ class Parser {
   }
 
   private frontmatterLinks(data: Record<string, unknown>, pos: Pos): void {
-    const visit = (key: string, v: unknown): void => {
+    // Only a property whose value is one link, or a list of such values, types its links.
+    const visit = (key: string, v: unknown, type: string | null, depth: number): void => {
       if (typeof v === 'string') {
         if (!v.includes('[[')) return;
+        const whole = type !== null && depth <= 1 && RE_FM_WHOLE_LINK.test(v);
         RE_FM_LINK.lastIndex = 0;
         for (let m = RE_FM_LINK.exec(v); m; m = RE_FM_LINK.exec(v)) {
           const ref = this.wikiRef(m[2], m[0], m[1] === '!', pos);
           if (ref) {
             ref.frontmatterKey = key;
+            if (whole) ref.type = type!;
             this.out.links.push(ref);
           }
         }
       } else if (Array.isArray(v)) {
-        for (const x of v) visit(key, x);
+        for (const x of v) visit(key, x, depth === 0 ? type : null, depth + 1);
       } else if (v && typeof v === 'object') {
-        for (const x of Object.values(v)) visit(key, x);
+        for (const x of Object.values(v)) visit(key, x, null, depth + 1);
       }
     };
-    for (const [k, v] of Object.entries(data)) visit(k, v);
+    for (const [k, v] of Object.entries(data)) visit(k, v, normalizeLinkType(k), 0);
   }
 
   private wikiRef(inner: string, original: string, embed: boolean, pos: Pos): LinkRef | null {
@@ -537,9 +545,17 @@ class Parser {
   private inline(s: number, e: number, ln: number, lineStart: number): void {
     const text = this.text;
     let i = s;
+    this.fieldType = null;
     while (i < e) {
       const c = text.charCodeAt(i);
       switch (c) {
+        case 58:
+          if (text.charCodeAt(i + 1) === 58) {
+            this.inlineField(i, lineStart, e);
+            i += 2;
+            continue;
+          }
+          break;
         case 92: // backslash escape
           i += 2;
           continue;
@@ -651,6 +667,66 @@ class Parser {
     }
   }
 
+  /**
+   * Checks for a Dataview-style inline field at the "::" at `i`: `key:: [[A]], [[B]]` at the start
+   * of the line, or wrapped as `[key:: [[A]]]` or `(key:: [[A]])`. When the value is nothing but
+   * links, those links get the key as their type.
+   */
+  private inlineField(i: number, lineStart: number, e: number): void {
+    const text = this.text;
+    if (!isSpace(text.charCodeAt(i + 2))) return;
+    let k = i;
+    while (k > lineStart && isLinkTypeChar(text.charCodeAt(k - 1))) k--;
+    const type = normalizeLinkType(text.slice(k, i));
+    if (!type) return;
+    let end = e;
+    if (k > lineStart) {
+      const open = text.charCodeAt(k - 1);
+      if (open !== 91 && open !== 40) return;
+      if (open === 91 && k - 2 >= lineStart && text.charCodeAt(k - 2) === 91) return;
+      const close = open === 91 ? 93 : 41;
+      let depth = 1;
+      end = -1;
+      for (let j = i + 2; j < e; j++) {
+        const c = text.charCodeAt(j);
+        if (c === open) depth++;
+        else if (c === close && --depth === 0) {
+          end = j;
+          break;
+        }
+      }
+      if (end < 0) return;
+    }
+    let p = i + 2;
+    let count = 0;
+    while (p < end) {
+      const c = text.charCodeAt(p);
+      if (isSpace(c) || c === 44) {
+        p++;
+        continue;
+      }
+      if (c !== 91) return;
+      if (text.charCodeAt(p + 1) === 91) {
+        const close = text.indexOf(']]', p + 2);
+        if (close < 0 || close + 2 > end) return;
+        p = close + 2;
+      } else {
+        const mid = text.indexOf('](', p + 1);
+        const close = mid < 0 ? -1 : text.indexOf(')', mid + 2);
+        if (close < 0 || close >= end) return;
+        p = close + 1;
+      }
+      count++;
+    }
+    if (!count) return;
+    this.fieldType = type;
+    this.fieldEnd = end;
+  }
+
+  private typeLink(ref: LinkRef): void {
+    if (this.fieldType !== null && ref.pos.start < this.fieldEnd) ref.type = this.fieldType;
+  }
+
   /** `start` is the link's first character ("!" for embeds), `i` its "[[". Returns the offset after the link, or -1. */
   private wikilink(start: number, i: number, e: number, ln: number, embed: boolean): number {
     const text = this.text;
@@ -662,6 +738,7 @@ class Parser {
     const end = close + 2;
     const ref = this.wikiRef(inner, text.slice(start, end), embed, { start, end, line: ln });
     if (!ref) return -1;
+    if (!embed) this.typeLink(ref);
     (embed ? this.out.embeds : this.out.links).push(ref);
     return end;
   }
@@ -733,6 +810,7 @@ class Parser {
       path, subpath, display: text.slice(i + 1, j), original: text.slice(start, end), embed, markdown: true,
       pos: { start, end, line: ln },
     };
+    if (!embed) this.typeLink(ref);
     (embed ? this.out.embeds : this.out.links).push(ref);
     return end;
   }

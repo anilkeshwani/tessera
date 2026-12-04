@@ -20,6 +20,12 @@ export interface LinkRef {
   pos: Pos;
   /** Set for links found in frontmatter values. `pos` then covers the whole frontmatter. */
   frontmatterKey?: string;
+  /**
+   * Link type, lowercased: the key of an inline field whose value is links (`supports:: [[Note]]`)
+   * or the property holding a link (`supports: "[[Note]]"`). Absent for untyped links. `pos` and
+   * `original` still cover only the link itself.
+   */
+  type?: string;
 }
 
 export interface HeadingRef {

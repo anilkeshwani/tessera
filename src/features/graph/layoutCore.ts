@@ -60,6 +60,12 @@ const ALPHA_MIN = 0.001;
 const CALM_PX = 0.012;
 const CALM_TICKS = 8;
 const SEED = 0x7e55e7a;
+/**
+ * How long the first frame waits for the stored layout. IndexedDB answers in a few ms when idle but
+ * can take hundreds while the app loads its other caches; past this, the seeded positions show
+ * first and the stored layout replaces them when it arrives.
+ */
+const CACHE_WAIT_MS = 24;
 
 export function simParams(p: ForceParams, n: number): SimParams {
   return {
@@ -133,6 +139,10 @@ export class LayoutEngine {
   private saving: Promise<void> = Promise.resolve();
   private loadToken = 0;
   private disposed = false;
+  /** Set while the first frame is out but the stored layout lookup has not answered; no ticks run. */
+  private holding = false;
+  /** A drag or unpin arrived while holding, so the stored layout must not replace those positions. */
+  private touched = false;
 
   constructor(private post: (msg: LayoutTick, transfer: Transferable[]) => void) {}
 
@@ -150,6 +160,7 @@ export class LayoutEngine {
         break;
       case 'drag':
         if (msg.index < 0 || msg.index >= sim.n) break;
+        this.touched = true;
         this.dragging = msg.index;
         sim.fx[msg.index] = msg.x;
         sim.fy[msg.index] = msg.y;
@@ -169,6 +180,7 @@ export class LayoutEngine {
         this.reheat(this.alpha);
         break;
       case 'unpin':
+        this.touched = true;
         if (msg.index < 0) {
           sim.fx.fill(NaN);
           sim.fy.fill(NaN);
@@ -220,12 +232,18 @@ export class LayoutEngine {
     const n = ids.length;
     const hash = graphHash(ids, links);
     let stored: StoredLayout | null = null;
+    let late: Promise<StoredLayout | null> | null = null;
     let known = 0;
     if (msg.seeds) for (let i = 0; i < n; i++) if (msg.seeds[i * 2] === msg.seeds[i * 2]) known++;
     // A view that already shows most of the graph knows better than the cache.
     if (msg.cacheKey && known < n / 2) {
-      stored = await loadLayout(msg.cacheKey);
+      const lookup = loadLayout(msg.cacheKey);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const first = await Promise.race([lookup, new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), CACHE_WAIT_MS)))]);
+      clearTimeout(timer);
       if (token !== this.loadToken || this.disposed) return;
+      if (first === 'late') late = lookup;
+      else stored = first;
     }
 
     const prev = { ids: this.ids, byId: this.byId, x: this.sim.x, y: this.sim.y, fx: this.sim.fx, fy: this.sim.fy };
@@ -242,8 +260,12 @@ export class LayoutEngine {
     this.pool = [];
     this.dragging = -1;
     this.alphaTarget = 0;
+    this.holding = false;
+    this.touched = false;
 
     const placed = new Uint8Array(n);
+    /** Nodes placed by the view's seeds or pins, which a late stored layout leaves alone. */
+    const fromView = late ? new Uint8Array(n) : null;
     const exact = !!stored && stored.hash === hash && stored.ids.length === n;
     const storedIndex = stored && !exact ? new Map(stored.ids.map((id, i) => [id, i])) : null;
     for (let i = 0; i < n; i++) {
@@ -277,6 +299,7 @@ export class LayoutEngine {
         px = msg.pins[i * 2];
         py = msg.pins[i * 2 + 1];
       }
+      if (fromView && ((msg.seeds && msg.seeds[i * 2] === msg.seeds[i * 2]) || px === px)) fromView[i] = 1;
       if (sx === sx) {
         sim.x[i] = sx;
         sim.y[i] = sy;
@@ -292,15 +315,63 @@ export class LayoutEngine {
     }
     let fresh = 0;
     for (let i = 0; i < n; i++) if (!placed[i]) fresh++;
+    const seededPlaced = late ? placed.slice() : null;
     if (fresh) seedPositions(sim.x, sim.y, placed, links, sim.random);
     sim.setLinks(links);
-    this.pinsChanged = true;
-
-    const fraction = n ? fresh / n : 0;
     this.alphaDecay = n > 5000 ? 0.045 : n > 1500 ? 0.03 : 0.0228;
+
+    if (late) {
+      // First frame now from seeds; ticks wait for the lookup so the layout does not run twice.
+      this.alpha = 1;
+      this.origin = 'fresh';
+      this.pinsChanged = true;
+      this.calm = 0;
+      this.settledPosted = false;
+      this.holding = true;
+      this.postNow();
+      const s = await late;
+      if (token !== this.loadToken || this.disposed) return;
+      this.holding = false;
+      const usable = s && !this.touched ? s : null;
+      fresh = usable ? this.applyStored(usable, fromView!, seededPlaced!, links) : fresh;
+      this.start(usable, fresh, n);
+      return;
+    }
+    this.start(exact ? stored : null, fresh, n);
+  }
+
+  /**
+   * Moves the nodes the view did not place to their stored positions, re-seeds the rest beside
+   * their neighbors, and returns how many nodes had no position.
+   */
+  private applyStored(stored: StoredLayout, fromView: Uint8Array, placed: Uint8Array, links: Uint32Array): number {
+    const sim = this.sim;
+    const n = sim.n;
+    const index = new Map(stored.ids.map((id, i) => [id, i]));
+    for (let i = 0; i < n; i++) {
+      if (fromView[i]) continue;
+      const j = index.get(this.ids[i]);
+      if (j === undefined) continue;
+      sim.x[i] = stored.pos[j * 2];
+      sim.y[i] = stored.pos[j * 2 + 1];
+      sim.fx[i] = stored.pins ? stored.pins[j * 2] : NaN;
+      sim.fy[i] = stored.pins ? stored.pins[j * 2 + 1] : NaN;
+      placed[i] = 1;
+    }
+    let fresh = 0;
+    for (let i = 0; i < n; i++) if (!placed[i]) fresh++;
+    if (fresh) seedPositions(sim.x, sim.y, placed, links, sim.random);
+    return fresh;
+  }
+
+  /** Picks the starting temperature from how much of the layout is known, posts and starts ticking. */
+  private start(exactStored: StoredLayout | null, fresh: number, n: number): void {
+    const fraction = n ? fresh / n : 0;
+    this.pinsChanged = true;
     this.calm = 0;
     this.settledPosted = false;
-    if (exact && stored!.params === JSON.stringify(this.params)) {
+    const exact = !!exactStored && exactStored.hash === this.hash && exactStored.ids.length === n;
+    if (exact && exactStored!.params === JSON.stringify(this.params)) {
       this.origin = 'cache';
       this.alpha = 0;
     } else if (fresh < n) {
@@ -332,7 +403,7 @@ export class LayoutEngine {
   }
 
   private schedule(): void {
-    if (this.cancel || this.paused || this.disposed || !this.sim.n) return;
+    if (this.cancel || this.paused || this.disposed || this.holding || !this.sim.n) return;
     this.cancel = yieldNow(() => {
       this.cancel = null;
       this.loop();

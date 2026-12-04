@@ -194,6 +194,85 @@
   height: 24px;
 }
 
+/* ---------- Link types: a tinted chip per typed link, filter chips under the filter box ---------- */
+
+.ps-type-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  max-width: 45%;
+  height: 18px;
+  padding: 0 var(--space-1-5);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ps-type) 14%, transparent);
+  color: color-mix(in srgb, var(--ps-type) 55%, var(--text-normal));
+  font-size: var(--font-size-ui-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-type-filter {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 var(--space-2) var(--space-1-5);
+}
+
+.ps-type-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  cursor: pointer;
+}
+
+.ps-type-option:hover {
+  background: var(--row-hover);
+  color: var(--text-normal);
+}
+
+.ps-type-option:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent), var(--focus-ring);
+}
+
+.ps-type-option.is-active {
+  background: color-mix(in srgb, var(--ps-type, var(--text-muted)) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ps-type, var(--text-muted)) 45%, transparent);
+  color: var(--text-normal);
+}
+
+.ps-type-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ps-type);
+}
+
+.ps-type-count {
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.is-mobile .ps-type-option {
+  height: 40px;
+  padding: 0 var(--space-3);
+}
+
 /* ---------- File label: name with a dimmed folder ---------- */
 
 .ps-file-label {

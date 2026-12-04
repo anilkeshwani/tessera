@@ -5,6 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { Button } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
 import { applyReplacements, buildNameIndex, findNameMentions, relocate, type NameMention } from '../backlinks/mentions';
+import { countTypes, TypeChip, TypeFilter } from '../shared/linkTypes';
 import { contextOf } from '../shared/snippet';
 import {
   copyToClipboard, currentText, debounce, EmptyState, FileLabel, FilterBox, nextTick, openFileFor, SectionHeader, useDocVersion, useMetadataVersion,
@@ -42,8 +43,33 @@ export function OutgoingPane(props: { app: App }) {
   const [unlinkedOpen, setUnlinkedOpen] = createSignal(true);
   const active = () => app.workspace.activeFile();
 
-  const resolved = createMemo(() => (version(), active() ? sortedTargets(app.metadata.resolvedLinks.get(active()!), filter()) : []));
-  const unresolved = createMemo(() => (version(), active() ? sortedTargets(app.metadata.unresolvedLinks.get(active()!), filter()) : []));
+  // Target (vault path, or the link text when unresolved) -> types of the links to it, sorted.
+  const typesByTarget = createMemo(() => {
+    version();
+    const source = active();
+    const out = new Map<string, string[]>();
+    if (!source) return out;
+    for (const l of app.metadata.getCache(source)?.links ?? []) {
+      if (!l.type || !l.path) continue;
+      const key = app.metadata.resolve(l.path, source) ?? l.path;
+      const list = out.get(key) ?? out.set(key, []).get(key)!;
+      if (!list.includes(l.type)) list.push(l.type);
+    }
+    for (const list of out.values()) list.sort();
+    return out;
+  });
+  const [typeFilter, setTypeFilter] = createSignal<string | null>(null);
+  const types = createMemo(() => countTypes([...typesByTarget().values()].flat()));
+  const activeType = () => {
+    const t = typeFilter();
+    return t !== null && types().some((x) => x.name === t) ? t : null;
+  };
+  const byType = (list: Target[]) => {
+    const t = activeType();
+    return t === null ? list : list.filter((x) => typesByTarget().get(x.key)?.includes(t));
+  };
+  const resolved = createMemo(() => (version(), active() ? byType(sortedTargets(app.metadata.resolvedLinks.get(active()!), filter())) : []));
+  const unresolved = createMemo(() => (version(), active() ? byType(sortedTargets(app.metadata.unresolvedLinks.get(active()!), filter())) : []));
 
   const fileMenu = (path: string, at: MouseEvent | { x: number; y: number }) =>
     app.ui.menu(
@@ -67,6 +93,7 @@ export function OutgoingPane(props: { app: App }) {
         </span>
       </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter outgoing links" />
+      <TypeFilter types={types()} value={activeType()} onChange={setTypeFilter} />
       <Show when={active()} fallback={<EmptyState icon="link-2" title="No note open">Open a note to see the links that leave it.</EmptyState>}>
         {(path) => (
           <div class="ps-scroll">
@@ -87,6 +114,7 @@ export function OutgoingPane(props: { app: App }) {
                       >
                         <Icon name={iconFor(t.key)} size={15} class="og-icon" />
                         <FileLabel path={t.key} stripExt={isMarkdown(t.key)} />
+                        <For each={typesByTarget().get(t.key) ?? []}>{(type) => <TypeChip type={type} />}</For>
                         <Show when={t.count > 1}><span class="ps-count">{t.count}</span></Show>
                       </div>
                     )}
@@ -104,6 +132,7 @@ export function OutgoingPane(props: { app: App }) {
                       <button type="button" class="og-row is-unresolved" title="Create this note" onClick={() => void app.workspace.openLink(t.key, path())}>
                         <Icon name="file-plus" size={15} class="og-icon" />
                         <span class="ps-file-label"><span class="ps-file-name">{t.key}</span></span>
+                        <For each={typesByTarget().get(t.key) ?? []}>{(type) => <TypeChip type={type} />}</For>
                         <Show when={t.count > 1}><span class="ps-count">{t.count}</span></Show>
                         <span class="og-create">Create</span>
                       </button>

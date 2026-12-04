@@ -1,3 +1,4 @@
+import { LINK_TYPE_COLOR_TOKENS } from '@/core/metadata/linkTypes';
 import type { GraphTheme, Rgba } from './types';
 
 /**
@@ -64,6 +65,7 @@ export class ColorResolver {
       unresolved: v('--gr-node-unresolved', [0.6, 0.6, 0.6, 0.6]),
       attachment: v('--gr-node-attachment', [0.8, 0.6, 0.2, 1]),
       tag: v('--gr-node-tag', [0.2, 0.7, 0.4, 1]),
+      linkTypes: LINK_TYPE_COLOR_TOKENS.map((t) => this.resolve(`var(${t})`, [0.4, 0.5, 0.9, 1])),
       font: style.getPropertyValue('--gr-font').trim() || style.fontFamily || 'sans-serif',
     };
   }

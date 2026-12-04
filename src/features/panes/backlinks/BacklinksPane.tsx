@@ -9,6 +9,19 @@ import { VirtualList } from '@/ui/primitives';
 import { findUnlinkedMentions, flattenUnlinked, linkMentions, unlinkedRowHeight, type UnlinkedFile, type UnlinkedRow } from './unlinked';
 import './mentionsList.css';
 import { stem } from '@/core/path';
+import type { Backlink } from '@/core/metadata/types';
+import { countTypes, TypeFilter } from '../shared/linkTypes';
+
+/** Backlinks narrowed to the links of one type. */
+function ofType(list: Backlink[], type: string | null): Backlink[] {
+  if (type === null) return list;
+  const out: Backlink[] = [];
+  for (const b of list) {
+    const refs = b.refs.filter((r) => r.type === type);
+    if (refs.length) out.push(refs.length === b.refs.length ? b : { source: b.source, refs });
+  }
+  return out;
+}
 
 export function BacklinksPane(props: { app: App }) {
   const app = props.app;
@@ -29,7 +42,14 @@ export function BacklinksPane(props: { app: App }) {
     const p = active();
     return p ? app.metadata.backlinks(p) : [];
   });
-  const shown = createMemo(() => arrangeBacklinks(app, backlinks(), sort(), filter()));
+  const [typeFilter, setTypeFilter] = createSignal<string | null>(null);
+  const types = createMemo(() => countTypes(backlinks().flatMap((b) => b.refs.map((r) => r.type))));
+  // A type picked for another note does not apply when this note has no links of it.
+  const activeType = () => {
+    const t = typeFilter();
+    return t !== null && types().some((x) => x.name === t) ? t : null;
+  };
+  const shown = createMemo(() => arrangeBacklinks(app, ofType(backlinks(), activeType()), sort(), filter()));
   const linkCount = createMemo(() => backlinks().reduce((n, b) => n + b.refs.length, 0));
   const [indexing] = wsOf(app).indexProgress;
 
@@ -51,6 +71,7 @@ export function BacklinksPane(props: { app: App }) {
         <IconButton icon="arrow-up-down" label="Sort order" onClick={sortMenu} />
       </div>
       <FilterBox value={filter()} onInput={setFilter} placeholder="Filter backlinks" />
+      <TypeFilter types={types()} value={activeType()} onChange={setTypeFilter} />
       <Show when={active()} fallback={<EmptyState icon="link" title="No note open">Open a note to see which notes link to it.</EmptyState>}>
         {(path) => (
           <div class="ps-scroll">

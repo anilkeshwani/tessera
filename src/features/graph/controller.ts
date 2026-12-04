@@ -4,7 +4,8 @@ import { NodeKind, nodeRadius, type GraphModel } from './model';
 import { Canvas2DRenderer } from './render/canvas2d';
 import { LabelLayer } from './render/labels';
 import { ColorResolver } from './render/theme';
-import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, screenRadius, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
+import { linkTypeSlot } from '@/core/metadata/linkTypes';
+import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
 import { WebGLRenderer } from './render/webgl';
 import { adjacency } from './seed';
 import { SpatialGrid } from './spatial';
@@ -113,6 +114,11 @@ export class GraphController {
   /** Mean link length in world units, from a sample. */
   private meanLinkLength = 0;
   private hoverPairs = new Uint32Array(64);
+  private hoverTypes = new Uint8Array(64);
+  /** Palette slot of each typed link, keyed by both orientations of its node pair. */
+  private typedPairs = new Map<number, number>();
+  private hiddenTypes = new Set<string>();
+  private palette = new Float32Array(LINK_PALETTE_SLOTS * 4);
 
   /** Node under the pointer, -1 for none. */
   private hover = -1;
@@ -307,6 +313,17 @@ export class GraphController {
     this.enterOrder = new Float32Array(n);
     for (let k = 0; k < n; k++) this.enterOrder[this.order[k]] = n > 1 ? k / (n - 1) : 0;
     this.adj = adjacency(n, model.links);
+    this.typedPairs = new Map();
+    if (model.linkTypes) {
+      for (let k = 0; k < model.linkCount; k++) {
+        const t = model.linkTypes[k];
+        if (!t) continue;
+        const a = model.links[k * 2];
+        const b = model.links[k * 2 + 1];
+        this.typedPairs.set(a * 0x4000000 + b, t);
+        if (!this.typedPairs.has(b * 0x4000000 + a)) this.typedPairs.set(b * 0x4000000 + a, t);
+      }
+    }
     this.hover = this.shown = -1;
     this.dim = 0;
     this.el.classList.remove('is-hovering-node');
@@ -315,7 +332,7 @@ export class GraphController {
     this.timelapse = null;
     this.selected = this.selectedId ? (model.index.get(this.selectedId) ?? -1) : -1;
     if (wasEmpty) this.enterStart = performance.now();
-    this.renderer.setTopology(n, model.links);
+    this.renderer.setTopology(n, model.links, model.linkTypes ?? null);
     this.restyle();
     this.renderer.setFlags(this.flags);
     this.awaitingFirstFrame = true;
@@ -325,6 +342,28 @@ export class GraphController {
     if (this.pending) this.pending.groups = groups;
     this.groups = groups;
     this.recolor();
+  }
+
+  /** Hides the links of these types (lowercased names). Changes colors only, not the layout. */
+  setHiddenLinkTypes(names: readonly string[]): void {
+    this.hiddenTypes = new Set(names);
+    this.updatePalette();
+    this.request();
+  }
+
+  private updatePalette(): void {
+    const names = this.model?.typeNames ?? [];
+    const p = this.palette;
+    p.fill(0);
+    for (let i = 0; i < names.length && i + 1 < LINK_PALETTE_SLOTS; i++) {
+      const c = this.theme.linkTypes[linkTypeSlot(names[i])];
+      const o = (i + 1) * 4;
+      p[o] = c[0];
+      p[o + 1] = c[1];
+      p[o + 2] = c[2];
+      p[o + 3] = this.hiddenTypes.has(names[i]) ? 0 : 1;
+    }
+    this.renderer.setLinkPalette(p);
   }
 
   setDisplay(d: DisplayOptions): void {
@@ -406,6 +445,7 @@ export class GraphController {
       colors[i * 4 + 3] = Math.round(c[3] * 255);
     }
     this.renderer.setNodeStyle(this.radii, colors, this.enterOrder);
+    this.updatePalette();
     this.el.style.setProperty('--gr-resolved-bg', `rgba(${t.bg.map((v, k) => (k < 3 ? Math.round(v * 255) : v)).join(',')})`);
     this.request();
   }
@@ -462,6 +502,7 @@ export class GraphController {
     }
     this.alpha = t.alpha;
     if (t.pinned) this.rebuildFlags(t.pinned);
+    if (t.origin) this.origin = t.origin;
     if (t.settled !== this.settled) {
       this.settled = t.settled;
       this.settledAt = t.settled ? performance.now() : 0;
@@ -627,11 +668,15 @@ export class GraphController {
     const { start, list } = this.adj;
     const count = start[i + 1] - start[i];
     if (this.hoverPairs.length < count * 2) this.hoverPairs = new Uint32Array(count * 4);
+    if (this.hoverTypes.length < count) this.hoverTypes = new Uint8Array(count * 2);
+    const typed = this.typedPairs.size > 0;
     for (let k = 0; k < count; k++) {
+      const j = list[start[i] + k];
       this.hoverPairs[k * 2] = i;
-      this.hoverPairs[k * 2 + 1] = list[start[i] + k];
+      this.hoverPairs[k * 2 + 1] = j;
+      this.hoverTypes[k] = typed ? (this.typedPairs.get(i * 0x4000000 + j) ?? 0) : 0;
     }
-    this.renderer.setHighlightLinks(this.hoverPairs, count);
+    this.renderer.setHighlightLinks(this.hoverPairs, count, this.hoverTypes);
   }
 
   private local(e: { clientX: number; clientY: number }): [number, number] {

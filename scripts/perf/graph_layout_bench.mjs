@@ -65,7 +65,10 @@ async function benchPaced(n) {
     });
     engine.handle({ type: 'graph', version: 1, ids: g.ids, links: g.links, seeds: phyllotaxis(n) });
   });
-  const settleMs = await Promise.race([done, new Promise((r) => setTimeout(() => r(NaN), 120_000))]);
+  let timer;
+  const settleMs = await Promise.race([done, new Promise((r) => (timer = setTimeout(() => r(NaN), 120_000)))]);
+  // A pending timer would keep Node alive for two minutes after the last result.
+  clearTimeout(timer);
   return { settleMsPaced: Math.round(settleMs), postedFrames: ticks };
 }
 

@@ -18,6 +18,8 @@ export interface GraphSurfaceHandle {
   /** Frees every node pinned by dragging. */
   unpinAll(): void;
   searchError: Accessor<string | null>;
+  /** Link types in the current graph with their link counts, sorted by name. Empty when no link is typed. */
+  linkTypes?: Accessor<{ name: string; count: number }[]>;
 }
 
 /**
