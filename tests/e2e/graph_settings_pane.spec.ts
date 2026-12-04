@@ -12,7 +12,8 @@ const MORE: Record<string, string> = {
 };
 
 const sidebarOpen = (page: Page) => page.evaluate(() => window.__tessera!.workspace.sidebarOpen('right'));
-const activePane = (page: Page) => page.locator('.ws-pane-tabs', { has: page.locator('[data-pane="graph-settings"]') }).locator('[aria-selected=true]').getAttribute('data-pane');
+// The right sidebar's strip; graph-settings may sit in its "More panes" menu when another pane is active.
+const activePane = (page: Page) => page.getByRole('complementary', { name: 'Right sidebar' }).locator('.ws-pane-tabs [aria-selected=true]').getAttribute('data-pane');
 const graphHost = (page: Page) => page.locator('.gr-view:not(.is-compact)').first();
 
 async function prepare(page: Page): Promise<void> {

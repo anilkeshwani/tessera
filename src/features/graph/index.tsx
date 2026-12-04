@@ -3,7 +3,7 @@ import type { App, Feature } from '@/core/app';
 import type { ViewProps } from '@/ui/api';
 import { GRAPH_SETTINGS_PANE, GraphSettingsHub } from './settingsHub';
 
-// The view, renderers and d3-force load on first use.
+// The view, renderers and layout engine load on first use.
 const GlobalGraphView = lazy(() => import('./GraphView').then((m) => ({ default: m.GlobalGraphView })));
 const LocalGraph = lazy(() => import('./GraphView').then((m) => ({ default: m.LocalGraph })));
 const GraphSettingsPane = lazy(() => import('./GraphSettingsPane').then((m) => ({ default: m.GraphSettingsPane })));

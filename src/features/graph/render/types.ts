@@ -22,8 +22,10 @@ export interface Camera {
 }
 
 export const FLAG_DIM = 1;
+/** Neighbor of the hovered node. */
 export const FLAG_HIGHLIGHT = 2;
 export const FLAG_HIDDEN = 4;
+export const FLAG_PINNED = 8;
 
 export interface DrawOptions {
   arrows: boolean;
@@ -31,8 +33,16 @@ export interface DrawOptions {
   lineWidthPx: number;
   /** Hovered or focused node, -1 for none. Links touching it are drawn highlighted. */
   hover: number;
-  /** True while something is hovered, so non-highlighted items fade. */
-  dimming: boolean;
+  /** Selected node (the active note), drawn with a ring; -1 for none. */
+  selected: number;
+  /** 0..1: how far non-highlighted items have faded while something is hovered. */
+  dim: number;
+  /** Multiplies the link color's alpha; lower when many links overlap. */
+  linkAlpha: number;
+  /** Share of links to draw, 0..1; below 1 when links would cover the view many times over. */
+  linkFraction: number;
+  /** Entrance animation progress, 0..1. */
+  enter: number;
   theme: GraphTheme;
 }
 
@@ -44,15 +54,33 @@ export interface GraphRenderer {
   readonly kind: 'webgl2' | 'canvas2d';
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   setTopology(nodeCount: number, links: Uint32Array): void;
-  /** Per node: radius in world units and RGBA bytes. */
-  setNodeStyle(radii: Float32Array, colors: Uint8Array): void;
-  /** Interleaved x, y per node. */
+  /** Per node: radius in world units, RGBA bytes and entrance order (0 first .. 1 last). */
+  setNodeStyle(radii: Float32Array, colors: Uint8Array, enterOrder: Float32Array): void;
+  /** Interleaved x, y per node. The renderer may keep a reference until the next call. */
   setPositions(positions: Float32Array): void;
   /** Per node bit flags (FLAG_*). */
   setFlags(flags: Uint8Array): void;
+  /** Links of the hovered node as [source, target] pairs (the first `count`), drawn on top. */
+  setHighlightLinks(pairs: Uint32Array, count: number): void;
   render(cam: Camera, opts: DrawOptions): void;
   dispose(): void;
 }
 
 /** Minimum on-screen node radius so far-zoomed graphs stay visible. */
 export const MIN_RADIUS_PX = 1.4;
+
+/**
+ * On-screen radius of a node of world radius `r`. Nodes scale with zoom up to 1x, then with its
+ * square root, so zooming in spreads nodes apart instead of inflating them, and the result is
+ * capped so hubs stay discs instead of filling the view. Mirrored in the WebGL shaders.
+ */
+export function screenRadius(r: number, zoom: number): number {
+  const s = zoom <= 1 ? r * zoom : r * Math.sqrt(zoom);
+  return Math.min(Math.max(s, MIN_RADIUS_PX), 12 + r * 0.6);
+}
+
+export const SCREEN_RADIUS_GLSL = /* glsl */ `
+float radiusPx(float r) {
+  float s = u_zoom <= 1.0 ? r * u_zoom : r * sqrt(u_zoom);
+  return min(max(s, ${MIN_RADIUS_PX.toFixed(2)}), 12.0 + r * 0.6);
+}`;

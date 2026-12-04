@@ -1,4 +1,4 @@
-import { FLAG_DIM, FLAG_HIDDEN, MIN_RADIUS_PX, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
+import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, screenRadius, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
 
 const css = (c: Rgba, alphaScale = 1) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] * alphaScale})`;
 
@@ -16,6 +16,7 @@ export class Canvas2DRenderer implements GraphRenderer {
   private flags: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
   /** Node indices grouped by color, with the CSS color string per group. */
   private groups: { color: string; nodes: Uint32Array }[] = [];
+  private pinned: number[] = [];
   private w = 1;
   private h = 1;
   private dpr = 1;
@@ -38,7 +39,7 @@ export class Canvas2DRenderer implements GraphRenderer {
     if (this.flags.length !== n) this.flags = new Uint8Array(n);
   }
 
-  setNodeStyle(radii: Float32Array, colors: Uint8Array): void {
+  setNodeStyle(radii: Float32Array, colors: Uint8Array, _enterOrder: Float32Array): void {
     this.radii = radii;
     const byColor = new Map<number, number[]>();
     for (let i = 0; i < this.n; i++) {
@@ -57,8 +58,14 @@ export class Canvas2DRenderer implements GraphRenderer {
     this.pos = p;
   }
 
+  setHighlightLinks(): void {
+    // Highlighted links are found per frame from the hover index.
+  }
+
   setFlags(flags: Uint8Array): void {
     this.flags = flags;
+    this.pinned = [];
+    for (let i = 0; i < flags.length; i++) if (flags[i] & FLAG_PINNED) this.pinned.push(i);
   }
 
   render(cam: Camera, o: DrawOptions): void {
@@ -73,8 +80,8 @@ export class Canvas2DRenderer implements GraphRenderer {
     const W = this.w;
     const H = this.h;
     const t = o.theme;
-    const dimAlpha = o.dimming ? 0.16 : 1;
     const hover = o.hover;
+    const dimAlpha = hover >= 0 ? 1 - 0.82 * o.dim : 1;
 
     // Links: one path for normal links, one for highlighted ones.
     if (links.length) {
@@ -98,7 +105,7 @@ export class Canvas2DRenderer implements GraphRenderer {
           const dx = x2 - x1;
           const dy = y2 - y1;
           const len = Math.hypot(dx, dy);
-          const rb = Math.max(radii[b] * z, MIN_RADIUS_PX);
+          const rb = screenRadius(radii[b], z);
           const L = Math.min(10, Math.max(4, 7 * Math.sqrt(z)));
           if (len > rb + L * 2) {
             const ux = dx / len;
@@ -111,7 +118,7 @@ export class Canvas2DRenderer implements GraphRenderer {
           }
         }
       }
-      ctx.strokeStyle = css(t.line, hover >= 0 ? dimAlpha : 1);
+      ctx.strokeStyle = css(t.line, o.linkAlpha * (hover >= 0 ? 1 - 0.85 * o.dim : 1));
       ctx.stroke(normal);
       if (hover >= 0) {
         ctx.strokeStyle = css(t.lineHighlight);
@@ -119,19 +126,22 @@ export class Canvas2DRenderer implements GraphRenderer {
       }
     }
 
-    // Nodes: dimmed ones first, then normal ones, one fill per color group.
-    for (const pass of [FLAG_DIM, 0]) {
-      ctx.globalAlpha = pass === FLAG_DIM ? dimAlpha : 1;
+    // Nodes: dimmed ones first, then normal ones, one fill per color group. While a node is
+    // hovered, everything except it and its neighbors is dimmed.
+    const dimmed = (i: number) => hover >= 0 && i !== hover && !(flags[i] & FLAG_HIGHLIGHT);
+    for (const pass of [true, false]) {
+      if (pass && hover < 0) continue;
+      ctx.globalAlpha = pass ? dimAlpha : 1;
       for (const g of this.groups) {
         ctx.beginPath();
         let any = false;
         for (let k = 0; k < g.nodes.length; k++) {
           const i = g.nodes[k];
           const f = flags[i];
-          if (f & FLAG_HIDDEN || (f & FLAG_DIM) !== pass) continue;
+          if (f & FLAG_HIDDEN || dimmed(i) !== pass) continue;
           const x = pos[i * 2] * z + ox;
           const y = pos[i * 2 + 1] * z + oy;
-          const r = Math.max(radii[i] * z, MIN_RADIUS_PX);
+          const r = screenRadius(radii[i], z);
           if (x + r < 0 || x - r > W || y + r < 0 || y - r > H) continue;
           ctx.moveTo(x + r, y);
           ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -145,16 +155,23 @@ export class Canvas2DRenderer implements GraphRenderer {
     }
     ctx.globalAlpha = 1;
 
-    if (hover >= 0 && hover < this.n && !(flags[hover] & FLAG_HIDDEN)) {
-      const x = pos[hover * 2] * z + ox;
-      const y = pos[hover * 2 + 1] * z + oy;
-      const r = Math.max(radii[hover] * z, MIN_RADIUS_PX);
+    const ring = (i: number, width: number, color: string) => {
+      if (i < 0 || i >= this.n || flags[i] & FLAG_HIDDEN) return;
+      const x = pos[i * 2] * z + ox;
+      const y = pos[i * 2 + 1] * z + oy;
+      const r = screenRadius(radii[i], z);
       ctx.beginPath();
-      ctx.arc(x, y, r + 2.75, 0, Math.PI * 2);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = css(t.accent);
+      ctx.arc(x, y, r + 1.25 + width / 2, 0, Math.PI * 2);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
       ctx.stroke();
+    };
+    if (this.pinned.length) {
+      const pinColor = css([t.text[0], t.text[1], t.text[2], 0.45]);
+      for (const i of this.pinned) if (i !== hover && i !== o.selected) ring(i, 1.5, pinColor);
     }
+    if (o.selected !== hover) ring(o.selected, 2.4, css(t.accent));
+    ring(hover, 3, css(t.accent, Math.max(o.dim, 0.35)));
   }
 
   dispose(): void {

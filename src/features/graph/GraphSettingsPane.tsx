@@ -129,6 +129,7 @@ function Settings(props: { hub: GraphSettingsHub; s: GraphSurfaceHandle }) {
         </Range>
         <Range label="Node size" value={o().nodeSize} min={0.3} max={4} step={0.05} onInput={(v) => set('nodeSize', v)} format={(v) => `${v.toFixed(2)}x`} />
         <Range label="Link thickness" value={o().linkThickness} min={0.2} max={5} step={0.05} onInput={(v) => set('linkThickness', v)} format={(v) => `${v.toFixed(2)}x`} />
+        <Switch label="Pin dragged nodes" value={o().pinDragged} onChange={(v) => set('pinDragged', v)} hint="Dragged nodes stay where you drop them" />
       </Section>
 
       <Section hub={props.hub} id="forces" title="Forces">
@@ -141,6 +142,7 @@ function Settings(props: { hub: GraphSettingsHub; s: GraphSurfaceHandle }) {
       <Section hub={props.hub} id="actions" title="Actions">
         <div class="gs-actions">
           <Button icon="play" onClick={() => props.s.animate()}>Animate</Button>
+          <Button icon="pin-off" onClick={() => props.s.unpinAll()}>Unpin all</Button>
           <Button icon="rotate-ccw" onClick={() => props.s.reset()}>Restore defaults</Button>
         </div>
       </Section>

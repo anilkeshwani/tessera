@@ -6,8 +6,9 @@
   --gr-node-unresolved-opacity: 0.55;
   --gr-node-attachment: var(--color-yellow);
   --gr-node-tag: var(--color-green);
-  --gr-line: var(--border-strong);
-  --gr-line-opacity: 0.9;
+  /* Derived from text, so links keep the same contrast against light and dark backgrounds. */
+  --gr-line: var(--text-faint);
+  --gr-line-opacity: 0.42;
   --gr-line-highlight: var(--accent);
   --gr-accent: var(--accent);
   --gr-text: var(--text-normal);
@@ -107,6 +108,30 @@
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+
+.gr-settling {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+}
+
+.gr-settling-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: gr-pulse 1.1s var(--ease) infinite alternate;
+}
+
+@keyframes gr-pulse {
+  from { opacity: 0.25; }
+  to { opacity: 0.9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gr-settling-dot { animation: none; opacity: 0.6; }
 }
 
 .gr-empty {

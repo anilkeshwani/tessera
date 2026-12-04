@@ -46,6 +46,8 @@ test('graph view renders, filters, highlights and opens notes', async ({ context
   await expect(page.locator('#main .gr-status')).toContainText('nodes');
   await settle(page);
 
+  // Labels fade in near the end of the entrance animation, which can outlast a small graph's layout.
+  await page.waitForFunction(() => (document.querySelector('#main .gr-view') as any).__graph.getStats().labels > 0, null, { timeout: 3000 });
   const s = await stats(page);
   console.log('graph stats', JSON.stringify(s));
   expect(['webgl2', 'canvas2d']).toContain(s.renderer);

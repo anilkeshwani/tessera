@@ -1,7 +1,15 @@
-import { FLAG_DIM, FLAG_HIDDEN, MIN_RADIUS_PX, type Camera, type GraphTheme } from './types';
+import { FLAG_HIDDEN, FLAG_HIGHLIGHT, screenRadius, type Camera, type GraphTheme } from './types';
 
-const MAX_LABELS = 450;
-const CELL = 48;
+const MAX_LABELS = 320;
+/** Occupancy grid cell, CSS px. Labels reserve every cell their box touches. */
+const CELL = 6;
+const ALPHA_STEPS = 16;
+/** Widths are measured once at this size and scaled, so zooming never re-measures. */
+const REF_SIZE = 12;
+/** Candidates examined per frame; bounds the frame cost when thousands of labels compete. */
+const MAX_CANDIDATES = 2500;
+/** Nodes ranked below this by degree get a lower label threshold. */
+const HUB_RANKS = 24;
 
 export interface LabelInput {
   labels: string[];
@@ -11,15 +19,23 @@ export interface LabelInput {
   radii: Float32Array;
   flags: Uint8Array;
   hover: number;
-  /** Neighbors of the hovered node, always labeled. */
-  emphasized: ReadonlySet<number>;
+  /** 0..1 progress of the hover dimming. */
+  dim: number;
+  /** Neighbor count of the hovered node; many neighbors get a weaker label boost. */
+  neighbors: number;
+  /** Selected node, always labeled when on screen; -1 for none. */
+  selected: number;
   /** User text fade threshold, -3 (labels early) to 3 (labels late). */
   textFade: number;
+  /** Entrance animation progress, 0..1; labels wait for it. */
+  enter: number;
 }
 
 /**
- * Labels on a 2D overlay canvas. Opacity follows each node's on-screen radius, so hubs get
- * labels first as you zoom in; overlapping labels are culled with a coarse occupancy grid.
+ * Labels on a 2D overlay canvas. A label's opacity follows its node's zoomed size, so hubs get
+ * labels first as you zoom in; labels are placed in importance order and skipped when they would
+ * overlap one already placed, tested against a byte grid of the screen. At most MAX_LABELS are
+ * drawn per frame, and nothing is allocated per frame once fill styles and widths are cached.
  */
 export class LabelLayer {
   private ctx: CanvasRenderingContext2D;
@@ -27,7 +43,14 @@ export class LabelLayer {
   private h = 1;
   private dpr = 1;
   private widthCache = new Map<string, number>();
-  private font = '';
+  private grid = new Uint8Array(0);
+  private cols = 0;
+  private rows = 0;
+  private styleKey = '';
+  private fills: string[] = [];
+  private halos: string[] = [];
+  /** Labels drawn last frame, for tests and stats. */
+  drawn = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -39,118 +62,151 @@ export class LabelLayer {
     this.dpr = dpr;
     this.canvas.width = Math.round(this.w * dpr);
     this.canvas.height = Math.round(this.h * dpr);
+    this.cols = Math.ceil(this.w / CELL) + 1;
+    this.rows = Math.ceil(this.h / CELL) + 1;
+    this.grid = new Uint8Array(this.cols * this.rows);
   }
 
+  private refFont = '';
+
+  /** Width at REF_SIZE; the caller scales it to the current size. */
   private measure(text: string): number {
     let w = this.widthCache.get(text);
     if (w === undefined) {
+      const font = this.ctx.font;
+      this.ctx.font = this.refFont;
       w = this.ctx.measureText(text).width;
-      if (this.widthCache.size > 20000) this.widthCache.clear();
+      this.ctx.font = font;
+      if (this.widthCache.size > 30000) this.widthCache.clear();
       this.widthCache.set(text, w);
     }
     return w;
+  }
+
+  /** True when the cell under (x, y) is free; a cheap test before measuring. */
+  private freeAt(x: number, y: number): boolean {
+    const c = Math.floor(x / CELL);
+    const r = Math.floor(y / CELL);
+    if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return true;
+    return !this.grid[r * this.cols + c];
+  }
+
+  private styles(theme: GraphTheme): void {
+    const [tr, tg, tb] = theme.text.map((c) => Math.round(c * 255));
+    const [br, bg, bb] = theme.bg.map((c) => Math.round(c * 255));
+    const key = `${tr},${tg},${tb}|${br},${bg},${bb}`;
+    if (key === this.styleKey) return;
+    this.styleKey = key;
+    this.fills = [];
+    this.halos = [];
+    for (let k = 0; k <= ALPHA_STEPS; k++) {
+      const a = k / ALPHA_STEPS;
+      this.fills.push(`rgba(${tr},${tg},${tb},${a.toFixed(3)})`);
+      this.halos.push(`rgba(${br},${bg},${bb},${(0.88 * a).toFixed(3)})`);
+    }
+  }
+
+  /** True when the box is free; marks it taken. */
+  private claim(x0: number, y0: number, x1: number, y1: number, force: boolean): boolean {
+    const c0 = Math.max(0, Math.floor(x0 / CELL));
+    const c1 = Math.min(this.cols - 1, Math.floor(x1 / CELL));
+    const r0 = Math.max(0, Math.floor(y0 / CELL));
+    const r1 = Math.min(this.rows - 1, Math.floor(y1 / CELL));
+    const g = this.grid;
+    const cols = this.cols;
+    if (!force) {
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (g[r * cols + c]) return false;
+    }
+    for (let r = r0; r <= r1; r++) g.fill(1, r * cols + c0, r * cols + c1 + 1);
+    return true;
   }
 
   render(cam: Camera, input: LabelInput, theme: GraphTheme): number {
     const { ctx, w: W, h: H } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    const { positions: pos, radii, flags, labels, order, hover, emphasized } = input;
+    const { positions: pos, radii, flags, labels, order, hover, selected } = input;
     const n = labels.length;
-    if (!n || pos.length < n * 2) return 0;
+    this.drawn = 0;
+    if (!n || pos.length < n * 2 || input.enter < 0.6) return 0;
+    const enterAlpha = Math.min(1, (input.enter - 0.6) / 0.4);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.grid.fill(0);
+    this.styles(theme);
     const z = cam.zoom;
     const ox = W / 2 - cam.x * z;
     const oy = H / 2 - cam.y * z;
     const size = Math.round(Math.min(14, Math.max(11, 11 + Math.log2(Math.max(z, 0.5)) * 1.5)));
     const font = `500 ${size}px ${theme.font}`;
-    if (font !== this.font) {
-      this.font = font;
+    const refFont = `500 ${REF_SIZE}px ${theme.font}`;
+    if (refFont !== this.refFont) {
+      this.refFont = refFont;
       this.widthCache.clear();
     }
     ctx.font = font;
+    const scale = size / REF_SIZE;
+    let candidates = 0;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 3;
-    const [tr, tg, tb] = theme.text.map((c) => Math.round(c * 255));
-    const [br, bg, bb] = theme.bg.map((c) => Math.round(c * 255));
+    ctx.lineWidth = 3.5;
+    // Importance is the node's uncapped zoomed size: big nodes and close zoom both raise it.
     const threshold = 4.2 * Math.pow(2, input.textFade * 0.5);
-    const cols = Math.ceil(W / CELL) + 1;
-    const grid = new Map<number, number[]>();
-    const boxes: number[] = [];
+    const hovering = hover >= 0 && input.dim > 0.02;
+    const boost = Math.max(0.3, Math.min(1, Math.sqrt(40 / Math.max(1, input.neighbors))));
 
-    const fits = (x0: number, y0: number, x1: number, y1: number): boolean => {
-      const c0 = Math.max(0, Math.floor(x0 / CELL));
-      const c1 = Math.floor(x1 / CELL);
-      const r0 = Math.max(0, Math.floor(y0 / CELL));
-      const r1 = Math.floor(y1 / CELL);
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          const list = grid.get(r * cols + c);
-          if (!list) continue;
-          for (const b of list) {
-            if (x0 < boxes[b + 2] && x1 > boxes[b] && y0 < boxes[b + 3] && y1 > boxes[b + 1]) return false;
-          }
-        }
-      }
-      return true;
-    };
-    const occupy = (x0: number, y0: number, x1: number, y1: number) => {
-      const b = boxes.length;
-      boxes.push(x0, y0, x1, y1);
-      for (let r = Math.max(0, Math.floor(y0 / CELL)); r <= Math.floor(y1 / CELL); r++) {
-        for (let c = Math.max(0, Math.floor(x0 / CELL)); c <= Math.floor(x1 / CELL); c++) {
-          const key = r * cols + c;
-          const list = grid.get(key);
-          if (list) list.push(b);
-          else grid.set(key, [b]);
-        }
-      }
-    };
-
-    let drawn = 0;
-    const draw = (i: number, forced: boolean): void => {
+    // The most connected nodes label at about half the zoomed size of the rest, so a fitted graph
+    // still names its hubs.
+    const draw = (i: number, forced: boolean, rank: number): void => {
       const f = flags[i];
       if (f & FLAG_HIDDEN) return;
-      const r = Math.max(radii[i] * z, MIN_RADIUS_PX);
       let alpha: number;
       if (forced) alpha = 1;
       else {
-        // Smoothstep from threshold to 1.6x threshold of the on-screen radius.
-        const t = Math.min(1, Math.max(0, (r - threshold) / (threshold * 0.6)));
+        const thr = threshold * (0.45 + 0.55 * Math.min(1, rank / HUB_RANKS));
+        const t = Math.min(1, Math.max(0, (radii[i] * z - thr) / (thr * 0.6)));
         alpha = t * t * (3 - 2 * t);
-        if (f & FLAG_DIM) alpha *= 0.2;
+        if (hovering) alpha = f & FLAG_HIGHLIGHT ? Math.max(alpha, input.dim * boost) : alpha * (1 - 0.8 * input.dim);
       }
+      alpha *= enterAlpha;
       if (alpha < 0.04) return;
       const x = pos[i * 2] * z + ox;
+      const r = screenRadius(radii[i], z);
       const y = pos[i * 2 + 1] * z + oy + r + 4;
-      if (x < -200 || x > W + 200 || y < -20 || y > H + 20) return;
+      if (x < -300 || x > W + 300 || y < -20 || y > H + 4) return;
+      if (!forced) {
+        if (++candidates > MAX_CANDIDATES) return;
+        if (!this.freeAt(x, y + size / 2)) return;
+      }
       let text = labels[i];
       if (text.length > 48) text = text.slice(0, 46) + '…';
-      const tw = this.measure(text);
+      const tw = this.measure(text) * scale;
       const x0 = x - tw / 2 - 2;
       const x1 = x + tw / 2 + 2;
-      const y1 = y + size + 2;
       if (x1 < 0 || x0 > W) return;
-      if (i !== hover && !fits(x0, y, x1, y1)) return;
-      occupy(x0, y, x1, y1);
-      ctx.strokeStyle = `rgba(${br},${bg},${bb},${0.85 * alpha})`;
+      if (!this.claim(x0, y, x1, y + size + 1, forced)) return;
+      const k = Math.round(alpha * ALPHA_STEPS);
+      ctx.strokeStyle = this.halos[k];
       ctx.strokeText(text, x, y);
-      ctx.fillStyle = `rgba(${tr},${tg},${tb},${alpha})`;
+      ctx.fillStyle = this.fills[k];
       ctx.fillText(text, x, y);
-      drawn++;
+      this.drawn++;
     };
 
-    if (hover >= 0 && hover < n) {
-      draw(hover, true);
-      for (const i of emphasized) if (i !== hover) draw(i, true);
+    if (hover >= 0 && hover < n) draw(hover, true, 0);
+    if (selected >= 0 && selected < n && selected !== hover) draw(selected, true, 0);
+    // Hovered neighbors come first among the rest, so they win the overlap contest.
+    if (hovering) {
+      for (let k = 0; k < order.length && this.drawn < MAX_LABELS; k++) {
+        const i = order[k];
+        if (i !== hover && i !== selected && flags[i] & FLAG_HIGHLIGHT) draw(i, false, k);
+      }
     }
-    for (let k = 0; k < order.length && drawn < MAX_LABELS; k++) {
+    for (let k = 0; k < order.length && this.drawn < MAX_LABELS; k++) {
       const i = order[k];
-      if (i === hover || emphasized.has(i)) continue;
-      draw(i, false);
+      if (i === hover || i === selected || (hovering && flags[i] & FLAG_HIGHLIGHT)) continue;
+      draw(i, false, k);
     }
-    return drawn;
+    return this.drawn;
   }
 }

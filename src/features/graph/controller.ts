@@ -4,8 +4,10 @@ import { NodeKind, nodeRadius, type GraphModel } from './model';
 import { Canvas2DRenderer } from './render/canvas2d';
 import { LabelLayer } from './render/labels';
 import { ColorResolver } from './render/theme';
-import { FLAG_DIM, FLAG_HIDDEN, MIN_RADIUS_PX, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
+import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, screenRadius, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
 import { WebGLRenderer } from './render/webgl';
+import { adjacency } from './seed';
+import { SpatialGrid } from './spatial';
 
 export interface DisplayOptions {
   arrows: boolean;
@@ -26,10 +28,14 @@ export interface ControllerHooks {
   onMenu(index: number, at: { x: number; y: number }, ev: MouseEvent | null): void;
   /** Called when the background is clicked or tapped. */
   onBackground?(): void;
+  /** Called when the layout starts or stops moving. */
+  onSettledChange?(settled: boolean): void;
 }
 
 export interface FrameStats {
   renderer: 'webgl2' | 'canvas2d';
+  /** GPU name reported by WebGL, empty for the 2D canvas. */
+  gpu: string;
   layoutInWorker: boolean;
   frames: number;
   /** Mean and worst main-thread cost of a frame (render plus labels), ms. */
@@ -39,9 +45,23 @@ export interface FrameStats {
   alpha: number;
   settled: boolean;
   zoom: number;
+  /** performance.now() of the first frame drawn with layout positions of the current graph. */
+  firstLayoutFrameAt: number;
+  /** performance.now() when the current graph settled, 0 while moving. */
+  settledAt: number;
+  /** How the current layout started: from the stored layout, partly known positions or fresh. */
+  layoutOrigin: string;
+  /** Share of links drawn in the last frame (level of detail). */
+  linkFraction: number;
+  /** Worst time spent in the renderer's draw calls and in the label layer, ms. */
+  maxRenderMs: number;
+  maxLabelsMs: number;
 }
 
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+const ENTER_MS = 650;
+/** Links are thinned out beyond this many view areas of estimated coverage. */
+const LINK_COVERAGE_BUDGET = 12;
+const DIM_MS = 110;
 
 /**
  * Imperative core of a graph view: owns the canvases, renderer, layout worker, camera and
@@ -60,17 +80,27 @@ export class GraphController {
   private disposed = false;
 
   private model: GraphModel | null = null;
+  /** A model sent to the layout whose first positions have not arrived; the old one stays on screen. */
+  private pending: { model: GraphModel; groups: GroupColoring | null; version: number } | null = null;
   private version = 0;
   private positions: Float32Array<ArrayBufferLike> = new Float32Array(0);
+  private posStamp = 0;
   private radii = new Float32Array(0);
-  private colors = new Uint8Array(0);
+  private enterOrder = new Float32Array(0);
   private flags = new Uint8Array(0);
   private order = new Uint32Array(0);
+  private adj: { start: Uint32Array; list: Uint32Array } = { start: new Uint32Array(1), list: new Uint32Array(0) };
+  private grid = new SpatialGrid();
   private groups: GroupColoring | null = null;
   private display: DisplayOptions = { arrows: false, textFade: 0, nodeSize: 1, linkThickness: 1 };
   private forces: ForceParams | null = null;
-  /** Ids of nodes to emphasize regardless of hover (the local graph's center). */
+  /** The local graph's center, drawn in the accent color. */
   private focusId: string | null = null;
+  /** The active note, drawn with an accent ring. */
+  private selectedId: string | null = null;
+  private selected = -1;
+  /** Dragged nodes stay where they are dropped. */
+  pinOnDrag = true;
 
   private cam: Camera = { x: 0, y: 0, zoom: 1 };
   private camAnim: { from: Camera; to: Camera; start: number; ms: number } | null = null;
@@ -79,9 +109,18 @@ export class GraphController {
   private width = 1;
   private height = 1;
   private dpr = 1;
+  private layoutArea = 1;
+  /** Mean link length in world units, from a sample. */
+  private meanLinkLength = 0;
+  private hoverPairs = new Uint32Array(64);
 
+  /** Node under the pointer, -1 for none. */
   private hover = -1;
-  private emphasized = new Set<number>();
+  /** Node whose neighborhood is highlighted; outlives `hover` while the highlight fades out. */
+  private shown = -1;
+  private dim = 0;
+  private enterStart = 0;
+  private lastFrame = 0;
   private pointers = new Map<number, { x: number; y: number }>();
   private press: { id: number; index: number; x: number; y: number; moved: boolean; button: number; pointerType: string; time: number } | null = null;
   private pan: { x: number; y: number } | null = null;
@@ -94,7 +133,12 @@ export class GraphController {
   private needsFrame = false;
   private alpha = 1;
   private settled = false;
-  private stats = { frames: 0, total: 0, max: 0, labels: 0 };
+  private origin = '';
+  private firstLayoutFrameAt = 0;
+  private settledAt = 0;
+  private lastLinkFraction = 1;
+  private awaitingFirstFrame = false;
+  private stats = { frames: 0, total: 0, max: 0, labels: 0, maxRender: 0, maxLabels: 0 };
   private cleanups: (() => void)[] = [];
 
   constructor(private hooks: ControllerHooks, opts: { forceCanvas2D?: boolean } = {}) {
@@ -209,74 +253,76 @@ export class GraphController {
 
   // ---- data ----
 
-  setModel(model: GraphModel, groups: GroupColoring | null): void {
-    const prev = this.model;
-    const prevPos = this.positions;
+  /**
+   * Shows a new graph. Nodes already on screen keep their positions; the rest are placed by the
+   * layout (from its stored layout when `cacheKey` is given). The current graph stays on screen
+   * until the layout answers, so updates never flash.
+   */
+  setModel(model: GraphModel, groups: GroupColoring | null, opts: { cacheKey?: string } = {}): void {
     const n = model.ids.length;
-    const pos = new Float32Array(n * 2);
-    let placed = 0;
-    const known = new Uint8Array(n);
-    if (prev) {
+    const prev = this.model;
+    const seeds = new Float32Array(n * 2).fill(NaN);
+    const pins = new Float32Array(n * 2).fill(NaN);
+    let known = 0;
+    if (prev && this.positions.length === prev.ids.length * 2) {
       for (let i = 0; i < n; i++) {
         const j = prev.index.get(model.ids[i]);
-        if (j !== undefined && j * 2 < prevPos.length) {
-          pos[i * 2] = prevPos[j * 2];
-          pos[i * 2 + 1] = prevPos[j * 2 + 1];
-          known[i] = 1;
-          placed++;
+        if (j === undefined) continue;
+        seeds[i * 2] = this.positions[j * 2];
+        seeds[i * 2 + 1] = this.positions[j * 2 + 1];
+        if (this.flags[j] & FLAG_PINNED) {
+          pins[i * 2] = seeds[i * 2];
+          pins[i * 2 + 1] = seeds[i * 2 + 1];
         }
+        known++;
       }
     }
-    if (placed) {
-      // Unknown nodes start beside a known neighbor.
-      for (let k = 0; k < model.links.length; k += 2) {
-        for (const [a, b] of [[model.links[k], model.links[k + 1]], [model.links[k + 1], model.links[k]]]) {
-          if (!known[a] && known[b] === 1) {
-            const ang = Math.random() * Math.PI * 2;
-            pos[a * 2] = pos[b * 2] + Math.cos(ang) * 30;
-            pos[a * 2 + 1] = pos[b * 2 + 1] + Math.sin(ang) * 30;
-            known[a] = 2;
-          }
-        }
-      }
-    }
-    // Everything else gets d3's phyllotaxis seed, scaled so first frames are already readable.
-    let s = 0;
-    for (let i = 0; i < n; i++) {
-      if (known[i]) continue;
-      const r = 14 * Math.sqrt(0.5 + s);
-      const a = s * GOLDEN;
-      pos[i * 2] = r * Math.cos(a);
-      pos[i * 2 + 1] = r * Math.sin(a);
-      s++;
-    }
-    if (!prev || placed === 0) this.autoFit = true;
+    const version = ++this.version;
+    this.pending = { model, groups, version };
+    this.settled = false;
+    this.settledAt = 0;
+    if (!prev || known === 0) this.autoFit = true;
+    void this.layoutReady.then(() => {
+      if (this.disposed || this.pending?.version !== version) return;
+      if (this.forces) this.layout?.send({ type: 'forces', params: this.forces });
+      this.layout?.send(
+        { type: 'graph', version, ids: model.ids, links: model.links, seeds: known ? seeds : undefined, pins: known ? pins : undefined, cacheKey: opts.cacheKey },
+        known ? [seeds.buffer, pins.buffer] : [],
+      );
+    });
+  }
+
+  /** Makes the pending model current once its first positions arrive. */
+  private activate(p: { model: GraphModel; groups: GroupColoring | null }, positions: Float32Array): void {
+    const model = p.model;
+    const n = model.ids.length;
+    const wasEmpty = !this.model || this.model.ids.length === 0;
     this.model = model;
-    this.positions = pos;
-    this.groups = groups;
-    this.version++;
+    this.groups = p.groups;
+    this.pending = null;
+    this.positions = positions;
+    this.posStamp++;
     this.flags = new Uint8Array(n);
     this.order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => model.degree[b] - model.degree[a]);
-    this.hover = -1;
-    this.emphasized.clear();
+    this.enterOrder = new Float32Array(n);
+    for (let k = 0; k < n; k++) this.enterOrder[this.order[k]] = n > 1 ? k / (n - 1) : 0;
+    this.adj = adjacency(n, model.links);
+    this.hover = this.shown = -1;
+    this.dim = 0;
+    this.el.classList.remove('is-hovering-node');
     this.press = null;
     this.dragOverride = null;
     this.timelapse = null;
+    this.selected = this.selectedId ? (model.index.get(this.selectedId) ?? -1) : -1;
+    if (wasEmpty) this.enterStart = performance.now();
     this.renderer.setTopology(n, model.links);
     this.restyle();
-    this.renderer.setPositions(pos);
-    this.applyFlags();
-    this.settled = false;
-    const seeds = pos.slice();
-    void this.layoutReady.then(() => {
-      if (this.forces) this.layout?.send({ type: 'forces', params: this.forces });
-      this.layout?.send({ type: 'graph', version: this.version, ids: model.ids, links: model.links, seeds }, [seeds.buffer]);
-    });
-    if (this.autoFit) this.fit(false);
-    this.request();
+    this.renderer.setFlags(this.flags);
+    this.awaitingFirstFrame = true;
   }
 
   setGroups(groups: GroupColoring | null): void {
+    if (this.pending) this.pending.groups = groups;
     this.groups = groups;
     this.recolor();
   }
@@ -298,12 +344,35 @@ export class GraphController {
     this.recolor();
   }
 
+  /** Marks the active note with a ring and keeps its label visible. */
+  setSelected(id: string | null): void {
+    this.selectedId = id;
+    this.selected = id && this.model ? (this.model.index.get(id) ?? -1) : -1;
+    this.request();
+  }
+
+  isPinned(index: number): boolean {
+    return !!(this.flags[index] & FLAG_PINNED);
+  }
+
+  get pinnedCount(): number {
+    let c = 0;
+    for (let i = 0; i < this.flags.length; i++) if (this.flags[i] & FLAG_PINNED) c++;
+    return c;
+  }
+
+  /** Frees one pinned node, or every pinned node with -1. */
+  unpin(index: number): void {
+    this.layout?.send({ type: 'unpin', index });
+  }
+
   private restyle(): void {
     const m = this.model;
     if (!m) return;
     const n = m.ids.length;
-    this.radii = new Float32Array(n);
+    if (this.radii.length !== n) this.radii = new Float32Array(n);
     for (let i = 0; i < n; i++) this.radii[i] = nodeRadius(m.degree[i], this.display.nodeSize) * (m.kinds[i] === NodeKind.Tag ? 0.9 : 1);
+    this.grid = new SpatialGrid();
     this.recolor();
   }
 
@@ -316,25 +385,35 @@ export class GraphController {
     const groupColors = (this.groups?.colors ?? []).map((c) => this.resolver.parse(c));
     const colors = new Uint8Array(n * 4);
     const focus = this.focusId ? m.index.get(this.focusId) : undefined;
+    let maxDeg = 1;
+    for (let i = 0; i < n; i++) if (m.degree[i] > maxDeg) maxDeg = m.degree[i];
+    const logMax = Math.log1p(maxDeg);
+    const tint: Rgba = [0, 0, 0, 1];
     for (let i = 0; i < n; i++) {
       const g = this.groups?.assign[i] ?? -1;
       let c = (g >= 0 && groupColors[g]) || kindColor[m.kinds[i]] || t.note;
       if (i === focus) c = t.accent;
+      else if (g < 0 && m.kinds[i] === NodeKind.Note && maxDeg > 2) {
+        // Hubs lean toward the accent color, so the structure reads at a glance.
+        const k = 0.45 * Math.pow(Math.log1p(m.degree[i]) / logMax, 2);
+        for (let j = 0; j < 3; j++) tint[j] = c[j] + (t.accent[j] - c[j]) * k;
+        tint[3] = c[3];
+        c = tint;
+      }
       colors[i * 4] = Math.round(c[0] * 255);
       colors[i * 4 + 1] = Math.round(c[1] * 255);
       colors[i * 4 + 2] = Math.round(c[2] * 255);
       colors[i * 4 + 3] = Math.round(c[3] * 255);
     }
-    this.colors = colors;
-    this.renderer.setNodeStyle(this.radii, colors);
+    this.renderer.setNodeStyle(this.radii, colors, this.enterOrder);
     this.el.style.setProperty('--gr-resolved-bg', `rgba(${t.bg.map((v, k) => (k < 3 ? Math.round(v * 255) : v)).join(',')})`);
     this.request();
   }
 
-  private applyFlags(): void {
+  /** Recomputes every flag: timelapse visibility, pins and the hovered neighborhood. */
+  private rebuildFlags(pinned?: Uint8Array): void {
     const n = this.flags.length;
     const f = this.flags;
-    const dim = this.hover >= 0;
     const tl = this.timelapse;
     let visible = n;
     if (tl) {
@@ -342,34 +421,106 @@ export class GraphController {
       visible = Math.floor(p * p * n + (p >= 1 ? n : 0));
     }
     for (let i = 0; i < n; i++) {
-      let v = 0;
-      if (dim && i !== this.hover && !this.emphasized.has(i)) v |= FLAG_DIM;
+      let v = pinned ? (pinned[i] ? FLAG_PINNED : 0) : f[i] & FLAG_PINNED;
       if (tl && tl.rank[i] >= visible) v |= FLAG_HIDDEN;
       f[i] = v;
     }
+    this.markNeighbors(this.shown, true);
     this.renderer.setFlags(f);
+    this.posStamp++;
+  }
+
+  private markNeighbors(i: number, on: boolean): void {
+    if (i < 0 || i >= this.flags.length) return;
+    const { start, list } = this.adj;
+    const f = this.flags;
+    for (let k = start[i]; k < start[i + 1]; k++) {
+      const j = list[k];
+      f[j] = on ? f[j] | FLAG_HIGHLIGHT : f[j] & ~FLAG_HIGHLIGHT;
+    }
+  }
+
+  private recycle(buf: Float32Array<ArrayBufferLike>): void {
+    if (this.layout?.inWorker && buf.buffer instanceof ArrayBuffer && buf.buffer.byteLength) this.layout.send({ type: 'recycle', buffer: buf.buffer }, [buf.buffer]);
+    else if (this.layout && !this.layout.inWorker && buf.buffer instanceof ArrayBuffer) this.layout.send({ type: 'recycle', buffer: buf.buffer });
   }
 
   private onTick(t: LayoutTick): void {
+    if (this.pending && t.version === this.pending.version && t.positions.length === this.pending.model.ids.length * 2) {
+      const old = this.positions;
+      this.activate(this.pending, t.positions);
+      this.origin = t.origin ?? '';
+      if (old.length) this.recycle(old);
+    } else if (t.version !== this.version || this.pending || t.positions.length !== this.positions.length) {
+      this.recycle(t.positions);
+      return;
+    } else {
+      const old = this.positions;
+      this.positions = t.positions;
+      this.posStamp++;
+      this.recycle(old);
+    }
     this.alpha = t.alpha;
-    this.settled = t.settled;
-    if (t.version !== this.version || t.positions.length !== this.positions.length) return;
-    this.positions = t.positions;
+    if (t.pinned) this.rebuildFlags(t.pinned);
+    if (t.settled !== this.settled) {
+      this.settled = t.settled;
+      this.settledAt = t.settled ? performance.now() : 0;
+      this.hooks.onSettledChange?.(t.settled);
+    }
     const d = this.dragOverride;
     if (d) {
       this.positions[d.index * 2] = d.x;
       this.positions[d.index * 2 + 1] = d.y;
     }
     this.renderer.setPositions(this.positions);
+    this.layoutArea = this.measureArea();
+    this.meanLinkLength = this.sampleLinkLength();
     if (this.autoFit && !this.camAnim) this.fit(false);
     this.request();
+  }
+
+  private sampleLinkLength(): number {
+    const m = this.model;
+    const p = this.positions;
+    if (!m || !m.linkCount) return 0;
+    const L = m.links;
+    const step = Math.max(1, Math.floor(m.linkCount / 1000));
+    let sum = 0;
+    let count = 0;
+    for (let k = 0; k < m.linkCount; k += step) {
+      const a = L[k * 2];
+      const b = L[k * 2 + 1];
+      sum += Math.hypot(p[a * 2] - p[b * 2], p[a * 2 + 1] - p[b * 2 + 1]);
+      count++;
+    }
+    return sum / count;
+  }
+
+  /** Area of the layout's bounding box, from a sample of nodes. */
+  private measureArea(): number {
+    const p = this.positions;
+    const n = p.length / 2;
+    const step = Math.max(1, Math.floor(n / 400));
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let i = 0; i < n; i += step) {
+      const x = p[i * 2];
+      const y = p[i * 2 + 1];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    return n ? Math.max(1, (x1 - x0) * (y1 - y0)) : 1;
   }
 
   // ---- camera ----
 
   private bounds(): { x0: number; y0: number; x1: number; y1: number } | null {
     const n = this.flags.length;
-    if (!n) return null;
+    if (!n || this.positions.length < n * 2) return null;
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
@@ -391,7 +542,7 @@ export class GraphController {
   fit(animate = true): void {
     const b = this.bounds();
     if (!b) return;
-    const pad = Math.min(80, Math.min(this.width, this.height) * 0.12);
+    const pad = Math.min(80, Math.max(24, Math.min(this.width, this.height) * 0.1));
     const zoom = Math.min(4, Math.max(0.02, Math.min((this.width - pad * 2) / Math.max(1, b.x1 - b.x0), (this.height - pad * 2) / Math.max(1, b.y1 - b.y0))));
     const to = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, zoom };
     if (animate) this.animateTo(to);
@@ -404,7 +555,7 @@ export class GraphController {
     const i = this.model?.index.get(id);
     if (i === undefined) return;
     this.autoFit = false;
-    this.animateTo({ x: this.positions[i * 2], y: this.positions[i * 2 + 1], zoom: Math.max(this.cam.zoom, 1.2) });
+    this.animateTo({ x: this.positions[i * 2], y: this.positions[i * 2 + 1], zoom: Math.max(this.cam.zoom, 1.2) }, 520);
   }
 
   zoomBy(factor: number): void {
@@ -412,7 +563,7 @@ export class GraphController {
     this.zoomAt(this.width / 2, this.height / 2, factor, true);
   }
 
-  private animateTo(to: Camera, ms = 380): void {
+  private animateTo(to: Camera, ms = 420): void {
     this.zoomAnim = null;
     this.camAnim = { from: { ...this.cam }, to, start: performance.now(), ms };
     this.request();
@@ -447,41 +598,40 @@ export class GraphController {
 
   private pick(sx: number, sy: number, touch = false): number {
     const n = this.flags.length;
-    if (!n) return -1;
+    if (!n || this.positions.length < n * 2) return -1;
     const [wx, wy] = this.screenToWorld(sx, sy);
     const z = this.cam.zoom;
     const slop = touch ? 10 : 4;
-    let best = -1;
-    let bestD = Infinity;
     const pos = this.positions;
-    for (let i = 0; i < n; i++) {
-      if (this.flags[i] & FLAG_HIDDEN) continue;
-      const dx = pos[i * 2] - wx;
-      const dy = pos[i * 2 + 1] - wy;
-      const r = Math.max(this.radii[i], MIN_RADIUS_PX / z) + slop / z;
-      const d2 = dx * dx + dy * dy;
-      if (d2 <= r * r && d2 < bestD) {
-        bestD = d2;
-        best = i;
-      }
-    }
-    return best;
+    const flags = this.flags;
+    this.grid.build(pos, this.radii, n, (i) => !!(flags[i] & FLAG_HIDDEN), this.posStamp);
+    const reach = (screenRadius(this.grid.largestRadius, z) + slop) / z;
+    return this.grid.pick(pos, wx, wy, reach, (i) => (screenRadius(this.radii[i], z) + slop) / z);
   }
 
   private setHover(i: number): void {
     if (i === this.hover) return;
     this.hover = i;
-    this.emphasized.clear();
-    const m = this.model;
-    if (i >= 0 && m) {
-      for (let k = 0; k < m.links.length; k += 2) {
-        if (m.links[k] === i) this.emphasized.add(m.links[k + 1]);
-        else if (m.links[k + 1] === i) this.emphasized.add(m.links[k]);
-      }
+    if (i >= 0 && i !== this.shown) {
+      this.markNeighbors(this.shown, false);
+      this.shown = i;
+      this.markNeighbors(i, true);
+      this.renderer.setFlags(this.flags);
+      this.uploadHoverLinks(i);
     }
     this.el.classList.toggle('is-hovering-node', i >= 0);
-    this.applyFlags();
     this.request();
+  }
+
+  private uploadHoverLinks(i: number): void {
+    const { start, list } = this.adj;
+    const count = start[i + 1] - start[i];
+    if (this.hoverPairs.length < count * 2) this.hoverPairs = new Uint32Array(count * 4);
+    for (let k = 0; k < count; k++) {
+      this.hoverPairs[k * 2] = i;
+      this.hoverPairs[k * 2 + 1] = list[start[i] + k];
+    }
+    this.renderer.setHighlightLinks(this.hoverPairs, count);
   }
 
   private local(e: { clientX: number; clientY: number }): [number, number] {
@@ -557,6 +707,7 @@ export class GraphController {
           this.dragOverride = { index: p.index, x: wx, y: wy };
           this.positions[p.index * 2] = wx;
           this.positions[p.index * 2 + 1] = wy;
+          this.posStamp++;
           this.renderer.setPositions(this.positions);
           this.layout?.send({ type: 'drag', index: p.index, x: wx, y: wy });
           this.setHover(p.index);
@@ -597,7 +748,7 @@ export class GraphController {
       this.el.classList.remove('is-panning', 'is-dragging');
       if (!p || p.id !== e.pointerId) return;
       if (this.dragOverride) {
-        this.layout?.send({ type: 'release', index: this.dragOverride.index });
+        this.layout?.send({ type: 'release', index: this.dragOverride.index, pin: this.pinOnDrag && !cancelled });
         this.dragOverride = null;
       }
       if (cancelled || p.moved) {
@@ -686,11 +837,14 @@ export class GraphController {
     if (!this.needsFrame || this.disposed) return;
     this.needsFrame = false;
     const t0 = performance.now();
+    const dt = Math.min(64, this.lastFrame ? t0 - this.lastFrame : 16);
+    this.lastFrame = t0;
     let again = false;
     if (this.camAnim) {
       const a = this.camAnim;
       const p = Math.min(1, (t0 - a.start) / a.ms);
-      const e = 1 - Math.pow(1 - p, 3);
+      // Ease in-out cubic, with zoom interpolated in log space so it feels uniform.
+      const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       const lz = Math.log(a.from.zoom) + (Math.log(a.to.zoom) - Math.log(a.from.zoom)) * e;
       this.cam = { x: a.from.x + (a.to.x - a.from.x) * e, y: a.from.y + (a.to.y - a.from.y) * e, zoom: Math.exp(lz) };
       if (p >= 1) this.camAnim = null;
@@ -706,33 +860,67 @@ export class GraphController {
       else again = true;
     }
     if (this.timelapse) {
-      this.applyFlags();
+      this.rebuildFlags();
       if (performance.now() - this.timelapse.start >= this.timelapse.ms) {
         this.timelapse = null;
-        this.applyFlags();
+        this.rebuildFlags();
       } else again = true;
     }
+    // Hover highlight eases in and out.
+    const target = this.hover >= 0 ? 1 : 0;
+    if (this.dim !== target) {
+      const step = dt / DIM_MS;
+      this.dim = target ? Math.min(1, this.dim + step) : Math.max(0, this.dim - step);
+      if (this.dim === 0 && this.hover < 0 && this.shown >= 0) {
+        this.markNeighbors(this.shown, false);
+        this.shown = -1;
+        this.renderer.setFlags(this.flags);
+      }
+      again = true;
+    }
+    const enter = this.enterStart ? Math.min(1, (t0 - this.enterStart) / ENTER_MS) : 1;
+    if (enter < 1) again = true;
     const m = this.model;
-    const lineWidthPx = this.display.linkThickness * Math.min(1.6, Math.max(0.45, Math.sqrt(this.cam.zoom)));
-    this.renderer.render(this.cam, { arrows: this.display.arrows, lineWidthPx, hover: this.hover, dimming: this.hover >= 0, theme: this.theme });
+    const z = this.cam.zoom;
+    const lineWidthPx = this.display.linkThickness * Math.min(1.6, Math.max(0.45, Math.sqrt(z)));
+    // Fewer links on screen draw stronger; a dense hairball fades so structure shows through.
+    const viewArea = (this.width * this.height) / (z * z);
+    const visibleLinks = (m?.linkCount ?? 0) * Math.min(1, viewArea / this.layoutArea);
+    const linkAlpha = Math.min(1, Math.max(0.22, Math.sqrt(2500 / Math.max(1, visibleLinks))));
+    // Level of detail: estimated link coverage in CSS px against a budget of a few view areas.
+    const diag = Math.hypot(this.width, this.height);
+    const coverage = visibleLinks * Math.min(this.meanLinkLength * z, diag) * (lineWidthPx + 1.5);
+    const linkFraction = coverage > 0 ? Math.min(1, (LINK_COVERAGE_BUDGET * this.width * this.height) / coverage) : 1;
+    const hover = this.shown;
+    this.renderer.render(this.cam, { arrows: this.display.arrows, lineWidthPx, hover, selected: this.selected, dim: easeInOut(this.dim), linkAlpha, linkFraction, enter, theme: this.theme });
+    this.lastLinkFraction = linkFraction;
+    const t1 = performance.now();
+    this.stats.maxRender = Math.max(this.stats.maxRender, t1 - t0);
     this.stats.labels = m
       ? this.labelLayer.render(
           this.cam,
-          { labels: m.labels, order: this.order, positions: this.positions, radii: this.radii, flags: this.flags, hover: this.hover, emphasized: this.emphasized, textFade: this.display.textFade },
+          { labels: m.labels, order: this.order, positions: this.positions, radii: this.radii, flags: this.flags, hover, dim: easeInOut(this.dim), neighbors: this.shown >= 0 ? this.adj.start[this.shown + 1] - this.adj.start[this.shown] : 0, selected: this.selected, textFade: this.display.textFade, enter },
           this.theme,
         )
       : 0;
-    const dt = performance.now() - t0;
+    if (this.awaitingFirstFrame) {
+      this.awaitingFirstFrame = false;
+      this.firstLayoutFrameAt = performance.now();
+    }
+    const cost = performance.now() - t0;
+    this.stats.maxLabels = Math.max(this.stats.maxLabels, performance.now() - t1);
     this.stats.frames++;
-    this.stats.total += dt;
-    this.stats.max = Math.max(this.stats.max, dt);
+    this.stats.total += cost;
+    this.stats.max = Math.max(this.stats.max, cost);
     if (again) this.request();
+    else this.lastFrame = 0;
   }
 
   getStats(reset = false): FrameStats {
     const s = this.stats;
     const out: FrameStats = {
       renderer: this.renderer.kind,
+      gpu: this.renderer instanceof WebGLRenderer ? this.renderer.gpu : '',
       layoutInWorker: this.layout?.inWorker ?? false,
       frames: s.frames,
       meanFrameMs: s.frames ? s.total / s.frames : 0,
@@ -741,8 +929,14 @@ export class GraphController {
       alpha: this.alpha,
       settled: this.settled,
       zoom: this.cam.zoom,
+      firstLayoutFrameAt: this.firstLayoutFrameAt,
+      settledAt: this.settledAt,
+      layoutOrigin: this.origin,
+      linkFraction: this.lastLinkFraction,
+      maxRenderMs: s.maxRender,
+      maxLabelsMs: s.maxLabels,
     };
-    if (reset) this.stats = { frames: 0, total: 0, max: 0, labels: s.labels };
+    if (reset) this.stats = { frames: 0, total: 0, max: 0, labels: s.labels, maxRender: 0, maxLabels: 0 };
     return out;
   }
 
@@ -773,5 +967,12 @@ export class GraphController {
     this.renderer.dispose();
     this.resolver.dispose();
     this.el.remove();
+    this.model = this.pending = null;
+    this.positions = new Float32Array(0);
+    this.grid = new SpatialGrid();
   }
+}
+
+function easeInOut(t: number): number {
+  return t * t * (3 - 2 * t);
 }
