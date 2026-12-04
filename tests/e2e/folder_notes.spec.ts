@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
-import { activeFile, boot, editor, exists, mod, read, seed } from './qa_helpers';
+import { activeFile, boot, editor, exists, mod, read, runCommand, seed } from './qa_helpers';
 import { pickTheme } from './skin_acceptance_support';
 
 const folderRow = (page: Page, path: string) => page.locator(`.fx-list .vlist-row .fx-row[data-path="${path}"]`);
@@ -189,3 +189,91 @@ test('shows the folder marker and keyboard focus in every skin and scheme', asyn
     }
   }
 });
+
+test('exports folder preview links as encoded relative URLs', async ({ app: page }) => {
+  await start(page);
+  await seed(page, { 'javascript:alert(1)/1': '', 'Folder export.md': '![[javascript:alert(1)/]]\n' });
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Folder export.md', { state: { mode: 'reading' } }));
+  const preview = page.locator('.md-reading:visible .md-folder-children a');
+  await expect(preview).toHaveAttribute('href', './javascript%3Aalert(1)/1');
+  const downloaded = page.waitForEvent('download');
+  await runCommand(page, 'Export: Download this note as HTML');
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe('Folder export.html');
+  const stream = await download.createReadStream();
+  let html = '';
+  for await (const chunk of stream) html += chunk.toString();
+  const link = await page.evaluate((html) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const a = doc.querySelector<HTMLAnchorElement>('.md-folder-children a')!;
+    const href = a.getAttribute('href')!;
+    return { href, path: a.dataset.href, protocol: new URL(href, 'file:///export/Folder.html').protocol };
+  }, html);
+  expect(link).toEqual({ href: './javascript%3Aalert(1)/1', path: 'javascript:alert(1)/1', protocol: 'file:' });
+});
+
+test('keeps a moved relative folder link attached to its original folder', async ({ app: page }) => {
+  await start(page);
+  await seed(page, { 'Area/Projects/Projects.md': 'Nested overview.\n', 'Area/Sub/Source.md': '[[../Projects/]]\n' });
+  await folderRow(page, 'Area').getByRole('button', { name: 'Expand Area' }).click();
+  await folderRow(page, 'Area/Sub').getByRole('button', { name: 'Expand Sub' }).click();
+  await folderRow(page, 'Area/Sub/Source.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to...', exact: true }).click();
+  await page.locator('.suggest-input').fill('Area');
+  await page.locator('.suggest-item').filter({ hasText: /^Area$/ }).click();
+  await expect.poll(() => read(page, 'Area/Source.md')).toBe('[[./Projects/]]\n');
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Area/Source.md', { state: { mode: 'reading' } }));
+  await page.locator('.md-reading:visible [data-href="./Projects/"]').click();
+  await expect.poll(() => activeFile(page)).toBe('Area/Projects/Projects.md');
+});
+
+test('inserts an unambiguous relative folder link through completion', async ({ app: page }) => {
+  await start(page);
+  await seed(page, { 'Area/Projects/Projects.md': 'Nested overview.\n', 'Area/Source.md': '\n' });
+  await page.evaluate(() => {
+    window.__tessera!.settings.set('files', 'newLinkFormat', 'relative');
+    return window.__tessera!.workspace.openFile('Area/Source.md');
+  });
+  await editor(page).click();
+  await page.keyboard.type('[[Projects', { delay: 60 });
+  const folder = page.locator('.cm-tooltip-autocomplete li')
+    .filter({ has: page.locator('.md-icon-folder') })
+    .filter({ has: page.locator('.cm-completionDetail', { hasText: /^Area$/ }) });
+  await folder.click();
+  await expect(editor(page)).toContainText('[[./Projects/]]');
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.workspace.activeEditor()!.save!();
+    await app.workspace.openFile('Area/Source.md', { state: { mode: 'reading' } });
+  });
+  await page.locator('.md-reading:visible [data-href="./Projects/"]').click();
+  await expect.poll(() => activeFile(page)).toBe('Area/Projects/Projects.md');
+});
+
+for (const mode of ['live', 'reading'] as const) {
+  test(`edits the attached folder note from an embed in ${mode} mode`, async ({ app: page }) => {
+    await start(page);
+    const host = '# Folder embed\n\n![[Projects/]]\n\nAfter.\n';
+    await seed(page, { 'Folder embed.md': host });
+    await page.evaluate((mode) => window.__tessera!.workspace.openFile('Folder embed.md', { state: { mode } }), mode);
+    const embed = page.locator('.internal-embed.mod-note:visible').first();
+    await expect(embed).toContainText('A folder overview for the observatory.');
+    await embed.hover();
+    await embed.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editing = page.locator('.lp-embed.is-editing .cm-content');
+    await expect(editing).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeEditor()?.path)).toBe('Projects/Projects.md');
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('Added through the folder embed.');
+    await page.evaluate(async () => {
+      const pending: Promise<unknown>[] = [];
+      window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
+      await Promise.all(pending);
+    });
+    expect(await read(page, 'Projects/Projects.md')).toContain('Added through the folder embed.');
+    expect(await read(page, 'Folder embed.md')).toBe(host);
+    await page.locator('.lp-embed.is-editing').getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.locator('.lp-embed.is-editing')).toHaveCount(0);
+    await expect(page.locator('.internal-embed.mod-note:visible').first()).toContainText('Added through the folder embed.');
+  });
+}

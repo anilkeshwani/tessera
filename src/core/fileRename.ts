@@ -42,9 +42,11 @@ function newLinkpath(
 ): string {
   const written = ref.path.replace(/\\/g, '/');
   if (written.endsWith('/')) {
-    const target = written.startsWith('./') || written.startsWith('../')
-      ? relativePath(dirname(newSource), newTarget) : newTarget;
-    return (written.startsWith('/') ? '/' : written.startsWith('./') && !target.startsWith('../') ? './' : '') + target + '/';
+    if (written.startsWith('./') || written.startsWith('../')) {
+      const target = relativePath(dirname(newSource), newTarget + '/');
+      return target.startsWith('../') ? target : './' + target;
+    }
+    return (written.startsWith('/') ? '/' : '') + newTarget + '/';
   }
   const keepMd = !isMarkdown(newTarget) || /\.(md|markdown)$/i.test(written);
   const strip = (p: string) => (keepMd ? p : stripExt(p));
@@ -192,7 +194,10 @@ export async function renameFile(app: Pick<App, 'vault' | 'metadata' | 'settings
       const newTarget = moved.get(target) ?? target;
       if (metadata.resolve(ref.path, source) === newTarget) continue;
       let lp = newLinkpath(ref, oldSource, target, source, newTarget, (l, s) => metadata.resolve(l, s));
-      if (vault.get(newTarget)?.isFolder && metadata.resolve(lp, source) !== newTarget) lp += '/';
+      if (vault.get(newTarget)?.isFolder && metadata.resolve(lp, source) !== newTarget) {
+        lp = '/' + newTarget + '/';
+        if (metadata.resolve(lp, source) !== newTarget) throw new Error(`Could not update folder link to "${newTarget}".`);
+      }
       const e = linkEdit(ref, lp);
       if (e && e.from !== e.to) edits.push({ ref, ...e });
     }

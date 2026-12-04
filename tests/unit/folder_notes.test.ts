@@ -99,6 +99,23 @@ describe('folder links', () => {
     expect(metadata.generateLink('Projects', 'Area/Source.md')).toBe('[Projects](../Projects/)');
     expect(metadata.generateLink('Projects', 'Projects/Source.md')).toBe('[Projects](./)');
   });
+
+  it.each([
+    ['Area/Source.md', 'Area/Projects', './Projects/'],
+    ['Area/Source.md', 'Area/Projects/Child', './Projects/Child/'],
+    ['Area/Projects/Source.md', 'Area/Projects', './'],
+    ['Area/Sub/Source.md', 'Area/Projects', '../Projects/'],
+  ])('generates a relative folder link from %s to %s that resolves back to its target', async (source, target, path) => {
+    const { metadata, settings } = await setup({
+      'Projects/Plan.md': '', 'Projects/Child/Plan.md': '',
+      'Area/Projects/Plan.md': '', 'Area/Projects/Child/Plan.md': '', [source]: '',
+    });
+    settings.set('files', 'newLinkFormat', 'relative');
+    expect(metadata.generateLink(target, source, '#Overview', 'Work')).toBe(`[[${path}#Overview|Work]]`);
+    expect(metadata.resolve(path, source)).toBe(target);
+    settings.set('files', 'useWikilinks', false);
+    expect(metadata.generateLink(target, source, '#Overview', 'Work')).toBe(`[Work](${path}#Overview)`);
+  });
 });
 
 describe('folder notes', () => {

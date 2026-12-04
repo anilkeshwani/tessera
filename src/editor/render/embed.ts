@@ -6,6 +6,7 @@ import { openDocs } from '@/editor/doc/openDocs';
 import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
 import { lucideIcon } from './icons';
 import { watchImageErrors } from './images';
+import { getMarkdownIt } from './markdown';
 import { renderMarkdown } from './render';
 import type { RenderHandle } from './types';
 
@@ -80,7 +81,8 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
           const item = el(doc, 'li');
           const link = el(doc, 'a', 'internal-link', entry.isFolder ? `${entry.name}/` : entry.stem);
           const href = entry.path + (entry.isFolder ? '/' : '');
-          link.setAttribute('href', href);
+          const url = './' + href.split('/').map(encodeURIComponent).join('/');
+          if (getMarkdownIt({ breaks: !app.settings.store.editor.strictLineBreaks }).validateLink(url)) link.setAttribute('href', url);
           link.dataset.href = href;
           if (!opts.static) openOnClick(app, link, href, sourcePath);
           item.append(link);
