@@ -6,9 +6,10 @@ export interface TableModel {
   rows: string[][];
   /** Leading whitespace or blockquote prefix of every line, e.g. "" or "> ". */
   prefix: string;
+  format?: { original: string; delimiters: string[]; prefixes: string[]; lineBreak: string; tail: string; edited?: boolean };
 }
 
-const PREFIX_RE = /^[ \t]*(?:>[ \t]?)*/;
+const PREFIX_RE = /^[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|\d+[.)])[ \t]+)?/;
 const DELIMITER_CELL_RE = /^:?-+:?$/;
 
 /** Splits on unescaped pipes. `\|` stays in the cell text so `[[Note\|alias]]` survives a round trip. */
@@ -68,7 +69,7 @@ export function parseTable(text: string): TableModel | null {
     .map(stripPrefix)
     .filter((l) => l.trim() !== '')
     .map((l) => fit(splitRow(l), cols, () => ''));
-  return { header, aligns, rows, prefix };
+  return { header, aligns, rows, prefix, format: { original: text, delimiters: delimiter, prefixes: lines.map(l => PREFIX_RE.exec(l)![0]), lineBreak: text.includes('\r\n') ? '\r\n' : '\n', tail: /(?:\r?\n)+$/.exec(text)?.[0] ?? '' } };
 }
 
 function charWidth(cp: number): number {
@@ -98,9 +99,14 @@ function charWidth(cp: number): number {
   return 1;
 }
 
-function displayWidth(s: string): number {
+export function displayWidth(s: string): number {
+  // Grapheme clusters keep joined emoji and combining marks in one display column group.
+  if (!/[^\x00-\x7f]/.test(s)) return s.length;
   let w = 0;
-  for (const ch of s) w += charWidth(ch.codePointAt(0)!);
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)) {
+    if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(segment)) w += 2;
+    else for (const ch of segment) w += /\p{Mark}/u.test(ch) ? 0 : charWidth(ch.codePointAt(0)!);
+  }
   return w;
 }
 
@@ -121,16 +127,23 @@ function delimiterCell(width: number, align: Align): string {
   return '-'.repeat(width);
 }
 
-export function serializeTable(m: TableModel): string {
+export function serializeTable(m: TableModel, options: { align?: boolean; force?: boolean } = {}): string {
+  if (m.format && !m.format.edited && !options.force) return m.format.original;
   const t = normalize(m);
-  const clean = (c: string) => c.replace(/\r\n?|\n/g, ' ');
-  const header = t.header.map(clean);
-  const rows = t.rows.map((r) => r.map(clean));
-  // Three is the shortest delimiter that every alignment form fits in.
-  const widths = header.map((h, c) => Math.max(3, displayWidth(h), ...rows.map((r) => displayWidth(r[c]))));
-  const line = (cells: string[]) => t.prefix + '| ' + cells.map((c, i) => padCell(c, widths[i], t.aligns[i])).join(' | ') + ' |';
-  const delimiter = t.prefix + '| ' + widths.map((w, i) => delimiterCell(w, t.aligns[i])).join(' | ') + ' |';
-  return [line(header), delimiter, ...rows.map(line)].join('\n');
+  const header = t.header.map(sanitizeCell);
+  const rows = t.rows.map(r => r.map(sanitizeCell));
+  const widths = header.map((h, i) => Math.max(3, displayWidth(h), t.format?.delimiters[i]?.length ?? 0));
+  if (options.align !== false) for (const row of rows) row.forEach((c, i) => widths[i] = Math.max(widths[i], displayWidth(c)));
+  const continuation = t.prefix.replace(/(?:[-+*]|\d+[.)])[ \t]+$/, m => ' '.repeat(m.length));
+  const prefix = (i: number) => t.format?.prefixes[i] ?? (i ? continuation : t.prefix);
+  const line = (cells: string[], i: number) => prefix(i) + '| ' + cells.map((c, j) => options.align === false ? c : padCell(c, widths[j], t.aligns[j])).join(' | ') + ' |';
+  const delimiter = prefix(1) + '| ' + widths.map((w, i) => {
+    const old = t.format?.delimiters[i];
+    const same = old && (old.startsWith(':') ? old.endsWith(':') ? 'center' : 'left' : old.endsWith(':') ? 'right' : null) === t.aligns[i];
+    const d = same ? old : delimiterCell(t.format || options.align === false ? 3 : w, t.aligns[i]);
+    return options.align === false ? d : d.padEnd(Math.max(w, d.length));
+  }).join(' | ') + ' |';
+  return [line(header, 0), delimiter, ...rows.map((r, i) => line(r, i + 2))].join(t.format?.lineBreak ?? '\n') + (t.format?.tail ?? '');
 }
 
 export function normalize(m: TableModel): TableModel {
@@ -140,6 +153,7 @@ export function normalize(m: TableModel): TableModel {
     aligns: fit(m.aligns, cols, () => null as Align),
     rows: m.rows.map((r) => fit(r, cols, () => '')),
     prefix: m.prefix,
+    ...(m.format ? { format: { ...m.format, edited: true } } : {}),
   };
 }
 
@@ -181,6 +195,7 @@ export function insertColumn(m: TableModel, index: number): TableModel {
     header: add(t.header, ''),
     aligns: add<Align>(t.aligns, null),
     rows: t.rows.map((r) => add(r, '')),
+    ...(t.format ? { format: { ...t.format, delimiters: add(t.format.delimiters, '---') } } : {}),
   };
 }
 
@@ -188,7 +203,7 @@ export function deleteColumn(m: TableModel, index: number): TableModel {
   const t = normalize(m);
   if (t.header.length <= 1) return t;
   const drop = <T>(arr: T[]) => arr.filter((_, i) => i !== index);
-  return { ...t, header: drop(t.header), aligns: drop(t.aligns), rows: t.rows.map(drop) };
+  return { ...t, header: drop(t.header), aligns: drop(t.aligns), rows: t.rows.map(drop), ...(t.format ? { format: { ...t.format, delimiters: drop(t.format.delimiters) } } : {}) };
 }
 
 export function moveColumn(m: TableModel, from: number, to: number): TableModel {
@@ -198,6 +213,7 @@ export function moveColumn(m: TableModel, from: number, to: number): TableModel 
     header: move(t.header, from, to),
     aligns: move(t.aligns, from, to),
     rows: t.rows.map((r) => move(r, from, to)),
+    ...(t.format ? { format: { ...t.format, delimiters: move(t.format.delimiters, from, to) } } : {}),
   };
 }
 
@@ -207,7 +223,7 @@ export function setAlign(m: TableModel, col: number, align: Align): TableModel {
   return { ...t, aligns: t.aligns.map((a, i) => (i === col ? align : a)) };
 }
 
-function sanitizeCell(text: string): string {
+export function sanitizeCell(text: string): string {
   const flat = text.replace(/\r\n?|\n/g, ' ');
   let out = '';
   for (let i = 0; i < flat.length; i++) {
@@ -223,8 +239,8 @@ function sanitizeCell(text: string): string {
 }
 
 export function setCell(m: TableModel, row: number, col: number, text: string): TableModel {
-  const t = normalize(m);
-  if (col < 0 || col >= t.header.length || row < -1 || row >= t.rows.length) return t;
+  if (col < 0 || col >= m.header.length || row < -1 || row >= m.rows.length) return m;
+  const t = { ...m, ...(m.format ? { format: { ...m.format, edited: true } } : {}) };
   const value = sanitizeCell(text);
   const put = (cells: string[]) => cells.map((c, i) => (i === col ? value : c));
   if (row === -1) return { ...t, header: put(t.header) };
@@ -235,12 +251,16 @@ export function sortByColumn(m: TableModel, col: number, dir: 'asc' | 'desc'): T
   const t = normalize(m);
   if (col < 0 || col >= t.header.length) return t;
   const sign = dir === 'asc' ? 1 : -1;
+  const numeric = (s: string) => /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s.trim()) ? Number(s) : null;
+  const date = (s: string) => /^(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})(?:[T ].*)?$/.test(s) ? Date.parse(s) : NaN;
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   // Empty cells sort last in both directions so blank rows never lead the table.
   const rows = t.rows.slice().sort((a, b) => {
     const x = a[col];
     const y = b[col];
     if (x === '' || y === '') return x === y ? 0 : x === '' ? 1 : -1;
-    return sign * x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' });
+    const nx = numeric(x), ny = numeric(y), dx = date(x), dy = date(y);
+    return sign * (nx !== null && ny !== null ? nx - ny : Number.isFinite(dx) && Number.isFinite(dy) ? dx - dy : collator.compare(x, y));
   });
   return { ...t, rows };
 }

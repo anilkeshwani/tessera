@@ -15,9 +15,6 @@ vi.mock('@/editor/deps', () => ({
   updateFrontmatter: () => undefined,
 }));
 
-// happy-dom drops anchors inside DOMPurify; the sanitizer is covered by the browser tests.
-vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
-
 const TABLE = '| Link | Note |\n| --- | --- |\n| [[Markdown cheat sheet\\|cheat]] | a |\n| [[Glossary#Terms\\|terms]] | b |\n';
 
 describe('escaped pipes in table wikilinks', () => {

@@ -12,7 +12,7 @@ export default function EditorTab(props: { app: App }) {
   const e = () => s.store.editor;
   const toggle = (key: EditorKey, name: string, desc?: string) => (
     <Pref app={app} group="editor" key={key} name={name} description={desc}>
-      <Toggle value={e()[key] as boolean} onChange={(v) => s.set('editor', key, v as never)} label={name} />
+      <Toggle value={(key === 'renderTables' || key === 'alignTableSource' ? e()[key] !== false : e()[key]) as boolean} onChange={(v) => s.set('editor', key, v as never)} label={name} />
     </Pref>
   );
   return (
@@ -43,6 +43,8 @@ export default function EditorTab(props: { app: App }) {
       {toggle('lineNumbers', 'Line numbers')}
       {toggle('showIndentGuides', 'Indentation guides', 'Draw a vertical guide for each indent level.')}
       {toggle('backlinksInDocument', 'Backlinks in document', 'Show the notes that link here at the bottom of each note.')}
+      {toggle('renderTables', 'Render tables in live preview')}
+      {toggle('alignTableSource', 'Align table source', 'Pad edited table columns in Markdown.')}
       {toggle('editEmbedsInPlace', 'Edit embedded notes in place', 'Click an embedded note, heading or block in live preview to edit it where it appears.')}
       {toggle('foldHeadings', 'Fold headings', 'Show fold arrows beside headings.')}
       {toggle('foldIndent', 'Fold indented lines', 'Show fold arrows beside lines with indented children.')}

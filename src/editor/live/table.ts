@@ -1,288 +1,536 @@
-import { openExternalUrl } from '@/core/urls';
-import { WidgetType, type EditorView } from '@codemirror/view';
-import MarkdownIt from 'markdown-it';
-import DOMPurify from 'dompurify';
-import {
-  deleteColumn, deleteRow, insertColumn, insertRow, moveColumn, moveRow, parseTable, serializeTable, setAlign, setCell, sortByColumn,
-  type Align, type TableModel,
-} from '../logic/tableModel';
-import { parseWikilinkInner, wikilinkDisplay } from '../syntax/patterns';
-import { lucideIcon } from '../render/icons';
-import { renderMath } from '../render/math';
-import { mathPlugin } from '../render/plugins/math';
-import { ctxOf } from './context';
+/**
+ * Public seam: new TableWidget(tableSource) takes complete source lines, including list/quote prefixes.
+ * Replace from the first line's start through the Table node's end. Edits dispatch CodeMirror
+ * document changes at view.posAtDOM(widget); no caller-owned state is required.
+ */
+import { WidgetType, EditorView, keymap } from '@codemirror/view';
+import { EditorState, EditorSelection, Prec, Transaction } from '@codemirror/state';
+import { defaultKeymap, isolateHistory, undo, redo } from '@codemirror/commands';
+import { autocompletion, completionKeymap, completionStatus, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import type { App } from '@/core/app';
 import type { MenuItem } from '@/ui/api';
+import { openExternalUrl } from '@/core/urls';
+import { deleteColumn, deleteRow, insertColumn, insertRow, moveColumn, moveRow, parseTable, serializeTable, setAlign, setCell, sortByColumn, sanitizeCell, type TableModel } from '../logic/tableModel';
+import { markdownSupport } from '../cm/language';
+import { markdownHighlighting } from '../cm/highlight';
+import { editorCompletionSources } from '../complete/sources';
+import { footnoteNumbers } from './footnoteNumbers';
+import { ctxOf, liveContext } from './context';
+import { renderMath } from '../render/math';
+import { cellRenderer } from './tableInline';
+import { clipboardCells, cellsToMarkdown, cellsToTSV, pasteRange } from './tableClipboard';
+import { tableViewState, saveTableView, tableFingerprint, type TableViewState } from './tableViews';
+import { setTableRaw } from './tableState';
+import './table.css';
+export { renderCellHtml } from './tableInline';
 
-let inlineMd: MarkdownIt | null = null;
+export const tableActions = [
+  ['row-before', 'Insert row above'], ['row-after', 'Insert row below'], ['row-duplicate', 'Duplicate row'], ['row-delete', 'Delete row'],
+  ['row-up', 'Move row up'], ['row-down', 'Move row down'], ['row-select', 'Select row'],
+  ['column-before', 'Insert column left'], ['column-after', 'Insert column right'], ['column-duplicate', 'Duplicate column'], ['column-delete', 'Delete column'],
+  ['column-left', 'Move column left'], ['column-right', 'Move column right'], ['column-select', 'Select column'],
+  ['sort-asc', 'Sort ascending'], ['sort-desc', 'Sort descending'], ['align-left', 'Align left'], ['align-center', 'Align center'], ['align-right', 'Align right'],
+  ['copy-tsv', 'Copy range as tab-separated text'], ['copy-markdown', 'Copy range as Markdown'], ['paste', 'Paste range'],
+  ['fit', 'Fit column to content'], ['reset-widths', 'Reset widths'], ['sticky', 'Keep first column visible'], ['raw', 'Edit as Markdown'],
+] as const;
+export type TableAction = typeof tableActions[number][0];
+type Cell = { row: number; col: number };
+interface TableElement extends HTMLElement { tableController?: TableController }
+const tableMetric = (name: string): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--table-${name}`)) || 1;
 
-/** Inline Markdown of a cell as sanitized HTML, with wikilinks shown as link text. */
-export function renderCellHtml(text: string): string {
-  inlineMd ??= new MarkdownIt({ html: false, linkify: true }).use(mathPlugin);
-  const withLinks = text.replace(/(!?)\[\[([^\]]+)\]\]/g, (_m, bang: string, inner: string) => {
-    const p = parseWikilinkInner(inner.replace(/\\\|/g, '|'));
-    const shown = bang ? `🖼 ${p.alias ?? p.path}` : wikilinkDisplay(p);
-    return `<a class="internal-link" data-href="${p.linktext.replace(/"/g, '&quot;')}">${shown.replace(/</g, '&lt;')}</a>`;
-  });
-  const html = inlineMd.renderInline(withLinks.replace(/==([^=]+)==/g, '<mark>$1</mark>'));
-  // markdown-it escaped the anchors and marks we produced; restore those two constructs only.
-  const restored = html
-    .replace(/&lt;a class=&quot;internal-link&quot; data-href=&quot;(.*?)&quot;&gt;(.*?)&lt;\/a&gt;/g, '<a class="internal-link" data-href="$1">$2</a>')
-    .replace(/&lt;mark&gt;(.*?)&lt;\/mark&gt;/g, '<mark>$1</mark>');
-  return DOMPurify.sanitize(restored, { ALLOWED_ATTR: ['class', 'data-href', 'data-tex', 'href', 'title'] });
+export interface TableHost {
+  app: App | null;
+  path(): string;
+  position(): number;
+  write(from: number, to: number, insert: string, action: boolean): void;
+  leave(before?: boolean): void;
+  raw(): void;
+  measure(): void;
+  view?: EditorView;
+  reading?: boolean;
+  footnotes?: ReadonlyMap<string, number>;
 }
 
-/** Typesets the `$tex$` spans of a cell and tells CodeMirror the widget height changed. */
-function typesetCell(cell: HTMLElement, view: EditorView): void {
-  for (const m of cell.querySelectorAll<HTMLElement>('.md-math[data-tex]')) void renderMath(m.dataset.tex ?? '', m, false).then(() => view.requestMeasure());
+export function tableControllerFor(view: EditorView): TableController | undefined {
+  return (view.dom.querySelector<TableElement>('.lp-table-widget[data-active="true"]') ?? view.dom.querySelector<TableElement>('.lp-table-widget'))?.tableController;
 }
 
-interface TableController {
-  text: string;
-  model: TableModel;
-  render(): void;
-}
-
-const CTL = new WeakMap<HTMLElement, TableController>();
-
-/** Editable table shown in place of GFM table source in live preview. */
 export class TableWidget extends WidgetType {
-  constructor(readonly text: string) {
-    super();
-  }
-
-  eq(other: TableWidget): boolean {
-    return other.text === this.text;
-  }
-
-  get estimatedHeight(): number {
-    return (this.text.split('\n').length - 1) * 36 + 8;
-  }
-
-  updateDOM(dom: HTMLElement): boolean {
-    const ctl = CTL.get(dom);
-    if (!ctl) return false;
-    const model = parseTable(this.text);
-    if (!model) return false;
-    const before = ctl.model;
-    ctl.text = this.text;
-    ctl.model = model;
-    const editing = dom.contains(document.activeElement);
-    const sameShape = before.rows.length === model.rows.length && before.header.length === model.header.length && before.aligns.join() === model.aligns.join();
-    // Our own cell edits already show in the DOM; re-rendering would kill the caret.
-    if (!(editing && sameShape)) ctl.render();
-    return true;
-  }
-
+  constructor(readonly text: string) { super(); }
+  eq(other: TableWidget): boolean { return other.text === this.text; }
+  get estimatedHeight(): number { return -1; }
+  updateDOM(dom: TableElement): boolean { return dom.tableController?.update(this.text) ?? false; }
   toDOM(view: EditorView): HTMLElement {
-    const wrap = document.createElement('div');
-    wrap.className = 'lp-table-widget';
-    const scroller = wrap.appendChild(document.createElement('div'));
-    scroller.className = 'lp-table-scroll';
-    const table = scroller.appendChild(document.createElement('table'));
-    table.className = 'lp-table';
-    const ctl: TableController = { text: this.text, model: parseTable(this.text) ?? { header: [''], aligns: [null], rows: [], prefix: '' }, render: () => {} };
-    CTL.set(wrap, ctl);
+    let ctl: TableController;
+    const host: TableHost = {
+      app: ctxOf(view.state).app, path: () => ctxOf(view.state).path(), position: () => view.posAtDOM(ctl.wrap), view,
+      write: (from, to, insert, action) => view.dispatch({ changes: { from: host.position() + from, to: host.position() + to, insert }, userEvent: action ? 'input.table.action' : 'input.table', annotations: action ? isolateHistory.of('full') : undefined }),
+      measure: () => view.requestMeasure(),
+      raw: () => { const pos = host.position(); view.dispatch({ selection: { anchor: pos }, effects: setTableRaw.of(pos) }); view.focus(); },
+      leave: before => {
+        const end = host.position() + ctl.text.length;
+        view.dispatch({ selection: { anchor: before ? Math.max(0, host.position() - 1) : Math.min(end + 1, view.state.doc.length) } }); view.focus();
+      },
+    };
+    ctl = new TableController(this.text, host);
+    return ctl.wrap;
+  }
+  destroy(dom: TableElement): void { dom.tableController?.destroy(); }
+  ignoreEvent(): boolean { return true; }
+}
 
-    const commit = (model: TableModel, focus?: { row: number; col: number; atEnd?: boolean | 'all' }) => {
-      const from = view.posAtDOM(wrap);
-      const to = from + ctl.text.length;
-      const next = serializeTable(model);
-      ctl.model = model;
-      if (next !== ctl.text) {
-        ctl.text = next;
-        view.dispatch({ changes: { from, to, insert: next }, userEvent: 'input.table' });
+export class TableController {
+  readonly wrap: TableElement = document.createElement('div');
+  readonly scroller = document.createElement('div');
+  readonly table = document.createElement('table');
+  private body = document.createElement('tbody');
+  private status = document.createElement('span');
+  model: TableModel;
+  private renderInline = cellRenderer(label => this.host.view?.state.field(footnoteNumbers, false)?.byLabel.get(label) ?? (this.host.footnotes?.has(label) ? this.host.footnotes.get(label)! + 1 : undefined));
+  private active: Cell = { row: -1, col: 0 };
+  private anchor: Cell | null = null;
+  private editor: EditorView | null = null;
+  private editing: Cell | null = null;
+  private syncing = false;
+  private dead = false;
+  private dirty = false;
+  private start = 0;
+  private rowHeight = tableMetric('cell-height');
+  private windowSize = Math.ceil(tableMetric('scroll-height') / this.rowHeight) + 4;
+  private defaultWidth = tableMetric('column-width');
+  private minWidth = tableMetric('min-column-width');
+  private maxWidth = tableMetric('max-column-width');
+  private rowHeights = new Map<number, number>();
+  private resizeObserver: ResizeObserver | null = null;
+  private topSpacer: HTMLElement | null = null;
+  private bottomSpacer: HTMLElement | null = null;
+  private frame = 0;
+  private widths: TableViewState;
+  private offSettings: (() => void) | undefined;
+  private dragging: { kind: 'row' | 'column'; at: number } | null = null;
+  private selecting = false;
+  private resizing: { col: number; x: number; width: number; button: HTMLElement } | null = null;
+
+  constructor(public text: string, readonly host: TableHost) {
+    this.model = parseTable(text)!;
+    this.wrap.className = 'lp-table-widget'; this.wrap.tableController = this;
+    this.widths = tableViewState(host.app, host.path(), 0, this.model.header);
+    this.scroller.className = 'lp-table-scroll'; this.scroller.tabIndex = -1;
+    this.table.className = 'lp-table'; this.table.setAttribute('role', 'grid'); this.table.setAttribute('aria-label', 'Markdown table');
+    this.table.setAttribute('aria-multiselectable', 'true');
+    this.status.className = 'lp-table-status'; this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite');
+    const bar = this.wrap.appendChild(document.createElement('div')); bar.className = 'lp-table-toolbar';
+    if (!host.reading) {
+      bar.append(this.button('Add row', () => this.act('row-after', { row: this.model.rows.length - 1, col: 0 })), this.button('Add column', () => this.act('column-after', { row: -1, col: this.model.header.length - 1 })), this.button('Edit as Markdown', () => this.act('raw')));
+    }
+    bar.append(this.button('Table actions', e => this.menu(e)), this.status);
+    this.wrap.append(this.scroller); this.scroller.append(this.table);
+    this.scroller.addEventListener('scroll', this.scroll);
+    this.wrap.addEventListener('keydown', this.keydown);
+    this.wrap.addEventListener('copy', this.copy);
+    this.wrap.addEventListener('paste', this.paste);
+    this.wrap.addEventListener('focusout', () => queueMicrotask(() => { if (!this.dead && this.editor && !this.editor.hasFocus) this.finish(); }));
+    this.wrap.addEventListener('pointerup', this.pointerUp);
+    this.wrap.addEventListener('pointercancel', this.pointerUp);
+    this.wrap.addEventListener('pointermove', this.pointerMove);
+    this.offSettings = host.app?.settings.onChange?.(() => {
+      if (!this.wrap.isConnected) return;
+      const next = tableViewState(host.app, host.path(), host.position(), this.model.header);
+      if (JSON.stringify(next.widths) !== JSON.stringify(this.widths.widths) || next.sticky !== this.widths.sticky) { this.widths = next; this.applyWidths(); }
+    });
+    if (typeof ResizeObserver !== 'undefined') this.resizeObserver = new ResizeObserver(entries => {
+      let changed = false;
+      for (const entry of entries) {
+        const row = Number((entry.target as HTMLElement).dataset.row), height = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
+        if (height > 0 && Math.abs((this.rowHeights.get(row) ?? this.rowHeight) - height) > 0.5) { this.rowHeights.set(row, height); changed = true; }
       }
-      if (focus) {
-        ctl.render();
-        focusCell(focus.row, focus.col, focus.atEnd);
-      }
-    };
+      if (changed) this.updateSpacers();
+    });
+    this.render();
+    queueMicrotask(() => {
+      if (this.dead || !this.wrap.isConnected) return;
+      this.widths = tableViewState(host.app, host.path(), host.position(), this.model.header); this.applyWidths();
 
-    const cellAt = (row: number, col: number): HTMLElement | null =>
-      table.querySelector<HTMLElement>(`.lp-cell[data-row="${row}"][data-col="${col}"]`);
-
-    /** Focuses a cell; Tab navigation selects its whole text, like a spreadsheet. */
-    const focusCell = (row: number, col: number, atEnd: boolean | 'all' = true) => {
-      const cell = cellAt(row, col);
-      if (!cell) return;
-      cell.focus();
-      const sel = window.getSelection();
-      if (!sel) return;
-      const range = document.createRange();
-      range.selectNodeContents(cell);
-      if (atEnd !== 'all') range.collapse(!atEnd);
-      sel.removeAllRanges();
-      sel.addRange(range);
-    };
-
-    const leave = (after: boolean) => {
-      const from = view.posAtDOM(wrap);
-      const to = from + ctl.text.length;
-      const doc = view.state.doc;
-      let pos: number;
-      if (after) pos = to < doc.length ? doc.lineAt(Math.min(doc.length, to + 1)).from : to;
-      else pos = from > 0 ? doc.lineAt(from - 1).to : 0;
-      if (after && to >= doc.length) {
-        view.dispatch({ changes: { from: to, insert: '\n' }, selection: { anchor: to + 1 } });
-      } else view.dispatch({ selection: { anchor: pos } });
-      view.focus();
-    };
-
-    const menu = (e: MouseEvent, row: number, col: number) => {
-      const app = ctxOf(view.state).app;
-      if (!app) return;
-      e.preventDefault();
-      const m = ctl.model;
-      const bodyRow = row;
-      const items: MenuItem[] = [
-        { label: 'Insert row above', icon: 'arrow-up', disabled: row < 0, onClick: () => commit(insertRow(m, Math.max(0, bodyRow)), { row: Math.max(0, bodyRow), col }) },
-        { label: 'Insert row below', icon: 'arrow-down', onClick: () => commit(insertRow(m, bodyRow + 1), { row: bodyRow + 1, col }) },
-        { label: 'Move row up', icon: 'chevron-up', disabled: row <= 0, onClick: () => commit(moveRow(m, row, row - 1), { row: row - 1, col }) },
-        { label: 'Move row down', icon: 'chevron-down', disabled: row < 0 || row >= m.rows.length - 1, onClick: () => commit(moveRow(m, row, row + 1), { row: row + 1, col }) },
-        { label: 'Delete row', icon: 'trash-2', danger: true, disabled: row < 0, onClick: () => commit(deleteRow(m, row), { row: Math.min(row, m.rows.length - 2), col }) },
-        { type: 'separator' },
-        { label: 'Insert column left', icon: 'arrow-left', onClick: () => commit(insertColumn(m, col), { row, col }) },
-        { label: 'Insert column right', icon: 'arrow-right', onClick: () => commit(insertColumn(m, col + 1), { row, col: col + 1 }) },
-        { label: 'Move column left', icon: 'chevron-left', disabled: col === 0, onClick: () => commit(moveColumn(m, col, col - 1), { row, col: col - 1 }) },
-        { label: 'Move column right', icon: 'chevron-right', disabled: col >= m.header.length - 1, onClick: () => commit(moveColumn(m, col, col + 1), { row, col: col + 1 }) },
-        { label: 'Delete column', icon: 'trash-2', danger: true, disabled: m.header.length <= 1, onClick: () => commit(deleteColumn(m, col), { row, col: Math.max(0, col - 1) }) },
-        { type: 'separator' },
-        {
-          label: 'Align',
-          icon: 'align-left',
-          submenu: (['left', 'center', 'right', null] as Align[]).map((a) => ({
-            label: a ? a[0].toUpperCase() + a.slice(1) : 'Default',
-            checked: m.aligns[col] === a,
-            onClick: () => commit(setAlign(m, col, a), { row, col }),
-          })),
-        },
-        { label: 'Sort ascending', icon: 'arrow-down-a-z', onClick: () => commit(sortByColumn(m, col, 'asc'), { row, col }) },
-        { label: 'Sort descending', icon: 'arrow-up-z-a', onClick: () => commit(sortByColumn(m, col, 'desc'), { row, col }) },
-        { type: 'separator' },
-        { label: 'Edit as Markdown', icon: 'code', onClick: () => editSource() },
-      ];
-      app.ui.menu(items, e);
-    };
-
-    const editSource = () => {
-      const from = view.posAtDOM(wrap);
-      view.dispatch({ selection: { anchor: from + 1 }, effects: [] });
-      view.focus();
-    };
-
-    const buildCell = (tag: 'th' | 'td', text: string, row: number, col: number): HTMLElement => {
-      const cellEl = document.createElement(tag);
-      const align = ctl.model.aligns[col];
-      if (align) cellEl.style.textAlign = align;
-      const editor = cellEl.appendChild(document.createElement('div'));
-      editor.className = 'lp-cell';
-      editor.contentEditable = 'true';
-      editor.spellcheck = view.contentDOM.spellcheck;
-      editor.dataset.row = String(row);
-      editor.dataset.col = String(col);
-      editor.innerHTML = renderCellHtml(text);
-      typesetCell(editor, view);
-      editor.addEventListener('focus', () => {
-        const raw = row < 0 ? ctl.model.header[col] : ctl.model.rows[row]?.[col] ?? '';
-        if (editor.textContent !== raw) editor.textContent = raw;
-        wrap.classList.add('is-editing');
-      });
-      editor.addEventListener('blur', () => {
-        const raw = row < 0 ? ctl.model.header[col] : ctl.model.rows[row]?.[col] ?? '';
-        editor.innerHTML = renderCellHtml(raw);
-        typesetCell(editor, view);
-        wrap.classList.remove('is-editing');
-      });
-      editor.addEventListener('input', () => {
-        commit(setCell(ctl.model, row, col, (editor.textContent ?? '').replace(/\n/g, ' ')));
-      });
-      editor.addEventListener('paste', (e) => {
-        e.preventDefault();
-        const t = e.clipboardData?.getData('text/plain') ?? '';
-        document.execCommand('insertText', false, t.replace(/\r?\n/g, ' '));
-      });
-      editor.addEventListener('keydown', (e) => {
-        const cols = ctl.model.header.length;
-        const rows = ctl.model.rows.length;
-        if (e.key === 'Tab') {
-          e.preventDefault();
-          if (e.shiftKey) {
-            if (col > 0) focusCell(row, col - 1, 'all');
-            else if (row >= 0) focusCell(row - 1, cols - 1, 'all');
-          } else if (col < cols - 1) focusCell(row, col + 1, 'all');
-          else if (row < rows - 1) focusCell(row + 1, 0, 'all');
-          else commit(insertRow(ctl.model, rows), { row: rows, col: 0 });
-        } else if (e.key === 'Enter' && !e.isComposing) {
-          e.preventDefault();
-          if (e.shiftKey) {
-            if (row >= 0) focusCell(row - 1, col);
-          } else if (row < rows - 1) focusCell(row + 1, col);
-          else commit(insertRow(ctl.model, rows), { row: rows, col });
-        } else if (e.key === 'ArrowUp' && !e.shiftKey) {
-          e.preventDefault();
-          if (row >= 0) focusCell(row - 1, col);
-          else leave(false);
-        } else if (e.key === 'ArrowDown' && !e.shiftKey) {
-          e.preventDefault();
-          if (row < rows - 1) focusCell(row + 1, col);
-          else leave(true);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          leave(true);
-        } else if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'y')) {
-          // Undo belongs to the document, not the cell.
-          e.preventDefault();
-          view.focus();
-          const cmd = e.key === 'y' || e.shiftKey ? 'redo' : 'undo';
-          void import('@codemirror/commands').then((m) => m[cmd](view));
-        }
-        e.stopPropagation();
-      });
-      editor.addEventListener('contextmenu', (e) => menu(e, row, col));
-      editor.addEventListener('click', (e) => {
-        const link = (e.target as HTMLElement).closest<HTMLElement>('a.internal-link, a[href]');
-        if (!link || document.activeElement === editor) return;
-        e.preventDefault();
-        const app = ctxOf(view.state).app;
-        const href = link.dataset.href ?? link.getAttribute('href') ?? '';
-        if (link.classList.contains('internal-link')) void app?.workspace.openLink(href, ctxOf(view.state).path(), { target: e.metaKey || e.ctrlKey ? 'tab' : 'current' });
-        else openExternalUrl(href);
-      });
-      return cellEl;
-    };
-
-    ctl.render = () => {
-      table.replaceChildren();
-      const m = ctl.model;
-      const thead = table.appendChild(document.createElement('thead'));
-      const hr = thead.appendChild(document.createElement('tr'));
-      m.header.forEach((h, c) => hr.appendChild(buildCell('th', h, -1, c)));
-      const tbody = table.appendChild(document.createElement('tbody'));
-      m.rows.forEach((r, ri) => {
-        const tr = tbody.appendChild(document.createElement('tr'));
-        for (let c = 0; c < m.header.length; c++) tr.appendChild(buildCell('td', r[c] ?? '', ri, c));
-      });
-    };
-    ctl.render();
-
-    const addRow = wrap.appendChild(document.createElement('button'));
-    addRow.type = 'button';
-    addRow.className = 'lp-table-add lp-table-add-row';
-    addRow.title = 'Add row';
-    addRow.appendChild(lucideIcon('plus', 14));
-    addRow.addEventListener('mousedown', (e) => e.preventDefault());
-    addRow.addEventListener('click', () => commit(insertRow(ctl.model, ctl.model.rows.length), { row: ctl.model.rows.length, col: 0 }));
-    const addCol = wrap.appendChild(document.createElement('button'));
-    addCol.type = 'button';
-    addCol.className = 'lp-table-add lp-table-add-col';
-    addCol.title = 'Add column';
-    addCol.appendChild(lucideIcon('plus', 14));
-    addCol.addEventListener('mousedown', (e) => e.preventDefault());
-    addCol.addEventListener('click', () => commit(insertColumn(ctl.model, ctl.model.header.length), { row: -1, col: ctl.model.header.length }));
-    return wrap;
+    });
   }
 
-  ignoreEvent(): boolean {
+  private button(label: string, click: (e: MouseEvent) => void, keepFocus = true): HTMLButtonElement {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = label; b.setAttribute('aria-label', label);
+    if (keepFocus) b.addEventListener('mousedown', e => e.preventDefault());
+    b.addEventListener('click', click); return b;
+  }
+  get cellEditor(): EditorView | null { return this.editor; }
+  private value({ row, col }: Cell): string { return (row < 0 ? this.model.header : this.model.rows[row])?.[col] ?? ''; }
+  private cellAt({ row, col }: Cell): HTMLElement | null { return this.table.querySelector(`.lp-cell[data-row="${row}"][data-col="${col}"]`); }
+  private clamp(p: Cell): Cell { return { row: Math.max(-1, Math.min(this.model.rows.length - 1, p.row)), col: Math.max(0, Math.min(this.model.header.length - 1, p.col)) }; }
+
+  update(text: string): boolean {
+    if (text === this.text) return true;
+    const model = parseTable(text); if (!model) return false;
+    const shapeChanged = model.header.length !== this.model.header.length || model.rows.length !== this.model.rows.length;
+    const editing = shapeChanged && this.editing && this.editor?.hasFocus ? { ...this.editing, selection: this.editor.state.selection.main, cells: this.editing.row < 0 ? this.model.header : this.model.rows[this.editing.row], header: this.model.header[this.editing.col].trim() } : null;
+    this.text = text; this.model = model;
+    if (shapeChanged) {
+      this.dirty = false; this.finish(); this.active = this.clamp(this.active); this.render();
+      this.status.textContent = `${model.rows.length} rows, ${model.header.length} columns`;
+      if (editing) queueMicrotask(() => {
+        if (this.dead || !this.wrap.isConnected) return;
+        const matching = model.rows.map((cells, row) => ({ cells, row })).filter(r => r.cells.length === editing.cells.length && r.cells.every((cell, i) => cell === editing.cells[i].trim()));
+        const row = editing.row < 0 ? -1 : matching.sort((a, b) => Math.abs(a.row - editing.row) - Math.abs(b.row - editing.row))[0]?.row ?? editing.row;
+        const col = model.header[editing.col] === editing.header ? editing.col : model.header.indexOf(editing.header);
+        this.focus(this.clamp({ row, col: col < 0 ? editing.col : col }), true);
+        const editor = this.editor;
+        if (editor) editor.dispatch({ selection: { anchor: Math.min(editing.selection.anchor, editor.state.doc.length), head: Math.min(editing.selection.head, editor.state.doc.length) } });
+      });
+      return true;
+    }
+    if (this.editing && this.editor) {
+      const value = this.value(this.editing), old = this.editor.state.doc.toString();
+      if (value !== sanitizeCell(old)) {
+        let a = 0, b = old.length, c = value.length;
+        while (a < b && a < c && old[a] === value[a]) a++;
+        while (b > a && c > a && old[b - 1] === value[c - 1]) { b--; c--; }
+        this.syncing = true;
+        this.editor.dispatch({ changes: { from: a, to: b, insert: value.slice(a, c) }, annotations: Transaction.addToHistory.of(false) });
+        this.syncing = false;
+      }
+      // Keep the focused editor and refresh peers even when a remote edit touches another cell.
+      for (const cell of this.table.querySelectorAll<HTMLElement>('.lp-cell')) {
+        if (cell.contains(this.editor.dom)) continue;
+        this.fill(cell, this.value({ row: Number(cell.dataset.row), col: Number(cell.dataset.col) }));
+      }
+    } else this.render();
     return true;
+  }
+
+  private write(next: string, action: boolean): void {
+    if (next === this.text) return;
+    const before = this.text; this.text = next;
+    let from = 0, to = before.length, end = next.length;
+    while (from < to && from < end && before[from] === next[from]) from++;
+    while (to > from && end > from && before[to - 1] === next[end - 1]) { to--; end--; }
+    this.host.write(from, to, next.slice(from, end), action);
+  }
+  private commit(model: TableModel, focus?: Cell): void {
+    this.finish(); this.model = model;
+    this.write(serializeTable(model, { align: this.host.app?.settings.store.editor.alignTableSource !== false, force: true }), true);
+    this.dirty = false; if (this.widths.widths.length || this.widths.sticky) this.persist(); this.rowHeights.clear(); this.render(); if (focus) this.focus(this.clamp(focus), true);
+    this.status.textContent = `${this.model.rows.length} rows, ${this.model.header.length} columns`;
+  }
+  private format(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.write(serializeTable(this.model, { align: this.host.app?.settings.store.editor.alignTableSource !== false, force: true }), false);
+  }
+  private finish(): void {
+    if (!this.editor) return;
+    const editor = this.editor, cell = this.editing && this.cellAt(this.editing);
+    this.editor = null; this.editing = null; editor.destroy();
+    if (cell) this.fill(cell, this.value({ row: Number(cell.dataset.row), col: Number(cell.dataset.col) }));
+    this.format();
+    if ((this.widths.widths.length || this.widths.sticky) && this.widths.fingerprint !== tableFingerprint(this.model.header)) this.persist();
+  }
+
+  private edit(p: Cell, select = false): void {
+    if (this.host.reading) return;
+    if (this.editing?.row === p.row && this.editing.col === p.col && this.editor) { this.editor.focus(); return; }
+    this.finish(); this.active = p; this.anchor = null; this.markSelection();
+    for (const el of this.host.view?.dom.querySelectorAll<HTMLElement>('.lp-table-widget') ?? []) delete el.dataset.active;
+    this.wrap.dataset.active = 'true';
+    const cell = this.cellAt(p); if (!cell) return;
+    cell.replaceChildren(); this.editing = p;
+    this.host.view?.dispatch({ annotations: isolateHistory.of('before') });
+    const ctx = this.host.view ? ctxOf(this.host.view.state) : null;
+    const text = this.value(p);
+    this.editor = new EditorView({ parent: cell, state: EditorState.create({ doc: text, selection: { anchor: select ? 0 : text.length, head: text.length }, extensions: [
+      markdownSupport(), markdownHighlighting(), EditorView.lineWrapping,
+      EditorView.inputHandler.of((v, from, to, text) => {
+        if (from === to || text.length !== 1 || !'*_~=`$'.includes(text) || this.host.app?.settings.store.editor.autoPairMarkdown === false) return false;
+        v.dispatch({ changes: [{ from, insert: text }, { from: to, insert: text }], selection: EditorSelection.range(from + 1, to + 1), userEvent: 'input.type' }); return true;
+      }),
+      ...(ctx ? [liveContext.of(ctx)] : []),
+      ...(this.host.app ? [autocompletion({ override: editorCompletionSources(this.host.app), icons: false, activateOnTypingDelay: 50, interactionDelay: 0 })] : []),
+      ...(this.host.app?.settings.store.editor.autoPairBrackets !== false ? [closeBrackets()] : []),
+      Prec.highest(EditorView.domEventHandlers({ keydown: e => this.editorKey(e), paste: e => { this.paste(e); return e.defaultPrevented; }, blur: () => { queueMicrotask(() => { if (!this.dead && this.editor && !this.editor.hasFocus && !this.wrap.contains(document.activeElement)) this.finish(); }); return false; } })),
+      keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...completionKeymap]),
+      EditorView.contentAttributes.of({ 'aria-label': `Row ${p.row + 2}, column ${p.col + 1}`, spellcheck: String(this.host.app?.settings.store.editor.spellcheck ?? true) }),
+      EditorView.updateListener.of(u => {
+        if (!u.docChanged || this.syncing) return;
+        const value = sanitizeCell(u.state.doc.toString());
+        // Only the edited line is reconstructed during typing. Padding waits until the cell closes.
+        this.model = setCell(this.model, p.row, p.col, value);
+        const lines = this.text.split('\n'), line = p.row < 0 ? 0 : p.row + 2;
+        const prefix = this.model.format?.prefixes[line] ?? this.model.prefix;
+        const cells = p.row < 0 ? this.model.header : this.model.rows[p.row];
+        lines[line] = prefix + '| ' + cells.join(' | ') + ' |';
+        this.dirty = true; this.write(lines.join('\n'), false);
+      }),
+    ] }) });
+    this.editor.focus();
+  }
+
+  private editorKey(e: KeyboardEvent): boolean {
+    if (e.isComposing || !this.editor) return false;
+    const v = this.editor, sel = v.state.selection.main, p = this.active;
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && completionStatus(v.state) === 'active' && ['Enter', 'ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) return false;
+    const insert = (s: string) => v.dispatch(v.state.replaceSelection(s), { userEvent: 'input.type' });
+    if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+      this.finish(); if (this.host.view) { (e.key.toLowerCase() === 'y' || e.shiftKey ? redo : undo)(this.host.view); this.host.view.focus(); }
+    } else if (e.key === 'Escape' || e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { this.finish(); this.host.leave(); }
+    else if (e.key === 'Enter' && e.shiftKey) insert('<br>');
+    else if (e.key === 'Enter') {
+      const before = v.state.sliceDoc(0, sel.from).split(/<br\s*\/?>/i).pop() ?? '';
+      const item = /^\s*(- |(\d+)\. )/.exec(before);
+      if (item && this.host.app?.settings.store.editor.smartLists !== false) insert('<br>' + (item[2] ? `${Number(item[2]) + 1}. ` : '- '));
+      else this.navigate({ row: p.row + 1, col: p.col });
+    } else if (e.key === 'Tab') {
+      const n = p.col + (e.shiftKey ? -1 : 1), cols = this.model.header.length;
+      this.navigate(n < 0 ? { row: p.row - 1, col: cols - 1 } : n >= cols ? { row: p.row + 1, col: 0 } : { row: p.row, col: n });
+    } else if (e.altKey && e.key.startsWith('Arrow')) this.altMove(e.key);
+    else if (e.shiftKey && e.key.startsWith('Arrow')) { this.finish(); this.extend(e.key); }
+    else if (sel.empty && e.key === 'ArrowUp' && v.moveToLineBoundary(sel, false, true).head === 0) this.navigate({ row: p.row - 1, col: p.col });
+    else if (sel.empty && e.key === 'ArrowDown' && v.moveToLineBoundary(sel, true, true).head === v.state.doc.length) this.navigate({ row: p.row + 1, col: p.col });
+    else if (sel.empty && e.key === 'ArrowLeft' && sel.head === 0) this.navigate({ row: p.row, col: p.col - 1 });
+    else if (sel.empty && e.key === 'ArrowRight' && sel.head === v.state.doc.length) this.navigate({ row: p.row, col: p.col + 1 });
+    else if (e.key === 'F10' && e.shiftKey) this.menu();
+    else return false;
+    e.preventDefault(); e.stopPropagation(); return true;
+  }
+  private navigate(p: Cell): void {
+    if (p.row < -1) { this.finish(); this.host.leave(true); }
+    else if (p.row >= this.model.rows.length) this.commit(insertRow(this.model, this.model.rows.length), p);
+    else this.focus(this.clamp(p), true);
+  }
+  private focus(p: Cell, edit = false): void {
+    this.finish(); this.active = p;
+    if (p.row >= 0 && (p.row < this.start || p.row >= this.start + this.windowSize)) { this.start = Math.max(0, p.row - 2); this.renderBody(); this.scroller.scrollTop = this.offsetAt(this.start); }
+    const cell = this.cellAt(p); if (!cell) return;
+    cell.focus({ preventScroll: true }); cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (edit) this.edit(p, true);
+  }
+  private delta(key: string): Cell { return { row: this.active.row + (key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0), col: this.active.col + (key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0) }; }
+  private extend(key: string): void { this.anchor ??= { ...this.active }; this.focus(this.clamp(this.delta(key))); this.markSelection(); }
+  private altMove(key: string): void { this.act(key === 'ArrowUp' ? 'row-up' : key === 'ArrowDown' ? 'row-down' : key === 'ArrowLeft' ? 'column-left' : 'column-right'); }
+  private keydown = (e: KeyboardEvent) => {
+    if (this.editor || e.isComposing || (e.target as HTMLElement).tagName === 'BUTTON') return;
+    if (e.altKey && e.key.startsWith('Arrow')) this.altMove(e.key);
+    else if (e.shiftKey && e.key.startsWith('Arrow')) this.extend(e.key);
+    else if (e.key.startsWith('Arrow')) { this.anchor = null; this.focus(this.clamp(this.delta(e.key))); this.markSelection(); }
+    else if (e.key === 'F10' && e.shiftKey || e.key === 'ContextMenu') this.menu();
+    else if (e.key === 'Escape' || e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { this.anchor = null; this.host.leave(); }
+    else if (e.key === 'Enter' && !this.host.reading) this.edit(this.active);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+
+  private range(): { r0: number; r1: number; c0: number; c1: number } {
+    const a = this.anchor ?? this.active, b = this.active;
+    return { r0: Math.min(a.row, b.row), r1: Math.max(a.row, b.row), c0: Math.min(a.col, b.col), c1: Math.max(a.col, b.col) };
+  }
+  private selected(): string[][] {
+    const { r0, r1, c0, c1 } = this.range();
+    return Array.from({ length: r1 - r0 + 1 }, (_, r) => Array.from({ length: c1 - c0 + 1 }, (_, c) => this.value({ row: r + r0, col: c + c0 })));
+  }
+  private markSelection(): void {
+    const { r0, r1, c0, c1 } = this.range();
+    for (const el of this.table.querySelectorAll<HTMLElement>('.lp-cell')) {
+      const r = Number(el.dataset.row), c = Number(el.dataset.col);
+      el.setAttribute('aria-selected', String(!!this.anchor && r >= r0 && r <= r1 && c >= c0 && c <= c1));
+      el.tabIndex = r === this.active.row && c === this.active.col ? 0 : -1;
+    }
+  }
+  private copy = (e: ClipboardEvent) => {
+    if (!this.anchor) return;
+    e.preventDefault(); e.stopPropagation(); e.clipboardData?.setData('text/plain', cellsToTSV(this.selected())); e.clipboardData?.setData('text/markdown', cellsToMarkdown(this.selected()));
+  };
+  private paste = (e: ClipboardEvent) => {
+    if (this.host.reading) return;
+    let values = clipboardCells(e.clipboardData?.getData('text/plain') ?? '', e.clipboardData?.getData('text/html') ?? '');
+    if (!values && this.anchor) values = [[e.clipboardData?.getData('text/plain') ?? '']];
+    if (!values) {
+      const plain = e.clipboardData?.getData('text/plain') ?? '';
+      if (this.editor && /[\r\n]/.test(plain)) { e.preventDefault(); e.stopPropagation(); this.editor.dispatch(this.editor.state.replaceSelection(plain.replace(/\r\n?|\n/g, '<br>')), { userEvent: 'input.paste' }); }
+      return;
+    }
+    e.preventDefault(); e.stopPropagation(); const { r0, r1, c0, c1 } = this.range();
+    if (this.anchor) {
+      const source = values;
+      values = Array.from({ length: Math.max(r1 - r0 + 1, source.length) }, (_, r) => Array.from({ length: Math.max(c1 - c0 + 1, source[0].length) }, (_, c) => source[r % source.length][c % source[0].length] ?? ''));
+    }
+    this.commit(pasteRange(this.model, r0, c0, values), { row: r0, col: c0 });
+  };
+
+  private fill(cell: HTMLElement, text: string): void {
+    cell.innerHTML = this.renderInline(text);
+    for (const el of cell.querySelectorAll<HTMLElement>('.md-math[data-tex]')) void renderMath(el.dataset.tex ?? '', el, false).then(() => { if (!this.dead) this.host.measure(); });
+    for (const img of cell.querySelectorAll<HTMLImageElement>('img, .internal-embed')) {
+      const source = img.dataset.src ?? img.getAttribute('src') ?? '';
+      const path = this.host.app?.metadata.resolve(source, this.host.path());
+      if (!path) continue;
+      void this.host.app!.vault.resourceUrl(path).then(url => {
+        if (this.dead || !cell.contains(img)) return;
+        const image = document.createElement('img'); image.src = url; image.alt = img.dataset.alias ?? img.getAttribute('alt') ?? source; img.replaceWith(image);
+      }).catch(() => { if (!this.dead && cell.contains(img)) img.setAttribute('title', 'Image unavailable'); });
+    }
+  }
+  private buildCell(row: number, col: number): HTMLTableCellElement {
+    const td = document.createElement(row < 0 ? 'th' : 'td'); td.setAttribute('role', 'presentation'); td.style.textAlign = this.model.aligns[col] ?? '';
+    const cell = td.appendChild(document.createElement('div')); cell.className = 'lp-cell'; cell.dataset.row = String(row); cell.dataset.col = String(col);
+    cell.setAttribute('role', row < 0 ? 'columnheader' : 'gridcell'); cell.setAttribute('aria-colindex', String(col + 1)); cell.setAttribute('aria-label', `Row ${row + 2}, column ${col + 1}`);
+    this.fill(cell, this.value({ row, col }));
+    cell.addEventListener('focus', () => {
+      if (!this.anchor) this.active = { row, col };
+      for (const el of this.host.view?.dom.querySelectorAll<HTMLElement>('.lp-table-widget') ?? []) delete el.dataset.active;
+      this.wrap.dataset.active = 'true';
+    });
+    cell.addEventListener('pointerdown', e => {
+      if ((e.target as Element).closest('a,input') || this.editor?.dom.contains(e.target as Node)) return;
+      if (e.shiftKey) { this.finish(); this.anchor ??= { ...this.active }; this.active = { row, col }; this.markSelection(); e.preventDefault(); return; }
+      e.preventDefault(); cell.focus(); this.active = { row, col }; this.anchor = null; this.selecting = true;
+    });
+    cell.addEventListener('pointerenter', e => {
+      if (!e.buttons || !this.selecting || this.editor) return;
+      this.anchor ??= { ...this.active }; this.active = { row, col }; this.markSelection();
+    });
+    cell.addEventListener('click', e => {
+      const target = e.target as HTMLElement;
+      const cb = target.closest<HTMLInputElement>('.lp-cell-task');
+      if (cb) {
+        e.stopPropagation(); const p = { row, col }, text = this.value(p), at = Number(cb.dataset.taskOffset) + 1;
+        this.commit(setCell(this.model, row, col, text.slice(0, at) + (cb.checked ? 'x' : ' ') + text.slice(at + 1))); return;
+      }
+      const link = target.closest<HTMLAnchorElement>('a');
+      if (link) {
+        e.preventDefault(); e.stopPropagation(); const app = this.host.app;
+        if (link.dataset.tag) { app?.commands.execute('search:open'); window.dispatchEvent(new CustomEvent('tessera:search', { detail: { query: `tag:${link.dataset.tag}` } })); }
+        else if (link.dataset.footnoteLabel) {
+          const view = this.host.view;
+          const item = view?.state.field(footnoteNumbers, false)?.items.find(item => item.kind === 'def' && item.label === link.dataset.footnoteLabel);
+          if (view && item) { this.finish(); view.dispatch({ selection: { anchor: item.pos }, scrollIntoView: true }); view.focus(); }
+          else [...(this.wrap.closest('.md-rendered')?.querySelectorAll<HTMLElement>('[id]') ?? [])].find(el => el.id === link.getAttribute('href')?.slice(1))?.scrollIntoView({ block: 'nearest' });
+        }
+        else if (link.dataset.href) void app?.workspace.openLink(link.dataset.href, this.host.path());
+        else openExternalUrl(link.href);
+        return;
+      }
+      if (!this.anchor) this.edit({ row, col });
+    });
+    cell.addEventListener('contextmenu', e => { this.active = { row, col }; this.menu(e); });
+    if (!this.host.reading && (row < 0 || col === 0)) {
+      const kind = row < 0 ? 'column' : 'row';
+      const handle = this.button(`${kind === 'row' ? 'Row' : 'Column'} ${row < 0 ? col + 1 : row + 1} actions`, e => { this.active = { row, col }; this.menu(e); }, false);
+      handle.className = 'lp-table-handle'; handle.textContent = '⋮'; handle.draggable = true;
+      handle.addEventListener('keydown', e => { if (e.altKey && e.key.startsWith('Arrow')) { this.active = { row, col }; this.altMove(e.key); e.preventDefault(); e.stopPropagation(); } });
+      handle.addEventListener('dragstart', e => { this.finish(); this.dragging = { kind, at: row < 0 ? col : row }; e.dataTransfer?.setData('text/plain', kind); });
+      handle.addEventListener('dragend', () => this.dragging = null);
+      td.append(handle);
+    }
+    td.addEventListener('dragover', e => { if (this.dragging) e.preventDefault(); });
+    td.addEventListener('drop', e => {
+      if (!this.dragging) return;
+      e.preventDefault(); const { kind, at } = this.dragging; this.dragging = null;
+      if (kind === 'column') {
+        const widths = this.model.header.map((_, i) => this.widths.widths[i] ?? this.defaultWidth);
+        widths.splice(col, 0, widths.splice(at, 1)[0]); this.widths.widths = widths;
+      }
+      this.commit(kind === 'row' ? moveRow(this.model, at, Math.max(0, row)) : moveColumn(this.model, at, col));
+    });
+    if (row < 0) {
+      const edge = this.button(`Resize column ${col + 1}`, () => {}); edge.className = 'lp-table-resize'; edge.textContent = ''; edge.setAttribute('role', 'separator'); edge.setAttribute('aria-orientation', 'vertical'); edge.setAttribute('aria-valuenow', String(this.widths.widths[col] ?? this.defaultWidth));
+      edge.addEventListener('pointerdown', e => { e.preventDefault(); this.finish(); this.resizing = { col, x: e.clientX, width: td.getBoundingClientRect().width, button: edge }; edge.setPointerCapture(e.pointerId); });
+      edge.addEventListener('dblclick', () => this.act('fit', { row, col }));
+      edge.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { this.resize(col, (this.widths.widths[col] ?? td.getBoundingClientRect().width) + (e.key === 'ArrowRight' ? 1 : -1) * tableMetric('resize-step')); this.persist(); e.preventDefault(); } if (e.key === 'Home') this.act('fit', { row, col }); });
+      td.append(edge);
+    }
+    return td;
+  }
+
+  private render(): void {
+    this.table.replaceChildren(); this.table.setAttribute('aria-rowcount', String(this.model.rows.length + 1)); this.table.setAttribute('aria-colcount', String(this.model.header.length));
+    const group = this.table.appendChild(document.createElement('colgroup'));
+    for (const _ of this.model.header) group.appendChild(document.createElement('col'));
+    const head = this.table.appendChild(document.createElement('thead')).appendChild(document.createElement('tr')); head.setAttribute('role', 'row'); head.setAttribute('aria-rowindex', '1');
+    this.model.header.forEach((_, c) => head.append(this.buildCell(-1, c)));
+    this.body = this.table.appendChild(document.createElement('tbody')); this.renderBody(); this.applyWidths();
+  }
+  private renderBody(): void {
+    this.resizeObserver?.disconnect(); this.body.replaceChildren(); this.topSpacer = null; this.bottomSpacer = null;
+    const virtual = this.model.rows.length > 60;
+    this.start = virtual ? Math.min(this.start, Math.max(0, this.model.rows.length - this.windowSize)) : 0;
+    const end = virtual ? Math.min(this.model.rows.length, this.start + this.windowSize) : this.model.rows.length;
+    const spacer = (count: number) => { if (!count) return; const tr = this.body.appendChild(document.createElement('tr')); tr.className = 'lp-table-spacer'; tr.setAttribute('aria-hidden', 'true'); const td = tr.appendChild(document.createElement('td')); td.colSpan = this.model.header.length; td.style.height = `${count * this.rowHeight}px`; return td; };
+    this.topSpacer = spacer(this.start) ?? null;
+    for (let r = this.start; r < end; r++) {
+      const tr = this.body.appendChild(document.createElement('tr')); tr.dataset.row = String(r); tr.setAttribute('role', 'row'); tr.setAttribute('aria-rowindex', String(r + 2));
+      this.model.header.forEach((_, c) => tr.append(this.buildCell(r, c))); this.resizeObserver?.observe(tr);
+    }
+    this.bottomSpacer = spacer(this.model.rows.length - end) ?? null; this.updateSpacers(); this.markSelection();
+  }
+  private offsetAt(row: number): number {
+    let offset = 0; for (let r = 0; r < row; r++) offset += this.rowHeights.get(r) ?? this.rowHeight; return offset;
+  }
+  private updateSpacers(): void {
+    if (this.topSpacer) this.topSpacer.style.height = this.offsetAt(this.start) + 'px';
+    if (this.bottomSpacer) this.bottomSpacer.style.height = (this.offsetAt(this.model.rows.length) - this.offsetAt(Math.min(this.start + this.windowSize, this.model.rows.length))) + 'px';
+  }
+  private scroll = () => {
+    if (this.model.rows.length <= 60 || this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0; let row = 0, offset = 0; while (row < this.model.rows.length && offset < this.scroller.scrollTop) offset += this.rowHeights.get(row++) ?? this.rowHeight; const start = Math.max(0, Math.min(row - 2, this.model.rows.length - this.windowSize));
+      if (Math.abs(start - this.start) < 2) return;
+      this.finish(); this.start = start; this.renderBody();
+    });
+  };
+  private pointerMove = (e: PointerEvent) => { if (this.resizing) this.resize(this.resizing.col, this.resizing.width + e.clientX - this.resizing.x); };
+  private pointerUp = () => { this.selecting = false; if (this.resizing) { this.resizing = null; this.persist(); } else if (this.anchor) this.cellAt(this.active)?.focus({ preventScroll: true }); };
+  private resize(col: number, width: number): void { this.widths.widths[col] = Math.max(this.minWidth, Math.min(this.maxWidth, width)); this.applyWidths(); }
+  private applyWidths(): void {
+    let total = 0;
+    [...this.table.querySelectorAll('col')].forEach((el, i) => { const width = this.widths.widths[i] || this.defaultWidth; el.style.width = `${width}px`; total += width; });
+    this.table.style.width = `${total}px`; this.wrap.classList.toggle('lp-table-sticky', this.widths.sticky);
+    this.table.querySelectorAll('.lp-table-resize').forEach((el, i) => el.setAttribute('aria-valuenow', String(this.widths.widths[i] || this.defaultWidth)));
+  }
+  private persist(): void {
+    const next = { ...this.widths, position: this.host.position(), fingerprint: tableFingerprint(this.model.header) };
+    saveTableView(this.host.app, this.host.path(), this.widths, next); this.widths = next;
+  }
+  private menu(e?: MouseEvent): void {
+    e?.preventDefault(); e?.stopPropagation();
+    const box = this.cellAt(this.active)?.getBoundingClientRect() ?? this.wrap.getBoundingClientRect();
+    const items: MenuItem[] = tableActions.filter(([id]) => !this.host.reading || ['fit', 'reset-widths', 'sticky', 'copy-tsv', 'copy-markdown'].includes(id)).map(([id, label]) => ({ label, checked: id === 'sticky' ? this.widths.sticky : undefined, onClick: () => this.act(id), disabled: id.startsWith('row-') && this.active.row < 0 && !['row-after', 'row-select'].includes(id) }));
+    this.host.app?.ui.menu(items, e ?? { x: box.left, y: box.bottom });
+  }
+  act(action: TableAction, at = this.active): void {
+    this.finish(); this.active = at; const m = this.model, { row, col } = at;
+    const apply = (next: TableModel, p = at) => { this.anchor = null; this.commit(next, p); };
+    switch (action) {
+      case 'row-before': if (row >= 0) apply(insertRow(m, row)); break;
+      case 'row-after': apply(insertRow(m, row + 1), { row: row + 1, col }); break;
+      case 'row-duplicate': if (row >= 0) { const n = insertRow(m, row + 1); n.rows[row + 1] = [...m.rows[row]]; apply(n, { row: row + 1, col }); } break;
+      case 'row-delete': if (row >= 0) apply(deleteRow(m, row)); break;
+      case 'row-up': if (row > 0) apply(moveRow(m, row, row - 1), { row: row - 1, col }); break;
+      case 'row-down': if (row >= 0 && row < m.rows.length - 1) apply(moveRow(m, row, row + 1), { row: row + 1, col }); break;
+      case 'column-before': this.widths.widths.splice(col, 0, this.defaultWidth); apply(insertColumn(m, col)); break;
+      case 'column-after': this.widths.widths.splice(col + 1, 0, this.defaultWidth); apply(insertColumn(m, col + 1), { row, col: col + 1 }); break;
+      case 'column-duplicate': { this.widths.widths.splice(col + 1, 0, this.widths.widths[col] ?? this.defaultWidth); let n = insertColumn(m, col + 1); n = setCell(n, -1, col + 1, m.header[col]); m.rows.forEach((r, i) => n = setCell(n, i, col + 1, r[col])); apply(n, { row, col: col + 1 }); break; }
+      case 'column-delete': if (m.header.length > 1) this.widths.widths.splice(col, 1); apply(deleteColumn(m, col)); break;
+      case 'column-left': if (col > 0) { [this.widths.widths[col - 1], this.widths.widths[col]] = [this.widths.widths[col] ?? this.defaultWidth, this.widths.widths[col - 1] ?? this.defaultWidth]; apply(moveColumn(m, col, col - 1), { row, col: col - 1 }); } break;
+      case 'column-right': if (col < m.header.length - 1) { [this.widths.widths[col + 1], this.widths.widths[col]] = [this.widths.widths[col] ?? this.defaultWidth, this.widths.widths[col + 1] ?? this.defaultWidth]; apply(moveColumn(m, col, col + 1), { row, col: col + 1 }); } break;
+      case 'sort-asc': case 'sort-desc': apply(sortByColumn(m, col, action === 'sort-asc' ? 'asc' : 'desc')); break;
+      case 'align-left': case 'align-center': case 'align-right': apply(setAlign(m, col, action.slice(6) as 'left' | 'center' | 'right')); break;
+      case 'row-select': this.anchor = { row, col: 0 }; this.active = { row, col: m.header.length - 1 }; this.markSelection(); this.cellAt(this.active)?.focus(); break;
+      case 'column-select': this.anchor = { row: -1, col }; this.active = { row: m.rows.length - 1, col }; this.markSelection(); this.cellAt({ row: -1, col })?.focus(); break;
+      case 'copy-tsv': case 'copy-markdown': void navigator.clipboard.writeText(action === 'copy-tsv' ? cellsToTSV(this.selected()) : cellsToMarkdown(this.selected())).catch(() => this.host.app?.ui.notice('Copy failed. Use the copy shortcut.')); break;
+      case 'paste': void navigator.clipboard.readText().then(text => { const values = clipboardCells(text); if (values && !this.dead) apply(pasteRange(this.model, row, col, values)); }).catch(() => this.host.app?.ui.notice('Paste failed. Use the paste shortcut.')); break;
+      case 'fit': { const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'); if (!ctx) break; const style = getComputedStyle(this.cellAt({ row: -1, col })!); ctx.font = style.font; const width = Math.max(...[m.header, ...m.rows].map(r => ctx.measureText(r[col] ?? '').width)) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight); this.resize(col, width); this.persist(); break; }
+      case 'reset-widths': this.widths.widths = []; this.applyWidths(); this.persist(); break;
+      case 'sticky': this.widths.sticky = !this.widths.sticky; this.applyWidths(); this.persist(); break;
+      case 'raw': this.host.raw(); break;
+    }
+    if (!this.dead) this.status.textContent = `${tableActions.find(([id]) => id === action)?.[1]}. ${this.model.rows.length} rows, ${this.model.header.length} columns`;
+  }
+  destroy(): void {
+    this.dead = true; this.resizeObserver?.disconnect(); cancelAnimationFrame(this.frame); this.offSettings?.(); this.editor?.destroy(); this.editor = null;
+    this.scroller.removeEventListener('scroll', this.scroll); this.wrap.tableController = undefined;
   }
 }
