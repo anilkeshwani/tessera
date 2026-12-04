@@ -11,6 +11,7 @@ let outDir = '';
 
 const test = base.extend<{ fixturePage: Page }>({
   fixturePage: async ({ context, page }, use) => {
+    await context.route(/^https?:\/\/(?!localhost:4173\/)/, (route) => route.abort());
     await context.route(`${ORIGIN}/**`, async (route) => {
       let file = decodeURIComponent(new URL(route.request().url()).pathname);
       if (file === '/' || !extname(file)) file = '/index.html';

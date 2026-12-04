@@ -22,7 +22,7 @@ import { addProperty } from './live/header';
 import { linkAt, openLinkFromEvent } from './live';
 import { insertTablePicker } from './live/tableCommands';
 import { tableControllerFor } from './live/table';
-import { ctxOf } from './live/context';
+import { ctxOf, visualBehavior } from './live/context';
 import { beginEmbedEdit, embedNear } from './embed/host';
 import { requestReplace } from './cm/searchPanel';
 import { armPlainPaste } from './cm/paste';
@@ -47,6 +47,7 @@ function editorCommand(app: App, id: string, name: string, run: (view: EditorVie
       if (!checking) {
         const cell = tableControllerFor(ed.cm)?.cellEditor;
         const target = cell && /^(toggle-(bold|italic|strikethrough|highlight|code|math|comment)|insert-(link|wikilink))$/.test(id) ? cell : ed.cm;
+        if (target === ed.cm && ed.cm.state.facet(visualBehavior)?.command(id, ed.cm)) return true;
         run(target);
         target.focus();
       }
@@ -198,6 +199,8 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     { id: 'editor:toggle-reading', name: 'Toggle reading view', icon: 'book-open', check: setMode(app, (m) => (m === 'reading' ? app.settings.store.editor.defaultMode === 'reading' ? 'live' : app.settings.store.editor.defaultMode : 'reading')) },
     { id: 'editor:toggle-source', name: 'Toggle live preview and source mode', icon: 'code', check: setMode(app, (m) => (m === 'source' ? 'live' : 'source')) },
     { id: 'editor:set-mode-live', name: 'Switch to live preview', icon: 'pencil', hidden: true, check: setMode(app, () => 'live') },
+    { id: 'editor:set-mode-visual', name: 'Editor: use visual editing', icon: 'pencil', check: setMode(app, () => 'visual') },
+    ec('show-markdown-line', 'Show Markdown for this line', () => {}, { icon: 'code' }),
     ec('toggle-bold', 'Toggle bold', state(toggleWrap('**')), { icon: 'bold' }),
     ec('toggle-italic', 'Toggle italic', state(toggleWrap('*')), { icon: 'italic' }),
     ec('toggle-strikethrough', 'Toggle strikethrough', state(toggleWrap('~~')), { icon: 'strikethrough' }),

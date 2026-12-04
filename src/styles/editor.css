@@ -650,3 +650,16 @@
   body.is-printing .md-print { display: block; }
 }
 .md-print { display: none; }
+.ed-mode-switch {
+  display: inline-flex;
+  height: var(--hit-target-s);
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  color: var(--text-muted);
+  border-radius: var(--radius-s);
+  font: var(--font-size-ui-small) var(--font-interface);
+}
+.ed-mode-switch:hover { background: var(--bg-hover); color: var(--text-normal); }
+.ed-mode-switch:focus-visible { outline: var(--focus-ring-width) solid var(--accent); }
+.is-mobile .ed-mode-switch { min-height: var(--space-10); }

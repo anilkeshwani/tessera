@@ -2,6 +2,7 @@ import { EditorSelection, type ChangeSpec, type EditorState, type SelectionRange
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { parseListLine } from './lists';
+import { visualBehavior } from '../live/context';
 
 type Dispatchable = Parameters<StateCommand>[0];
 
@@ -26,6 +27,8 @@ function enclosing(state: EditorState, pos: number, names: string[]): SyntaxNode
 /** Toggles an inline wrapper such as "**" around each selection, or removes it when present. */
 export function toggleWrap(open: string, close = open): StateCommand {
   return ({ state, dispatch }: Dispatchable) => {
+    const visual = state.facet(visualBehavior);
+    if (visual) return visual.wrap(open, close)({ state, dispatch });
     const names = WRAP_NODES[open] ?? [];
     const tr = state.changeByRange((range) => {
       const node = names.length ? enclosing(state, range.from, names) : null;

@@ -14,6 +14,7 @@ import type { EntryPoint } from './host';
 export type SessionExit = 'escape' | 'up' | 'down' | 'gone';
 
 export interface SessionOptions {
+  mode?: 'live' | 'visual';
   app: App;
   docs: DocRegistry;
   /** Vault path of the embedded note. */
@@ -131,7 +132,7 @@ export class EmbedSession {
     return new EditorView({
       parent: this.dom,
       doc: text,
-      extensions: createExtensions(app, ctx, settings, 'live', createCompartments(), [
+      extensions: createExtensions(app, ctx, settings, this.opts.mode ?? 'live', createCompartments(), [
         EditorView.updateListener.of((u) => this.onUpdate(u)),
         EditorState.changeFilter.of((tr) => {
           if (tr.annotation(remote) || !this.range?.locked.length) return true;

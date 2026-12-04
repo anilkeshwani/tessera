@@ -271,7 +271,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
 
   const createEditor = (m: DocModel) => {
     const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
-    const editMode = mode() === 'source' ? 'source' : 'live';
+    const editMode = mode() === 'source' ? 'source' : mode() === 'visual' ? 'visual' : 'live';
     const cursor = Math.min(st.cursor ?? initialCursor(m.doc), m.doc.length);
     view = new EditorView({
       parent: editorHost,

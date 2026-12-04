@@ -12,8 +12,10 @@ const ED = 'editorTextFocus';
 const MD = "activeViewType == 'markdown'";
 const PANEL = 'searchPanelFocus';
 
-const r = (command: string, key: string | { mac?: string; win?: string; linux?: string; key?: string }, when?: string): KeybindingRule =>
-  typeof key === 'string' ? { key, command, ...(when ? { when } : {}) } : { ...key, command, ...(when ? { when } : {}) };
+const r = (command: string, key: string | { mac?: string; win?: string; linux?: string; key?: string }, when?: string): KeybindingRule => {
+  if (typeof key === 'string' && key.startsWith('mod+k ')) when = when ? `(${when}) && !visualEditorTextFocus` : '!visualEditorTextFocus';
+  return typeof key === 'string' ? { key, command, ...(when ? { when } : {}) } : { ...key, command, ...(when ? { when } : {}) };
+};
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
@@ -106,6 +108,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('editor:toggle-math', 'mod+shift+m', ED),
   r('editor:insert-codeblock', 'mod+shift+c', ED),
   r('editor:insert-link', 'mod+alt+k', ED),
+  r('editor:insert-link', 'mod+k', 'visualEditorTextFocus'),
   r('editor:insert-wikilink', 'mod+alt+l', ED),
   r('editor:toggle-bullet-list', 'mod+shift+8', ED),
   r('editor:toggle-numbered-list', 'mod+shift+7', ED),

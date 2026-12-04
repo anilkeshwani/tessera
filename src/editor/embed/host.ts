@@ -3,7 +3,7 @@ import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/vie
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { basename } from '@/core/path';
 import { folderNote } from '@/core/folderNotes';
-import { ctxOf, refreshLive } from '../live/context';
+import { ctxOf, refreshLive, visualMode } from '../live/context';
 import { embedKind, parseWikilinkInner, wikilinkDisplay } from '../syntax/patterns';
 import { lucideIcon } from '../render/icons';
 import { openDocs } from '../doc/openDocs';
@@ -229,6 +229,7 @@ export async function beginEmbedEdit(view: EditorView, span: { from: number; to:
   const hostPath = ctx.path();
   let session: EmbedSession | null = null;
   session = new EmbedSession({
+    mode: view.state.facet(visualMode) ? 'visual' : 'live',
     app,
     docs,
     path: ed.path,

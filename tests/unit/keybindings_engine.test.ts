@@ -11,9 +11,30 @@ import {
 import { codeMirrorKeyToChord, toElectronAccelerator } from '@/core/keybindings/keyFormats';
 import { obsidianPresetRules } from '@/core/keybindings/presets';
 import { evaluateWhen, parseWhen } from '@/core/keybindings/when';
+import { createContext } from '@/core/keybindings/context';
 
 type Ev = { key: string; code: string; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; metaKey?: boolean; isComposing?: boolean; keyCode?: number };
 const ev = (e: Ev) => ({ ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...e });
+
+it('reads visual mode only when a binding requests its context', () => {
+  const editor = document.createElement('div');
+  editor.className = 'cm-editor';
+  const content = editor.appendChild(document.createElement('div'));
+  content.className = 'cm-content';
+  content.contentEditable = 'true';
+  const dataset = vi.spyOn(content, 'dataset', 'get');
+  const closest = vi.spyOn(content, 'closest');
+  const context = createContext('mac', content);
+  expect(context('editorTextFocus')).toBe(true);
+  context('editorFocus');
+  context('inputFocus');
+  expect(dataset).not.toHaveBeenCalled();
+  expect(closest).not.toHaveBeenCalledWith('.cm-content');
+  expect(context('visualEditorTextFocus')).toBe(false);
+  editor.classList.add('is-visual-mode');
+  content.dataset.visual = 'true';
+  expect(createContext('mac', content)('visualEditorTextFocus')).toBe(true);
+});
 
 describe('key parsing and normalization', () => {
   it('maps mod to the platform modifier', () => {
@@ -189,6 +210,23 @@ describe('dispatch', () => {
     const idx = bindings([{ key: 'mod+k', command: 'link', when: 'editorTextFocus' }, { key: 'mod+k mod+s', command: 'keys', when: 'canvasFocus' }]);
     const r = dispatch(idx, 'meta+k', null, ctx({ editorTextFocus: true }));
     expect(r.kind === 'run' && r.bindings[0].command).toBe('link');
+  });
+  it('opens a link with Cmd+K in visual text and preserves chords elsewhere', () => {
+    const idx = bindings([...DEFAULT_KEYBINDINGS]);
+    const editor = document.createElement('div');
+    editor.className = 'cm-editor is-visual-mode';
+    const content = editor.appendChild(document.createElement('div'));
+    content.className = 'cm-content';
+    content.contentEditable = 'true';
+    content.dataset.visual = 'true';
+    const visual = dispatch(idx, 'meta+k', null, createContext('mac', content));
+    expect(visual.kind === 'run' && visual.bindings[0].command).toBe('editor:insert-link');
+    editor.classList.remove('is-visual-mode');
+    delete content.dataset.visual;
+    expect(dispatch(idx, 'meta+k', null, createContext('mac', content))).toEqual({ kind: 'pending', prefix: 'meta+k' });
+    editor.classList.add('is-visual-mode');
+    content.dataset.visual = 'true';
+    expect(dispatch(idx, 'meta+k', null, createContext('mac', document.body))).toEqual({ kind: 'pending', prefix: 'meta+k' });
   });
   it('treats an empty command as disabling the key', () => {
     const idx = bindings([{ key: 'mod+p', command: 'palette' }, { key: 'mod+p', command: '' }]);

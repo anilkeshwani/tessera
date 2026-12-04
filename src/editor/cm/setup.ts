@@ -1,6 +1,6 @@
 import { Compartment, EditorSelection, EditorState, Facet, Prec, type Extension } from '@codemirror/state';
 import {
-  EditorView, crosshairCursor, drawSelection, dropCursor, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, type KeyBinding,
+  EditorView, ViewPlugin, crosshairCursor, drawSelection, dropCursor, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, type KeyBinding,
 } from '@codemirror/view';
 import {
   addCursorAbove, addCursorBelow, copyLineDown, copyLineUp, cursorMatchingBracket, cursorSyntaxLeft, cursorSyntaxRight, defaultKeymap, deleteLine,
@@ -21,7 +21,7 @@ import { markdownSupport } from './language';
 import { markdownHighlighting } from './highlight';
 import { deleteListMarker, indentListItems, insertNewlineContinueList, outdentListItems, parseListLine, indentColumns } from './lists';
 import { pasteHandling } from './paste';
-import { liveContext, type LiveContext } from '../live/context';
+import { liveContext, visualMode, type LiveContext } from '../live/context';
 import { livePreview, sourceCodeLines, sourceLinkClicks } from '../live';
 import { editorCompletionSources } from '../complete/sources';
 import { searchPanel } from './searchPanel';
@@ -121,8 +121,25 @@ export function createCompartments(): EditorCompartments {
   };
 }
 
-export function modeExtension(mode: 'live' | 'source'): Extension {
-  return mode === 'live' ? livePreview() : [sourceLinkClicks, sourceCodeLines, EditorView.editorAttributes.of({ class: 'is-source-mode' })];
+export function modeExtension(mode: 'live' | 'source' | 'visual'): Extension {
+  if (mode === 'source') return [sourceLinkClicks, sourceCodeLines, EditorView.editorAttributes.of({ class: 'is-source-mode' })];
+  if (mode === 'live') return livePreview();
+  const slot = new Compartment();
+  return [visualMode.of(true), EditorView.editorAttributes.of({ class: 'is-visual-mode' }), slot.of([EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: '0' })]), ViewPlugin.define((view) => {
+    let alive = true;
+    void import('../visual').then(({ visualEditing }) => {
+      if (alive) {
+        const focused = view.hasFocus;
+        view.dispatch({ effects: slot.reconfigure(visualEditing()) });
+        if (focused) view.focus();
+      }
+    }).catch((error: unknown) => { if (alive) ctxOfError(view, error); });
+    return { destroy() { alive = false; } };
+  })];
+}
+
+function ctxOfError(view: EditorView, error: unknown): void {
+  view.state.facet(liveContext).app?.ui.notice(`Could not load visual editing: ${String(error)}`, { kind: 'error' });
 }
 
 export function settingsExtensions(s: Settings, c: EditorCompartments) {
@@ -152,7 +169,7 @@ export function reconfigureSettings(view: EditorView, s: Settings, c: EditorComp
   });
 }
 
-export function createExtensions(app: App | null, ctx: LiveContext, settings: Settings, mode: 'live' | 'source', c: EditorCompartments, extra: Extension[] = []): Extension[] {
+export function createExtensions(app: App | null, ctx: LiveContext, settings: Settings, mode: 'live' | 'source' | 'visual', c: EditorCompartments, extra: Extension[] = []): Extension[] {
   const x = settingsExtensions(settings, c);
   return [
     liveContext.of(ctx),
