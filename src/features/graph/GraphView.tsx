@@ -34,6 +34,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const [opts, setOpts] = createStore<LocalGraphOptions>(local ? loadOptions(app, 'local') : ({ ...DEFAULT_LOCAL_OPTIONS, ...loadOptions(app, 'global') } as LocalGraphOptions));
   const [counts, setCounts] = createSignal({ nodes: 0, links: 0 });
   const [ready, setReady] = createSignal(false);
+  const [settling, setSettling] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string | null>(null);
   const runner = new QueryRunner(app);
   let model: GraphModel | null = null;
@@ -51,8 +52,9 @@ export function GraphSurface(props: GraphSurfaceProps) {
       set('search', `tag:${m.labels[i]}`);
       return;
     }
-    if (kind === NodeKind.Unresolved) void app.workspace.openLink(m.labels[i], '', { target });
-    else void app.workspace.openFile(id, { target });
+    // A plain click follows the "open links in" setting, like a link in a note.
+    if (kind === NodeKind.Unresolved) void app.workspace.openLink(m.labels[i], '', { target, origin: 'link' });
+    else void app.workspace.openFile(id, { target, origin: 'link' });
   };
 
   const controller = new GraphController({
@@ -78,9 +80,11 @@ export function GraphSurface(props: GraphSurfaceProps) {
         { type: 'separator' },
         { label: 'Center on node', icon: 'maximize-2', onClick: () => controller.focusNode(id) },
       );
+      if (controller.isPinned(i)) items.push({ label: 'Unpin node', icon: 'pin-off', onClick: () => controller.unpin(i) });
       if (kind !== NodeKind.Tag) items.push({ label: 'Copy name', icon: 'copy', onClick: () => void navigator.clipboard?.writeText(m.labels[i]) });
       app.ui.menu(items, ev ?? at);
     },
+    onSettledChange: (settled) => setSettling(!settled),
   });
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -131,7 +135,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
     const groups = await assignGroups(next, o.groups, runner);
     if (token !== buildToken) return;
     model = next;
-    controller.setModel(next, groups);
+    controller.setModel(next, groups, { cacheKey: local ? undefined : `${app.vault.name}:global` });
     setCounts({ nodes: next.ids.length, links: next.linkCount });
     setReady(true);
   }
@@ -160,6 +164,11 @@ export function GraphSurface(props: GraphSurfaceProps) {
     if (!flushRaf) flushRaf = requestAnimationFrame(flush);
   };
   let firstDisplay = true;
+  createEffect(() => {
+    controller.pinOnDrag = opts.pinDragged;
+  });
+  // The active note gets a ring in the global graph; the local graph marks its center instead.
+  if (!local) createEffect(() => controller.setSelected(app.workspace.activeFile()));
   createEffect(() => {
     void [opts.showArrows, opts.textFade, opts.nodeSize, opts.linkThickness];
     pendingDisplay = true;
@@ -198,6 +207,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
     set,
     reset,
     animate: () => controller.playTimelapse(),
+    unpinAll: () => controller.unpin(-1),
     searchError,
   };
   const hub = props.hub;
@@ -239,6 +249,12 @@ export function GraphSurface(props: GraphSurfaceProps) {
       <Show when={ready()}>
         <div class="gr-status" aria-live="polite">
           {fmt.format(counts().nodes)} {counts().nodes === 1 ? 'node' : 'nodes'} · {fmt.format(counts().links)} {counts().links === 1 ? 'link' : 'links'}
+          <Show when={settling() && counts().nodes > 1}>
+            <span class="gr-settling" title="The layout is still moving">
+              <span class="gr-settling-dot" aria-hidden="true" />
+              Settling
+            </span>
+          </Show>
         </div>
       </Show>
       <Show when={ready() && counts().nodes === 0}>

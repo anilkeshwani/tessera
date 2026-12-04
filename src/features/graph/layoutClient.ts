@@ -26,14 +26,21 @@ export async function createLayoutClient(onTick: (t: LayoutTick) => void): Promi
       worker.postMessage({ type: 'graph', version: -1, ids: [], links: new Uint32Array(0) } satisfies LayoutInMessage);
     });
     if (ok) {
-      worker.onmessage = (e: MessageEvent<LayoutTick>) => onTick(e.data);
+      let disposed = false;
+      worker.onmessage = (e: MessageEvent<LayoutTick | { type: 'disposed' }>) => {
+        if (e.data.type === 'disposed') worker.terminate();
+        else if (!disposed) onTick(e.data);
+      };
       worker.onerror = (e) => console.error('graph layout worker failed', e.message);
       return {
         inWorker: true,
-        send: (msg, transfer) => worker.postMessage(msg, transfer ?? []),
+        send: (msg, transfer) => !disposed && worker.postMessage(msg, transfer ?? []),
         dispose: () => {
+          if (disposed) return;
+          disposed = true;
+          // The worker answers "disposed" once its layout cache write is queued; a stuck worker goes anyway.
           worker.postMessage({ type: 'dispose' } satisfies LayoutInMessage);
-          worker.terminate();
+          setTimeout(() => worker.terminate(), 1500);
         },
       };
     }

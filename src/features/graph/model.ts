@@ -300,9 +300,12 @@ export function localGraph(m: GraphModel, center: string, opts: LocalOptions): G
   return { ...sub, links: linkArr, linkCount: linkArr.length / 2, degree };
 }
 
-/** Node radius in world units: grows with the square root of degree, scaled by the user's size setting. */
+/**
+ * Node radius in world units, scaled by the user's size setting. It grows with the logarithm of
+ * degree, so a hub with 1,000 links is about four times a leaf instead of twelve.
+ */
 export function nodeRadius(degree: number, sizeScale: number): number {
-  return (3.2 + Math.sqrt(degree) * 1.35) * sizeScale;
+  return (3 + Math.log1p(degree) * 1.9) * sizeScale;
 }
 
 /** Case-insensitive substring match on the path, used when the search engine is unavailable. */

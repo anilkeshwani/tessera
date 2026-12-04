@@ -1,9 +1,12 @@
 /**
- * Force layout shared by the Web Worker and the main-thread fallback. The simulation's own timer
- * is stopped; `LayoutEngine` drives ticks in a budgeted loop so messages (drag, updates) are
- * handled between ticks.
+ * Force layout shared by the Web Worker and the main-thread fallback. `LayoutEngine` runs the
+ * typed-array simulation in time-budgeted batches, yields between batches so drag and update
+ * messages get through, and posts positions at most once per display frame in buffers that the
+ * view hands back ("recycle"), so steady-state ticks allocate nothing.
  */
-import { forceCenter, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force';
+import { loadLayout, saveLayout, type StoredLayout } from './layoutCache';
+import { ForceSim, mulberry32, type SimParams } from './sim';
+import { seedPositions } from './seed';
 
 export interface ForceParams {
   center: number;
@@ -13,201 +16,418 @@ export interface ForceParams {
 }
 
 export type LayoutInMessage =
-  | { type: 'graph'; version: number; ids: string[]; links: Uint32Array; seeds?: Float32Array }
+  | {
+      type: 'graph';
+      version: number;
+      ids: string[];
+      links: Uint32Array;
+      /** Interleaved x, y per node; NaN for nodes the view has no position for. */
+      seeds?: Float32Array;
+      /** Interleaved pinned x, y per node; NaN for free nodes. */
+      pins?: Float32Array;
+      /** Persist the settled layout under this key and start from it next time. */
+      cacheKey?: string;
+    }
   | { type: 'forces'; params: ForceParams }
   | { type: 'drag'; index: number; x: number; y: number }
-  | { type: 'release'; index: number }
+  /** Ends a drag; `pin` keeps the node where it was dropped. */
+  | { type: 'release'; index: number; pin?: boolean }
+  /** Frees one pinned node, or all with index -1. */
+  | { type: 'unpin'; index: number }
   | { type: 'reheat'; alpha?: number }
   | { type: 'pause'; paused: boolean }
+  /** Returns a positions buffer from an earlier tick for reuse. */
+  | { type: 'recycle'; buffer: ArrayBuffer }
   | { type: 'dispose' };
 
 export interface LayoutTick {
   type: 'tick';
   version: number;
-  /** Interleaved x, y per node. Ownership is transferred. */
+  /** Interleaved x, y per node. Ownership is transferred; send the buffer back with "recycle". */
   positions: Float32Array;
   alpha: number;
   settled: boolean;
+  /** Set on the first tick of a graph and whenever pins change: 1 per pinned node. */
+  pinned?: Uint8Array;
+  /** How the layout started: "cache" (stored layout, exact), "partial" (some stored or known positions), "fresh". */
+  origin?: 'cache' | 'partial' | 'fresh';
 }
 
-interface Node extends SimulationNodeDatum {
-  id: string;
+const BATCH_MS = 10;
+const POST_MS = 15;
+const ALPHA_MIN = 0.001;
+/** Settled once the mean node moves less than this many px per tick on a 1000 px fitted view. */
+const CALM_PX = 0.012;
+const CALM_TICKS = 8;
+const SEED = 0x7e55e7a;
+
+export function simParams(p: ForceParams, n: number): SimParams {
+  return {
+    charge: -p.repel * 18,
+    theta: n > 3000 ? 1.1 : 0.9,
+    distanceMax: n > 3000 ? 600 : 800,
+    linkDistance: p.linkDistance * 0.5,
+    linkStrength: p.linkStrength * 0.9,
+    gravity: p.center * 0.12,
+    velocityDecay: n > 5000 ? 0.5 : 0.42,
+  };
 }
 
-const FRAME_BUDGET_MS = 12;
+/** FNV-1a over ids and links: identifies a graph for the layout cache. */
+export function graphHash(ids: readonly string[], links: Uint32Array): string {
+  let h = 0x811c9dc5;
+  for (const id of ids) {
+    for (let k = 0; k < id.length; k++) h = Math.imul(h ^ id.charCodeAt(k), 0x01000193);
+    h = Math.imul(h ^ 0x1f, 0x01000193);
+  }
+  let g = 0x811c9dc5 ^ links.length;
+  for (let k = 0; k < links.length; k++) g = Math.imul(g ^ links[k], 0x01000193);
+  return `${ids.length}:${links.length}:${(h >>> 0).toString(36)}${(g >>> 0).toString(36)}`;
+}
+
+const yieldNow: (fn: () => void) => () => void = (() => {
+  // setTimeout(0) is clamped to 4 ms after a few nested calls; a message port is not.
+  if (typeof MessageChannel !== 'undefined') {
+    return (fn) => {
+      const ch = new MessageChannel();
+      let live = true;
+      ch.port1.onmessage = () => {
+        ch.port1.close();
+        if (live) fn();
+      };
+      ch.port2.postMessage(0);
+      return () => {
+        live = false;
+        ch.port1.close();
+      };
+    };
+  }
+  return (fn) => {
+    const t = setTimeout(fn, 0);
+    return () => clearTimeout(t);
+  };
+})();
 
 export class LayoutEngine {
-  private sim: Simulation<Node, SimulationLinkDatum<Node>>;
-  private nodes: Node[] = [];
-  private byId = new Map<string, Node>();
+  readonly sim = new ForceSim();
+  private ids: string[] = [];
+  private byId = new Map<string, number>();
   private version = 0;
   private params: ForceParams = { center: 0.5, repel: 10, linkStrength: 0.6, linkDistance: 160 };
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private sp: SimParams = simParams(this.params, 0);
+  private alpha = 0;
+  private alphaTarget = 0;
+  private alphaDecay = 0.0228;
+  private calm = 0;
+  private settledPosted = false;
+  private cancel: (() => void) | null = null;
   private paused = false;
-  private dragging = 0;
+  private dragging = -1;
   private lastPost = 0;
+  private pool: ArrayBuffer[] = [];
+  private pinsChanged = false;
+  private origin: LayoutTick['origin'] = 'fresh';
+  private cacheKey: string | undefined;
+  private hash = '';
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private saving: Promise<void> = Promise.resolve();
+  private loadToken = 0;
+  private disposed = false;
 
-  constructor(private post: (msg: LayoutTick, transfer: Transferable[]) => void) {
-    this.sim = forceSimulation<Node>([]).stop();
-    this.applyForces([]);
-  }
+  constructor(private post: (msg: LayoutTick, transfer: Transferable[]) => void) {}
 
   handle(msg: LayoutInMessage): void {
+    if (this.disposed) return;
+    const sim = this.sim;
     switch (msg.type) {
       case 'graph':
-        this.setGraph(msg.version, msg.ids, msg.links, msg.seeds);
+        void this.setGraph(msg);
         break;
       case 'forces':
         this.params = msg.params;
-        this.applyForces(null);
+        this.sp = simParams(this.params, sim.n);
         this.reheat(0.35);
         break;
-      case 'drag': {
-        const n = this.nodes[msg.index];
-        if (!n) break;
-        if (n.fx == null) this.dragging++;
-        n.fx = msg.x;
-        n.fy = msg.y;
-        this.sim.alphaTarget(0.25);
-        this.reheat(Math.max(this.sim.alpha(), 0.25));
+      case 'drag':
+        if (msg.index < 0 || msg.index >= sim.n) break;
+        this.dragging = msg.index;
+        sim.fx[msg.index] = msg.x;
+        sim.fy[msg.index] = msg.y;
+        this.alphaTarget = 0.25;
+        this.reheat(Math.max(this.alpha, 0.25));
         break;
-      }
-      case 'release': {
-        const n = this.nodes[msg.index];
-        if (n && n.fx != null) {
-          n.fx = null;
-          n.fy = null;
-          this.dragging = Math.max(0, this.dragging - 1);
+      case 'release':
+        if (msg.index >= 0 && msg.index < sim.n) {
+          if (!msg.pin) {
+            sim.fx[msg.index] = NaN;
+            sim.fy[msg.index] = NaN;
+          }
+          this.pinsChanged = true;
         }
-        if (!this.dragging) this.sim.alphaTarget(0);
+        this.dragging = -1;
+        this.alphaTarget = 0;
+        this.reheat(this.alpha);
         break;
-      }
+      case 'unpin':
+        if (msg.index < 0) {
+          sim.fx.fill(NaN);
+          sim.fy.fill(NaN);
+        } else if (msg.index < sim.n) {
+          sim.fx[msg.index] = NaN;
+          sim.fy[msg.index] = NaN;
+        }
+        this.pinsChanged = true;
+        this.reheat(0.2);
+        break;
       case 'reheat':
         this.reheat(msg.alpha ?? 0.5);
         break;
       case 'pause':
         this.paused = msg.paused;
-        if (!this.paused) this.schedule();
+        if (this.paused) this.stop();
+        else this.schedule();
+        break;
+      case 'recycle':
+        if (msg.buffer.byteLength === sim.n * 8 && this.pool.length < 3) this.pool.push(msg.buffer);
         break;
       case 'dispose':
-        clearTimeout(this.timer);
-        this.sim.stop();
+        this.disposed = true;
+        this.stop();
+        clearTimeout(this.saveTimer);
+        if (this.saveTimer !== undefined) this.save();
         break;
     }
   }
 
-  private setGraph(version: number, ids: string[], links: Uint32Array, seeds?: Float32Array): void {
-    this.version = version;
-    const prev = this.byId;
-    const next = new Map<string, Node>();
-    const nodes: Node[] = new Array(ids.length);
-    let fresh = 0;
-    for (let i = 0; i < ids.length; i++) {
-      let n = prev.get(ids[i]);
-      if (!n) {
-        n = { id: ids[i] };
-        if (seeds && !Number.isNaN(seeds[i * 2])) {
-          n.x = seeds[i * 2];
-          n.y = seeds[i * 2 + 1];
+  /** Resolves once a pending layout save has been handed to IndexedDB. */
+  flush(): Promise<void> {
+    return this.saving;
+  }
+
+  /** Runs `count` ticks synchronously. For tests and benchmarks. */
+  step(count: number): void {
+    for (let k = 0; k < count; k++) this.tickOnce();
+  }
+
+  get currentAlpha(): number {
+    return this.alpha;
+  }
+
+  private async setGraph(msg: Extract<LayoutInMessage, { type: 'graph' }>): Promise<void> {
+    const token = ++this.loadToken;
+    this.stop();
+    const { ids, links } = msg;
+    const n = ids.length;
+    const hash = graphHash(ids, links);
+    let stored: StoredLayout | null = null;
+    let known = 0;
+    if (msg.seeds) for (let i = 0; i < n; i++) if (msg.seeds[i * 2] === msg.seeds[i * 2]) known++;
+    // A view that already shows most of the graph knows better than the cache.
+    if (msg.cacheKey && known < n / 2) {
+      stored = await loadLayout(msg.cacheKey);
+      if (token !== this.loadToken || this.disposed) return;
+    }
+
+    const prev = { ids: this.ids, byId: this.byId, x: this.sim.x, y: this.sim.y, fx: this.sim.fx, fy: this.sim.fy };
+    const sim = this.sim;
+    sim.setNodes(n);
+    sim.random = mulberry32(SEED);
+    this.sp = simParams(this.params, n);
+    this.version = msg.version;
+    this.ids = ids;
+    this.hash = hash;
+    this.cacheKey = msg.cacheKey;
+    this.byId = new Map();
+    for (let i = 0; i < n; i++) this.byId.set(ids[i], i);
+    this.pool = [];
+    this.dragging = -1;
+    this.alphaTarget = 0;
+
+    const placed = new Uint8Array(n);
+    const exact = !!stored && stored.hash === hash && stored.ids.length === n;
+    const storedIndex = stored && !exact ? new Map(stored.ids.map((id, i) => [id, i])) : null;
+    for (let i = 0; i < n; i++) {
+      let sx = NaN;
+      let sy = NaN;
+      let px = NaN;
+      let py = NaN;
+      if (msg.seeds && msg.seeds[i * 2] === msg.seeds[i * 2]) {
+        sx = msg.seeds[i * 2];
+        sy = msg.seeds[i * 2 + 1];
+      } else if (stored) {
+        const j = exact ? i : storedIndex!.get(ids[i]);
+        if (j !== undefined) {
+          sx = stored.pos[j * 2];
+          sy = stored.pos[j * 2 + 1];
+          if (stored.pins) {
+            px = stored.pins[j * 2];
+            py = stored.pins[j * 2 + 1];
+          }
         }
-        fresh++;
+      } else {
+        const j = prev.byId.get(ids[i]);
+        if (j !== undefined) {
+          sx = prev.x[j];
+          sy = prev.y[j];
+          px = prev.fx[j];
+          py = prev.fy[j];
+        }
       }
-      n.index = i;
-      next.set(ids[i], n);
-      nodes[i] = n;
-    }
-    // New nodes start next to an already placed neighbor so updates do not explode outward.
-    if (prev.size && fresh) {
-      for (let k = 0; k < links.length; k += 2) {
-        const a = nodes[links[k]];
-        const b = nodes[links[k + 1]];
-        if (a.x === undefined && b.x !== undefined && prev.has(b.id)) jitterNear(a, b);
-        else if (b.x === undefined && a.x !== undefined && prev.has(a.id)) jitterNear(b, a);
+      if (msg.pins && msg.pins[i * 2] === msg.pins[i * 2]) {
+        px = msg.pins[i * 2];
+        py = msg.pins[i * 2 + 1];
+      }
+      if (sx === sx) {
+        sim.x[i] = sx;
+        sim.y[i] = sy;
+        placed[i] = 1;
+      }
+      sim.fx[i] = px;
+      sim.fy[i] = py;
+      if (px === px) {
+        sim.x[i] = px;
+        sim.y[i] = py;
+        placed[i] = 1;
       }
     }
-    this.nodes = nodes;
-    this.byId = next;
-    this.dragging = 0;
-    const linkData: SimulationLinkDatum<Node>[] = new Array(links.length / 2);
-    for (let k = 0; k < links.length; k += 2) linkData[k / 2] = { source: links[k], target: links[k + 1] };
-    this.sim.nodes(nodes);
-    this.applyForces(linkData);
-    // Large graphs cool faster: the layout is legible long before d3's default 300 ticks.
-    const n = nodes.length;
-    this.sim.alphaDecay(n > 5000 ? 0.045 : n > 1500 ? 0.03 : 0.0228);
-    this.sim.velocityDecay(n > 5000 ? 0.5 : 0.42);
-    const fraction = prev.size ? fresh / Math.max(1, n) : 1;
-    this.reheat(prev.size ? Math.min(1, 0.15 + fraction * 2) : 1);
-    this.postNow(true);
-  }
+    let fresh = 0;
+    for (let i = 0; i < n; i++) if (!placed[i]) fresh++;
+    if (fresh) seedPositions(sim.x, sim.y, placed, links, sim.random);
+    sim.setLinks(links);
+    this.pinsChanged = true;
 
-  private applyForces(links: SimulationLinkDatum<Node>[] | null): void {
-    const p = this.params;
-    const n = this.nodes.length;
-    let link = this.sim.force('link') as ReturnType<typeof forceLink<Node, SimulationLinkDatum<Node>>> | undefined;
-    if (!link) {
-      link = forceLink<Node, SimulationLinkDatum<Node>>([]);
-      this.sim.force('link', link);
+    const fraction = n ? fresh / n : 0;
+    this.alphaDecay = n > 5000 ? 0.045 : n > 1500 ? 0.03 : 0.0228;
+    this.calm = 0;
+    this.settledPosted = false;
+    if (exact && stored!.params === JSON.stringify(this.params)) {
+      this.origin = 'cache';
+      this.alpha = 0;
+    } else if (fresh < n) {
+      this.origin = 'partial';
+      // Nudge: a few new nodes barely disturb the rest; a mostly new graph gets a full start.
+      this.alpha = Math.min(1, 0.06 + fraction * 2);
+    } else {
+      this.origin = 'fresh';
+      this.alpha = 1;
     }
-    if (links) link.links(links);
-    link.distance(p.linkDistance * 0.5).strength(p.linkStrength * 0.9);
-    this.sim.force(
-      'charge',
-      forceManyBody<Node>()
-        .strength(-p.repel * 18)
-        .theta(n > 3000 ? 1.1 : 0.9)
-        .distanceMax(n > 3000 ? 600 : 800),
-    );
-    this.sim.force('center', forceCenter<Node>(0, 0).strength(1));
-    this.sim.force('x', forceX<Node>(0).strength(p.center * 0.12));
-    this.sim.force('y', forceY<Node>(0).strength(p.center * 0.12));
-  }
-
-  private reheat(alpha: number): void {
-    if (alpha > this.sim.alpha()) this.sim.alpha(alpha);
+    this.postNow();
     this.schedule();
   }
 
+  private reheat(alpha: number): void {
+    if (alpha > this.alpha) this.alpha = alpha;
+    this.calm = 0;
+    this.settledPosted = false;
+    this.schedule();
+  }
+
+  private get settled(): boolean {
+    return this.dragging < 0 && (this.alpha < ALPHA_MIN || this.calm >= CALM_TICKS);
+  }
+
+  private stop(): void {
+    this.cancel?.();
+    this.cancel = null;
+  }
+
   private schedule(): void {
-    if (this.timer !== undefined || this.paused) return;
-    this.timer = setTimeout(() => this.loop(), 0);
+    if (this.cancel || this.paused || this.disposed || !this.sim.n) return;
+    this.cancel = yieldNow(() => {
+      this.cancel = null;
+      this.loop();
+    });
+  }
+
+  private tickOnce(): void {
+    this.alpha += (this.alphaTarget - this.alpha) * this.alphaDecay;
+    const meanSq = this.sim.tick(this.alpha, this.sp);
+    const scale = 1000 / this.extent();
+    const rmsPx = Math.sqrt(meanSq) * scale;
+    this.calm = rmsPx < CALM_PX && this.alpha < 0.3 ? this.calm + 1 : 0;
+  }
+
+  private extent(): number {
+    const { x, y, n } = this.sim;
+    // A sample is enough for a scale estimate and keeps this off the profile.
+    const step = Math.max(1, Math.floor(n / 512));
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (let i = 0; i < n; i += step) {
+      if (x[i] < x0) x0 = x[i];
+      if (x[i] > x1) x1 = x[i];
+      if (y[i] < y0) y0 = y[i];
+      if (y[i] > y1) y1 = y[i];
+    }
+    return Math.max(1, x1 - x0, y1 - y0);
   }
 
   private loop(): void {
-    this.timer = undefined;
-    if (this.paused) return;
-    const settled = this.sim.alpha() < this.sim.alphaMin() && !this.dragging;
-    if (settled) {
-      this.postNow(true);
+    if (this.paused || this.disposed) return;
+    if (this.settled) {
+      if (!this.settledPosted) this.postNow();
       return;
     }
     const start = now();
-    do this.sim.tick();
-    while (now() - start < FRAME_BUDGET_MS * 0.5 && this.nodes.length < 2000);
-    const t = now();
-    if (t - this.lastPost >= 14) this.postNow(false);
-    this.timer = setTimeout(() => this.loop(), Math.max(0, 16 - (now() - start)));
+    do this.tickOnce();
+    while (!this.settled && now() - start < BATCH_MS);
+    if (this.settled || now() - this.lastPost >= POST_MS) this.postNow();
+    if (!this.settled) this.schedule();
   }
 
-  private postNow(force: boolean): void {
-    if (!force && this.nodes.length === 0) return;
+  private postNow(): void {
+    const sim = this.sim;
+    const n = sim.n;
     this.lastPost = now();
-    const out = new Float32Array(this.nodes.length * 2);
-    for (let i = 0; i < this.nodes.length; i++) {
-      const n = this.nodes[i];
-      out[i * 2] = n.x ?? 0;
-      out[i * 2 + 1] = n.y ?? 0;
+    const buf = this.pool.pop();
+    const out = buf && buf.byteLength === n * 8 ? new Float32Array(buf) : new Float32Array(n * 2);
+    const { x, y } = sim;
+    for (let i = 0; i < n; i++) {
+      out[i * 2] = x[i];
+      out[i * 2 + 1] = y[i];
     }
-    const alpha = this.sim.alpha();
-    this.post({ type: 'tick', version: this.version, positions: out, alpha, settled: alpha < this.sim.alphaMin() && !this.dragging }, [out.buffer]);
+    const settled = this.settled;
+    const msg: LayoutTick = { type: 'tick', version: this.version, positions: out, alpha: this.alpha, settled };
+    if (this.pinsChanged) {
+      const pinned = new Uint8Array(n);
+      for (let i = 0; i < n; i++) pinned[i] = sim.fx[i] === sim.fx[i] ? 1 : 0;
+      msg.pinned = pinned;
+      msg.origin = this.origin;
+      this.pinsChanged = false;
+    }
+    if (settled && !this.settledPosted) {
+      this.settledPosted = true;
+      this.queueSave();
+    }
+    this.post(msg, [out.buffer]);
   }
-}
 
-function jitterNear(n: Node, anchor: Node): void {
-  const a = Math.random() * Math.PI * 2;
-  const r = 20 + Math.random() * 30;
-  n.x = anchor.x! + Math.cos(a) * r;
-  n.y = anchor.y! + Math.sin(a) * r;
+  private queueSave(): void {
+    if (!this.cacheKey || !this.sim.n) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.save(), 400);
+  }
+
+  private save(): void {
+    this.saveTimer = undefined;
+    const key = this.cacheKey;
+    const sim = this.sim;
+    if (!key || !sim.n) return;
+    const pos = new Float32Array(sim.n * 2);
+    let pins: Float32Array | null = null;
+    for (let i = 0; i < sim.n; i++) {
+      pos[i * 2] = sim.x[i];
+      pos[i * 2 + 1] = sim.y[i];
+      if (sim.fx[i] === sim.fx[i]) {
+        pins ??= new Float32Array(sim.n * 2).fill(NaN);
+        pins[i * 2] = sim.fx[i];
+        pins[i * 2 + 1] = sim.fy[i];
+      }
+    }
+    this.saving = saveLayout(key, { hash: this.hash, ids: this.ids, pos, pins, params: JSON.stringify(this.params) }).catch(() => undefined);
+  }
 }
 
 function now(): number {

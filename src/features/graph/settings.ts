@@ -15,6 +15,8 @@ export interface GraphOptions {
   showOrphans: boolean;
   groups: GraphGroup[];
   showArrows: boolean;
+  /** Dragged nodes stay where they are dropped (and in the stored layout). */
+  pinDragged: boolean;
   /** Zoom-relative label threshold; -3 shows labels early, 3 only when zoomed far in. */
   textFade: number;
   nodeSize: number;
@@ -36,10 +38,11 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   search: '',
   showTags: false,
   showAttachments: false,
-  existingOnly: false,
-  showOrphans: true,
+  existingOnly: true,
+  showOrphans: false,
   groups: [],
   showArrows: false,
+  pinDragged: true,
   textFade: 0,
   nodeSize: 1,
   linkThickness: 1,
@@ -69,6 +72,8 @@ export interface GraphPaneState {
 export const DEFAULT_PANE_STATE: GraphPaneState = { collapsed: { groups: true, forces: true }, revealed: false };
 
 interface StoredGraphData {
+  /** 2 since unresolved links and orphans became opt-in. */
+  version?: number;
   global?: Partial<GraphOptions>;
   local?: Partial<LocalGraphOptions>;
   pane?: Partial<GraphPaneState>;
@@ -84,7 +89,14 @@ export function loadOptions(app: App, scope: 'global'): GraphOptions;
 export function loadOptions(app: App, scope: 'local'): LocalGraphOptions;
 export function loadOptions(app: App, scope: 'global' | 'local'): GraphOptions | LocalGraphOptions {
   const defaults = scope === 'global' ? DEFAULT_GRAPH_OPTIONS : DEFAULT_LOCAL_OPTIONS;
-  const saved = stored(app)[scope] ?? {};
+  const data = stored(app);
+  const saved: Partial<LocalGraphOptions> = { ...(data[scope] ?? {}) };
+  // Options saved before version 2 carry the old defaults (unresolved links and orphans on) even when
+  // nobody chose them; those exact values give way to the new defaults once.
+  if ((data.version ?? 1) < 2 && saved.existingOnly === false && (scope === 'local' || saved.showOrphans === true)) {
+    delete saved.existingOnly;
+    delete saved.showOrphans;
+  }
   const out: Record<string, unknown> = { ...defaults };
   for (const [k, v] of Object.entries(saved)) {
     const d = (defaults as unknown as Record<string, unknown>)[k];
@@ -96,7 +108,7 @@ export function loadOptions(app: App, scope: 'global' | 'local'): GraphOptions |
 
 export function saveOptions(app: App, scope: 'global' | 'local', opts: GraphOptions | LocalGraphOptions): void {
   const current = stored(app);
-  app.settings.setData('graph', { ...current, [scope]: structuredClone(opts) });
+  app.settings.setData('graph', { ...current, version: 2, [scope]: structuredClone(opts) });
 }
 
 export function loadPaneState(app: App): GraphPaneState {

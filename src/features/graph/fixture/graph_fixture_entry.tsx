@@ -229,6 +229,7 @@ async function mount(opts: { kind: 'clustered' | 'random'; n: number; edges?: nu
   if (opts.renderer) localStorage.setItem('tessera:graph-renderer', opts.renderer);
   else localStorage.removeItem('tessera:graph-renderer');
   document.documentElement.classList.toggle('theme-dark', !!opts.dark);
+  document.documentElement.classList.toggle('theme-light', !opts.dark);
   document.body.classList.toggle('is-mobile', !!opts.mobile);
   document.body.classList.toggle('with-side', !!opts.side);
   document.body.classList.toggle('with-settings', !!opts.settings);

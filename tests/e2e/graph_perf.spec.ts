@@ -52,7 +52,8 @@ test('10,000 nodes and 30,000 links stay interactive', async ({ context }) => {
   await page.waitForFunction(() => '__graphFixture' in window);
   const t0 = Date.now();
   await page.evaluate((renderer) => (window as any).__graphFixture.mount({ kind: 'random', n: 10_000, edges: 30_000, renderer }), renderer);
-  await expect(page.locator('#main .gr-status')).toContainText('10,000 nodes');
+  // Orphans are hidden by default, so a few of the random graph's 10,000 nodes drop out.
+  await expect(page.locator('#main .gr-status')).toContainText(/\b9,9\d\d nodes · 30,000 links|10,000 nodes/);
   console.log(`mounted and first model in ${Date.now() - t0} ms`);
 
   const during = await interact(page);

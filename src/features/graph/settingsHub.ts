@@ -15,6 +15,8 @@ export interface GraphSurfaceHandle {
   set<K extends keyof LocalGraphOptions>(key: K, value: LocalGraphOptions[K]): void;
   reset(): void;
   animate(): void;
+  /** Frees every node pinned by dragging. */
+  unpinAll(): void;
   searchError: Accessor<string | null>;
 }
 
