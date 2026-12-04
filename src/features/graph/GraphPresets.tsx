@@ -25,7 +25,7 @@ export function GraphPresets(props: { app: App; hub: GraphSettingsHub; surface: 
       <IconButton icon="ellipsis" label="Preset actions" onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); props.app.ui.menu(actions.menu(), { x: r.left, y: r.bottom }); }} />
     </div>
     <span class="gs-preset-status" role="status" aria-live="polite" aria-label={label()}>{modified() ? 'Unsaved changes' : current()?.readonly ? 'Built-in preset' : current() ? 'Saved preset' : 'Save these settings as a preset'}</span>
-    <label class="gs-preset-layout" title="Save the camera and pinned node positions"><input type="checkbox" checked={target.includeLayout()} onChange={(e) => target.setIncludeLayout(e.currentTarget.checked)} />Include layout</label>
+    <label class="gs-preset-layout" title="Save the camera and pinned node positions"><input class="db-check" type="checkbox" checked={target.includeLayout()} onChange={(e) => target.setIncludeLayout(e.currentTarget.checked)} />Include layout</label>
     <div class="gs-actions">
       <Button onClick={actions.save}>Save as new</Button>
       <Button disabled={!current() || current()?.readonly || !modified()} onClick={actions.update}>Update</Button>

@@ -122,3 +122,20 @@ for (const locale of ['th-TH', 'ar-EG', 'ko-KR']) test.describe(`system date for
     expect(await read(page, path)).toBe(original);
   });
 });
+
+for (const surface of ['live', 'database'] as const) test(`clicking the date trigger again closes the picker in ${surface}`, async ({ app: page }) => {
+  const path = 'Date preservation/Toggle.md';
+  const original = note('2026-12-04T14:30:00');
+  await setup(page, { [path]: original });
+  for (const key of ['due', 'meeting'] as const) {
+    await edit(page, surface, path, key);
+    const trigger = surface === 'live'
+      ? page.getByRole('button', { name: key === 'due' ? 'Edit date' : 'Edit date and time', exact: true }).first()
+      : page.locator(`.db-tr[data-path="${path}"] .db-td[data-col="${key}"]`);
+    await trigger.click();
+    await expect(picker(page)).toHaveCount(0);
+    if (surface === 'live') await expect(trigger).toBeFocused();
+    else await expect(trigger).toHaveAttribute('aria-selected', 'true');
+    expect(await read(page, path)).toBe(original);
+  }
+});

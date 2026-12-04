@@ -1,3 +1,5 @@
+@import "../../ui/primitives/checkbox.css";
+
 /* Graph settings pane in the right sidebar. Section headers and the filter box come from panes.css. */
 .gs-pane {
   display: flex;

@@ -40,13 +40,13 @@ export function presetActions(app: App, hub: GraphSettingsHub, surface: GraphSur
     const json = exportGraphPreset(p);
     app.ui.modal({ title: 'Export graph preset', content: (close) => {
       const [error, setError] = createSignal('');
-      return <div class="gs-preset-dialog">
-        <p>Copy this saved preset as JSON.</p>
+      return <div class="dialog-body gs-preset-dialog">
+        <p class="dialog-message">Copy this saved preset as JSON.</p>
         <textarea class="text-input gs-preset-json" aria-label="Preset JSON" readonly value={json} onFocus={(e) => e.currentTarget.select()} />
         <div role="alert">{error()}</div>
-        <div class="gs-actions">
-          <Button variant="primary" onClick={() => void navigator.clipboard.writeText(json).then(() => { app.ui.notice('Preset copied'); close(); }).catch(() => setError('Select the JSON and copy it with your keyboard.'))}>Copy to clipboard</Button>
+        <div class="dialog-actions">
           <Button onClick={close}>Close</Button>
+          <Button variant="primary" onClick={() => void navigator.clipboard.writeText(json).then(() => { app.ui.notice('Preset copied'); close(); }).catch(() => setError('Select the JSON and copy it with your keyboard.'))}>Copy to clipboard</Button>
         </div>
       </div>;
     } });
@@ -55,11 +55,12 @@ export function presetActions(app: App, hub: GraphSettingsHub, surface: GraphSur
     const [json, setJson] = createSignal('');
     const [error, setError] = createSignal('');
     const [busy, setBusy] = createSignal(false);
-    return <div class="gs-preset-dialog">
-      <p>Paste a graph preset in JSON format. Import adds a copy to this vault.</p>
+    return <div class="dialog-body gs-preset-dialog">
+      <p class="dialog-message">Paste a graph preset in JSON format. Import adds a copy to this vault.</p>
       <textarea class="text-input gs-preset-json" aria-label="Preset JSON" maxLength={PRESET_JSON_LIMIT + 1} value={json()} onInput={(e) => setJson(e.currentTarget.value)} />
       <div role="alert">{error()}</div>
-      <div class="gs-actions">
+      <div class="dialog-actions">
+        <Button onClick={close}>Cancel</Button>
         <Button variant="primary" disabled={busy() || !json().trim()} onClick={async () => {
           setBusy(true);
           try {
@@ -70,7 +71,6 @@ export function presetActions(app: App, hub: GraphSettingsHub, surface: GraphSur
           } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
           finally { setBusy(false); }
         }}>Import</Button>
-        <Button onClick={close}>Cancel</Button>
       </div>
     </div>;
   } });

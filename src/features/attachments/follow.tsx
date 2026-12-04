@@ -40,7 +40,7 @@ function preview(app: FileApp, moves: AttachmentMove[]): Promise<boolean> {
     app.ui.modal({ title: 'Move note attachments', content: (close) => {
       const finish = (value: boolean) => { answered = true; resolve(value); close(); };
       onCleanup(() => { if (!answered) resolve(false); });
-      return <div class="att-dialog"><p>{moves.length} attachments will move with the note.</p>
+      return <div class="att-dialog"><p>{moves.length} {moves.length === 1 ? 'attachment' : 'attachments'} will move with the note.</p>
         <div class="att-preview"><VirtualList items={moves} rowHeight={64}>{(move) => <p><code>{move.from}</code><br /><span>to </span><code>{move.to}</code></p>}</VirtualList></div>
         <div class="att-actions"><Button onClick={() => finish(false)}>Cancel</Button><Button variant="primary" onClick={() => finish(true)}>Move files</Button></div>
       </div>;
@@ -100,7 +100,7 @@ export async function renameWithAttachments(app: FileApp, path: string, destinat
   }
   app.ui.modal({ title: 'Note and attachments moved', content: () => {
     const [busy, setBusy] = createSignal(false);
-    const [message, setMessage] = createSignal(`${plan.moves.length} attachments moved.${plan.skipped.length ? ` ${plan.skipped.length} attachments with shared or computed references stayed in place.` : ''}`);
+    const [message, setMessage] = createSignal(`${plan.moves.length} attachment${plan.moves.length === 1 ? '' : 's'} moved.${plan.skipped.length ? ` ${plan.skipped.length} attachment${plan.skipped.length === 1 ? '' : 's'} with shared or computed references stayed in place.` : ''}`);
     const [undone, setUndone] = createSignal(false);
     const undo = async () => {
       setBusy(true);

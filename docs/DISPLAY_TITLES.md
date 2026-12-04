@@ -4,7 +4,7 @@ Settings > Files and links > Show note titles from controls note labels across T
 
 The property name defaults to `title`. A property title must be a nonempty string. Lists, mappings and other values count as missing properties. Property then heading tries the H1 when the property is missing or empty. Aliases do not supply display titles. H1 titles remove inline Markdown formatting and keep code contents and link text. A missing or empty source falls back to the file name.
 
-Titles appear in explorer note rows, tabs, the window title, note headers, the quick switcher, the palette's Notes scope, link autocomplete, backlinks, outgoing links, search results, bookmarks, graph labels and hover previews. Custom bookmark titles keep their wording. Explorer tooltips show the file name. Name sorting uses display titles, with the file name breaking ties; folders keep their existing order.
+Titles appear in explorer note rows, tabs, the window title, note headers, the quick switcher, the palette's Notes scope, link autocomplete, backlinks, outgoing links, search results, bookmarks, graph labels and hover previews. Backlink snippets resolve unaliased wikilinks through the title index, including links in properties. Explicit link aliases keep their wording. Custom bookmark titles keep their wording. Explorer tooltips show the file name. Name sorting uses display titles, with the file name breaking ties; folders keep their existing order.
 
 The switcher and link autocomplete match both the title and the file name. Their rows show the file name as secondary text when the title differs. File paths remain the identity of each note, so duplicate titles remain separate notes.
 

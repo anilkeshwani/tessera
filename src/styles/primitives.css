@@ -163,6 +163,7 @@
 
 /* Inputs */
 .text-input {
+  appearance: none;
   height: var(--control-height);
   padding: 0 var(--space-2);
   border-radius: var(--radius-row);
@@ -375,6 +376,12 @@
 }
 
 /* Context menu */
+:where(:root) {
+  --menu-viewport-margin: var(--space-3);
+  --menu-min-width: 200px;
+  --menu-max-width: 320px;
+}
+
 .menu-layer {
   position: fixed;
   inset: 0;
@@ -384,9 +391,9 @@
 
 .menu {
   position: fixed;
-  min-width: 200px;
-  max-width: 320px;
-  max-height: calc(100vh - var(--space-4));
+  min-width: min(var(--menu-min-width), calc(100vw - var(--menu-viewport-margin) * 2));
+  max-width: min(var(--menu-max-width), calc(100vw - var(--menu-viewport-margin) * 2));
+  max-height: calc(100vh - var(--menu-viewport-margin) * 2);
   overflow-y: auto;
   padding: var(--popover-padding);
   border-radius: var(--popover-radius);

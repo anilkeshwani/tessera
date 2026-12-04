@@ -50,7 +50,7 @@ button {
 }
 
 /* Rings only on controls; editors and lists show focus their own way. */
-button:focus-visible,
+button:not(.ws-ribbon-btn):focus-visible,
 a:focus-visible,
 select:focus-visible,
 summary:focus-visible,

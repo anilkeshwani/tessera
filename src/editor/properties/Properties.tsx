@@ -344,12 +344,6 @@ function TextValue(p: ValueProps): JSX.Element {
             }
           }}
         />
-        {/* The whole value, wrapped. The stylesheet reveals it in place while a cut-off value is hovered. */}
-        <div class="pp-peek" aria-hidden="true">
-          <div class="pp-peek-clip">
-            <div class="pp-peek-text">{text()}</div>
-          </div>
-        </div>
       </div>
     </Show>
   );

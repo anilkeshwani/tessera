@@ -10,6 +10,8 @@ export interface PlainText {
   map: Int32Array;
 }
 
+export type LinkText = (path: string, subpath: string, alias?: string) => string | undefined;
+
 const LEADING = /^(?:\s*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[.\][ \t]+)?|\d+[.)][ \t]+))+/;
 // Each alternative captures the visible text: wikilink (target, heading, alias), Markdown link or image, emphasis marks, code ticks.
 const INLINE = /!?\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]|!?\[([^\]]*)\]\([^)]*\)|(\*\*|__|~~|==)|`/g;
@@ -21,7 +23,7 @@ const INLINE_FOOTNOTES = new RegExp(`${INLINE.source}|\\[\\^[^\\]]*\\]`, 'g');
  * `footnotes`, footnote references such as `[^note]` are dropped as well, except one that a range
  * in `keep` touches, so a hit inside a reference stays visible.
  */
-export function plainWithMap(line: string, footnotes = false, keep: readonly [number, number][] = []): PlainText {
+export function plainWithMap(line: string, footnotes = false, keep: readonly [number, number][] = [], linkText?: LinkText): PlainText {
   const re = footnotes ? INLINE_FOOTNOTES : INLINE;
   const map = new Int32Array(line.length + 1);
   let out = '';
@@ -44,7 +46,7 @@ export function plainWithMap(line: string, footnotes = false, keep: readonly [nu
       continue;
     }
     let visible = '';
-    if (m[0].startsWith('[[') || m[0].startsWith('![[')) visible = m[3] ?? (m[1] + (m[2] ?? ''));
+    if (m[0].startsWith('[[') || m[0].startsWith('![[')) visible = linkText?.(m[1], m[2] ?? '', m[3]) ?? m[3] ?? (m[1] + (m[2] ?? ''));
     else if (m[4] !== undefined) visible = m[4];
     const at = out.length;
     out += visible;
@@ -58,8 +60,8 @@ export function plainWithMap(line: string, footnotes = false, keep: readonly [nu
 }
 
 /** Plain text of a whole line. */
-export function plainText(line: string): string {
-  return plainWithMap(line).text;
+export function plainText(line: string, linkText?: LinkText): string {
+  return plainWithMap(line, false, [], linkText).text;
 }
 
 export interface Snippet {
@@ -77,8 +79,8 @@ export interface Snippet {
  * Cuts a line around its first hit: up to `lead` characters before it and `tail` after it, with
  * ellipses where text was dropped. Offsets in `ranges` are in the original line.
  */
-export function snippetOf(line: string, ranges: readonly [number, number][], lead = 48, tail = 120, footnotes = false): Snippet {
-  const { text, map } = plainWithMap(line, footnotes, ranges);
+export function snippetOf(line: string, ranges: readonly [number, number][], lead = 48, tail = 120, footnotes = false, linkText?: LinkText): Snippet {
+  const { text, map } = plainWithMap(line, footnotes, ranges, linkText);
   const mapped = ranges.map(([s, e]): [number, number] => [map[Math.min(s, line.length)], map[Math.min(e, line.length)]]).filter(([s, e]) => e > s || s < text.length);
   const [hs, he] = mapped[0] ?? [0, 0];
   let from = Math.max(0, hs - lead);
@@ -125,8 +127,8 @@ export function concordanceOf(line: string, ranges: readonly [number, number][])
 }
 
 /** The text around `[start, end)` of `line`, plain, for backlink contexts. */
-export function contextOf(line: string, start: number, end: number, lead = 60, tail = 90): { before: string; hit: string; after: string } {
-  const s = snippetOf(line, [[start, end]], lead, tail);
+export function contextOf(line: string, start: number, end: number, lead = 60, tail = 90, linkText?: LinkText): { before: string; hit: string; after: string } {
+  const s = snippetOf(line, [[start, end]], lead, tail, false, linkText);
   return { before: s.pre, hit: s.hit, after: s.post };
 }
 
@@ -152,5 +154,5 @@ export function sourceSnippet(text: string, start: number, end: number, lead = 6
   const pre = (from > ls ? '…' : '') + text.slice(from, start).replace(/^[ \t]+/, from > ls ? '' : '');
   // A hit across lines shows its first line, with a return sign where it continues.
   const hit = end > le ? text.slice(start, le) + ' ⏎' : text.slice(start, end);
-  return { pre: pre.replace(/\t/g, ' '), hit, post: text.slice(hitEnd, to).replace(/\t/g, ' ') + (to < le ? '…' : ''), line };
+  return { pre, hit, post: text.slice(hitEnd, to) + (to < le ? '…' : ''), line };
 }

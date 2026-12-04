@@ -74,6 +74,9 @@ test('exposes all attachment settings in Files and links', async ({ app: page })
   await page.getByRole('switch', { name: 'Rename dropped files', exact: true }).click();
   await page.getByRole('switch', { name: 'Attachments follow their note', exact: true }).click();
   expect(await page.evaluate(() => window.__tessera!.settings.store.files.attachmentFolder)).toBe('Media/{{notename}}');
+  const keep = page.getByRole('textbox', { name: 'Keep attachments', exact: true });
+  await keep.scrollIntoViewIfNeeded();
+  expect(await keep.evaluate(el => el.getBoundingClientRect().width / el.parentElement!.getBoundingClientRect().width)).toBeGreaterThan(.95);
 });
 
 test('finds unused attachments, deletes through recovery, restores and keeps files', async ({ app: page }) => {
@@ -82,7 +85,7 @@ test('finds unused attachments, deletes through recovery, restores and keeps fil
   await page.getByRole('checkbox', { name: 'Select Cleanup/free.png', exact: true }).check();
   await page.locator('.att-actions').getByRole('button', { name: 'Delete', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete unused attachments' });
-  await expect(confirm).toContainText('1 attachments');
+  await expect(confirm).toContainText('1 attachment (');
   await confirm.getByRole('button', { name: 'Delete attachments', exact: true }).click();
   await expect.poll(() => exists(page, 'Cleanup/free.png')).toBe(false);
   await page.getByRole('button', { name: 'Undo delete', exact: true }).click();
@@ -259,4 +262,26 @@ test('uses attachment naming for explorer drops and keeps the chosen destination
   }, PNG);
   await expect.poll(() => exists(page, 'Cleanup/Tide 1.png')).toBe(true);
   expect(await exists(page, 'attachments/Tide/Tide 1.png')).toBe(false);
+});
+
+test('distinguishes empty reports from filters and themes selection controls', async ({ app: page }) => {
+  await boot(page, 'dark');
+  await show(page);
+  await expect(page.locator('.att-empty h3')).toHaveText('No unused attachments');
+  await expect(page.locator('.att-help')).toHaveCount(0);
+  await page.evaluate(() => window.__tessera!.vault.create('Unused/sample.bin', new Uint8Array([1])));
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('.att-header')).toContainText('1 unused attachment,');
+  for (const label of ['Select all filtered attachments', 'Select Unused/sample.bin']) {
+    const checkbox = page.getByRole('checkbox', { name: label, exact: true });
+    expect(await checkbox.evaluate(el => getComputedStyle(el).appearance)).toBe('none');
+    await checkbox.check(); await expect(checkbox).toBeChecked();
+    await checkbox.uncheck();
+  }
+  await page.getByLabel('Filter attachment paths').fill('hidden');
+  await expect(page.locator('.att-empty h3')).toHaveText('No matching attachments');
+  await expect(page.locator('.att-help')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.getByLabel('Filter attachment paths')).toBeFocused();
+  await expect(page.locator('.att-row')).toHaveCount(1);
 });

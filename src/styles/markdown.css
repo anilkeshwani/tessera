@@ -814,6 +814,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 .md-callout-title-inner {
   flex: 1;
   min-width: 0;
+  color: var(--text-normal);
 }
 
 .md-callout-title-inner :is(a, code) {

@@ -1,0 +1,34 @@
+.db-check {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--icon-size-m);
+  height: var(--icon-size-m);
+  padding: 0;
+  margin: 0;
+  border: var(--border-width-strong) solid var(--text-muted);
+  border-radius: var(--radius-s);
+  background: var(--bg-primary);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+}
+.db-check:hover { border-color: var(--text-muted); }
+.db-check:active { transform: scale(0.92); }
+.db-check.is-on, .db-check.is-mixed, .db-check:checked { background: var(--accent); border-color: var(--accent); }
+.db-check.is-readonly { cursor: default; }
+input.db-check:checked::after {
+  content: '';
+  width: var(--space-1);
+  height: var(--space-2);
+  border: solid currentColor;
+  border-width: 0 var(--border-width-strong) var(--border-width-strong) 0;
+  transform: translateY(calc(-1 * var(--border-width))) rotate(45deg);
+}
+.db-check:focus-visible { box-shadow: var(--focus-ring); }
+@media (prefers-reduced-motion: reduce) {
+  .db-check { transition: none; }
+  .db-check:active { transform: none; }
+}

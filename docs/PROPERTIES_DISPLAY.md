@@ -22,6 +22,8 @@ Formats apply to document properties, collapsed chips, the file properties pane 
 
 Click a date or press Enter on its field to open the calendar. The text field accepts the configured pattern or ISO. Invalid dates stay in the picker with an error message. Down from the text field enters the calendar; arrows move by day or week, Home and End move within the week and Page Up or Page Down move by month. Hold Shift with Page Up or Page Down to move by year. Enter selects a day. Today selects the current date and Clear empties the property.
 
-Date and time properties include a time field. Apply saves the text or an edited time. Calendar selection uses that time. Escape cancels the picker and returns focus to the field. Tab stays inside the popover.
+Date and time properties include a time field. Apply saves the text or an edited time. Calendar selection uses that time. Escape or another click on the date field cancels the picker and returns focus to the field. Database date cells close their picker on another click too. Tab stays inside the popover.
+
+Long property values fade at the edge of their field. Hovering the row or focusing the field shows the full value in a delayed tooltip without moving the rows below it. Clicking the field edits the value.
 
 Display preferences do not rewrite notes. An edited date is stored as `YYYY-MM-DD`; an edited date and time is stored as `YYYY-MM-DDTHH:mm`. Parsing rejects invalid days and times. The shared frontmatter writer preserves comments, quoting and unrelated YAML bytes.

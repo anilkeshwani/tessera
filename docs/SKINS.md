@@ -93,6 +93,8 @@ The tables cover skin hooks in `src/features/skin/**/*.css`, graph styling and b
 
 These tokens control workspace surfaces, navigation type, the readout band and key legends. Recede tokens apply with `recede: on`.
 
+The status bar hides save age and latency at 1100 px, then vault and link counts at 900 px. Cursor position and editing controls keep their place. Remaining text ellipsizes within its item.
+
 | Token | Default | What it does |
 | --- | --- | --- |
 | `--font-heading` | `var(--font-text)` | Heading font |

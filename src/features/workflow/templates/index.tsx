@@ -1,7 +1,7 @@
 import type { App, Feature } from '@/core/app';
 import { stem } from '@/core/path';
 import { SuggestRow } from '@/features/core/suggestRows';
-import { SettingRow, TextInput } from '@/ui/primitives/controls';
+import { SettingHeading, SettingRow, TextInput } from '@/ui/primitives/controls';
 import { fuzzy } from '@/ui/primitives/fuzzy';
 import { formatDate } from '../shared/dates';
 import { filesInFolder } from '../shared/pickers';
@@ -89,7 +89,8 @@ function TemplatesSettings(props: { app: App }) {
       <SettingRow name="Time format" description={<>Used by {'{{time}}'} and "Insert current time". Now: <code class="wf-preview">{formatDate(new Date(), c().timeFormat, 'HH:mm')}</code></>}>
         <TextInput value={c().timeFormat} placeholder="HH:mm" live onChange={(v) => s.set('templates', 'timeFormat', v)} />
       </SettingRow>
-      <SettingRow name="Variables" description="{{title}}, {{date}}, {{time}}, {{date:FORMAT}} and {{time:FORMAT}}. Default templates also accept {{cursor}} to place the cursor in a new note." />
+      <SettingHeading>Variables</SettingHeading>
+      <p class="dt-description">{'{{title}}, {{date}}, {{time}}, {{date:FORMAT}} and {{time:FORMAT}}. Default templates also accept {{cursor}} to place the cursor in a new note.'}</p>
       <DefaultTemplateSettings app={props.app} />
     </div>
   );

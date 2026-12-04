@@ -732,7 +732,7 @@ function ResultRow(props: {
     createEffect(on(preWords, () => queueMicrotask(measure), { defer: true }));
     onCleanup(() => ro.disconnect());
   };
-  const preWords = () => snip().pre.split(/\s+/).filter(Boolean).reverse();
+  const preWords = () => (snip().pre.match(/\S+\s*|\s+/gu) ?? []).reverse();
   const [lines] = createResource(
     () => (props.context ? row.result.path : null),
     (p) => props.texts.lines(p),
@@ -772,7 +772,7 @@ function ResultRow(props: {
           <span class="sr-snip-pre">
             <Show when={preWords().length} fallback={<span aria-hidden="true">{'\u200b'}</span>}>
               <span class="sr-snip-pre-words" role="img" aria-label={snip().pre} ref={watchClip}>
-                <For each={preWords()}>{(w) => <span aria-hidden="true">{props.concordance ? w : `${w} `}</span>}</For>
+                <For each={preWords()}>{(w) => <span aria-hidden="true">{w}</span>}</For>
                 <Show when={cutAt() !== null}>
                   <span class="sr-snip-pre-cut" aria-hidden="true" style={{ right: `calc(100% - ${cutAt()}px)` }}>{'\u2026'}</span>
                 </Show>
