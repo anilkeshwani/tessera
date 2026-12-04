@@ -1,6 +1,6 @@
 # Skins
 
-A skin is a theme folder that changes how Tessera looks and how it is laid out: its stylesheet sets CSS variables, and its manifest can switch on layout options such as margin notes or folder colors. Tessera ships three skins (Editorial, Instrument and Mosaic) as built-in themes, and `docs/skins/` holds each one as a folder you can copy and edit.
+A skin combines a `theme.css` stylesheet with a Tessera-only manifest block for layout options, bundled fonts and color modes. Tessera ships Editorial, Instrument and Mosaic as built-in themes. `docs/skins/` holds copyable folders for all three.
 
 ## Folder format
 
@@ -49,32 +49,401 @@ Everything in the manifest's `tessera` block is Tessera-only. Obsidian ignores i
 
 ## Layout options
 
-The first value of each option is the app without it, and the value of any option a manifest leaves out.
+The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layout.ts`. The first value is the default for an omitted option. The last column lists explicit settings in `docs/skins/*/manifest.json`.
 
-| Option | Values | What the second value does |
-| --- | --- | --- |
-| `ribbon` | `show`, `hidden` | Moves the ribbon's actions into the sidebar header |
-| `margin` | `off`, `notes` | Sets footnotes, properties and citations in a column beside the text |
-| `searchResults` | `snippets`, `concordance` | Aligns the matched term of every search hit in one column |
-| `recede` | `off`, `on` | Fades everything but the page while you type |
-| `palette` | `list`, `index` | Sets the command palette like a book index, with leaders to the shortcut |
-| `focusTile` | `off`, `on` | Marks keyboard focus with a small square, and the selection of unfocused panes with a hollow one |
-| `statusBar` | `standard`, `readout` | Turns the status bar into a band of live figures |
-| `keyLegends` | `off`, `on` | Shows shortcuts as keycaps while the Command key is held |
-| `rulers` | `off`, `on` | Adds a character scale above the note and a heading ruler at its right edge |
-| `folderColor` | `off`, `on` | Gives each top-level folder a color that follows its notes |
-| `graphNodes` | `circle`, `square` | Draws graph nodes as squares |
-| `graphMosaic` | `off`, `on` | Adds the graph's mosaic layout, which settles notes into folder patches |
-| `graphRings` | `off`, `on` | Draws range rings around the current note in the local graph |
-| `diffHunks` | `plain`, `cards` | Groups diff hunks into cards titled by the nearest heading |
-| `startScreen` | `standard`, `title-page`, `mosaic` | Restyles the screen shown when no vault is open |
-| `vibrancy` | `off`, `sidebar` | Makes the sidebar translucent over the desktop (macOS app only) |
+| Option | Values | Behavior | Built-in skin settings |
+| --- | --- | --- | --- |
+| `ribbon` | `show`, `hidden` | `hidden` moves ribbon actions into the sidebar header | Editorial and Instrument: `hidden` |
+| `margin` | `off`, `notes` | `notes` places footnotes and properties beside the text when the pane is wide enough | Editorial: `notes` |
+| `searchResults` | `snippets`, `concordance` | `concordance` aligns search matches in one column | Editorial: `concordance` |
+| `recede` | `off`, `on` | Fades the surrounding interface while you type | Editorial: `on` |
+| `palette` | `list`, `index` | `index` adds dotted leaders between commands and shortcuts | Editorial: `index` |
+| `focusTile` | `off`, `on` | Marks keyboard focus with a filled square and inactive selections with a hollow square | Instrument: `on` |
+| `statusBar` | `standard`, `readout` | `readout` shows cursor figures, counts, save age and key-to-paint latency | Instrument: `readout` |
+| `keyLegends` | `off`, `on` | Shows shortcut keycaps while the Command key is held | Instrument: `on` |
+| `rulers` | `off`, `on` | Adds a character scale above the note and a heading ruler at its right edge | Instrument: `on` |
+| `folderColor` | `off`, `on` | Carries top-level folder colors into the explorer, tabs, lists, Git changes and graph; adds a recent-commit strip to source control | Mosaic: `on` |
+| `graphNodes` | `circle`, `square`, `ring` | Selects filled circles, squares or hollow rings sized by link count | Editorial: `ring`; Instrument and Mosaic: `square` |
+| `graphMosaic` | `off`, `on` | Adds a web/mosaic toggle that settles nodes into folder patches | Mosaic: `on` |
+| `graphRings` | `off`, `on` | Draws range rings around the current note in the local graph | Instrument: `on` |
+| `diffHunks` | `plain`, `cards` | `cards` groups hunks under the nearest Markdown heading and separates cards with unchanged-line counts | Mosaic: `cards` |
+| `startScreen` | `standard`, `title-page`, `mosaic`, `console` | Selects the default screen, a book-like title page, vault thumbnails or a gridded brand panel with a readout and a vault/action column | Editorial: `title-page`; Mosaic: `mosaic`; Instrument: `console` |
+| `vibrancy` | `off`, `sidebar` | Requests a translucent sidebar over the desktop in the macOS app; unverified | None |
 
 Every option works with every theme, including the default theme and Obsidian themes.
+
+The sidebar mounts the vault name and note count while any layout option has a non-default value. A skin shows the title through `--vault-title-display`, for example `flex` or `block`. The ribbon can remain visible.
+
+Live preview numbers footnote references in first-reference order, including inline footnotes. Numbering is a general editor feature and does not require margin notes or a skin.
+
+## Start screen and launch
+
+The start screen uses the last effective layout and the last active built-in theme's colors and bundled fonts. Tessera stores a theme ID, validates it against the built-in catalog and loads the stylesheet from the app bundle. Vault themes and themes from `.obsidian/themes/` clear that ID and supply no start-screen colors or fonts.
+
+The launch cache contains layout values and the built-in theme ID, with no CSS text. Themes do not paint from a CSS cache at launch. The opened vault's theme replaces the start-screen theme after loading.
+
+## Token reference
+
+Set these custom properties in `theme.css`. Defaults below are declarations or consumer fallbacks, before a theme or user override. References such as `var(--accent)` follow the active palette; literal light/dark differences are noted. General color, type and spacing scales remain in `src/styles/tokens.css`.
+
+The tables cover skin hooks in `src/features/skin/**/*.css`, graph styling and both properties implementations. Runtime measurements and per-element state are internal, so they are excluded. A declared token with no consumer is labeled explicitly.
+
+### Shell and tabs
+
+These tokens control workspace surfaces, navigation type, the readout band and key legends. Recede tokens apply with `recede: on`.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--font-heading` | `var(--font-text)` | Heading font |
+| `--font-nav` | `var(--font-interface)` | File-tree, tab and index-palette font |
+| `--nav-font-size` | `inherit` | File-tree and tab text size |
+| `--chrome-bg` | `#efefec` | Window background; dark default is `#121315` |
+| `--grout` | `6px` | Gap between workspace tiles |
+| `--tile-bg` | `var(--bg-primary)` | Tile background |
+| `--tile-radius` | `var(--radius-m)` | Tile corner radius |
+| `--tile-border` | `#e1e1dd` | Tile edge color; dark default is `#27282d` |
+| `--tile-border-width` | `var(--border-width)` | Tile edge width |
+| `--tile-shadow` | `none` | Tile shadow |
+| `--chrome-header-height` | `var(--tab-height)` | Workspace header height |
+| `--tabstrip-bg` | `color-mix(in srgb, var(--chrome-bg) 40%, var(--tile-bg))` | Tab-strip background |
+| `--tab-active-bg` | `#ececea` | Active tab background; dark default is `#26272b` |
+| `--tab-icon-display` | `inline` | Tab icon visibility |
+| `--tab-item-height` | `var(--hit-target)` | Individual tab height |
+| `--tab-radius` | `var(--radius-row)` | Tab corner radius |
+| `--tab-ring-color` | `var(--tile-border)` | Active tab outline color |
+| `--tab-indicator` | `transparent` | Active tab bottom indicator color |
+| `--tab-indicator-height` | `0px` | Active tab bottom indicator thickness |
+| `--tab-indicator-inset` | `0px` | Declared token with no consumer; has no effect |
+| `--divider` | `var(--tile-border)` | Divider color |
+| `--row-hover` | `var(--bg-hover)` | Row hover background |
+| `--row-selected` | `color-mix(in srgb, var(--accent) 12%, transparent)` | Selected row background; dark default mixes `--accent` at `20%` with transparent |
+| `--row-active` | `color-mix(in srgb, var(--accent) 18%, transparent)` | Active row background; dark default mixes `--accent` at `26%` with transparent |
+| `--section-header-transform` | `none` | Section heading text transform |
+| `--section-header-tracking` | `0` | Section heading letter spacing |
+| `--section-header-size` | `var(--font-size-ui-small)` | Section heading text size |
+| `--section-header-weight` | `var(--font-weight-strong)` | Section heading font weight |
+| `--section-header-color` | `var(--text-muted)` | Section heading color |
+| `--section-header-rule` | `0 solid transparent` | Rule below section headings |
+| `--section-header-pad` | `0px` | Padding below section headings |
+| `--band` | `var(--chrome-bg)` | Readout band background |
+| `--band-text` | `var(--text-muted)` | Readout labels |
+| `--band-figure` | `var(--text-normal)` | Readout figures |
+| `--band-rule` | `var(--divider)` | Readout cell dividers |
+| `--band-accent` | `var(--signal)` | Latest readout sparkline bar |
+| `--legend-bg` | `var(--text-normal)` | Shortcut legend background |
+| `--legend-text` | `var(--bg-primary)` | Shortcut legend text |
+| `--legend-font` | `var(--font-mono)` | Shortcut legend font |
+| `--legend-radius` | `var(--radius-s)` | Shortcut legend corner radius |
+| `--duration-recede` | `600ms` | Fade duration |
+| `--recede-opacity` | `0` | Interface opacity while typing |
+| `--recede-margin-opacity` | `0.4` | Margin-note opacity while typing |
+| `--recede-opacity-reduced` | `0.5` | Interface opacity with reduced motion |
+| `--recede-margin-opacity-reduced` | `0.7` | Margin-note opacity with reduced motion |
+
+### Sidebar and vault title
+
+Mode-bar tokens apply with `ribbon: hidden`. Pane-tab tokens also style ordinary sidebar tabs. The vault title requires a non-default layout option and a visible `--vault-title-display` value.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--sidebar-bg` | `var(--tile-bg)` | Sidebar background |
+| `--sidebar-border` | `var(--tile-border)` | Sidebar border color |
+| `--sidebar-radius` | `var(--tile-radius)` | Sidebar corner radius |
+| `--sidebar-pad` | `6px` | Inset around sidebar contents |
+| `--tree-icon-display` | `inline` | File-tree icon visibility |
+| `--tree-file-icon-display` | `var(--tree-icon-display)` | File icon visibility, independently of folders |
+| `--tree-folder-style` | `normal` | Folder-name font style |
+| `--tree-folder-weight` | `var(--font-weight-medium)` | Folder-name font weight |
+| `--tree-folder-color` | `var(--text-normal)` | Folder-name color |
+| `--mode-bar-icons` | `inline-flex` | Mode-bar icon visibility; narrow segments hide icons |
+| `--mode-bar-segment-min` | `56px` | Minimum mode-bar segment width |
+| `--mode-bar-font` | `var(--font-interface)` | Mode-bar label font |
+| `--mode-bar-font-size` | `var(--font-size-ui-small)` | Mode-bar label size |
+| `--mode-bar-text` | `var(--text-muted)` | Mode-bar label color |
+| `--mode-bar-text-active` | `var(--text-normal)` | Active and hovered label color |
+| `--mode-bar-rule` | `var(--divider)` | Divider color between segments |
+| `--mode-bar-active-bg` | `var(--tile-bg)` | Active segment background |
+| `--mode-bar-active-mark` | `transparent` | Active segment underline color |
+| `--mode-bar-flex` | `1 1 0` | Segment flex sizing |
+| `--mode-bar-container` | `inline-size` | Segment container type for responsive icons |
+| `--mode-bar-inset` | `0px` | Left header inset; macOS traffic-light clearance can override it |
+| `--mode-bar-gap` | `0px` | Gap between mode-bar segments |
+| `--pane-tab-min-width` | `0px` | Minimum sidebar tab width |
+| `--pane-tab-active-bg` | `var(--tile-bg)` | Active sidebar tab background |
+| `--pane-tab-active-color` | `var(--text-normal)` | Active sidebar tab icon color |
+| `--pane-tab-active-shadow` | `0 0 0 var(--border-width) var(--tile-border), var(--elevation-1)` | Active sidebar tab outline and shadow |
+| `--vault-title-display` | `none` | Title visibility; use `flex` or `block` to show it |
+| `--vault-title-flow` | `column` | Name and note-count flex direction |
+| `--vault-title-style` | `italic` | Vault-name font style |
+| `--vault-title-weight` | `var(--font-weight-normal)` | Vault-name font weight |
+| `--vault-title-font` | `var(--font-text)` | Vault-name font |
+| `--vault-title-size` | `var(--font-size-title)` | Vault-name text size |
+| `--vault-title-color` | `var(--text-normal)` | Vault-name color |
+| `--vault-title-pad` | `var(--space-2) var(--space-5) var(--space-3)` | Title padding |
+| `--vault-title-rule` | `0 solid transparent` | Rule below the title |
+| `--vault-title-pad-left` | `var(--space-5)` | Minimum left padding with a hidden ribbon on macOS |
+| `--vault-title-clear` | `1` | Multiplier for macOS traffic-light clearance; `0` disables that clearance |
+| `--vault-head-order` | `0` | Sidebar header order; `-1` places it above the vault title |
+| `--vault-meta-margin` | `var(--space-1) 0 0` | Note-count margin |
+| `--vault-meta-color` | `var(--text-faint)` | Note-count color |
+| `--surface-glass` | `color-mix(in srgb, var(--bg-secondary) 72%, transparent)` | Translucent sidebar surface for vibrancy; unverified |
+
+### Properties
+
+The `--properties-*` tokens wrap the editable properties block. The `--md-properties-*` tokens wrap rendered Markdown properties. Shared `--props-*` tokens control the heading, rows and pills.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--properties-bg` | `transparent` | Editable block background |
+| `--properties-border` | `0 solid transparent` | Editable block border |
+| `--properties-radius` | `0` | Editable block corner radius |
+| `--properties-padding` | `0` | Editable block padding |
+| `--md-properties-bg` | `transparent` | Rendered block background |
+| `--md-properties-border` | `0 solid transparent` | Rendered block border |
+| `--md-properties-radius` | `0` | Rendered block corner radius |
+| `--md-properties-padding` | `0 0 var(--space-3)` | Rendered block padding |
+| `--md-properties-rule` | `1px solid var(--border)` | Rendered block bottom border |
+| `--props-heading-font` | `inherit` | Properties heading font |
+| `--props-heading-style` | `normal` | Properties heading font style |
+| `--props-heading-size` | `var(--font-size-ui-small)` | Properties heading size |
+| `--props-heading-width` | `auto` | Editable heading width |
+| `--props-heading-rule` | `0 solid transparent` | Rule below the heading |
+| `--props-icon-display` | `inline-flex` | Property-type icon visibility |
+| `--props-row-columns` | `28px minmax(80px, 160px) minmax(0, 1fr)` | Editable row grid columns |
+| `--props-row-columns-margin` | `var(--icon-size-m) minmax(0, var(--margin-props-key, 72px)) minmax(0, 1fr)` | Editable row grid columns in margin notes |
+| `--props-row-min-height` | `30px` | Editable row minimum height; mobile uses at least `40px` |
+| `--props-row-align` | `center` | Editable row vertical alignment |
+| `--props-field-pad-y` | `var(--space-1)` | Vertical padding in editable fields |
+| `--props-cell-pad-y` | `var(--space-1)` | Vertical padding around value cells |
+| `--props-row-rule` | `0 solid transparent` | Rule below each property row |
+| `--props-block-rule` | `0 solid transparent` | Rule above property rows |
+| `--props-name-color` | `var(--text-muted)` | Property-name color |
+| `--props-key-width` | `140px` | Rendered property-name column width |
+| `--props-pill-border` | `0 solid transparent` | Property pill border |
+| `--props-pill-radius` | `var(--radius-l)` | Property pill corner radius; rendered-only fallback is `var(--radius-pill)` |
+| `--props-pill-color` | `var(--text-normal)` | Editable property pill text color |
+| `--props-pill-padding` | `1px var(--space-2)` | Editable pill padding; rendered pills fall back to `0 var(--space-2)` |
+| `--props-pill-bg` | `var(--bg-tertiary)` | Property pill background |
+| `--props-pill-x-display` | Not set; button uses `inline-flex` | Set to `none` to overlay the remove button on hover or keyboard focus |
+| `--pp-date-icon-opacity` | `1` | Date-picker icon opacity; hover and focus use `1`, modal backdrops use `0.6` |
+
+### Tags
+
+Property tag pills share the property pill size and radius. With `folderColor: on`, property tag dots cycle through colors by sibling position.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--props-tag-border` | `0 solid transparent` | Property tag pill border |
+| `--props-tag-color` | `var(--text-accent)` | Property tag pill text color |
+| `--props-tag-bg` | `var(--accent-soft)` | Property tag pill background |
+| `--props-tag-prefix` | `none` | Generated text before property tag names; a CSS string can add a prefix |
+| `--tag-dot-display` | `none` | Dot visibility in property tag pills and rendered tags |
+| `--tag-dot-size` | `7px` | Dot width and height |
+| `--tag-dot-radius` | `2px` | Dot corner radius |
+| `--tag-dot-gap` | `var(--space-1)` | Space after the dot |
+| `--tag-dot-color` | `var(--glaze-3)` | Default dot color; folder colors replace the second and third positions with `--glaze-7` and `--glaze-2` |
+
+### Search concordance
+
+These tokens apply with `searchResults: concordance`. The app measures the match column within the minimum and maximum widths.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--sr-concordance-left` | `1fr` | Share of the row for context before the match |
+| `--sr-concordance-right` | `1.25fr` | Share of the row for context after the match |
+| `--sr-concordance-hit-min` | `4ch` | Minimum match-column width |
+| `--sr-concordance-hit-max` | `28ch` | Maximum match-column width |
+| `--sr-concordance-num` | `3ch` | Line-number column width |
+| `--sr-concordance-font` | `var(--font-text)` | Result text and query font |
+| `--sr-concordance-size` | `var(--font-size-ui)` | Match and summary text size |
+| `--sr-concordance-title-size` | `var(--font-size-ui-large)` | Result file-name size |
+| `--sr-concordance-meta-font` | `var(--font-interface)` | Folder, count and line-number font |
+| `--sr-concordance-marker` | `var(--accent)` | Selected match marker color |
+
+### Command palette
+
+The `--palette-*` tokens apply with `palette: index`. The index uses `--font-nav`. Row keycap tokens style ordinary shortcut keycaps; the index layout removes their boxes.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--palette-query-size` | `var(--font-size-ui-large)` | Query text size |
+| `--palette-query-height` | `52px` | Query field height |
+| `--palette-leader-color` | `var(--border)` | Dotted leader color |
+| `--palette-marker` | `var(--accent)` | Selected command marker color |
+| `--keycap-row-bg` | `var(--bg-tertiary)` | Row keycap background |
+| `--keycap-row-border` | `transparent` | Row keycap border color |
+| `--keycap-row-text` | `var(--text-muted)` | Row keycap text color |
+
+### Toggles and fields
+
+These tokens control shared switch shapes and field focus treatments. They do not provide a skinned settings window.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--toggle-width` | `36px` | Switch track width |
+| `--toggle-height` | `22px` | Switch track height |
+| `--toggle-radius` | `var(--radius-pill)` | Switch track corner radius |
+| `--toggle-knob` | `#fff` | Shared knob color |
+| `--toggle-knob-size` | `16px` | Knob width and height |
+| `--toggle-knob-radius` | `var(--radius-pill)` | Knob corner radius |
+| `--toggle-pad` | `3px` | Knob inset |
+| `--toggle-border-width` | `0px` | Track border width |
+| `--toggle-off-bg` | `var(--border-strong)` | Off-state track background |
+| `--toggle-off-border` | `transparent` | Off-state track border color |
+| `--toggle-off-knob` | `var(--toggle-knob)` | Off-state knob color |
+| `--toggle-on-bg` | `var(--accent)` | On-state track background |
+| `--toggle-on-border` | `transparent` | On-state track border color |
+| `--toggle-on-knob` | `var(--toggle-knob)` | On-state knob color |
+| `--field-focus-border` | `var(--accent)` | Focused field border color |
+| `--field-focus-ring` | `var(--focus-ring)` | Focused field shadow ring |
+| `--field-focus-halo` | `0 0 0 3px var(--accent-soft)` | Focused settings search field shadow |
+
+### Rulers
+
+These tokens apply with `rulers: on`.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--ruler-width` | `28px` | Heading ruler width |
+| `--ruler-scale-height` | `10px` | Character scale height |
+| `--ruler-scale-major` | `10` | Characters between major scale ticks |
+| `--ruler-tick-h1` | `16px` | Level-one heading tick width |
+| `--ruler-tick-h2` | `11px` | Level-two heading tick width |
+| `--ruler-tick-h3` | `6px` | Tick width for deeper headings |
+| `--ruler-mark-size` | `6px` | Caret position marker size |
+| `--ruler-tick-current` | `20px` | Current heading tick width |
+| `--ruler-heading-dash` | `10px` | Dash width beside live-preview headings |
+| `--ruler-heading-dash-inset` | `34px` | Distance of heading dashes to the left of the text |
+
+### Focus tile
+
+These tokens apply with `focusTile: on`. The readout band and current heading tick also use `--signal`.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--signal` | `var(--accent)` | Focus square and signal color |
+| `--on-signal` | `var(--on-accent)` | Declared foreground token with no consumer; has no effect |
+| `--focus-tile-size` | `6px` | Focus square width and height |
+| `--focus-tile-inset` | `var(--space-1)` | Square inset in rows and pane tabs |
+| `--focus-tile-text-inset` | `calc(var(--space-6) + var(--space-2) + var(--space-0-5))` | Editor text inset used to position the caret-line square |
+| `--focus-tile-gap` | `var(--space-4)` | Gap between the caret-line square and text |
+
+### Graph
+
+Graph ground and geometry tokens live in `src/features/graph/graph.css`. Font and caption fallbacks also come from `src/features/graph/render/theme.ts`. Numeric node sizes use graph world units; the label threshold uses screen pixels.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--gr-grid-color` | `transparent` | Background grid color |
+| `--gr-grid-size` | `48px` | Background grid spacing |
+| `--gr-dot-color` | `transparent` | Background dot color |
+| `--gr-dot-size` | `24px` | Background dot spacing |
+| `--gr-node-radius` | `0px` | Square-node corner radius in CSS pixels |
+| `--gr-captions` | `0` | Set to `1` to show top-level folder captions in the global graph |
+| `--gr-caption-spacing` | `0px` | Folder caption letter spacing in pixels |
+| `--gr-caption-font` | `500 12px` plus the resolved `--gr-font` family | Folder caption CSS font shorthand; the family falls back to `sans-serif` |
+| `--gr-caption-color` | `rgb(102 102 102)` | Folder caption color |
+| `--gr-label-font` | `var(--gr-font)` | Node-label font family |
+| `--gr-label-threshold` | `4.2` | Zoomed node radius above which labels begin to appear |
+| `--gr-node-base` | `3` | Base node radius |
+| `--gr-node-spread` | `1.9` | Multiplier in `base + spread * ln(1 + links)` |
+| `--gr-node-rank` | `0` | Set to `1` to size nodes by rank in link count |
+| `--duration-settle` | `var(--duration)` | Graph mosaic transition duration |
+| `--ease-settle` | `var(--ease)` | Declared easing token with no consumer; has no effect |
+
+### Start screen
+
+These tokens style the selected start-screen layout. Mosaic thumbnail colors use the shared `--chart-1` through `--chart-8` palette in `src/styles/tokens.css`.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--start-title-page-size` | `clamp(4rem, 8vw, 7rem)` | Title-page wordmark size |
+| `--start-title-page-top` | `clamp(48px, 18vh, 192px)` | Title-page top padding before safe-area padding |
+| `--start-title-page-tracking` | `-0.03em` | Title-page wordmark letter spacing |
+| `--start-title-page-radius` | `0` | Recent-vault list corner radius |
+| `--start-title-page-width` | `75rem` | Title-page maximum width |
+| `--start-title-page-gap` | `var(--space-12)` | Gap between title-page columns |
+| `--start-title-page-name-size` | `calc(var(--font-size-title) * 1.15)` | Title-page vault-name size |
+| `--start-console-pad` | `var(--space-12)` | Console column padding |
+| `--start-console-cell` | `var(--space-12)` | Console grid cell size |
+| `--start-console-mark` | `calc(var(--space-12) * 2.5)` | Console brand mark size |
+| `--start-console-wordmark` | `clamp(4rem, 8vw, 6.5rem)` | Console wordmark size |
+| `--start-console-grid` | `color-mix(in srgb, var(--border) 60%, transparent)` | Console grid color |
+| `--start-console-row-height` | `3.5rem` | Minimum console vault-row height |
+| `--mosaic-tile` | `6px` | Vault thumbnail tile size |
+| `--mosaic-gap` | `var(--space-0-5)` | Gap between thumbnail tiles |
+| `--mosaic-columns` | `20` | Thumbnail column count |
+| `--mosaic-rows` | `12` | Thumbnail row count |
+| `--mosaic-well` | `var(--bg-tertiary)` | Thumbnail background |
+| `--start-mosaic-side-width` | `21rem` | Mosaic side-panel width |
+| `--start-mosaic-height` | `36rem` | Mosaic panel target minimum height, capped by available height |
+| `--start-mosaic-side` | `var(--chrome-bg)` | Mosaic side-panel background |
+
+### Folder colors
+
+These tokens apply with `folderColor: on`. Each top-level folder receives a glaze color that follows its notes across panes.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--glaze-1` | `color-mix(in srgb, var(--color-blue) 82%, var(--text-normal))` | First folder color |
+| `--glaze-2` | `color-mix(in srgb, var(--color-green) 78%, var(--text-normal))` | Second folder color |
+| `--glaze-3` | `color-mix(in srgb, var(--color-cyan) 74%, var(--text-normal))` | Third folder color |
+| `--glaze-4` | `color-mix(in srgb, var(--color-yellow) 70%, var(--text-normal))` | Fourth folder color |
+| `--glaze-5` | `color-mix(in srgb, var(--color-red) 82%, var(--text-normal))` | Fifth folder color |
+| `--glaze-6` | `color-mix(in srgb, var(--color-purple) 82%, var(--text-normal))` | Sixth folder color |
+| `--glaze-7` | `color-mix(in srgb, var(--color-blue) 22%, var(--text-muted))` | Seventh folder color |
+| `--glaze-8` | `color-mix(in srgb, var(--color-pink) 78%, var(--text-normal))` | Eighth folder color |
+| `--glaze-9` | `color-mix(in srgb, var(--color-orange) 78%, var(--text-normal))` | Ninth folder color |
+| `--glaze-tint` | `9%` | Folder tile fill strength |
+| `--glaze-tint-edge` | `16%` | Folder tile edge and row hover tint strength |
+| `--glaze-square` | `9px` | Folder and note color-square size |
+| `--glaze-tile-gap` | `3px` | Gap above and below folder tiles |
+| `--glaze-tile-radius` | `var(--radius-m)` | Folder tile corner radius |
+| `--glaze-underline` | `2px` | Active tab underline thickness |
+| `--glaze-edge-height` | `3px` | Note tile top-edge thickness |
+| `--glaze-edge-dash` | `22px` | Colored dash length on the note tile edge |
+| `--glaze-edge-gap` | `3px` | Gap between edge dashes |
+
+### Commit strip
+
+With `folderColor: on`, native Git source control shows up to 30 recent commits. Each square uses the color of the top-level folder with the most changed paths in that commit. A click or Enter opens its diff.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--commit-tile-size` | `10px` | Commit square size; mobile buttons retain a `40px` minimum touch target |
+
+### Margin notes
+
+These tokens apply with `margin: notes`. Narrow panes keep footnotes and properties inline. Set `--margin-breakpoint` in pixels because the layout code reads it as a number.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--margin-col` | `228px` | Margin-column width |
+| `--margin-gutter` | `48px` | Gap between text and margin column |
+| `--margin-breakpoint` | `960px` | Minimum pane width for the margin column |
+| `--margin-note-gap` | `12px` | Minimum vertical gap between margin notes |
+| `--margin-font-size` | `calc(var(--font-size-text) * 0.85)` | Margin-note text size |
+| `--margin-line-height` | `1.5` | Margin-note line height |
+| `--margin-props-key` | `72px` | Property-name column width in the margin |
+
+### Diff cards
+
+These tokens apply with `diffHunks: cards`. Cards show hunk actions and use dashed separators with counts of skipped unchanged lines. Shared diff colors come from `src/features/git/git.css`.
+
+| Token | Default | What it does |
+| --- | --- | --- |
+| `--diff-card-inset` | `var(--space-3)` | Horizontal card inset |
+| `--diff-card-radius` | `var(--radius-m)` | Card corner radius |
+| `--diff-card-border` | `var(--border)` | Card edge and separator color |
+| `--diff-card-head-bg` | `var(--bg-secondary)` | Card heading background |
 
 ## Your overrides
 
 Settings, Appearance, Layout has one row per option. "Theme default" follows the active theme and shows its current value; any other choice is your override and wins over every theme. "Reset layout to theme default" clears all overrides. The command palette has toggles for the main options, such as "Appearance: toggle margin notes". Overrides are stored in `.tessera/settings.json` under `appearance.layout` and also apply to Obsidian themes.
+
+## Known limits
+
+The settings window is not skinned. Command palette section heads and scope tabs are not built. Property tag dot colors cycle by position, so a tag has no stable color identity. Sidebar vibrancy is unverified. Margin backlinks and citations are not built.
 
 ## Safety
 
