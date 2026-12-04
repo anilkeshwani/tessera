@@ -35,6 +35,9 @@ function isEditable(t: EventTarget | null): boolean {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 }
 
+/** Lowest zoom a board opens at on desktop without a saved viewport; below it card text is too small to read. Phones fit the whole board. */
+const OPEN_MIN_ZOOM = 0.75;
+
 const ALIGN_PATHS: Record<string, string> = {
   left: 'M4 3v18M8 7h10v4H8zM8 14h6v4H8z',
   hcenter: 'M12 3v18M6 7h12v4H6zM8 14h8v4H8z',
@@ -169,7 +172,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
     const saved = props.leaf.viewState().state?.viewport as { x: number; y: number; zoom: number } | undefined;
     c.setViewport(saved && Number.isFinite(saved.zoom) ? saved : { x: c.size.width / 2, y: c.size.height / 2, zoom: 1 });
     void c.load().then(() => {
-      if (!saved) c.zoomToFit();
+      if (!saved) c.zoomToFit(mobile() ? undefined : OPEN_MIN_ZOOM);
     });
     viewport.addEventListener('wheel', onWheel, { passive: false });
     const onCopy = (e: ClipboardEvent) => clipboard(e, 'copy');

@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, ErrorBoundary, For, onCleanup, 
 import { Dynamic } from 'solid-js/web';
 import type { App } from '@/core/app';
 import type { PaneDefinition } from '../api';
+import { Icon } from '../Icon';
 import { IconButton } from '../primitives/controls';
 import { wsOf } from './leafMenu';
 
@@ -96,6 +97,7 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
   const state = () => ws.sidebars[props.side];
   const pane = createMemo(() => activePane(props.app, props.side));
   let el!: HTMLElement;
+  let inner!: HTMLDivElement;
 
   const onResize = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -106,6 +108,7 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
     let w = startW;
     let raf = 0;
     handle.setPointerCapture(e.pointerId);
+    handle.classList.add('is-dragging');
     document.body.classList.add('is-resizing-col');
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
@@ -113,10 +116,12 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
       if (!raf) raf = requestAnimationFrame(() => {
         raf = 0;
         el.style.width = `${w}px`;
+        inner.style.setProperty('--sb-w', `${w}px`);
       });
     };
     const up = () => {
       cancelAnimationFrame(raf);
+      handle.classList.remove('is-dragging');
       document.body.classList.remove('is-resizing-col');
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
@@ -137,7 +142,7 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
       aria-label={props.side === 'left' ? 'Left sidebar' : 'Right sidebar'}
       aria-hidden={!state().open}
     >
-      <div class="ws-sidebar-inner" style={{ width: `${state().width}px` }}>
+      <div ref={inner} class="ws-sidebar-inner" style={{ '--sb-w': `${state().width}px` }}>
         <div class="ws-sidebar-head">
           <PaneTabs app={props.app} side={props.side} />
           <div class="ws-sidebar-head-fill" />
@@ -149,7 +154,17 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
           />
         </div>
         <div class="ws-sidebar-body">
-          <Show when={pane()} keyed fallback={<div class="ws-sidebar-empty">Nothing to show here yet.</div>}>
+          <Show
+            when={pane()}
+            keyed
+            fallback={
+              <div class="ws-sidebar-empty">
+                <Icon name={props.side === 'left' ? 'panel-left' : 'panel-right'} size={20} />
+                <div class="ws-sidebar-empty-title">No panes here</div>
+                <div class="ws-sidebar-empty-text">Panes that features add to this side appear here.</div>
+              </div>
+            }
+          >
             {(p) => <PaneHost pane={p} />}
           </Show>
         </div>
@@ -163,7 +178,7 @@ export function Ribbon(props: { app: App }) {
   const ws = wsOf(props.app);
   const actions = createMemo(() => [...ws.ribbonList()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100)));
   return (
-    <nav class="ws-ribbon" aria-label="Ribbon">
+    <nav class="ws-ribbon" aria-label="Ribbon" data-tooltip-side="right">
       <div class="ws-ribbon-top">
         <IconButton
           icon={ws.sidebars.left.open ? 'panel-left-close' : 'panel-left-open'}

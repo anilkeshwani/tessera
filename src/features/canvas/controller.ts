@@ -622,18 +622,26 @@ export class CanvasController {
     this.setViewport({ x: sx - w.x * zoom, y: sy - w.y * zoom, zoom });
   }
 
-  zoomToRect(r: Rect, maxZoom = 1, pad = 60): void {
-    const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, Math.min((this.size.width - pad * 2) / Math.max(r.width, 1), (this.size.height - pad * 2) / Math.max(r.height, 1))));
+  /**
+   * Fits `r` in the viewport. A fit below `minZoom` is clamped to it and the rect's top-left corner
+   * is kept in view, so the content overflows to the right and bottom instead of shrinking.
+   */
+  zoomToRect(r: Rect, maxZoom = 1, pad = 60, minZoom = MIN_ZOOM): void {
+    const fit = Math.min((this.size.width - pad * 2) / Math.max(r.width, 1), (this.size.height - pad * 2) / Math.max(r.height, 1));
+    const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, minZoom, fit));
+    const cx = this.size.width / 2 - (r.x + r.width / 2) * zoom;
+    const cy = this.size.height / 2 - (r.y + r.height / 2) * zoom;
     this.setViewport({
-      x: this.size.width / 2 - (r.x + r.width / 2) * zoom,
-      y: this.size.height / 2 - (r.y + r.height / 2) * zoom,
+      x: r.width * zoom > this.size.width - pad * 2 ? pad - r.x * zoom : cx,
+      y: r.height * zoom > this.size.height - pad * 2 ? pad - r.y * zoom : cy,
       zoom,
     });
   }
 
-  zoomToFit(): void {
+  /** `minZoom` keeps text readable when a board first opens in a small pane; an explicit fit passes none. */
+  zoomToFit(minZoom = MIN_ZOOM): void {
     const b = bounds(this.doc().nodes);
-    if (b) this.zoomToRect(b);
+    if (b) this.zoomToRect(b, 1, 60, minZoom);
     else this.setViewport({ x: this.size.width / 2, y: this.size.height / 2, zoom: 1 });
   }
 

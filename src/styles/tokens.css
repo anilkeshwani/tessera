@@ -29,11 +29,8 @@
   --line-width: 40rem;
 
   /* Section headers in sidebars, menus and settings: sentence case, no fill. */
-  --section-header-size: var(--font-size-ui-small);
-  --section-header-weight: var(--font-weight-strong);
   --section-header-transform: none;
   --section-header-tracking: 0;
-  --section-header-color: var(--text-muted);
 
   /* Spacing: a 4 px grid. --space-0-5 and --space-1-5 are for hairline gaps inside dense controls. */
   --space-0-5: 2px;
@@ -53,15 +50,12 @@
   --radius-s: 4px;
   --radius-m: 8px;
   --radius-l: 12px;
-  --radius-row: calc((var(--radius-s) + var(--radius-m)) / 2);
   --radius-pill: 999px;
 
   /* Borders and focus */
   --border-width: 1px;
   --border-width-strong: 1.5px;
   --focus-ring-width: 2px;
-  --focus-ring: 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
-  --focus-ring-inset: inset 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
 
   /* Icons: 16 px at stroke 1.5 in 28 px targets; 14 px at stroke 1.75 inside rows. */
   --icon-size-xs: 12px;
@@ -96,24 +90,12 @@
   --duration-flash: 1.2s;
 
   /* Elevation: 1 raised controls, 2 floating layers (menus, popovers, notices), 3 modals. */
-  --elevation-1: var(--shadow-s);
-  --elevation-2: var(--shadow-m);
-  --elevation-3: var(--shadow-l);
 
   /* Floating layers share one spec. */
-  --popover-bg: var(--bg-elevated);
-  --popover-border: var(--border);
-  --popover-radius: var(--radius-m);
-  --popover-padding: var(--space-1);
-  --popover-shadow: var(--elevation-2);
-  --modal-radius: var(--radius-l);
-  --modal-padding: var(--space-6);
-  --modal-shadow: var(--elevation-3);
 
   /* Window layout */
   --ribbon-width: 44px;
   --tab-height: 38px;
-  --chrome-header-height: var(--tab-height);
   --header-height: 40px;
   --status-height: 24px;
   --row-height: 28px;
@@ -121,8 +103,6 @@
   --sidebar-pad: 6px;
   /* The gap between tiles: chrome shows through it. */
   --grout: 6px;
-  --tile-radius: var(--radius-m);
-  --sidebar-radius: var(--tile-radius);
   --mobile-toolbar-height: 48px;
   --mobile-topbar-height: 52px;
   --mobile-navbar-height: 56px;
@@ -131,14 +111,6 @@
   --scrollbar-size: 10px;
 
   /* Chrome surfaces. Light and dark values are in the scheme blocks below. */
-  --tile-bg: var(--bg-primary);
-  --sidebar-bg: var(--tile-bg);
-  --sidebar-border: var(--tile-border);
-  --tabstrip-bg: color-mix(in srgb, var(--chrome-bg) 40%, var(--tile-bg));
-  --divider: var(--tile-border);
-  --row-hover: var(--bg-hover);
-  --scrollbar-thumb: color-mix(in srgb, var(--text-faint) 45%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-faint) 75%, transparent);
 
   --accent-h: 248;
   --accent-s: 72%;
@@ -171,6 +143,42 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+}
+
+/*
+ * Derived tokens, declared on <body> as well so a theme or snippet that sets base values on
+ * `body` (as Obsidian-style themes do) reaches menus, cards and headers too.
+ */
+:root,
+body {
+  --section-header-size: var(--font-size-ui-small);
+  --section-header-weight: var(--font-weight-strong);
+  --section-header-color: var(--text-muted);
+  --radius-row: calc((var(--radius-s) + var(--radius-m)) / 2);
+  --focus-ring: 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
+  --focus-ring-inset: inset 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
+  --elevation-1: var(--shadow-s);
+  --elevation-2: var(--shadow-m);
+  --elevation-3: var(--shadow-l);
+  --popover-bg: var(--bg-elevated);
+  --popover-border: var(--border);
+  --popover-radius: var(--radius-m);
+  --popover-padding: var(--space-1);
+  --popover-shadow: var(--elevation-2);
+  --modal-radius: var(--radius-l);
+  --modal-padding: var(--space-6);
+  --modal-shadow: var(--elevation-3);
+  --chrome-header-height: var(--tab-height);
+  --tile-radius: var(--radius-m);
+  --sidebar-radius: var(--tile-radius);
+  --tile-bg: var(--bg-primary);
+  --sidebar-bg: var(--tile-bg);
+  --sidebar-border: var(--tile-border);
+  --tabstrip-bg: color-mix(in srgb, var(--chrome-bg) 40%, var(--tile-bg));
+  --divider: var(--tile-border);
+  --row-hover: var(--bg-hover);
+  --scrollbar-thumb: color-mix(in srgb, var(--text-faint) 45%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-faint) 75%, transparent);
 }
 
 :root,
@@ -213,6 +221,9 @@
   --tab-active-bg: #ececea;
   --row-selected: color-mix(in srgb, var(--accent) 12%, transparent);
   --row-active: color-mix(in srgb, var(--accent) 18%, transparent);
+  --tooltip-bg: color-mix(in srgb, var(--text-normal) 94%, var(--bg-primary));
+  --tooltip-text: var(--bg-primary);
+  --tooltip-border: transparent;
 
   /* Option chips in databases: nine named colors derived from the theme's palette, tuned per scheme for contrast. */
   --chip-gray-bg: color-mix(in srgb, var(--text-muted) 12%, var(--bg-primary));
@@ -274,6 +285,9 @@
   --tab-active-bg: #26272b;
   --row-selected: color-mix(in srgb, var(--accent) 20%, transparent);
   --row-active: color-mix(in srgb, var(--accent) 26%, transparent);
+  --tooltip-bg: var(--bg-elevated);
+  --tooltip-text: var(--text-normal);
+  --tooltip-border: var(--border-strong);
 
   /* Option chips in databases, dark scheme. */
   --chip-gray-bg: color-mix(in srgb, var(--text-muted) 18%, var(--bg-primary));
