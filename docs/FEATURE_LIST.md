@@ -89,6 +89,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Sync through any Git remote, with three-way merge | Built | Free and self-hostable; no hosted service |
+| Native Git (macOS app) | Built | Source control pane, diff view with hunk and line staging, history with a commit graph, branches, tags, stashes, remotes, worktrees, gutter change markers and a Git menu, all through the system git binary; see `docs/GIT.md` |
 | macOS app (Electron, Apple silicon and Intel) | Built | Unsigned build |
 | Web app (PWA) | Built | Paused while the macOS app is finished |
 | iOS and Android (Capacitor) | Partial | Paused; Android APK builds in CI, iOS build is unverified |
@@ -157,6 +158,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) |
 | 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) |
+| 32 | Read aloud | See "Read aloud with on-device speech" below | Requested by the project owner |
 
 ### Instant vault search
 
@@ -166,9 +168,23 @@ Status: Planned, requested by the owner on 2026-12-03. Not started.
 - Results stream in while typing, with the first screen of matches in under 50 ms on a 10,000-note vault and no blocked keystrokes on a 100,000-note vault.
 - Channels in the same window, switched by a prefix or a key: file names (fuzzy), file contents (literal, regex, case and whole-word toggles), headings, tags, properties and commands.
 - A preview pane shows the match in context with highlighting; arrow keys move through results without opening tabs, Enter opens, a modifier opens in a split.
-- Matching covers all text files in the vault, not only Markdown, and honors the excluded-files setting. Accent-insensitive matching and relevance ranking come from roadmap item R4.
+- Matching covers every text file in the vault, Markdown or otherwise, and honors the excluded-files setting. Accent-insensitive matching and relevance ranking come from roadmap item R4.
 - The macOS app runs content search in native code (a ripgrep-class engine in the main process or a WebAssembly build); the web build uses the worker index. Both feed the same window.
 - The existing search pane, quick switcher and in-file find keep working and share the engine.
+
+### Read aloud with on-device speech
+
+Planned, not built. Tessera reads a whole note, a section or a selected paragraph aloud with a neural voice that runs on the device. No text leaves the machine.
+
+- Commands: read the note from the top, read from the cursor, read the current section (the heading the cursor is under), read the selection, pause, resume, stop, next and previous sentence. They sit in the command palette, the note's menu and the context menu of a heading or selection.
+- A small player in the status bar shows play state and speed (0.75x to 2x) and lets the user pick a voice.
+- The sentence being spoken is highlighted in reading view and live preview, and the view scrolls to follow it.
+- Engine: Kokoro-82M (Apache-2.0, about 80 to 90 MB as a quantized ONNX file, eight languages) runs through ONNX Runtime in a worker or utility process. The model downloads once on first use, after the user agrees, and is stored outside the vault.
+- Fallback with no download: the system voices through the Web Speech API or `AVSpeechSynthesizer`. Piper (GPL-3.0, 20 to 60 MB per voice, about 40 languages) is the option for languages Kokoro lacks.
+- Text preparation works on the parsed Markdown, never the raw text: split into sentences that keep their source offsets, read link text and skip URLs, announce code blocks instead of reading them, say "equation" or a spoken form for math, strip emphasis markers, pause after headings and list items, and expand numbers, dates and abbreviations.
+- Synthesis runs one or two sentences ahead of playback so audio starts after the first sentence. Pause resumes at the start of the current sentence, and editing the note cancels pending synthesis.
+- The engine and model load on first use and stay out of the startup bundle. Encrypted notes are read only while unlocked, and audio is never cached to disk.
+- To check before building: Kokoro's measured speed and memory on Apple Silicon, the license of its phonemizer (espeak-ng is GPL-3.0, which fits a GPL-3.0 app), and whether neural voices can give word timings (the system voices can).
 
 ### Encryption for files and folders
 
