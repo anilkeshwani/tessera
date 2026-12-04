@@ -9,7 +9,8 @@ html,
 body {
   margin: 0;
   height: 100%;
-  overflow: hidden;
+  /* clip, unlike hidden, cannot be scrolled by scrollIntoView, which otherwise shifts the whole shell. */
+  overflow: clip;
   overscroll-behavior: none;
 }
 

@@ -10,7 +10,7 @@ import {
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CircleHelp, Clipboard,
   Clock, Code, Columns2, Command, Copy, Cpu, Database, Dices, Download, Ellipsis, EllipsisVertical, Expand, ExternalLink,
   Eye, EyeOff, File, FileAudio, FileCode, FileImage, FilePlus, FileQuestion, FileSearch, FileText, FileVideo, Files,
-  Filter, Flag, Folder, FolderClosed, FolderInput, FolderOpen, FolderPlus, FolderTree, Footprints, Funnel, GitBranch,
+  Filter, Flag, Folder, FolderClosed, FolderInput, FolderOpen, FolderPlus, FolderTree, Funnel, GitBranch,
   GitFork, Globe, Grid2x2, GripVertical, Hash, Heading, Heading1, Heading2, Heading3, Highlighter, History, House, Image,
   Import, Info, Italic, Kanban, Keyboard, Languages, Layers, LayoutDashboard, LayoutGrid, LayoutList, LayoutTemplate,
   Library, Link, Link2, List, ListChecks, ListOrdered, ListTodo, ListTree, Lock, LogOut, Map as MapIcon, Maximize2,
@@ -23,11 +23,11 @@ import {
   Trash, Trash2, Type, Underline, Undo2, Unlink, Upload, Vault, Video, Wand2, Waypoints, Workflow, Wrench, X, ZoomIn,
   ZoomOut,
   Sigma, SquareCode, SquareCheck, MessageSquareQuote, Superscript, Indent, Outdent, FoldVertical, UnfoldVertical, ListPlus, ClipboardCopy, ArrowDownAZ, ArrowUpZA, Brackets, KeyboardOff, Text, Binary, Forward,
-  TriangleAlert, Ban, FileJson, CaseSensitive, Regex, WholeWord, TextCursor, TextSelect, BetweenHorizontalEnd, BetweenHorizontalStart, ArrowDownToLine, ArrowRightToLine, ArrowLeftToLine, ClipboardPaste, Maximize,
+  TriangleAlert, Ban, FileJson, CaseSensitive, Regex, WholeWord, TextCursor, TextSelect, BetweenHorizontalEnd, BetweenHorizontalStart, ArrowDownToLine, ArrowRightToLine, ArrowLeftToLine, ClipboardPaste, Maximize, LocateFixed,
 } from 'lucide';
 
 export const ICONS: Record<string, IconNode> = {
-  'triangle-alert': TriangleAlert, 'ban': Ban, 'file-json': FileJson, 'case-sensitive': CaseSensitive, 'regex': Regex, 'whole-word': WholeWord, 'text-cursor': TextCursor, 'text-select': TextSelect, 'between-horizontal-end': BetweenHorizontalEnd, 'between-horizontal-start': BetweenHorizontalStart, 'arrow-down-to-line': ArrowDownToLine, 'arrow-right-to-line': ArrowRightToLine, 'arrow-left-to-line': ArrowLeftToLine, 'clipboard-paste': ClipboardPaste, 'maximize': Maximize,
+  'triangle-alert': TriangleAlert, 'ban': Ban, 'file-json': FileJson, 'case-sensitive': CaseSensitive, 'regex': Regex, 'whole-word': WholeWord, 'text-cursor': TextCursor, 'text-select': TextSelect, 'between-horizontal-end': BetweenHorizontalEnd, 'between-horizontal-start': BetweenHorizontalStart, 'arrow-down-to-line': ArrowDownToLine, 'arrow-right-to-line': ArrowRightToLine, 'arrow-left-to-line': ArrowLeftToLine, 'clipboard-paste': ClipboardPaste, 'maximize': Maximize, 'locate-fixed': LocateFixed,
   'sigma': Sigma, 'square-code': SquareCode, 'square-check': SquareCheck, 'message-square-quote': MessageSquareQuote, 'superscript': Superscript, 'indent': Indent, 'outdent': Outdent, 'fold-vertical': FoldVertical, 'unfold-vertical': UnfoldVertical, 'list-plus': ListPlus, 'clipboard-copy': ClipboardCopy, 'arrow-down-a-z': ArrowDownAZ, 'arrow-up-z-a': ArrowUpZA, 'brackets': Brackets, 'keyboard-off': KeyboardOff, 'text': Text, 'binary': Binary, 'forward': Forward,
   activity: Activity, 'align-left': AlignLeft, archive: Archive, 'arrow-down': ArrowDown, 'arrow-down-up': ArrowDownUp,
   'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, 'arrow-up': ArrowUp, 'arrow-up-down': ArrowUpDown, 'at-sign': AtSign,
@@ -42,7 +42,7 @@ export const ICONS: Record<string, IconNode> = {
   'file-code': FileCode, 'file-image': FileImage, 'file-plus': FilePlus, 'file-question': FileQuestion,
   'file-search': FileSearch, 'file-text': FileText, 'file-video': FileVideo, files: Files, filter: Filter, flag: Flag,
   folder: Folder, 'folder-closed': FolderClosed, 'folder-input': FolderInput, 'folder-open': FolderOpen,
-  'folder-plus': FolderPlus, 'folder-tree': FolderTree, footprints: Footprints, funnel: Funnel, 'git-branch': GitBranch,
+  'folder-plus': FolderPlus, 'folder-tree': FolderTree, funnel: Funnel, 'git-branch': GitBranch,
   'git-fork': GitFork, globe: Globe, 'grid-2x2': Grid2x2, 'grip-vertical': GripVertical, hash: Hash, heading: Heading,
   'heading-1': Heading1, 'heading-2': Heading2, 'heading-3': Heading3, highlighter: Highlighter, history: History,
   house: House, home: House, image: Image, import: Import, info: Info, italic: Italic, kanban: Kanban, keyboard: Keyboard,

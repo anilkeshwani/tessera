@@ -10,7 +10,7 @@ import { copyToClipboard, createTextCache, debounce, EmptyState, FileLabel, isMo
 import { plainText, snippetOf } from '../shared/snippet';
 import { VarList, type VarListHandle } from '../shared/VarList';
 import {
-  applyHint, buildRows, cleanSearchError, hintsFor, LINES_SHOWN, resultsToText, SEARCH_SORTS, SORT_LABELS, SORT_SHORT, totalMatches, type OperatorHint,
+  applyHint, buildRows, cleanSearchError, hintsFor, LINES_SHOWN, resultsToText, SEARCH_SORTS, SORT_LABELS, totalMatches, type OperatorHint,
   type SearchRow,
 } from './searchLogic';
 import { searchState } from './state';
@@ -275,6 +275,14 @@ export function SearchPane(props: { app: App }) {
     const f = `${files.toLocaleString()} ${files === 1 ? 'file' : 'files'}`;
     return n > 0 ? `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'} in ${f}` : f;
   });
+  // The bar shares 270 px with the sort and three buttons, so it drops the word "matches"; the title keeps it.
+  const shortSummary = createMemo(() => {
+    const rs = results();
+    if (!searched()) return '';
+    const n = totalMatches(rs);
+    const f = `${rs.length.toLocaleString()} ${rs.length === 1 ? 'file' : 'files'}`;
+    return n > 0 ? `${n.toLocaleString()} in ${f}` : f;
+  });
   const hasMore = () => !searching() && results().length >= PAGE * pages();
 
   onMount(() => {
@@ -373,14 +381,13 @@ export function SearchPane(props: { app: App }) {
 
       <div class="sr-bar">
         <div class="sr-summary" aria-live="polite" title={summary()}>
-          <span class="sr-summary-text">{error() ? '' : summary()}</span>
+          <span class="sr-summary-text">{error() ? '' : shortSummary()}</span>
           <Show when={searching()}>
             <span class="ps-spinner" aria-label="Searching" />
           </Show>
         </div>
         <button type="button" class="sr-sort" aria-label="Sort order" title={`Sort order: ${SORT_LABELS[st.sort()]}`} onClick={sortMenu}>
-          <span>{SORT_SHORT[st.sort()]}</span>
-          <Icon name="chevron-down" size={12} />
+          <Icon name="arrow-up-down" size={15} />
         </button>
         <IconButton icon="chevrons-down-up" label="Collapse results" size={15} active={st.collapse()} onClick={() => st.setCollapse(!st.collapse())} />
         <IconButton icon="align-left" label="Show more context" size={15} active={st.context()} onClick={() => st.setContext(!st.context())} />

@@ -1,6 +1,5 @@
 import { WidgetType, type EditorView } from '@codemirror/view';
 import { renderMath } from '../render/math';
-import { renderMermaid } from '../render/mermaid';
 import { renderEmbed } from '../render/embed';
 import { lucideIcon } from '../render/icons';
 import type { RenderHandle } from '../render/types';
@@ -146,27 +145,6 @@ export class MathWidget extends WidgetType {
       el.style.minHeight = '';
       view.requestMeasure();
     });
-    return el;
-  }
-  ignoreEvent(): boolean {
-    return false;
-  }
-}
-
-export class MermaidWidget extends WidgetType {
-  constructor(readonly source: string) {
-    super();
-  }
-  eq(other: MermaidWidget): boolean {
-    return other.source === this.source;
-  }
-  get estimatedHeight(): number {
-    return 200;
-  }
-  toDOM(view: EditorView): HTMLElement {
-    const el = document.createElement('div');
-    el.className = 'lp-mermaid md-mermaid';
-    void renderMermaid(this.source, el).then(() => view.requestMeasure());
     return el;
   }
   ignoreEvent(): boolean {

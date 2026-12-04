@@ -47,8 +47,11 @@ function initialCursor(doc: Text): number {
       }
     }
   }
+  const bodyStart = n;
   while (n < doc.lines && !doc.line(n).text.trim()) n++;
   if (n <= doc.lines && /^ {0,3}#{1,6}(\s|$)/.test(doc.line(n).text)) n++;
+  // A caret inside a callout, table, math block, fence or embed reveals its source on open, so park it on the blank line before.
+  if (n <= doc.lines && n > bodyStart && /^ {0,3}(>|\||\$\$|```|~~~|!\[|<)/.test(doc.line(n).text) && !doc.line(n - 1).text.trim()) n--;
   return n <= doc.lines ? doc.line(n).from : doc.length;
 }
 

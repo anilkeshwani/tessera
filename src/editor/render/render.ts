@@ -3,6 +3,7 @@ import type { Token } from 'markdown-it';
 import type { App } from '@/core/app';
 import { platform } from '@/platform/platform';
 import { embedKind, slugify } from '@/editor/syntax/patterns';
+import { linkTypeColor, normalizeLinkType } from '@/core/metadata/linkTypes';
 import { renderEmbed } from './embed';
 import type { RenderEnv } from './env';
 import { highlightCode } from './highlight';
@@ -281,6 +282,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const hydrate = (el: HTMLElement): void => {
     hydrateIcons(el);
     for (const img of el.querySelectorAll('img')) watchImageErrors(img);
+    if (el.textContent?.includes('::')) labelTypedLinks(el);
     // An image alone in its paragraph is shown as a centered figure.
     for (const p of el.querySelectorAll('p')) {
       const only = p.childElementCount === 1 ? p.firstElementChild : null;
@@ -654,3 +656,33 @@ export async function markdownToHtml(app: App, text: string, sourcePath: string)
   handle.dispose();
   return container.innerHTML;
 }
+
+const TYPED_KEY = /(^|\n)([\p{L}\p{N}][\p{L}\p{N}\p{M} _-]*)::[ \t]+$/u;
+
+/**
+ * Reading view counterpart of live preview's typed link labels: a `key::` directly before an
+ * internal link becomes a muted label in the type's color.
+ */
+function labelTypedLinks(el: HTMLElement): void {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const hits: { node: Text; m: RegExpExecArray; type: string }[] = [];
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    const next = n.nextSibling;
+    if (!(next instanceof HTMLElement) || !next.matches('a.internal-link') || n.parentElement?.closest('code, pre, .md-link-type')) continue;
+    const m = TYPED_KEY.exec(n.data);
+    const type = m && normalizeLinkType(m[2]);
+    if (m && type) hits.push({ node: n, m, type });
+  }
+  for (const { node, m, type } of hits) {
+    const start = m.index + m[1].length;
+    const label = node.splitText(start);
+    const rest = label.splitText(m[2].length + 2);
+    const span = el.ownerDocument.createElement('span');
+    span.className = 'md-link-type';
+    span.style.setProperty('--lt-color', linkTypeColor(type));
+    span.textContent = label.data;
+    label.replaceWith(span);
+    void rest;
+  }
+}
+

@@ -34,7 +34,7 @@ export function arrangeBacklinks(app: App, list: Backlink[], sort: BacklinkSort,
 }
 
 /** The text around a hit, with the hit marked. Loads the source file on first render. */
-export function ContextLine(props: { texts: TextCache; path: string; start: number; end: number; line: number; fallback: string; more?: boolean }) {
+export function ContextLine(props: { texts: TextCache; path: string; start: number; end: number; line: number; fallback: string; more?: boolean; typed?: boolean }) {
   const [data] = createResource(
     () => [props.path, props.more] as const,
     async ([p]) => {
@@ -50,7 +50,9 @@ export function ContextLine(props: { texts: TextCache; path: string; start: numb
     const ls = d.text.lastIndexOf('\n', props.start - 1) + 1;
     const le = d.text.indexOf('\n', props.end);
     const line = d.text.slice(ls, le < 0 ? d.text.length : le);
-    return contextOf(line, props.start - ls, props.end - ls, 70, 120);
+    const c = contextOf(line, props.start - ls, props.end - ls, 70, 120);
+    // The type chip already names the field, so drop its `key::` from the text.
+    return props.typed ? { ...c, before: c.before.replace(/^\s*[\p{L}\p{N}\p{M} _-]+::\s*/u, '') } : c;
   });
   const near = (delta: number) => {
     const s = plainText(data()?.lines?.[props.line + delta] ?? '').trim();
@@ -181,7 +183,7 @@ export function LinkedMentions(props: {
           onClick={(e) => openFileFor(props.app, b.source, e, r.frontmatterKey ? {} : { state: { select: { from: r.pos.start, to: r.pos.end } } })}
         >
           <Show when={r.type}>{(t) => <TypeChip type={t()} />}</Show>
-          <Show when={r.frontmatterKey} fallback={<ContextLine texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} />}>
+          <Show when={r.frontmatterKey} fallback={<ContextLine texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} typed={!!r.type} />}>
             <span class="bl-context"><span class="bl-context-line"><mark class="bl-hit">{refLabel(r)}</mark></span></span>
           </Show>
         </button>

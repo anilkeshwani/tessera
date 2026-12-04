@@ -211,7 +211,7 @@
   align-items: center;
   gap: var(--space-1-5);
   height: var(--hit-target);
-  min-width: 96px;
+  min-width: 120px;
   max-width: 200px;
   flex: 0 1 auto;
   padding: 0 var(--space-1) 0 var(--space-2);
@@ -744,7 +744,8 @@
 
 /*
  * macOS Electron: room for the traffic lights and a draggable title region. The lights sit at
- * (14, 14) and end near x = 78, so the first control in the top-left header starts past them.
+ * (16, 18), centered on the 38 px header band, and end near x = 70, so the first control in the
+ * top-left header starts past them at x = 78.
  * `.is-electron-mac` is on <body>; `.hide-ribbon` and `.is-fullscreen` are on <html>.
  */
 .is-electron-mac {
@@ -769,9 +770,12 @@
   -webkit-app-region: no-drag;
 }
 
-/* The traffic lights cover the ribbon's top slot, so its toggle moves below them. */
+/*
+ * The traffic lights cover the ribbon's top slot, so its toggle moves below them, onto the same
+ * center line as the explorer's action row (y 63).
+ */
 .is-electron-mac .ws-ribbon-top {
-  margin-top: 26px;
+  margin-top: 37px;
 }
 
 .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {

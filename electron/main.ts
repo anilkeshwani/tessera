@@ -114,7 +114,9 @@ function createWindow(vaultId: string | null): BrowserWindow {
     minHeight: 320,
     show: false,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 14, y: 14 },
+    // The header band spans y 7 to 45 (6 px grout, 1 px border, 38 px row). A 16 px button frame at
+    // y 18 centers the lights on y 26, level with the pane tabs and the first tab.
+    trafficLightPosition: { x: 16, y: 18 },
     backgroundColor: '#1e1e1e',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

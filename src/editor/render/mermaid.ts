@@ -136,8 +136,10 @@ function watchTheme(doc: Document): void {
 }
 
 function loadMermaid(): Promise<Mermaid> {
-  mermaidLoad ??= import('mermaid')
-    .then((m) => m.default)
+  // Mermaid imports d3 through a side-effect-free entry, so the bundle drops d3-transition's
+  // selection patch and flowchart node mouseout throws "transition is not a function".
+  mermaidLoad ??= Promise.all([import('mermaid'), import('d3-transition')])
+    .then(([m]) => m.default)
     .catch((err) => {
       mermaidLoad = null;
       throw err;

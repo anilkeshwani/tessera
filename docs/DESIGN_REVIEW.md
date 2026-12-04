@@ -271,3 +271,63 @@ Order: #53, #54, #55, #56, #57.
 Files: `styles/settings.css`, `styles/customize.css`, `styles/start.css`, `features/customize/*`, `features/core/settings/*` except `hotkeysTab.tsx`.
 
 Order: #58, #61, #59, #60, #64, #65, then #70-74 for these files.
+
+## Second pass, 2026-12-04
+
+The second pass toured the whole app on a copy of the same vault as the first pass (7,810 notes, 8,112 files, 562 MB) in four themes, at 1280 px, at 900 px, at phone width and in macOS fullscreen. Most first-pass fixes hold up; the problems left were small inconsistencies between views, plus one shell-wide layout shift.
+
+### Fixed in this pass
+
+| # | Area | Problem | Fix |
+|---|---|---|---|
+| S1 | Shell | Reading-view `scrollIntoView` scrolled `<html>` and shifted the whole shell up 6 px | `html, body` use `overflow: clip` (`styles/base.css`) |
+| S2 | Embeds | A broken inline image (for example a formula image) rendered as a 160 px box that broke every line of its paragraph | Broken images inside running text render as an inline chip (`editor/render/images.ts`, `markdown.css`) |
+| S3 | Live preview | Opening a note whose body starts with a callout, table, math block, fence or embed put the caret inside it and showed its source | `initialCursor` parks the caret on the blank line above such a block |
+| S4 | Search | The match summary truncated (for example "1,234 match…") beside the text sort button | Short summary ("1,234 in 300 files", full text in the tooltip) and an icon-only sort button |
+| S5 | Search, backlinks | The first hit in a snippet was a yellow mark; later hits were bold accent text | All hits use the mark style |
+| S6 | Typed links | The type color hash put five common types on red and left purple and cyan unused | A mixing step after FNV, plus fixed slots for `supports`, `refutes`, `contradicts`, `extends` and `related` |
+| S7 | Typed links | Reading view showed `key::` as plain text; live preview showed a colored label | Reading view wraps the key in the same `md-link-type` label |
+| S8 | Backlinks | Context lines for typed links repeated the `type::` prefix next to the type chip | The prefix is stripped when the row already shows the type |
+| S9 | Explorer | Sticky folder headers kept the previous theme's background after a theme switch | The observer also watches the theme style element and resamples after the transition |
+| S10 | Explorer | "Reveal current file" used a footprints icon | `locate-fixed` |
+| S11 | Explorer | "Reset manual order" existed for subfolders only | Also offered for the vault root from the empty-area menu (only with manual sort) |
+| S12 | Tabs | At 96 px minimum width, overflowing tabs showed three characters | Minimum width 120 px |
+| S13 | Chrome | On macOS the ribbon toggle sat 11 px above the explorer action row | Toggle centered on the action row |
+| S14 | Chrome | Traffic lights at (14, 14) sat above the center of the 38 px header band | `trafficLightPosition` (16, 18), centered on y 26 by geometry; not checked against a real screen capture |
+| S15 | Settings | A divider line sat above the first row of the Keyboard shortcuts page | No top border on the first row after a heading |
+| S16 | Properties | The key column took 30% of the width, so wide editors left values far from their keys | Key column `minmax(80px, 160px)`; nested rows shrink it by depth |
+| S17 | Bases | The base title was smaller than a note's inline title | Same size and weight as the note title |
+| S18 | Bases | View tabs were hard-clipped at the edge | The scroll-driven edge fade used by workspace tabs |
+| S19 | CSS | Literal sizes, weights, radii, durations and z-indexes in `bases.css`, `keybindings.css`, `markdown.css`, `editor.css` and `mobile.css` | Mapped to tokens; uppercase section headers use the section-header tokens. Values that changed: mobile drawer title 17 to 15 px, mobile radii 16 to 12 px, drawer and backdrop motion 260-280 ms to 200 ms, backdrop color `--bg-overlay`, base peek title 30 to 20 px with one extra shadow layer removed, base popovers on `--z-menu`, cheat sheet group headings drop the accent color |
+| S20 | Dead code | `SettingsModal.tsx`, `mermaidThemeVariables`, `MermaidWidget`, `SORT_SHORT` and the footprints icon had no users | Removed |
+| S21 | Mermaid | Moving the pointer off a flowchart node threw `transition is not a function`, because Mermaid imports d3 through a side-effect-free entry and the bundle dropped d3-transition's selection patch (present before this pass) | `d3-transition` is a direct dependency, loaded lazily with Mermaid |
+
+### Measured numbers
+
+Same machine, vault and method as the first pass. Times are wall clock from launch unless noted.
+
+| Measure | First pass | Second pass |
+|---|---|---|
+| Usable shell | 0.43 to 0.86 s | 0.62 to 0.72 s fresh profile, 0.49 to 0.53 s warm |
+| Index ready | 2.0 to 4.5 s | 2.87 s fresh, 1.77 to 2.84 s warm |
+| Memory 60 s after launch (sum of working sets) | not measured | 1,346 MB fresh, 1,408 MB warm; the renderer is about 990 MB |
+| Search, last key to results, warm | 521 to 585 ms including a 220 ms debounce | 176 to 218 ms including a 100 ms debounce |
+| Graph, default filters | not measured | 5,820 nodes; first frame 106 ms; settled 0.48 s |
+| Graph, all nodes (unresolved and orphans) | 24,595 nodes; first frame 371 ms; settled 8.8 s | 24,593 nodes; first frame 65 to 90 ms; settled 1.6 to 1.7 s by the graph's own settle flag (the first pass hashed screenshots) |
+| Graph pan and zoom | 120 fps, p95 8.4 to 9.0 ms, max 41.6 and 75 ms | mean frame work 0.75 to 1.0 ms, max 7.7 ms (graph's own frame stats, a different measure from the first pass's frame timing) |
+
+The first search after launch is slow because the search worker restores its persisted index from IndexedDB, which takes 1.6 to 2.1 s after the vault is listed. A query in that window returns partial rows and finishes once the restore does (about 0.9 s through the API, 3 to 3.8 s through the UI right after index ready). Making the first query fast needs either a smaller persisted index or answering early queries from the metadata cache while the restore runs.
+
+### Still open
+
+- The properties date field is a native date input, so it shows the OS locale format and a calendar glyph (#28).
+- Text property values do not wrap in live preview, because the editor is a single-line input.
+- Bare URLs are gray in live preview and accent-colored in reading view.
+- The left fade on search snippets cuts the first characters.
+- Search snippets keep raw `_` and `*` emphasis markers.
+- List indents differ by about 6 px between live preview and reading view.
+- At 900 px both sidebars stay open when the user opened them explicitly, leaving a narrow editor.
+- On large vaults the explorer tree may leave no empty area to right-click, which hides the root "Reset manual order" item.
+- A missing local image renders as a placeholder box (or an inline chip) in live preview and as a link with a "missing" badge in reading view.
+- Memory 60 s after launch is about 1.35 GB in total, of which the renderer holds about 990 MB. Nothing in this pass reduced it.
+- The first search after launch waits for the index restore (see above). Nothing in this pass shortened it.

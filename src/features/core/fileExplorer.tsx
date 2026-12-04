@@ -462,20 +462,39 @@ function StickyLayer(props: { height: number; children: JSX.Element }) {
   let el!: HTMLDivElement;
   onMount(() => {
     let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const sync = () => el.style.setProperty('--fx-sticky-bg', backdropOf(el));
+    // A theme stylesheet can finish loading after the mutation, so sample again once it has applied.
     const later = () => {
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
       raf = requestAnimationFrame(sync);
+      timer = setTimeout(sync, 400);
     };
     sync();
-    // Theme switches rewrite the theme stylesheet and the body classes.
-    const mo = new MutationObserver(later);
+    // Theme switches rewrite the theme stylesheet and the body classes. Theme and snippet styles live
+    // in a hidden root at the end of <body>, which may appear only after the explorer mounts.
+    const watched = new Set<Node>();
+    const watchStyleRoot = () => {
+      const root = document.getElementById('tessera-custom-css');
+      if (root && !watched.has(root)) {
+        watched.add(root);
+        mo.observe(root, { childList: true, subtree: true, characterData: true });
+      }
+    };
+    const mo = new MutationObserver(() => {
+      watchStyleRoot();
+      later();
+    });
     mo.observe(document.head, { childList: true, subtree: true, characterData: true });
+    mo.observe(document.body, { childList: true });
+    watchStyleRoot();
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
     onCleanup(() => {
       mo.disconnect();
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
     });
   });
   return (
@@ -657,7 +676,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
         <IconButton icon="folder-plus" label="New folder" onClick={() => void createFolderInline(app, st, targetFolder(app, st))} />
         <span class="fx-toolbar-fill" />
         <IconButton
-          icon="footprints"
+          icon="locate-fixed"
           label="Reveal current file"
           disabled={!app.workspace.activeFile()}
           onClick={() => {
@@ -683,6 +702,7 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
           (app.ui as UiImpl).menu([
             { label: 'New note', icon: 'square-pen', onClick: () => void newNoteHere(app, st, '') },
             { label: 'New folder', icon: 'folder-plus', onClick: () => void createFolderInline(app, st, '') },
+            ...(st.manual()?.folderMenu('') ?? []),
           ], e);
         }}
       >
