@@ -1,8 +1,17 @@
-import { createEffect } from 'solid-js';
+import { createEffect, getOwner, runWithOwner } from 'solid-js';
 import type { App, Feature } from '@/core/app';
+import { applyCachedLayout, vaultCacheId } from '@/core/skin/bootCache';
 import { canOpenFolder, ensureStyleRoot, openFolder, removeFromStyleRoot, THEMES_DIR } from '../shared';
 import { lazyTab } from '../lazyTab';
-import { createThemeController } from './controller';
+import { COMPAT_CSS } from './compat';
+import type { ThemeController } from './controller';
+
+const pending = new WeakMap<App, Promise<ThemeController | undefined>>();
+
+/** The theme controller once its chunk has loaded. Undefined when the feature is not set up or failed. */
+export function themeControllerReady(app: App): Promise<ThemeController | undefined> {
+  return pending.get(app) ?? Promise.resolve(undefined);
+}
 
 /** Mirrors the theme class from `<html>` onto `<body>`, so `body.theme-dark` selectors in themes match. */
 function mirrorThemeClasses(): () => void {
@@ -45,22 +54,33 @@ export const themesFeature: Feature = {
   core: true,
   setup(app: App) {
     const root = ensureStyleRoot();
-    const controller = createThemeController(app, {
-      theme: root.querySelector<HTMLStyleElement>('#tessera-theme')!,
-      compat: root.querySelector<HTMLStyleElement>('#tessera-compat')!,
-    });
+    const theme = root.querySelector<HTMLStyleElement>('#tessera-theme')!;
+    root.querySelector<HTMLStyleElement>('#tessera-compat')!.textContent = COMPAT_CSS;
+    // Paint with the vault's last layout while the controller chunk loads; it then applies the real one.
+    applyCachedLayout(vaultCacheId(app.fs));
+    let disposed = false;
+    const owner = getOwner();
+    const ready = import('./controller').then(
+      (m) => (disposed ? undefined : runWithOwner(owner, () => m.createThemeController(app, { theme }))),
+      (err) => {
+        console.error('theme controller failed to load', err);
+        return undefined;
+      },
+    );
+    pending.set(app, ready);
     const stopMirror = mirrorThemeClasses();
     const stopLineHeight = applyLineHeight(app);
     const offs = [
       app.workspace.registerSettingsTab({ id: 'themes', title: 'Themes', icon: 'sparkles', order: 31, section: 'options', component: lazyTab(app, () => import('./ThemesTab')) }),
-      app.commands.register({ id: 'themes:reload', name: 'Themes: reload themes', icon: 'refresh-cw', run: () => controller.reload().then(() => app.ui.notice('Themes reloaded')) }),
+      app.commands.register({ id: 'themes:reload', name: 'Themes: reload themes', icon: 'refresh-cw', run: () => ready.then((c) => c?.reload()).then(() => app.ui.notice('Themes reloaded')) }),
     ];
     if (canOpenFolder(app)) offs.push(app.commands.register({ id: 'themes:open-folder', name: 'Themes: open themes folder', icon: 'folder-open', run: () => void openFolder(app, THEMES_DIR) }));
     return () => {
       offs.forEach((o) => o());
       stopMirror();
       stopLineHeight();
-      controller.dispose();
+      disposed = true;
+      void ready.then((c) => c?.dispose());
       removeFromStyleRoot(['tessera-compat', 'tessera-theme'], false);
     };
   },

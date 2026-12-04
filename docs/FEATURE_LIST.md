@@ -78,8 +78,10 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Feature | Status | Notes |
 |---|---|---|
 | Light and dark mode, accent color, font sizes | Built | |
-| Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors) and Border; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
-| Bundled fonts | Built | Inter, Source Serif 4, Fira Code and JetBrains Mono, with a ligatures toggle; loaded on first use, no network |
+| Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors), Border and the skins Editorial, Instrument and Mosaic; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
+| Bundled fonts | Built | Inter, Source Serif 4, Fira Code, JetBrains Mono, Newsreader, Instrument Sans, Commit Mono, Figtree and Bricolage Grotesque, with a ligatures toggle; loaded on first use, no network |
+| Skins | Built | A theme folder's `manifest.json` can carry a Tessera-only `tessera` block with layout options (closed enums), bundled fonts and color modes; Settings, Appearance, Layout overrides each option and resets to the theme default; palette toggles; the last layout paints before the app loads; see `docs/SKINS.md` |
+| Built-in skins | Built | Editorial (paper sheet, Newsreader, margin notes, concordance search, recede, index palette, title-page start screen), Instrument (hairlines, amber signal, focus tile, readout band, key legends, rulers, square graph nodes with range rings) and Mosaic (tiles on grout, folder colors, graph mosaic, diff cards, mosaic start screen); light and dark; copyable folders in `docs/skins/` |
 | VS Code-style keyboard shortcuts and shortcut editor | Built | Defaults follow VS Code, with `Cmd+K` chords and `when` contexts; shortcut editor (`Cmd+K Cmd+S`) with key recording, conflict warnings, reset, JSON editing and a printable cheat sheet; rules in `.tessera/keybindings.json`; Obsidian keymap preset and `.obsidian/hotkeys.json` import; native menu shows the live keys. Not built: canvas and graph keys as commands, peek link, shrink selection, replace in files; see `docs/KEYBOARD_SHORTCUTS.md` section 7 |
 | User themes and CSS snippets | Built | CSS is sanitized: no remote loads |
 | Plugins | Partial | Tessera's own plugin API with per-device trust and hash approval; Obsidian plugins do not run |

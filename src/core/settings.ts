@@ -1,6 +1,7 @@
 import { createSignal, type Accessor } from 'solid-js';
 import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/store';
 import type { VaultFS } from './fs/VaultFS';
+import type { SkinLayout } from './skin/layout';
 import type { TrashMode } from './vault';
 
 export type OpenIn = 'current' | 'tab' | 'tab-background';
@@ -25,6 +26,17 @@ export interface Settings {
     monoLigatures: boolean;
     /** Active theme: "" for the default, "builtin:<id>", "<name>" from `.tessera/themes` or "obsidian:<name>". */
     themeName: string;
+    /**
+     * The scheme the active theme forces, when it has only one. Kept by the theme controller so the
+     * startup path can pick the scheme without the theme catalog. Missing means the theme has both.
+     */
+    forcedMode?: 'light' | 'dark';
+    /**
+     * The user's layout overrides, on top of the theme's layout. Untrusted on load: readers pass it
+     * through `parseLayout` or `mergeLayout`. Missing means none; left out of DEFAULT_SETTINGS to keep
+     * the entry chunk small.
+     */
+    layout?: Partial<SkinLayout>;
     /** Enabled CSS snippets: "<name>" from `.tessera/snippets` or "obsidian:<name>". */
     snippets: string[];
     readableLineLength: boolean;
@@ -154,11 +166,15 @@ export class SettingsStore {
   private dirty = false;
   private listeners = new Set<() => void>();
   private previewSignal = createSignal<string | null>(null);
+  private previewModeSignal = createSignal<'light' | 'dark' | null>(null);
 
   /** Theme key shown by hover preview, not saved. `null` when no preview is active. */
   readonly themePreview: Accessor<string | null> = this.previewSignal[0];
+  /** The scheme the previewed theme forces, or `null`. */
+  readonly themePreviewMode: Accessor<'light' | 'dark' | null> = this.previewModeSignal[0];
 
-  setThemePreview(key: string | null): void {
+  setThemePreview(key: string | null, mode: 'light' | 'dark' | null = null): void {
+    this.previewModeSignal[1](mode);
     this.previewSignal[1](key);
   }
 

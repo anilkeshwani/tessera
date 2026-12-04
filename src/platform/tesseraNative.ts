@@ -66,6 +66,8 @@ export interface TesseraNative {
    * no single-key binding (unbound, or a two-step chord). The main process rebuilds the menu from it.
    */
   setMenuKeymap?(keymap: Record<string, string | null>): void;
+  /** Persists sidebar vibrancy and applies it to this window on macOS. Other platforms ignore it. */
+  setVibrancy?(on: boolean): Promise<void>;
   /**
    * Asks the renderer to collect garbage and return freed memory to the OS (`webFrame.clearCache`). In
    * measurements it shrank both the page's and the workers' heaps. Costly; call once after a burst such as indexing.

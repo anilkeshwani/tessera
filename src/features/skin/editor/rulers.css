@@ -1,0 +1,101 @@
+/* rulers: on. A character scale above the note and a heading ruler at the editor's right edge. */
+:where(:root) {
+  --ruler-width: 28px;
+  --ruler-scale-height: 10px;
+  /* Long ticks on the character scale, every this many characters. */
+  --ruler-scale-major: 10;
+  --ruler-tick-h1: 16px;
+  --ruler-tick-h2: 11px;
+  --ruler-tick-h3: 6px;
+  --ruler-mark-size: 6px;
+}
+
+.skin-col-scale, .skin-heading-ruler { display: none; }
+
+[data-layout-rulers='on'] .md-view .skin-col-scale {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: var(--ruler-scale-height);
+  box-sizing: border-box;
+  border-bottom: var(--border-width) solid var(--border);
+  pointer-events: none;
+  background-image:
+    linear-gradient(90deg, var(--border-strong) var(--border-width), transparent var(--border-width)),
+    linear-gradient(90deg, var(--border-strong) var(--border-width), transparent var(--border-width));
+  background-size:
+    calc(var(--skin-char-w, 8px) * var(--ruler-scale-major)) 100%,
+    var(--skin-char-w, 8px) 40%;
+  background-position: 0 0, 0 100%;
+  background-repeat: repeat-x;
+}
+[data-layout-rulers='on'] .md-view .skin-col-scale-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--border-width-strong);
+  height: 100%;
+  background: var(--text-normal);
+}
+[data-layout-rulers='on'] .md-view .skin-col-scale-mark[hidden] { display: none; }
+
+/* The ruler sits outside the scroller, so the scrollbar stays at the text's edge. */
+[data-layout-rulers='on'] .md-view .cm-editor.skin-has-ruler { padding-right: var(--ruler-width); box-sizing: border-box; }
+[data-layout-rulers='on'] .md-view .skin-heading-ruler {
+  display: block;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--ruler-width);
+  box-sizing: border-box;
+  border-left: var(--border-width) solid var(--border);
+  background: var(--bg-primary);
+  overflow: hidden;
+  contain: strict;
+}
+.skin-heading-ruler-view {
+  position: absolute;
+  top: 0;
+  left: var(--space-0-5);
+  right: var(--space-0-5);
+  box-sizing: border-box;
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg-hover);
+  pointer-events: none;
+}
+.skin-heading-ruler-here {
+  position: absolute;
+  top: 0;
+  left: calc(var(--space-0-5) + var(--border-width));
+  width: var(--ruler-mark-size);
+  height: var(--ruler-mark-size);
+  margin-top: calc(var(--ruler-mark-size) / -2);
+  background: var(--text-muted);
+  pointer-events: none;
+}
+/* A tick is a full-width button so it is easy to hit; its line is drawn by ::after. */
+.skin-heading-tick {
+  all: unset;
+  position: absolute;
+  top: calc(var(--space-1) * -1);
+  left: 0;
+  right: 0;
+  height: calc(var(--space-1) * 2 + var(--border-width));
+  cursor: pointer;
+}
+.skin-heading-tick::after {
+  content: '';
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1-5);
+  width: var(--ruler-tick-h3);
+  height: var(--border-width);
+  background: var(--text-faint);
+}
+.skin-heading-tick[data-level='1']::after { width: var(--ruler-tick-h1); background: var(--text-normal); }
+.skin-heading-tick[data-level='2']::after { width: var(--ruler-tick-h2); background: var(--text-muted); }
+.skin-heading-tick:hover::after { background: var(--text-accent); }
+.skin-heading-tick:focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: calc(var(--focus-ring-width) * -1); }
+.skin-heading-ruler:focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: calc(var(--focus-ring-width) * -1); }

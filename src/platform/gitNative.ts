@@ -109,6 +109,15 @@ export interface GitCommitFile {
   status: GitStatusCode;
 }
 
+export interface GitCommitFiles {
+  hash: string;
+  subject: string;
+  /** Seconds since the epoch. */
+  authorDate: number;
+  /** At most 500 repository-relative paths, including both sides of a rename. */
+  paths: string[];
+}
+
 export interface GitBranch {
   name: string;
   remote: boolean;
@@ -244,6 +253,8 @@ export interface NativeGit {
   undoLastCommit(id: string): Promise<{ message: string }>;
 
   log(id: string, req: GitLogRequest): Promise<GitCommit[]>;
+  /** First-parent history on HEAD, with merge paths against the first parent. Limit defaults to 30, maximum 200. */
+  logFiles(id: string, req: { limit?: number }): Promise<GitCommitFiles[]>;
   /** A commit with its changed files (`git show --name-status`). */
   commitDetails(id: string, ref: string): Promise<{ commit: GitCommit; files: GitCommitFile[] }>;
   blame(id: string, path: string): Promise<GitBlameLine[]>;

@@ -266,6 +266,79 @@ describe.skipIf(!found)('git backend', () => {
     expect((await svc.diff(id, { kind: 'range', from: root, to: pick.hash })).patch).toContain('s.md');
   });
 
+  it('lists commit files with repository-relative paths and empty commits', async () => {
+    const dir = makeRepo();
+    const names = ['notes/space é.md', '\nleading.md', 'tab\tname.md', 'line\nbreak.md', 'a'.repeat(40)];
+    for (const name of names) write(dir, name, 'note\n');
+    const id = vault(path.join(dir, 'notes'));
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'Notes é');
+    sh(dir, 'commit', '-q', '--allow-empty', '-m', 'Empty');
+    const commits = await svc.logFiles(id, {});
+    expect(commits.map((c) => c.subject)).toEqual(['Empty', 'Notes é', 'first']);
+    expect(commits[0].paths).toEqual([]);
+    expect(commits[1].paths.slice().sort()).toEqual(names.slice().sort());
+    expect(commits[2].paths).toEqual(['a.md']);
+    expect(commits[0].hash).toBe(sh(dir, 'rev-parse', 'HEAD').trim());
+    expect(commits[0].authorDate).toBe(Number(sh(dir, 'log', '-1', '--format=%at').trim()));
+    expect(await svc.logFiles(id, { limit: 2 })).toEqual(commits.slice(0, 2));
+  });
+
+  it('lists both paths of a rename in commit files', async () => {
+    const dir = makeRepo();
+    const id = vault(dir);
+    sh(dir, 'mv', 'a.md', 'renamed é.md');
+    sh(dir, 'commit', '-q', '-m', 'Rename');
+    const commits = await svc.logFiles(id, {});
+    expect(commits.map((c) => c.paths)).toEqual([['a.md', 'renamed é.md'], ['a.md']]);
+  });
+
+  it('lists merge paths against the first parent once', async () => {
+    const dir = makeRepo();
+    const id = vault(dir);
+    sh(dir, 'checkout', '-q', '-b', 'side');
+    write(dir, 'side.md', 'side\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'Side');
+    sh(dir, 'checkout', '-q', 'main');
+    sh(dir, 'merge', '-q', '--no-ff', '-m', 'Merge', 'side');
+    const commits = await svc.logFiles(id, {});
+    expect(commits.map((c) => [c.subject, c.paths])).toEqual([['Merge', ['side.md']], ['first', ['a.md']]]);
+  });
+
+  it('returns no commit files for an empty repository', async () => {
+    expect(await svc.logFiles(vault(makeRepo({ commit: false })), {})).toEqual([]);
+  });
+
+  it('caps commit files at 500 paths without losing the next commit', async () => {
+    const dir = makeRepo();
+    const id = vault(dir);
+    for (let i = 0; i < 505; i++) write(dir, `notes/${String(i).padStart(3, '0')}.md`, 'note\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'Many paths');
+    const commits = await svc.logFiles(id, {});
+    expect(commits[0].paths).toEqual(Array.from({ length: 500 }, (_, i) => `notes/${String(i).padStart(3, '0')}.md`));
+    expect(commits[1].paths).toEqual(['a.md']);
+  });
+
+  it('defaults commit files to 30 commits and accepts the maximum limit', async () => {
+    const dir = makeRepo();
+    const id = vault(dir);
+    for (let i = 0; i < 30; i++) sh(dir, 'commit', '-q', '--allow-empty', '-m', `Empty ${i}`);
+    const commits = await svc.logFiles(id, {});
+    expect(commits).toHaveLength(30);
+    expect(commits.every((c) => c.paths.length === 0)).toBe(true);
+    const all = await svc.logFiles(id, { limit: 200 });
+    expect(all).toHaveLength(31);
+    expect(all.slice(0, 30)).toEqual(commits);
+    expect(all[30].paths).toEqual(['a.md']);
+  });
+
+  it.each([0, -1, 1.5, 201, NaN, Infinity, '2', null])('rejects commit file limit %s with INVALID', async (limit) => {
+    const id = vault(makeRepo({ commit: false }));
+    expect(await code(svc.logFiles(id, { limit: limit as number }))).toBe('INVALID');
+  });
+
   it('blames lines', async () => {
     const dir = makeRepo();
     const id = vault(dir);
@@ -470,6 +543,7 @@ describe.skipIf(!found)('git backend', () => {
     expect(await svc.showFile(id, 'HEAD', 'a.md')).toBe('one\ntwo\nthree\n');
     expect(await svc.showFile(id, '', 'a.md')).toBe('one\ntwo\nthree\n');
     expect((await svc.log(id, {})).length).toBe(2);
+    expect((await svc.logFiles(id, {})).map((c) => c.paths)).toEqual([['.gitattributes'], ['a.md']]);
     await svc.commitDetails(id, 'HEAD');
     await svc.blame(id, 'a.md');
     await svc.branches(id);

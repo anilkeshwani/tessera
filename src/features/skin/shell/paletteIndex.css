@@ -1,0 +1,64 @@
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-input {
+  font-family: var(--font-nav, var(--font-interface));
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-icon {
+  display: none;
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-nav, var(--font-interface));
+}
+
+/* A flex leader preserves the fixed row geometry used by the virtual list. */
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-text::after {
+  content: "";
+  flex: 1 0 var(--space-6);
+  align-self: center;
+  min-width: var(--space-6);
+  margin: 0;
+  border-bottom: var(--border-width) dotted var(--border);
+  transform: translateY(var(--space-1));
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-note {
+  max-width: 40%;
+  color: var(--text-muted);
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-aside {
+  justify-content: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .sg-row-aside :is(.kc, .kbd) {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: var(--font-interface);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .kc-chord {
+  gap: var(--space-1);
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item:hover {
+  background: var(--bg-hover);
+}
+
+html[data-layout-palette="index"] .modal-suggest:has(.suggest-input[placeholder="Type a command..."]) .suggest-item.is-selected {
+  background: var(--row-selected);
+}

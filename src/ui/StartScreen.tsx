@@ -1,4 +1,5 @@
-import { createEffect, createResource, createSignal, For, on, Show } from 'solid-js';
+import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { watchLayout } from '@/core/skin/layout';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
 import { Icon } from './Icon';
 import { Button, IconButton } from './primitives/controls';
@@ -38,6 +39,25 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
   const disabled = () => working() || !!props.busy;
   const opening = () => vaults()?.find((v) => v.id === props.busy)?.name;
   let panel!: HTMLDivElement;
+
+  onMount(() => {
+    let generation = 0;
+    let stop: (() => void) | undefined;
+    const off = watchLayout('startScreen', (value) => {
+      const current = ++generation;
+      stop?.();
+      stop = undefined;
+      if (value !== 'mosaic') return;
+      void import('@/features/skin/shell/vaultMosaic').then((m) => {
+        if (current === generation) stop = m.decorateStartScreen(panel);
+      }).catch((err) => console.error('start screen mosaic failed to load', err));
+    });
+    onCleanup(() => {
+      generation++;
+      off();
+      stop?.();
+    });
+  });
 
   // Focus the most recent vault so Enter reopens it; without one, the primary action.
   createEffect(

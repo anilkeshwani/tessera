@@ -37,7 +37,8 @@ export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: bool
     const gap = parseFloat(cs.columnGap) || 0;
     let room = head.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - gap;
     for (const c of head.children) if (c !== strip && !c.classList.contains('ws-sidebar-head-fill')) room -= c.getBoundingClientRect().width + gap;
-    const slot = btn.getBoundingClientRect().width + 2;
+    // Stretched tabs (the ribbon-hidden mode bar) report their minimum, the width they can shrink to.
+    const slot = (parseFloat(getComputedStyle(btn).minWidth) || btn.getBoundingClientRect().width) + 2;
     const all = Math.floor((room + 2) / slot);
     setFit(all >= panes().length ? Infinity : Math.max(1, all - 1));
   };

@@ -23,6 +23,7 @@ import { Properties } from '../properties/Properties';
 import { firstHeadingRepeatsTitle, TITLE_SCAN_CHARS } from '../render/inlineTitle';
 import { installImageZoom } from '../render/images';
 import { createReadingFindHost } from './readingFindHost';
+import { attachReadingSurface, editorExtensionSlot } from '../extensionSlot';
 
 /** Frontmatter YAML without its fences, or null when the note has none. */
 function frontmatterYaml(text: string): string | null {
@@ -81,6 +82,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   let editorHost!: HTMLDivElement;
   let readingScroll!: HTMLDivElement;
   let readingHost!: HTMLDivElement;
+  let readingPage!: HTMLDivElement;
 
   let model: DocModel | null = null;
   let view: EditorView | null = null;
@@ -97,6 +99,15 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     root: () => root, scroll: () => readingScroll, host: () => readingHost, text: readingText, reading: () => reading,
   });
   onCleanup(() => finder.dispose());
+
+  let readingSlot: ReturnType<typeof attachReadingSurface> | null = null;
+  onMount(() => {
+    readingSlot = attachReadingSurface(app, {
+      root, scroll: readingScroll, page: readingPage, host: readingHost, path, text: readingText,
+      editAt: (target) => leaf.patchState('line' in target ? { mode: 'live', line: target.line } : { mode: 'live', select: { from: target.offset, to: target.offset } }),
+    });
+    onCleanup(() => readingSlot?.detach());
+  });
 
   const ctx: LiveContext = {
     app,
@@ -229,6 +240,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     });
     if (anchor) scrollReadingToLine(anchor.line, anchor.offset);
     finder.refresh();
+    readingSlot?.rendered();
   };
 
   /**
@@ -280,6 +292,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
           }
         }),
         EditorView.domEventHandlers({ scroll: () => persist() }),
+        editorExtensionSlot(app),
         // Escape with nothing else to dismiss leaves the editor for the tab strip.
         Prec.lowest(keymap.of([{
           key: 'Escape',
@@ -403,6 +416,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       if (fromLine !== null) scrollReadingToLine(fromLine);
       else if (readingScroll.scrollTop === 0 && st.scrollLine !== undefined) scrollReadingToLine(st.scrollLine);
       else if (st.scroll !== undefined && readingScroll.scrollTop === 0) readingScroll.scrollTop = st.scroll;
+      readingSlot?.rendered();
     } else {
       if (prev === 'reading' && readingScroll.scrollTop > 0) {
         const top = readingTopLine();
@@ -495,7 +509,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       </Show>
       <div class="md-editor-host" ref={editorHost} />
       <div class="md-reading-scroll" ref={readingScroll} onScroll={() => persist()}>
-        <div class={`md-reading${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`}>
+        <div class={`md-reading${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`} ref={readingPage}>
           <Show when={readingTitleShown()}>
             <div class="lp-inline-title md-reading-title">{stem(file())}</div>
           </Show>

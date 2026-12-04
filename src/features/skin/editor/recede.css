@@ -1,0 +1,42 @@
+/* recede: on. While `skin-receded` is on the root, everything but the page and its tab fades. */
+:where(:root) {
+  --duration-recede: 600ms;
+  /* Opacity of the faded chrome. */
+  --recede-opacity: 0;
+  /* Opacity of margin notes beside the page while faded. */
+  --recede-margin-opacity: 0.4;
+  /* The same two under reduced motion, where the chrome dims instead of disappearing. */
+  --recede-opacity-reduced: 0.5;
+  --recede-margin-opacity-reduced: 0.7;
+}
+
+[data-layout-recede='on'] :is(
+  .ws-ribbon, .ws-sidebar, .ws-status, .ws-view-header, .ws-left-toggle, .ws-right-toggle,
+  .ws-group:not(.is-active), .ws-tab-new, .ws-tab-list, .ws-tab:not(.is-active)
+) {
+  transition: opacity var(--duration-recede) var(--ease-in-out);
+}
+[data-layout-recede='on'].skin-receded :is(
+  .ws-ribbon, .ws-sidebar, .ws-status, .ws-view-header, .ws-left-toggle, .ws-right-toggle,
+  .ws-group:not(.is-active), .ws-tab-new, .ws-tab-list, .ws-tab:not(.is-active)
+) {
+  opacity: var(--recede-opacity);
+}
+[data-layout-recede='on'] .skin-margin-col { transition: opacity var(--duration-recede) var(--ease-in-out); }
+[data-layout-recede='on'].skin-receded .skin-margin-col { opacity: var(--recede-margin-opacity); }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout-recede='on'] :is(
+    .ws-ribbon, .ws-sidebar, .ws-status, .ws-view-header, .ws-left-toggle, .ws-right-toggle,
+    .ws-group:not(.is-active), .ws-tab-new, .ws-tab-list, .ws-tab:not(.is-active), .skin-margin-col
+  ) {
+    transition: none;
+  }
+  [data-layout-recede='on'].skin-receded :is(
+    .ws-ribbon, .ws-sidebar, .ws-status, .ws-view-header, .ws-left-toggle, .ws-right-toggle,
+    .ws-group:not(.is-active), .ws-tab-new, .ws-tab-list, .ws-tab:not(.is-active)
+  ) {
+    opacity: var(--recede-opacity-reduced);
+  }
+  [data-layout-recede='on'].skin-receded .skin-margin-col { opacity: var(--recede-margin-opacity-reduced); }
+}

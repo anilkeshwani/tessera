@@ -1,4 +1,4 @@
-import type { GitBlameLine, GitBranch, GitCommit, GitCommitFile, GitFileChange, GitStash, GitStatusCode, GitTag, GitWorktree } from '../../src/platform/gitNative';
+import type { GitBlameLine, GitBranch, GitCommit, GitCommitFile, GitCommitFiles, GitFileChange, GitStash, GitStatusCode, GitTag, GitWorktree } from '../../src/platform/gitNative';
 
 const CODES = new Set(['.', 'M', 'T', 'A', 'D', 'R', 'C', 'U']);
 const code = (c: string): GitStatusCode => (CODES.has(c) ? (c as GitStatusCode) : 'M');
@@ -62,6 +62,36 @@ function nthSpace(s: string, n: number): number {
 /** Fields of one commit, joined by NUL; `-z` ends each commit with another NUL. */
 export const LOG_FORMAT = ['%H', '%P', '%an', '%ae', '%at', '%cn', '%ce', '%ct', '%D', '%s', '%b'].join('%x00');
 const LOG_FIELDS = 11;
+
+// An empty NUL field starts each commit because a Git path cannot be empty or contain NUL.
+export const LOG_FILES_FORMAT = '%x00%H%x00%at%x00%s';
+
+export function parseLogFiles(out: string): GitCommitFiles[] {
+  const fields = out.split('\0');
+  const commits: GitCommitFiles[] = [];
+  let i = 0;
+  while (i < fields.length) {
+    if (fields[i] === '') {
+      i++;
+      continue;
+    }
+    const hash = fields[i++];
+    const date = fields[i++];
+    const subject = fields[i++];
+    if (!/^[0-9a-f]{40,64}$/.test(hash) || !/^-?\d+$/.test(date ?? '') || subject === undefined) break;
+    const paths: string[] = [];
+    let first = true;
+    while (i < fields.length && fields[i] !== '') {
+      // Git inserts one newline before the first path; any further newlines belong to the filename.
+      const p = first ? fields[i].replace(/^\n/, '') : fields[i];
+      if (p && paths.length < 500) paths.push(p);
+      first = false;
+      i++;
+    }
+    commits.push({ hash, authorDate: Number(date), subject, paths });
+  }
+  return commits;
+}
 
 export function parseDecorations(d: string): string[] {
   const out: string[] = [];

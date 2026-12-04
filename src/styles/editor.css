@@ -109,7 +109,7 @@
 
 /* Source highlighting (both modes) */
 /* Heading sizes come from the shared scale in markdown.css (--h1-size and friends). */
-.cmt-heading { font-weight: var(--heading-weight); color: var(--text-normal); letter-spacing: -0.01em; line-height: var(--heading-line-height); }
+.cmt-heading { font-family: var(--font-heading); font-weight: var(--heading-weight); color: var(--text-normal); letter-spacing: -0.01em; line-height: var(--heading-line-height); }
 .cmt-h1 { font-size: var(--h1-size); letter-spacing: -0.02em; }
 .cmt-h2 { font-size: var(--h2-size); letter-spacing: -0.015em; }
 .cmt-h3 { font-size: var(--h3-size); }

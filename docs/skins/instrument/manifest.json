@@ -1,0 +1,19 @@
+{
+  "name": "Instrument",
+  "version": "1.0.0",
+  "author": "Tessera",
+  "tessera": {
+    "modes": ["light", "dark"],
+    "fonts": ["Instrument Sans", "Commit Mono"],
+    "layout": {
+      "ribbon": "hidden",
+      "focusTile": "on",
+      "statusBar": "readout",
+      "keyLegends": "on",
+      "rulers": "on",
+      "graphNodes": "square",
+      "graphRings": "on",
+      "startScreen": "console"
+    }
+  }
+}

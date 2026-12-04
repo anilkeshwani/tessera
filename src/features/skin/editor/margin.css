@@ -1,0 +1,102 @@
+/*
+ * margin: notes. A column beside the text holds footnotes and properties. The behavior module sets
+ * data-margin-wide on a .md-view whose width reaches --margin-breakpoint; narrower panes keep the
+ * inline layout.
+ */
+:where(:root) {
+  --margin-col: 228px;
+  --margin-gutter: 48px;
+  /* Pane width from which the column shows. Read by script, so give it in px. */
+  --margin-breakpoint: 960px;
+  --margin-note-gap: 12px;
+  --margin-font-size: calc(var(--font-size-text) * 0.85);
+  --margin-line-height: 1.5;
+  /* Width of a property's name in the margin column. */
+  --margin-props-key: 72px;
+}
+
+.skin-margin-col { display: none; }
+
+[data-layout-margin='notes'] .md-view[data-margin-wide] .skin-margin-col:not([hidden]) {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  z-index: var(--z-raised);
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] .skin-margin-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  padding: var(--space-0-5) var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
+  border-radius: var(--radius-xs);
+  font-family: var(--font-text);
+  font-size: var(--margin-font-size);
+  line-height: var(--margin-line-height);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] .cm-scroller .skin-margin-note { cursor: pointer; }
+[data-layout-margin='notes'] .md-view[data-margin-wide] .cm-scroller .skin-margin-note:hover { background: var(--bg-hover); }
+[data-layout-margin='notes'] .md-view[data-margin-wide] .skin-margin-note:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
+.skin-margin-num {
+  margin-right: var(--space-1);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-xs);
+  font-weight: var(--font-weight-strong);
+  color: var(--text-accent);
+}
+
+/* Live preview: the text column and the margin column are centered together. */
+[data-layout-margin='notes'] .md-view[data-margin-wide] .cm-scroller {
+  padding-inline-end: calc(var(--margin-col) + var(--margin-gutter) + var(--lp-gutter-w, 0px));
+  overflow-x: hidden;
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] .lp-header.has-properties { position: relative; }
+[data-layout-margin='notes'] .md-view[data-margin-wide] .lp-header > .lp-properties {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--margin-gutter));
+  width: var(--margin-col);
+  margin: 0;
+}
+
+/* Reading view: the script sets --skin-margin-x to the column's left edge. */
+[data-layout-margin='notes'] .md-view[data-margin-wide] .md-reading {
+  position: relative;
+  padding-inline-end: calc(var(--space-6) + var(--space-2) + var(--margin-col) + var(--margin-gutter));
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] .md-reading > .md-reading-properties {
+  position: absolute;
+  top: var(--space-6);
+  left: var(--skin-margin-x, 100%);
+  width: var(--margin-col);
+  max-width: none;
+  margin: 0;
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] .md-rendered .md-footnotes:not(:has(.md-footnote)) { display: none; }
+[data-layout-margin='notes'] .md-view[data-margin-wide] .md-rendered > .skin-margin-col {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] .skin-margin-note > p:first-of-type { display: inline; }
+[data-layout-margin='notes'] .md-view[data-margin-wide] .skin-margin-note a:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
+
+/* Properties set narrow enough for the column: a short name column leaves the value most of the width. */
+[data-layout-margin='notes'] .md-view[data-margin-wide] :is(.lp-properties, .md-reading-properties) { font-size: var(--font-size-ui-small); }
+[data-layout-margin='notes'] .md-view[data-margin-wide] :is(.lp-properties, .md-reading-properties) .pp-row {
+  grid-template-columns: var(--icon-size-m) minmax(0, var(--margin-props-key)) minmax(0, 1fr);
+  column-gap: var(--space-1-5);
+}
+[data-layout-margin='notes'] .md-view[data-margin-wide] :is(.lp-properties, .md-reading-properties) .pp-type { width: var(--icon-size-m); }

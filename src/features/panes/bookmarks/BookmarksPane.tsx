@@ -8,6 +8,7 @@ import { PATHS_MIME } from '@/ui/shell/Layout';
 import { EmptyState, isMod, Skeleton } from '../shared/common';
 import { iconForBookmark, openBookmark } from './open';
 import type { BookmarkStore } from './store';
+import { glazeOf } from '@/features/skin/panes/folderColorState';
 import {
   addItem, bookmarkTitle, locate, moveItem, nudgeItem, removeItem, updateItem, visibleBookmarks, walk, type BookmarkItem, type DropWhere,
 } from './tree';
@@ -211,6 +212,7 @@ export function BookmarksPane(props: { app: App; store: BookmarkStore }) {
                     role="treeitem"
                     aria-expanded={isGroup ? isOpen() : undefined}
                     style={{ '--depth': row.depth }}
+                    data-glaze={(item.type === 'file' && item.path && glazeOf(item.path)) || undefined}
                     draggable={!app.workspace.isMobile()}
                     onDragStart={(e) => {
                       setDragId(item.id);

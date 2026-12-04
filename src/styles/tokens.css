@@ -11,6 +11,8 @@
   --font-interface-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-text-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono-default: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  /* Headings use the text face unless a skin pairs a display face with it. */
+  --font-heading: var(--font-text);
 
   /* Type scale. UI text: 11 badges and key hints only, 12 secondary and section headers, 13 body, 15 dialog titles, 20 page titles. */
   --font-size-ui-xs: 11px;
@@ -88,6 +90,9 @@
   --duration-fast: 120ms;
   --duration: 200ms;
   --duration-flash: 1.2s;
+  /* Layout reflows that settle into place, such as the graph's mosaic. */
+  --duration-settle: var(--duration);
+  --ease-settle: var(--ease);
 
   /* Elevation: 1 raised controls, 2 floating layers (menus, popovers, notices), 3 modals. */
 
@@ -103,6 +108,9 @@
   --sidebar-pad: 6px;
   /* The gap between tiles: chrome shows through it. */
   --grout: 6px;
+  /* Skins without grout set the tile edge to a seam; skins with lifted tiles add a shadow. */
+  --tile-border-width: var(--border-width);
+  --tile-shadow: none;
   --mobile-toolbar-height: 48px;
   --mobile-topbar-height: 52px;
   --mobile-navbar-height: 56px;
@@ -138,6 +146,7 @@
   --syntax-variable: var(--text-normal);
   --syntax-operator: var(--text-muted);
   --syntax-special: var(--color-pink);
+  --syntax-keyword-weight: normal;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

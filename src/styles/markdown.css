@@ -99,6 +99,7 @@
 .md-rendered h6 {
   position: relative;
   margin: calc(var(--md-line) + var(--h4-space) * var(--font-size-text)) 0 var(--md-line);
+  font-family: var(--font-heading);
   font-weight: var(--heading-weight);
   line-height: var(--heading-line-height);
   letter-spacing: -0.01em;
@@ -704,7 +705,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 /* Lezer classHighlighter token classes. */
 .tok-keyword,
 .tok-operatorKeyword,
-.tok-modifier { color: var(--syntax-keyword); }
+.tok-modifier { color: var(--syntax-keyword); font-weight: var(--syntax-keyword-weight); }
 .tok-controlKeyword { color: var(--syntax-keyword); font-weight: var(--font-weight-medium); }
 .tok-definitionKeyword { color: var(--syntax-keyword); }
 .tok-string,

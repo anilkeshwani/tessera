@@ -119,6 +119,11 @@ function createWindow(vaultId: string | null): BrowserWindow {
     // y 18 centers the lights on y 26, level with the pane tabs and the first tab.
     trafficLightPosition: { x: 16, y: 18 },
     backgroundColor: '#1e1e1e',
+    ...(process.platform === 'darwin' && windowStates.vibrancy ? {
+      vibrancy: 'sidebar' as const,
+      visualEffectState: 'followWindow' as const,
+      backgroundColor: '#00000000',
+    } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -228,6 +233,15 @@ function vaultOf(id: unknown): NativeVault {
 }
 
 function registerIpc(): void {
+  handle('window:set-vibrancy', (e, on: boolean) => {
+    if (typeof on !== 'boolean') throw new TypeError('vibrancy must be a boolean');
+    if (process.platform !== 'darwin') return;
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || win.isDestroyed()) return;
+    windowStates.setVibrancy(on);
+    win.setVibrancy(on ? 'sidebar' : null);
+    win.setBackgroundColor(on ? '#00000000' : '#1e1e1e');
+  });
   handle('vaults:list', () => registry.list());
   handle('vaults:get', (_e, id: string) => registry.get(str(id, 'id')));
   handle('vaults:last-opened', () => registry.lastOpenedId());

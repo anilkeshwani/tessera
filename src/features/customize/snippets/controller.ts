@@ -1,7 +1,7 @@
 import { createEffect, createSignal, untrack, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { OBSIDIAN_DIR, SNIPPETS_DIR, baseName, isSafeName, listEntries, readOptional } from '../shared';
-import { prepareCss } from '../themes/themes';
+import { prepareCss } from '../themes/css';
 
 export interface SnippetInfo {
   /** Value stored in `settings.appearance.snippets`: "name" or "obsidian:name". */

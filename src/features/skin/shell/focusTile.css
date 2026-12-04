@@ -1,0 +1,90 @@
+:root {
+  --signal: var(--accent);
+  --on-signal: var(--on-accent);
+  --focus-tile-size: 6px;
+}
+
+/* Reset at each surface so a nested pane never inherits its parent's focus state. */
+html[data-layout-focus-tile="on"] :is(.ws-group, .ws-sidebar, .mb-main, .mb-drawer, .modal, .sheet) {
+  --ft-selection-size: var(--focus-tile-size);
+  --ft-tab-stroke: 1px;
+}
+
+html[data-layout-focus-tile="on"] :is(.ws-group, .ws-sidebar, .mb-main, .mb-drawer, .modal, .sheet)[data-focus-within="true"] {
+  --ft-selection-size: 0px;
+  --ft-tab-stroke: var(--focus-tile-size);
+}
+
+html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row, .suggest-item, .ws-tab, .ws-pane-tabs > .icon-btn) {
+  --ft-size: 0px;
+  --ft-stroke: 1px;
+  --ft-left: 0px;
+  position: relative;
+  transition: none;
+}
+
+html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row, .suggest-item):is(.is-selected, .is-active, .is-current, [aria-selected="true"]) {
+  --ft-size: var(--ft-selection-size, var(--focus-tile-size));
+}
+
+html[data-layout-focus-tile="on"] :is(.ws-tab, .ws-pane-tabs > .icon-btn).is-active {
+  --ft-size: var(--focus-tile-size);
+  /* Hollow: the filled tile belongs to whatever inside the group or sidebar has focus. */
+  --ft-stroke: var(--border-width);
+}
+
+html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row, .suggest-item, .ws-tab, .ws-pane-tabs > .icon-btn):focus-visible,
+html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row):has(:focus-visible),
+html[data-layout-focus-tile="on"] .fx-list:focus .fx-row.is-focused:not(.is-sticky),
+html[data-layout-focus-tile="on"] .sr-list:focus :is(.sr-file, .sr-match).is-selected,
+html[data-layout-focus-tile="on"] .suggest:has(.suggest-input:focus) .suggest-item.is-selected {
+  --ft-size: var(--focus-tile-size);
+  --ft-stroke: var(--focus-tile-size);
+}
+
+html[data-layout-focus-tile="on"] :is(.ws-tab, .suggest-item) {
+  --ft-left: var(--border-width);
+}
+
+html[data-layout-focus-tile="on"] .sr-match {
+  --ft-left: var(--space-1);
+}
+
+html[data-layout-focus-tile="on"] :is(.sr-file, .sr-match, .bk-row, .suggest-item, .ws-pane-tabs > .icon-btn)::before {
+  content: '';
+  position: absolute;
+  left: var(--ft-left);
+  top: calc(50% - var(--ft-size) / 2);
+  width: var(--ft-size);
+  height: var(--ft-size);
+  box-shadow: inset 0 0 0 var(--ft-stroke) var(--signal);
+  pointer-events: none;
+  transition: none;
+}
+
+/* These rows already use both pseudo-elements for active bars, separators or drag targets. */
+html[data-layout-focus-tile="on"] :is(.fx-row, .ou-row, .ws-tab) {
+  background-image:
+    linear-gradient(var(--signal), var(--signal)),
+    linear-gradient(var(--signal), var(--signal)),
+    linear-gradient(var(--signal), var(--signal)),
+    linear-gradient(var(--signal), var(--signal));
+  background-repeat: no-repeat;
+  background-size:
+    var(--ft-size) min(var(--ft-stroke), var(--ft-size)),
+    var(--ft-size) min(var(--ft-stroke), var(--ft-size)),
+    min(var(--ft-stroke), var(--ft-size)) var(--ft-size),
+    min(var(--ft-stroke), var(--ft-size)) var(--ft-size);
+  background-position:
+    var(--ft-left) calc(50% - (var(--ft-size) - min(var(--ft-stroke), var(--ft-size))) / 2),
+    var(--ft-left) calc(50% + (var(--ft-size) - min(var(--ft-stroke), var(--ft-size))) / 2),
+    var(--ft-left) center,
+    calc(var(--ft-left) + var(--ft-size) - min(var(--ft-stroke), var(--ft-size))) center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row, .suggest-item, .ws-tab, .ws-pane-tabs > .icon-btn),
+  html[data-layout-focus-tile="on"] :is(.sr-file, .sr-match, .bk-row, .suggest-item, .ws-pane-tabs > .icon-btn)::before {
+    transition: none;
+  }
+}

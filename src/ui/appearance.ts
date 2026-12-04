@@ -2,7 +2,6 @@ import { createEffect, createSignal, onCleanup } from 'solid-js';
 import type { SettingsStore } from '@/core/settings';
 import type { Platform } from '@/platform/platform';
 import { fontStack, loadBundledFont } from './fonts';
-import { forcedMode } from './themeCatalog';
 
 /** "#6c5ce7" -> [h, s%, l%]. Null when the string is not a hex color. */
 export function hexToHsl(hex: string): [number, number, number] | null {
@@ -83,9 +82,9 @@ export function applyAppearance(settings: SettingsStore): void {
 
   createEffect(() => {
     // A single-scheme theme (GitHub Dark Dimmed, Bearded Arc) forces its scheme, also while hovered.
-    const forced = forcedMode(settings.themePreview() ?? settings.store.appearance.themeName);
+    const forced = settings.themePreview() !== null ? settings.themePreviewMode() : settings.store.appearance.forcedMode;
     const t = settings.store.appearance.theme;
-    const isDark = forced ? forced === 'dark' : t === 'dark' || (t === 'system' && systemDark());
+    const isDark = forced === 'dark' || (forced !== 'light' && (t === 'dark' || (t === 'system' && systemDark())));
     setDark(isDark);
     html.classList.toggle('theme-dark', isDark);
     html.classList.toggle('theme-light', !isDark);

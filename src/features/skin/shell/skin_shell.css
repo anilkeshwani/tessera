@@ -1,0 +1,333 @@
+@import './focusTile.css';
+@import './paletteIndex.css';
+@import './startTitlePage.css';
+
+/*
+ * Shell layout options (see src/core/skin/layout.ts). Every rule below sits under a
+ * `[data-layout-*]` attribute on <html>, which is absent at an option's default, so the app is
+ * unchanged until a skin or the user turns an option on. The tokens are new; each defaults to an
+ * existing token so any theme gets a sensible look.
+ */
+:root {
+  /* Sidebar mode bar (ribbon: hidden) */
+  --mode-bar-icons: inline-flex;
+  --mode-bar-segment-min: 56px;
+  --mode-bar-font: var(--font-interface);
+  --mode-bar-font-size: var(--font-size-ui-small);
+  --mode-bar-text: var(--text-muted);
+  --mode-bar-text-active: var(--text-normal);
+  --mode-bar-rule: var(--divider);
+  --mode-bar-active-bg: var(--tile-bg);
+  --mode-bar-active-mark: transparent;
+
+  /* Readout band (statusBar: readout) */
+  --band: var(--chrome-bg);
+  --band-text: var(--text-muted);
+  --band-figure: var(--text-normal);
+  --band-rule: var(--divider);
+  --band-accent: var(--signal);
+
+  /* Key legends (keyLegends: on) */
+  --legend-bg: var(--text-normal);
+  --legend-text: var(--bg-primary);
+  --legend-font: var(--font-mono);
+  --legend-radius: var(--radius-s);
+
+  /* Palette index and title page */
+  --font-nav: var(--font-interface);
+}
+
+/* ---------- ribbon: hidden ----------
+ * The ribbon rules shared with the "Show ribbon" setting live in shell.css under
+ * `:is(.hide-ribbon, [data-layout-ribbon='hidden'])`. Here the left sidebar's pane tabs become a
+ * mode bar: equal segments with the pane's name, the icon kept or hidden through --mode-bar-icons.
+ * PaneTabs fits segments by their min-width, so panes that do not fit at that width move to its menu.
+ */
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: 0;
+  gap: 0;
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-sidebar-head-fill {
+  flex: 0 0 var(--space-1);
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs {
+  flex: 1 1 auto;
+  align-self: stretch;
+  gap: 0;
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn {
+  flex: 1 1 0;
+  min-width: var(--mode-bar-segment-min);
+  width: auto;
+  height: auto;
+  align-self: stretch;
+  gap: var(--space-1);
+  padding: 0 var(--space-1-5);
+  border-radius: 0;
+  border-right: var(--border-width) solid var(--mode-bar-rule);
+  container-type: inline-size;
+  color: var(--mode-bar-text);
+  font-family: var(--mode-bar-font);
+  font-size: var(--mode-bar-font-size);
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn > svg {
+  display: var(--mode-bar-icons);
+  flex: none;
+}
+
+/* A segment too narrow for icon and name keeps the name. */
+@container (max-width: 76px) {
+  [data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn:not(.ws-pane-more) > svg {
+    display: none;
+  }
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn:not(.ws-pane-more)::after {
+  content: attr(aria-label);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .ws-pane-more {
+  flex: none;
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn:hover {
+  color: var(--mode-bar-text-active);
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn.is-active {
+  color: var(--mode-bar-text-active);
+  background: var(--mode-bar-active-bg);
+  box-shadow: inset 0 calc(-1 * var(--border-width-strong)) 0 var(--mode-bar-active-mark);
+}
+
+[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs .icon-btn:focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
+
+.skin-mode-more {
+  display: flex;
+  flex: none;
+}
+
+.skin-mode-more .icon-btn {
+  border-radius: var(--radius-row);
+}
+
+/* macOS: with no ribbon the traffic lights sit over the sidebar head, so the mode bar starts past them. */
+html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+  padding-left: var(--traffic-light-inset);
+}
+
+/* ---------- focusTile: on ----------
+ * Rows, tabs and panes are in focusTile.css; the editor's cursor line is here.
+ */
+/*
+ * The editor's cursor line: CodeMirror draws the caret as an element, so the tile anchors to it
+ * and to the content's left edge. anchor-scope keeps split editors from sharing one anchor.
+ */
+[data-layout-focus-tile='on'] .cm-editor {
+  anchor-scope: --skin-caret, --skin-content;
+}
+
+[data-layout-focus-tile='on'] .cm-editor .cm-content {
+  anchor-name: --skin-content;
+}
+
+[data-layout-focus-tile='on'] .cm-editor .cm-cursor-primary {
+  anchor-name: --skin-caret;
+}
+
+[data-layout-focus-tile='on'] .cm-editor.cm-focused .cm-scroller::after {
+  content: '';
+  position: absolute;
+  top: calc(anchor(--skin-caret top) + (anchor-size(--skin-caret height) - var(--focus-tile-size)) / 2);
+  left: calc(anchor(--skin-content left) - var(--space-5));
+  width: var(--focus-tile-size);
+  height: var(--focus-tile-size);
+  background: var(--signal);
+  box-shadow: 0 0 0 var(--border-width) color-mix(in srgb, var(--signal) 60%, var(--text-normal));
+  pointer-events: none;
+}
+
+/* ---------- statusBar: readout ---------- */
+[data-layout-status-bar='readout'] .ws-status {
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+  background: var(--band);
+  color: var(--band-text);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item {
+  align-self: stretch;
+  padding: 0 var(--space-3);
+  border-left: var(--border-width) solid var(--band-rule);
+}
+
+[data-layout-status-bar='readout'] .ws-status-item :is(button, [role='button']):hover {
+  color: var(--band-figure);
+}
+
+/* Branch first, then the cursor figures, a gap, and the counts and timings at the right. */
+[data-layout-status-bar='readout'] .ws-status-item[data-item^='git'] {
+  order: -30;
+  border-left: 0;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:cursor'] {
+  order: -20;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:selection'] {
+  order: -19;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:spacer'] {
+  order: -10;
+  flex: 1;
+  padding: 0;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:links'] {
+  order: 10;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:latency'] {
+  order: 11;
+}
+
+[data-layout-status-bar='readout'] .ws-status-item[data-item='readout:saved'] {
+  order: 12;
+}
+
+.ro-fig {
+  color: var(--band-figure);
+  font-variant-numeric: tabular-nums;
+}
+
+.ro-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ro-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: var(--border-width);
+  height: var(--space-3);
+  margin: 0 var(--space-0-5);
+}
+
+.ro-spark i {
+  width: var(--border-width-strong);
+  background: var(--band-text);
+}
+
+.ro-spark i:last-child {
+  background: var(--band-accent);
+}
+
+/* ---------- keyLegends: on ---------- */
+.skin-legends {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-tooltip);
+  pointer-events: none;
+}
+
+.skin-legend {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--space-1);
+  border-radius: var(--legend-radius);
+  background: var(--legend-bg);
+  color: var(--legend-text);
+  font: var(--font-weight-medium) var(--font-size-ui-xs) / 1 var(--legend-font);
+  white-space: nowrap;
+  box-shadow: var(--shadow-s);
+}
+
+/* Tabs always carry their go-to key; the prefix comes from the keymap (set by keyLegends.ts). */
+[data-layout-key-legends='on'] .ws-tabs {
+  counter-reset: skin-tab;
+}
+
+[data-layout-key-legends='on'] .ws-tab {
+  counter-increment: skin-tab;
+}
+
+[data-layout-key-legends='on'] .ws-tab:nth-child(-n + 8) .ws-tab-title::before {
+  content: var(--tab-key-prefix, '') counter(skin-tab);
+  margin-right: var(--space-1-5);
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- startScreen: mosaic ----------
+ * Each vault row leads with a grid of tiles, one per note (to scale past MAX_TILES), colored by
+ * top-level folder through the chart palette; recent edits are brightest. vaultMosaic.ts draws
+ * them from the summary cached while the vault was open. Rows without a summary keep their letter.
+ */
+:root {
+  --mosaic-tile: 7px;
+  --mosaic-gap: var(--border-width);
+  --mosaic-columns: 12;
+  --mosaic-well: var(--bg-tertiary);
+}
+
+[data-layout-start-screen='mosaic'] .start-panel {
+  max-width: calc(2 * var(--line-width) / 3);
+}
+
+[data-layout-start-screen='mosaic'] .start-vault:has(.start-mosaic > i) .start-vault-tile {
+  display: none;
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic:empty {
+  display: none;
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(var(--mosaic-columns), var(--mosaic-tile));
+  grid-auto-rows: var(--mosaic-tile);
+  align-content: start;
+  gap: var(--mosaic-gap);
+  width: calc(var(--mosaic-columns) * (var(--mosaic-tile) + var(--mosaic-gap)) + var(--space-1));
+  min-height: calc(4 * (var(--mosaic-tile) + var(--mosaic-gap)) + var(--space-1));
+  padding: var(--space-0-5);
+  border-radius: var(--radius-s);
+  background: var(--mosaic-well);
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic i {
+  border-radius: var(--radius-xs);
+  background: var(--chart-1);
+}
+
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='1'] { background: var(--chart-2); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='2'] { background: var(--chart-3); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='3'] { background: var(--chart-4); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='4'] { background: var(--chart-5); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='5'] { background: var(--chart-6); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='6'] { background: var(--chart-7); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-g='7'] { background: var(--chart-8); }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-age='1'] { opacity: 0.6; }
+[data-layout-start-screen='mosaic'] .start-mosaic i[data-age='2'] { opacity: 0.32; }
+
+[data-layout-start-screen='mosaic'] .start-vault[data-notes] .start-vault-meta::after {
+  content: ' · ' attr(data-notes) ' notes';
+}

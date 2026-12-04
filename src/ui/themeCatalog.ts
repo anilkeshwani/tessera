@@ -2,6 +2,14 @@
  * Metadata of the built-in themes, kept apart from their stylesheets so the appearance code can
  * read which color scheme a theme needs without loading any CSS.
  */
+import { parseLayout, type SkinLayout } from '@/core/skin/layout';
+import editorial from '../../docs/skins/editorial/manifest.json';
+import instrument from '../../docs/skins/instrument/manifest.json';
+import mosaic from '../../docs/skins/mosaic/manifest.json';
+
+/** Layout and fonts of a skin, read from its example manifest in docs/skins. */
+const skin = (m: { tessera: { layout: unknown; fonts: string[] } }) => ({ layout: parseLayout(m.tessera.layout), fonts: m.tessera.fonts });
+
 export type ThemeMode = 'light' | 'dark';
 
 /** Four colors for the picker preview: window background, surface, text, accent. */
@@ -16,6 +24,8 @@ export interface BuiltinThemeMeta {
   swatch: Partial<Record<ThemeMode, Swatch>>;
   /** Bundled font families the theme asks for through its font variables. */
   fonts?: string[];
+  /** Layout options the theme turns on. Only these built-ins and vault themes carry one. */
+  layout?: Partial<SkinLayout>;
 }
 
 export const BUILTIN_THEME_META: BuiltinThemeMeta[] = [
@@ -124,6 +134,30 @@ export const BUILTIN_THEME_META: BuiltinThemeMeta[] = [
     modes: ['light', 'dark'],
     swatch: { light: ['#e8edf9', '#ffffff', '#1f2330', '#4f5fe0'], dark: ['#11131a', '#1a1d27', '#e4e7f2', '#7c8cf8'] },
     fonts: ['Inter'],
+  },
+  {
+    id: 'editorial',
+    name: 'Editorial',
+    description: 'One sheet of warm paper set in Newsreader, with margin notes and a book-index palette.',
+    modes: ['light', 'dark'],
+    swatch: { light: ['#fcfcfa', '#fcfcfa', '#1e1d1b', '#2a3ca6'], dark: ['#1a1b1f', '#1a1b1f', '#ebe8e1', '#a3b0ff'] },
+    ...skin(editorial),
+  },
+  {
+    id: 'instrument',
+    name: 'Instrument',
+    description: 'Flat panels, hairlines and an amber signal, with a live readout band and key legends.',
+    modes: ['light', 'dark'],
+    swatch: { light: ['#e4e5e7', '#fcfcfb', '#17181b', '#ffb000'], dark: ['#101113', '#1b1c1f', '#ececea', '#ffb81f'] },
+    ...skin(instrument),
+  },
+  {
+    id: 'mosaic',
+    name: 'Mosaic',
+    description: 'Rounded tiles on grout with folder colors that follow notes into tabs, lists and the graph.',
+    modes: ['light', 'dark'],
+    swatch: { light: ['#dfe4df', '#fcfcfa', '#1b2325', '#2d4fa3'], dark: ['#0f1416', '#192023', '#e4e8e3', '#8ca6f0'] },
+    ...skin(mosaic),
   },
 ];
 

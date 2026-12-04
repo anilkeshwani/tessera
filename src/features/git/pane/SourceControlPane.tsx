@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, lazy, on, onCleanup, Show, untrack, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
+import { watchLayout } from '@/core/skin/layout';
 import type { GitCommit, GitFileChange } from '@/platform/gitNative';
 import type { MenuItem } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
@@ -12,6 +13,9 @@ import { openDiff } from '../diff/open';
 import { openHistory } from '../history/open';
 import type { GitStoreImpl } from '../store';
 import { paneRows, type PaneRow } from './tree';
+import { glazeOf } from '@/features/skin/panes/folderColorState';
+
+const CommitStrip = lazy(() => import('@/features/skin/panes/CommitStrip'));
 
 const ROW_H = 26;
 const TREE_KEY = 'tessera:git-pane-tree';
@@ -35,6 +39,8 @@ const runCommand = (app: App, id: string) => {
 
 export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX.Element {
   const { app, store } = props;
+  const [folderColor, setFolderColor] = createSignal(false);
+  onCleanup(watchLayout('folderColor', (value) => setFolderColor(value === 'on')));
   const status = () => store.status();
   const repo = () => store.repo();
   const groups = createMemo(() => groupChanges(status()?.files ?? []));
@@ -347,6 +353,7 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
         class="gs-row gs-file"
         classList={{ 'is-cursor': cursor() === p.i(), 'is-selected': selected().has(r.key), 'is-outside': isOutside(f), 'is-deleted': badge === 'D' }}
         style={{ '--gs-depth': String(r.depth) }}
+        data-glaze={glazeOf(store.toVaultPath(f.path) ?? '') || undefined}
         role="treeitem"
         aria-selected={selected().has(r.key)}
         title={isOutside(f) ? `${f.path} (outside the vault folder)` : f.origPath ? `${f.origPath} → ${f.path}` : f.path}
@@ -439,6 +446,9 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
               <IconButton icon="arrow-up-down" label="Sync (pull, then push)" size={16} disabled={!!store.busy()} onClick={() => void act.sync(app, store)} />
               <IconButton icon="ellipsis" label="More actions" size={16} onClick={moreMenu} />
             </div>
+            <Show when={folderColor()}>
+              <CommitStrip app={app} store={store} />
+            </Show>
             <Show when={store.busy()}>
               <div class="gs-busy" role="status">
                 <span class="ps-spinner" />

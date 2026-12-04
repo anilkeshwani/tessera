@@ -1,4 +1,4 @@
-import type { LayoutInMessage, LayoutTick } from './layoutCore';
+import type { LayoutInMessage, LayoutMosaic, LayoutTick } from './layoutCore';
 
 /** Talks to the layout worker, or runs the engine on the main thread when workers are unavailable. */
 export interface LayoutClient {
@@ -7,7 +7,7 @@ export interface LayoutClient {
   readonly inWorker: boolean;
 }
 
-export async function createLayoutClient(onTick: (t: LayoutTick) => void): Promise<LayoutClient> {
+export async function createLayoutClient(onTick: (t: LayoutTick | LayoutMosaic) => void): Promise<LayoutClient> {
   try {
     const worker = new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module', name: 'graph-layout' });
     const ok = await new Promise<boolean>((resolve) => {
@@ -17,7 +17,7 @@ export async function createLayoutClient(onTick: (t: LayoutTick) => void): Promi
         clearTimeout(timer);
         resolve(false);
       };
-      worker.onmessage = (e: MessageEvent<LayoutTick>) => {
+      worker.onmessage = (e: MessageEvent<LayoutTick | LayoutMosaic>) => {
         clearTimeout(timer);
         resolve(true);
         onTick(e.data);
@@ -27,7 +27,7 @@ export async function createLayoutClient(onTick: (t: LayoutTick) => void): Promi
     });
     if (ok) {
       let disposed = false;
-      worker.onmessage = (e: MessageEvent<LayoutTick | { type: 'disposed' }>) => {
+      worker.onmessage = (e: MessageEvent<LayoutTick | LayoutMosaic | { type: 'disposed' }>) => {
         if (e.data.type === 'disposed') worker.terminate();
         else if (!disposed) onTick(e.data);
       };

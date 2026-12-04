@@ -5,6 +5,7 @@ import type {
   GitBranch,
   GitCommit,
   GitCommitFile,
+  GitCommitFiles,
   GitCommitOptions,
   GitDiffRequest,
   GitDiffResult,
@@ -20,7 +21,7 @@ import type {
   GitWorktree,
 } from '../../src/platform/gitNative';
 import { GitError, invalid } from './errors';
-import { BRANCH_FORMAT, LOG_FORMAT, parseBlame, parseBranches, parseLog, parseNameStatus, parseStashes, parseStatusV2, parseTags, parseWorktrees, STASH_FORMAT, TAG_FORMAT } from './parse';
+import { BRANCH_FORMAT, LOG_FILES_FORMAT, LOG_FORMAT, parseBlame, parseBranches, parseLog, parseLogFiles, parseNameStatus, parseStashes, parseStatusV2, parseTags, parseWorktrees, STASH_FORMAT, TAG_FORMAT } from './parse';
 import { findGit, GitRunner, type FoundGit, type RunKind, type RunOptions, type RunResult } from './runner';
 import * as v from './validate';
 
@@ -604,6 +605,20 @@ export class GitService {
     const commits = parseLog(await this.read(r, args));
     // Simplification keeps a root commit as a boundary even without a tag.
     return req.tagsOnly === true ? commits.filter((c) => c.refs.some((x) => x.startsWith('tag: '))) : commits;
+  }
+
+  async logFiles(id: string, reqIn: { limit?: number }): Promise<GitCommitFiles[]> {
+    const req = v.obj<{ limit?: number }>(reqIn);
+    const limit = req.limit === undefined ? 30 : v.nonNegInt(req.limit, 'Limit');
+    if (limit < 1 || limit > 200) throw invalid('Limit must be an integer from 1 to 200.');
+    const r = await this.repo(id);
+    const args = ['log', '-n', String(limit), '--name-only', '-z', `--format=${LOG_FILES_FORMAT}`, '--root', '--first-parent', '-m', '--no-renames', '--no-show-signature', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative', '--'];
+    try {
+      return parseLogFiles(await this.read(r, args));
+    } catch (e) {
+      if (e instanceof GitError && /your current branch .* does not have any commits yet/.test(e.detail)) return [];
+      throw e;
+    }
   }
 
   async commitDetails(id: string, refIn: string): Promise<{ commit: GitCommit; files: GitCommitFile[] }> {

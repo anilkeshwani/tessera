@@ -1,0 +1,24 @@
+{
+  "name": "Editorial",
+  "version": "1.0.0",
+  "author": "Tessera",
+  "tessera": {
+    "modes": [
+      "light",
+      "dark"
+    ],
+    "fonts": [
+      "Newsreader",
+      "JetBrains Mono"
+    ],
+    "layout": {
+      "ribbon": "hidden",
+      "margin": "notes",
+      "searchResults": "concordance",
+      "recede": "on",
+      "palette": "index",
+      "startScreen": "title-page",
+      "graphNodes": "ring"
+    }
+  }
+}

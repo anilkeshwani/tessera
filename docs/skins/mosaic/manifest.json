@@ -1,0 +1,16 @@
+{
+  "name": "Mosaic",
+  "version": "1.0.0",
+  "author": "Tessera",
+  "tessera": {
+    "modes": ["light", "dark"],
+    "fonts": ["Figtree", "Bricolage Grotesque", "JetBrains Mono"],
+    "layout": {
+      "folderColor": "on",
+      "graphNodes": "square",
+      "graphMosaic": "on",
+      "diffHunks": "cards",
+      "startScreen": "mosaic"
+    }
+  }
+}

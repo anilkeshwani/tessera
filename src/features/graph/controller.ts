@@ -1,14 +1,32 @@
-import type { ForceParams, LayoutTick } from './layoutCore';
+import { createEffect, createRoot, on } from 'solid-js';
+import type { ForceParams, LayoutMosaic, LayoutTick } from './layoutCore';
 import { createLayoutClient, type LayoutClient } from './layoutClient';
 import { NodeKind, nodeRadius, type GraphModel } from './model';
 import { Canvas2DRenderer } from './render/canvas2d';
 import { LabelLayer } from './render/labels';
 import { ColorResolver } from './render/theme';
 import { linkTypeSlot } from '@/core/metadata/linkTypes';
-import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
+import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
 import { WebGLRenderer } from './render/webgl';
 import { adjacency } from './seed';
 import { SpatialGrid } from './spatial';
+import { layoutValue, watchLayout } from '@/core/skin/layout';
+import { glazeAssignments } from '@/features/skin/panes/folderColorState';
+import { folderColorIndex, topFolder } from '@/features/skin/panes/glaze';
+import '@/features/skin/panes/panes.css';
+
+/** Lattice cell of the mosaic in world units, and the share of a cell a tile covers (the rest is grout). */
+const MOSAIC_CELL = 18;
+const MOSAIC_FILL = 0.84;
+const MOSAIC_MS = 650;
+
+/** The settle duration token in ms, so a skin can pace the mosaic like its other settling motion. */
+function settleMs(el: Element): number {
+  const v = getComputedStyle(el).getPropertyValue('--duration-settle').trim();
+  const n = parseFloat(v);
+  if (!Number.isFinite(n)) return MOSAIC_MS;
+  return v.endsWith('ms') ? n : v.endsWith('s') ? n * 1000 : MOSAIC_MS;
+}
 
 export interface DisplayOptions {
   arrows: boolean;
@@ -31,6 +49,8 @@ export interface ControllerHooks {
   onBackground?(): void;
   /** Called when the layout starts or stops moving. */
   onSettledChange?(settled: boolean): void;
+  /** Called when the mosaic ends without being asked, such as when the graph changes under it. */
+  onMosaicChange?(on: boolean): void;
 }
 
 export interface FrameStats {
@@ -102,6 +122,17 @@ export class GraphController {
   private selected = -1;
   /** Dragged nodes stay where they are dropped. */
   pinOnDrag = true;
+  /** Layout option `graphNodes: square`. */
+  private square = false;
+  /** Layout option `graphRings: on`: range rings around the local graph's center. */
+  private rings = false;
+  /**
+   * Mosaic state (layout option `graphMosaic`): the force positions kept aside while nodes sit on
+   * the lattice, the lattice targets and radii once the worker answers, and the running animation.
+   */
+  private mosaic: { force: Float32Array; target: Float32Array | null; radii: Float32Array | null; from: Float32Array; start: number; dir: 1 | -1; ms: number } | null = null;
+  /** Link depth from the focus node per node (255 beyond depth 3 or unreachable), built on demand. */
+  private depthOf: Uint8Array | null = null;
 
   private cam: Camera = { x: 0, y: 0, zoom: 1 };
   private camAnim: { from: Camera; to: Camera; start: number; ms: number } | null = null;
@@ -109,6 +140,7 @@ export class GraphController {
   private autoFit = true;
   private width = 1;
   private height = 1;
+  private hasArea = true;
   private dpr = 1;
   private layoutArea = 1;
   /** Mean link length in world units, from a sample. */
@@ -178,8 +210,28 @@ export class GraphController {
     this.layoutReady = createLayoutClient((t) => this.onTick(t)).then((client) => {
       if (this.disposed) return client.dispose();
       this.layout = client;
+      this.updateLayoutPause();
     });
     this.bindEvents();
+    this.cleanups.push(
+      watchLayout('graphNodes', (v) => {
+        this.square = v === 'square';
+        // Only the option's value marks the stage, so the default graph keeps today's DOM.
+        if (v === 'square') this.el.dataset.nodes = v;
+        else delete this.el.dataset.nodes;
+        this.request();
+      }),
+      watchLayout('folderColor', () => this.recolor()),
+      createRoot((dispose) => {
+        createEffect(on(glazeAssignments, () => this.recolor()));
+        return dispose;
+      }),
+      watchLayout('graphRings', (v) => {
+        this.rings = v === 'on';
+        this.depthOf = null;
+        this.request();
+      }),
+    );
   }
 
   /** Call once the element is in the document. */
@@ -223,7 +275,7 @@ export class GraphController {
       mq.removeEventListener('change', queueTheme);
       cancelAnimationFrame(themeRaf);
     });
-    const vis = () => this.layout?.send({ type: 'pause', paused: document.hidden });
+    const vis = () => this.updateLayoutPause();
     document.addEventListener('visibilitychange', vis);
     this.cleanups.push(() => document.removeEventListener('visibilitychange', vis));
     this.measure();
@@ -232,6 +284,8 @@ export class GraphController {
 
   private measure(): void {
     const r = this.el.getBoundingClientRect();
+    this.hasArea = r.width > 0 && r.height > 0;
+    this.updateLayoutPause();
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     if (r.width === this.width && r.height === this.height && dpr === this.dpr) return;
     this.width = Math.max(1, r.width);
@@ -239,9 +293,12 @@ export class GraphController {
     this.dpr = dpr;
     this.renderer.resize(this.width, this.height, dpr);
     this.labelLayer.resize(this.width, this.height, dpr);
-    this.layout?.send({ type: 'pause', paused: r.width === 0 || r.height === 0 || document.hidden });
     if (this.autoFit) this.fit(false);
     this.request();
+  }
+
+  private updateLayoutPause(): void {
+    this.layout?.send({ type: 'pause', paused: !!this.mosaic || !this.hasArea || document.hidden });
   }
 
   refreshTheme(): void {
@@ -270,12 +327,14 @@ export class GraphController {
     const seeds = new Float32Array(n * 2).fill(NaN);
     const pins = new Float32Array(n * 2).fill(NaN);
     let known = 0;
-    if (prev && this.positions.length === prev.ids.length * 2) {
+    // While the mosaic shows, the force positions are the ones the layout should continue from.
+    const from = this.mosaic?.force ?? this.positions;
+    if (prev && from.length === prev.ids.length * 2) {
       for (let i = 0; i < n; i++) {
         const j = prev.index.get(model.ids[i]);
         if (j === undefined) continue;
-        seeds[i * 2] = this.positions[j * 2];
-        seeds[i * 2 + 1] = this.positions[j * 2 + 1];
+        seeds[i * 2] = from[j * 2];
+        seeds[i * 2 + 1] = from[j * 2 + 1];
         if (this.flags[j] & FLAG_PINNED) {
           pins[i * 2] = seeds[i * 2];
           pins[i * 2 + 1] = seeds[i * 2 + 1];
@@ -306,6 +365,11 @@ export class GraphController {
     this.model = model;
     this.groups = p.groups;
     this.pending = null;
+    if (this.mosaic) {
+      this.mosaic = null;
+      this.updateLayoutPause();
+      this.hooks.onMosaicChange?.(false);
+    }
     this.positions = positions;
     this.posStamp++;
     this.flags = new Uint8Array(n);
@@ -313,6 +377,7 @@ export class GraphController {
     this.enterOrder = new Float32Array(n);
     for (let k = 0; k < n; k++) this.enterOrder[this.order[k]] = n > 1 ? k / (n - 1) : 0;
     this.adj = adjacency(n, model.links);
+    this.depthOf = null;
     this.typedPairs = new Map();
     if (model.linkTypes) {
       for (let k = 0; k < model.linkCount; k++) {
@@ -380,6 +445,7 @@ export class GraphController {
 
   setFocus(id: string | null): void {
     this.focusId = id;
+    this.depthOf = null;
     this.recolor();
   }
 
@@ -428,11 +494,15 @@ export class GraphController {
     for (let i = 0; i < n; i++) if (m.degree[i] > maxDeg) maxDeg = m.degree[i];
     const logMax = Math.log1p(maxDeg);
     const tint: Rgba = [0, 0, 0, 1];
+    const glazeOn = layoutValue('folderColor') === 'on';
+    const colorsByFolder = glazeOn ? glazeAssignments() : {};
     for (let i = 0; i < n; i++) {
       const g = this.groups?.assign[i] ?? -1;
-      let c = (g >= 0 && groupColors[g]) || kindColor[m.kinds[i]] || t.note;
+      // Folder glazes color notes the user's own groups leave uncolored.
+      const glaze = glazeOn && g < 0 && m.kinds[i] === NodeKind.Note ? folderColorIndex(m.ids[i], colorsByFolder) : 0;
+      let c = (g >= 0 && groupColors[g]) || (glaze && t.glazes[glaze - 1]) || kindColor[m.kinds[i]] || t.note;
       if (i === focus) c = t.accent;
-      else if (g < 0 && m.kinds[i] === NodeKind.Note && maxDeg > 2) {
+      else if (g < 0 && !glaze && m.kinds[i] === NodeKind.Note && maxDeg > 2) {
         // Hubs lean toward the accent color, so the structure reads at a glance.
         const k = 0.45 * Math.pow(Math.log1p(m.degree[i]) / logMax, 2);
         for (let j = 0; j < 3; j++) tint[j] = c[j] + (t.accent[j] - c[j]) * k;
@@ -485,7 +555,14 @@ export class GraphController {
     else if (this.layout && !this.layout.inWorker && buf.buffer instanceof ArrayBuffer) this.layout.send({ type: 'recycle', buffer: buf.buffer });
   }
 
-  private onTick(t: LayoutTick): void {
+  private onTick(t: LayoutTick | LayoutMosaic): void {
+    if (t.type === 'mosaic') return this.onMosaic(t);
+    if (this.mosaic && !(this.pending && t.version === this.pending.version)) {
+      // The layout is paused under the mosaic; a tick already in flight only updates the kept positions.
+      if (t.version === this.version && t.positions.length === this.mosaic.force.length) this.mosaic.force.set(t.positions);
+      this.recycle(t.positions);
+      return;
+    }
     if (this.pending && t.version === this.pending.version && t.positions.length === this.pending.model.ids.length * 2) {
       const old = this.positions;
       this.activate(this.pending, t.positions);
@@ -646,8 +723,10 @@ export class GraphController {
     const pos = this.positions;
     const flags = this.flags;
     this.grid.build(pos, this.radii, n, (i) => !!(flags[i] & FLAG_HIDDEN), this.posStamp);
-    const reach = (screenRadius(this.grid.largestRadius, z) + slop) / z;
-    return this.grid.pick(pos, wx, wy, reach, (i) => (screenRadius(this.radii[i], z) + slop) / z);
+    // A square's corners reach past its circle; this radius splits the difference between its sides and corners.
+    const k = this.square || this.mosaic ? 1.13 : 1;
+    const reach = (screenRadius(this.grid.largestRadius, z) * k + slop) / z;
+    return this.grid.pick(pos, wx, wy, reach, (i) => (screenRadius(this.radii[i], z) * k + slop) / z);
   }
 
   private setHover(i: number): void {
@@ -747,7 +826,8 @@ export class GraphController {
           if (p.index >= 0 && p.button === 0) this.el.classList.add('is-dragging');
         }
         if (!p.moved) return;
-        if (p.index >= 0 && p.button === 0 && !this.pan) {
+        // Tiles on the mosaic stay in their cells.
+        if (p.index >= 0 && p.button === 0 && !this.pan && !this.mosaic) {
           const [wx, wy] = this.screenToWorld(x, y);
           this.dragOverride = { index: p.index, x: wx, y: wy };
           this.positions[p.index * 2] = wx;
@@ -923,6 +1003,7 @@ export class GraphController {
       }
       again = true;
     }
+    if (this.mosaic?.target && this.stepMosaic(t0)) again = true;
     const enter = this.enterStart ? Math.min(1, (t0 - this.enterStart) / ENTER_MS) : 1;
     if (enter < 1) again = true;
     const m = this.model;
@@ -937,7 +1018,7 @@ export class GraphController {
     const coverage = visibleLinks * Math.min(this.meanLinkLength * z, diag) * (lineWidthPx + 1.5);
     const linkFraction = coverage > 0 ? Math.min(1, (LINK_COVERAGE_BUDGET * this.width * this.height) / coverage) : 1;
     const hover = this.shown;
-    this.renderer.render(this.cam, { arrows: this.display.arrows, lineWidthPx, hover, selected: this.selected, dim: easeInOut(this.dim), linkAlpha, linkFraction, enter, theme: this.theme });
+    this.renderer.render(this.cam, { arrows: this.display.arrows, lineWidthPx, hover, selected: this.selected, dim: easeInOut(this.dim), linkAlpha, linkFraction, enter, theme: this.theme, square: this.square || !!this.mosaic });
     this.lastLinkFraction = linkFraction;
     const t1 = performance.now();
     this.stats.maxRender = Math.max(this.stats.maxRender, t1 - t0);
@@ -948,6 +1029,7 @@ export class GraphController {
           this.theme,
         )
       : 0;
+    if (this.rings && m) this.drawRings();
     if (this.awaitingFirstFrame) {
       this.awaitingFirstFrame = false;
       this.firstLayoutFrameAt = performance.now();
@@ -959,6 +1041,173 @@ export class GraphController {
     this.stats.max = Math.max(this.stats.max, cost);
     if (again) this.request();
     else this.lastFrame = 0;
+  }
+
+  // ---- mosaic ----
+
+  get isMosaic(): boolean {
+    return !!this.mosaic && this.mosaic.dir === 1;
+  }
+
+  /**
+   * Moves the nodes onto the mosaic lattice, in patches per top-level folder near each folder's
+   * cluster, or back to their force positions. The layout pauses while the mosaic shows.
+   */
+  setMosaic(on: boolean): void {
+    const m = this.model;
+    if (!m || !this.layout) return;
+    if (on) {
+      if (this.mosaic?.dir === 1) return;
+      const force = this.mosaic?.force ?? Float32Array.from(this.positions);
+      this.mosaic = { force, target: null, radii: null, from: force, start: 0, dir: 1, ms: settleMs(this.el) };
+      this.updateLayoutPause();
+      const patch = new Map<string, number>();
+      const groups = new Int32Array(m.ids.length);
+      for (let i = 0; i < m.ids.length; i++) {
+        // Root notes, tags and unresolved links share one patch of their own.
+        const top = m.kinds[i] === NodeKind.Tag || m.kinds[i] === NodeKind.Unresolved ? '' : topFolder(m.ids[i]);
+        let g = patch.get(top);
+        if (g === undefined) patch.set(top, (g = patch.size));
+        groups[i] = g;
+      }
+      this.layout.send({ type: 'mosaic', version: this.version, groups, degree: m.degree, cell: MOSAIC_CELL });
+      return;
+    }
+    const mo = this.mosaic;
+    if (!mo || mo.dir === -1) return;
+    if (!mo.target) {
+      this.mosaic = null;
+      this.updateLayoutPause();
+      return;
+    }
+    mo.from = Float32Array.from(this.positions);
+    mo.dir = -1;
+    mo.start = performance.now();
+    this.request();
+  }
+
+  private onMosaic(t: LayoutMosaic): void {
+    const mo = this.mosaic;
+    const n = this.flags.length;
+    if (!mo || mo.dir !== 1 || t.version !== this.version || t.x.length !== n) return;
+    const target = new Float32Array(n * 2);
+    const radii = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      target[i * 2] = t.x[i];
+      target[i * 2 + 1] = t.y[i];
+      radii[i] = ((MOSAIC_CELL * t.size[i]) / 2) * MOSAIC_FILL / SQUARE_HALF;
+    }
+    mo.target = target;
+    mo.radii = radii;
+    mo.from = Float32Array.from(this.positions);
+    mo.start = performance.now();
+    // The view owns this buffer while the mosaic shows, so it is never recycled to the worker.
+    this.positions = Float32Array.from(this.positions);
+    this.radii = radii;
+    this.grid = new SpatialGrid();
+    this.recolor();
+    this.request();
+  }
+
+  /** Advances the mosaic animation; true while it still runs. */
+  private stepMosaic(now: number): boolean {
+    const mo = this.mosaic!;
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const p = reduce || mo.ms <= 0 ? 1 : Math.min(1, (now - mo.start) / mo.ms);
+    if (mo.start < 0) return false;
+    const e = easeInOut(p);
+    const to = mo.dir === 1 ? mo.target! : mo.force;
+    const from = mo.from;
+    const pos = this.positions;
+    for (let k = 0; k < pos.length; k++) pos[k] = from[k] + (to[k] - from[k]) * e;
+    this.posStamp++;
+    this.renderer.setPositions(pos);
+    if (p < 1) return true;
+    if (mo.dir === -1) {
+      this.mosaic = null;
+      this.positions = mo.force;
+      this.renderer.setPositions(this.positions);
+      this.restyle();
+      this.updateLayoutPause();
+    } else mo.start = -1;
+    return false;
+  }
+
+  /** Link depths 1 to 3 from the focus node, by breadth-first search over the adjacency list. */
+  private ringDepths(focus: number): Uint8Array {
+    const n = this.flags.length;
+    const depth = new Uint8Array(n).fill(255);
+    const { start, list } = this.adj;
+    depth[focus] = 0;
+    let frontier = [focus];
+    for (let d = 1; d <= 3 && frontier.length; d++) {
+      const next: number[] = [];
+      for (const i of frontier) {
+        for (let k = start[i]; k < start[i + 1]; k++) {
+          const j = list[k];
+          if (depth[j] === 255) {
+            depth[j] = d;
+            next.push(j);
+          }
+        }
+      }
+      frontier = next;
+    }
+    return depth;
+  }
+
+  /**
+   * Range rings at the mean distance of each link depth from the local graph's center, with small
+   * depth labels. The force layout does not pull nodes onto the rings; the rings follow the nodes.
+   */
+  private drawRings(): void {
+    const m = this.model;
+    const focus = this.focusId && m ? m.index.get(this.focusId) : undefined;
+    if (focus === undefined || this.positions.length < this.flags.length * 2) return;
+    if (!this.depthOf || this.depthOf.length !== this.flags.length) this.depthOf = this.ringDepths(focus);
+    const depth = this.depthOf;
+    const p = this.positions;
+    const fx = p[focus * 2];
+    const fy = p[focus * 2 + 1];
+    const sum = [0, 0, 0, 0];
+    const count = [0, 0, 0, 0];
+    for (let i = 0; i < depth.length; i++) {
+      const d = depth[i];
+      if (d < 1 || d > 3 || this.flags[i] & FLAG_HIDDEN) continue;
+      sum[d] += Math.hypot(p[i * 2] - fx, p[i * 2 + 1] - fy);
+      count[d]++;
+    }
+    const ctx = this.labelCanvas.getContext('2d');
+    if (!ctx) return;
+    const z = this.cam.zoom;
+    const cx = (fx - this.cam.x) * z + this.width / 2;
+    const cy = (fy - this.cam.y) * z + this.height / 2;
+    const t = this.theme.text;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.font = `500 10px ${this.theme.font}`;
+    ctx.textBaseline = 'bottom';
+    let last = 0;
+    for (let d = 1; d <= 3; d++) {
+      if (!count[d]) continue;
+      // Rings keep their order even when a deeper layer sits closer on average.
+      const r = Math.max(sum[d] / count[d], last * 1.15) * z;
+      last = r / z;
+      ctx.strokeStyle = `rgba(${Math.round(t[0] * 255)},${Math.round(t[1] * 255)},${Math.round(t[2] * 255)},${0.5 - d * 0.08})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(${Math.round(t[0] * 255)},${Math.round(t[1] * 255)},${Math.round(t[2] * 255)},0.6)`;
+      ctx.fillText(String(d), cx + r * Math.SQRT1_2 + 3, cy - r * Math.SQRT1_2 - 2);
+    }
+    ctx.restore();
+  }
+
+  /** Number of link depths that have a ring, for tests; 0 while rings are off. */
+  get ringCount(): number {
+    return this.rings && this.depthOf ? new Set([...this.depthOf].filter((d) => d >= 1 && d <= 3)).size : 0;
   }
 
   getStats(reset = false): FrameStats {
