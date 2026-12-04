@@ -248,7 +248,12 @@ test.describe('nested properties', () => {
         page.evaluate(async () => {
           const fs = window.__tessera!.fs;
           if (!(await fs.stat('.tessera/types.json'))) return null;
-          return JSON.parse(await fs.readText('.tessera/types.json')).types ?? null;
+          // The file can be read between truncation and the end of the write.
+          try {
+            return JSON.parse(await fs.readText('.tessera/types.json')).types ?? null;
+          } catch {
+            return null;
+          }
         }),
       )
       .toMatchObject({ 'author.born': 'text' });

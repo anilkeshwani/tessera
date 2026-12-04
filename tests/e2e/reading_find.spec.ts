@@ -86,6 +86,19 @@ test('find in reading view reaches matches in sections that are not rendered yet
   await page.evaluate(() => window.__tessera!.commands.execute('editor:find-previous'));
   await expect(count).toHaveText('2 of 2');
 
+  // The default keys reach the bar from reading view, with focus inside it or on the page.
+  const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+  const [nextKey, prevKey] = mac ? ['Meta+g', 'Meta+Shift+g'] : ['F3', 'Shift+F3'];
+  await page.keyboard.press(nextKey);
+  await expect(count).toHaveText('1 of 2');
+  await page.keyboard.press(prevKey);
+  await expect(count).toHaveText('2 of 2');
+  await page.locator(`${reading} .md-rendered`).first().click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(nextKey);
+  await expect(count).toHaveText('1 of 2');
+  await page.keyboard.press(prevKey);
+  await expect(count).toHaveText('2 of 2');
+
   // Match case leaves only the lowercase spelling.
   await page.locator(`${reading} .rf-bar .sp-toggle`).click();
   await expect(count).toHaveText('1 of 1');

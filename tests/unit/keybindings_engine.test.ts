@@ -248,6 +248,20 @@ describe('the default table', () => {
     expect(key('app:toggle-left-sidebar')).toEqual(['meta+b', 'meta+k meta+b']);
     expect(key('workspace:next-tab')).toEqual(['ctrl+tab', 'alt+meta+right']);
   });
+  it('binds find-next and find-previous in reading view, where no CodeMirror editor has focus', () => {
+    const find = (os: OS, cmd: string) => resolveRules([{ source: 'default', rules: DEFAULT_KEYBINDINGS }], os).bindings.filter((b) => b.command === cmd);
+    const get = (c: Record<string, unknown>) => (k: string) => c[k];
+    for (const [os, next, prev] of [['mac', 'meta+g', 'shift+meta+g'], ['windows', 'f3', 'shift+f3'], ['linux', 'f3', 'shift+f3']] as [OS, string, string][]) {
+      for (const [cmd, key] of [['editor:find-next', next], ['editor:find-previous', prev]]) {
+        const [b] = find(os, cmd);
+        expect(b.key).toBe(key);
+        const when = parseWhen(b.when!);
+        expect(evaluateWhen(when, get({ activeViewType: 'markdown' }))).toBe(true);
+        expect(evaluateWhen(when, get({ editorFocus: true, activeViewType: 'canvas' }))).toBe(true);
+        expect(evaluateWhen(when, get({ activeViewType: 'graph' }))).toBe(false);
+      }
+    }
+  });
   it('assigns categories', () => {
     expect(categoryOf('editor:find-next')).toBe('Search');
     expect(categoryOf('editor:toggle-bold')).toBe('Editor');

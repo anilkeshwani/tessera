@@ -131,8 +131,9 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('editor:find', 'mod+f'),
   r('editor:replace', 'mod+alt+f'),
   r('editor:replace', { win: 'ctrl+h' }),
-  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, 'editorFocus'),
-  r('editor:find-previous', { mac: 'meta+shift+g', win: 'shift+f3' }, 'editorFocus'),
+  // Reading view has no CodeMirror ancestor, so `editorFocus` alone would leave these keys dead there.
+  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || ${MD}`),
+  r('editor:find-previous', { mac: 'meta+shift+g', win: 'shift+f3' }, `editorFocus || ${MD}`),
   r('editor:find-toggle-case', { mac: 'meta+alt+c', win: 'alt+c' }, PANEL),
   r('editor:find-toggle-regex', { mac: 'meta+alt+r', win: 'alt+r' }, PANEL),
   r('editor:find-toggle-word', { mac: 'meta+alt+w', win: 'alt+w' }, PANEL),

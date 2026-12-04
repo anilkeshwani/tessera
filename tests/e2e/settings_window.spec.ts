@@ -195,6 +195,7 @@ test.describe('start screen', () => {
     await page.waitForSelector('.start-panel', { timeout: 20_000 });
     await page.getByRole('button', { name: 'Open demo vault' }).click();
     await page.waitForSelector('.ws-root', { timeout: 20_000 });
+    await page.waitForFunction(() => !!window.__tessera);
     await page.evaluate(() => window.__tessera!.commands.execute('app:switch-vault'));
     await page.waitForSelector('.start-vault');
     await page.locator('.start-vault').hover();
