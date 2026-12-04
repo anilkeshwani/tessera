@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tessera design directions</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --font-interface: system-ui, sans-serif;
+      --font-size-ui: 14px;
+      --font-size-text: 16px;
+      --font-size-title: 24px;
+      --font-weight-strong: 600;
+      --line-height-text: 1.5;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-6: 24px;
+      --space-8: 32px;
+      --space-10: 40px;
+      --radius-s: 4px;
+      --background-primary: #fff;
+      --background-secondary: #f5f5f5;
+      --text-normal: #191919;
+      --text-muted: #595959;
+      --background-modifier-border: #d4d4d4;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: var(--space-8);
+      background: var(--background-primary);
+      color: var(--text-normal);
+      font: var(--font-size-ui)/var(--line-height-text) var(--font-interface);
+    }
+    h1, h2, p, figure { margin: 0; }
+    h1 { font-size: var(--font-size-title); font-weight: var(--font-weight-strong); }
+    h2 { font-size: var(--font-size-text); font-weight: var(--font-weight-strong); }
+    a { color: inherit; text-underline-offset: var(--space-1); }
+    a:focus-visible, select:focus-visible {
+      outline: 2px solid var(--text-normal);
+      outline-offset: var(--space-1);
+    }
+    .dd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
+    .dd-intro { margin-top: var(--space-6); }
+    .dd-description { margin-top: var(--space-2); color: var(--text-muted); }
+    .dd-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin-top: var(--space-2); }
+    .dd-links a { display: inline-flex; align-items: center; min-height: var(--space-10); }
+    .dd-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: var(--space-4);
+      margin: var(--space-6) 0;
+      padding-top: var(--space-6);
+      border-top: 1px solid var(--background-modifier-border);
+    }
+    .dd-control { display: grid; gap: var(--space-2); }
+    select {
+      min-height: var(--space-10);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--background-modifier-border);
+      border-radius: var(--radius-s);
+      background: var(--background-primary);
+      color: var(--text-normal);
+      font: inherit;
+    }
+    .dd-hint { color: var(--text-muted); padding-bottom: var(--space-2); }
+    .dd-caption { margin-bottom: var(--space-2); }
+    .dd-preview {
+      display: grid;
+      align-content: start;
+      aspect-ratio: 16 / 10;
+      border: 1px solid var(--background-modifier-border);
+      background: var(--background-secondary);
+    }
+    .dd-preview a { display: block; cursor: zoom-in; }
+    .dd-preview img { display: block; width: 100%; height: auto; }
+    .dd-placeholder { padding: var(--space-6); color: var(--text-muted); }
+    @media (max-width: 700px) {
+      body { padding: var(--space-4); }
+      .dd-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tessera design directions</h1>
+    <div class="dd-grid dd-intro">
+      <section aria-labelledby="editorial-title">
+        <h2 id="editorial-title">Editorial</h2>
+        <p class="dd-description">The app as a typeset publication.</p>
+        <div class="dd-links">
+          <a href="editorial/mockup.html" target="_blank" rel="noopener">Open live mockup</a>
+          <a href="editorial/EDITORIAL_DIRECTION.md">Read writeup</a>
+        </div>
+      </section>
+      <section aria-labelledby="instrument-title">
+        <h2 id="instrument-title">Precision instrument</h2>
+        <p class="dd-description">A finely made tool for thinking fast.</p>
+        <div class="dd-links">
+          <a href="instrument/mockup.html" target="_blank" rel="noopener">Open live mockup</a>
+        </div>
+      </section>
+      <section aria-labelledby="mosaic-title">
+        <h2 id="mosaic-title">Mosaic and material</h2>
+        <p class="dd-description">Mineral color, native depth, a restrained tile motif.</p>
+        <div class="dd-links">
+          <a href="mosaic/mockup.html" target="_blank" rel="noopener">Open live mockup</a>
+        </div>
+      </section>
+    </div>
+  </header>
+  <main>
+    <div class="dd-controls">
+      <label class="dd-control" for="screen">Screen
+        <select id="screen">
+          <option value="main">Main window</option>
+          <option value="palette">Command palette</option>
+          <option value="search">Search</option>
+          <option value="graph">Graph</option>
+          <option value="git">Git diff</option>
+          <option value="settings">Settings</option>
+          <option value="start">Start screen</option>
+        </select>
+      </label>
+      <label class="dd-control" for="theme">Theme
+        <select id="theme">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <p class="dd-hint">Click a screenshot to open the full-size image in a new tab.</p>
+    </div>
+    <div id="comparison" class="dd-grid" aria-live="polite" aria-label="Screenshot comparison"></div>
+    <noscript><p>Enable JavaScript to compare screenshots. The live mockup links are available above.</p></noscript>
+  </main>
+  <script>
+    const numberedScreens = {
+      main: 'a-main', palette: 'b-palette', search: 'c-search', graph: 'd-graph',
+      git: 'e-git-diff', settings: 'f-settings', start: 'g-start'
+    };
+    const directions = [
+      {
+        folder: 'editorial', name: 'Editorial',
+        screens: { main: 'main', palette: 'palette', search: 'search', graph: 'graph', git: 'git', settings: 'settings', start: 'start' }
+      },
+      { folder: 'instrument', name: 'Precision instrument', screens: numberedScreens },
+      { folder: 'mosaic', name: 'Mosaic and material', screens: { ...numberedScreens, graph: 'd-graph-mosaic' } }
+    ];
+    const screen = document.querySelector('#screen');
+    const theme = document.querySelector('#theme');
+    const comparison = document.querySelector('#comparison');
+
+    function render() {
+      const screenLabel = screen.selectedOptions[0].textContent;
+      const themeLabel = theme.selectedOptions[0].textContent;
+      comparison.replaceChildren();
+
+      for (const direction of directions) {
+        const figure = document.createElement('figure');
+        const caption = document.createElement('figcaption');
+        caption.className = 'dd-caption';
+        caption.textContent = `${direction.name}: ${screenLabel} (${themeLabel.toLowerCase()})`;
+
+        const preview = document.createElement('div');
+        preview.className = 'dd-preview';
+        const status = document.createElement('p');
+        status.className = 'dd-placeholder';
+        status.textContent = 'Loading screenshot...';
+        preview.append(status);
+
+        const link = document.createElement('a');
+        link.href = `${direction.folder}/shots/${direction.screens[screen.value]}-${theme.value}.png`;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.setAttribute('aria-label', `Open ${caption.textContent} at full size in a new tab`);
+        const image = new Image();
+        image.alt = caption.textContent;
+        image.onload = () => preview.replaceChildren(link);
+        image.onerror = () => {
+          status.textContent = `Screenshot unavailable for ${screenLabel.toLowerCase()} (${themeLabel.toLowerCase()}). Open the live mockup above to explore this direction.`;
+          preview.replaceChildren(status);
+        };
+        link.append(image);
+        figure.append(caption, preview);
+        comparison.append(figure);
+        image.src = link.href;
+      }
+    }
+
+    screen.addEventListener('change', render);
+    theme.addEventListener('change', render);
+    render();
+  </script>
+</body>
+</html>

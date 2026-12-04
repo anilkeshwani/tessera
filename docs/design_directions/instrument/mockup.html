@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Tessera: instrument direction</title>
+<style>
+/* ==========================================================================
+   Tessera, instrument direction. Static mockup at 1440 x 900.
+   Intended faces: Instrument Sans (OFL) for interface and notes, Commit Mono (OFL) for
+   measurements, code and key legends. The stacks fall back to Helvetica Neue and SF Mono.
+   ========================================================================== */
+:root {
+  --sans: "Instrument Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: "Commit Mono", "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* Type scale: 11 legends, 12 secondary, 13 interface, 15 dialog titles; notes 16/1.6. */
+  --fs-legend: 11px; --fs-small: 12px; --fs-ui: 13px; --fs-dialog: 15px; --fs-text: 16px;
+
+  /* 4 px module. Rows 26, headers 34, readout 26. */
+  --u: 4px; --row: 26px; --head: 34px; --readout: 26px; --tab: 36px;
+
+  /* Radii: structure is square; controls 3; floating layers 6. */
+  --r-ctl: 3px; --r-float: 6px;
+
+  /* Motion: nothing a person waits for. Focus moves are instant. */
+  --t-hover: 60ms; --t-reveal: 90ms; --t-panel: 140ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme="light"] {
+  --frame: #e4e5e7;
+  --pane: #f3f4f5;
+  --paper: #fcfcfb;
+  --raise: #ffffff;
+  --well: #eceef0;
+  --rule: #d3d5d9;
+  --rule-strong: #a9adb3;
+  --ink: #17181b;
+  --ink-2: #4b4e55;
+  --ink-3: #5d6068;
+  --signal: #ffb000;
+  --on-signal: #17181b;
+  --hover: rgb(23 24 27 / 0.045);
+  --row-sel: rgb(23 24 27 / 0.075);
+  --sel-text: rgb(255 176 0 / 0.34);
+  --hit: rgb(255 176 0 / 0.42);
+  --scrim: rgb(228 229 231 / 0.62);
+  --shadow: 0 1px 0 rgb(23 24 27 / 0.06), 0 12px 32px -8px rgb(23 24 27 / 0.22);
+  --add-bg: #e4f1e7; --add-word: #bfe2c9; --add-ink: #1c5a31;
+  --del-bg: #f8e6e3; --del-word: #f0c4bd; --del-ink: #8a2a20;
+  --code-str: #3c5a74;
+  --graph-dim: #b9bcc2;
+  --band: #1f2023; --band-1: #f4f4f2; --band-2: #a9acb2; --band-rule: #36383d;
+}
+[data-theme="dark"] {
+  --frame: #101113;
+  --pane: #17181b;
+  --paper: #1b1c1f;
+  --raise: #23252a;
+  --well: #222428;
+  --rule: #2d2f34;
+  --rule-strong: #4a4d55;
+  --ink: #ececea;
+  --ink-2: #babdc3;
+  --ink-3: #9b9ea6;
+  --signal: #ffb81f;
+  --on-signal: #17181b;
+  --hover: rgb(236 236 234 / 0.05);
+  --row-sel: rgb(236 236 234 / 0.085);
+  --sel-text: rgb(255 184 31 / 0.30);
+  --hit: rgb(255 184 31 / 0.34);
+  --scrim: rgb(16 17 19 / 0.66);
+  --shadow: 0 1px 0 rgb(0 0 0 / 0.4), 0 16px 40px -8px rgb(0 0 0 / 0.7);
+  --add-bg: #172a1e; --add-word: #22513a; --add-ink: #93d6a8;
+  --del-bg: #2f1a1a; --del-word: #5c2a27; --del-ink: #f2a69d;
+  --code-str: #a9c3da;
+  --graph-dim: #4a4d55;
+  --band: #08090a; --band-1: #f4f4f2; --band-2: #a3a6ad; --band-rule: #25272b;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--sans);
+  font-size: var(--fs-ui);
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--frame);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1, "ss01" 1;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+::selection { background: var(--sel-text); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--fs-small); letter-spacing: -0.01em; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: square; stroke-linejoin: miter; }
+svg.i.s { width: 14px; height: 14px; }
+
+/* Focus: a 1 px ink ring inside a 2 px signal ring. The ink keeps 3:1 on light paper; the signal carries it on dark. */
+.focus, :focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink), 0 0 0 3px var(--signal) !important; }
+
+/* The tile. Exactly one filled tile is on screen: it marks where keyboard focus is.
+   A hollow tile marks the selection inside a pane that does not have focus. */
+.tile { display: inline-block; width: 6px; height: 6px; flex: none; }
+.tile.lit { background: var(--signal); box-shadow: 0 0 0 1px color-mix(in srgb, var(--signal) 60%, var(--ink)); }
+.tile.hollow { box-shadow: inset 0 0 0 1px var(--ink-2); }
+
+/* ---------- Mockup switcher (not part of the design) ---------- */
+.mock {
+  position: fixed; z-index: 1000; right: 10px; top: 42px;
+  display: flex; gap: 2px; padding: 4px; align-items: center;
+  font: 11px/1 -apple-system, sans-serif; color: #fff;
+  background: #c2187a; border: 2px dashed #fff; border-radius: 4px; opacity: 0.92;
+}
+.mock b { padding: 0 6px; }
+.mock button { padding: 5px 7px; border-radius: 2px; color: #fff; cursor: pointer; }
+.mock button[aria-pressed="true"] { background: #fff; color: #c2187a; }
+body.capture .mock { display: none; }
+
+/* ---------- Window ---------- */
+.win { position: absolute; inset: 0; display: grid; grid-template-rows: var(--tab) 1fr var(--readout); }
+.titlebar { display: grid; grid-template-columns: 256px 1fr auto; border-bottom: 1px solid var(--rule); background: var(--frame); }
+.lights { display: flex; gap: 8px; align-items: center; padding-left: 14px; border-right: 1px solid var(--rule); }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--rule-strong); opacity: 0.8; }
+.lights .wm { margin-left: auto; margin-right: 12px; display: flex; align-items: center; gap: 6px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink-2); }
+.wm-mark { width: 10px; height: 10px; background: var(--ink); position: relative; }
+.wm-mark::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 5px; height: 5px; background: var(--signal); }
+
+.tabs { display: flex; align-items: stretch; min-width: 0; }
+.tab {
+  display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; min-width: 0; max-width: 220px;
+  color: var(--ink-2); border-right: 1px solid var(--rule); position: relative;
+  transition: background var(--t-hover) linear, color var(--t-hover) linear;
+}
+.tab:hover { background: var(--hover); color: var(--ink); }
+.tab .k { color: var(--ink-3); font-size: var(--fs-legend); }
+.tab .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .x { opacity: 0; margin-left: 4px; color: var(--ink-3); }
+.tab:hover .x { opacity: 1; }
+.tab.on { background: var(--paper); color: var(--ink); margin-bottom: -1px; }
+.tab.on::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--ink); }
+.tab.on .x { opacity: 1; }
+.tab .dirty { width: 5px; height: 5px; background: var(--ink-2); }
+.tbar-right { display: flex; align-items: center; gap: 2px; padding: 0 8px; border-left: 1px solid var(--rule); }
+.ibtn { width: 28px; height: 26px; display: grid; place-items: center; color: var(--ink-2); border-radius: var(--r-ctl); position: relative; transition: background var(--t-hover) linear; }
+.ibtn:hover { background: var(--hover); color: var(--ink); }
+
+.body { display: grid; grid-template-columns: 256px 1fr 264px; min-height: 0; }
+[data-screen="graph"] .body { grid-template-columns: 256px 1fr 280px; }
+[data-screen="git"] .body, [data-screen="search"] .body { grid-template-columns: 300px 1fr 0; }
+[data-screen="git"] .right, [data-screen="search"] .right { display: none; }
+
+.left, .right { background: var(--pane); display: flex; flex-direction: column; min-height: 0; }
+.left { border-right: 1px solid var(--rule); }
+.right { border-left: 1px solid var(--rule); }
+
+/* Mode bar: the four sidebar modes, each with its key. */
+.modes { display: grid; grid-template-columns: repeat(4, 1fr); height: var(--head); border-bottom: 1px solid var(--rule); }
+.mode { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--ink-3); border-right: 1px solid var(--rule); position: relative; font-size: var(--fs-small); transition: color var(--t-hover) linear, background var(--t-hover) linear; }
+.mode:last-child { border-right: 0; }
+.mode:hover { color: var(--ink); background: var(--hover); }
+.mode.on { color: var(--ink); background: var(--paper); }
+.mode.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--paper); }
+/* Key legends: hold Command and each control is covered by its own keycap, like a keypad overlay. */
+.legend {
+  display: none; position: absolute; z-index: 5; inset: 3px; place-items: center; border-radius: 3px;
+  font: 500 12px/1 var(--mono); letter-spacing: 0.02em;
+  background: var(--ink); color: var(--paper); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--paper) 25%, transparent);
+  animation: rise var(--t-reveal) var(--ease);
+}
+body.legends .legend { display: grid; }
+
+.pane-head { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--ink-2); font-size: var(--fs-small); font-weight: 500; }
+.pane-head .grow { flex: 1; }
+.pane-head .num { color: var(--ink-3); }
+.scroll { overflow: hidden; flex: 1; min-height: 0; }
+
+/* Explorer rows */
+.row {
+  height: var(--row); display: flex; align-items: center; gap: 6px; padding: 0 12px 0 calc(10px + var(--d, 0) * 14px);
+  color: var(--ink); position: relative; white-space: nowrap;
+  transition: background var(--t-hover) linear;
+}
+.row:hover, .row.is-hover { background: var(--hover); }
+.row .ic { color: var(--ink-3); }
+.row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .num { color: var(--ink-3); font-size: var(--fs-legend); }
+.row.sel { background: var(--row-sel); }
+.row .mark { position: absolute; left: 3px; top: 10px; }
+.row.folder .name { color: var(--ink-2); }
+.guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--rule); }
+
+.pane-foot { border-top: 1px solid var(--rule); padding: 8px 12px; display: flex; justify-content: space-between; color: var(--ink-3); font-size: var(--fs-small); }
+
+/* ---------- Center ---------- */
+.center { background: var(--paper); display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+.crumbs { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 16px; color: var(--ink-3); font-size: var(--fs-small); border-bottom: 1px solid var(--rule); flex: none; }
+.crumbs b { color: var(--ink); font-weight: 500; }
+.crumbs .grow { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--r-ctl); overflow: hidden; }
+.seg span { padding: 2px 8px; color: var(--ink-3); font-size: var(--fs-legend); }
+.seg span + span { border-left: 1px solid var(--rule); }
+.seg span.on { background: var(--ink); color: var(--paper); }
+
+.doc-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 28px; }
+.doc-scroll { overflow: hidden; position: relative; }
+/* Column scale: one tick per character at the note's measure, long ticks every ten; the mark is the cursor column. */
+.scale { position: absolute; z-index: 2; top: 0; left: 50%; width: 40rem; margin-left: -20rem; height: 10px; border-bottom: 1px solid var(--rule);
+  background-image: linear-gradient(90deg, var(--rule-strong) 1px, transparent 1px), linear-gradient(90deg, var(--rule-strong) 1px, transparent 1px);
+  background-size: 90px 10px, 9px 4px; background-position: 0 0, 0 6px; background-repeat: repeat-x; }
+.scale .col { position: absolute; top: 0; width: 1px; height: 9px; background: var(--ink); }
+[data-scrolled] .scale { display: none; }
+.doc { width: 40rem; margin: 0 auto; padding: 40px 0 120px; font-size: var(--fs-text); line-height: 1.6; position: relative; }
+[data-scrolled] .doc { transform: translateY(var(--scroll, 0)); }
+
+.doc h1 { font-size: 32px; line-height: 1.12; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 20px; }
+.doc h2 { font-size: 21px; line-height: 1.25; letter-spacing: -0.015em; font-weight: 600; margin: 36px 0 10px; }
+.doc h3 { font-size: 17px; line-height: 1.3; font-weight: 600; margin: 26px 0 6px; }
+.doc p { margin: 0 0 14px; }
+.doc :is(h1, h2, h3) { position: relative; }
+/* Heading ticks in the left margin: length encodes level. */
+.doc :is(h1, h2, h3)::before { content: ""; position: absolute; top: 0.62em; height: 1px; background: var(--rule-strong); }
+.doc h1::before { left: -40px; width: 24px; }
+.doc h2::before { left: -32px; width: 16px; }
+.doc h3::before { left: -26px; width: 10px; }
+
+.doc a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); transition: text-decoration-color var(--t-hover) linear; }
+.doc a:hover, .doc a.is-hover { text-decoration-color: var(--ink); text-decoration-thickness: 2px; }
+.doc a.unresolved { text-decoration-style: dotted; color: var(--ink-2); }
+.doc a.ext::after { content: "\2197"; font-size: 0.75em; margin-left: 1px; color: var(--ink-3); }
+.doc .tag { font-family: var(--mono); font-size: 13px; color: var(--ink-2); border: 1px solid var(--rule); padding: 0 5px; border-radius: var(--r-ctl); }
+.doc code { font-family: var(--mono); font-size: 0.82em; background: var(--well); padding: 1px 4px; border-radius: 2px; }
+.doc .sel { background: var(--sel-text); }
+.doc .hl { background: var(--hit); box-shadow: 0 0 0 1px color-mix(in srgb, var(--signal) 70%, transparent); }
+
+/* Cursor line marker: the lit tile in the gutter. */
+.cur { position: relative; }
+.cur::before { content: ""; position: absolute; left: -22px; top: 0.6em; width: 6px; height: 6px; background: var(--signal); box-shadow: 0 0 0 1px color-mix(in srgb, var(--signal) 60%, var(--ink)); }
+.caret { display: inline-block; width: 2px; height: 1.15em; vertical-align: -0.2em; background: var(--ink); margin: 0 -1px; }
+
+/* Properties: a spec sheet */
+.props { border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); margin: 0 0 28px; font-size: var(--fs-ui); }
+.prop { display: grid; grid-template-columns: 24px 128px 1fr; align-items: center; min-height: 30px; border-top: 1px solid var(--rule); }
+.prop:first-child { border-top: 0; }
+.prop .ic { color: var(--ink-3); }
+.prop .k { color: var(--ink-2); }
+.prop .v { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.prop .v a { font-size: var(--fs-ui); }
+.chip { font-size: var(--fs-small); padding: 1px 6px; border: 1px solid var(--rule); border-radius: var(--r-ctl); color: var(--ink); }
+.chip.status::before { content: ""; display: inline-block; width: 6px; height: 6px; background: var(--ink); margin-right: 6px; vertical-align: 1px; }
+.props-foot { display: flex; justify-content: space-between; color: var(--ink-3); font-size: var(--fs-legend); padding: 6px 0 0 24px; }
+
+/* Callout: ruled, typed by glyph and label, not by color fill. */
+.callout { border-left: 2px solid var(--ink); background: var(--well); padding: 10px 14px 12px; margin: 18px 0; font-size: 15px; }
+.callout .ct { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-ui); margin-bottom: 4px; }
+.callout .ct .cnt { margin-left: auto; }
+.callout p { margin: 0; }
+
+/* Code block */
+.code { border: 1px solid var(--rule); border-radius: 2px; margin: 18px 0; background: var(--raise); }
+.code-head { display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 10px; border-bottom: 1px solid var(--rule); font-size: var(--fs-legend); color: var(--ink-3); }
+.code-head .num { font-size: var(--fs-legend); }
+.code pre { margin: 0; padding: 10px 0; font: 13px/1.6 var(--mono); counter-reset: ln; overflow: hidden; }
+.code pre span.l { display: block; padding: 0 14px 0 0; }
+.code pre span.l::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 34px; padding-right: 12px; text-align: right; color: var(--ink-3); }
+.kw { font-weight: 700; }
+.str { color: var(--code-str); }
+.cm { color: var(--ink-3); font-style: italic; }
+.fn { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+
+/* Table */
+.tbl { width: 100%; border-collapse: collapse; margin: 14px 0 6px; font-size: 14px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--ink-2); font-size: var(--fs-small); border-bottom: 1px solid var(--ink); padding: 6px 8px 6px 0; }
+.tbl td { border-bottom: 1px solid var(--rule); padding: 6px 8px 6px 0; }
+.tbl .r { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; }
+.tbl th.r { font-family: var(--sans); }
+.tbl tfoot td { border-bottom: 0; border-top: 1px solid var(--ink); color: var(--ink-2); }
+.caption { font-size: var(--fs-small); color: var(--ink-3); margin-bottom: 18px; }
+
+/* Tasks: square checkboxes */
+.tasks { list-style: none; padding: 0; margin: 8px 0 16px; }
+.tasks li { display: flex; gap: 10px; align-items: baseline; padding: 2px 0; }
+.cb { width: 14px; height: 14px; border: 1.25px solid var(--ink-2); flex: none; transform: translateY(2px); display: grid; place-items: center; transition: background var(--t-hover) linear; }
+.cb.on { background: var(--ink); border-color: var(--ink); }
+.cb.on svg { stroke: var(--paper); width: 10px; height: 10px; }
+.tasks li.done span.t { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.tasks .num { color: var(--ink-3); margin-left: auto; font-size: var(--fs-legend); }
+
+/* Image placeholder with crop marks and a dimension readout */
+.fig { margin: 22px 0 6px; position: relative; height: 248px; border: 1px solid var(--rule);
+  background: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--rule) 55%, transparent) 7px 8px), var(--well); }
+.fig::before, .fig::after { content: ""; position: absolute; width: 14px; height: 14px; border: 0 solid var(--ink); }
+.fig::before { left: -6px; top: -6px; border-left-width: 1px; border-top-width: 1px; }
+.fig::after { right: -6px; bottom: -6px; border-right-width: 1px; border-bottom-width: 1px; }
+.fig .meta { position: absolute; left: 10px; bottom: 8px; display: flex; gap: 12px; color: var(--ink-2); background: var(--paper); padding: 2px 6px; font-size: var(--fs-legend); }
+.fig .ctr { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); }
+
+/* Heading ruler at the right edge of the note */
+.ruler { border-left: 1px solid var(--rule); position: relative; background: var(--paper); }
+.ruler i { position: absolute; right: 6px; height: 1px; background: var(--ink-3); }
+.ruler i.h1 { width: 16px; background: var(--ink); }
+.ruler i.h2 { width: 11px; }
+.ruler i.h3 { width: 6px; }
+.ruler .view { position: absolute; left: 2px; right: 2px; border: 1px solid var(--rule-strong); background: var(--hover); }
+.ruler .here { position: absolute; left: 3px; width: 6px; height: 6px; background: var(--ink-2); }
+
+/* Right pane: outline and backlinks */
+.ol { padding: 2px 0 8px; }
+.ol .row { height: 24px; font-size: var(--fs-ui); color: var(--ink-2); }
+.ol .row .tick { height: 1px; background: var(--rule-strong); flex: none; }
+.ol .row.cur-sec { color: var(--ink); }
+.sect { border-top: 1px solid var(--rule); }
+.bl { padding: 6px 12px 10px 12px; border-bottom: 1px solid var(--rule); }
+.bl .tt { display: flex; justify-content: space-between; font-weight: 500; margin-bottom: 2px; }
+.bl .tt .num { color: var(--ink-3); font-weight: 400; font-size: var(--fs-legend); }
+.bl p { margin: 0; color: var(--ink-2); font-size: var(--fs-small); line-height: 1.45; }
+.bl p b { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 2px; }
+
+/* ---------- Readout strip: the instrument's display band, dark in both schemes ---------- */
+.readout { display: flex; align-items: stretch; background: var(--band); color: var(--band-2); font-size: var(--fs-small); }
+.ro { display: flex; align-items: center; gap: 5px; padding: 0 12px; border-right: 1px solid var(--band-rule); white-space: nowrap; }
+.ro .num { color: var(--band-1); font-size: 12px; }
+.ro .i { color: var(--band-2); }
+.ro.grow { flex: 1; border-right: 0; }
+.ro.r { border-right: 0; border-left: 1px solid var(--band-rule); }
+.ro .lat { display: inline-flex; gap: 1px; align-items: flex-end; height: 10px; margin: 0 2px; }
+.ro .lat i { width: 2px; background: var(--band-2); }
+.ro .lat i:last-child { background: var(--signal); }
+.cnt { color: var(--ink-3); font-size: var(--fs-small); font-weight: 400; }
+.cnt .num { color: var(--ink-2); }
+
+/* ---------- Palette ---------- */
+.overlay { position: absolute; inset: 0; background: var(--scrim); z-index: 50; display: none; }
+.palette {
+  position: absolute; left: 50%; top: 92px; width: 640px; margin-left: -320px; z-index: 51; display: none;
+  background: var(--raise); border: 1px solid var(--rule-strong); border-radius: var(--r-float); box-shadow: var(--shadow);
+  animation: rise var(--t-reveal) var(--ease);
+}
+@keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
+[data-screen="palette"] .overlay, [data-screen="palette"] .palette { display: block; }
+.pal-in { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-bottom: 1px solid var(--rule); font-size: 17px; }
+.pal-in .pr { font-family: var(--mono); color: var(--ink-3); font-size: 15px; }
+.pal-in .caret { height: 20px; }
+.pal-in .grow { flex: 1; }
+.pal-scopes { display: flex; gap: 0; padding: 0 8px; border-bottom: 1px solid var(--rule); height: 32px; align-items: stretch; }
+.pal-scopes span { display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--ink-3); font-size: var(--fs-small); position: relative; }
+.pal-scopes span.on { color: var(--ink); }
+.pal-scopes span.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: var(--ink); }
+.pal-scopes .key { font-family: var(--mono); font-size: var(--fs-legend); color: var(--ink-3); }
+.pal-list { padding: 4px 0; }
+.pal-group { padding: 8px 14px 4px 30px; font-size: var(--fs-small); color: var(--ink-3); }
+.pal-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px 0 14px; position: relative; transition: background var(--t-hover) linear; }
+.pal-row:hover, .pal-row.is-hover { background: var(--hover); }
+.pal-row.on { background: var(--row-sel); }
+.pal-row .tile { margin-right: 0; }
+.pal-row .ic { color: var(--ink-3); }
+.pal-row .t { flex: 1; }
+.pal-row .t u { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--ink); }
+.pal-row .ctx { color: var(--ink-3); font-size: var(--fs-small); }
+.keys { display: inline-flex; gap: 3px; }
+.keys kbd { font: 500 var(--fs-legend)/1 var(--mono); min-width: 18px; height: 18px; display: grid; place-items: center; padding: 0 4px; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 3px; color: var(--ink-2); background: var(--paper); }
+.pal-foot { display: flex; gap: 16px; align-items: center; height: 32px; padding: 0 14px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: var(--fs-small); }
+.pal-foot .grow { flex: 1; }
+.pal-foot .num { color: var(--ink-2); }
+
+/* ---------- Search ---------- */
+.field { display: flex; align-items: center; gap: 8px; height: 30px; margin: 10px 12px 6px; padding: 0 8px; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: var(--r-ctl); }
+.field.focus { border-color: var(--ink); }
+.field .grow { flex: 1; }
+.field .ic { color: var(--ink-3); }
+.toggles { display: flex; gap: 2px; }
+.toggles span { width: 22px; height: 20px; display: grid; place-items: center; border-radius: 2px; color: var(--ink-3); font: 500 11px/1 var(--mono); }
+.toggles span.on { background: var(--ink); color: var(--paper); }
+.s-sum { display: flex; justify-content: space-between; padding: 4px 12px 8px; color: var(--ink-3); font-size: var(--fs-small); border-bottom: 1px solid var(--rule); }
+.s-sum .num { color: var(--ink); }
+.s-file { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; font-weight: 500; border-top: 1px solid var(--rule); }
+.s-file:first-child { border-top: 0; }
+.s-file .path { color: var(--ink-3); font-weight: 400; font-size: var(--fs-small); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-file .num { color: var(--ink-2); font-size: var(--fs-legend); }
+.s-hit { display: grid; grid-template-columns: 40px 1fr; padding: 4px 12px 5px 0; font-size: var(--fs-small); color: var(--ink-2); position: relative; line-height: 1.45; transition: background var(--t-hover) linear; }
+.s-hit .num { text-align: right; padding-right: 8px; color: var(--ink-3); font-size: var(--fs-legend); padding-top: 1px; }
+.s-hit mark { background: var(--hit); color: var(--ink); }
+.s-hit:hover, .s-hit.is-hover { background: var(--hover); }
+.s-hit.on { background: var(--row-sel); color: var(--ink); }
+.s-hit .tile { position: absolute; left: 5px; top: 8px; }
+
+/* ---------- Graph ---------- */
+.graph { flex: 1; position: relative; overflow: hidden; background: var(--paper); }
+.graph > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.graph .edge { stroke: var(--rule-strong); stroke-width: 1; opacity: 0.8; }
+.graph .edge.dim { stroke: var(--rule); opacity: 1; }
+.graph .edge.hot { stroke: var(--ink); stroke-width: 1.25; }
+.graph .node { fill: var(--paper); stroke: var(--graph-dim); stroke-width: 1.25; }
+.graph .node.n1 { fill: var(--ink); stroke: var(--ink); }
+.graph .node.n0 { fill: var(--paper); stroke: var(--ink-2); }
+.graph .node.me { fill: var(--signal); stroke: var(--ink); }
+.graph .node.hov { stroke: var(--ink); stroke-width: 2; }
+.graph text { font: 11px var(--sans); fill: var(--ink-2); }
+.graph text.me { fill: var(--ink); font-weight: 600; font-size: 12px; }
+.graph text.dim { fill: var(--ink-3); }
+.graph .grid-line { stroke: var(--rule); stroke-width: 1; opacity: 0.6; }
+.graph .axis text { font: 11px var(--mono); fill: var(--ink-3); }
+.graph .ring { fill: none; stroke: var(--rule-strong); stroke-width: 1; stroke-dasharray: 2 4; }
+.g-read { position: absolute; left: 16px; top: 14px; display: flex; border: 1px solid var(--rule); background: var(--raise); font-size: var(--fs-small); color: var(--ink-2); }
+.g-read > div { padding: 5px 10px; border-right: 1px solid var(--rule); display: flex; gap: 6px; align-items: baseline; }
+.g-read > div:last-child { border-right: 0; }
+.g-read .num { color: var(--ink); }
+.g-zoom { position: absolute; right: 16px; bottom: 16px; display: flex; border: 1px solid var(--rule); background: var(--raise); align-items: center; }
+.g-zoom > * { height: 28px; min-width: 30px; display: grid; place-items: center; border-right: 1px solid var(--rule); color: var(--ink-2); padding: 0 8px; }
+.g-zoom > *:last-child { border-right: 0; }
+.g-scale { position: absolute; left: 16px; bottom: 16px; color: var(--ink-3); font-size: var(--fs-legend); }
+.g-scale .bar { width: 96px; height: 6px; border: 1px solid var(--ink-3); border-top: 0; margin-bottom: 3px; }
+.g-tip { position: absolute; background: var(--raise); border: 1px solid var(--rule-strong); border-radius: var(--r-float); box-shadow: var(--shadow); padding: 8px 10px; font-size: var(--fs-small); width: 216px; }
+.g-tip b { display: block; font-size: var(--fs-ui); font-weight: 600; margin-bottom: 4px; }
+.g-tip .kv { display: flex; justify-content: space-between; color: var(--ink-2); }
+.g-tip .kv .num { color: var(--ink); }
+
+/* Spec rows: graph settings and the settings modal share this. */
+.spec { padding: 0 12px; }
+.spec-h { font-size: var(--fs-small); font-weight: 500; color: var(--ink-2); padding: 14px 0 6px; border-bottom: 1px solid var(--ink); display: flex; justify-content: space-between; }
+.spec-h .num { color: var(--ink-3); font-weight: 400; }
+.spec-row { display: flex; align-items: center; gap: 10px; min-height: 32px; border-bottom: 1px solid var(--rule); }
+.spec-row .k { flex: 1; color: var(--ink); }
+.spec-row .num { color: var(--ink); min-width: 34px; text-align: right; }
+.slider { width: 88px; height: 16px; position: relative; }
+.slider::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 1px; background: var(--rule-strong); }
+.slider .ticks { position: absolute; left: 0; right: 0; top: 11px; height: 3px; background: repeating-linear-gradient(90deg, var(--rule-strong) 0 1px, transparent 1px 11px); }
+.slider .fill { position: absolute; left: 0; top: 7px; height: 3px; background: var(--ink); }
+.slider .knob { position: absolute; top: 3px; width: 6px; height: 11px; background: var(--ink); margin-left: -3px; }
+.sw { width: 30px; height: 16px; border: 1.25px solid var(--ink-2); position: relative; border-radius: 2px; transition: background var(--t-hover) linear; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--ink-2); transition: transform var(--t-reveal) var(--ease); }
+.sw.on { background: var(--ink); border-color: var(--ink); }
+.sw.on::after { background: var(--paper); transform: translateX(14px); }
+
+/* ---------- Git ---------- */
+.branch { display: flex; align-items: center; gap: 8px; margin: 10px 12px 0; height: 30px; padding: 0 8px; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--paper); }
+.branch .grow { flex: 1; font-weight: 500; }
+.branch .num { color: var(--ink-2); font-size: var(--fs-legend); }
+.commit { margin: 8px 12px 0; border: 1px solid var(--ink); border-radius: var(--r-ctl); background: var(--paper); }
+.commit .msg { padding: 8px 10px 4px; min-height: 58px; font-size: var(--fs-ui); line-height: 1.45; }
+.commit .msg .dim { color: var(--ink-3); }
+.commit .bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 6px 10px; }
+.commit .count { font-size: var(--fs-legend); color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.commit .count .meter { width: 50px; height: 3px; background: var(--rule); position: relative; }
+.commit .count .meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); }
+.btn { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--rule-strong); display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--ink); background: var(--raise); transition: background var(--t-hover) linear; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.btn .keys kbd { height: 16px; min-width: 16px; background: transparent; border-color: color-mix(in srgb, currentColor 35%, transparent); color: inherit; }
+.g-sec { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; margin-top: 10px; font-size: var(--fs-small); font-weight: 500; color: var(--ink-2); border-bottom: 1px solid var(--rule); }
+.g-sec .num { color: var(--ink-3); font-weight: 400; }
+.g-sec .grow { flex: 1; }
+.g-sec .act { color: var(--ink-3); font-weight: 400; }
+.st { width: 16px; height: 16px; display: grid; place-items: center; font: 600 10px/1 var(--mono); border: 1px solid var(--ink-2); color: var(--ink-2); flex: none; }
+.st.a { border-color: var(--add-ink); color: var(--add-ink); }
+.st.d { border-color: var(--del-ink); color: var(--del-ink); }
+.row .delta { font-size: var(--fs-legend); color: var(--ink-3); }
+.row .delta .p { color: var(--add-ink); }
+.row .delta .m { color: var(--del-ink); }
+[data-p="git"] .row { padding-left: 16px; }
+.empty { padding: 14px 12px 16px 34px; color: var(--ink-3); font-size: var(--fs-small); line-height: 1.5; position: relative; }
+.empty::before { content: ""; position: absolute; left: 14px; top: 18px; width: 9px; height: 9px; border: 1px dashed var(--ink-3); }
+.empty b { color: var(--ink-2); font-weight: 500; display: block; }
+
+.diff { flex: 1; overflow: hidden; font: 13px/20px var(--mono); }
+.d-file { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 16px; border-bottom: 1px solid var(--rule); font-family: var(--sans); font-size: var(--fs-ui); background: var(--pane); }
+.d-file .grow { flex: 1; color: var(--ink-3); }
+.d-file .p { color: var(--add-ink); }
+.d-file .m { color: var(--del-ink); }
+.d-bars { display: inline-flex; gap: 1px; }
+.d-bars i { width: 6px; height: 6px; background: var(--rule-strong); }
+.d-bars i.p { background: var(--add-ink); }
+.d-bars i.m { background: var(--del-ink); }
+.hunk { display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 16px 0 0; color: var(--ink-3); font-size: 12px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--pane); }
+.hunk .ln2 { width: 96px; text-align: right; padding-right: 10px; }
+.hunk .grow { flex: 1; font-family: var(--sans); }
+.dl { display: grid; grid-template-columns: 48px 48px 22px 1fr; white-space: pre; position: relative; }
+.dl .a, .dl .b { text-align: right; padding-right: 10px; color: var(--ink-3); font-size: 12px; }
+.dl .s { color: var(--ink-3); text-align: center; }
+.dl.p { background: var(--add-bg); }
+.dl.p .s, .dl.p .b { color: var(--add-ink); }
+.dl.m { background: var(--del-bg); }
+.dl.m .s, .dl.m .a { color: var(--del-ink); }
+.dl.p .w { background: var(--add-word); }
+.dl.m .w { background: var(--del-word); }
+.dl.cur-l { box-shadow: inset 2px 0 0 var(--ink); }
+.dl.cur-l::before { content: ""; position: absolute; left: 6px; top: 7px; width: 6px; height: 6px; background: var(--signal); box-shadow: 0 0 0 1px color-mix(in srgb, var(--signal) 60%, var(--ink)); }
+.d-gap { height: 24px; display: flex; align-items: center; padding-left: 106px; color: var(--ink-3); font-family: var(--sans); font-size: var(--fs-small); border-bottom: 1px dashed var(--rule); }
+
+/* ---------- Settings ---------- */
+.settings { display: none; position: absolute; z-index: 51; left: 50%; top: 64px; width: 980px; height: 720px; margin-left: -490px;
+  background: var(--raise); border: 1px solid var(--rule-strong); border-radius: var(--r-float); box-shadow: var(--shadow);
+  grid-template-columns: 232px 1fr; overflow: hidden; animation: rise var(--t-panel) var(--ease); }
+[data-screen="settings"] .overlay { display: block; }
+[data-screen="settings"] .settings { display: grid; }
+.set-nav { background: var(--pane); border-right: 1px solid var(--rule); padding: 10px 0; }
+.set-nav .field { margin: 0 12px 10px; }
+.set-nav .grp { font-size: var(--fs-small); color: var(--ink-3); padding: 12px 16px 4px; }
+.set-nav .row { height: 28px; padding-left: 16px; }
+.set-nav .row .num { font-size: var(--fs-legend); }
+.set-main { padding: 22px 40px 24px; overflow: hidden; }
+.set-main h2 { font-size: 22px; letter-spacing: -0.015em; font-weight: 600; margin: 0 0 4px; }
+.set-main .sub { color: var(--ink-2); margin: 0 0 8px; }
+.set-main .spec { padding: 0; }
+.set-row { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.set-row .k { font-weight: 500; }
+.set-row .d { color: var(--ink-2); font-size: var(--fs-small); margin-top: 2px; }
+.set-row .mod { font-size: var(--fs-legend); color: var(--ink-2); margin-left: 8px; font-weight: 400; border-bottom: 1px dotted var(--ink-3); }
+.select { height: 28px; min-width: 190px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--rule-strong); border-radius: var(--r-ctl); background: var(--paper); }
+.swatches { display: flex; gap: 6px; }
+.swatches i { width: 18px; height: 18px; border: 1px solid var(--rule-strong); }
+.swatches i.on { box-shadow: 0 0 0 2px var(--raise), 0 0 0 3px var(--ink); }
+.stepper { display: flex; align-items: center; border: 1px solid var(--rule-strong); border-radius: var(--r-ctl); height: 28px; background: var(--paper); }
+.stepper > * { padding: 0 9px; display: grid; place-items: center; height: 100%; }
+.stepper > * + * { border-left: 1px solid var(--rule); }
+.set-close { position: absolute; right: 12px; top: 12px; }
+
+/* ---------- Start ---------- */
+.start { display: none; position: absolute; inset: 0; background: var(--paper); grid-template-columns: 1fr 1fr; }
+[data-screen="start"] .start { display: grid; }
+[data-screen="start"] .win { display: none; }
+.start-l { padding: 56px 64px; display: flex; flex-direction: column; border-right: 1px solid var(--rule); position: relative;
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 48px 48px; background-position: -1px -1px; }
+.start-l::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 30%, transparent), var(--paper) 78%); pointer-events: none; }
+.start-l > * { position: relative; z-index: 1; }
+.lights-start { display: flex; gap: 8px; margin: -42px 0 0 -50px; }
+.lights-start i { width: 12px; height: 12px; border-radius: 50%; background: var(--rule-strong); }
+.big-mark { margin-top: 160px; display: flex; align-items: flex-end; gap: 22px; }
+.big-mark .sq { width: 96px; height: 96px; background: var(--ink); position: relative; flex: none; }
+.big-mark .sq::after { content: ""; position: absolute; right: -24px; bottom: -24px; width: 48px; height: 48px; background: var(--signal); }
+.big-word { font-size: 104px; line-height: 0.8; letter-spacing: -0.055em; font-weight: 600; margin-left: 30px; }
+.start-l .tag { margin-top: 44px; max-width: 30rem; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
+.start-l .grow { flex: 1; }
+.start-meta { display: flex; gap: 0; border-top: 1px solid var(--ink); font-size: var(--fs-small); color: var(--ink-2); }
+.start-meta > div { padding: 8px 18px 0 0; margin-right: 18px; border-right: 1px solid var(--rule); }
+.start-meta > div:last-child { border-right: 0; }
+.start-meta .num { display: block; color: var(--ink); font-size: 15px; margin-top: 2px; }
+.start-r { padding: 104px 64px 56px; display: flex; flex-direction: column; }
+.start-r h3 { font-size: var(--fs-small); font-weight: 500; color: var(--ink-2); margin: 0 0 8px; display: flex; justify-content: space-between; }
+.start-r h3 .num { color: var(--ink-3); font-weight: 400; }
+.vault { display: grid; grid-template-columns: 16px 1fr auto auto; gap: 14px; align-items: center; height: 56px; border-top: 1px solid var(--rule); padding: 0 8px 0 6px; transition: background var(--t-hover) linear; }
+.vault:last-of-type { border-bottom: 1px solid var(--rule); }
+.vault:hover, .vault.is-hover { background: var(--hover); }
+.vault.on { background: var(--row-sel); }
+.vault .n { font-weight: 500; font-size: 15px; }
+.vault .p { color: var(--ink-3); font-size: var(--fs-small); }
+.vault .num { color: var(--ink-2); text-align: right; }
+.vault .when { color: var(--ink-3); font-size: var(--fs-small); width: 92px; text-align: right; }
+.actions { margin-top: 40px; display: grid; gap: 0; }
+.act-row { display: flex; align-items: center; gap: 12px; height: 44px; border-top: 1px solid var(--rule); padding: 0 8px; transition: background var(--t-hover) linear; }
+.act-row:last-child { border-bottom: 1px solid var(--rule); }
+.act-row:hover { background: var(--hover); }
+.act-row .t { flex: 1; font-size: 14px; }
+.act-row .ic { color: var(--ink-2); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body data-theme="light" data-screen="main">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 3.5h5l1.5 1.5h6.5v8.5h-13z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+    <symbol id="i-chevd" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="8" height="8"/><path d="M10.5 10.5l3.5 3.5"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><rect x="3" y="1.5" width="3" height="3"/><rect x="3" y="11.5" width="3" height="3"/><rect x="10" y="4.5" width="3" height="3"/><path d="M4.5 4.5v7M11.5 7.5c0 3-7 1.5-7 4"/></symbol>
+    <symbol id="i-graph" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="3" height="3"/><rect x="11.5" y="1.5" width="3" height="3"/><rect x="6.5" y="10.5" width="3" height="3"/><path d="M4.5 4.5l2.5 6M11.5 4l-3 6.5M4.5 4h7"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="5" height="5"/><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8M3.4 12.6l1.8-1.8M10.8 5.2l1.8-1.8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8"/><path d="M10.5 5.5v-3h-8v8h3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M1.5 11l4-4 3 3 2-2 4 4"/><rect x="10" y="4.5" width="2" height="2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M7 4.5h-4.5v7H7M9 4.5h4.5v7H9M5 8h6"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="11"/><path d="M1.5 6.5h13M5 1.5v3M11 1.5v3"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 16 16"><path d="M5.5 2l-1 12M11.5 2l-1 12M2.5 5.5h12M1.5 10.5h12"/></symbol>
+    <symbol id="i-person" viewBox="0 0 16 16"><rect x="5" y="1.5" width="6" height="6"/><path d="M2 14.5c0-3.5 2.5-5 6-5s6 1.5 6 5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="5" height="5"/><path d="M8 10.5v4M1.5 8h4M10.5 8h4M8 1.5v4"/></symbol>
+    <symbol id="i-status" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11"/><rect x="6" y="6" width="4" height="4"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 1.5l6.5 12.5h-13z"/><path d="M8 6v4M8 11.5v1"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 16 16"><path d="M2.5 4.5l4 3.5-4 3.5M8 12.5h5.5"/></symbol>
+    <symbol id="i-side" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M5.5 2.5v11"/></symbol>
+    <symbol id="i-sider" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M10.5 2.5v11"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><rect x="2" y="7" width="2" height="2"/><rect x="7" y="7" width="2" height="2"/><rect x="12" y="7" width="2" height="2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><rect x="6.5" y="6.5" width="3" height="3"/></symbol>
+    <symbol id="i-open" viewBox="0 0 16 16"><path d="M1.5 3.5h5l1.5 1.5h6.5v8.5h-13z"/><path d="M8 7v5M5.5 9.5L8 7l2.5 2.5"/></symbol>
+    <symbol id="i-new" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M8 5v6M5 8h6"/></symbol>
+    <symbol id="i-clone" viewBox="0 0 16 16"><path d="M8 2v8M5 7l3 3 3-3M2.5 11.5v2h11v-2"/></symbol>
+    <symbol id="i-split" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M8 2.5v11"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2 3.5h12M4.5 8h7M7 12.5h2"/></symbol>
+    <symbol id="i-target" viewBox="0 0 16 16"><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/><rect x="6" y="6" width="4" height="4"/></symbol>
+  </defs>
+</svg>
+
+<div class="mock" role="toolbar" aria-label="Mockup controls (not part of the design)">
+  <b>Mockup</b>
+  <button data-s="main">Main</button>
+  <button data-s="palette">Palette</button>
+  <button data-s="search">Search</button>
+  <button data-s="graph">Graph</button>
+  <button data-s="git">Git</button>
+  <button data-s="settings">Settings</button>
+  <button data-s="start">Start</button>
+  <b>|</b>
+  <button id="tgl-theme">Light/dark</button>
+  <button id="tgl-legend">Key legends</button>
+  <button id="tgl-scroll">Scroll note</button>
+</div>
+
+<!-- ============================== WINDOW ============================== -->
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i><span class="wm"><span class="wm-mark"></span>Fieldbook</span></div>
+    <nav class="tabs" aria-label="Open notes">
+      <div class="tab" data-t="note"><span class="k num">1</span><span class="t">Plot C: crustose growth, season 3</span><span class="dirty"></span><svg class="i s x"><use href="#i-x"/></svg></div>
+      <div class="tab" data-t="methods"><span class="k num">2</span><span class="t">Caliper calibration</span><svg class="i s x"><use href="#i-x"/></svg></div>
+      <div class="tab" data-t="graph"><span class="k num">3</span><span class="t">Graph: Plot C, depth 2</span><svg class="i s x"><use href="#i-x"/></svg></div>
+      <div class="tab" data-t="diff"><span class="k num">4</span><span class="t">Diff: plot-c-growth.md</span><svg class="i s x"><use href="#i-x"/></svg></div>
+      <div class="tab" data-t="lit"><span class="k num">5</span><span class="t">Growth models, a reading list</span><svg class="i s x"><use href="#i-x"/></svg></div>
+    </nav>
+    <div class="tbar-right">
+      <button class="ibtn" aria-label="Command palette"><svg class="i"><use href="#i-cmd"/></svg><span class="legend">⌘P</span></button>
+      <button class="ibtn" aria-label="Split right"><svg class="i"><use href="#i-split"/></svg><span class="legend">⌘\</span></button>
+      <button class="ibtn" aria-label="Toggle right pane"><svg class="i"><use href="#i-sider"/></svg><span class="legend">⌥⌘B</span></button>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- ======== LEFT ======== -->
+    <aside class="left">
+      <nav class="modes" aria-label="Sidebar">
+        <button class="mode" data-m="files"><svg class="i"><use href="#i-file"/></svg>Files<span class="legend">⇧⌘E</span></button>
+        <button class="mode" data-m="search"><svg class="i"><use href="#i-search"/></svg>Find<span class="legend">⇧⌘F</span></button>
+        <button class="mode" data-m="git"><svg class="i"><use href="#i-branch"/></svg>Git<span class="legend">⇧⌘G</span></button>
+        <button class="mode" data-m="graph"><svg class="i"><use href="#i-graph"/></svg>Map<span class="legend">⇧⌘M</span></button>
+      </nav>
+
+      <!-- Files -->
+      <div class="panel" data-p="files" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <div class="pane-head"><span>Fieldbook</span><span class="grow"></span><span class="cnt"><span class="num">1,412</span> notes</span>
+          <button class="ibtn" aria-label="New note"><svg class="i s"><use href="#i-plus"/></svg><span class="legend">⌘N</span></button>
+          <button class="ibtn" aria-label="Collapse all"><svg class="i s"><use href="#i-filter"/></svg></button></div>
+        <div class="scroll" style="position:relative">
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chev"/></svg><span class="name">Daily</span><span class="num">214</span></div>
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chevd"/></svg><span class="name">Field notes</span><span class="num">38</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Plot A baseline</span></div>
+          <div class="row is-hover" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Plot B shading trial</span></div>
+          <div class="row sel" style="--d:1"><span class="guide" style="left:17px"></span><span class="tile hollow mark" style="left:4px;top:10px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Plot C: crustose growth, season 3</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Plot D control</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Salt spray exposure log</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-image"/></svg><span class="name">quadrat-c4-raking.jpg</span></div>
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chevd"/></svg><span class="name">Methods</span><span class="num">9</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Caliper calibration</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Photo protocol</span></div>
+          <div class="row" style="--d:1"><span class="guide" style="left:17px"></span><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Thallus tracing</span></div>
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chev"/></svg><span class="name">Literature</span><span class="num">146</span></div>
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chev"/></svg><span class="name">Analysis</span><span class="num">27</span></div>
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chev"/></svg><span class="name">Sites</span><span class="num">12</span></div>
+          <div class="row folder" style="--d:0"><svg class="i s ic"><use href="#i-chev"/></svg><span class="name">Attachments</span><span class="num">961</span></div>
+          <div class="row" style="--d:0"><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Index</span></div>
+          <div class="row" style="--d:0"><svg class="i s ic"><use href="#i-file"/></svg><span class="name">Open questions</span></div>
+        </div>
+        <div class="pane-foot"><span>Sorted by name</span><span>indexed in <span class="num">212</span> ms</span></div>
+      </div>
+
+      <!-- Search -->
+      <div class="panel" data-p="search" style="display:none;flex-direction:column;flex:1;min-height:0">
+        <div class="field" style="border-color:var(--ink)"><svg class="i s ic"><use href="#i-search"/></svg><span class="grow">growth rate</span>
+          <span class="toggles"><span title="Match case">Aa</span><span class="on" title="Whole word">W</span><span title="Regular expression">.*</span></span></div>
+        <div class="s-sum"><span><span class="num">38</span> matches in <span class="num">11</span> notes</span><span><span class="num">6.2</span> ms</span></div>
+        <div class="scroll">
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chevd"/></svg>Plot C: crustose growth<span class="path"> Field notes</span><span class="num">7</span></div>
+          <div class="s-hit on"><span class="tile lit"></span><span class="num">14</span><span>mean radial <mark>growth rate</mark> of 0.61 mm/yr, down from 0.74 last season</span></div>
+          <div class="s-hit is-hover"><span class="num">52</span><span>the <mark>growth rate</mark> estimate depends on the √t model holding past day 300</span></div>
+          <div class="s-hit"><span class="num">71</span><span>compare <mark>growth rate</mark> against Plot B shading</span></div>
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chevd"/></svg>Plot B shading trial<span class="path"> Field notes</span><span class="num">5</span></div>
+          <div class="s-hit"><span class="num">9</span><span>shaded thalli show a lower <mark>growth rate</mark> but no change in margin texture</span></div>
+          <div class="s-hit"><span class="num">33</span><span>shading cut <mark>growth rate</mark> by roughly a third in June</span></div>
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chevd"/></svg>Growth models, a reading list<span class="path"> Literature</span><span class="num">4</span></div>
+          <div class="s-hit"><span class="num">3</span><span>square-root and linear <mark>growth rate</mark> models disagree after year two</span></div>
+          <div class="s-hit"><span class="num">27</span><span>great-period <mark>growth rate</mark> is the only usable dating signal</span></div>
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chev"/></svg>Salt spray exposure log<span class="path"> Field notes</span><span class="num">3</span></div>
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chev"/></svg>2026-09-18<span class="path"> Daily</span><span class="num">2</span></div>
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chev"/></svg>Caliper calibration<span class="path"> Methods</span><span class="num">2</span></div>
+          <div class="s-file"><svg class="i s" style="color:var(--ink-3)"><use href="#i-chev"/></svg>Plot D control<span class="path"> Field notes</span><span class="num">2</span></div>
+        </div>
+        <div class="pane-foot"><span>↑↓ move, ↵ open, ⌘↵ open beside</span><span><span class="num">4</span> more notes</span></div>
+      </div>
+
+      <!-- Git -->
+      <div class="panel" data-p="git" style="display:none;flex-direction:column;flex:1;min-height:0">
+        <div class="branch"><svg class="i s" style="color:var(--ink-3)"><use href="#i-branch"/></svg><span class="grow">main</span><span class="num">↑2 ↓0</span><svg class="i s" style="color:var(--ink-3)"><use href="#i-chevd"/></svg></div>
+        <div class="commit">
+          <div class="msg">Record Plot C September radii<br><span class="dim">Body (optional)</span></div>
+          <div class="bar"><span class="count"><span class="meter"><i style="width:58%"></i></span><span class="num">29/50</span></span>
+            <button class="btn primary">Commit 2 files <span class="keys"><kbd>⌘</kbd><kbd>↵</kbd></span></button></div>
+        </div>
+        <div class="g-sec">Staged<span class="num">2</span><span class="grow"></span><span class="act">Unstage all</span></div>
+        <div class="row sel"><span class="tile hollow mark" style="left:4px;top:10px"></span><span class="st">M</span><span class="name">plot-c-growth.md</span><span class="delta num"><span class="p">+14</span> <span class="m">−6</span></span></div>
+        <div class="row"><span class="st a">A</span><span class="name">quadrat-c4-raking.jpg</span><span class="delta num">212 KB</span></div>
+        <div class="g-sec">Changes<span class="num">3</span><span class="grow"></span><span class="act">Stage all</span></div>
+        <div class="row is-hover"><span class="st">M</span><span class="name">caliper-calibration.md</span><span class="delta num"><span class="p">+3</span> <span class="m">−1</span></span></div>
+        <div class="row"><span class="st">M</span><span class="name">daily/2026-12-03.md</span><span class="delta num"><span class="p">+22</span> <span class="m">−0</span></span></div>
+        <div class="row"><span class="st d">D</span><span class="name">scratch/old-fit.md</span><span class="delta num"><span class="m">−48</span></span></div>
+        <div class="g-sec">Stashes<span class="num">0</span></div>
+        <div class="empty"><b>No stashes</b>Stash the unstaged changes with ⌥⌘S to set them aside and keep working.</div>
+        <div style="flex:1"></div>
+        <div class="pane-foot"><span>Last fetch 4 min ago</span><span>status <span class="num">9</span> ms</span></div>
+      </div>
+    </aside>
+
+    <!-- ======== CENTER ======== -->
+    <main class="center">
+      <!-- Note -->
+      <div class="view" data-v="note" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <div class="crumbs"><span>Fieldbook</span><span>/</span><span>Field notes</span><span>/</span><b>Plot C: crustose growth, season 3</b><span class="grow"></span>
+          <span class="seg"><span class="on">Live</span><span>Source</span><span>Read</span></span></div>
+        <div class="doc-wrap">
+          <div class="doc-scroll">
+            <div class="scale" aria-hidden="true"><i class="col" style="left:373px"></i></div>
+            <article class="doc">
+              <h1>Plot C: crustose growth, season 3</h1>
+              <div class="props">
+                <div class="prop"><svg class="i s ic"><use href="#i-status"/></svg><span class="k">status</span><span class="v"><span class="chip status">active</span></span></div>
+                <div class="prop"><svg class="i s ic"><use href="#i-pin"/></svg><span class="k">site</span><span class="v"><span><a href="#">Harrow Point</a>, north shelf</span></span></div>
+                <div class="prop"><svg class="i s ic"><use href="#i-person"/></svg><span class="k">observers</span><span class="v"><a href="#">R. Vance</a><a href="#">T. Imari</a></span></div>
+                <div class="prop"><svg class="i s ic"><use href="#i-cal"/></svg><span class="k">started</span><span class="v"><span class="num" style="font-size:13px">2026-03-14</span></span></div>
+                <div class="prop"><svg class="i s ic"><use href="#i-hash"/></svg><span class="k">tags</span><span class="v"><span class="chip">lichenometry</span><span class="chip">field</span><span class="chip">season-3</span></span></div>
+              </div>
+              <h2>Summary</h2>
+              <p>Plot C holds twelve thalli of a grey crustose lichen on a north-facing granite shelf, measured each quarter since March. Mean radial <span class="sel">growth rate this season is 0.61 mm per year,</span> down from 0.74 last season, which matches the drier summer recorded in the <a href="#" class="is-hover">Salt spray exposure log</a>.</p>
+              <p class="cur" id="curp">The slowdown is concentrated in the four thalli nearest the drip line; see <a href="#">Plot B shading trial</a> for the shading comparison and <a href="#" class="unresolved">Drip line survey</a><span class="caret"></span> for the planned follow-up.</p>
+              <div class="callout"><div class="ct"><svg class="i s"><use href="#i-warn"/></svg>Calibration drift<span class="cnt">checked <span class="num">2026-09-02</span></span></div>
+                <p>The digital caliper read 0.04 mm high against the gauge block in September. Radii from that visit are corrected in the table below; raw values stay in <code>radii_raw.csv</code>.</p></div>
+              <h2>Measurements</h2>
+              <p>Radius is the mean of four traced axes per thallus, in millimeters.</p>
+              <table class="tbl">
+                <thead><tr><th>Thallus</th><th class="r">Mar</th><th class="r">Jun</th><th class="r">Sep</th><th class="r">Δ mm</th><th class="r">mm/yr</th></tr></thead>
+                <tbody>
+                  <tr><td>C-1</td><td class="r">18.42</td><td class="r">18.58</td><td class="r">18.79</td><td class="r">0.37</td><td class="r">0.73</td></tr>
+                  <tr><td>C-2</td><td class="r">11.07</td><td class="r">11.19</td><td class="r">11.33</td><td class="r">0.26</td><td class="r">0.51</td></tr>
+                  <tr><td>C-3</td><td class="r">24.90</td><td class="r">25.06</td><td class="r">25.24</td><td class="r">0.34</td><td class="r">0.67</td></tr>
+                  <tr><td>C-4</td><td class="r">7.81</td><td class="r">7.90</td><td class="r">8.02</td><td class="r">0.21</td><td class="r">0.41</td></tr>
+                  <tr><td>C-5</td><td class="r">15.36</td><td class="r">15.52</td><td class="r">15.71</td><td class="r">0.35</td><td class="r">0.69</td></tr>
+                </tbody>
+                <tfoot><tr><td>Mean, n = 12</td><td class="r">15.21</td><td class="r">15.35</td><td class="r">15.52</td><td class="r">0.31</td><td class="r">0.61</td></tr></tfoot>
+              </table>
+              <div class="caption">Rows C-6 to C-12 folded. Corrected for the September caliper offset.</div>
+              <h3>Fit</h3>
+              <div class="code"><div class="code-head"><span>python</span><span><span class="num">7 lines</span>&nbsp;&nbsp;&nbsp;<svg class="i s" style="vertical-align:-3px"><use href="#i-copy"/></svg></span></div>
+<pre><span class="l"><span class="kw">import</span> numpy <span class="kw">as</span> np</span><span class="l"><span class="kw">from</span> scipy.optimize <span class="kw">import</span> curve_fit</span><span class="l"></span><span class="l"><span class="kw">def</span> <span class="fn">radial</span>(t, r0, k):</span><span class="l">    <span class="kw">return</span> r0 + k * np.sqrt(t)  <span class="cm"># square-root model</span></span><span class="l">params, _ = curve_fit(radial, days, radii, p0=(<span>4.0</span>, <span>0.3</span>))</span><span class="l">print(<span class="str">f"k = {params[1]:.3f} mm/day^0.5"</span>)</span></pre></div>
+              <div class="fig"><div class="ctr"><svg class="i" style="width:28px;height:28px;stroke-width:1"><use href="#i-image"/></svg></div>
+                <div class="meta num"><span>quadrat-c4-raking.jpg</span><span>4032 × 3024</span><span>212 KB</span></div></div>
+              <div class="caption">Quadrat C-4 under raking light, 2026-09-02. Thallus margins traced in the photo protocol.</div>
+              <h2>Open questions</h2>
+              <ul class="tasks">
+                <li class="done"><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="t">Correct September radii for caliper offset</span><span class="num">09-04</span></li>
+                <li class="done"><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="t">Photograph C-4 under raking light</span><span class="num">09-02</span></li>
+                <li><span class="cb"></span><span class="t">Survey the drip line on the north shelf before the first frost</span><span class="num">12-15</span></li>
+                <li><span class="cb"></span><span class="t">Ask <a href="#">T. Imari</a> whether the square-root model holds past day 300</span></li>
+                <li><span class="cb"></span><span class="t">Fold Plot C into the <a href="#">Growth models, a reading list</a> comparison</span></li>
+              </ul>
+              <h2>References</h2>
+              <p><a href="#">Caliper calibration</a>, <a href="#">Thallus tracing</a> and the <a href="#" class="ext">regional climate archive</a>. Tagged <span class="tag">#lichenometry</span> <span class="tag">#field</span>.</p>
+            </article>
+          </div>
+          <div class="ruler" aria-label="Heading ruler">
+            <div class="view" style="top:0;height:262px"></div>
+            <i class="h1" style="top:20px"></i><i class="h2" style="top:96px"></i><i class="h2" style="top:212px"></i><i class="h3" style="top:330px"></i><i class="h2" style="top:520px"></i><i class="h2" style="top:618px"></i>
+            <span class="here" style="top:150px;left:3px"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Graph -->
+      <div class="view" data-v="graph" style="display:none;flex-direction:column;flex:1;min-height:0">
+        <div class="crumbs"><span>Graph</span><span>/</span><b>Plot C: crustose growth, season 3</b><span>, depth 2</span><span class="grow"></span>
+          <span class="seg"><span class="on">Local</span><span>Vault</span></span></div>
+        <div class="graph" id="graph">
+          <svg id="gsvg" aria-label="Link graph"></svg>
+          <div class="g-read"><div>nodes <span class="num">46</span></div><div>links <span class="num">83</span></div><div>depth <span class="num">2</span></div><div>layout <span class="num">38</span> ms</div></div>
+          <div class="g-tip" id="gtip" style="left:0;top:0;display:none"><b>Plot B shading trial</b><div class="kv"><span>links out</span><span class="num">9</span></div><div class="kv"><span>backlinks</span><span class="num">14</span></div><div class="kv"><span>edited</span><span class="num">2026-11-28</span></div></div>
+          <div class="g-scale"><div class="bar"></div><span class="num">48</span> px grid</div>
+          <div class="g-zoom"><span aria-label="Zoom out">−</span><span class="num">100%</span><span aria-label="Zoom in">+</span><span aria-label="Center on note"><svg class="i s"><use href="#i-target"/></svg></span></div>
+        </div>
+      </div>
+
+      <!-- Diff -->
+      <div class="view" data-v="diff" style="display:none;flex-direction:column;flex:1;min-height:0">
+        <div class="crumbs"><span>Diff</span><span>/</span><b>field-notes/plot-c-growth.md</b><span>, staged against HEAD</span><span class="grow"></span>
+          <span style="margin-right:10px;color:var(--ink-3)">hunk <span class="num" style="color:var(--ink)">2</span> of <span class="num">3</span></span><span class="seg"><span class="on">Unified</span><span>Split</span></span></div>
+        <div class="diff">
+          <div class="d-file"><span class="st">M</span><b style="font-weight:500">plot-c-growth.md</b><span class="grow"></span><span class="num p">+14</span><span class="num m">−6</span><span class="d-bars"><i class="p"></i><i class="p"></i><i class="p"></i><i class="m"></i><i></i></span></div>
+          <div class="hunk"><span class="ln2 num">@@ 12,6</span><span class="grow">Summary</span><span class="num">+2 −2</span></div>
+          <div class="dl"><span class="a num">12</span><span class="b num">12</span><span class="s"> </span><span>## Summary</span></div>
+          <div class="dl"><span class="a num">13</span><span class="b num">13</span><span class="s"> </span><span></span></div>
+          <div class="dl m"><span class="a num">14</span><span class="b num"></span><span class="s">−</span><span>Mean radial growth rate this season is <span class="w">0.66</span> mm per year,</span></div>
+          <div class="dl m"><span class="a num">15</span><span class="b num"></span><span class="s">−</span><span>down from 0.74 last season<span class="w">.</span></span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">14</span><span class="s">+</span><span>Mean radial growth rate this season is <span class="w">0.61</span> mm per year,</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">15</span><span class="s">+</span><span>down from 0.74 last season<span class="w">, which matches the drier summer.</span></span></div>
+          <div class="dl"><span class="a num">16</span><span class="b num">16</span><span class="s"> </span><span></span></div>
+          <div class="d-gap">18 unchanged lines</div>
+          <div class="hunk"><span class="ln2 num">@@ 35,9</span><span class="grow">Measurements</span><span class="num">+9 −3</span></div>
+          <div class="dl"><span class="a num">35</span><span class="b num">35</span><span class="s"> </span><span>| Thallus | Mar   | Jun   | Sep   | Δ mm | mm/yr |</span></div>
+          <div class="dl"><span class="a num">36</span><span class="b num">36</span><span class="s"> </span><span>| ------- | ----: | ----: | ----: | ---: | ----: |</span></div>
+          <div class="dl m"><span class="a num">37</span><span class="b num"></span><span class="s">−</span><span>| C-1     | 18.42 | 18.58 | <span class="w">     </span> | <span class="w">    </span> | <span class="w">     </span> |</span></div>
+          <div class="dl m"><span class="a num">38</span><span class="b num"></span><span class="s">−</span><span>| C-2     | 11.07 | 11.19 | <span class="w">     </span> | <span class="w">    </span> | <span class="w">     </span> |</span></div>
+          <div class="dl m"><span class="a num">39</span><span class="b num"></span><span class="s">−</span><span>| C-3     | 24.90 | 25.06 | <span class="w">     </span> | <span class="w">    </span> | <span class="w">     </span> |</span></div>
+          <div class="dl p cur-l"><span class="a num"></span><span class="b num">37</span><span class="s">+</span><span>| C-1     | 18.42 | 18.58 | <span class="w">18.79</span> | <span class="w">0.37</span> | <span class="w"> 0.73</span> |</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">38</span><span class="s">+</span><span>| C-2     | 11.07 | 11.19 | <span class="w">11.33</span> | <span class="w">0.26</span> | <span class="w"> 0.51</span> |</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">39</span><span class="s">+</span><span>| C-3     | 24.90 | 25.06 | <span class="w">25.24</span> | <span class="w">0.34</span> | <span class="w"> 0.67</span> |</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">40</span><span class="s">+</span><span>| C-4     |  7.81 |  7.90 | <span class="w"> 8.02</span> | <span class="w">0.21</span> | <span class="w"> 0.41</span> |</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">41</span><span class="s">+</span><span>| C-5     | 15.36 | 15.52 | <span class="w">15.71</span> | <span class="w">0.35</span> | <span class="w"> 0.69</span> |</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">42</span><span class="s">+</span><span></span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">43</span><span class="s">+</span><span>Rows C-6 to C-12 folded. Corrected for the September caliper offset.</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">44</span><span class="s">+</span><span></span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">45</span><span class="s">+</span><span>![[quadrat-c4-raking.jpg]]</span></div>
+          <div class="dl"><span class="a num">40</span><span class="b num">46</span><span class="s"> </span><span></span></div>
+          <div class="dl"><span class="a num">41</span><span class="b num">47</span><span class="s"> </span><span>### Fit</span></div>
+          <div class="d-gap">22 unchanged lines</div>
+          <div class="hunk"><span class="ln2 num">@@ 64,4</span><span class="grow">Open questions</span><span class="num">+3 −1</span></div>
+          <div class="dl"><span class="a num">64</span><span class="b num">70</span><span class="s"> </span><span>## Open questions</span></div>
+          <div class="dl m"><span class="a num">65</span><span class="b num"></span><span class="s">−</span><span>- [<span class="w"> </span>] Correct September radii for caliper offset</span></div>
+          <div class="dl p"><span class="a num"></span><span class="b num">71</span><span class="s">+</span><span>- [<span class="w">x</span>] Correct September radii for caliper offset</span></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ======== RIGHT ======== -->
+    <aside class="right">
+      <div class="panel" data-p="outline" style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <nav class="modes" style="grid-template-columns:1fr 1fr 1fr"><button class="mode on">Outline</button><button class="mode">Links</button><button class="mode">Tags</button></nav>
+        <div class="pane-head"><span>On this page</span><span class="grow"></span><span class="cnt"><span class="num">6</span> headings</span></div>
+        <div class="ol">
+          <div class="row" style="--d:0"><span class="tick" style="width:14px;background:var(--ink)"></span><span class="name">Plot C: crustose growth, season 3</span></div>
+          <div class="row cur-sec" style="--d:0"><span class="tick" style="width:9px;margin-left:5px;background:var(--ink)"></span><span class="name">Summary</span><span class="tile hollow"></span></div>
+          <div class="row" style="--d:0"><span class="tick" style="width:9px;margin-left:5px"></span><span class="name">Measurements</span></div>
+          <div class="row" style="--d:0"><span class="tick" style="width:5px;margin-left:9px"></span><span class="name" style="padding-left:10px">Fit</span></div>
+          <div class="row" style="--d:0"><span class="tick" style="width:9px;margin-left:5px"></span><span class="name">Open questions</span></div>
+          <div class="row" style="--d:0"><span class="tick" style="width:9px;margin-left:5px"></span><span class="name">References</span></div>
+        </div>
+        <div class="sect"><div class="pane-head"><span>Backlinks</span><span class="grow"></span><span class="num">6</span></div>
+          <div class="bl"><div class="tt"><span>Plot B shading trial</span><span class="num">2</span></div><p>compare against <b>Plot C</b>, the unshaded north shelf</p></div>
+          <div class="bl"><div class="tt"><span>2026-09-02</span><span class="num">1</span></div><p>traced C-4 again for <b>Plot C</b>, caliper read high</p></div>
+          <div class="bl"><div class="tt"><span>Growth models, a reading list</span><span class="num">1</span></div><p>field check: <b>Plot C</b> square-root fit</p></div>
+          <div class="bl" style="border-bottom:0"><div class="tt"><span>Index</span><span class="num">1</span></div><p>Field notes: Plot A to <b>Plot C</b></p></div>
+        </div>
+      </div>
+      <div class="panel" data-p="graphset" style="display:none;flex-direction:column;flex:1;min-height:0">
+        <div class="pane-head" style="height:var(--head);border-bottom:1px solid var(--rule)"><span>Graph settings</span><span class="grow"></span><button class="ibtn" aria-label="Reset"><svg class="i s"><use href="#i-refresh"/></svg></button></div>
+        <div class="spec">
+          <div class="spec-h"><span>Scope</span></div>
+          <div class="spec-row"><span class="k">Depth</span><span class="slider"><span class="ticks"></span><span class="fill" style="width:33%"></span><span class="knob" style="left:33%"></span></span><span class="num">2</span></div>
+          <div class="spec-row"><span class="k">Include attachments</span><span class="sw"></span></div>
+          <div class="spec-row"><span class="k">Include orphans</span><span class="sw"></span></div>
+          <div class="spec-row"><span class="k">Tags as nodes</span><span class="sw on"></span></div>
+          <div class="spec-h"><span>Forces</span><span class="cnt">settles in <span class="num">38</span> ms</span></div>
+          <div class="spec-row"><span class="k">Link distance</span><span class="slider"><span class="ticks"></span><span class="fill" style="width:55%"></span><span class="knob" style="left:55%"></span></span><span class="num">120</span></div>
+          <div class="spec-row"><span class="k">Repel</span><span class="slider"><span class="ticks"></span><span class="fill" style="width:40%"></span><span class="knob" style="left:40%"></span></span><span class="num">0.40</span></div>
+          <div class="spec-row"><span class="k">Center pull</span><span class="slider"><span class="ticks"></span><span class="fill" style="width:20%"></span><span class="knob" style="left:20%"></span></span><span class="num">0.20</span></div>
+          <div class="spec-h"><span>Display</span></div>
+          <div class="spec-row"><span class="k">Node size by links</span><span class="sw on"></span></div>
+          <div class="spec-row"><span class="k">Labels from zoom</span><span class="slider"><span class="ticks"></span><span class="fill" style="width:70%"></span><span class="knob" style="left:70%"></span></span><span class="num">70%</span></div>
+          <div class="spec-row"><span class="k">Grid</span><span class="sw on"></span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="readout" aria-label="Readout">
+    <div class="ro"><svg class="i s"><use href="#i-branch"/></svg><span class="num">main</span><span class="num" style="color:var(--band-2)">↑2</span></div>
+    <div class="ro">Ln <span class="num">18</span> Col <span class="num">142</span></div>
+    <div class="ro">selected <span class="num">38</span></div>
+    <div class="ro grow"></div>
+    <div class="ro r"><span class="num">1,284</span> words</div>
+    <div class="ro r"><span class="num">7,906</span> chars</div>
+    <div class="ro r"><span class="num">11</span> links</div>
+    <div class="ro r" title="Time from the last keystroke to paint">key to paint <span class="lat"><i style="height:4px"></i><i style="height:6px"></i><i style="height:3px"></i><i style="height:5px"></i><i style="height:4px"></i><i style="height:7px"></i></span><span class="num">4</span> ms</div>
+    <div class="ro r">saved <span class="num">0.8</span> s ago</div>
+  </footer>
+
+  <div class="overlay"></div>
+
+  <!-- Palette -->
+  <div class="palette" role="dialog" aria-label="Command palette">
+    <div class="pal-in"><span class="pr">&gt;</span><span class="grow">tog<span class="caret"></span></span><span class="keys"><kbd>esc</kbd></span></div>
+    <div class="pal-scopes"><span class="on">Commands <span class="key">&gt;</span></span><span>Notes <span class="key">/</span></span><span>Headings <span class="key">#</span></span><span>Tags <span class="key">@</span></span><span>Settings <span class="key">,</span></span></div>
+    <div class="pal-list">
+      <div class="pal-group">Recent</div>
+      <div class="pal-row on"><span class="tile lit"></span><span class="t"><u>Tog</u>gle reading view</span><span class="ctx">Editor</span><span class="keys"><kbd>⌘</kbd><kbd>E</kbd></span></div>
+      <div class="pal-row is-hover"><span class="tile"></span><span class="t"><u>Tog</u>gle left sidebar</span><span class="ctx">Window</span><span class="keys"><kbd>⌘</kbd><kbd>B</kbd></span></div>
+      <div class="pal-group">All commands</div>
+      <div class="pal-row"><span class="tile"></span><span class="t"><u>Tog</u>gle source mode</span><span class="ctx">Editor</span><span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>E</kbd></span></div>
+      <div class="pal-row"><span class="tile"></span><span class="t"><u>Tog</u>gle right pane</span><span class="ctx">Window</span><span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>B</kbd></span></div>
+      <div class="pal-row"><span class="tile"></span><span class="t"><u>Tog</u>gle task under cursor</span><span class="ctx">Editor</span><span class="keys"><kbd>⌘</kbd><kbd>L</kbd></span></div>
+      <div class="pal-row"><span class="tile"></span><span class="t"><u>Tog</u>gle fold at cursor</span><span class="ctx">Editor</span><span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>[</kbd></span></div>
+      <div class="pal-row"><span class="tile"></span><span class="t"><u>Tog</u>gle readout strip</span><span class="ctx">Window</span><span class="keys"></span></div>
+      <div class="pal-row"><span class="tile"></span><span class="t"><u>T</u>ake snapsh<u>o</u>t of note and <u>g</u>it stage</span><span class="ctx">Git</span><span class="keys"></span></div>
+    </div>
+    <div class="pal-foot"><span><span class="num">8</span> of <span class="num">412</span> commands</span><span class="grow"></span><span>↑↓ move</span><span>↵ run</span><span>⇥ next scope</span><span><span class="num">1.6</span> ms</span></div>
+  </div>
+
+  <!-- Settings -->
+  <div class="settings" role="dialog" aria-label="Settings">
+    <nav class="set-nav">
+      <div class="field"><svg class="i s ic"><use href="#i-search"/></svg><span class="grow" style="color:var(--ink-3)">Find a setting</span><span class="keys"><kbd>⌘</kbd><kbd>F</kbd></span></div>
+      <div class="grp">Tessera</div>
+      <div class="row"><span class="name">Editor</span><span class="num">24</span></div>
+      <div class="row sel"><span class="tile hollow mark" style="left:5px;top:11px"></span><span class="name">Appearance</span><span class="num">16</span></div>
+      <div class="row is-hover"><span class="name">Files and links</span><span class="num">19</span></div>
+      <div class="row"><span class="name">Hotkeys</span><span class="num">412</span></div>
+      <div class="row"><span class="name">Source control</span><span class="num">11</span></div>
+      <div class="row"><span class="name">Sync</span><span class="num">8</span></div>
+      <div class="row"><span class="name">Graph</span><span class="num">12</span></div>
+      <div class="row"><span class="name">Databases</span><span class="num">7</span></div>
+      <div class="grp">Extensions</div>
+      <div class="row"><span class="name">Core plugins</span><span class="num">21</span></div>
+      <div class="row"><span class="name">Community plugins</span><span class="num">3</span></div>
+      <div class="row"><span class="name">Snippets</span><span class="num">2</span></div>
+      <div class="grp">About</div>
+      <div class="row"><span class="name">Version and updates</span></div>
+    </nav>
+    <div class="set-main">
+      <button class="ibtn set-close" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Appearance</h2>
+      <p class="sub">Changes apply as you make them. <span class="num">2</span> differ from the defaults.</p>
+      <div class="spec">
+        <div class="spec-h"><span>Theme</span></div>
+        <div class="set-row"><div><div class="k">Scheme</div><div class="d">Follow macOS, or fix light or dark.</div></div><span class="seg"><span>Light</span><span>Dark</span><span class="on">System</span></span></div>
+        <div class="set-row"><div><div class="k">Signal color<span class="mod">changed</span></div><div class="d">Marks focus and search hits. Never used for text.</div></div><span class="swatches"><i class="on" style="background:#ffb000"></i><i style="background:#ff5f3a"></i><i style="background:#3dd68c"></i><i style="background:#4cc3ff"></i><i style="background:#c79bff"></i></span></div>
+        <div class="set-row"><div><div class="k">Theme</div><div class="d">Tessera Instrument, or one of 15 installed themes.</div></div><span class="select focus">Tessera Instrument<svg class="i s"><use href="#i-chevd"/></svg></span></div>
+        <div class="spec-h"><span>Type</span></div>
+        <div class="set-row"><div><div class="k">Interface and notes</div><div class="d">One family for both keeps measurements aligned.</div></div><span class="select">Instrument Sans<svg class="i s"><use href="#i-chevd"/></svg></span></div>
+        <div class="set-row"><div><div class="k">Code and figures</div></div><span class="select">Commit Mono<svg class="i s"><use href="#i-chevd"/></svg></span></div>
+        <div class="set-row"><div><div class="k">Note text size<span class="mod">changed</span></div></div><span class="stepper"><span>−</span><span class="num" style="min-width:56px">17 px</span><span>+</span></span></div>
+        <div class="set-row"><div><div class="k">Line width</div><div class="d">Characters per line at the current size.</div></div><span style="display:flex;align-items:center;gap:10px"><span class="slider" style="width:140px"><span class="ticks"></span><span class="fill" style="width:50%"></span><span class="knob" style="left:50%"></span></span><span class="num" style="min-width:64px;text-align:right">72 chars</span></span></div>
+        <div class="spec-h"><span>Instrument</span></div>
+        <div class="set-row"><div><div class="k">Readout strip</div><div class="d">Counts, cursor position and key-to-paint latency at the bottom of the window.</div></div><span class="sw on"></span></div>
+        <div class="set-row"><div><div class="k">Key legends on ⌘ hold</div><div class="d">Hold ⌘ for half a second to label every control with its shortcut.</div></div><span class="sw on"></span></div>
+        <div class="set-row" style="border-bottom:0"><div><div class="k">Heading ruler</div><div class="d">Ticks at the right edge of a note; click one to jump to that heading.</div></div><span class="sw on"></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== START ============================== -->
+<div class="start">
+  <section class="start-l">
+    <div class="lights-start" style="margin:-42px 0 0 -50px"><i></i><i></i><i></i></div>
+    <div class="big-mark"><span class="sq"></span><span class="big-word">tessera</span></div>
+    <p class="tag">Notes in plain Markdown files on this Mac. Open a folder of notes, or start a new one.</p>
+    <div class="grow"></div>
+    <div class="start-meta">
+      <div>Version<span class="num">0.9.4</span></div>
+      <div>Ready in<span class="num">412 ms</span></div>
+      <div>Vaults<span class="num">3</span></div>
+    </div>
+  </section>
+  <section class="start-r">
+    <h3><span>Recent vaults</span><span class="num">↑↓ choose, ↵ open</span></h3>
+    <div class="vault on"><span class="tile lit"></span><div><div class="n">Fieldbook</div><div class="p">~/Documents/Fieldbook</div></div><span class="cnt"><span class="num">1,412</span> notes</span><span class="when">today</span></div>
+    <div class="vault is-hover"><span class="tile"></span><div><div class="n">Thesis drafts</div><div class="p">~/Documents/Thesis drafts</div></div><span class="num">318 notes</span><span class="when">3 days ago</span></div>
+    <div class="vault"><span class="tile"></span><div><div class="n">Kitchen</div><div class="p">~/Notes/Kitchen</div></div><span class="num">96 notes</span><span class="when">2026-10-11</span></div>
+    <div class="actions">
+      <div class="act-row"><svg class="i ic"><use href="#i-open"/></svg><span class="t">Open folder as vault</span><span class="keys"><kbd>⌘</kbd><kbd>O</kbd></span></div>
+      <div class="act-row"><svg class="i ic"><use href="#i-new"/></svg><span class="t">Create vault</span><span class="keys"><kbd>⌘</kbd><kbd>N</kbd></span></div>
+      <div class="act-row"><svg class="i ic"><use href="#i-clone"/></svg><span class="t">Clone vault from Git</span><span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>C</kbd></span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const b = document.body;
+  const q = new URLSearchParams(location.search);
+  if (q.get('theme')) b.dataset.theme = q.get('theme');
+  if (q.get('capture')) b.classList.add('capture');
+  if (q.get('legends')) b.classList.add('legends');
+
+  const CONF = {
+    main:     { left: 'files',  center: 'note',  right: 'outline',  tab: 'note',  mode: 'files' },
+    palette:  { left: 'files',  center: 'note',  right: 'outline',  tab: 'note',  mode: 'files' },
+    search:   { left: 'search', center: 'note',  right: 'outline',  tab: 'note',  mode: 'search' },
+    graph:    { left: 'files',  center: 'graph', right: 'graphset', tab: 'graph', mode: 'graph' },
+    git:      { left: 'git',    center: 'diff',  right: 'outline',  tab: 'diff',  mode: 'git' },
+    settings: { left: 'files',  center: 'note',  right: 'outline',  tab: 'note',  mode: 'files' },
+    start:    { left: 'files',  center: 'note',  right: 'outline',  tab: 'note',  mode: 'files' },
+  };
+  function show(s) {
+    const c = CONF[s] || CONF.main;
+    b.dataset.screen = s;
+    document.querySelectorAll('.left .panel').forEach(p => p.style.display = p.dataset.p === c.left ? 'flex' : 'none');
+    document.querySelectorAll('.right .panel').forEach(p => p.style.display = p.dataset.p === c.right ? 'flex' : 'none');
+    document.querySelectorAll('.center .view').forEach(p => p.style.display = p.dataset.v === c.center ? 'flex' : 'none');
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.t === c.tab));
+    document.querySelectorAll('.left .mode').forEach(m => m.classList.toggle('on', m.dataset.m === c.mode));
+    document.querySelectorAll('.mock [data-s]').forEach(x => x.setAttribute('aria-pressed', x.dataset.s === s));
+    // The cursor tile belongs to whichever surface has focus in this screen.
+    document.getElementById('curp').classList.toggle('cur', s === 'main');
+    if (s === 'search') hitView(); else unhitView();
+    if (s === 'graph') drawGraph();
+  }
+  function hitView() {
+    const p = document.querySelector('.doc .sel');
+    if (p) { p.classList.remove('sel'); p.classList.add('hl'); }
+  }
+  function unhitView() {
+    const p = document.querySelector('.doc .hl');
+    if (p) { p.classList.remove('hl'); p.classList.add('sel'); }
+  }
+  document.querySelectorAll('.mock [data-s]').forEach(x => x.addEventListener('click', () => { history.replaceState(null, '', '#' + x.dataset.s); show(x.dataset.s); }));
+  document.getElementById('tgl-theme').onclick = () => { b.dataset.theme = b.dataset.theme === 'light' ? 'dark' : 'light'; };
+  document.getElementById('tgl-legend').onclick = () => b.classList.toggle('legends');
+  document.getElementById('tgl-scroll').onclick = () => setScroll(!b.hasAttribute('data-scrolled'));
+  function setScroll(on) {
+    if (on) { b.setAttribute('data-scrolled', ''); b.style.setProperty('--scroll', '-1020px'); document.querySelector('.ruler .view').style.top = '470px'; }
+    else { b.removeAttribute('data-scrolled'); document.querySelector('.ruler .view').style.top = '0'; }
+  }
+  if (q.get('scroll')) setScroll(true);
+
+  // Hold Command to reveal key legends.
+  let holdTimer = null;
+  addEventListener('keydown', e => { if (e.key === 'Meta' && !holdTimer) holdTimer = setTimeout(() => b.classList.add('legends'), 500); });
+  addEventListener('keyup', e => { if (e.key === 'Meta') { clearTimeout(holdTimer); holdTimer = null; b.classList.remove('legends'); } });
+
+  // Graph: a seeded force layout, drawn once. Squares, not circles: each note is a tile.
+  let drawn = false;
+  function drawGraph() {
+    if (drawn) return; drawn = true;
+    const svg = document.getElementById('gsvg');
+    const W = svg.clientWidth || 904, H = svg.clientHeight || 770;
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const names = ['Plot C: crustose growth, season 3','Plot B shading trial','Caliper calibration','Salt spray exposure log','Growth models, a reading list','Thallus tracing','Photo protocol','Plot A baseline','Plot D control','Harrow Point','R. Vance','T. Imari','Index','Open questions','2026-09-02','2026-06-11','2026-03-14','#lichenometry','Drip line survey','Square-root model','Great-period growth','Substrate notes','Granite weathering','Frost days 2026','Rainfall archive','2026-12-03','Quadrat layout','Plot E proposal','Gauge block log','Raking light setup','Margin texture','Herbarium list','2026-10-20','#field','Dating by diameter','Season 2 summary','Season 1 summary','Equipment list','Kestrel Bay','North shelf map','Data export','Fit residuals','Bootstrap notes','Shade cloth spec','Lab day 2026-07-08','Site access'];
+    const N = names.length;
+    const nodes = names.map((n, i) => ({ n, x: W/2 + (rnd()-0.5)*W*0.7, y: H/2 + (rnd()-0.5)*H*0.7, vx: 0, vy: 0, deg: 0 }));
+    const links = [];
+    const add = (a, c) => { if (a !== c && !links.some(l => (l[0]===a&&l[1]===c)||(l[0]===c&&l[1]===a))) { links.push([a, c]); nodes[a].deg++; nodes[c].deg++; } };
+    for (let i = 1; i <= 16; i++) add(0, i);
+    for (let i = 17; i < N; i++) { add(i, 1 + Math.floor(rnd()*16)); if (rnd() < 0.55) add(i, 1 + Math.floor(rnd()*(N-1))); }
+    for (let k = 0; k < 14; k++) add(1 + Math.floor(rnd()*16), 1 + Math.floor(rnd()*16));
+    // Range rings: depth 1 on the inner ring, depth 2 on the outer ring near its parent.
+    const cx = W*0.48, cy = H*0.5, R1 = 170, R2 = 315;
+    for (let i = 1; i <= 16; i++) { const t = (i-1)/16*Math.PI*2 - Math.PI/2 + 0.12; nodes[i].t = t; nodes[i].x = cx + Math.cos(t)*R1; nodes[i].y = cy + Math.sin(t)*R1; }
+    const parent = i => { const l = links.find(l => (l[0]===i && l[1]>=1 && l[1]<=16) || (l[1]===i && l[0]>=1 && l[0]<=16)); return l ? (l[0]===i ? l[1] : l[0]) : 1; };
+    const slots = {};
+    for (let i = 17; i < N; i++) { const p = parent(i); slots[p] = (slots[p]||0) + 1; const k = slots[p]; const t = nodes[p].t + (k%2 ? 1 : -1) * Math.ceil(k/2) * 0.11; nodes[i].x = cx + Math.cos(t)*(R2 + (k%3)*18); nodes[i].y = cy + Math.sin(t)*(R2*0.86 + (k%3)*16); }
+    nodes[0].x = cx; nodes[0].y = cy;
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (t, a, p = svg) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+    // Graticule: a 48 px grid and the two range rings, labeled by hop count.
+    const gg = el('g', {});
+    for (let x = 0; x < W; x += 48) el('line', { x1: x+.5, y1: 0, x2: x+.5, y2: H, class: 'grid-line' }, gg);
+    for (let y = 0; y < H; y += 48) el('line', { x1: 0, y1: y+.5, x2: W, y2: y+.5, class: 'grid-line' }, gg);
+    const ax = el('g', { class: 'axis' });
+    el('ellipse', { cx, cy, rx: R1, ry: R1, class: 'ring' }, ax);
+    el('ellipse', { cx, cy, rx: R2, ry: R2*0.86, class: 'ring' }, ax);
+    el('line', { x1: cx, y1: cy - R2*0.86 - 30, x2: cx, y2: cy + R2*0.86 + 30, class: 'ring' }, ax);
+    el('line', { x1: cx - R2 - 30, y1: cy, x2: cx + R2 + 30, y2: cy, class: 'ring' }, ax);
+    const l1 = el('text', { x: cx + R1 + 6, y: cy - 6 }, ax); l1.textContent = '1 hop';
+    const l2 = el('text', { x: cx + R2 + 6, y: cy - 6 }, ax); l2.textContent = '2 hops';
+    const first = new Set(links.filter(l => l[0]===0||l[1]===0).map(l => l[0]===0?l[1]:l[0]));
+    for (const [i, j] of links) {
+      const hot = i===0||j===0; const near = first.has(i)||first.has(j);
+      el('line', { x1: nodes[i].x, y1: nodes[i].y, x2: nodes[j].x, y2: nodes[j].y, class: 'edge' + (hot ? ' hot' : near ? '' : ' dim') });
+    }
+    nodes.forEach((a, i) => {
+      const s = i===0 ? 16 : a.deg >= 6 ? 11 : a.deg >= 3 ? 8 : 6;
+      const cls = i===0 ? 'me' : first.has(i) ? (a.deg>=4 ? 'n1' : 'n0') : '';
+      el('rect', { x: a.x-s/2, y: a.y-s/2, width: s, height: s, class: 'node ' + cls + (i===1 ? ' hov' : '') });
+      if (i===0 || first.has(i)) { const left = i !== 0 && a.x < cx; const t = el('text', { x: left ? a.x - s/2 - 5 : a.x + s/2 + 5, y: a.y + 4, 'text-anchor': left ? 'end' : 'start', class: i===0 ? 'me' : '' }); t.textContent = a.n; }
+      else if (a.deg >= 3) { const left = a.x < cx; const t = el('text', { x: left ? a.x - s/2 - 4 : a.x + s/2 + 4, y: a.y + 4, 'text-anchor': left ? 'end' : 'start', class: 'dim' }); t.textContent = a.n; }
+    });
+    const tip = document.getElementById('gtip');
+    tip.style.display = 'block';
+    tip.style.left = (nodes[1].x + 16) + 'px';
+    tip.style.top = (nodes[1].y - 96) + 'px';
+    tip.querySelector('b').textContent = nodes[1].n;
+  }
+
+  // Number keys 1 to 7 switch screens, as a convenience for the mockup.
+  const order = ['main','palette','search','graph','git','settings','start'];
+  addEventListener('keydown', e => { if (!e.metaKey && e.key >= '1' && e.key <= '7') show(order[+e.key-1]); if (e.key === 't') document.getElementById('tgl-theme').click(); });
+  addEventListener('hashchange', () => show(location.hash.slice(1)));
+  show(q.get('s') || (location.hash || '#main').slice(1));
+})();
+</script>
+</body>
+</html>

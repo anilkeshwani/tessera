@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tessera, editorial direction</title>
+<meta name="viewport" content="width=1480">
+<style>
+/* ------------------------------------------------------------------
+   Tessera editorial direction. Intended faces:
+   Newsreader (SIL OFL 1.1, Production Type) for content and display,
+   the macOS system face (SF Pro) for chrome, JetBrains Mono (OFL, already bundled) for code.
+   The mockup cannot load fonts, so each stack names the intended face first
+   and falls back to Charter, the closest installed serif.
+   ------------------------------------------------------------------ */
+.ed {
+  --serif: "Newsreader", "Charter", "Iowan Old Style", Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* Type scale (px). Content: 13.5 margin, 16 table, 18 body, 20 deck, 27 h2, 46 title. Chrome: 11.5, 12.5, 13.5. */
+  --t-ui-xs: 11.5px; --t-ui-s: 12.5px; --t-ui: 13.5px;
+  --t-margin: 13.5px; --t-body: 18px; --t-deck: 20px; --t-h3: 20px; --t-h2: 27px; --t-title: 46px;
+  --lh-body: 1.65;
+
+  /* Spacing on a 4 px grid, with an 8 px baseline for the page. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+
+  /* Page geometry: text measure, gutter and margin column. */
+  --measure: 640px; --gutter: 48px; --margin-col: 228px;
+
+  /* Radii: almost square. 2 for chips and tiles, 4 for fields and buttons, 6 for floating sheets. */
+  --r-tile: 2px; --r-field: 4px; --r-sheet: 6px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
+  --d-hover: 90ms; --d-ui: 160ms; --d-sheet: 240ms; --d-recede: 600ms;
+}
+
+.ed.light {
+  --paper: #fcfcfa;
+  --paper-raised: #ffffff;
+  --paper-2: #f3f2ee;
+  --ink: #1e1d1b;
+  --ink-2: #4f4c46;
+  --ink-3: #6b675f;
+  --rule: #e3e0d8;
+  --rule-2: #c9c4b9;
+  --accent: #2a3ca6;
+  --accent-tint: rgb(42 60 166 / 0.075);
+  --accent-line: rgb(42 60 166 / 0.38);
+  --select: rgb(42 60 166 / 0.16);
+  --hover: rgb(30 29 27 / 0.045);
+  --mark: #f5e49a;
+  --red: #a3332a;
+  --green: #2b6a3d;
+  --ochre: #8a5800;
+  --ins-bg: #e8f1e9; --ins-word: #c9e2cf;
+  --del-bg: #f8e9e6; --del-word: #f0cbc4;
+  --scrim: rgb(30 29 27 / 0.22);
+  --shadow-sheet: 0 0 0 1px rgb(30 29 27 / 0.08), 0 2px 4px rgb(30 29 27 / 0.04), 0 28px 64px -24px rgb(30 29 27 / 0.38);
+  --syn-kw: #2a3ca6; --syn-str: #2b6a3d; --syn-num: #8a5800; --syn-com: #6b675f; --syn-fn: #7a2f63;
+}
+
+.ed.dark {
+  --paper: #1a1b1f;
+  --paper-raised: #222328;
+  --paper-2: #24252a;
+  --ink: #ebe8e1;
+  --ink-2: #bdb9b0;
+  --ink-3: #a29e95;
+  --rule: #2e2f35;
+  --rule-2: #45464d;
+  --accent: #a3b0ff;
+  --accent-tint: rgb(163 176 255 / 0.09);
+  --accent-line: rgb(163 176 255 / 0.42);
+  --select: rgb(163 176 255 / 0.22);
+  --hover: rgb(235 232 225 / 0.05);
+  --mark: #5a4b14;
+  --red: #f0958b;
+  --green: #8fcb9e;
+  --ochre: #e0b660;
+  --ins-bg: #1f2b23; --ins-word: #2c4634;
+  --del-bg: #2f2121; --del-word: #4d2d2b;
+  --scrim: rgb(0 0 0 / 0.45);
+  --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 0.07), 0 2px 4px rgb(0 0 0 / 0.2), 0 28px 64px -20px rgb(0 0 0 / 0.7);
+  --syn-kw: #a3b0ff; --syn-str: #8fcb9e; --syn-num: #e0b660; --syn-com: #a29e95; --syn-fn: #e3a6d0;
+}
+
+/* ---------- Mockup scaffolding (not part of the design) ---------- */
+html, body { margin: 0; background: #8d8d8d; }
+body { padding: 0 20px 20px; font: 12px/1.3 ui-monospace, Menlo, monospace; }
+.mock-controls {
+  height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+  color: #fff; width: 1440px;
+}
+.mock-controls b { margin-right: 10px; font-weight: 600; opacity: 0.85; }
+.mock-controls button {
+  font: inherit; color: #fff; background: #5d5d5d; border: 1px dashed #c8c8c8; padding: 5px 9px; border-radius: 0; cursor: pointer;
+}
+.mock-controls button[aria-pressed="true"] { background: #fff; color: #000; }
+.mock-controls .sep { width: 14px; }
+
+/* ---------- Frame ---------- */
+#frame {
+  position: relative; width: 1440px; height: 900px; overflow: hidden;
+  background: var(--paper); color: var(--ink);
+  font-family: var(--sans); font-size: var(--t-ui); line-height: 1.4;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  font-feature-settings: "kern", "liga";
+}
+#frame *, #frame *::before, #frame *::after { box-sizing: border-box; }
+#frame ::selection { background: var(--select); }
+:where(#frame button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+#frame :focus { outline: none; }
+:where(#frame) :focus-visible, :where(#frame) .is-focus { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-field); }
+
+.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.ico.s { width: 14px; height: 14px; }
+.ico.xs { width: 10px; height: 10px; stroke-width: 1.5; }
+
+/* The tessera: one square tile, the brand mark, the end mark and the "you are here" marker. */
+.tile { display: inline-block; width: 7px; height: 7px; background: var(--accent); border-radius: 1px; flex: none; }
+.endmark { display: inline-block; width: 9px; height: 9px; background: var(--accent); margin-left: 8px; border-radius: 1px; vertical-align: 0; }
+
+.iconbtn {
+  width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-field); color: var(--ink-3);
+  transition: background-color var(--d-hover) var(--ease-out), color var(--d-hover) var(--ease-out);
+}
+.iconbtn:hover, .iconbtn.is-hover { background: var(--hover); color: var(--ink); }
+
+/* ---------- App shell: one sheet ---------- */
+.app {
+  position: absolute; inset: 0; display: grid;
+  grid-template-columns: var(--sb, 280px) 1fr; grid-template-rows: 1fr 28px;
+}
+.sidebar {
+  grid-row: 1; grid-column: 1; display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid var(--rule);
+}
+.sb-top { height: 52px; display: flex; align-items: center; padding: 0 12px 0 20px; gap: 8px; flex: none; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+.lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.sb-top .grow { flex: 1; }
+
+.vault { padding: 6px 20px 14px; flex: none; }
+.vault-name { font-family: var(--serif); font-style: italic; font-size: 22px; line-height: 1.15; letter-spacing: -0.005em; display: flex; align-items: baseline; gap: 8px; }
+.vault-name .ico { align-self: center; color: var(--ink-3); }
+.vault-meta { margin-top: 4px; font-size: var(--t-ui-s); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.pane-switch { display: flex; gap: 18px; padding: 0 20px; height: 34px; align-items: stretch; border-bottom: 1px solid var(--rule); flex: none; }
+.pane-switch button { position: relative; font-size: var(--t-ui-s); color: var(--ink-3); display: flex; align-items: center; gap: 5px; transition: color var(--d-hover) var(--ease-out); }
+.pane-switch button:hover { color: var(--ink); }
+.pane-switch button.on { color: var(--ink); font-weight: 500; }
+.pane-switch button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ink); }
+.pane-switch .count { font-size: var(--t-ui-xs); color: var(--accent); font-variant-numeric: tabular-nums; }
+.pane-switch .grow { flex: 1; }
+.pane-switch .iconbtn { align-self: center; margin-right: -8px; }
+
+/* Explorer: set as a table of contents */
+.tree { flex: 1; overflow: hidden; padding: 10px 10px 16px; font-family: var(--serif); }
+.row {
+  position: relative; height: 27px; display: flex; align-items: center; gap: 7px;
+  padding: 0 10px 0 calc(16px + var(--d, 0) * 16px); border-radius: var(--r-field);
+  font-size: 15px; color: var(--ink); white-space: nowrap;
+  transition: background-color var(--d-hover) var(--ease-out);
+}
+.row .lbl { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.row:hover, .row.is-hover { background: var(--hover); }
+.row.folder { color: var(--ink-2); font-style: italic; }
+.row.folder .ico { color: var(--ink-3); margin-left: -14px; }
+.row .kind { font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); font-style: normal; }
+.row .n { font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); font-style: normal; font-variant-numeric: tabular-nums; }
+.row.active { background: var(--accent-tint); }
+.row.active::before { content: ""; position: absolute; left: calc(4px + var(--d, 0) * 16px); top: 10px; width: 7px; height: 7px; background: var(--accent); border-radius: 1px; }
+.row.focus-ring { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.guide { position: relative; }
+.guide::before { content: ""; position: absolute; left: calc(14px + var(--d, 0) * 16px); top: 2px; bottom: 2px; width: 1px; background: var(--rule); }
+
+/* Main column */
+.main { grid-row: 1; grid-column: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tabs { height: 52px; flex: none; display: flex; align-items: stretch; padding: 0 8px 0 20px; border-bottom: 1px solid var(--rule); gap: 2px; }
+.tablist { display: flex; align-items: stretch; min-width: 0; flex: 1 1 auto; overflow: hidden; gap: 2px; mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+.tab {
+  position: relative; display: flex; align-items: center; gap: 7px; padding: 0 12px; flex: 0 1 auto; min-width: 96px;
+  font-family: var(--serif); font-size: 15px; color: var(--ink-3); white-space: nowrap; max-width: 230px;
+  transition: color var(--d-hover) var(--ease-out);
+}
+.tab .lbl { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover, .tab.is-hover { color: var(--ink); }
+.tab.on { color: var(--ink); flex-shrink: 0; max-width: none; }
+.tab.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); }
+.tab.pinned { font-style: italic; padding-right: 14px; }
+.tab .x { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 3px; color: var(--ink-3); opacity: 0; margin-right: -6px; transition: opacity var(--d-hover) var(--ease-out); }
+.tab.on .x, .tab:hover .x, .tab.is-hover .x { opacity: 1; }
+.tab .x:hover { background: var(--hover); color: var(--ink); }
+.tab .sub { font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); font-style: normal; }
+.tabs .grow { flex: 1; }
+.tabs .acts { display: flex; align-items: center; gap: 2px; }
+
+.viewbar {
+  height: 40px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 20px 0 32px;
+  font-size: var(--t-ui-s); color: var(--ink-3);
+  transition: opacity var(--d-recede) var(--ease-in-out);
+}
+.crumbs { display: flex; gap: 6px; align-items: center; }
+.crumbs .sep { color: var(--ink-3); }
+.crumbs .here { color: var(--ink-2); }
+.viewbar .grow { flex: 1; }
+.modes { display: flex; gap: 14px; }
+.modes button { color: var(--ink-3); position: relative; }
+.modes button.on { color: var(--ink); }
+.modes button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 1px; background: var(--ink); }
+
+.colophon {
+  grid-row: 2; grid-column: 1 / -1; border-top: 1px solid var(--rule);
+  display: flex; align-items: center; gap: 22px; padding: 0 20px; font-size: var(--t-ui-xs); color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--d-recede) var(--ease-in-out);
+}
+.colophon .grow { flex: 1; }
+.colophon .it { display: flex; align-items: center; gap: 6px; }
+.colophon .ok { width: 6px; height: 6px; background: var(--green); border-radius: 1px; }
+
+/* ---------- The page ---------- */
+.doc { flex: 1; overflow: hidden; position: relative; }
+.page { padding: 28px 0 120px max(40px, calc((100% - var(--measure) - var(--gutter) - var(--margin-col)) / 2 - 24px)); }
+.blk { display: grid; grid-template-columns: var(--measure) var(--margin-col); column-gap: var(--gutter); }
+.blk > .t { min-width: 0; }
+.blk > .m { min-width: 0; height: 0; overflow: visible; font-family: var(--serif); font-size: var(--t-margin); line-height: 1.5; color: var(--ink-2); transition: opacity var(--d-recede) var(--ease-in-out); }
+
+.title { font-family: var(--serif); font-weight: 400; font-size: var(--t-title); line-height: 1.08; letter-spacing: -0.015em; margin: 18px 0 0; text-wrap: balance; }
+.deck { font-family: var(--serif); font-style: italic; font-size: var(--t-deck); line-height: 1.45; color: var(--ink-2); margin: 14px 0 0; text-wrap: pretty; }
+.rule-start { height: 1px; background: var(--rule); margin: 26px 0 26px; }
+
+.prose { font-family: var(--serif); font-size: var(--t-body); line-height: var(--lh-body); color: var(--ink); hanging-punctuation: first; text-wrap: pretty; font-variant-numeric: oldstyle-nums proportional-nums; }
+.prose p { margin: 0 0 18px; }
+.prose h2 { font-weight: 400; font-size: var(--t-h2); line-height: 1.2; letter-spacing: -0.01em; margin: 34px 0 12px; }
+.prose h3 { font-weight: 400; font-style: italic; font-size: var(--t-h3); margin: 28px 0 8px; }
+.wl { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: text-decoration-color var(--d-hover) var(--ease-out); }
+.wl:hover, .wl.is-hover { text-decoration-color: var(--accent); }
+.wl.unresolved { color: var(--ink-2); font-style: italic; text-decoration-style: dotted; text-decoration-color: var(--rule-2); }
+.tag { font-family: var(--sans); font-size: 0.78em; color: var(--accent); font-variant-numeric: normal; }
+.fn { font-family: var(--sans); font-size: 11px; color: var(--accent); vertical-align: super; line-height: 0; margin-left: 1px; font-weight: 600; }
+.sel { background: var(--select); }
+.mk { background: var(--mark); border-radius: 1px; box-shadow: 0 0 0 1px var(--mark); }
+.mk.cur { box-shadow: 0 0 0 1px var(--mark), 0 0 0 2.5px var(--ink); }
+.caret { display: inline-block; width: 1.5px; height: 1.15em; background: var(--accent); vertical-align: -0.2em; margin: 0 -0.75px; }
+
+/* Margin notes */
+.mnote { padding-top: 5px; }
+.mnote .num { font-family: var(--sans); font-size: 11px; color: var(--accent); font-weight: 600; margin-right: 4px; vertical-align: 1px; }
+.mnote.cite { font-family: var(--sans); font-size: var(--t-ui-s); color: var(--ink-3); line-height: 1.45; display: flex; gap: 7px; }
+.mnote.cite .ico { margin-top: 2px; color: var(--ink-3); }
+.mnote.cite a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 2px; }
+.mcap { font-style: italic; }
+.mcap b { font-style: normal; font-weight: 600; font-family: var(--sans); font-size: 12px; color: var(--ink); margin-right: 4px; }
+
+/* Properties, set in the margin beside the title */
+.props { margin-top: 26px; font-family: var(--sans); font-size: var(--t-ui-s); }
+.props .h { font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-2); padding-bottom: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 4px; display: flex; }
+.props .h span { flex: 1; }
+.props dl { margin: 0; display: grid; grid-template-columns: 70px 1fr; row-gap: 0; }
+.props dt { color: var(--ink-3); padding: 4px 0; }
+.props dd { margin: 0; color: var(--ink); padding: 4px 0; font-variant-numeric: tabular-nums; }
+.props dd.hov { background: var(--hover); margin-left: -6px; padding-left: 6px; border-radius: var(--r-tile); }
+.props .status { display: inline-flex; align-items: center; gap: 6px; }
+.props .status i { width: 7px; height: 7px; background: var(--ochre); border-radius: 1px; }
+.props .add { color: var(--ink-3); padding-top: 6px; display: flex; align-items: center; gap: 5px; }
+
+/* Callout: a ruled aside */
+.callout { border-top: 1.5px solid var(--red); border-bottom: 1px solid var(--rule); padding: 12px 0 14px; margin: 26px 0 8px; }
+.callout .ct { font-family: var(--sans); font-size: var(--t-ui-s); font-weight: 600; color: var(--red); display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.callout .ct i { width: 7px; height: 7px; background: var(--red); border-radius: 1px; }
+.callout p { margin: 0; font-size: 17px; line-height: 1.6; }
+
+/* Code */
+.code { position: relative; background: var(--paper-2); border-radius: var(--r-field); padding: 14px 18px 14px 0; margin: 6px 0 24px; font-family: var(--mono); font-size: 13px; line-height: 1.65; font-variant-numeric: normal; display: grid; grid-template-columns: 44px 1fr; }
+.code .ln { color: var(--ink-3); text-align: right; padding-right: 16px; user-select: none; }
+.code pre { margin: 0; font: inherit; white-space: pre; color: var(--ink); }
+.code .lang { position: absolute; top: 8px; right: 12px; font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); }
+.sy-k { color: var(--syn-kw); } .sy-s { color: var(--syn-str); } .sy-n { color: var(--syn-num); } .sy-c { color: var(--syn-com); font-style: italic; } .sy-f { color: var(--syn-fn); }
+
+/* Table */
+.tbl { width: 100%; border-collapse: collapse; margin: 8px 0 26px; font-variant-numeric: lining-nums tabular-nums; }
+.tbl th { font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--ink-2); text-align: left; padding: 9px 12px 8px 0; border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--rule-2); }
+.tbl td { font-size: 16px; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--rule); }
+.tbl .r { text-align: right; }
+.tbl tr:last-child td { border-bottom: 1px solid var(--ink); }
+.neg { color: var(--red); }
+
+/* Tasks */
+.tasks { list-style: none; padding: 0; margin: 0 0 20px; }
+.tasks li { display: flex; gap: 14px; align-items: baseline; margin-bottom: 6px; }
+.box { flex: none; width: 15px; height: 15px; border: 1.25px solid var(--ink-2); border-radius: var(--r-tile); position: relative; top: 2px; display: grid; place-items: center; }
+.box.on { background: var(--ink); border-color: var(--ink); }
+.box.on svg { stroke: var(--paper); width: 11px; height: 11px; stroke-width: 2; fill: none; }
+.tasks li.done .tt { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--rule-2); }
+
+/* Figure */
+.fig { margin: 8px 0 28px; border: 1px solid var(--rule); background: var(--paper-2); height: 300px; border-radius: var(--r-tile); display: grid; place-items: center; overflow: hidden; }
+.fig svg { width: 100%; height: 100%; }
+
+/* ---------- Writing: the chrome recedes ---------- */
+.app.is-writing .sidebar > *, .app.is-writing .tabs .acts, .app.is-writing .tab:not(.on), .app.is-writing .viewbar, .app.is-writing .colophon > * { opacity: 0; transition: opacity var(--d-recede) var(--ease-in-out); }
+.app.is-writing .blk > .m { opacity: 0.4; }
+.app.is-writing .sidebar { border-right-color: transparent; transition: border-color var(--d-recede) var(--ease-in-out); }
+.sidebar > *, .tabs .acts, .tab { transition: opacity var(--d-sheet) var(--ease-out); }
+
+/* ---------- Command palette: an index ---------- */
+.scrim { position: absolute; inset: 0; background: var(--scrim); animation: fade var(--d-sheet) var(--ease-out); }
+.sheet { position: absolute; background: var(--paper-raised); border-radius: var(--r-sheet); box-shadow: var(--shadow-sheet); animation: rise var(--d-sheet) var(--ease-out); }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(-6px); } }
+.palette { left: calc(280px + (1160px - 680px) / 2); top: 104px; width: 680px; }
+.pal-in { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 22px; border-bottom: 1px solid var(--rule); font-family: var(--serif); font-size: 24px; }
+.pal-in .q { color: var(--ink); }
+.pal-in .hint { margin-left: auto; font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); }
+.pal-list { padding: 6px 8px 8px; }
+.pal-group { font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-2); padding: 12px 14px 4px; }
+.pal-row { height: 36px; display: flex; align-items: center; gap: 0; padding: 0 14px 0 28px; border-radius: var(--r-field); position: relative; font-size: 14px; }
+.pal-row:hover, .pal-row.is-hover { background: var(--hover); }
+.pal-row.on { background: var(--accent-tint); }
+.pal-row.on::before { content: ""; position: absolute; left: 12px; top: 14px; width: 7px; height: 7px; background: var(--accent); border-radius: 1px; }
+.pal-row .cat { color: var(--ink-3); margin-right: 6px; }
+.pal-row .nm { color: var(--ink); }
+.pal-row .nm b { color: var(--accent); font-weight: 600; }
+.pal-row .lead { flex: 1; margin: 0 12px; border-bottom: 1px dotted var(--rule-2); transform: translateY(4px); min-width: 24px; }
+.pal-row kbd { font-family: var(--sans); font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.pal-foot { display: flex; gap: 22px; padding: 10px 22px; border-top: 1px solid var(--rule); font-size: var(--t-ui-xs); color: var(--ink-3); }
+.pal-foot kbd { font-family: var(--sans); color: var(--ink-2); margin-right: 5px; }
+
+/* ---------- Search: a concordance ---------- */
+.s-in { margin: 14px 20px 0; display: flex; align-items: center; gap: 10px; border-bottom: 1.5px solid var(--ink); padding: 4px 0 7px; font-family: var(--serif); font-size: 19px; }
+.s-in .ico { color: var(--ink-3); }
+.s-in .grow { flex: 1; }
+.s-opts { display: flex; align-items: center; gap: 4px; margin: 10px 14px 0 14px; font-size: var(--t-ui-s); }
+.chipbtn { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: var(--r-field); color: var(--ink-3); transition: background-color var(--d-hover) var(--ease-out), color var(--d-hover) var(--ease-out); }
+.chipbtn:hover { background: var(--hover); color: var(--ink); }
+.chipbtn.on { color: var(--ink); background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--rule-2); }
+.s-opts .grow { flex: 1; }
+.s-sum { margin: 12px 20px 6px; font-family: var(--serif); font-style: italic; color: var(--ink-2); font-size: 14px; }
+.kwic { padding: 0 8px 0 0; overflow: hidden; display: grid; grid-template-columns: 20px 168px max-content minmax(0, 1fr) 34px; font-family: var(--serif); font-size: 14px; line-height: 1.35; }
+.k-note { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; padding: 14px 0 4px 20px; }
+.k-note .nm { font-size: 15.5px; color: var(--ink); }
+.k-note .path { font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-note .cnt { font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.k-line { display: contents; }
+.k-line > * { padding: 4px 0; border-radius: 0; }
+.k-line .l { mask-image: linear-gradient(90deg, transparent, #000 28px); grid-column: 2; text-align: right; white-space: nowrap; overflow: hidden; direction: rtl; color: var(--ink-2); padding-right: 6px; }
+.k-line .l span { direction: ltr; unicode-bidi: bidi-override; }
+.k-line .w { grid-column: 3; color: var(--ink); font-weight: 600; padding-left: 2px; padding-right: 2px; }
+.k-line .r { grid-column: 4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); padding-left: 6px; }
+.k-line .no { grid-column: 5; font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; padding-top: 6px; }
+.k-line .gut { grid-column: 1; }
+.k-line.on > * { background: var(--accent-tint); }
+.k-line.on .w { background: var(--mark); box-shadow: inset 0 -2px 0 var(--ink); }
+.k-line.on .gut { position: relative; }
+.k-line.on .gut::after { content: ""; position: absolute; left: 8px; top: 10px; width: 7px; height: 7px; background: var(--accent); border-radius: 1px; }
+.k-line.hov > * { background: var(--hover); }
+.k-more { grid-column: 2 / -1; font-family: var(--sans); font-size: var(--t-ui-xs); color: var(--ink-3); padding: 4px 0 2px 2px; }
+
+/* ---------- Graph: an atlas plate ---------- */
+.graph { position: relative; flex: 1; overflow: hidden; }
+.graph > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.g-title { position: absolute; left: 36px; top: 26px; }
+.g-title h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0; letter-spacing: -0.01em; }
+.g-title p { margin: 4px 0 0; font-family: var(--serif); font-style: italic; color: var(--ink-2); font-size: 15px; }
+.g-ctrl { position: absolute; right: 24px; top: 22px; display: flex; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--rule-2); border-radius: var(--r-field); overflow: hidden; font-size: var(--t-ui-s); }
+.seg button { padding: 5px 11px; color: var(--ink-2); }
+.seg button + button { border-left: 1px solid var(--rule-2); }
+.seg button.on { background: var(--ink); color: var(--paper); }
+.g-legend { position: absolute; left: 36px; bottom: 26px; font-size: var(--t-ui-s); color: var(--ink-2); display: grid; grid-template-columns: 18px auto; row-gap: 6px; align-items: center; }
+.g-legend .lh { grid-column: 1 / -1; font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-2); border-bottom: 1px solid var(--rule); padding-bottom: 5px; margin-bottom: 2px; }
+.g-zoom { position: absolute; right: 24px; bottom: 26px; display: flex; flex-direction: column; border: 1px solid var(--rule-2); border-radius: var(--r-field); background: var(--paper); }
+.g-zoom .iconbtn { border-radius: 0; }
+.g-zoom .iconbtn + .iconbtn { border-top: 1px solid var(--rule); }
+.g-scale { position: absolute; right: 70px; bottom: 30px; font-size: var(--t-ui-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* ---------- Git ---------- */
+.git-branch { margin: 14px 20px 0; display: flex; align-items: center; gap: 8px; font-size: var(--t-ui-s); color: var(--ink-2); }
+.git-branch .b { font-family: var(--serif); font-size: 16px; color: var(--ink); }
+.git-branch .grow { flex: 1; }
+.git-branch .ab { font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.btn { height: 28px; padding: 0 11px; border-radius: var(--r-field); font-size: var(--t-ui-s); display: inline-flex; align-items: center; gap: 6px; color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule-2); transition: background-color var(--d-hover) var(--ease-out); }
+.btn:hover, .btn.is-hover { background: var(--hover); }
+.btn.primary { background: var(--ink); color: var(--paper); box-shadow: none; }
+.btn.primary:hover { background: var(--ink-2); }
+.commit { margin: 14px 20px 0; }
+.commit .ta { border: 1px solid var(--rule-2); border-radius: var(--r-field); padding: 9px 11px; min-height: 66px; font-family: var(--serif); font-size: 15px; line-height: 1.4; color: var(--ink); background: var(--paper-raised); }
+.commit .ta .ph { color: var(--ink-3); font-style: italic; }
+.commit .ta.is-focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint), 0 0 0 1px var(--accent); }
+.commit .row2 { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.commit .row2 .note { font-size: var(--t-ui-xs); color: var(--ink-3); flex: 1; }
+.sec { margin: 18px 10px 0; }
+.sec-h { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; font-family: var(--serif); font-style: italic; font-size: 14.5px; color: var(--ink-2); border-bottom: 1px solid var(--rule); margin: 0 10px 4px; }
+.sec-h .n { font-family: var(--sans); font-style: normal; font-size: var(--t-ui-xs); color: var(--ink-3); }
+.sec-h .grow { flex: 1; }
+.empty { padding: 10px 10px 4px; font-size: var(--t-ui-s); color: var(--ink-3); line-height: 1.5; }
+.empty b { font-weight: 500; color: var(--ink-2); }
+.frow { height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 10px; border-radius: var(--r-field); position: relative; transition: background-color var(--d-hover) var(--ease-out); }
+.frow:hover, .frow.is-hover { background: var(--hover); }
+.frow.on { background: var(--accent-tint); }
+.frow .st { width: 14px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.st.M { color: var(--ochre); } .st.A { color: var(--green); } .st.D { color: var(--red); }
+.frow .fn2 { font-family: var(--serif); font-size: 15px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.frow .dir { font-size: var(--t-ui-xs); color: var(--ink-3); white-space: nowrap; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.frow .ra { display: none; gap: 0; }
+.frow.is-hover .ra, .frow:hover .ra { display: flex; }
+.frow .ra .iconbtn { width: 24px; height: 24px; }
+.frow .delta { white-space: nowrap; font-size: var(--t-ui-xs); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.hist { padding: 6px 10px; display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 1px; }
+.hist .msg { font-family: var(--serif); font-size: 14.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist .meta { font-size: var(--t-ui-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
+.hist .hash { font-family: var(--mono); font-size: 11px; color: var(--ink-3); grid-column: 1; margin-bottom: 7px; }
+
+.diffhead { padding: 22px 36px 14px; display: flex; align-items: flex-end; gap: 16px; border-bottom: 1px solid var(--rule); }
+.diffhead h1 { font-family: var(--serif); font-weight: 400; font-size: 26px; letter-spacing: -0.01em; margin: 0; }
+.diffhead .sub { font-family: var(--serif); font-style: italic; color: var(--ink-2); font-size: 14.5px; margin-top: 3px; }
+.diffhead .grow { flex: 1; }
+.diffhead .counts { font-size: var(--t-ui-s); font-variant-numeric: tabular-nums; display: flex; gap: 10px; padding-bottom: 6px; }
+.diffhead .plus { color: var(--green); font-weight: 600; } .diffhead .minus { color: var(--red); font-weight: 600; }
+.diffbody { flex: 1; overflow: hidden; padding: 0 0 0 0; }
+.dgrid { display: grid; grid-template-columns: 800px var(--margin-col); column-gap: 32px; padding-left: 36px; }
+.dlines { font-family: var(--mono); font-size: 12.5px; line-height: 21px; }
+.dl { display: grid; grid-template-columns: 40px 40px 22px 1fr; }
+.dl .o, .dl .n { color: var(--ink-3); text-align: right; padding-right: 10px; font-variant-numeric: tabular-nums; user-select: none; }
+.dl .sg { text-align: center; color: var(--ink-3); }
+.dl .tx { white-space: pre-wrap; padding-right: 16px; color: var(--ink); }
+.dl.add { background: var(--ins-bg); box-shadow: inset 2px 0 0 var(--green); }
+.dl.add .sg { color: var(--green); font-weight: 700; }
+.dl.del { background: var(--del-bg); box-shadow: inset 2px 0 0 var(--red); }
+.dl.del .sg { color: var(--red); font-weight: 700; }
+.dl.del .tx { color: var(--ink); }
+.iw { background: var(--ins-word); border-radius: 2px; }
+.dw { background: var(--del-word); border-radius: 2px; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 70%, transparent); }
+.hunk { display: grid; grid-template-columns: 150px 1fr; align-items: baseline; margin-top: 18px; padding: 6px 0 6px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--paper-2); }
+.hunk .hh { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); padding-left: 10px; }
+.hunk .ctx { font-family: var(--serif); font-style: italic; font-size: 15px; color: var(--ink-2); }
+.dmargin .hm { font-family: var(--serif); font-size: var(--t-margin); color: var(--ink-2); line-height: 1.5; }
+.dmargin .hm .ht { font-style: italic; color: var(--ink); font-size: 14.5px; }
+.dmargin .hm .acts { display: flex; gap: 6px; margin-top: 8px; font-family: var(--sans); }
+.dmargin .hm .btn { height: 26px; font-size: 12px; padding: 0 9px; }
+
+/* ---------- Settings ---------- */
+.settings { left: calc((1440px - 1000px) / 2); top: 74px; width: 1000px; height: 752px; display: grid; grid-template-columns: 232px 1fr; overflow: hidden; }
+.set-nav { border-right: 1px solid var(--rule); padding: 22px 10px; font-family: var(--serif); }
+.set-nav .vh { font-style: italic; color: var(--ink-2); font-size: 14px; padding: 0 14px 8px; }
+.set-nav .vh + .vh, .set-nav .gap { margin-top: 16px; }
+.set-nav a { display: flex; align-items: center; height: 31px; padding: 0 14px 0 28px; border-radius: var(--r-field); font-size: 15.5px; color: var(--ink); position: relative; }
+.set-nav a:hover, .set-nav a.is-hover { background: var(--hover); }
+.set-nav a.on { background: var(--accent-tint); }
+.set-nav a.on::before { content: ""; position: absolute; left: 12px; top: 12px; width: 7px; height: 7px; background: var(--accent); border-radius: 1px; }
+.set-body { padding: 30px 44px 30px 44px; overflow: hidden; position: relative; }
+.set-body .close { position: absolute; right: 14px; top: 14px; }
+.set-body h1 { font-family: var(--serif); font-weight: 400; font-size: 34px; margin: 0; letter-spacing: -0.012em; }
+.set-body .lede { font-family: var(--serif); font-style: italic; font-size: 16.5px; color: var(--ink-2); margin: 6px 0 22px; }
+.specimen { display: grid; grid-template-columns: 1fr 150px; column-gap: 22px; padding: 18px 22px; border: 1px solid var(--rule); border-radius: var(--r-tile); background: var(--paper); }
+.specimen .st1 { font-family: var(--serif); font-size: 24px; line-height: 1.1; letter-spacing: -0.01em; }
+.specimen .sp { font-family: var(--serif); font-size: 14.5px; line-height: 1.6; margin-top: 8px; color: var(--ink); }
+.specimen .sm { font-family: var(--serif); font-size: 12px; font-style: italic; color: var(--ink-2); line-height: 1.45; border-left: 1px solid var(--rule); padding-left: 12px; align-self: start; margin-top: 34px; }
+.grp { margin-top: 18px; }
+.grp-h { font-family: var(--serif); font-style: italic; font-size: 15.5px; color: var(--ink-2); padding-bottom: 6px; border-bottom: 1px solid var(--rule-2); }
+.srow { display: grid; grid-template-columns: 1fr auto; column-gap: 30px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.srow .lb { font-size: 14px; color: var(--ink); font-weight: 500; }
+.srow .ds { font-size: var(--t-ui-s); color: var(--ink-3); margin-top: 2px; line-height: 1.45; }
+.sw { width: 36px; height: 20px; border-radius: 3px; background: var(--rule-2); position: relative; transition: background-color var(--d-ui) var(--ease-out); }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 2px; background: var(--paper-raised); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transition: transform var(--d-ui) var(--ease-out); }
+.sw.on { background: var(--ink); }
+.sw.on::after { transform: translateX(16px); background: var(--paper); }
+.swatches { display: flex; gap: 12px; }
+.swatch { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: var(--t-ui-xs); color: var(--ink-3); }
+.swatch i { width: 22px; height: 22px; border-radius: var(--r-tile); display: block; }
+.swatch.on { color: var(--ink); }
+.swatch.on i { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+.field { min-width: 190px; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 2px 0 2px; border-bottom: 1px solid var(--rule-2); font-family: var(--serif); font-size: 15px; }
+.field .grow { flex: 1; }
+.field .ico { color: var(--ink-3); }
+.slider { display: flex; align-items: center; gap: 12px; font-size: var(--t-ui-s); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.slider .tr { width: 160px; height: 1px; background: var(--rule-2); position: relative; }
+.slider .tr .fill { position: absolute; left: 0; top: -0.5px; height: 2px; background: var(--ink); }
+.slider .tr .th { position: absolute; top: -6px; width: 12px; height: 12px; background: var(--ink); border-radius: 2px; }
+
+/* ---------- Start screen: a title page ---------- */
+.start { position: absolute; inset: 0; display: grid; grid-template-columns: 640px 1fr; }
+.start .lights { position: absolute; left: 20px; top: 20px; }
+.st-left { padding: 196px 0 0 120px; }
+.wordmark { font-family: var(--serif); font-weight: 400; font-size: 112px; line-height: 0.95; letter-spacing: -0.03em; margin: 0; display: flex; align-items: baseline; }
+.wordmark .endmark { width: 18px; height: 18px; margin-left: 12px; border-radius: 2px; }
+.st-tag { font-family: var(--serif); font-style: italic; font-size: 23px; line-height: 1.4; color: var(--ink-2); margin: 22px 0 0; max-width: 430px; }
+.st-acts { margin-top: 64px; display: flex; flex-direction: column; gap: 2px; width: 380px; }
+.st-act { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; margin-left: -12px; border-radius: var(--r-field); font-size: 15px; color: var(--ink); transition: background-color var(--d-hover) var(--ease-out); }
+.st-act:hover, .st-act.is-hover { background: var(--hover); }
+.st-act .ico { color: var(--ink-2); }
+.st-act .lead { flex: 1; border-bottom: 1px dotted var(--rule-2); transform: translateY(4px); margin: 0 4px; }
+.st-act kbd { font-family: var(--sans); font-size: 12px; color: var(--ink-2); letter-spacing: 0.04em; }
+.st-act.primary { font-weight: 600; }
+.st-right { padding: 214px 120px 0 40px; }
+.st-right .h { font-family: var(--serif); font-style: italic; font-size: 16px; color: var(--ink-2); padding-bottom: 8px; border-bottom: 1.5px solid var(--ink); display: flex; }
+.st-right .h span { flex: 1; }
+.vrow { display: grid; grid-template-columns: 22px 1fr auto; align-items: baseline; padding: 14px 0 13px; border-bottom: 1px solid var(--rule); position: relative; }
+.vrow .nm { font-family: var(--serif); font-size: 23px; line-height: 1.2; color: var(--ink); grid-column: 2; }
+.vrow .pth { grid-column: 2; font-size: var(--t-ui-s); color: var(--ink-3); margin-top: 3px; }
+.vrow .when { grid-column: 3; grid-row: 1; font-size: var(--t-ui-s); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.vrow .facts { grid-column: 3; grid-row: 2; font-size: var(--t-ui-xs); color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; }
+.vrow:hover, .vrow.is-hover { background: linear-gradient(var(--hover), var(--hover)); }
+.vrow.is-hover::before, .vrow:hover::before { content: ""; position: absolute; left: 4px; top: 25px; width: 7px; height: 7px; background: var(--accent); border-radius: 1px; }
+.st-foot { position: absolute; left: 120px; right: 120px; bottom: 34px; display: flex; gap: 26px; font-size: var(--t-ui-s); color: var(--ink-3); border-top: 1px solid var(--rule); padding-top: 14px; }
+.st-foot .grow { flex: 1; }
+.st-foot a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ed * { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
+</style>
+</head>
+<body>
+<div class="mock-controls" id="controls" aria-label="Mockup controls, not part of the design">
+  <b>Mockup controls</b>
+  <span id="screens"></span>
+  <span class="sep"></span>
+  <button id="themeBtn" type="button">Theme: light</button>
+  <button id="writeBtn" type="button" aria-pressed="false">Typing (chrome recedes)</button>
+</div>
+<div id="frame" class="ed light"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-sidebar" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2 13.5 13.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 10 10"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 10 10"><path d="M3.75 2.5 6.25 5 3.75 7.5"/></symbol>
+    <symbol id="i-split" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8 3v10"/></symbol>
+    <symbol id="i-newnote" viewBox="0 0 16 16"><path d="M9 2.5H4.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V6"/><path d="M8 6.5h4.5M10.25 4.25v4.5" /></symbol>
+    <symbol id="i-sort" viewBox="0 0 16 16"><path d="M4 3.5v9M2 10.5l2 2 2-2M10 4.5h4M10 8h3M10 11.5h2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.5 4 5.5 8l4 4"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 16 16"><path d="M6.5 4l4 4-4 4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="11" cy="5.5" r="1.5"/><path d="M5 5.5v5M11 7c0 2.5-6 2-6 3.5"/></symbol>
+    <symbol id="i-revert" viewBox="0 0 16 16"><path d="M4 6h5.5a3 3 0 0 1 0 6H7"/><path d="M6 4 4 6l2 2"/></symbol>
+    <symbol id="i-open" viewBox="0 0 16 16"><path d="M2.5 5V4a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1V6"/><path d="M2 6.5h12l-1.2 6a1 1 0 0 1-1 .8H4.2a1 1 0 0 1-1-.8z"/></symbol>
+    <symbol id="i-clone" viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><path d="M4.5 5.5v5"/><path d="M8.5 8h5M11 5.5 13.5 8 11 10.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.75v1.7M8 12.55v1.7M14.25 8h-1.7M3.45 8h-1.7M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2M12.4 12.4l-1.2-1.2M4.8 4.8 3.6 3.6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.5l4.5-5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.5 8h9"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></symbol>
+    <symbol id="i-pull" viewBox="0 0 16 16"><path d="M8 3v8M4.5 7.5 8 11l3.5-3.5M3.5 13.5h9"/></symbol>
+    <symbol id="i-push" viewBox="0 0 16 16"><path d="M8 13V5M4.5 8.5 8 5l3.5 3.5M3.5 2.5h9"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5 4 2.5 6.5 5 9"/><path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 16 16"><path d="M3 3.5h4a1.5 1.5 0 0 1 1 .5 1.5 1.5 0 0 1 1-.5h4v9H9a1 1 0 0 0-1 1 1 1 0 0 0-1-1H3z"/></symbol>
+  </defs>
+</svg>
+
+<script>
+const I = (id, cls = '') => `<svg class="ico ${cls}"><use href="#i-${id}"/></svg>`;
+const SCREENS = [
+  ['main', 'a Main'], ['main-scrolled', 'a2 Main, scrolled'], ['main-end', 'a3 Main, end'], ['palette', 'b Palette'], ['search', 'c Search'],
+  ['graph', 'd Graph'], ['git', 'e Git diff'], ['settings', 'f Settings'], ['start', 'g Start'],
+];
+const params = new URLSearchParams(location.search);
+let state = { screen: params.get('screen') || 'main', theme: params.get('theme') || 'light', writing: params.get('writing') === '1' };
+
+/* ---------------- Shared pieces ---------------- */
+function sbTop() {
+  return `<div class="sb-top"><div class="lights"><i></i><i></i><i></i></div><div class="grow"></div>
+    <button class="iconbtn" aria-label="New note">${I('newnote')}</button>
+    <button class="iconbtn" aria-label="Hide sidebar">${I('sidebar')}</button></div>
+    <div class="vault"><div class="vault-name">Saltmarsh notebook ${I('chev-d', 'xs')}</div>
+    <div class="vault-meta">312 notes, synced 4 minutes ago</div></div>`;
+}
+function paneSwitch(on) {
+  const items = [['files', 'Files'], ['search', 'Search'], ['bookmarks', 'Bookmarks'], ['git', 'Git']];
+  return `<nav class="pane-switch">${items.map(([k, l]) =>
+    `<button class="${k === on ? 'on' : ''}">${l}${k === 'git' ? ' <span class="count">3</span>' : ''}</button>`).join('')}
+    </nav>`;
+}
+function filesPane() {
+  const R = (d, label, o = {}) => `<div class="row ${o.cls || ''}" style="--d:${d}">${o.folder ? I(o.open ? 'chev-d' : 'chev-r', 'xs') : ''}<span class="lbl">${label}</span>${o.kind ? `<span class="kind">${o.kind}</span>` : ''}${o.n ? `<span class="n">${o.n}</span>` : ''}</div>`;
+  return `${paneSwitch('files')}<div class="tree">
+    ${R(0, 'Field season 3', { folder: 1, open: 1, cls: 'folder', n: 6 })}
+    <div class="guide" style="--d:0">
+      ${R(1, 'Lichen transects at Harrow Point', { cls: 'active' })}
+      ${R(1, 'Station map')}
+      ${R(1, 'Storm log, November')}
+      ${R(1, 'Calibration notes', { cls: 'is-hover' })}
+      ${R(1, 'Season plan', { kind: 'canvas' })}
+      ${R(1, 'Day sheets', { folder: 1, cls: 'folder', n: 23 })}
+    </div>
+    ${R(0, 'Species', { folder: 1, open: 1, cls: 'folder', n: 5 })}
+    <div class="guide" style="--d:0">
+      ${R(1, 'Xanthoria parietina')}
+      ${R(1, 'Lecanora muralis')}
+      ${R(1, 'Ramalina siliquosa')}
+      ${R(1, 'Ochrolechia parella')}
+      ${R(1, 'Verrucaria maura')}
+    </div>
+    ${R(0, 'Models', { folder: 1, open: 1, cls: 'folder', n: 4 })}
+    <div class="guide" style="--d:0">
+      ${R(1, 'Xanthoria growth model')}
+      ${R(1, 'Radius to age conversion')}
+      ${R(1, 'Storm exposure index')}
+      ${R(1, 'Station register', { kind: 'database' })}
+    </div>
+    ${R(0, 'Daily', { folder: 1, open: 1, cls: 'folder', n: 41 })}
+    <div class="guide" style="--d:0">
+      ${R(1, '2026-11-19')}
+      ${R(1, '2026-11-18')}
+      ${R(1, '2026-11-17')}
+      ${R(1, '2026-11-14')}
+    </div>
+    ${R(0, 'Literature', { folder: 1, cls: 'folder', n: 58 })}
+    ${R(0, 'Methods', { folder: 1, cls: 'folder', n: 12 })}
+    ${R(0, 'Attachments', { folder: 1, cls: 'folder', n: 140 })}
+    ${R(0, 'Open questions')}
+    ${R(0, 'Reading list')}
+  </div>`;
+}
+function tabs(active, extra) {
+  const T = (label, o = {}) => `<div class="tab ${o.on ? 'on' : ''} ${o.cls || ''}">${o.pinned ? '<span class="tile"></span>' : ''}<span class="lbl">${label}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}${o.pinned ? '' : `<button class="x" aria-label="Close">${I('x', 's')}</button>`}</div>`;
+  const list = extra || [
+    ['Open questions', { pinned: 1, cls: 'pinned' }],
+    ['Lichen transects at Harrow Point', {}],
+    ['Xanthoria growth model', { cls: 'is-hover' }],
+    ['2026-11-19', {}],
+    ['Station register', { sub: 'database' }],
+    ['Season plan', { sub: 'canvas' }],
+  ];
+  return `<div class="tabs"><div class="tablist">${list.map(([l, o]) => T(l, { ...o, on: l === active })).join('')}</div>
+    <div class="acts">
+    <button class="iconbtn" aria-label="Split">${I('split')}</button>
+    <button class="iconbtn" aria-label="More">${I('more')}</button></div></div>`;
+}
+function viewbar(crumbs, right = '') {
+  return `<div class="viewbar"><button class="iconbtn" aria-label="Back">${I('back')}</button><button class="iconbtn" aria-label="Forward" style="margin-left:-16px">${I('fwd')}</button>
+    <div class="crumbs">${crumbs}</div><span class="grow"></span>${right}</div>`;
+}
+const noteViewbar = () => viewbar(`<span>Field season 3</span><span class="sep">/</span><span class="here">Lichen transects at Harrow Point</span>`,
+  `<div class="modes"><button class="on">Live preview</button><button>Reading</button><button>Source</button></div><span>11 min read</span>`);
+function colophon() {
+  return `<footer class="colophon"><span class="it"><span class="ok"></span>Saved</span><span>1,842 words</span><span>Line 14, column 22</span>
+    <span class="grow"></span><span class="it">${I('link', 's')}6 backlinks</span><span class="it">${I('branch', 's')}main, 3 changed</span><span>Synced 4 minutes ago</span></footer>`;
+}
+
+/* ---------------- The note ---------------- */
+function rosette() {
+  // A drawn plate: lobed rosettes, the subject of the notebook.
+  let s = '';
+  const lobes = (cx, cy, r, n, rot) => {
+    let d = '';
+    for (let i = 0; i <= n * 8; i++) {
+      const a = (i / (n * 8)) * Math.PI * 2 + rot;
+      const rr = r * (1 + 0.09 * Math.sin(a * n) + 0.03 * Math.sin(a * n * 3.1));
+      d += (i ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(1) + ' ' + (cy + rr * Math.sin(a)).toFixed(1);
+    }
+    return d + 'Z';
+  };
+  const ros = (cx, cy, r, n) => {
+    for (let k = 0; k < 4; k++) s += `<path d="${lobes(cx, cy, r * (1 - k * 0.22), n, k * 0.3)}" fill="none" stroke="var(--ink-2)" stroke-width="${k ? 0.6 : 1}" opacity="${1 - k * 0.18}"/>`;
+    for (let k = 0; k < 7; k++) { const a = k * 0.9 + 0.4; s += `<circle cx="${cx + r * 0.25 * Math.cos(a)}" cy="${cy + r * 0.25 * Math.sin(a)}" r="${2 + (k % 3)}" fill="none" stroke="var(--ink-2)" stroke-width=".8"/>`; }
+  };
+  ros(200, 150, 92, 11); ros(470, 112, 50, 9); ros(540, 222, 34, 8);
+  s += `<path d="M200 150 L292 150" stroke="var(--accent)" stroke-width="1.25"/><path d="M292 144v12M200 144v12" stroke="var(--accent)" stroke-width="1.25"/>`;
+  s += `<text x="308" y="154" text-anchor="start" font-family="var(--sans)" font-size="11" fill="var(--accent)">r = 23.9 mm</text>`;
+  return `<svg viewBox="0 0 640 300" preserveAspectRatio="xMidYMid meet">${s}</svg>`;
+}
+function note(opts = {}) {
+  const hi = (t, cur) => opts.marks ? `<span class="mk ${cur ? 'cur' : ''}">${t}</span>` : t;
+  return `<div class="doc"><div class="page" style="${opts.scroll ? `transform:translateY(-${opts.scroll}px)` : ''}">
+  <div class="blk"><div class="t">
+    <h1 class="title">Lichen transects at Harrow Point</h1>
+    <p class="deck">Third season of radius measurements on the north and south granite faces, and a first count of what the November storms took.</p>
+  </div><div class="m">
+    <div class="props"><div class="h"><span>Properties</span></div><dl>
+      <dt>Created</dt><dd>2026-11-19</dd>
+      <dt>Site</dt><dd class="hov">Harrow Point, north cove</dd>
+      <dt>Stations</dt><dd>42</dd>
+      <dt>Status</dt><dd><span class="status"><i></i>Drafting</span></dd>
+      <dt>Tags</dt><dd><span class="tag">#lichen</span> <span class="tag">#season-3</span></dd>
+      <dt>Related</dt><dd><a class="wl">Station map</a>, <a class="wl">Storm log</a></dd>
+    </dl><div class="add">${I('plus', 's')}Add property</div></div>
+  </div></div>
+  <div class="blk"><div class="t"><div class="rule-start"></div></div><div class="m"></div></div>
+
+  <div class="blk prose"><div class="t"><p>We returned to the forty-two stations on <a class="wl">the Harrow Point grid</a> on the morning of the 17th, two days after the last of the gales. The question this season is narrow: when a thallus loses its outer rim to abrasion, does it regrow from the damaged edge or start again from the center?<span class="fn">1</span> Last year's figures in <a class="wl is-hover">Xanthoria growth model</a> assume steady radial growth and have no term for loss.</p></div>
+  <div class="m"><div class="mnote" style="padding-top:124px"><span class="num">1</span>Calipers were zeroed against the brass reference block each morning; drift never passed 0.02 mm.</div></div></div>
+
+  <div class="blk prose"><div class="t"><p>The answer matters for dating. If loss resets the clock, every ${hi('storm-damaged')} rosette on the south face reads younger than the rock it sits on, and the <a class="wl unresolved">Radius to age curve</a> needs a correction we have not written yet.</p></div>
+  <div class="m"><div class="mnote cite" style="padding-top:44px">${I('link', 's')}<span>This paragraph is cited in <a>Storm exposure index</a> and 2 other notes.</span></div></div></div>
+
+  <div class="blk prose"><div class="t"><h2>Method</h2>
+    <p>Each station is a 20 by 20 cm quadrat marked with two stainless pins. We photograph it square-on, trace every rosette wider than 4 mm and record the <span class="sel">longest radius from the center of the apothecial cluster to a lobe tip</span>. ${hi('Storm damage', true)} is scored 0 to 3 with the scale in <a class="wl">Calibration notes</a>.</p></div><div class="m"></div></div>
+
+  <div class="blk prose"><div class="t"><div class="callout"><div class="ct"><i></i>Stations 31 to 36 are gone</div>
+    <p>The pins at the foot of the south face were under shingle after the surge on 15 November. Treat those rows as missing in every model run; a zero would drag the mean down.</p></div></div><div class="m"></div></div>
+
+  <div class="blk prose"><div class="t"><h2>Measurements</h2>
+    <table class="tbl"><thead><tr><th>Face</th><th class="r">Stations</th><th class="r">Mean radius, mm</th><th class="r">Change since 2025</th><th class="r">Damaged</th></tr></thead>
+    <tbody><tr><td>North</td><td class="r">18</td><td class="r">23.4</td><td class="r">+1.9</td><td class="r">2</td></tr>
+    <tr><td>South</td><td class="r">18</td><td class="r">17.8</td><td class="r neg">&minus;0.6</td><td class="r">9</td></tr>
+    <tr><td>Ledge</td><td class="r">6</td><td class="r">12.1</td><td class="r">+0.8</td><td class="r">1</td></tr></tbody></table></div>
+  <div class="m"><div class="mnote mcap" style="padding-top:80px"><b>Table 1</b>Mean thallus radius by face. South face means leave out stations 31 to 36.</div></div></div>
+
+  <div class="blk prose"><div class="t"><p>Damaged rosettes are excluded from the growth figure, so the south face average is a floor:</p>
+    <div class="code"><span class="lang">python</span><div class="ln">1<br>2<br>3<br>4<br>5</div><pre><span class="sy-k">def</span> <span class="sy-f">annual_growth</span>(r_now, r_prev, damage):
+    <span class="sy-s">"""Radius change in mm per year, ignoring scored loss."""</span>
+    <span class="sy-k">if</span> damage &gt;= <span class="sy-n">2</span>:
+        <span class="sy-k">return</span> <span class="sy-k">None</span>  <span class="sy-c"># abraded rim, see Storm log</span>
+    <span class="sy-k">return</span> round(r_now - r_prev, <span class="sy-n">2</span>)</pre></div></div><div class="m"></div></div>
+
+  <div class="blk prose"><div class="t"><div class="fig">${rosette()}</div></div>
+  <div class="m"><div class="mnote mcap" style="padding-top:200px"><b>Plate 2</b>Rosettes at station 14, traced from the photograph of 18 November. The blue bar is the recorded radius.</div></div></div>
+
+  <div class="blk prose"><div class="t"><h2>Next</h2>
+    <ul class="tasks">
+      <li class="done"><span class="box on"><svg viewBox="0 0 12 12"><use href="#i-check"/></svg></span><span class="tt">Re-pin stations 31 to 36 above the shingle line</span></li>
+      <li class="done"><span class="box on"><svg viewBox="0 0 12 12"><use href="#i-check"/></svg></span><span class="tt">File the abrasion photographs in <a class="wl">Storm log, November</a></span></li>
+      <li><span class="box"></span><span class="tt">Add a loss term to <a class="wl">Xanthoria growth model</a></span></li>
+      <li><span class="box"></span><span class="tt">Recount <i>Ramalina</i> at the ledge stations before the spring tide on 2026-12-14</span></li>
+    </ul>
+    <p>If the recount agrees with the photographs, the regrowth question can be answered from this season alone. If it does not, we wait for the spring visit.${opts.caret ? '<span class="caret"></span>' : ''}<span class="endmark" aria-hidden="true"></span></p></div><div class="m"></div></div>
+  </div></div>`;
+}
+
+/* ---------------- Screens ---------------- */
+function shell({ sb = 280, sidebar, main, writing }) {
+  return `<div class="app ${writing ? 'is-writing' : ''}" style="--sb:${sb}px"><aside class="sidebar">${sbTop()}${sidebar}</aside>
+    <main class="main">${main}</main>${colophon()}</div>`;
+}
+const S = {};
+S.main = () => shell({ sidebar: filesPane(), main: tabs('Lichen transects at Harrow Point') + noteViewbar() + note({ caret: state.writing }), writing: state.writing });
+S['main-scrolled'] = () => shell({ sidebar: filesPane(), main: tabs('Lichen transects at Harrow Point') + noteViewbar() + note({ scroll: 760 }), writing: state.writing });
+
+S['main-end'] = () => shell({ sidebar: filesPane(), main: tabs('Lichen transects at Harrow Point') + noteViewbar() + note({ scroll: 1 }).replace('<div class="page"', '<div class="page" data-end') });
+
+S.palette = () => S.main() + `<div class="scrim"></div><div class="sheet palette" role="dialog" aria-label="Command palette">
+  <div class="pal-in"><span class="q">open</span><span class="caret" style="height:26px"></span><span class="hint">Commands</span></div>
+  <div class="pal-list">
+    <div class="pal-group">Recently used</div>
+    <div class="pal-row on"><span class="cat">Daily notes:</span><span class="nm"><b>Open</b> today's note</span><span class="lead"></span><kbd>&#8984; D</kbd></div>
+    <div class="pal-row"><span class="cat">Graph:</span><span class="nm"><b>Open</b> local graph</span><span class="lead"></span><kbd>&#8997; &#8984; G</kbd></div>
+    <div class="pal-group">Commands</div>
+    <div class="pal-row is-hover"><span class="cat">Files:</span><span class="nm"><b>Open</b> in new window</span><span class="lead"></span><kbd>&#8679; &#8984; N</kbd></div>
+    <div class="pal-row"><span class="cat">Files:</span><span class="nm"><b>Open</b> to the right</span><span class="lead"></span><kbd>&#8984; &#8629;</kbd></div>
+    <div class="pal-row"><span class="cat">Git:</span><span class="nm"><b>Open</b> changes for this note</span><span class="lead"></span><kbd>&#8963; &#8679; G</kbd></div>
+    <div class="pal-row"><span class="cat">Search:</span><span class="nm"><b>Open</b> search in this folder</span><span class="lead"></span><kbd>&#8679; &#8984; F</kbd></div>
+    <div class="pal-row"><span class="cat">Themes:</span><span class="nm"><b>Op</b>e<b>n</b> themes folder</span><span class="lead"></span><kbd>None</kbd></div>
+    <div class="pal-row"><span class="cat">Workspace:</span><span class="nm"><b>Open</b> saved layout</span><span class="lead"></span><kbd>&#8984; K &nbsp;L</kbd></div>
+  </div>
+  <div class="pal-foot"><span><kbd>&#8629;</kbd>Run</span><span><kbd>&#8593; &#8595;</kbd>Move</span><span><kbd>&#8984; &#8629;</kbd>Keep open</span><span style="flex:1"></span><span>8 of 214 commands</span></div>
+</div>`;
+
+S.search = () => {
+  const L = (l, w, r, no, cls = '') => `<div class="k-line ${cls}"><span class="gut"></span><span class="l"><span>${l}</span></span><span class="w">${w}</span><span class="r">${r}</span><span class="no">${no}</span></div>`;
+  const N = (nm, path, cnt) => `<div class="k-note"><span class="nm">${nm}</span><span class="path">${path}</span><span class="cnt">${cnt}</span></div>`;
+  const pane = `${paneSwitch('search')}
+    <div class="s-in">${I('search')}<span>storm damage</span><span class="caret"></span><span class="grow"></span><button class="iconbtn" aria-label="Clear" style="width:22px;height:22px">${I('x', 's')}</button></div>
+    <div class="s-opts"><button class="chipbtn">Match case</button><button class="chipbtn on">Whole words</button><button class="chipbtn">Regex</button><span class="grow"></span><button class="chipbtn">Relevance ${I('chev-d', 'xs')}</button></div>
+    <div class="s-sum">31 matches in 9 notes</div>
+    <div class="kwic">
+      ${N('Lichen transects at Harrow Point', 'Field season 3', '6')}
+      ${L('to a lobe tip.', 'Storm damage', 'is scored 0 to 3 with the scale in Calibration', '24', 'on')}
+      ${L('If loss resets the clock, every', 'storm-damaged', 'rosette on the south face reads younger', '19')}
+      ${L('the south face average excludes', 'storm damage', 'so the mean is only a floor', '61')}
+      <div class="k-more">3 more in this note</div>
+      ${N('Storm log, November', 'Field season 3', '11')}
+      ${L('15 November, high water 06:40.', 'Storm damage', 'heaviest at the foot of the south face', '8', 'hov')}
+      ${L('shingle moved about two meters;', 'storm damage', 'to pins 31 to 36, all buried', '12')}
+      ${L('compare with 2024, when', 'storm damage', 'was limited to the ledge stations', '30')}
+      <div class="k-more">8 more in this note</div>
+      ${N('Storm exposure index', 'Models', '5')}
+      ${L('fetch, aspect and height above', 'storm damage', 'line, weighted per station', '3')}
+      ${L('the index predicts', 'storm damage', 'well on granite, poorly on the ledge', '27')}
+      ${N('Calibration notes', 'Field season 3', '4')}
+      ${L('Scale for', 'storm damage', ': 0 intact, 1 scuffed, 2 rim lost, 3 gone', '5')}
+      ${L('two observers score', 'storm damage', 'blind; disagreements go to the photo', '9')}
+      ${N('2026-11-17', 'Daily', '3')}
+      ${L('first pass along the cove;', 'storm damage', 'obvious from the path', '2')}
+    </div>`;
+  return shell({ sb: 470, sidebar: pane, main: tabs('Lichen transects at Harrow Point', [['Lichen transects at Harrow Point', {}], ['Storm log, November', {}], ['Calibration notes', {}]]) + noteViewbar() + note({ marks: true, scroll: 250 }).replace('<div class="page"', '<div class="page" data-narrow') });
+};
+
+S.graph = () => {
+  // Deterministic layout: named regions like an atlas plate.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const regions = [
+    { name: 'Field methods', x: 330, y: 330, nodes: ['Calibration notes', 'Station map', 'Day sheets', 'Quadrat protocol', 'Photo rig', 'Pin survey', 'Damage scale'] },
+    { name: 'Species', x: 700, y: 250, nodes: ['Xanthoria parietina', 'Lecanora muralis', 'Ramalina siliquosa', 'Ochrolechia parella', 'Verrucaria maura', 'Caloplaca marina', 'Lichina pygmaea'] },
+    { name: 'Models', x: 730, y: 570, nodes: ['Xanthoria growth model', 'Radius to age conversion', 'Storm exposure index', 'Station register', 'Loss term'] },
+    { name: 'Weather and sea', x: 300, y: 610, nodes: ['Storm log, November', 'Tide tables', 'Surge of 15 November', 'Wind roses', 'Shingle movement'] },
+    { name: 'Daily', x: 960, y: 520, nodes: ['2026-11-19', '2026-11-18', '2026-11-17', '2026-11-14', '2026-11-12', '2026-11-09', '2026-11-05', '2026-10-30'] },
+    { name: 'Literature', x: 940, y: 250, nodes: ['Rim abrasion review', 'Lichenometry primer', 'Growth curves survey', 'Coastal zonation'] },
+  ];
+  const nodes = []; const byName = {};
+  regions.forEach((rg, ri) => rg.nodes.forEach((nm, i) => {
+    const a = rnd() * Math.PI * 2, d = 40 + rnd() * 95;
+    const n = { nm, x: rg.x + Math.cos(a) * d * 1.25, y: rg.y + Math.sin(a) * d * 0.85, r: ri, deg: 0 };
+    nodes.push(n); byName[nm] = n;
+  }));
+  const center = { nm: 'Lichen transects at Harrow Point', x: 520, y: 390, r: -1, deg: 0, current: true };
+  nodes.push(center); byName[center.nm] = center;
+  const ghosts = ['Radius to age curve', 'Spring recount', 'Pin replacement'];
+  ghosts.forEach((g, i) => { const n = { nm: g, x: [640, 400, 860][i], y: [420, 470, 600][i], r: -2, deg: 0, ghost: true }; nodes.push(n); byName[g] = n; });
+  for (let it = 0; it < 120; it++) for (const p of nodes) for (const q of nodes) { if (p === q) continue; const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1; if (d < 62) { const f = (62 - d) / d * 0.25; if (!p.current) { p.x += dx * f; p.y += dy * f * 0.6; } } }
+  const links = [];
+  const L = (a, b) => { links.push([byName[a], byName[b]]); byName[a].deg++; byName[b].deg++; };
+  regions.forEach(rg => { for (let i = 1; i < rg.nodes.length; i++) { L(rg.nodes[0], rg.nodes[i]); if (i > 1 && rnd() > 0.45) L(rg.nodes[i - 1], rg.nodes[i]); } });
+  ['Calibration notes', 'Station map', 'Xanthoria growth model', 'Storm log, November', 'Radius to age curve', 'Ramalina siliquosa', 'Storm exposure index', '2026-11-19', '2026-11-17', 'Damage scale', 'Spring recount', 'Pin replacement'].forEach(n => L(center.nm, n));
+  [['Xanthoria growth model', 'Xanthoria parietina'], ['Xanthoria growth model', 'Growth curves survey'], ['Loss term', 'Rim abrasion review'], ['Storm exposure index', 'Wind roses'], ['Storm exposure index', 'Surge of 15 November'], ['2026-11-18', 'Photo rig'], ['2026-11-14', 'Tide tables'], ['Radius to age conversion', 'Lichenometry primer'], ['Station register', 'Station map'], ['Coastal zonation', 'Verrucaria maura'], ['Shingle movement', 'Pin survey'], ['2026-11-12', 'Lecanora muralis'], ['Xanthoria growth model', 'Loss term']].forEach(([a, b]) => L(a, b));
+  const hov = byName['Xanthoria growth model'];
+  const isN = n => n === hov || links.some(([a, b]) => (a === hov && b === n) || (b === hov && a === n));
+  let svg = '';
+  // Graticule: faint, like a plate's ruling.
+  for (let x = 0; x <= 1160; x += 116) svg += `<line x1="${x}" y1="0" x2="${x}" y2="900" stroke="var(--rule)" stroke-width="1" opacity=".55"/>`;
+  for (let y = 0; y <= 900; y += 116) svg += `<line x1="0" y1="${y}" x2="1160" y2="${y}" stroke="var(--rule)" stroke-width="1" opacity=".55"/>`;
+  regions.forEach(rg => svg += `<text x="${rg.x}" y="${rg.y - 120}" text-anchor="middle" font-family="var(--serif)" font-style="italic" font-size="15" letter-spacing="1.5" fill="var(--ink-3)">${rg.name}</text>`);
+  links.forEach(([a, b]) => {
+    const h = a === hov || b === hov;
+    const mx = (a.x + b.x) / 2 + (a.y - b.y) * 0.08, my = (a.y + b.y) / 2 + (b.x - a.x) * 0.08;
+    svg += `<path d="M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}" fill="none" stroke="${h ? 'var(--accent)' : 'var(--ink-2)'}" stroke-width="${h ? 1.25 : 0.75}" opacity="${h ? 0.95 : 0.22}"/>`;
+  });
+  const placed = [[center.x - 130, center.y + 12, center.x + 130, center.y + 34], [hov.x, hov.y - 10, hov.x + 190, hov.y + 10]];
+  nodes.forEach(n => {
+    const near = isN(n);
+    const r = 2.5 + Math.sqrt(n.deg) * 1.35;
+    const op = near || n.current ? 1 : 0.55;
+    if (n.current) {
+      svg += `<rect x="${n.x - 7}" y="${n.y - 7}" width="14" height="14" rx="1.5" fill="var(--accent)"/>`;
+      svg += `<text x="${n.x}" y="${n.y + 28}" text-anchor="middle" font-family="var(--serif)" font-size="16" fill="var(--ink)">${n.nm}</text>`;
+      return;
+    }
+    if (n.ghost) svg += `<circle cx="${n.x}" cy="${n.y}" r="3.5" fill="var(--paper)" stroke="var(--ink-3)" stroke-dasharray="1.5 1.5" opacity="${op}"/>`;
+    else svg += `<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${n === hov ? 'var(--ink)' : 'var(--paper)'}" stroke="${near ? 'var(--ink)' : 'var(--ink-2)'}" stroke-width="1.1" opacity="${op}"/>`;
+    const w = n.nm.length * 7.2, box = [n.x + r + 4, n.y - 9, n.x + r + 8 + w, n.y + 8];
+    const clash = placed.some(q => !(box[2] < q[0] || box[0] > q[2] || box[3] < q[1] || box[1] > q[3]));
+    const label = (n.deg >= 5 || near || n.ghost) && (!clash || n === hov);
+    if (label) placed.push(box);
+    if (label) svg += `<text x="${n.x + r + 6}" y="${n.y + 4.5}" font-family="var(--serif)" font-size="${n === hov ? 15 : 13.5}" ${n.ghost ? 'font-style="italic"' : ''} fill="${near ? 'var(--ink)' : 'var(--ink-2)'}" >${n.nm}</text>`;
+  });
+  const main = tabs('Graph', [['Open questions', { pinned: 1, cls: 'pinned' }], ['Lichen transects at Harrow Point', {}], ['Graph', {}], ['Xanthoria growth model', {}]]) +
+    `<div class="graph"><svg viewBox="0 0 1160 820" preserveAspectRatio="xMidYMid slice">${svg}</svg>
+    <div class="g-title"><h1>Saltmarsh notebook</h1><p>312 notes and 1,104 links; existing notes only, orphans hidden</p></div>
+    <div class="g-ctrl"><div class="seg"><button>Local</button><button class="on">Whole vault</button></div><button class="btn">${I('sliders', 's')}Graph settings</button></div>
+    <div class="g-legend"><div class="lh">Key</div>
+      <svg width="14" height="14"><circle cx="7" cy="7" r="4" fill="var(--paper)" stroke="var(--ink-2)" stroke-width="1.1"/></svg><span>Note; size follows its link count</span>
+      <svg width="14" height="14"><rect x="1" y="1" width="12" height="12" rx="1.5" fill="var(--accent)"/></svg><span>Note in the active tab</span>
+      <svg width="14" height="14"><circle cx="7" cy="7" r="3.5" fill="var(--paper)" stroke="var(--ink-3)" stroke-dasharray="1.5 1.5"/></svg><span>Linked but not yet written</span>
+    </div>
+    <div class="g-zoom"><button class="iconbtn" aria-label="Zoom in">${I('plus', 's')}</button><button class="iconbtn" aria-label="Zoom out">${I('minus', 's')}</button><button class="iconbtn" aria-label="Fit">${I('fit', 's')}</button></div>
+    <div class="g-scale">Zoom 100%</div></div>`;
+  return shell({ sidebar: filesPane(), main });
+};
+
+S.git = () => {
+  const F = (st, name, dir, delta, cls = '') => `<div class="frow ${cls}"><span class="st ${st}">${st}</span><span class="fn2">${name}</span><span class="dir">${dir}</span><span class="ra"><button class="iconbtn" aria-label="Revert">${I('undo', 's')}</button><button class="iconbtn" aria-label="Stage">${I('plus', 's')}</button></span><span class="delta">${delta}</span></div>`;
+  const pane = `${paneSwitch('git')}
+    <div class="git-branch">${I('branch', 's')}<span class="b">main</span><span class="ab">2 ahead</span><span class="grow"></span><button class="btn">${I('pull', 's')}Pull</button><button class="btn">${I('push', 's')}Push</button></div>
+    <div class="commit"><div class="ta is-focus"><span class="ph">Describe this change</span></div>
+      <div class="row2"><span class="note">Nothing staged; Commit stages all 3 files</span><button class="btn primary">Commit 3 files</button></div></div>
+    <div class="sec"><div class="sec-h"><span>Staged</span><span class="n">0</span><span class="grow"></span></div>
+      <div class="empty">Nothing staged yet. Stage a file with <b>+</b> beside it, or a single hunk from the diff.</div></div>
+    <div class="sec"><div class="sec-h"><span>Changes</span><span class="n">3</span><span class="grow"></span><button class="iconbtn" aria-label="Stage all" style="width:22px;height:22px">${I('plus', 's')}</button></div>
+      ${F('M', 'Lichen transects at Harrow Point', 'Field season 3', '+14 &minus;6', 'on')}
+      ${F('A', 'Pin replacement', 'Field season 3', '+22', 'is-hover')}
+      ${F('D', '2026-11-05 draft', 'Daily', '&minus;9')}</div>
+    <div class="sec"><div class="sec-h"><span>History</span><span class="grow"></span></div>
+      <div class="hist">
+        <span class="msg">Record storm damage at stations 31 to 36</span><span class="meta">2 h</span><span class="hash">a41f0c2</span><span></span>
+        <span class="msg">Add Ramalina recount to next steps</span><span class="meta">Yesterday</span><span class="hash">93be7d1</span><span></span>
+        <span class="msg">Tidy calibration notes</span><span class="meta">Nov 17</span><span class="hash">5d20e88</span><span></span>
+      </div></div>`;
+  const D = (o, n, kind, tx) => `<div class="dl ${kind}"><span class="o">${o}</span><span class="n">${n}</span><span class="sg">${kind === 'add' ? '+' : kind === 'del' ? '&minus;' : ''}</span><span class="tx">${tx}</span></div>`;
+  const H = (hh, ctx) => `<div class="hunk"><span class="hh">${hh}</span><span class="ctx">${ctx}</span></div>`;
+  const lines = `
+    ${H('@@ -14,7 +14,8 @@', 'Lichen transects at Harrow Point')}
+    ${D(14, 14, '', 'We returned to the forty-two stations on [[Station map|the Harrow')}
+    ${D(15, 15, '', 'Point grid]] on the morning of the 17th, two days after the last of')}
+    ${D(16, '', 'del', 'the gales. The question this season is <span class="dw">simple</span>: does a thallus')}
+    ${D(17, '', 'del', 'that loses its rim regrow from the edge or from the center?')}
+    ${D('', 16, 'add', 'the gales. The question this season is <span class="iw">narrow</span>: when a thallus')}
+    ${D('', 17, 'add', 'loses its outer rim to abrasion, does it regrow from the damaged')}
+    ${D('', 18, 'add', 'edge or start again from the center?[^1]')}
+    ${D(18, 19, '', 'Last year\'s figures in [[Xanthoria growth model]] assume steady')}
+    ${H('@@ -31,6 +32,12 @@', 'Method')}
+    ${D(31, 32, '', 'Each station is a 20 by 20 cm quadrat marked with two stainless pins.')}
+    ${D(32, 33, '', 'We photograph it square-on, trace every rosette wider than 4 mm and')}
+    ${D(33, 34, '', 'record the longest radius from the center of the apothecial cluster')}
+    ${D(34, '', 'del', 'to a lobe tip. Damage is scored <span class="dw">by eye</span>.')}
+    ${D('', 35, 'add', 'to a lobe tip. Storm damage is scored <span class="iw">0 to 3 with the scale in</span>')}
+    ${D('', 36, 'add', '<span class="iw">[[Calibration notes]]</span>.')}
+    ${D('', 37, 'add', '')}
+    ${D('', 38, 'add', '> [!warning] Stations 31 to 36 are gone')}
+    ${D('', 39, 'add', '> The pins at the foot of the south face were under shingle after')}
+    ${D('', 40, 'add', '> the surge on 15 November. Treat those rows as missing.')}
+    ${D(35, 41, '', '')}
+    ${D(36, 42, '', '## Measurements')}
+    ${H('@@ -58,5 +64,5 @@', 'Measurements')}
+    ${D(58, 64, '', '| Face  | Stations | Mean radius, mm | Change since 2025 | Damaged |')}
+    ${D(59, 65, '', '|-------|---------:|----------------:|------------------:|--------:|')}
+    ${D(60, 66, '', '| North |       18 |            23.4 |              +1.9 |       2 |')}
+    ${D(61, '', 'del', '| South |       18 |            <span class="dw">18.3</span> |              <span class="dw">&minus;0.1</span> |       <span class="dw">4</span> |')}
+    ${D('', 67, 'add', '| South |       18 |            <span class="iw">17.8</span> |              <span class="iw">&minus;0.6</span> |       <span class="iw">9</span> |')}
+    ${D(62, 68, '', '| Ledge |        6 |            12.1 |              +0.8 |       1 |')}`;
+  const margin = `<div class="dmargin">
+    <div class="hm" style="margin-top:26px"><div class="ht">First of three changes</div>Rewords the research question and adds footnote 1.<div class="acts"><button class="btn">Stage</button><button class="btn">${I('undo', 's')}Revert</button></div></div>
+    <div class="hm" style="margin-top:128px"><div class="ht">Second change</div>Adds the damage scale and the warning callout.<div class="acts"><button class="btn is-hover">Stage</button><button class="btn">${I('undo', 's')}Revert</button></div></div>
+    <div class="hm" style="margin-top:212px"><div class="ht">Third change</div>South face row recomputed without stations 31 to 36.<div class="acts"><button class="btn">Stage</button><button class="btn">${I('undo', 's')}Revert</button></div></div>
+  </div>`;
+  const main = tabs('Changes: Lichen transects', [['Open questions', { pinned: 1, cls: 'pinned' }], ['Lichen transects at Harrow Point', {}], ['Changes: Lichen transects', {}], ['Xanthoria growth model', {}]]) +
+    `<div class="diffhead"><div><h1>Lichen transects at Harrow Point</h1><div class="sub">Working copy against the last commit, a41f0c2</div></div><span class="grow"></span>
+     <div class="counts"><span class="plus">+14</span><span class="minus">&minus;6</span></div>
+     <div class="seg"><button class="on">Unified</button><button>Side by side</button><button>Proof</button></div>
+     <button class="btn">Stage file</button></div>
+    <div class="diffbody"><div class="dgrid"><div class="dlines">${lines}</div>${margin}</div></div>`;
+  return shell({ sb: 320, sidebar: pane, main });
+};
+
+S.settings = () => S.main() + `<div class="scrim"></div><div class="sheet settings" role="dialog" aria-label="Settings">
+  <nav class="set-nav">
+    <div class="vh">Options</div>
+    <a>General</a><a>Editor</a><a>Files and links</a><a class="on">Appearance</a><a>Themes</a><a class="is-hover">Fonts</a><a>Keyboard shortcuts</a>
+    <div class="vh gap">Vault</div>
+    <a>Git sync</a><a>Daily notes</a><a>Templates</a><a>Databases</a><a>Plugins</a>
+    <div class="vh gap">Tessera</div><a>About</a>
+  </nav>
+  <div class="set-body"><button class="iconbtn close" aria-label="Close settings">${I('x')}</button>
+    <h1>Appearance</h1><p class="lede">How the page is set: type, color and margins.</p>
+    <div class="specimen"><div><div class="st1">Lichen transects at Harrow Point</div><div class="sp">We returned to the forty-two stations on the morning of the 17th, two days after the last of the gales.<span class="fn">1</span></div></div>
+      <div class="sm"><span class="fn" style="vertical-align:1px">1</span> Margin notes sit beside the line that cites them.</div></div>
+    <div class="grp"><div class="grp-h">Color</div>
+      <div class="srow"><div><div class="lb">Color scheme</div><div class="ds">Follows macOS unless you pick one.</div></div><div class="seg"><button>Light</button><button>Dark</button><button class="on">Follow macOS</button></div></div>
+      <div class="srow"><div><div class="lb">Ink</div><div class="ds">Links, selection, focus and the end mark use it.</div></div>
+        <div class="swatches"><span class="swatch on"><i style="background:#2a3ca6"></i>Ultramarine</span><span class="swatch"><i style="background:#7a2531"></i>Oxblood</span><span class="swatch"><i style="background:#1f5c4b"></i>Viridian</span><span class="swatch"><i style="background:#3d3c39"></i>Graphite</span><span class="swatch"><i style="background:#8a5800"></i>Ochre</span></div></div>
+    </div>
+    <div class="grp"><div class="grp-h">The page</div>
+      <div class="srow"><div><div class="lb">Text face</div><div class="ds">Bundled faces work offline. System faces are listed below them.</div></div><button class="field is-focus"><span>Newsreader</span><span class="grow"></span>${I('chev-d', 'xs')}</button></div>
+      <div class="srow"><div><div class="lb">Text size</div></div><div class="slider"><div class="tr"><div class="fill" style="width:50%"></div><div class="th" style="left:calc(50% - 6px)"></div></div><span>18 px</span></div></div>
+      <div class="srow"><div><div class="lb">Line length</div><div class="ds">Characters per line at the current size.</div></div><div class="slider"><div class="tr"><div class="fill" style="width:62%"></div><div class="th" style="left:calc(62% - 6px)"></div></div><span>68 characters</span></div></div>
+      <div class="srow"><div><div class="lb">Margin notes</div><div class="ds">Footnotes, captions, properties and citations sit in the right margin when the window is wide enough.</div></div><span class="sw on" role="switch" aria-checked="true"></span></div>
+      <div class="srow"><div><div class="lb">Hide the interface while typing</div><div class="ds">Sidebars and tabs fade after a second of typing and return when the pointer moves.</div></div><span class="sw on" role="switch" aria-checked="true"></span></div>
+    </div>
+  </div></div>`;
+
+S.start = () => `<div class="start"><div class="lights"><i></i><i></i><i></i></div>
+  <div class="st-left"><h1 class="wordmark">Tessera<span class="endmark"></span></h1>
+    <p class="st-tag">A notebook of plain Markdown files, kept on your own disk.</p>
+    <div class="st-acts">
+      <button class="st-act primary">${I('open')}Open a folder as a vault<span class="lead"></span><kbd>&#8984; O</kbd></button>
+      <button class="st-act is-hover">${I('newnote')}Create a new vault<span class="lead"></span><kbd>&#8679; &#8984; N</kbd></button>
+      <button class="st-act">${I('clone')}Clone a vault from a Git remote</button>
+    </div></div>
+  <div class="st-right"><div class="h"><span>Recent vaults</span></div>
+    <div class="vrow is-hover"><span class="nm">Saltmarsh notebook</span><span class="when">Today</span><span class="pth">~/Notebooks/saltmarsh</span><span class="facts">312 notes</span></div>
+    <div class="vrow"><span class="nm">Reading log</span><span class="when">Yesterday</span><span class="pth">~/Notebooks/reading</span><span class="facts">1,208 notes</span></div>
+    <div class="vrow"><span class="nm">Kiln and glaze trials</span><span class="when">2026-11-02</span><span class="pth">~/Documents/kiln</span><span class="facts">86 notes</span></div>
+    <div class="vrow"><span class="nm">Thesis, chapter drafts</span><span class="when">2026-09-14</span><span class="pth">~/Notebooks/thesis</span><span class="facts">47 notes</span></div>
+  </div>
+  <div class="st-foot"><span>Version 0.9.4</span><span class="grow"></span><a>Release notes</a><a>Keyboard shortcuts</a><a>Documentation</a></div>
+</div>`;
+
+/* ---------------- Render ---------------- */
+function render() {
+  const f = document.getElementById('frame');
+  f.className = 'ed ' + state.theme;
+  f.innerHTML = S[state.screen]();
+  const endPage = f.querySelector('.page[data-end]');
+  if (endPage) { const doc = endPage.parentElement; endPage.style.transform = `translateY(-${endPage.scrollHeight - doc.clientHeight - 40}px)`; }
+  document.getElementById('themeBtn').textContent = 'Theme: ' + state.theme;
+  document.getElementById('writeBtn').setAttribute('aria-pressed', String(state.writing));
+  document.querySelectorAll('#screens button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === state.screen)));
+}
+document.getElementById('screens').innerHTML = SCREENS.map(([k, l]) => `<button type="button" data-s="${k}">${l}</button>`).join(' ');
+document.getElementById('screens').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { state.screen = b.dataset.s; render(); } });
+document.getElementById('themeBtn').onclick = () => { state.theme = state.theme === 'light' ? 'dark' : 'light'; render(); };
+document.getElementById('writeBtn').onclick = () => { state.writing = !state.writing; const a = document.querySelector('.app'); if (a && state.screen.startsWith('main')) { a.classList.toggle('is-writing', state.writing); document.getElementById('writeBtn').setAttribute('aria-pressed', String(state.writing)); } else render(); };
+render();
+</script>
+</body>
+</html>
