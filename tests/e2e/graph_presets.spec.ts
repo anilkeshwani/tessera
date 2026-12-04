@@ -25,7 +25,7 @@ async function start(page: Page) {
 }
 /** A menu entry: a popup menuitem on desktop, a bottom sheet row on phones. */
 async function entry(page: Page, label: string) {
-  return (await isMobile(page)) ? page.locator('.sheet-row').filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) : page.getByRole('menuitem', { name: label, exact: true });
+  return (await isMobile(page)) ? page.locator('.sheet-row').filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) : page.getByRole('menuitem', { name: label, exact: true }).or(page.getByRole('menuitemcheckbox', { name: label, exact: true }));
 }
 async function menu(page: Page, label: string) {
   await openPane(page);

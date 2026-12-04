@@ -53,6 +53,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
   if (restored && !peek()) props.leaf?.setPeekFile(null);
   const [placement, setPlacement] = createSignal<{ kind: PeekPlacement; mount?: Node; leaf?: Leaf }>({ kind: 'docked', leaf: props.leaf });
   let opener: HTMLElement | null = null;
+  let revealFrame = 0;
   const setPeek = (path: string | null) => {
     if (path && !peek()) {
       const el = document.activeElement;
@@ -66,6 +67,12 @@ export function BaseSurface(props: BaseSurfaceProps) {
       }
     }
     setPeekRaw(path);
+    cancelAnimationFrame(revealFrame);
+    if (path && !props.embed) revealFrame = requestAnimationFrame(() => {
+      const item = root.querySelector<HTMLElement>('.is-peeked');
+      const target = item?.querySelector<HTMLElement>('.db-td.is-first') ?? item;
+      if (root.clientWidth && target) target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    });
   };
   const closePeek = () => {
     setPeek(null);
@@ -90,6 +97,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
     });
   }
   onCleanup(() => {
+    cancelAnimationFrame(revealFrame);
     const leaf = placement().leaf;
     if (props.embed && leaf && leaf.peekFile() === peek()) leaf.setPeekFile(null);
   });

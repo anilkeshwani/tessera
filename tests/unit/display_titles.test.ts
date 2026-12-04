@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRoot, createEffect } from 'solid-js';
 import type { App } from '@/core/app';
+import { CommandRegistry } from '@/core/commands';
 import { Emitter } from '@/core/events';
 import { DisplayTitles, installDisplayTitles } from '@/core/displayTitles';
 import { replaceTitleHeading, editDisplayTitle } from '@/core/editDisplayTitle';
@@ -36,7 +37,7 @@ async function fixture(source: 'filename' | 'property' | 'heading' | 'property-h
   const settings = new SettingsStore(fs);
   settings.set('files', 'displayTitleSource', source);
   const app = {
-    vault, fs, settings,
+    vault, fs, settings, commands: new CommandRegistry({ os: 'mac' }),
     metadata: { on: events.on.bind(events), ready: Promise.resolve(), getCache: (p: string) => caches.get(p), aliases: () => [], resolve: () => undefined, unresolvedLinks: new Map(), generateLink: (p: string, _s: string, _h: string, alias?: string) => `[[${p.replace(/\.md$/, '')}${alias ? '|' + alias : ''}]]` },
     workspace: { recentFiles: () => [], activeFile: () => null, openFile: vi.fn(), leavesForFile: () => [], registerFileMenu: () => () => {} },
     platform: { isApple: true }, ui: { prompt: vi.fn(), notice: vi.fn() },

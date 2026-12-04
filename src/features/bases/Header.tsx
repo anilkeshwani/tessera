@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
 import { Icon } from '@/ui/primitives';
@@ -44,13 +44,43 @@ export function DatabaseHeader(props: HeaderProps) {
   const [renaming, setRenaming] = createSignal<number | null>(null);
   const [dragTab, setDragTab] = createSignal<number | null>(null);
   const [searchOpen, setSearchOpen] = createSignal(false);
+  const [tabCount, setTabCount] = createSignal(1);
+  const [compactTools, setCompactTools] = createSignal(false);
+  let bar!: HTMLDivElement;
+  let switcher: HTMLDivElement | undefined;
   const views = () => ctl.def().views;
+  const viewCount = createMemo(() => views().length);
   const view = () => ctl.view();
   const title = () => {
     const p = ctl.currentPath();
     return p ? basename(p).replace(/\.base$/i, '') : 'Database';
   };
   const toggle = (id: PanelId, e: MouseEvent) => setPanel(panel()?.id === id ? null : { id, el: e.currentTarget as HTMLElement });
+  const measureTabs = () => {
+    if (!switcher) return;
+    const style = getComputedStyle(switcher);
+    const tab = parseFloat(style.getPropertyValue('--db-tab-width'));
+    const control = parseFloat(style.getPropertyValue('--db-view-control'));
+    const gap = parseFloat(style.columnGap);
+    const tools = parseFloat(style.getPropertyValue('--db-tools-expanded-width'));
+    setCompactTools(bar.clientWidth < viewCount() * (tab + gap) + control + tools);
+    const available = switcher.clientWidth - (ctl.writable() ? control + gap : 0);
+    const allFit = viewCount() * (tab + gap) - gap <= available;
+    setTabCount(Math.max(1, Math.floor((available - (allFit ? 0 : control + gap) + gap) / (tab + gap))));
+  };
+  onMount(() => {
+    const observer = new ResizeObserver(() => {
+      measureTabs();
+    });
+    observer.observe(bar);
+    if (switcher) observer.observe(switcher);
+    onCleanup(() => observer.disconnect());
+  });
+  createEffect(() => { viewCount(); measureTabs(); });
+  const visibleTab = (i: number) => i === ctl.viewIndex() || i < tabCount() - (ctl.viewIndex() >= tabCount() ? 1 : 0);
+  const viewMenu = (e: MouseEvent) => app.ui.menu(views().map((v, i) => ({
+    label: v.name || v.type, icon: layoutIcon(v), checked: i === ctl.viewIndex(), onClick: () => props.select(i),
+  })), e);
 
   // ---- views ----
 
@@ -275,79 +305,97 @@ export function DatabaseHeader(props: HeaderProps) {
       <Show when={!props.embed}>
         <TitleBlock />
       </Show>
-      <div class="db-bar">
+      <div ref={bar} class="db-bar" classList={{ 'has-compact-tools': compactTools() }}>
         <Show when={props.embed}>
           <TitleBlock />
         </Show>
         <Show when={!props.fixedView}>
-          <div class="db-tabs" role="tablist" aria-label="Views">
-            <For each={views()}>
-              {(v, i) => (
-                <Show
-                  when={renaming() !== i()}
-                  fallback={
-                    <input
-                      class="db-input db-tab-rename"
-                      value={v.name}
-                      aria-label="View name"
-                      ref={(el) => queueMicrotask(() => {
-                        el.focus();
-                        el.select();
-                      })}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur();
-                        else if (e.key === 'Escape') {
-                          e.preventDefault();
-                          setRenaming(null);
-                        }
-                      }}
-                      onBlur={(e) => {
-                        const name = e.currentTarget.value.trim();
-                        setRenaming(null);
-                        if (name && name !== v.name) ctl.edit((d) => (d.views[i()].name = uniqueViewName(d, name)));
-                      }}
-                    />
-                  }
-                >
-                  <button
-                    type="button"
-                    class="db-tab"
-                    role="tab"
-                    classList={{ 'is-active': ctl.viewIndex() === i(), 'is-drop': dragTab() !== null && dragTab() !== i() }}
-                    aria-selected={ctl.viewIndex() === i()}
-                    draggable={ctl.writable()}
-                    onDragStart={(e) => {
-                      setDragTab(i());
-                      if (e.dataTransfer) {
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/x-tessera-view', String(i()));
+          <div ref={switcher} class="db-view-switcher">
+            <div class="db-tabs" role="tablist" aria-label="Views">
+              <For each={views()}>
+                {(v, i) => (
+                  <Show when={visibleTab(i())}>
+                    <Show
+                      when={renaming() !== i()}
+                      fallback={
+                        <input
+                          class="db-input db-tab-rename"
+                          value={v.name}
+                          aria-label="View name"
+                          ref={(el) => queueMicrotask(() => {
+                            el.focus();
+                            el.select();
+                          })}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                            else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setRenaming(null);
+                            }
+                          }}
+                          onBlur={(e) => {
+                            const name = e.currentTarget.value.trim();
+                            setRenaming(null);
+                            if (name && name !== v.name) ctl.edit((d) => (d.views[i()].name = uniqueViewName(d, name)));
+                          }}
+                        />
                       }
-                    }}
-                    onDragEnd={() => setDragTab(null)}
-                    onDragOver={(e) => dragTab() !== null && e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const from = dragTab();
-                      setDragTab(null);
-                      if (from !== null) moveView(from, i());
-                    }}
-                    onClick={(e) => (ctl.viewIndex() === i() ? tabMenu(i(), e) : props.select(i()))}
-                    onDblClick={() => ctl.writable() && setRenaming(i())}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      tabMenu(i(), e);
-                    }}
-                  >
-                    <Icon name={layoutIcon(v)} size={14} />
-                    <span>{v.name || v.type}</span>
-                  </button>
-                </Show>
-              )}
-            </For>
+                    >
+                      <button
+                        type="button"
+                        class="db-tab"
+                        role="tab"
+                        classList={{ 'is-active': ctl.viewIndex() === i(), 'is-drop': dragTab() !== null && dragTab() !== i() }}
+                        aria-selected={ctl.viewIndex() === i()}
+                        title={v.name || v.type}
+                        onKeyDown={(e) => {
+                          const next = e.key === 'ArrowRight' ? (i() + 1) % views().length : e.key === 'ArrowLeft' ? (i() + views().length - 1) % views().length : e.key === 'Home' ? 0 : e.key === 'End' ? views().length - 1 : null;
+                          if (next === null) return;
+                          e.preventDefault();
+                          props.select(next);
+                          queueMicrotask(() => switcher?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
+                        }}
+                        draggable={ctl.writable()}
+                        onDragStart={(e) => {
+                          setDragTab(i());
+                          if (e.dataTransfer) {
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/x-tessera-view', String(i()));
+                          }
+                        }}
+                        onDragEnd={() => setDragTab(null)}
+                        onDragOver={(e) => dragTab() !== null && e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const from = dragTab();
+                          setDragTab(null);
+                          if (from !== null) moveView(from, i());
+                        }}
+                        onClick={(e) => (ctl.viewIndex() === i() ? tabMenu(i(), e) : props.select(i()))}
+                        onDblClick={() => ctl.writable() && setRenaming(i())}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          tabMenu(i(), e);
+                        }}
+                      >
+                        <Icon name={layoutIcon(v)} size={14} />
+                        <span>{v.name || v.type}</span>
+                      </button>
+                    </Show>
+                  </Show>
+                )}
+              </For>
+            </div>
+            <Show when={tabCount() < views().length}>
+              <button type="button" class="db-tab db-tab-more" aria-label="More views" title="More views" aria-haspopup="menu" onClick={viewMenu}>
+                <Icon name="chevron-down" />
+              </button>
+            </Show>
             <Show when={ctl.writable()}>
               <button
                 type="button"
                 class="db-tab db-tab-add"
+                aria-haspopup="menu"
                 aria-label="Add a view"
                 title="Add a view"
                 onClick={(e) => app.ui.menu(LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, onClick: () => addView(l.type) })), e)}
@@ -389,7 +437,7 @@ export function DatabaseHeader(props: HeaderProps) {
               </label>
             </Show>
             <div class="db-new-split">
-              <button type="button" class="db-new-main" onClick={() => props.newPage('peek')}>
+              <button type="button" class="db-new-main" aria-label="New page" onClick={() => props.newPage('peek')}>
                 <Icon name="plus" size={14} strokeWidth={2.25} />
                 <span>New</span>
               </button>

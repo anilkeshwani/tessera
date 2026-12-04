@@ -27,7 +27,8 @@ export function coverValue(props: LayoutProps, row: ResultRow, imageProp: string
 /** One card: cover, title and the view's properties. Shared by the gallery and the board. */
 export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[]; cover: boolean; imageProp: string; draggable?: boolean; onDragStart?: (e: DragEvent) => void }) {
   const props = p.props;
-  const c = () => (p.cover ? coverValue(props, p.row, p.imageProp) : null);
+  const c = createMemo(() => (p.cover ? coverValue(props, p.row, p.imageProp) : null));
+  const kind = createMemo(() => coverKind(c()));
   const fit = () => (props.ctl.view()?.imageFit === 'contain' ? 'contain' : 'cover');
   const fields = () => p.infos.filter((i) => i.index > 0 && i.col.id !== p.imageProp && !(p.row.cells[i.index] === null || toStr(p.row.cells[i.index]) === ''));
   const open = (e: MouseEvent | KeyboardEvent) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek);
@@ -57,11 +58,12 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
       }}
     >
       <Show when={p.cover}>
-        <div class="db-card-cover" classList={{ 'is-contain': fit() === 'contain' }}>
-          <Show when={coverKind(c()) === 'color'}>
+        <div class="db-card-cover" classList={{ 'is-contain': fit() === 'contain', 'is-empty': !kind() }}>
+          <Show when={!kind()}><Icon name="file-text" class="db-card-cover-icon" /></Show>
+          <Show when={kind() === 'color'}>
             <div class="db-card-color" style={{ background: toStr(c()) }} />
           </Show>
-          <Show when={coverKind(c()) === 'image'}>
+          <Show when={kind() === 'image'}>
             <VaultImage app={props.app} value={c()} sourcePath={props.sourcePath} class="db-card-img" />
           </Show>
         </div>
@@ -99,7 +101,7 @@ export function CardsLayout(props: LayoutProps) {
 
   onMount(() => {
     const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE);
+      if (shown() < props.result.rows.length && entries.some((e) => e.isIntersecting)) setShown((n) => Math.min(n + PAGE, props.result.rows.length));
     }, { root: scroller, rootMargin: '600px' });
     io.observe(sentinel);
     onCleanup(() => io.disconnect());
@@ -147,7 +149,7 @@ export function CardsLayout(props: LayoutProps) {
               )}
             </Show>
             <Show when={s.rows.length}>
-              <div class="db-gallery" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(${size()}px, 1fr))` }}>
+              <div class="db-gallery" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(min(100%, ${size()}px), 1fr))` }}>
                 <For each={s.rows}>{(row) => <Card props={props} row={row} infos={infos()} cover={showCover()} imageProp={imageProp()} />}</For>
                 <Show when={!s.group && props.ctl.writable() && s.rows.length === props.result.rows.length}>
                   <button type="button" class="db-card db-card-new" onClick={() => props.newPage()}>

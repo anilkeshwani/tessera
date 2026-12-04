@@ -393,7 +393,7 @@ export function TableLayout(props: LayoutProps) {
     const pos = at instanceof HTMLElement ? (({ left, bottom }) => ({ x: left, y: bottom }))(at.getBoundingClientRect()) : at;
     if (pos) props.app.ui.menu(rowOpenMenu(props.app, path, props.peek), pos);
   };
-  const keys = rowHotkeys(props.app.platform.isMac);
+  const keys = rowHotkeys(props.app);
   const peekTip = `Open in side peek (${keys.peek})`;
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -401,6 +401,7 @@ export function TableLayout(props: LayoutProps) {
     if ((e.target as HTMLElement).closest('input, textarea, select, button, a')) {
       if (!(e.target as HTMLElement).classList.contains('db-row-check')) return;
     }
+    if (!focus() && e.key !== 'Tab' && e.key !== 'Escape' && rowPaths().length) setFocus({ path: rowPaths()[0], col: colIds()[0] });
     const mod = e.metaKey || e.ctrlKey;
     const f = focus();
     switch (e.key) {
@@ -741,9 +742,6 @@ export function TableLayout(props: LayoutProps) {
         tabIndex={0}
         style={{ height: props.embed ? `${embedHeight()}px` : undefined }}
         onKeyDown={onKeyDown}
-        onFocus={(e) => {
-          if (e.target === scroller && !focus() && rowPaths().length) setFocus({ path: rowPaths()[0], col: colIds()[0] });
-        }}
       >
         <div class="db-grid" style={{ width: `${totalW()}px` }}>
           <div class="db-thead" role="row" style={{ height: `${HEAD_H}px`, width: `${totalW()}px` }}>

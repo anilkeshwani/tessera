@@ -14,6 +14,8 @@ A database holds only configuration. The data stays in each note's frontmatter, 
 
 Each database has one or more views, shown as tabs under the title. Click the active tab for its menu (rename, layout, duplicate, delete), double-click to rename in place and drag tabs to reorder them. The `+` after the tabs adds a view.
 
+When space is limited, toolbar labels collapse to icons. The view strip keeps the active tab visible and puts additional views in the "More views" menu, which lists every view and checks the active one. The add button stays visible. Arrow keys move between views, including those in the menu; Home and End select the first and last views.
+
 | Layout | `type` in the file | What it shows |
 |---|---|---|
 | Table | `table` | One row per note and one column per property, with a calculations footer |
@@ -43,6 +45,8 @@ Every layout opens a page the same way: a click opens it in the side peek, Cmd-c
 
 The side peek shows one page beside the view: its title, its properties, which edit with the same editors as the table, and the rendered note. The row it shows is highlighted in the view, and a click on another row shows that page in the same peek.
 
+Opening the peek scrolls the selected row or card into view beside it. When the note's first heading matches its title, a compact file path replaces the extra title above the properties. The note's heading stays in its body.
+
 - In a database tab the peek sits inside the tab, to the right of the view, and the view narrows to make room. Once the tab is narrower than 720 px the peek fills the whole tab, so a narrow window shows either the view or the page and never two cramped columns. It never covers the tab strip or the sidebars.
 - An embedded database opens its peek over the right part of the note that embeds it.
 - The bar at the top holds "Open as page", "Open in new tab" and "Close side peek". Escape also closes it when focus is in the peek or the view, and focus returns to the table, card or list row that opened it.
@@ -52,6 +56,8 @@ The side peek shows one page beside the view: its title, its properties, which e
 ### Gallery
 
 The cover of each card comes from the property chosen under Properties, then "Card cover". Without one, a card uses the first image the note embeds from the vault. Covers load lazily and only from vault files or `https` addresses that the app's request rules allow. Properties also sets the card size (small, medium or large) and whether the image fills the cover or shows whole.
+
+A card without an image has a short cover with a muted file icon. A gallery with no cover property or embedded images omits covers.
 
 ### Board
 

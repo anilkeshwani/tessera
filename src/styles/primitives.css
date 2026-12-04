@@ -453,7 +453,7 @@
 
 .menu-item-hotkey {
   margin-left: var(--space-4);
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
 }
@@ -650,6 +650,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  color: var(--text-muted);
 }
 
 .sg-row {
