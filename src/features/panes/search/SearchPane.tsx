@@ -7,7 +7,8 @@ import { longPress } from '@/ui/primitives/gestures';
 import type { UiImpl } from '@/ui/primitives/ui';
 import { bookmarkSearch } from '../bookmarks/store';
 import { copyToClipboard, createTextCache, debounce, EmptyState, FileLabel, isMod, openFileFor, Skeleton, useMetadataVersion } from '../shared/common';
-import { plainText, snippetOf } from '../shared/snippet';
+import { concordanceOf, plainText, snippetOf } from '../shared/snippet';
+import { createConcordance } from '@/features/skin/panes/concordance';
 import { VarList, type VarListHandle } from '../shared/VarList';
 import {
   applyHint, buildRows, cleanSearchError, hintsFor, LINES_SHOWN, resultsToText, SEARCH_SORTS, SORT_LABELS, totalMatches, type OperatorHint,
@@ -38,6 +39,8 @@ export function SearchPane(props: { app: App }) {
   const [hintIndex, setHintIndex] = createSignal(-1);
   let input!: HTMLInputElement;
   let list: VarListHandle | undefined;
+  let root: HTMLDivElement | undefined;
+  const concordance = createConcordance(() => root);
 
   const error = createMemo(() => {
     const e = st.query().trim() ? app.search.validate(st.query()) : null;
@@ -290,7 +293,7 @@ export function SearchPane(props: { app: App }) {
   });
 
   return (
-    <div class="sr">
+    <div class="sr" ref={root} classList={{ 'is-concordance': concordance() }}>
       <div class="sr-inputwrap">
         <div class="sr-input" classList={{ 'is-error': !!error(), 'is-focused': focused() }}>
           <Icon name="search" size={14} class="sr-input-icon" />
@@ -440,7 +443,7 @@ export function SearchPane(props: { app: App }) {
           ref={(h) => (list = h)}
           onKeyDown={onListKey}
         >
-          {(row) => <ResultRow app={app} row={row} texts={texts} selected={selected() === row.key} context={st.context()} onSelect={() => setSelected(row.key)} onToggle={toggleFile} onOpen={open} />}
+          {(row) => <ResultRow app={app} row={row} texts={texts} selected={selected() === row.key} context={st.context()} concordance={concordance()} onSelect={() => setSelected(row.key)} onToggle={toggleFile} onOpen={open} />}
         </VarList>
         <Show when={hasMore()}>
           <div class="sr-foot">
@@ -461,6 +464,8 @@ function ResultRow(props: {
   texts: ReturnType<typeof createTextCache>;
   selected: boolean;
   context: boolean;
+  /** One line per hit with the hits aligned in a column, and the line number at the end. */
+  concordance: boolean;
   onSelect: () => void;
   onToggle: (path: string) => void;
   onOpen: (row: SearchRow, e: MouseEvent | KeyboardEvent | null) => void;
@@ -541,7 +546,7 @@ function ResultRow(props: {
   }
 
   const m = row.match;
-  const snip = createMemo(() => snippetOf(m.text, m.ranges ?? [[m.start, m.end]]));
+  const snip = createMemo(() => (props.concordance ? concordanceOf : snippetOf)(m.text, m.ranges ?? [[m.start, m.end]]));
   const [lines] = createResource(
     () => (props.context ? row.result.path : null),
     (p) => props.texts.lines(p),
@@ -577,13 +582,16 @@ function ResultRow(props: {
         <div class="sr-ctx-line">{around(-1) || ' '}</div>
       </Show>
       <div class="sr-match-line">
-        <Show when={snip().pre}>
+        <Show when={snip().pre || props.concordance}>
           <span class="sr-snip-pre"><span class="sr-snip-pre-text">{snip().pre}</span></span>
         </Show>
         <mark class="sr-snip-hit">{snip().hit}</mark>
         <span class="sr-snip-post">
           <Highlighted text={snip().post} ranges={snip().ranges} />
         </span>
+        <Show when={props.concordance}>
+          <span class="sr-snip-num" aria-label={`Line ${m.line + 1}`}>{m.line + 1}</span>
+        </Show>
       </div>
       <Show when={props.context}>
         <div class="sr-ctx-line">{around(1) || ' '}</div>

@@ -11,12 +11,18 @@ import type { GitStoreImpl } from '../store';
 import { codeHtml, highlightFile, type FileSpans } from './highlight';
 import { buildRows, changeStarts, displayPath, hunkEmphasis, type HunkEmphasis, type Layout, type Row } from './model';
 import { specOf } from './open';
+import { layoutValue, watchLayout } from '@/core/skin/layout';
+
+type CardsModule = typeof import('@/features/skin/editor/diffCards');
 
 const LINE_H = 20;
 const FILE_H = 36;
 const HUNK_H = 28;
 const NOTE_H = 30;
 const GAP_H = 12;
+/** diffHunks: cards. Space above each card, and its bottom edge. */
+const CARD_GAP_H = 12;
+const CARD_END_H = 8;
 /** Width of a line number column and of the +/- column, in characters. */
 const SIGN_CH = 2;
 const TAB = 4;
@@ -40,6 +46,7 @@ function writePref(key: string, v: string): void {
 }
 
 interface Loaded {
+  specKey: string;
   patch: string;
   files: FileDiff[];
   truncated: boolean;
@@ -61,6 +68,8 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
   const spec = createMemo<OpenDiffSpec | null>(() => specOf(props.leaf.viewState().state), null, {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
+  const specKey = () => JSON.stringify(spec());
+  const textKey = (path: string) => JSON.stringify([specKey(), path]);
   const [layout, setLayoutSignal] = createSignal<Layout>(readPref(LAYOUT_KEY, 'unified') === 'split' ? 'split' : 'unified');
   const [wrapPref, setWrapPref] = createSignal(readPref(WRAP_KEY, '0') === '1');
   // Side-by-side always wraps, as delta does, so both halves stay readable without sideways scrolling.
@@ -91,7 +100,61 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
   };
 
   const files = () => data()?.files ?? [];
-  const rows = createMemo(() => buildRows(files(), layout(), collapsed()));
+
+  // diffHunks: cards. The module loads the first time the option is on.
+  const [cardsMod, setCardsMod] = createSignal<CardsModule | null>(null);
+  const [cardsOn, setCardsOn] = createSignal(false);
+  onCleanup(
+    watchLayout('diffHunks', (v) => {
+      // Before the list mounts there is no scroll position to keep.
+      const set = (on: boolean) => (list ? keepAnchor(() => setCardsOn(on)) : setCardsOn(on));
+      if (v !== 'cards') return set(false);
+      void import('@/features/skin/editor/diffCards').then((m) => {
+        if (layoutValue('diffHunks') !== 'cards') return;
+        setCardsMod(() => m);
+        set(true);
+      });
+    }),
+  );
+  const cards = () => cardsOn() && !!cardsMod();
+  /** Card titles need headings outside the patch, from the same revision as its new side. */
+  const [newTexts, setNewTexts] = createSignal<ReadonlyMap<string, string>>(new Map());
+  createEffect(on([cards, data, spec], ([on, loaded, s]) => {
+    let active = true;
+    onCleanup(() => { active = false; });
+    setNewTexts(new Map());
+    if (!on || !s || loaded?.specKey !== specKey()) return;
+    const request = s.request;
+    for (const file of loaded.files) {
+      const path = file.newPath;
+      if (!path || !/\.(md|markdown|mdx)$/i.test(path)) continue;
+      const key = textKey(path);
+      let read: Promise<string | null> | undefined;
+      if (request.kind === 'worktree' || request.kind === 'head') {
+        const p = store.toVaultPath(path);
+        if (p) read = app.vault.read(p);
+      } else {
+        const ref = request.kind === 'staged' ? '' : request.kind === 'range' ? request.to : request.ref;
+        if (ref !== undefined) read = store.native?.showFile(store.vaultId, ref, path);
+      }
+      void read?.then(
+        (text) => {
+          if (active && text !== null) setNewTexts((m) => new Map(m).set(key, text));
+        },
+        () => {},
+      );
+    }
+  }));
+  const titles = createMemo(() => {
+    const m = cardsMod();
+    if (!cards() || !m) return [] as string[][];
+    const texts = newTexts();
+    return files().map((file) => {
+      return m.hunkTitles(file, file.newPath ? texts.get(textKey(file.newPath)) : null);
+    });
+  });
+
+  const rows = createMemo(() => buildRows(files(), layout(), collapsed(), cards()));
 
   // Line number columns fit the largest line number in the diff.
   const numCh = createMemo(() => {
@@ -112,7 +175,9 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       case 'file':
         return FILE_H;
       case 'hunk':
-        return HUNK_H;
+        return cards() ? HUNK_H + CARD_GAP_H : HUNK_H;
+      case 'end':
+        return CARD_END_H;
       case 'note':
         return NOTE_H;
       case 'gap':
@@ -224,7 +289,7 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       const prev = untrack(data);
       if (reason === 'refresh' && prev && prev.patch === res.patch && prev.truncated === res.truncated) return;
       const parsed = parsePatch(res.patch);
-      const next: Loaded = { patch: res.patch, files: parsed, truncated: res.truncated };
+      const next: Loaded = { specKey: JSON.stringify(s), patch: res.patch, files: parsed, truncated: res.truncated };
       spans = new Map();
       emphasis = new Map();
       setError(null);
@@ -624,6 +689,9 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
     const hunk = () => files()[p.row.f].hunks[p.row.h];
     return (
       <div class="gd-hunk">
+        <Show when={cards()}>
+          <span class="gd-hunk-title">{titles()[p.row.f]?.[p.row.h] || 'Change'}</span>
+        </Show>
         <span class="gd-hunk-range">{`@@ -${hunk().oldStart},${hunk().oldLines} +${hunk().newStart},${hunk().newLines} @@`}</span>
         <span class="gd-hunk-section">{hunk().section.trim()}</span>
         <Show when={actions()}>
@@ -668,6 +736,8 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
         return <div class="gd-note">{r.text}</div>;
       case 'gap':
         return <div class="gd-gap" />;
+      case 'end':
+        return <div class="gd-card-end" />;
     }
   };
 
@@ -707,7 +777,7 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
   });
 
   return (
-    <div class="gd" ref={root} tabIndex={-1} onKeyDown={onKeyDown} classList={{ 'is-split': layout() === 'split', 'is-wrap': wrap() }} style={{ '--gd-num-ch': String(numCh()), '--gd-content-w': `${contentWidth()}px` }}>
+    <div class="gd" ref={root} tabIndex={-1} onKeyDown={onKeyDown} classList={{ 'is-split': layout() === 'split', 'is-wrap': wrap(), 'is-cards': cards() }} style={{ '--gd-num-ch': String(numCh()), '--gd-content-w': `${contentWidth()}px` }}>
       <span class="gd-measure" ref={measure} aria-hidden="true">
         0000000000
       </span>

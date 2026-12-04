@@ -1,4 +1,4 @@
-import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
+import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
 
 const css = (c: Rgba, alphaScale = 1) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] * alphaScale})`;
 
@@ -155,6 +155,7 @@ export class Canvas2DRenderer implements GraphRenderer {
 
     // Nodes: dimmed ones first, then normal ones, one fill per color group. While a node is
     // hovered, everything except it and its neighbors is dimmed.
+    const square = !!o.square;
     const dimmed = (i: number) => hover >= 0 && i !== hover && !(flags[i] & FLAG_HIGHLIGHT);
     for (const pass of [true, false]) {
       if (pass && hover < 0) continue;
@@ -170,8 +171,13 @@ export class Canvas2DRenderer implements GraphRenderer {
           const y = pos[i * 2 + 1] * z + oy;
           const r = screenRadius(radii[i], z);
           if (x + r < 0 || x - r > W || y + r < 0 || y - r > H) continue;
-          ctx.moveTo(x + r, y);
-          ctx.arc(x, y, r, 0, Math.PI * 2);
+          if (square) {
+            const h = r * SQUARE_HALF;
+            ctx.rect(x - h, y - h, h * 2, h * 2);
+          } else {
+            ctx.moveTo(x + r, y);
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+          }
           any = true;
         }
         if (any) {
@@ -188,7 +194,10 @@ export class Canvas2DRenderer implements GraphRenderer {
       const y = pos[i * 2 + 1] * z + oy;
       const r = screenRadius(radii[i], z);
       ctx.beginPath();
-      ctx.arc(x, y, r + 1.25 + width / 2, 0, Math.PI * 2);
+      if (square) {
+        const h = r * SQUARE_HALF + 1.25 + width / 2;
+        ctx.rect(x - h, y - h, h * 2, h * 2);
+      } else ctx.arc(x, y, r + 1.25 + width / 2, 0, Math.PI * 2);
       ctx.lineWidth = width;
       ctx.strokeStyle = color;
       ctx.stroke();

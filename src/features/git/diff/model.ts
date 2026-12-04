@@ -181,7 +181,9 @@ export type Row =
   | { k: 'line'; f: number; h: number; l: number }
   | { k: 'split'; f: number; h: number; left: number; right: number }
   | { k: 'note'; f: number; text: string }
-  | { k: 'gap'; f: number };
+  | { k: 'gap'; f: number }
+  /** The bottom edge of a hunk card, present only when hunks are set as cards. */
+  | { k: 'end'; f: number; h: number };
 
 export type Layout = 'unified' | 'split';
 
@@ -190,7 +192,7 @@ export function displayPath(f: FileDiff): string {
 }
 
 /** Flattens files into rows. Collapsed files keep only their header. */
-export function buildRows(files: readonly FileDiff[], layout: Layout, collapsed: ReadonlySet<number>): Row[] {
+export function buildRows(files: readonly FileDiff[], layout: Layout, collapsed: ReadonlySet<number>, cards = false): Row[] {
   const rows: Row[] = [];
   files.forEach((file, f) => {
     rows.push({ k: 'file', f });
@@ -204,6 +206,7 @@ export function buildRows(files: readonly FileDiff[], layout: Layout, collapsed:
         rows.push({ k: 'hunk', f, h });
         if (layout === 'unified') for (let l = 0; l < hunk.lines.length; l++) rows.push({ k: 'line', f, h, l });
         else for (const r of alignSplit(hunk.lines)) rows.push({ k: 'split', f, h, left: r.left, right: r.right });
+        if (cards) rows.push({ k: 'end', f, h });
       });
     }
     rows.push({ k: 'gap', f });

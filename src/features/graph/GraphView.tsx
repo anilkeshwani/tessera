@@ -1,6 +1,7 @@
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, unwrap } from 'solid-js/store';
 import type { App } from '@/core/app';
+import { watchLayout } from '@/core/skin/layout';
 import type { Leaf, MenuItem, ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
@@ -86,7 +87,24 @@ export function GraphSurface(props: GraphSurfaceProps) {
       app.ui.menu(items, ev ?? at);
     },
     onSettledChange: (settled) => setSettling(!settled),
+    onMosaicChange: (on) => setMosaic(on),
   });
+
+  // Layout option `graphMosaic`: a Web/Mosaic toggle that settles the global graph into folder patches.
+  const [mosaicOption, setMosaicOption] = createSignal(false);
+  const [mosaic, setMosaic] = createSignal(false);
+  const chooseMosaic = (on: boolean) => {
+    setMosaic(on);
+    controller.setMosaic(on);
+  };
+  if (!local) {
+    onCleanup(
+      watchLayout('graphMosaic', (v) => {
+        setMosaicOption(v === 'on');
+        if (v !== 'on' && mosaic()) chooseMosaic(false);
+      }),
+    );
+  }
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const set = <K extends keyof LocalGraphOptions>(key: K, value: LocalGraphOptions[K]) => {
@@ -242,6 +260,16 @@ export function GraphSurface(props: GraphSurfaceProps) {
 
   return (
     <div ref={host} class="gr-view" classList={{ 'is-local': local, 'is-compact': !!props.compact }} onPointerDown={() => !props.leaf && hub?.activate(handle.id)}>
+      <Show when={mosaicOption()}>
+        <div class="gr-mosaic-toggle" role="group" aria-label="Graph layout" onPointerDown={(e) => e.stopPropagation()}>
+          <button type="button" aria-pressed={!mosaic()} onClick={() => chooseMosaic(false)}>
+            Web
+          </button>
+          <button type="button" aria-pressed={mosaic()} onClick={() => chooseMosaic(true)}>
+            Mosaic
+          </button>
+        </div>
+      </Show>
       <div class="gr-corner" onPointerDown={(e) => e.stopPropagation()}>
         <Show when={hub}>
           <button type="button" class="gr-corner-btn" aria-label="Graph settings" onClick={() => hub!.openSettings(handle.id)} onPointerEnter={(e) => showTooltip(e.currentTarget, 'Graph settings', e)} onPointerLeave={hideTooltip}>

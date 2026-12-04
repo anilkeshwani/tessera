@@ -1,0 +1,210 @@
+:root {
+  --start-title-page-size: clamp(4rem, 8vw, 7rem);
+  --start-title-page-top: clamp(48px, 12vh, 144px);
+  --start-title-page-tracking: -0.03em;
+  --start-title-page-radius: 0;
+}
+
+html[data-layout-start-screen="title-page"] .start {
+  padding-top: calc(var(--start-title-page-top) + var(--safe-top));
+  background: var(--bg-primary);
+}
+
+html[data-layout-start-screen="title-page"] .start-panel {
+  max-width: var(--line-width);
+  margin: 0 auto auto;
+}
+
+html[data-layout-start-screen="title-page"] .start-brand {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-5);
+  padding-bottom: var(--space-8);
+  margin-bottom: var(--space-6);
+  border-bottom: var(--border-width) solid var(--border);
+  text-align: left;
+}
+
+html[data-layout-start-screen="title-page"] .start-brand .tessera-mark {
+  display: none;
+}
+
+html[data-layout-start-screen="title-page"] .start-title {
+  margin: 0;
+  font-family: var(--font-nav, var(--font-text));
+  font-size: var(--start-title-page-size);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-tight);
+  letter-spacing: var(--start-title-page-tracking);
+}
+
+html[data-layout-start-screen="title-page"] .start-title::after {
+  content: "";
+  display: inline-block;
+  width: var(--icon-size-m);
+  height: var(--icon-size-m);
+  margin-left: var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--accent);
+}
+
+html[data-layout-start-screen="title-page"] .start-sub {
+  display: block;
+  font-family: var(--font-nav, var(--font-text));
+  font-size: var(--font-size-title);
+  font-style: italic;
+  line-height: var(--line-height-ui);
+}
+
+html[data-layout-start-screen="title-page"] .start-actions,
+html[data-layout-start-screen="title-page"] .start-secondary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+html[data-layout-start-screen="title-page"] .start-actions .btn {
+  justify-content: flex-start;
+  min-height: var(--space-10);
+  height: auto;
+  max-width: 100%;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: var(--start-title-page-radius);
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: var(--font-size-ui-large);
+  font-weight: var(--font-weight-normal);
+  white-space: normal;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: var(--border-width);
+  text-underline-offset: var(--space-1);
+}
+
+html[data-layout-start-screen="title-page"] .start-actions .btn:hover:not(:disabled),
+html[data-layout-start-screen="title-page"] .start-actions .btn:active:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-normal);
+}
+
+html[data-layout-start-screen="title-page"] .start-actions .btn:focus-visible,
+html[data-layout-start-screen="title-page"] .start-vault:focus-visible {
+  outline: var(--focus-ring-width) solid var(--text-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+html[data-layout-start-screen="title-page"] .start-recent {
+  margin-top: var(--space-10);
+}
+
+html[data-layout-start-screen="title-page"] .start-recent-title {
+  margin: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border-width) solid var(--text-muted);
+  font-family: var(--font-nav, var(--font-text));
+  font-size: var(--font-size-text);
+  font-style: italic;
+  font-weight: var(--font-weight-normal);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+html[data-layout-start-screen="title-page"] .start-list {
+  border: 0;
+  border-radius: var(--start-title-page-radius);
+  background: none;
+}
+
+html[data-layout-start-screen="title-page"] .start-vault {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(var(--space-6), 1fr) auto auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-3) var(--space-1);
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-tile {
+  display: none;
+}
+
+/* Flatten the text wrapper so the date and leader share the name's baseline. */
+html[data-layout-start-screen="title-page"] .start-vault-text {
+  display: contents;
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-name {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  font-family: var(--font-nav, var(--font-text));
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-normal);
+}
+
+html[data-layout-start-screen="title-page"] .start-vault::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  border-bottom: var(--border-width) dotted var(--border);
+  transform: translateY(var(--space-1));
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-meta {
+  grid-column: 1 / 4;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-when {
+  grid-column: 3;
+  grid-row: 1;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-when.is-opening {
+  color: var(--text-accent);
+}
+
+html[data-layout-start-screen="title-page"] .start-vault-remove {
+  grid-column: 4;
+  grid-row: 1 / 3;
+  align-self: center;
+}
+
+html[data-layout-start-screen="title-page"] .is-mobile .start-vault-remove {
+  min-width: var(--space-10);
+  min-height: var(--space-10);
+}
+
+@media (max-width: 700px) {
+  html[data-layout-start-screen="title-page"] .start-vault {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  html[data-layout-start-screen="title-page"] .start-vault::after {
+    content: none;
+  }
+
+  html[data-layout-start-screen="title-page"] .start-vault-meta,
+  html[data-layout-start-screen="title-page"] .start-vault-when {
+    grid-column: 1;
+    text-align: left;
+  }
+
+  html[data-layout-start-screen="title-page"] .start-vault-when {
+    grid-row: 3;
+  }
+
+  html[data-layout-start-screen="title-page"] .start-vault-remove {
+    grid-column: 2;
+    grid-row: 1 / 4;
+  }
+}

@@ -51,6 +51,7 @@ const api: TesseraNative = {
   onOpenUrl: (cb) => subscribe('tessera:open-url', cb),
   openExternal: (url) => invoke('shell:open-external', url),
   setMenuKeymap: (keymap) => ipcRenderer.send('tessera:menu-keymap', keymap),
+  setVibrancy: (on) => invoke('window:set-vibrancy', on),
   releaseMemory: () => webFrame.clearCache(),
   onFlushRequest: (cb) => {
     flushHandlers.add(cb);
@@ -79,6 +80,7 @@ const api: TesseraNative = {
     commit: (id, opts) => invoke('git:commit', id, opts),
     undoLastCommit: (id) => invoke('git:undo-last-commit', id),
     log: (id, req) => invoke('git:log', id, req),
+    logFiles: (id, req) => invoke('git:log-files', id, req),
     commitDetails: (id, ref) => invoke('git:commit-details', id, ref),
     blame: (id, p) => invoke('git:blame', id, p),
     branches: (id) => invoke('git:branches', id),

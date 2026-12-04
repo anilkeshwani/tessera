@@ -1,3 +1,6 @@
+/* Layout options (skins) for the shell; each rule there matches only while its option is on. */
+@import '../features/skin/shell/skin_shell.css';
+
 /*
  * Desktop shell. Tab groups and both sidebars are cards (tiles) set into the gray chrome; the gap
  * between them (the grout) holds the resize handles, so splits read as separate pieces of one
@@ -29,12 +32,12 @@
   padding-right: var(--grout);
 }
 
-.hide-ribbon .ws-ribbon {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-ribbon {
   display: none;
 }
 
-.hide-ribbon .left-collapsed .ws-main,
-.hide-ribbon.left-collapsed .ws-main {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .left-collapsed .ws-main,
+:is(.hide-ribbon, [data-layout-ribbon='hidden']).left-collapsed .ws-main {
   padding-left: var(--grout);
 }
 
@@ -138,8 +141,9 @@
   min-width: 0;
   min-height: 0;
   border-radius: var(--tile-radius);
-  border: var(--border-width) solid var(--tile-border);
+  border: var(--tile-border-width) solid var(--tile-border);
   background: var(--tile-bg);
+  box-shadow: var(--tile-shadow);
   overflow: hidden;
 }
 
@@ -746,7 +750,7 @@
  * macOS Electron: room for the traffic lights and a draggable title region. The lights sit at
  * (16, 18), centered on the 38 px header band, and end near x = 70, so the first control in the
  * top-left header starts past them at x = 78.
- * `.is-electron-mac` is on <body>; `.hide-ribbon` and `.is-fullscreen` are on <html>.
+ * `.is-electron-mac` is on <body>; `.hide-ribbon`, `[data-layout-ribbon]` and `.is-fullscreen` are on <html>.
  */
 .is-electron-mac {
   --traffic-light-inset: 78px;
@@ -786,7 +790,7 @@
   padding-left: calc(var(--traffic-light-inset) - var(--ribbon-width));
 }
 
-.hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
   padding-left: calc(var(--traffic-light-inset) + var(--hit-target) + var(--space-1-5));
 }
 
@@ -794,25 +798,25 @@
  * With the ribbon shown and the left sidebar open, the left card reaches under the ribbon so the
  * traffic lights sit inside the card, as in native macOS sidebars, instead of straddling its edge.
  */
-html:not(.hide-ribbon) .is-electron-mac .ws-root:not(.left-collapsed) .ws-ribbon {
+html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-root:not(.left-collapsed) .ws-ribbon {
   position: relative;
   z-index: var(--z-raised);
 }
 
-html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left:not(.is-collapsed) {
+html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left:not(.is-collapsed) {
   overflow: visible;
 }
 
-html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-inner {
+html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-inner {
   margin-left: calc(var(--grout) - var(--ribbon-width));
   width: calc(var(--sb-w, 272px) + var(--ribbon-width) - 2 * var(--grout));
 }
 
-html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
   padding-left: calc(var(--traffic-light-inset) - var(--grout));
 }
 
-html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
+html:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
   margin-left: calc(var(--ribbon-width) - var(--grout) - var(--border-width));
   border-left: var(--border-width) solid var(--divider);
 }
@@ -831,11 +835,11 @@ html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
 }
 
 /* In fullscreen the ribbon's toggle returns to the header row, so the card's head starts past the ribbon. */
-html.is-fullscreen:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
+html.is-fullscreen:not(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
   padding-left: calc(var(--ribbon-width) - var(--grout) + var(--space-1-5));
 }
 
-.is-fullscreen.hide-ribbon .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
+.is-fullscreen:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-group.is-top-left .ws-tabstrip {
   padding-left: calc(var(--hit-target) + var(--space-3));
 }
 
@@ -845,24 +849,24 @@ html.is-fullscreen:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-si
   display: none;
 }
 
-.hide-ribbon .ws-sidebar.is-left .ws-sidebar-collapse {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-sidebar.is-left .ws-sidebar-collapse {
   display: flex;
 }
 
-.hide-ribbon .ws-left-toggle {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-left-toggle {
   display: flex;
   left: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
-.hide-ribbon .is-electron-mac .ws-left-toggle {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-left-toggle {
   left: var(--traffic-light-inset);
 }
 
-.is-fullscreen.hide-ribbon .is-electron-mac .ws-left-toggle {
+.is-fullscreen:is(.hide-ribbon, [data-layout-ribbon='hidden']) .is-electron-mac .ws-left-toggle {
   left: calc(var(--grout) + var(--border-width) + var(--space-1-5));
 }
 
-.hide-ribbon .ws-group.is-top-left .ws-tabstrip {
+:is(.hide-ribbon, [data-layout-ribbon='hidden']) .ws-group.is-top-left .ws-tabstrip {
   padding-left: calc(var(--hit-target) + var(--space-3));
 }
 

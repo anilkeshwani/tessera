@@ -7,6 +7,7 @@
 import { loadLayout, saveLayout, type StoredLayout } from './layoutCache';
 import { ForceSim, mulberry32, type SimParams } from './sim';
 import { seedPositions } from './seed';
+import { mosaicLattice } from '@/features/skin/panes/mosaicLattice';
 
 export interface ForceParams {
   center: number;
@@ -38,7 +39,21 @@ export type LayoutInMessage =
   | { type: 'pause'; paused: boolean }
   /** Returns a positions buffer from an earlier tick for reuse. */
   | { type: 'recycle'; buffer: ArrayBuffer }
+  /**
+   * Asks for mosaic tiles (layout option `graphMosaic`) for the current force positions: `groups`
+   * is a patch id per node, `degree` its link count. The answer is a `LayoutMosaic`.
+   */
+  | { type: 'mosaic'; version: number; groups: Int32Array; degree: Uint32Array; cell: number }
   | { type: 'dispose' };
+
+/** Tile centers and sizes (1 or 2 cells) per node, from the force positions at the time of the request. */
+export interface LayoutMosaic {
+  type: 'mosaic';
+  version: number;
+  x: Float32Array;
+  y: Float32Array;
+  size: Uint8Array;
+}
 
 export interface LayoutTick {
   type: 'tick';
@@ -144,6 +159,7 @@ export class LayoutEngine {
   /** A drag or unpin arrived while holding, so the stored layout must not replace those positions. */
   private touched = false;
 
+  /** `post` also carries `LayoutMosaic` answers, which arrive only after a `mosaic` request. */
   constructor(private post: (msg: LayoutTick, transfer: Transferable[]) => void) {}
 
   handle(msg: LayoutInMessage): void {
@@ -202,6 +218,15 @@ export class LayoutEngine {
       case 'recycle':
         if (msg.buffer.byteLength === sim.n * 8 && this.pool.length < 3) this.pool.push(msg.buffer);
         break;
+      case 'mosaic': {
+        if (msg.version !== this.version || msg.groups.length !== sim.n) break;
+        const nodes = new Array(sim.n);
+        for (let i = 0; i < sim.n; i++) nodes[i] = { id: i, x: sim.x[i], y: sim.y[i], group: msg.groups[i], links: msg.degree[i] ?? 0 };
+        const out = mosaicLattice(nodes, { cell: msg.cell });
+        const answer: LayoutMosaic = { type: 'mosaic', version: msg.version, ...out };
+        (this.post as unknown as (m: LayoutMosaic, t: Transferable[]) => void)(answer, [out.x.buffer, out.y.buffer, out.size.buffer]);
+        break;
+      }
       case 'dispose':
         this.disposed = true;
         this.stop();

@@ -1,10 +1,12 @@
-import { createMemo, For, onCleanup, Show } from 'solid-js';
+import { createMemo, createResource, For, onCleanup, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { Button } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/Icon';
 import { builtinThemeMeta, type Swatch, type ThemeMode } from '@/ui/themeCatalog';
 import { canOpenFolder, openFolder, THEMES_DIR } from '../shared';
-import { themeController } from './controller';
+import type { ThemeController } from './controller';
+import { themeControllerReady } from './index';
+import { LayoutSettings } from './LayoutSettings';
 import { SOURCE_LABEL, type ThemeInfo } from './themes';
 
 type Row = Pick<ThemeInfo, 'key' | 'name'> & Partial<ThemeInfo>;
@@ -61,10 +63,24 @@ function Mini(props: { swatches?: Partial<Record<ThemeMode, Swatch>> }) {
   );
 }
 
+/** Waits for the theme controller chunk, which loads right after startup. */
+function WithController(props: { app: App; children: (c: ThemeController) => JSX.Element }) {
+  const [c] = createResource(() => themeControllerReady(props.app));
+  return <Show when={c()}>{(ctl) => props.children(ctl())}</Show>;
+}
+
 /** The theme picker: cards grouped by family, hover to preview, click to keep. */
 export function ThemePicker(props: { app: App }) {
-  const c = themeController(props.app);
-  if (!c) return null;
+  return <WithController app={props.app}>{(c) => <ThemePickerView app={props.app} c={c} />}</WithController>;
+}
+
+/** The layout options, with the active theme's values as defaults. */
+export function ThemeLayout(props: { app: App }) {
+  return <WithController app={props.app}>{(c) => <LayoutSettings c={c} />}</WithController>;
+}
+
+function ThemePickerView(props: { app: App; c: ThemeController }) {
+  const c = props.c;
   // The preview is app-wide, so it must end with this view however the dialog closes.
   onCleanup(() => c.preview(null));
   const rows = createMemo<Row[]>(() => [{ key: '', name: 'Default', description: 'The standard Tessera look.' }, ...c.themes()]);
@@ -132,6 +148,7 @@ export default function ThemesTab(props: { app: App }) {
   return (
     <div class="settings-tab cz-tab">
       <ThemePicker app={props.app} />
+      <ThemeLayout app={props.app} />
     </div>
   );
 }

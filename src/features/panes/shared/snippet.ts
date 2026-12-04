@@ -75,12 +75,42 @@ export function snippetOf(line: string, ranges: readonly [number, number][], lea
   if (from > 0) {
     const sp = text.indexOf(' ', from);
     if (sp >= 0 && sp < hs) from = sp + 1;
+    else if (isLowSurrogate(text, from)) from++;
   }
-  const to = Math.min(text.length, he + tail);
+  let to = Math.min(text.length, he + tail);
+  if (to < text.length && isLowSurrogate(text, to)) to--;
   const pre = (from > 0 ? '…' : '') + text.slice(from, hs);
   const post = text.slice(he, to) + (to < text.length ? '…' : '');
   const rest = mapped.slice(1).map(([s, e]): [number, number] => [s - he, Math.min(e, to) - he]).filter(([s, e]) => s >= 0 && s < post.length && e > s);
   return { pre, hit: text.slice(hs, he), post, ranges: rest };
+}
+
+/** True when `i` falls between the two halves of a surrogate pair, where a cut would break a character. */
+function isLowSurrogate(text: string, i: number): boolean {
+  const c = text.charCodeAt(i);
+  const p = text.charCodeAt(i - 1);
+  return c >= 0xdc00 && c <= 0xdfff && p >= 0xd800 && p <= 0xdbff;
+}
+
+/** Characters kept on each side of the hit in a concordance line; the pane clips what does not fit. */
+export const CONCORDANCE_LEAD = 90;
+export const CONCORDANCE_TAIL = 140;
+
+/**
+ * Splits a line for a concordance row: the text left of the first hit, the hit and the text right
+ * of it. The left side keeps its end and the pane clips it at its start, so the hit can sit in one
+ * column for every row.
+ */
+export function concordanceOf(line: string, ranges: readonly [number, number][]): Snippet {
+  // Words of one query matched side by side ("storm damage") read as one hit in the hit column.
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [s, e] of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && s >= last[1] && /^[\s-]{0,2}$/.test(line.slice(last[1], s))) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
+  return snippetOf(line, merged, CONCORDANCE_LEAD, CONCORDANCE_TAIL);
 }
 
 /** The text around `[start, end)` of `line`, plain, for backlink contexts. */

@@ -18,6 +18,11 @@ export const BUNDLED_FONTS: BundledFont[] = [
   { family: 'Source Serif 4', roles: ['text'], load: () => import('@/styles/fonts/source-serif-4.css') },
   { family: 'Fira Code', roles: ['mono'], ligatures: true, load: () => import('@/styles/fonts/fira-code.css') },
   { family: 'JetBrains Mono', roles: ['mono'], ligatures: true, load: () => import('@/styles/fonts/jetbrains-mono.css') },
+  { family: 'Newsreader', roles: ['text', 'interface'], load: () => import('@/styles/fonts/newsreader.css') },
+  { family: 'Instrument Sans', roles: ['interface', 'text'], load: () => import('@/styles/fonts/instrument-sans.css') },
+  { family: 'Figtree', roles: ['interface', 'text'], load: () => import('@/styles/fonts/figtree.css') },
+  { family: 'Bricolage Grotesque', roles: ['interface', 'text'], load: () => import('@/styles/fonts/bricolage-grotesque.css') },
+  { family: 'Commit Mono', roles: ['mono'], load: () => import('@/styles/fonts/commit-mono.css') },
 ];
 
 const loaded = new Map<string, Promise<unknown>>();

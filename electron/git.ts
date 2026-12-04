@@ -64,6 +64,7 @@ export function registerGitIpc(d: GitIpcDeps): GitService {
   h('git:commit', wrap((id: string, opts) => git.commit(id, opts as never)));
   h('git:undo-last-commit', wrap((id: string) => git.undoLastCommit(id)));
   h('git:log', wrap((id: string, req) => git.log(id, req as never)));
+  h('git:log-files', wrap((id: string, req) => git.logFiles(id, req as never)));
   h('git:commit-details', wrap((id: string, ref: string) => git.commitDetails(id, ref)));
   h('git:blame', wrap((id: string, p: string) => git.blame(id, p)));
   h('git:branches', wrap((id: string) => git.branches(id)));

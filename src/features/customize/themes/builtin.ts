@@ -1,4 +1,5 @@
-import { BUILTIN_THEME_META } from '@/ui/themeCatalog';
+import type { SkinLayout } from '@/core/skin/layout';
+import { BUILTIN_THEME_META, type ThemeMode } from '@/ui/themeCatalog';
 
 /**
  * Built-in themes. The first three are CSS strings; the palette themes live in `palettes/*.css`. Each one overrides the token variables for both color
@@ -9,6 +10,9 @@ export interface BuiltinTheme {
   id: string;
   name: string;
   description: string;
+  modes: ThemeMode[];
+  layout?: Partial<SkinLayout>;
+  fonts?: string[];
   /** Resolves to the stylesheet. Palette themes import their file on first use, so unused themes cost nothing at startup. */
   load: () => Promise<string>;
 }
@@ -195,6 +199,10 @@ const PALETTES: Record<string, () => Promise<{ default: string }>> = {
   'catppuccin-frappe': () => import('./palettes/catppuccin-frappe.css?raw'),
   'catppuccin-macchiato': () => import('./palettes/catppuccin-macchiato.css?raw'),
   border: () => import('./palettes/border.css?raw'),
+  // The skins' stylesheets are the copyable examples in docs/skins, so the two cannot drift apart.
+  editorial: () => import('../../../../docs/skins/editorial/theme.css?raw'),
+  instrument: () => import('../../../../docs/skins/instrument/theme.css?raw'),
+  mosaic: () => import('../../../../docs/skins/mosaic/theme.css?raw'),
 };
 
 const INLINE: Record<string, string> = { paper: PAPER, contrast: CONTRAST, dusk: DUSK };
@@ -203,5 +211,8 @@ export const BUILTIN_THEMES: BuiltinTheme[] = BUILTIN_THEME_META.map((m) => ({
   id: m.id,
   name: m.name,
   description: m.description,
+  modes: m.modes,
+  layout: m.layout,
+  fonts: m.fonts,
   load: INLINE[m.id] !== undefined ? async () => INLINE[m.id] : async () => (await PALETTES[m.id]()).default,
 }));

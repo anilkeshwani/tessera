@@ -1,0 +1,253 @@
+/*
+ * Layout options of the panes and the graph. Every rule sits under its `data-layout-*` attribute on
+ * <html>, so nothing here applies while the options are at their defaults.
+ */
+
+:root {
+  /* Folder glazes: nine categorical colors, mixed from the theme's palette so every theme has them. */
+  --glaze-1: color-mix(in srgb, var(--color-blue) 82%, var(--text-normal));
+  --glaze-2: color-mix(in srgb, var(--color-green) 78%, var(--text-normal));
+  --glaze-3: color-mix(in srgb, var(--color-cyan) 74%, var(--text-normal));
+  --glaze-4: color-mix(in srgb, var(--color-yellow) 70%, var(--text-normal));
+  --glaze-5: color-mix(in srgb, var(--color-red) 82%, var(--text-normal));
+  --glaze-6: color-mix(in srgb, var(--color-purple) 82%, var(--text-normal));
+  --glaze-7: color-mix(in srgb, var(--color-blue) 22%, var(--text-muted));
+  --glaze-8: color-mix(in srgb, var(--color-pink) 78%, var(--text-normal));
+  --glaze-9: color-mix(in srgb, var(--color-orange) 78%, var(--text-normal));
+  /* Strength of a glaze behind text and along a tile's edge; low enough to keep text contrast AA. */
+  --glaze-tint: 9%;
+  --glaze-tint-edge: 16%;
+  --glaze-square: 9px;
+  --glaze-tile-gap: 3px;
+  --glaze-tile-radius: var(--radius-m);
+  --glaze-underline: 2px;
+  --glaze-edge-height: 3px;
+  --glaze-edge-dash: 22px;
+  --glaze-edge-gap: 3px;
+}
+
+/* ---------- folderColor: on ---------- */
+
+[data-layout-folder-color='on'] [data-glaze='1'] { --glaze: var(--glaze-1); }
+[data-layout-folder-color='on'] [data-glaze='2'] { --glaze: var(--glaze-2); }
+[data-layout-folder-color='on'] [data-glaze='3'] { --glaze: var(--glaze-3); }
+[data-layout-folder-color='on'] [data-glaze='4'] { --glaze: var(--glaze-4); }
+[data-layout-folder-color='on'] [data-glaze='5'] { --glaze: var(--glaze-5); }
+[data-layout-folder-color='on'] [data-glaze='6'] { --glaze: var(--glaze-6); }
+[data-layout-folder-color='on'] [data-glaze='7'] { --glaze: var(--glaze-7); }
+[data-layout-folder-color='on'] [data-glaze='8'] { --glaze: var(--glaze-8); }
+[data-layout-folder-color='on'] [data-glaze='9'] { --glaze: var(--glaze-9); }
+
+/* A top-level folder's icon becomes a square of its glaze. */
+[data-layout-folder-color='on'] .fx-row[data-glaze-top] .fx-icon {
+  color: transparent;
+  background: var(--glaze);
+  border-radius: var(--radius-xs);
+  transform: scale(calc(var(--glaze-square) / 14px));
+}
+
+[data-layout-folder-color='on'] .fx-row.is-active[data-glaze]::before {
+  background: var(--glaze);
+}
+
+/*
+ * An open top-level folder is a tinted tile holding its rows. The list is virtual, so each row
+ * draws its own slice of the tile; the gaps sit inside the first and last rows so row heights stay.
+ */
+[data-layout-folder-color='on'] .fx-list .vlist-row[data-glaze-pos]::before,
+[data-layout-folder-color='on'] .fx-sticky-row[data-glaze-pos]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--glaze) var(--glaze-tint), transparent);
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent);
+}
+
+[data-layout-folder-color='on'] .fx-list .vlist-row:is([data-glaze-pos='first'], [data-glaze-pos='solo'])::before,
+[data-layout-folder-color='on'] .fx-sticky-row:is([data-glaze-pos='first'], [data-glaze-pos='solo'])::before {
+  top: var(--glaze-tile-gap);
+  border-top-left-radius: var(--glaze-tile-radius);
+  border-top-right-radius: var(--glaze-tile-radius);
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent);
+}
+
+[data-layout-folder-color='on'] .fx-list .vlist-row:is([data-glaze-pos='last'], [data-glaze-pos='solo'])::before,
+[data-layout-folder-color='on'] .fx-sticky-row:is([data-glaze-pos='last'], [data-glaze-pos='solo'])::before {
+  bottom: var(--glaze-tile-gap);
+  border-bottom-left-radius: var(--glaze-tile-radius);
+  border-bottom-right-radius: var(--glaze-tile-radius);
+}
+
+[data-layout-folder-color='on'] .fx-list .vlist-row[data-glaze-pos='last']::before,
+[data-layout-folder-color='on'] .fx-sticky-row[data-glaze-pos='last']::before {
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent);
+}
+
+[data-layout-folder-color='on'] .fx-list .vlist-row[data-glaze-pos='solo']::before,
+[data-layout-folder-color='on'] .fx-sticky-row[data-glaze-pos='solo']::before {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent);
+}
+
+/* Rows inside a tile keep their hover and selection, drawn over the tint. */
+[data-layout-folder-color='on'] .vlist-row[data-glaze-pos] > .fx-row:hover {
+  background: color-mix(in srgb, var(--glaze) var(--glaze-tint-edge), transparent);
+}
+
+/* The note's glaze follows it into its tab and onto the top edge of its tile. */
+[data-layout-folder-color='on'] .ws-tab[data-glaze] .ws-tab-icon,
+[data-layout-folder-color='on'] .ws-group.is-active .ws-tab.is-active[data-glaze] .ws-tab-icon {
+  color: transparent;
+  background: var(--glaze);
+  border-radius: var(--radius-xs);
+  transform: scale(calc(var(--glaze-square) / 14px));
+}
+
+[data-layout-folder-color='on'] .ws-tab.is-active[data-glaze]:not(:focus-visible) {
+  box-shadow: 0 0 0 var(--border-width) var(--tile-border), var(--elevation-1), inset 0 calc(var(--glaze-underline) * -1) 0 var(--glaze);
+}
+
+[data-layout-folder-color='on'] .ws-leaf[data-glaze] {
+  border-top: var(--glaze-edge-height) solid transparent;
+  border-image: repeating-linear-gradient(90deg, var(--glaze) 0 var(--glaze-edge-dash), transparent var(--glaze-edge-dash) calc(var(--glaze-edge-dash) + var(--glaze-edge-gap))) 1 0 0 0;
+}
+
+/* Squares before file names in search, backlinks, outgoing links, bookmarks and Git changes. */
+[data-layout-folder-color='on'] .ps-file-label[data-glaze]::before,
+[data-layout-folder-color='on'] .bk-row[data-glaze] .bk-title::before,
+[data-layout-folder-color='on'] .gs-file[data-glaze] .gs-name::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: var(--glaze-square);
+  height: var(--glaze-square);
+  margin-right: var(--space-1-5);
+  border-radius: var(--radius-xs);
+  background: var(--glaze);
+  align-self: center;
+}
+
+[data-layout-folder-color='on'] .ps-file-label[data-glaze]::before {
+  margin-right: 0;
+}
+
+/* ---------- searchResults: concordance ---------- */
+
+:root {
+  /* Narrower than this the pane keeps wrapped snippets; read by the search pane's ResizeObserver. */
+  --sr-concordance-min-width: 420px;
+  /* Shares of the line for the left context, the hit and the right context. */
+  --sr-concordance-left: 4fr;
+  --sr-concordance-hit: 2.4fr;
+  --sr-concordance-right: 3fr;
+  --sr-concordance-fade: 10px;
+}
+
+/* Every hit sits in the same column: left context right-aligned and clipped at its start. */
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-match-line {
+  display: grid;
+  grid-template-columns:
+    minmax(0, var(--sr-concordance-left)) minmax(0, var(--sr-concordance-hit))
+    minmax(0, var(--sr-concordance-right)) auto;
+  column-gap: var(--space-2);
+  align-items: baseline;
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-match {
+  padding-left: var(--space-1);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-pre {
+  grid-column: 1;
+  max-width: none;
+  mask-image: linear-gradient(to right, transparent, #000 var(--sr-concordance-fade));
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-hit {
+  grid-column: 2;
+  max-width: none;
+  justify-self: start;
+  font-weight: var(--font-weight-strong);
+  color: var(--text-normal);
+}
+
+/* Only the selected line keeps the highlight fill; the column already marks every other hit. */
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-match:not(.is-selected) .sr-snip-hit {
+  background: none;
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-post {
+  grid-column: 3;
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-snip-num {
+  grid-column: 4;
+  min-width: 2ch;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* File headings stay quiet so the hit column carries the eye. */
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-file .ps-file-name {
+  color: var(--text-normal);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-file .ps-badge {
+  background: none;
+  color: var(--text-faint);
+}
+
+[data-layout-search-results='concordance'] .sr.is-concordance .sr-match.has-context {
+  margin-left: 0;
+}
+
+/* ---------- graphMosaic: on ---------- */
+
+[data-layout-graph-mosaic='on'] .gr-mosaic-toggle {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 var(--border-width) var(--border), var(--elevation-1);
+}
+
+[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button {
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-ui-small);
+  cursor: pointer;
+}
+
+[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button:hover {
+  background: var(--row-hover);
+  color: var(--text-normal);
+}
+
+[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button[aria-pressed='true'] {
+  background: var(--row-active);
+  color: var(--text-normal);
+}
+
+[data-layout-graph-mosaic='on'] .gr-mosaic-toggle button:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}

@@ -1,4 +1,4 @@
-import { LINK_PALETTE_SLOTS, SCREEN_RADIUS_GLSL, type Camera, type DrawOptions, type GraphRenderer } from './types';
+import { LINK_PALETTE_SLOTS, SCREEN_RADIUS_GLSL, SQUARE_HALF, type Camera, type DrawOptions, type GraphRenderer } from './types';
 
 /**
  * Hand-written WebGL2 renderer. Node positions live in an RG32F texture and node style (radius,
@@ -58,6 +58,7 @@ layout(location = 1) in vec4 a_color;
 uniform int u_selected;
 uniform vec4 u_ringColor;
 uniform vec4 u_pinColor;
+uniform float u_square;
 out vec2 v_local;
 out float v_r;
 out vec4 v_color;
@@ -74,7 +75,7 @@ void main() {
   bool selected = gl_InstanceID == u_selected;
   bool pinned = hasFlag(st.y, 8);
   float ring = hovered ? 2.0 : selected ? 1.6 : pinned ? 1.0 : 0.0;
-  float extent = r + (ring > 0.0 ? 6.0 : 1.5);
+  float extent = r * (1.0 + 0.13 * u_square) + (ring > 0.0 ? 6.0 : 1.5);
   vec2 local = a_corner * extent;
   vec2 s = toScreen(nodePos(i));
   if (s.x + extent < 0.0 || s.y + extent < 0.0 || s.x - extent > u_view.x || s.y - extent > u_view.y) { ${OFFSCREEN}; return; }
@@ -97,9 +98,11 @@ in vec4 v_color;
 in float v_ring;
 in vec4 v_ringColor;
 uniform float u_dpr;
+uniform float u_square;
 out vec4 outColor;
 void main() {
-  float d = length(v_local);
+  // Squares use the Chebyshev distance, scaled so a square has its circle's area.
+  float d = mix(length(v_local), max(abs(v_local.x), abs(v_local.y)) / ${SQUARE_HALF.toFixed(4)}, u_square);
   float fill = clamp((v_r - d) * u_dpr + 0.5, 0.0, 1.0);
   // A faint radial shade gives larger nodes some depth; small ones stay flat.
   float q = clamp(d / max(v_r, 1.0), 0.0, 1.0);
@@ -312,7 +315,7 @@ export class WebGLRenderer implements GraphRenderer {
     this.nodeProg = compile(gl, NODE_VS, NODE_FS);
     this.linkProg = compile(gl, LINK_VS, LINK_FS);
     this.arrowProg = compile(gl, ARROW_VS, ARROW_FS);
-    this.nodeU = uniforms(gl, this.nodeProg, [...SHARED, 'u_selected', 'u_ringColor', 'u_pinColor']);
+    this.nodeU = uniforms(gl, this.nodeProg, [...SHARED, 'u_selected', 'u_ringColor', 'u_pinColor', 'u_square']);
     this.linkU = uniforms(gl, this.linkProg, [...SHARED, 'u_width', 'u_arrowLen', 'u_color', 'u_hiColor', 'u_pass', 'u_types']);
     this.arrowU = uniforms(gl, this.arrowProg, [...SHARED, 'u_arrowLen', 'u_color', 'u_hiColor', 'u_types']);
 
@@ -559,6 +562,7 @@ export class WebGLRenderer implements GraphRenderer {
     gl.useProgram(this.nodeProg);
     shared(this.nodeU);
     gl.uniform1i(this.nodeU.u_selected, o.selected);
+    gl.uniform1f(this.nodeU.u_square, o.square ? 1 : 0);
     gl.uniform4f(this.nodeU.u_ringColor, ...t.accent);
     gl.uniform4f(this.nodeU.u_pinColor, t.text[0], t.text[1], t.text[2], 0.45);
     gl.bindVertexArray(this.nodeVao);

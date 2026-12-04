@@ -10,13 +10,16 @@ interface State {
 
 const DEFAULT: Rectangle = { x: 0, y: 0, width: 1280, height: 820 };
 
-/** Persists window bounds per key (a vault id, or "start") in one JSON file. */
+/** Persists window bounds per key (a vault id, or "start") and the native appearance preference. */
 export class WindowStateStore {
   private states: Record<string, State> = {};
+  private vibrancyEnabled = false;
 
   constructor(private file: string) {
     try {
-      this.states = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, State>;
+      const { vibrancy, ...states } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, State> & { vibrancy?: boolean };
+      this.states = states;
+      this.vibrancyEnabled = vibrancy === true;
     } catch {
       // No saved state yet.
     }
@@ -25,10 +28,20 @@ export class WindowStateStore {
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify(this.states));
+      fs.writeFileSync(this.file, JSON.stringify({ ...this.states, vibrancy: this.vibrancyEnabled }));
     } catch {
-      // Losing window geometry is harmless.
+      // An unwritable store must not prevent window updates.
     }
+  }
+
+  get vibrancy(): boolean {
+    return this.vibrancyEnabled;
+  }
+
+  setVibrancy(on: boolean): void {
+    if (this.vibrancyEnabled === on) return;
+    this.vibrancyEnabled = on;
+    this.save();
   }
 
   initial(key: string): { bounds: Partial<Rectangle>; maximized: boolean; fullScreen: boolean } {

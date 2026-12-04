@@ -1,0 +1,47 @@
+/* diffHunks: cards. Each hunk is a card titled by the Markdown section it changes. Row heights come from DiffView. */
+:where(:root) {
+  --diff-card-inset: var(--space-3);
+  --diff-card-radius: var(--radius-m);
+  --diff-card-border: var(--border);
+  --diff-card-head-bg: var(--bg-secondary);
+}
+
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-hunk {
+  box-sizing: border-box;
+  height: auto;
+  margin: var(--space-3) var(--diff-card-inset) 0;
+  min-height: calc(100% - var(--space-3));
+  border: var(--border-width) solid var(--diff-card-border);
+  border-bottom: 0;
+  border-radius: var(--diff-card-radius) var(--diff-card-radius) 0 0;
+  background: var(--diff-card-head-bg);
+  color: var(--text-muted);
+}
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-hunk-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+  font-weight: var(--font-weight-medium);
+}
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-hunk-range {
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-xs);
+}
+/* The section text is the title now, so the spacer takes its place. */
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-hunk-section { visibility: hidden; }
+[data-layout-diff-hunks='cards'] .gd.is-cards :is(.gd-line, .gd-split) {
+  margin-inline: var(--diff-card-inset);
+  box-shadow: inset var(--border-width) 0 0 var(--diff-card-border), inset calc(-1 * var(--border-width)) 0 0 var(--diff-card-border);
+}
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-card-end {
+  box-sizing: border-box;
+  height: var(--space-2);
+  margin-inline: var(--diff-card-inset);
+  border: var(--border-width) solid var(--diff-card-border);
+  border-top: 0;
+  border-radius: 0 0 var(--diff-card-radius) var(--diff-card-radius);
+}

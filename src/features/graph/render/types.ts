@@ -13,6 +13,8 @@ export interface GraphTheme {
   tag: Rgba;
   /** Link type colors, indexed by `linkTypeSlot`. */
   linkTypes: Rgba[];
+  /** Folder glazes `--glaze-1` to `--glaze-9` (layout option `folderColor`). */
+  glazes: Rgba[];
   font: string;
 }
 
@@ -49,7 +51,12 @@ export interface DrawOptions {
   /** Entrance animation progress, 0..1. */
   enter: number;
   theme: GraphTheme;
+  /** Draw nodes as squares of the same area as their circle (layout option `graphNodes: square`). */
+  square?: boolean;
 }
+
+/** Half side of a square node with the area of a circle of radius 1: sqrt(pi) / 2. */
+export const SQUARE_HALF = 0.8862;
 
 /**
  * Draws nodes and links. Topology and colors change rarely; positions change on every layout

@@ -66,6 +66,7 @@ export class ColorResolver {
       attachment: v('--gr-node-attachment', [0.8, 0.6, 0.2, 1]),
       tag: v('--gr-node-tag', [0.2, 0.7, 0.4, 1]),
       linkTypes: LINK_TYPE_COLOR_TOKENS.map((t) => this.resolve(`var(${t})`, [0.4, 0.5, 0.9, 1])),
+      glazes: Array.from({ length: 9 }, (_, k) => this.resolve(`var(--glaze-${k + 1})`, [0.5, 0.5, 0.5, 1])),
       font: style.getPropertyValue('--gr-font').trim() || style.fontFamily || 'sans-serif',
     };
   }

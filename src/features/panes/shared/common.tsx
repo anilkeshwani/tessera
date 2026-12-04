@@ -3,6 +3,7 @@ import type { App } from '@/core/app';
 import type { OpenOptions } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';
+import { glazeOf } from '@/features/skin/panes/folderColorState';
 
 /** Collapses bursts of calls into one trailing call. `cancel` drops a pending call. */
 export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): ((...a: A) => void) & { cancel(): void } {
@@ -135,7 +136,7 @@ export function FileLabel(props: { path: string; stripExt?: boolean }) {
     return { dir: i < 0 ? '' : props.path.slice(0, i), name: props.stripExt === false ? name : name.replace(/\.md$/i, '') };
   };
   return (
-    <span class="ps-file-label" title={props.path}>
+    <span class="ps-file-label" title={props.path} data-glaze={glazeOf(props.path) || undefined}>
       <span class="ps-file-name">{parts().name}</span>
       <Show when={parts().dir}>
         <span class="ps-file-dir">{parts().dir}</span>

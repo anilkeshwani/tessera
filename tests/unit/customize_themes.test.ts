@@ -30,10 +30,13 @@ function parseColor(value: string, hue: number): number[] | null {
   if (hsl) return hslToRgb(hue, Number(hsl[1]), Number(hsl[2]));
   return null;
 }
+/** Declarations of every rule whose selector list names `selector`, later rules winning. */
 function block(css: string, selector: string): Record<string, string> {
-  const m = new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css);
   const out: Record<string, string> = {};
-  for (const d of (m?.[1] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[d[1]] = d[2].trim();
+  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    if (!m[1].split(',').map((x) => x.trim()).includes(selector)) continue;
+    for (const d of m[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[d[1]] = d[2].trim();
+  }
   return out;
 }
 

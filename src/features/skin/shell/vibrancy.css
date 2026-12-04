@@ -1,0 +1,38 @@
+:root {
+  --surface-glass: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+}
+
+/* Opaque ancestors would hide the native material beneath the sidebar. */
+html.has-vibrancy,
+html.has-vibrancy body,
+html.has-vibrancy #app,
+html.has-vibrancy .ws-root {
+  background: none;
+}
+
+html.has-vibrancy .ws-sidebar.is-left {
+  background: var(--surface-glass);
+}
+
+html.has-vibrancy .ws-sidebar.is-left .ws-sidebar-inner {
+  background: none;
+}
+
+/* Text surfaces keep their solid backing when the window background is clear. */
+html.has-vibrancy .ws-main,
+html.has-vibrancy .ws-sidebar.is-right,
+html.has-vibrancy .ws-status {
+  background: var(--chrome-bg);
+}
+
+html.has-vibrancy .ws-group {
+  background: var(--tile-bg);
+}
+
+html.has-vibrancy .ws-sidebar-head {
+  background: var(--tabstrip-bg);
+}
+
+html.has-vibrancy .ws-sidebar-body {
+  background: var(--sidebar-bg);
+}

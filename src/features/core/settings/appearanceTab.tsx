@@ -4,7 +4,6 @@ import type { Settings } from '@/core/settings';
 import { explicitAccent } from '@/ui/appearance';
 import { BUNDLED_FONTS, bundledFont, fontStack, type FontRole } from '@/ui/fonts';
 import { Icon } from '@/ui/Icon';
-import { forcedMode } from '@/ui/themeCatalog';
 import { Select, SettingHeading, SettingRow, Slider, TextInput, Toggle } from '@/ui/primitives/controls';
 import { Pref, PrefRow, prefs } from './prefRows';
 
@@ -17,6 +16,7 @@ type FontKey = 'interfaceFont' | 'textFont' | 'monoFont';
 
 // The picker is a separate chunk of the themes feature, so the rest of this tab paints first.
 const ThemePicker = lazy(() => import('@/features/customize/themes/ThemesTab').then((m) => ({ default: m.ThemePicker })));
+const ThemeLayout = lazy(() => import('@/features/customize/themes/ThemesTab').then((m) => ({ default: m.ThemeLayout })));
 
 /** One font role: a select of the bundled fonts, a field for any other font-family list and a sample line set in the choice. */
 function FontRow(props: { app: App; role: FontRole; key: FontKey; name: string; description: string }) {
@@ -70,7 +70,7 @@ export default function AppearanceTab(props: { app: App }) {
   const s = app.settings;
   const a = () => s.store.appearance;
   const p = prefs(app);
-  const forced = () => forcedMode(a().themeName);
+  const forced = () => a().forcedMode;
   const shownScheme = () => forced() ?? a().theme;
   const toggle = (key: AppearanceKey, name: string, desc?: string) => (
     <Pref app={app} group="appearance" key={key} name={name} description={desc}>
@@ -118,6 +118,11 @@ export default function AppearanceTab(props: { app: App }) {
       <SettingHeading>Theme</SettingHeading>
       <Suspense fallback={<div class="cz-picker-loading" />}>
         <ThemePicker app={app} />
+      </Suspense>
+
+      <SettingHeading>Layout</SettingHeading>
+      <Suspense fallback={<div class="cz-picker-loading" />}>
+        <ThemeLayout app={app} />
       </Suspense>
 
       <SettingHeading>Text</SettingHeading>

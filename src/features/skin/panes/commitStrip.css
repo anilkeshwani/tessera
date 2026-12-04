@@ -1,0 +1,51 @@
+:where(:root) {
+  --commit-tile-size: 10px;
+}
+
+html[data-layout-folder-color='on'] .cs-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-1-5) var(--space-2);
+  overflow-x: auto;
+}
+
+html[data-layout-folder-color='on'] .cs-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--commit-tile-size);
+  height: var(--commit-tile-size);
+  min-width: var(--commit-tile-size);
+  min-height: var(--commit-tile-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+html[data-layout-folder-color='on'] .cs-tile::before {
+  content: '';
+  width: var(--commit-tile-size);
+  height: var(--commit-tile-size);
+  border-radius: var(--radius-xs);
+  background: var(--border-strong);
+}
+
+html[data-layout-folder-color='on'] .cs-tile[data-glaze]::before {
+  background: var(--glaze);
+}
+
+html[data-layout-folder-color='on'] .cs-tile:hover,
+html[data-layout-folder-color='on'] .cs-tile:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--border-width);
+}
+
+html[data-layout-folder-color='on'] .is-mobile .cs-tile {
+  min-width: var(--space-10);
+  min-height: var(--space-10);
+}

@@ -22,7 +22,7 @@ The Bearded Theme repository is licensed under GPL-3.0. Tessera keeps the five A
 
 ## Fonts
 
-All fonts are bundled as woff2 files from the `@fontsource-variable/*` npm packages (version in the table), which repackage the upstream fonts. License texts sit next to the files in `src/assets/fonts/`.
+Inter, Source Serif 4, Fira Code and JetBrains Mono are bundled as woff2 files from the `@fontsource-variable/*` npm packages (version in the table), which repackage the upstream fonts. The five fonts after the table come straight from upstream. License texts sit next to the files in `src/assets/fonts/`.
 
 | Family | Package version | Upstream | License | Files |
 | --- | --- | --- | --- | --- |
@@ -31,4 +31,16 @@ All fonts are bundled as woff2 files from the `@fontsource-variable/*` npm packa
 | Fira Code | `@fontsource-variable/fira-code` 5.3.0 | https://github.com/tonsky/FiraCode | SIL OFL 1.1, Copyright 2014-2020 The Fira Code Project Authors | `fira-code-latin{,-ext}-wght-normal.woff2`, `FiraCode-OFL.txt` |
 | JetBrains Mono | `@fontsource-variable/jetbrains-mono` 5.3.0 | https://github.com/JetBrains/JetBrainsMono | SIL OFL 1.1, Copyright 2020 The JetBrains Mono Project Authors | `jetbrains-mono-latin{,-ext}-wght-{normal,italic}.woff2`, `JetBrainsMono-OFL.txt` |
 
-The OFL allows bundling and redistribution with software as long as the fonts are not sold on their own and the copyright and license text stay with them. Tessera does not modify the fonts. The `@font-face` rules are in `src/styles/fonts/`.
+### Fonts subset by Tessera
+
+These five families are not from Fontsource. Each was subset to the latin and latin-ext unicode ranges of the Inter stylesheet with fonttools `pyftsubset` (`--flavor=woff2 --layout-features='*'`), which keeps the variable axes and all OpenType features. None has a Reserved Font Name clause: the license text has no name listed after the copyright line (the only match for "Reserved Font Name" in each text is the definition in the license body), so modified versions may keep the family name. The license texts were fetched on 2026-12-04 from the sources below and sit next to the files in `src/assets/fonts/`.
+
+| Family | Version | Font files from | License text from | License | Files |
+| --- | --- | --- | --- | --- | --- |
+| Newsreader | 1.003 | https://github.com/google/fonts/tree/main/ofl/newsreader (upstream https://github.com/productiontype/Newsreader), variable `Newsreader[opsz,wght].ttf` and `Newsreader-Italic[opsz,wght].ttf` | https://github.com/google/fonts/blob/main/ofl/newsreader/OFL.txt | SIL OFL 1.1, Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader) | `newsreader-latin{,-ext}-wght-{normal,italic}.woff2`, `Newsreader-OFL.txt`. Axes `wght` 200-800 and `opsz` 6-72. |
+| Instrument Sans | 1.000 | https://github.com/google/fonts/tree/main/ofl/instrumentsans (upstream https://github.com/Instrument/instrument-sans), variable `InstrumentSans[wdth,wght].ttf` | https://github.com/google/fonts/blob/main/ofl/instrumentsans/OFL.txt | SIL OFL 1.1, Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans) | `instrument-sans-latin{,-ext}-wght-normal.woff2`, `InstrumentSans-OFL.txt`. Axes `wght` 400-700 and `wdth` 75-100. No italic is bundled. |
+| Figtree | 2.002 | https://github.com/google/fonts/tree/main/ofl/figtree (upstream https://github.com/erikdkennedy/figtree), variable `Figtree[wght].ttf` and `Figtree-Italic[wght].ttf` | https://github.com/google/fonts/blob/main/ofl/figtree/OFL.txt | SIL OFL 1.1, Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree) | `figtree-latin{,-ext}-wght-{normal,italic}.woff2`, `Figtree-OFL.txt`. Axis `wght` 300-900. |
+| Bricolage Grotesque | 1.001 | https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque (upstream https://github.com/ateliertriay/bricolage), variable `BricolageGrotesque[opsz,wdth,wght].ttf` | https://github.com/google/fonts/blob/main/ofl/bricolagegrotesque/OFL.txt | SIL OFL 1.1, Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage) | `bricolage-grotesque-latin{,-ext}-wght-normal.woff2`, `BricolageGrotesque-OFL.txt`. Axes `opsz` 12-96, `wght` 200-800 and `wdth` 75-100. No italic exists. |
+| Commit Mono | 1.143 | https://github.com/eigilnikolajsen/commit-mono/releases/tag/v1.143, `ttfautohint/CommitMono-400-Regular.ttf` and `CommitMono-700-Regular.ttf` | https://github.com/eigilnikolajsen/commit-mono/blob/main/LICENSE-FONT | SIL OFL 1.1, Copyright (c) 2023 Eigil Nikolajsen | `commit-mono-latin{,-ext}-{400,700}-normal.woff2`, `CommitMono-OFL.txt`. Static weights because the release has no variable font. No italic is bundled. The font has contextual alternates (`calt`) but no programming ligatures. |
+
+The OFL allows bundling and redistribution with software as long as the fonts are not sold on their own and the copyright and license text stay with them. Tessera does not modify the Fontsource fonts and only subsets the five fonts listed above. The `@font-face` rules are in `src/styles/fonts/`.
