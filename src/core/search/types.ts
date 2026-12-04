@@ -23,6 +23,11 @@ export interface SearchResult {
 
 export type SearchSort = 'relevance' | 'name-asc' | 'name-desc' | 'mtime-desc' | 'mtime-asc' | 'ctime-desc' | 'ctime-asc';
 
+export interface SearchSkipped {
+  path: string;
+  reason: 'line-length' | 'budget';
+}
+
 export interface SearchOptions {
   matchCase?: boolean;
   /** Match accents exactly: "resume" no longer finds "résumé". Quoted phrases and match-accents: always do. */
@@ -34,6 +39,8 @@ export interface SearchOptions {
    * Lines are sorted by relevance within each file when `sort` is relevance.
    */
   onResults?: (results: SearchResult[]) => void;
+  /** Notes left out because a regular expression exceeded a search limit. */
+  onSkipped?: (files: SearchSkipped[]) => void;
   sort?: SearchSort;
   /** Maximum number of files returned. Default 500. */
   limit?: number;

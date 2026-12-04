@@ -163,7 +163,9 @@ export function findOccurrences(text: string, needle: Needle): Occurrence[] {
     re.lastIndex = from;
     return re.exec(hay)?.index ?? -1;
   };
-  for (let i = next(0); i >= 0; i = next(i + word.length)) {
+  let advance = 1;
+  for (let i = next(0); i >= 0; i = next(i + advance)) {
+    advance = 1;
     if (verify) {
       const o = unfold(hay, f.patch, i, i + word.length).normalize('NFC');
       if (needle.cs ? o !== exactForm : lowerSameLength(o) !== exactLower) continue;
@@ -175,6 +177,7 @@ export function findOccurrences(text: string, needle: Needle): Occurrence[] {
     if (start !== toOriginal(f.patch, i, true) || end !== toOriginal(f.patch, i + word.length)) continue;
     if (out.length && start < out[out.length - 1].end) continue;
     out.push({ start, end });
+    advance = word.length;
   }
   return out;
 }

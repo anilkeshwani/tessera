@@ -3,7 +3,7 @@ import { getPath, resolvePath } from '../metadata/propertyPath';
 import { foldBase, lowerFold, toFolded, toOriginal, unchanged, unfold, type FoldPatch } from './fold';
 import { hasNegation, parseQuery, type QueryNode } from './query';
 import { HEAD, toStructure, type DocStructure, type StructureInput } from './structure';
-import type { SearchMatch, SearchOptions, SearchResult } from './types';
+import type { SearchMatch, SearchOptions, SearchResult, SearchSkipped } from './types';
 
 /**
  * One file known to the search index. `text` is the note folded at index time (accents stripped, case kept),
@@ -167,6 +167,12 @@ const FIRST_CHUNK = 30;
 /** Leading results whose text is read to refine the order of an index-answered query. */
 const RERANK = 150;
 const CHUNK = 100;
+
+export const REGEX_LINE_LIMIT = 2048;
+export const REGEX_FILE_BUDGET_MS = 100;
+class RegexLimit extends Error {
+  constructor(readonly reason: SearchSkipped['reason']) { super(reason); }
+}
 
 /** Lowercase with the same length as the input, so offsets into the copy are offsets into the original. */
 export function lowerSameLength(s: string): string {
@@ -709,7 +715,7 @@ export class SearchCore {
         if (excluded.length && excluded.some((p) => doc.path.startsWith(p))) continue;
         rec.reset();
         const ctx = this.ctx(doc, opts, rec, q);
-        if (!this.evaluate(ast, ctx)) continue;
+        if (!this.evaluateFile(ast, ctx, opts)) continue;
         out.push(this.features(doc, rec, q, ctx.nameHit.v));
       }
     } finally {
@@ -1039,7 +1045,9 @@ export class SearchCore {
         for (const s of kept.slice(from, from + size)) {
           lineRec.reset();
           const ctx = this.ctx(s.doc, opts, lineRec, q);
-          const ok = s.doc.text !== null && this.docs.get(s.doc.path) === s.doc && this.evaluate(ast, ctx);
+          this.regexSkipped = false;
+          const ok = s.doc.text !== null && this.docs.get(s.doc.path) === s.doc && this.evaluateFile(ast, ctx, opts);
+          if (this.regexSkipped) continue;
           part.push({
             path: s.doc.path,
             score: sort === 'relevance' ? s.score : 0,
@@ -1268,6 +1276,29 @@ export class SearchCore {
 
   // ---- evaluation ----
 
+  private regexDeadline = 0;
+  private regexSkipped = false;
+
+  private evaluateFile(n: QueryNode, ctx: Ctx, opts: CoreQueryOptions): boolean {
+    this.regexDeadline = 0;
+    this.regexSkipped = false;
+    try {
+      return this.evaluate(n, ctx);
+    } catch (err) {
+      if (!(err instanceof RegexLimit)) throw err;
+      this.regexSkipped = true;
+      opts.onSkipped?.([{ path: ctx.doc.path, reason: err.reason }]);
+      return false;
+    }
+  }
+
+  private checkRegex(length: number): void {
+    if (length > REGEX_LINE_LIMIT) throw new RegexLimit('line-length');
+    const time = now();
+    if (!this.regexDeadline) this.regexDeadline = time + REGEX_FILE_BUDGET_MS;
+    else if (time >= this.regexDeadline) throw new RegexLimit('budget');
+  }
+
   private evaluate(n: QueryNode, ctx: Ctx): boolean {
     switch (n.type) {
       case 'and':
@@ -1355,8 +1386,18 @@ export class SearchCore {
   private find(hay: string, needle: string | null, source: string | null, cs: boolean): number {
     if (needle !== null) return hay.indexOf(needle);
     const re = this.regex(source!, cs);
-    const m = re.exec(hay);
-    return m ? m.index : -1;
+    for (let start = 0; start <= hay.length;) {
+      const nl = hay.indexOf('\n', start);
+      const end = nl < 0 ? hay.length : nl;
+      this.checkRegex(end - start);
+      re.lastIndex = 0;
+      const m = re.exec(hay.slice(start, end));
+      this.checkRegex(0);
+      if (m) return start + m.index;
+      if (nl < 0) break;
+      start = end + 1;
+    }
+    return -1;
   }
 
   private term(n: QueryNode & { type: 'term' | 'regex' }, source: string | null, ctx: Ctx): boolean {
@@ -1440,15 +1481,28 @@ export class SearchCore {
     const orig = this.original(d);
     const re = this.regex(source!, ctx.cs);
     const oEnd = toOriginal(d.patch, end, true);
-    re.lastIndex = toOriginal(d.patch, start);
+    const oStart = toOriginal(d.patch, start);
     let found = false;
-    for (let m = re.exec(orig); m && m.index < oEnd; m = re.exec(orig)) {
-      const mEnd = m.index + m[0].length;
-      if (m[0].length === 0) re.lastIndex++;
-      if (mEnd > oEnd) continue;
-      found = true;
-      if (!ctx.rec) break;
-      if (m[0].length && !this.record(ctx, t, toFolded(d.patch, m.index), toFolded(d.patch, mEnd, true))) break;
+    for (let lineStart = oStart ? orig.lastIndexOf('\n', oStart - 1) + 1 : 0; lineStart < oEnd;) {
+      const nl = orig.indexOf('\n', lineStart);
+      const lineEnd = nl < 0 ? orig.length : nl;
+      this.checkRegex(lineEnd - lineStart);
+      const line = orig.slice(lineStart, lineEnd);
+      re.lastIndex = Math.max(0, oStart - lineStart);
+      for (;;) {
+        const m = re.exec(line);
+        this.checkRegex(0);
+        if (!m) break;
+        const at = lineStart + m.index;
+        const mEnd = at + m[0].length;
+        if (m[0].length === 0) re.lastIndex++;
+        if (at >= oEnd || mEnd > oEnd) break;
+        found = true;
+        if (!ctx.rec) return true;
+        if (m[0].length && !this.record(ctx, t, toFolded(d.patch, at), toFolded(d.patch, mEnd, true))) return true;
+      }
+      if (nl < 0) break;
+      lineStart = lineEnd + 1;
     }
     return found;
   }
@@ -1460,7 +1514,7 @@ export class SearchCore {
     const allAt = a.length - a[HEAD];
     const names = this.tagNames;
     const needle = nd === null ? null : nd.fold.replace(/^#/, '');
-    const hit = needle !== null ? (x: string) => x === needle || x.startsWith(needle + '/') : (x: string) => this.regex(source!, false).test(x);
+    const hit = needle !== null ? (x: string) => x === needle || x.startsWith(needle + '/') : (x: string) => this.find(x, null, source, false) >= 0;
     let ok = false;
     for (let i = allAt; i < a.length && !ok; i++) ok = hit(names[a[i]]);
     if (ok && ctx.rec && needle !== null) {

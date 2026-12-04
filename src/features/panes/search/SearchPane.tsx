@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import type { App } from '@/core/app';
-import type { SearchResult } from '@/core/search/types';
+import type { SearchResult, SearchSkipped } from '@/core/search/types';
 import { Icon } from '@/ui/Icon';
 import { Highlighted, IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
@@ -16,6 +16,7 @@ import {
 } from './searchLogic';
 import { searchState } from './state';
 import type { ReplaceHandle } from '../replace/ReplacePanel';
+import { SkippedSearchNotes } from '../replace/SkippedSearchNotes';
 
 const ReplacePanel = lazy(() => import('../replace/ReplacePanel'));
 
@@ -31,6 +32,7 @@ export function SearchPane(props: { app: App }) {
   const mobile = app.workspace.isMobile;
 
   const [results, setResults] = createSignal<SearchResult[]>([]);
+  const [skipped, setSkipped] = createSignal<SearchSkipped[]>([]);
   const [searching, setSearching] = createSignal(false);
   const [searched, setSearched] = createSignal('');
   const [collapsed, setCollapsed] = createSignal<Set<string>>(new Set(), { equals: false });
@@ -83,6 +85,7 @@ export function SearchPane(props: { app: App }) {
   async function run(): Promise<void> {
     const query = st.query().trim();
     const my = ++seq;
+    setSkipped([]);
     if (!query || app.search.validate(query)) {
       setResults([]);
       setSearching(false);
@@ -108,6 +111,7 @@ export function SearchPane(props: { app: App }) {
       const res = await app.search.search(query, {
         matchCase: st.matchCase(), matchAccents: st.matchAccents(), sort: st.sort(), limit: replacing ? Number.MAX_SAFE_INTEGER : PAGE * pages(),
         maxMatchesPerFile: replacing ? 1 : undefined, recentFiles: app.workspace.recentFiles(), onResults: show,
+        onSkipped: (files) => { if (my === seq) setSkipped(files); },
       });
       show(res);
     } catch (err) {
@@ -450,6 +454,9 @@ export function SearchPane(props: { app: App }) {
         </Show>
       </div>
 
+      <Show when={skipped().length > 0}>
+        <SkippedSearchNotes files={skipped()} />
+      </Show>
       <Show when={st.replaceOpen()}>
         <div class="sr-replacewrap">
           <div class="sr-input sr-replace" classList={{ 'is-focused': replaceFocused() }}>

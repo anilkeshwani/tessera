@@ -8,7 +8,8 @@ import { scanText, type Guards, type Needle, type Scan } from '@/core/replace/pa
  * Words and phrases are matched with `indexOf` in linear time and are scanned on the main thread.
  */
 
-export type ScanOutcome = Scan | 'timeout' | 'cancelled';
+export type ScanOutcome = Scan | 'timeout' | 'cancelled' | 'unavailable';
+export const REGEX_UNAVAILABLE = 'Regular expression replace is unavailable because its worker could not start. Try reopening replace. Words and phrases still work.';
 
 export interface WorkerLike {
   postMessage(message: unknown): void;
@@ -22,7 +23,7 @@ export interface ScannerOptions {
   budgetMs?: number;
   /** Extra time for a new worker to load before its first note. */
   startupMs?: number;
-  /** Creates a worker; null runs the scan on the main thread without a budget. */
+  /** Creates a worker; null reports a failed start. */
   spawn?: () => WorkerLike | null;
 }
 
@@ -53,6 +54,8 @@ export class RegexScanner {
   private worker: WorkerLike | null = null;
   private ready = false;
   private broken = false;
+  private disposed = false;
+  private failures = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
   private budget: number;
@@ -62,14 +65,14 @@ export class RegexScanner {
   killed = 0;
 
   constructor(o: ScannerOptions = {}) {
-    // End-to-end tests lower the budget through a global, to reach a timeout with a regex the search itself finishes.
-    this.budget = o.budgetMs ?? (globalThis as { __tesseraReplaceBudgetMs?: number }).__tesseraReplaceBudgetMs ?? NOTE_BUDGET_MS;
+    this.budget = Math.min(NOTE_BUDGET_MS, Math.max(1, Number.isFinite(o.budgetMs) ? o.budgetMs! : NOTE_BUDGET_MS));
     this.startup = o.startupMs ?? 5000;
     this.spawn = o.spawn ?? spawnWorker;
   }
 
-  /** Scans `texts` in order; each result is the note's scan, 'timeout' or 'cancelled'. */
+  /** Scans `texts` in order; a worker failure resolves as 'unavailable'. */
   scan(texts: string[], needle: Needle, guards: Guards): Promise<ScanOutcome[]> {
+    if (this.disposed) return Promise.resolve(texts.map(() => 'cancelled'));
     if (!texts.length) return Promise.resolve([]);
     if (needle.kind === 'term') return Promise.resolve(texts.map((t) => scanText(t, needle, guards)));
     return new Promise((resolve) => {
@@ -91,6 +94,7 @@ export class RegexScanner {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.cancel();
     this.kill();
   }
@@ -105,33 +109,41 @@ export class RegexScanner {
     if (p.next >= p.texts.length) return this.finish(p);
     const w = this.ensureWorker();
     if (!w) {
-      // No worker: scan here, without a budget.
-      for (; p.next < p.texts.length; p.next++) p.out[p.next] = scanText(p.texts[p.next], p.needle, p.guards);
+      for (; p.next < p.texts.length; p.next++) p.out[p.next] = 'unavailable';
       return this.finish(p);
     }
     p.id = ++this.seq;
-    w.postMessage({ id: p.id, texts: p.texts.slice(p.next), needle: p.needle, guards: p.guards });
-    this.arm();
+    try {
+      w.postMessage({ id: p.id, texts: p.texts.slice(p.next), needle: p.needle, guards: p.guards });
+      this.arm();
+    } catch {
+      this.failedWorker(w);
+    }
   }
 
   private ensureWorker(): WorkerLike | null {
     if (this.worker || this.broken) return this.worker;
-    const w = this.spawn();
+    let w: WorkerLike | null = null;
+    try { w = this.spawn(); } catch { /* Worker creation may be blocked by the host. */ }
     if (!w) {
-      this.broken = true;
-      return null;
+      if (++this.failures >= 2) this.broken = true;
+      return this.broken ? null : this.ensureWorker();
     }
     this.ready = false;
     w.onmessage = (e) => this.onMessage(w, e.data as { ready?: boolean; id?: number; scan?: Scan });
     w.onerror = (e) => {
       console.error('replace scan worker failed', e);
-      if (this.worker !== w) return;
-      this.kill();
-      this.broken = true;
-      if (this.current) this.send(this.current);
+      this.failedWorker(w);
     };
     this.worker = w;
     return w;
+  }
+
+  private failedWorker(w: WorkerLike): void {
+    if (this.worker !== w) return;
+    this.kill();
+    if (++this.failures >= 2) this.broken = true;
+    if (this.current) this.send(this.current);
   }
 
   private arm(): void {
@@ -156,6 +168,7 @@ export class RegexScanner {
   private onTimeout(): void {
     const p = this.current;
     if (!p) return;
+    if (!this.ready && this.worker) return this.failedWorker(this.worker);
     p.out[p.next++] = 'timeout';
     this.kill();
     this.killed++;

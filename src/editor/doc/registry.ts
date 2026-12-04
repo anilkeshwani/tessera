@@ -79,7 +79,7 @@ export class DocModel {
   readonly listeners = new Set<() => void>();
   readonly loaded: Promise<void>;
   loadError: Error | null = null;
-  private lineSep = '\n';
+  private lineSep: '\n' | '\r\n' = '\n';
   /** Text last read from or written to disk: the base of a three-way merge with an external change. */
   private diskText = '';
   /** The file was deleted outside the app while the buffer had unsaved edits; the next save re-creates it. */
@@ -123,6 +123,17 @@ export class DocModel {
 
   text(): string {
     return this.doc.sliceString(0, this.doc.length, this.lineSep);
+  }
+
+  get lineSeparator(): '\n' | '\r\n' {
+    return this.lineSep;
+  }
+
+  setLineSeparator(separator: '\n' | '\r\n'): void {
+    if (this.lineSep === separator) return;
+    this.lineSep = separator;
+    this.version++;
+    this.scheduleSave();
   }
 
   /** Called by the peer that made an edit. */

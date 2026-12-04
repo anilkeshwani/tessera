@@ -371,3 +371,41 @@
 .rp-list {
   overflow-anchor: none;
 }
+
+.rp-search-skipped {
+  padding: var(--space-3);
+  color: var(--text-muted);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+}
+.rp-search-skipped p {
+  margin: 0;
+  margin-bottom: var(--space-2);
+}
+.rp-search-skipped summary {
+  cursor: pointer;
+  min-height: var(--row-height);
+}
+.rp-skipped-list {
+  height: calc(var(--row-height) * 6);
+}
+.rp-skipped-note {
+  height: calc(var(--row-height) * 2);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-inline: var(--space-2);
+}
+.rp-skipped-note span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-search-skipped summary:focus-visible,
+.rp-skipped-list:focus-visible {
+  outline: var(--focus-ring-width) solid var(--text-accent);
+  outline-offset: var(--space-0-5);
+}
+.is-mobile .rp-search-skipped summary {
+  min-height: var(--space-10);
+}

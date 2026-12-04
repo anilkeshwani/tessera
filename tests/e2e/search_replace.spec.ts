@@ -52,7 +52,7 @@ test.describe('search and replace', () => {
     for (const scheme of ['light', 'dark'] as const) {
       await setTheme(page, scheme);
       await page.waitForTimeout(200);
-      await page.locator('.sr').screenshot({ path: `${SHOTS}/replace_preview_${scheme}.png` });
+      await page.screenshot({ path: `${SHOTS}/replace_preview_${scheme}.png` });
     }
     await setTheme(page, 'light');
 
@@ -60,7 +60,7 @@ test.describe('search and replace', () => {
     const dialog = page.locator('.modal-dialog');
     await expect(dialog).toContainText('Replace 5 matches in 3 notes?');
     await expect(dialog).toContainText('Each match becomes "seal".');
-    await page.locator('.modal-dialog').screenshot({ path: `${SHOTS}/replace_confirm.png` });
+    await page.screenshot({ path: `${SHOTS}/replace_confirm.png` });
     await dialog.locator('button', { hasText: 'Replace all' }).click();
     await expect(page.locator('[data-testid=replace-banner]')).toContainText('Replaced 5 matches in 3 notes', { timeout: 10_000 });
     // The pane's banner is the one report: no notice repeats it, and its text has its own line above "Undo replace".
@@ -78,7 +78,7 @@ test.describe('search and replace', () => {
     // The dismissed match stays out until restored.
     await expect(summary).toHaveText('Nothing to replace', { timeout: 10_000 });
     await expect(page.locator('.rp-notes')).toContainText('1 match dismissed');
-    await page.locator('.sr').screenshot({ path: `${SHOTS}/replace_after.png` });
+    await page.screenshot({ path: `${SHOTS}/replace_after.png` });
     await page.locator('[data-testid=replace-restore]').click();
     await expect(summary).toHaveText('1 match in 1 note');
     await expect(page.locator('.rp-match .rp-old')).toHaveText('otter');
@@ -90,14 +90,11 @@ test.describe('search and replace', () => {
     await expect(page.locator('.notice')).toHaveCount(0);
   });
 
-  test('a regular expression that runs over its time budget skips its note and leaves the pane responsive', async ({ app: page }) => {
+  test('a regular expression skips a note over its line limit and leaves the pane responsive', async ({ app: page }) => {
     await setup(page);
-    // The search runs the same regex to completion in its own worker, so the run must be finite: about
-    // 2^24 backtracking steps. The replace scanner gets a 40 ms budget per note to run over.
-    const slow = `x ${'a'.repeat(24)}!\n`;
+    const slow = `x ${'a'.repeat(4096)}!\n`;
     await seed(page, { 'Slow.md': slow, 'Fast.md': 'x then x\n' });
     await page.evaluate(() => {
-      (globalThis as { __tesseraReplaceBudgetMs?: number }).__tesseraReplaceBudgetMs = 40;
       const w = window as unknown as { __gap: number };
       w.__gap = 0;
       let last = performance.now();
@@ -108,7 +105,9 @@ test.describe('search and replace', () => {
       }, 10);
     });
     await openReplace(page, '/x|(a+)+$/', 'y');
-    await expect(page.locator('[data-testid=replace-left-out]')).toContainText('the regular expression took too long on (Slow)', { timeout: 30_000 });
+    await expect(page.locator('[data-testid=search-regex-skipped]')).toContainText('Regular expression search left out 1 note', { timeout: 30_000 });
+    await page.getByText('Show skipped notes', { exact: true }).click();
+    await expect(page.locator('.rp-skipped-note')).toContainText('Slow.md');
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText(/^\d+ matches in \d+ notes$/);
     await expect(page.locator('.rp-file', { hasText: 'Slow' })).toHaveCount(0);
     // The field still takes typing while the worker gives up on the slow note.

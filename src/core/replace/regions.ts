@@ -1,3 +1,5 @@
+import { CST, Parser } from 'yaml';
+
 /**
  * Parts of a note that vault-wide replace treats with care, found without a full Markdown parse so
  * it stays fast on 10,000 notes. Every finder errs toward protecting too much: a missed replacement
@@ -24,14 +26,12 @@ export interface Regions {
 
 const FM_RE = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 const FM_EMPTY_RE = /^---\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
-// A property name at the start of a frontmatter line, after any indent or list dash, up to its colon.
-const KEY_RE = /^([ \t]*(?:-[ \t]+)*)("(?:[^"\\\n]|\\.)*"|'(?:[^'\n]|'')*'|[^\s#:"'][^:\n]*?)[ \t]*:(?=[ \t]|\r?$)/;
 const FENCE_RE = /^[ \t]*(?:>[ \t]?)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/;
 const WIKI_RE = /!?\[\[([^[\]\n]*)\]\]/g;
 const MD_LINK_OPEN_RE = /!?\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\(/g;
 // "[label]: destination", indented at most three spaces.
 // Footnote definitions ("[^1]: text") start with a caret and are ordinary text.
-const REF_DEF_RE = /^ {0,3}\[(?!\^)((?:[^[\]\n\\]|\\.)+)\]:[ \t]*(<[^<>\n]*>|\S+)/gm;
+const REF_DEF_RE = /^ {0,3}\[(?!\^)((?:[^[\]\n\\]|\\.)+)\]:[ \t]*(?:\r?\n[ \t]*)?(<[^<>\n]*>|\S+)/gm;
 const BRACKETS_RE = /\[((?:[^[\]\n\\]|\\.)+)\]/g;
 const AUTOLINK_RE = /<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^<>\s]*)>/g;
 const BARE_URL_RE = /\b(?:https?|obsidian|file|mailto):(?:\/\/)?[^\s<>()[\]"'`]+/g;
@@ -50,109 +50,20 @@ function lineEndAt(text: string, from: number): number {
 /** Delimiter lines and property names of the frontmatter. */
 function keyRanges(text: string, fmEnd: number): Ranges {
   if (!fmEnd) return [];
-  const out: Ranges = [];
   const first = lineEndAt(text, 0);
-  out.push(0, first);
-  let pos = first + 1;
-  while (pos < fmEnd) {
-    const end = Math.min(lineEndAt(text, pos), fmEnd);
-    const line = text.slice(pos, end);
-    // The block ends at the first delimiter line after the opening one.
-    if (/^(?:---|\.\.\.)[ \t]*\r?$/.test(line)) {
-      out.push(pos, end);
-      break;
-    }
-    const m = KEY_RE.exec(line);
-    if (m) out.push(pos + m[1].length, pos + m[0].length);
-    pos = end + 1;
+  const closing = text.lastIndexOf('\n', text[fmEnd - 1] === '\n' ? fmEnd - 2 : fmEnd - 1) + 1;
+  const out: Ranges = [0, first, closing, fmEnd];
+  const offset = first + 1;
+  for (const token of new Parser().parse(text.slice(offset, closing))) {
+    if (token.type !== 'document') continue;
+    CST.visit(token, (item) => {
+      if (!item.key) return;
+      const start = offset + item.key.offset;
+      const colon = item.sep?.find((t) => t.type === 'map-value-ind');
+      out.push(start, colon ? offset + colon.offset + 1 : start + CST.stringify(item.key).length);
+    });
   }
-  flowKeys(text, first + 1, fmEnd, out);
   return out;
-}
-
-const isSep = (c: string | undefined, flow: boolean) => c === undefined || c === ' ' || c === '\t' || c === '\r' || c === '\n' || (flow && (c === ',' || c === ']' || c === '}'));
-
-/** End of the quoted scalar that opens at text[i]. */
-function skipQuoted(text: string, i: number, to: number): number {
-  const q = text[i];
-  for (let j = i + 1; j < to; j++) {
-    if (q === '"' && text[j] === '\\') j++;
-    else if (text[j] === q) {
-      if (q === "'" && text[j + 1] === "'") j++;
-      else return j + 1;
-    }
-  }
-  return to;
-}
-
-/**
- * Keys in flow collections (`{otter: river}`, `[otter: river]`, nested and across lines) and
- * explicit keys (`? otter`, the rest of the line) in text[from, to) of the frontmatter.
- */
-function flowKeys(text: string, from: number, to: number, out: Ranges): void {
-  const stack: string[] = [];
-  // Start of the current flow entry, or -1 before its first character.
-  let entry = -1;
-  // A quote, "{" or "[" here opens a quoted scalar or a flow collection.
-  let scalarStart = true;
-  let lineStart = true;
-  for (let i = from; i < to; i++) {
-    const c = text[i];
-    if (c === '\n') {
-      lineStart = true;
-      scalarStart = true;
-      continue;
-    }
-    if (lineStart) {
-      lineStart = false;
-      if (!stack.length) {
-        const end = Math.min(lineEndAt(text, i), to);
-        const m = /^[ \t]*(?:-[ \t]+)*\?(?=[ \t]|\r?$)/.exec(text.slice(i, end));
-        if (m) {
-          out.push(i + m[0].length, end);
-          i = end - 1;
-          continue;
-        }
-      }
-    }
-    if (c === ' ' || c === '\t' || c === '\r') continue;
-    if (c === '#' && (i === from || /\s/.test(text[i - 1]))) {
-      i = Math.min(lineEndAt(text, i), to) - 1;
-      continue;
-    }
-    const flow = stack.length > 0;
-    if ((c === '"' || c === "'") && scalarStart) {
-      if (flow && entry < 0) entry = i;
-      i = skipQuoted(text, i, to) - 1;
-      scalarStart = false;
-      continue;
-    }
-    if ((c === '{' || c === '[') && scalarStart) {
-      stack.push(c);
-      entry = -1;
-      continue;
-    }
-    if (flow) {
-      if (c === '}' || c === ']') {
-        stack.pop();
-        entry = -1;
-        scalarStart = false;
-      } else if (c === ',') {
-        entry = -1;
-        scalarStart = true;
-      } else if (c === ':' && isSep(text[i + 1], true)) {
-        if (entry >= 0) out.push(entry, i);
-        entry = -1;
-        scalarStart = true;
-      } else {
-        if (entry < 0) entry = i;
-        scalarStart = false;
-      }
-      continue;
-    }
-    if (c === ':' && isSep(text[i + 1], false)) scalarStart = true;
-    else if (!(c === '-' && scalarStart && isSep(text[i + 1], false))) scalarStart = false;
-  }
 }
 
 /** Fenced code blocks, then inline code spans outside them. */
@@ -250,13 +161,19 @@ function mdDestinations(text: string, raw: number[]): void {
   MD_LINK_OPEN_RE.lastIndex = 0;
   for (let m = MD_LINK_OPEN_RE.exec(text); m; m = MD_LINK_OPEN_RE.exec(text)) {
     const start = m.index + m[0].length;
+    let destination = start;
+    while (destination < text.length && /\s/.test(text[destination])) destination++;
     let depth = 0;
+    let angle = false;
     let close = -1;
     for (let j = start; j < text.length; j++) {
       const c = text[j];
       if (c === '\\') j++;
       else if (c === '\n' && /^[ \t]*\r?(?:\n|$)/.test(text.slice(j + 1, j + 3))) break;
-      else if (c === '(') depth++;
+      else if (c === '<' && j === destination) angle = true;
+      else if (angle) {
+        if (c === '>') angle = false;
+      } else if (c === '(') depth++;
       else if (c === ')') {
         if (!depth) {
           close = j;

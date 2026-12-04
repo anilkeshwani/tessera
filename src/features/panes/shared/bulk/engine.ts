@@ -189,6 +189,7 @@ export async function apply(app: App, job: BulkJob, plan: Plan, onProgress: (p: 
   const failed: string[] = [];
   const errors: ApplyResult['errors'] = [];
   const reached: string[] = [];
+  const processed = new Set<string>();
   const pause = slicer();
   const items = plan.items;
   const isOpen = (p: string) => {
@@ -197,10 +198,14 @@ export async function apply(app: App, job: BulkJob, plan: Plan, onProgress: (p: 
   };
   for (let i = 0; i < items.length; i += APPLY_BATCH) {
     if (cancel.cancelled) break;
-    const paths = items.slice(i, i + APPLY_BATCH).map((it) => it.path);
+    const paths = items.slice(i, i + APPLY_BATCH).map((it) => it.path).filter((path) => {
+      if (processed.has(path)) return false;
+      processed.add(path);
+      return true;
+    });
     const entries = new Map<string, JournalEntry | null | Error>();
     for (const path of paths.filter(isOpen)) entries.set(path, await applyOne(app, job, plan, path).catch(toError));
-    const closed = paths.filter((p) => !isOpen(p));
+    const closed = paths.filter((p) => !entries.has(p));
     await Promise.all(closed.map(async (path) => entries.set(path, await writeClosed(app, job, plan, path))));
     for (const path of paths) {
       reached.push(path);
@@ -270,20 +275,25 @@ async function transformedAsync(job: BulkJob, plan: Plan, path: string, text: st
   return r && r.text !== text ? r.text : null;
 }
 
-const eolOf = (model: DocModel): '\n' | '\r\n' => (model.text().includes('\r\n') ? '\r\n' : '\n');
-
 async function applyOne(app: App, job: BulkJob, plan: Plan, path: string): Promise<JournalEntry | null> {
   const model = openDocs(app)?.get(path);
+  const vaultEntry = app.vault.get(path);
+  const checkOwner = () => {
+    if (!vaultEntry || model?.path !== path || app.vault.get(path) !== vaultEntry) throw missing(path);
+    if (model.disposed || openDocs(app)?.get(path) !== model) throw new BulkChanged(`${path} changed while it was being replaced`);
+  };
   if (model && !model.disposed) {
     await model.loaded;
+    checkOwner();
     if (!model.loadError) {
       const before = model.doc.toString();
       const after = job.transformAsync ? await transformedAsync(job, plan, path, before) : transformed(job, plan, path, before);
+      checkOwner();
       if (after === null) return null;
       // An edit typed while an asynchronous transform ran would be lost.
       if (model.disposed || model.doc.toString() !== before) throw new BulkChanged(`${path} changed while it was being replaced`);
       // Taken before the change: a change that joins every line leaves no break to read it from.
-      const eol = eolOf(model);
+      const eol = model.lineSeparator;
       changeDoc(app, job, model, before, after);
       return { path, before, after, viaDoc: true, eol };
     }
@@ -342,6 +352,7 @@ export async function undo(app: App, journal: JournalEntry[], job?: BulkJob): Pr
           skipped.push(e.path);
           continue;
         }
+        model.setLineSeparator(e.viaDoc ? (e.eol ?? model.lineSeparator) : e.before.includes('\r\n') ? '\r\n' : '\n');
         changeDoc(app, job, model, cur, lf(e.before));
         restored++;
       } else if (app.vault.get(e.path)) {
