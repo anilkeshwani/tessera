@@ -1,7 +1,7 @@
 import { createEffect, createRoot, on } from 'solid-js';
 import type { ForceParams, LayoutMosaic, LayoutTick } from './layoutCore';
 import { createLayoutClient, type LayoutClient } from './layoutClient';
-import { NodeKind, nodeRadius, type GraphModel } from './model';
+import { degreeRanks, NodeKind, nodeRadius, type GraphModel } from './model';
 import { Canvas2DRenderer } from './render/canvas2d';
 import { LabelLayer } from './render/labels';
 import { ColorResolver } from './render/theme';
@@ -17,6 +17,22 @@ import '@/features/skin/panes/panes.css';
 
 /** Lattice cell of the mosaic in world units, and the share of a cell a tile covers (the rest is grout). */
 const MOSAIC_CELL = 18;
+
+/** A folder caption anchored at a world point; `dx, dy` is the direction in which it steps away from the cluster. */
+interface CaptionItem {
+  text: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+interface RingGeometry {
+  cx: number;
+  cy: number;
+  rings: { r: number; text: string; x: number; y: number }[];
+  labels: { x0: number; y0: number; x1: number; y1: number }[];
+}
 const MOSAIC_FILL = 0.84;
 const MOSAIC_MS = 650;
 const css = (c: Rgba) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3]})`;
@@ -121,13 +137,15 @@ export class GraphController {
   /** The active note, drawn with an accent ring. */
   private selectedId: string | null = null;
   private selected = -1;
+  /** The last active note, kept while the graph itself has focus; marked in square and ring styles. */
+  private activeId: string | null = null;
   /** Dragged nodes stay where they are dropped. */
   pinOnDrag = true;
   /** Layout option `graphNodes: square`. */
   private square = false;
   /** Layout option `graphNodes: ring`. */
   private hollow = false;
-  private captionCache: { stamp: number; mosaic: boolean; items: { text: string; x: number; y: number }[] } | null = null;
+  private captionCache: { stamp: number; mosaic: boolean; items: CaptionItem[] } | null = null;
   /** Layout option `graphRings: on`: range rings around the local graph's center. */
   private rings = false;
   /**
@@ -309,8 +327,11 @@ export class GraphController {
   refreshTheme(): void {
     const next = this.resolver.readTheme();
     if (JSON.stringify(next) === JSON.stringify(this.theme)) return;
+    const prev = this.theme;
     this.theme = next;
-    this.recolor();
+    const resized = next.nodeBase !== prev.nodeBase || next.nodeSpread !== prev.nodeSpread || next.nodeRank !== prev.nodeRank;
+    if (resized && !this.mosaic) this.restyle();
+    else this.recolor();
     this.request();
   }
 
@@ -461,10 +482,17 @@ export class GraphController {
     this.request();
   }
 
+  /** The note to show as active when no tab shows one: the last active note, in the square and ring styles only. */
+  setActive(id: string | null): void {
+    this.activeId = id;
+    this.request();
+  }
+
   /** The active note, or in square and ring styles the local graph's center, which stands for it. */
   private activeIndex(): number {
-    if (this.selected >= 0 || !(this.square || this.hollow) || !this.focusId || !this.model) return this.selected;
-    return this.model.index.get(this.focusId) ?? -1;
+    if (this.selected >= 0 || !(this.square || this.hollow) || !this.model) return this.selected;
+    const id = this.focusId ?? this.activeId;
+    return id ? (this.model.index.get(id) ?? -1) : -1;
   }
 
   isPinned(index: number): boolean {
@@ -487,7 +515,12 @@ export class GraphController {
     if (!m) return;
     const n = m.ids.length;
     if (this.radii.length !== n) this.radii = new Float32Array(n);
-    for (let i = 0; i < n; i++) this.radii[i] = nodeRadius(m.degree[i], this.display.nodeSize) * (m.kinds[i] === NodeKind.Tag ? 0.9 : 1);
+    const t = this.theme;
+    const rank = t.nodeRank ? degreeRanks(m.degree) : null;
+    for (let i = 0; i < n; i++) {
+      const base = rank ? (t.nodeBase + t.nodeSpread * 3.2 * rank[i]) * this.display.nodeSize : nodeRadius(m.degree[i], this.display.nodeSize, t.nodeBase, t.nodeSpread);
+      this.radii[i] = base * (m.kinds[i] === NodeKind.Tag ? 0.9 : 1);
+    }
     this.grid = new SpatialGrid();
     this.recolor();
   }
@@ -508,6 +541,7 @@ export class GraphController {
     const mosaicRadii = this.mosaic?.dir === 1 ? this.mosaic.radii : null;
     const bigTile = ((MOSAIC_CELL * 1.5) / 2) * MOSAIC_FILL / SQUARE_HALF;
     const glazeOn = layoutValue('folderColor') === 'on';
+    const active = this.activeIndex();
     const colorsByFolder = glazeOn ? glazeAssignments() : {};
     for (let i = 0; i < n; i++) {
       const g = this.groups?.assign[i] ?? -1;
@@ -526,7 +560,7 @@ export class GraphController {
       colors[i * 4 + 1] = Math.round(c[1] * 255);
       colors[i * 4 + 2] = Math.round(c[2] * 255);
       // Linked hubs carry the mosaic's color; single tiles recede so the big ones read first.
-      const faded = mosaicRadii && mosaicRadii[i] < bigTile && i !== focus ? 0.38 : 1;
+      const faded = mosaicRadii && mosaicRadii[i] < bigTile && i !== focus && i !== active ? 0.38 : 1;
       colors[i * 4 + 3] = Math.round(c[3] * faded * 255);
     }
     this.renderer.setNodeStyle(this.radii, colors, this.enterOrder);
@@ -668,6 +702,8 @@ export class GraphController {
       if (x + r > x1) x1 = x + r;
       if (y + r > y1) y1 = y + r;
     }
+    // The last row of captions hangs below the lowest tile.
+    if (this.mosaic && this.theme.captions) y1 += MOSAIC_CELL * 2;
     return x0 === Infinity ? null : { x0, y0, x1, y1 };
   }
 
@@ -1036,18 +1072,22 @@ export class GraphController {
     const hover = this.shown;
     // Tiles carry the mosaic; only the hovered tile's links draw over them.
     const tiles = this.mosaic?.dir === 1;
-    this.renderer.render(this.cam, { arrows: this.display.arrows, lineWidthPx, hover, selected: this.activeIndex(), dim: easeInOut(this.dim), linkAlpha: tiles ? 0 : linkAlpha, linkFraction: tiles ? 0 : linkFraction, enter, theme: this.theme, square: this.square || !!this.mosaic, ring: this.hollow && !this.mosaic, accentSelected: (this.square || this.hollow) && layoutValue('folderColor') !== 'on', linear: !!this.mosaic });
+    const active = this.activeIndex();
+    this.renderer.render(this.cam, { arrows: this.display.arrows, lineWidthPx, hover, selected: active, dim: easeInOut(this.dim), linkAlpha, linkFraction, enter, theme: this.theme, square: this.square || !!this.mosaic, ring: this.hollow && !this.mosaic, accentSelected: (this.square || this.hollow) && layoutValue('folderColor') !== 'on', linear: !!this.mosaic, hideLinks: tiles });
+    const rings = this.rings && m ? this.ringGeometry() : null;
     this.lastLinkFraction = linkFraction;
     const t1 = performance.now();
     this.stats.maxRender = Math.max(this.stats.maxRender, t1 - t0);
     this.stats.labels = m
       ? this.labelLayer.render(
           this.cam,
-          { labels: m.labels, order: this.order, positions: this.positions, radii: this.radii, flags: this.flags, hover, dim: easeInOut(this.dim), neighbors: this.shown >= 0 ? this.adj.start[this.shown + 1] - this.adj.start[this.shown] : 0, selected: this.selected, textFade: this.display.textFade, enter, linear: !!this.mosaic, namedOnly: tiles },
+          { labels: m.labels, order: this.order, positions: this.positions, radii: this.radii, flags: this.flags, hover, dim: easeInOut(this.dim), neighbors: this.shown >= 0 ? this.adj.start[this.shown + 1] - this.adj.start[this.shown] : 0, selected: active, textFade: this.display.textFade, enter, linear: !!this.mosaic, namedOnly: tiles, reserved: rings?.labels, underlay: (ctx) => {
+            if (rings) this.drawRings(ctx, rings);
+            if (m && active >= 0) this.drawActiveLinks(ctx, m, active);
+          } },
           this.theme,
         )
       : 0;
-    if (this.rings && m) this.drawRings();
     if (this.theme.captions && !this.focusId && m) this.drawCaptions(m);
     if (this.awaitingFirstFrame) {
       this.awaitingFirstFrame = false;
@@ -1125,6 +1165,7 @@ export class GraphController {
     this.radii = radii;
     this.grid = new SpatialGrid();
     this.recolor();
+    if (this.autoFit) this.fit(true);
     this.request();
   }
 
@@ -1178,11 +1219,12 @@ export class GraphController {
   /**
    * Range rings at the mean distance of each link depth from the local graph's center, with small
    * depth labels. The force layout does not pull nodes onto the rings; the rings follow the nodes.
+   * The label boxes go to the label layer first, so node labels keep clear of them.
    */
-  private drawRings(): void {
+  private ringGeometry(): RingGeometry | null {
     const m = this.model;
     const focus = this.focusId && m ? m.index.get(this.focusId) : undefined;
-    if (focus === undefined || this.positions.length < this.flags.length * 2) return;
+    if (focus === undefined || this.positions.length < this.flags.length * 2) return null;
     if (!this.depthOf || this.depthOf.length !== this.flags.length) this.depthOf = this.ringDepths(focus);
     const depth = this.depthOf;
     const p = this.positions;
@@ -1197,61 +1239,128 @@ export class GraphController {
       count[d]++;
     }
     const ctx = this.labelCanvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
     const z = this.cam.zoom;
     const cx = (fx - this.cam.x) * z + this.width / 2;
     const cy = (fy - this.cam.y) * z + this.height / 2;
-    const t = this.theme.text;
-    const ink = (alpha: number) => `rgba(${Math.round(t[0] * 255)},${Math.round(t[1] * 255)},${Math.round(t[2] * 255)},${alpha})`;
     ctx.save();
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    // Crosshair through the center, like a range finder's axes.
-    ctx.lineWidth = 1;
-    ctx.setLineDash([2, 4]);
-    ctx.strokeStyle = ink(0.35);
-    ctx.beginPath();
-    ctx.moveTo(cx, 0);
-    ctx.lineTo(cx, this.height);
-    ctx.moveTo(0, cy);
-    ctx.lineTo(this.width, cy);
-    ctx.stroke();
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([5, 4]);
     ctx.font = `500 11px ${this.theme.font}`;
-    ctx.textBaseline = 'bottom';
+    const centerLabel = Math.min(48, m!.labels[focus].length) * 6.5;
+    const rings: RingGeometry['rings'] = [];
+    const labels: RingGeometry['labels'] = [];
     let last = 0;
     for (let d = 1; d <= 3; d++) {
       if (!count[d]) continue;
       // Rings keep their order even when a deeper layer sits closer on average.
       const r = Math.max(sum[d] / count[d], last * 1.15) * z;
       last = r / z;
-      ctx.strokeStyle = ink(0.8 - d * 0.1);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-      const label = d === 1 ? '1 hop' : `${d} hops`;
-      // Put the label where the ring is on screen: right of the center when it fits, else up to the right.
-      const tw = ctx.measureText(label).width;
-      let lx = cx + r + 4;
-      let ly = cy - 3;
-      for (const angle of [0, -Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI]) {
-        const x = cx + Math.cos(angle) * r + (angle === Math.PI ? -4 - tw : 4);
+      const text = d === 1 ? '1 hop' : `${d} hops`;
+      const w = ctx.measureText(text).width;
+      // Put the label where the ring is on screen and no node is: the first free spot of a few angles.
+      let at = { x: cx + r + 4, y: cy - 3 };
+      let best = Infinity;
+      for (const angle of [0, -Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2, Math.PI, -Math.PI * 0.75, Math.PI * 0.75]) {
+        const x = cx + Math.cos(angle) * r + (Math.cos(angle) < -0.3 ? -4 - w : 4);
         const y = cy + Math.sin(angle) * r - 3;
-        if (x > 6 && x + tw < this.width - 6 && y > 16 && y < this.height - 6) {
-          lx = x;
-          ly = y;
-          break;
+        if (!(x > 6 && x + w < this.width - 6 && y > 16 && y < this.height - 6)) continue;
+        let cost = this.nodesNear(x, y - 11, x + w, y + 3);
+        // The center's own label sits right under it.
+        if (x + w > cx - centerLabel / 2 && x < cx + centerLabel / 2 && y + 3 > cy && y - 11 < cy + 26) cost += 5;
+        if (cost < best) {
+          best = cost;
+          at = { x, y };
+          if (!cost) break;
         }
       }
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = `rgba(${Math.round(this.theme.bg[0] * 255)},${Math.round(this.theme.bg[1] * 255)},${Math.round(this.theme.bg[2] * 255)},0.85)`;
-      ctx.setLineDash([]);
-      ctx.strokeText(label, lx, ly);
-      ctx.fillStyle = ink(0.85);
-      ctx.fillText(label, lx, ly);
+      rings.push({ r, text, x: at.x, y: at.y });
+      labels.push({ x0: at.x - 2, y0: at.y - 12, x1: at.x + w + 2, y1: at.y + 3 });
+    }
+    ctx.restore();
+    return { cx, cy, rings, labels };
+  }
+
+  /** Number of visible nodes whose screen box touches the given screen box. */
+  private nodesNear(x0: number, y0: number, x1: number, y1: number): number {
+    const z = this.cam.zoom;
+    const p = this.positions;
+    let c = 0;
+    for (let i = 0; i < this.flags.length; i++) {
+      if (this.flags[i] & FLAG_HIDDEN) continue;
+      const x = (p[i * 2] - this.cam.x) * z + this.width / 2;
+      const y = (p[i * 2 + 1] - this.cam.y) * z + this.height / 2;
+      const r = screenRadius(this.radii[i], z, !!this.mosaic) + 2;
+      if (x + r >= x0 && x - r <= x1 && y + r >= y0 && y - r <= y1) c++;
+    }
+    return c;
+  }
+
+  private drawRings(ctx: CanvasRenderingContext2D, g: RingGeometry): void {
+    const t = this.theme.text;
+    const ink = (alpha: number) => `rgba(${Math.round(t[0] * 255)},${Math.round(t[1] * 255)},${Math.round(t[2] * 255)},${alpha})`;
+    ctx.save();
+    // Crosshair through the center, like a range finder's axes.
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = ink(0.35);
+    ctx.beginPath();
+    ctx.moveTo(g.cx, 0);
+    ctx.lineTo(g.cx, this.height);
+    ctx.moveTo(0, g.cy);
+    ctx.lineTo(this.width, g.cy);
+    ctx.stroke();
+    ctx.font = `500 11px ${this.theme.font}`;
+    ctx.textBaseline = 'bottom';
+    g.rings.forEach((ring, k) => {
       ctx.lineWidth = 1.4;
       ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = ink(0.7 - k * 0.1);
+      ctx.beginPath();
+      ctx.arc(g.cx, g.cy, ring.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(${Math.round(this.theme.bg[0] * 255)},${Math.round(this.theme.bg[1] * 255)},${Math.round(this.theme.bg[2] * 255)},0.85)`;
+      ctx.strokeText(ring.text, ring.x, ring.y);
+      ctx.fillStyle = ink(0.85);
+      ctx.fillText(ring.text, ring.x, ring.y);
+    });
+    ctx.restore();
+  }
+
+  /** Links of the active note in the accent color, stopping at the edge of each node. */
+  private drawActiveLinks(ctx: CanvasRenderingContext2D, m: GraphModel, active: number): void {
+    const n = this.flags.length;
+    if (active >= n || this.positions.length < n * 2 || this.flags[active] & FLAG_HIDDEN) return;
+    const { start, list } = this.adj;
+    const z = this.cam.zoom;
+    const lin = !!this.mosaic;
+    const p = this.positions;
+    const px = (i: number) => (p[i * 2] - this.cam.x) * z + this.width / 2;
+    const py = (i: number) => (p[i * 2 + 1] - this.cam.y) * z + this.height / 2;
+    const degree = start[active + 1] - start[active];
+    const a = this.theme.accent;
+    ctx.save();
+    ctx.strokeStyle = css([a[0], a[1], a[2], a[3] * Math.max(0.4, Math.min(1, Math.sqrt(14 / Math.max(1, degree))))]);
+    ctx.lineWidth = Math.max(1.2, this.display.linkThickness * 1.5);
+    ctx.lineCap = 'round';
+    const x0 = px(active);
+    const y0 = py(active);
+    const r0 = lin ? 0 : screenRadius(this.radii[active], z, lin) * SQUARE_HALF;
+    ctx.beginPath();
+    for (let k = start[active]; k < start[active + 1]; k++) {
+      const j = list[k];
+      if (j === active || this.flags[j] & FLAG_HIDDEN || m.kinds[j] === undefined) continue;
+      const x1 = px(j);
+      const y1 = py(j);
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const r1 = lin ? 0 : screenRadius(this.radii[j], z, lin) * SQUARE_HALF;
+      if (len <= r0 + r1 + 2) continue;
+      const ux = (x1 - x0) / len;
+      const uy = (y1 - y0) / len;
+      ctx.moveTo(x0 + ux * r0, y0 + uy * r0);
+      ctx.lineTo(x1 - ux * r1, y1 - uy * r1);
     }
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1264,18 +1373,23 @@ export class GraphController {
     if (this.positions.length < n * 2) return;
     const mosaic = this.isMosaic || (!!this.mosaic && this.mosaic.dir === -1);
     if (!this.captionCache || this.captionCache.stamp !== this.posStamp || this.captionCache.mosaic !== mosaic) {
-      const acc = new Map<string, { sx: number; sy: number; max: number; k: number }>();
+      const acc = new Map<string, { sx: number; sy: number; x0: number; x1: number; y1: number; k: number; nodes: number[] }>();
       for (let i = 0; i < n; i++) {
         if (m.kinds[i] !== NodeKind.Note || this.flags[i] & FLAG_HIDDEN) continue;
         const top = topFolder(m.ids[i]);
         if (!top) continue;
         const x = this.positions[i * 2];
         const y = this.positions[i * 2 + 1];
-        const a = acc.get(top) ?? { sx: 0, sy: 0, max: -Infinity, k: 0 };
+        // A tile's drawn half side; a tile fills its radius's square, so this is its true edge.
+        const h = mosaic ? this.radii[i] * SQUARE_HALF : 0;
+        const a = acc.get(top) ?? { sx: 0, sy: 0, x0: Infinity, x1: -Infinity, y1: -Infinity, k: 0, nodes: [] };
         a.sx += x;
         a.sy += y;
-        a.max = Math.max(a.max, y + this.radii[i]);
+        a.x0 = Math.min(a.x0, x - h);
+        a.x1 = Math.max(a.x1, x + h);
+        a.y1 = Math.max(a.y1, y + h);
         a.k++;
+        a.nodes.push(i);
         acc.set(top, a);
       }
       let gx = 0;
@@ -1288,12 +1402,32 @@ export class GraphController {
       }
       gx /= total || 1;
       gy /= total || 1;
-      // Folders of a linked vault overlap near the middle, so web captions sit outward from it.
-      const items = acc.size < 2 ? [] : [...acc].map(([text, a]) => {
-        const cx = a.sx / a.k;
-        const cy = a.sy / a.k;
-        return { text, x: mosaic ? cx : gx + (cx - gx) * 1.7, y: mosaic ? a.max + MOSAIC_CELL * 0.9 : gy + (cy - gy) * 1.7 };
-      });
+      const items: CaptionItem[] = [];
+      if (acc.size >= 2) {
+        let spare = 0;
+        for (const [text, a] of acc) {
+          if (mosaic) {
+            // Directly under the patch, which the lattice keeps clear for it.
+            items.push({ text, x: (a.x0 + a.x1) / 2, y: a.y1 + MOSAIC_CELL * 0.25, dx: 0, dy: 0 });
+            continue;
+          }
+          // Outside the cluster, on the ray from the graph's center through the cluster's center.
+          let ux = a.sx / a.k - gx;
+          let uy = a.sy / a.k - gy;
+          let len = Math.hypot(ux, uy);
+          if (len < 1e-3) {
+            const angle = (spare++ * 2.399963) % (Math.PI * 2);
+            ux = Math.cos(angle);
+            uy = Math.sin(angle);
+            len = 1;
+          }
+          ux /= len;
+          uy /= len;
+          let reach = 0;
+          for (const i of a.nodes) reach = Math.max(reach, (this.positions[i * 2] - gx) * ux + (this.positions[i * 2 + 1] - gy) * uy + this.radii[i]);
+          items.push({ text, x: gx + ux * reach, y: gy + uy * reach, dx: ux, dy: uy });
+        }
+      }
       this.captionCache = { stamp: this.posStamp, mosaic, items };
     }
     const ctx = this.labelCanvas.getContext('2d');
@@ -1304,18 +1438,24 @@ export class GraphController {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.font = th.captionFont;
     (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${th.captionSpacing}px`;
-    ctx.textAlign = 'center';
     ctx.textBaseline = mosaic ? 'top' : 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 4;
     ctx.strokeStyle = `rgba(${th.bg.slice(0, 3).map((c) => Math.round(c * 255)).join(',')},0.8)`;
     ctx.fillStyle = css(th.captionColor);
     for (const c of this.captionCache.items) {
-      const x = (c.x - this.cam.x) * z + this.width / 2;
-      const y = (c.y - this.cam.y) * z + this.height / 2;
+      const gap = 14;
+      const x = (c.x - this.cam.x) * z + this.width / 2 + c.dx * gap;
+      const y = (c.y - this.cam.y) * z + this.height / 2 + c.dy * gap;
       if (x < -200 || x > this.width + 200 || y < -20 || y > this.height + 20) continue;
-      ctx.strokeText(c.text, x, y);
-      ctx.fillText(c.text, x, y);
+      const align = c.dx > 0.35 ? 'left' : c.dx < -0.35 ? 'right' : 'center';
+      ctx.textAlign = align;
+      // A caption at the edge of the view slides inward so it stays readable.
+      const w = ctx.measureText(c.text).width;
+      const left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+      const cx = Math.min(Math.max(left, 8), this.width - 8 - w) + (x - left);
+      ctx.strokeText(c.text, cx, y);
+      ctx.fillText(c.text, cx, y);
     }
     ctx.restore();
   }

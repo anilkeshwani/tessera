@@ -1,13 +1,10 @@
 import { EditorView, ViewPlugin, type PluginValue, type ViewUpdate } from '@codemirror/view';
 import type { App } from '@/core/app';
 import { registerEditorExtension } from '@/editor/extensionSlot';
-import { scanHeadings, tickPositions, type HeadingMark } from './rulerModel';
+import { headingAt, scanHeadings, tickPositions, visibleTicks, type HeadingMark } from './rulerModel';
 import './rulers.css';
 
 const HEADINGS_DEBOUNCE_MS = 250;
-/** Ticks closer than this stay apart. */
-const MIN_TICK_GAP = 3;
-
 interface Measured {
   viewTop: number;
   viewHeight: number;
@@ -18,13 +15,16 @@ interface Measured {
     charW: number;
     cursorX: number | null;
     ruler: { ticks: number[] } | null;
+    shown: boolean[];
+    current: number;
     here: number;
   } | null;
 }
 
 /**
  * rulers: on. A character scale above the note that marks the caret's column, and a heading ruler at
- * the right edge with one tick per heading (longer for higher levels) and the visible part of the note.
+ * the right edge with a tick per heading (longer for higher levels, thinned when crowded), the caret's
+ * heading in the signal color and the visible part of the note.
  * The caret mark moves in a measure pass on selection changes; ticks are rebuilt after typing pauses.
  */
 export class Rulers implements PluginValue {
@@ -42,6 +42,8 @@ export class Rulers implements PluginValue {
   private detailsStale = true;
   private contentHeight = -1;
   private activeTick = 0;
+  private tickYs: number[] = [];
+  private currentTick = -1;
   /** Padding of the text column, read again only when the editor's geometry changes. */
   private geo: { pad: number; padTop: number; rulerH: number } | null = null;
   private req = { key: this, read: () => this.read(), write: (m: Measured) => this.write(m) };
@@ -116,10 +118,12 @@ export class Rulers implements PluginValue {
       b.className = 'skin-heading-tick';
       this.tickEls.push(b);
     }
+    this.currentTick = -1;
     hs.forEach((h, i) => {
       const b = this.tickEls[i];
       b.dataset.from = String(h.from);
       b.dataset.level = String(Math.min(h.level, 3));
+      b.removeAttribute('data-current');
       b.setAttribute('aria-label', h.text || `Heading ${i + 1}`);
       b.title = h.text;
       b.tabIndex = -1;
@@ -198,16 +202,18 @@ export class Rulers implements PluginValue {
       charW: view.defaultCharacterWidth,
       cursorX: c ? c.left - textLeft : null,
       ruler: null,
+      shown: [],
+      current: headingAt(this.headings, head),
       here: (view.lineBlockAt(head).top / Math.max(view.contentHeight, 1)) * geo.rulerH,
     };
     if (this.rulerStale && this.timer === undefined) {
       this.rulerStale = false;
       const h = geo.rulerH;
       const tops = this.headings.map((x) => view.lineBlockAt(Math.min(x.from, view.state.doc.length)).top);
-      m.ruler = {
-        ticks: tickPositions(tops, total, h, MIN_TICK_GAP),
-      };
+      this.tickYs = tickPositions(tops, total, h);
+      m.ruler = { ticks: this.tickYs };
     }
+    m.shown = visibleTicks(this.headings.map((x) => x.level), this.tickYs, geo.rulerH, m.current);
     measured.details = m;
     return measured;
   }
@@ -225,8 +231,16 @@ export class Rulers implements PluginValue {
     this.mark.hidden = m.cursorX === null || m.cursorX < 0 || m.cursorX > m.scaleWidth;
     if (m.cursorX !== null) this.mark.style.transform = `translateX(${Math.round(m.cursorX)}px)`;
     this.here.style.transform = `translateY(${m.here}px)`;
-    if (!m.ruler) return;
-    m.ruler.ticks.forEach((y, i) => this.tickEls[i] && (this.tickEls[i].style.transform = `translateY(${y}px)`));
+    if (m.ruler) m.ruler.ticks.forEach((y, i) => this.tickEls[i] && (this.tickEls[i].style.transform = `translateY(${y}px)`));
+    if (m.current !== this.currentTick) {
+      this.tickEls[this.currentTick]?.removeAttribute('data-current');
+      this.currentTick = m.current;
+      this.tickEls[m.current]?.setAttribute('data-current', '');
+    }
+    this.tickEls.forEach((el, i) => {
+      const quiet = m.shown[i] === false;
+      if (quiet !== el.hasAttribute('data-quiet')) el.toggleAttribute('data-quiet', quiet);
+    });
   }
 
   onScroll(): void {

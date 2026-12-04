@@ -561,7 +561,7 @@ export class WebGLRenderer implements GraphRenderer {
       gl.uniform1i(this.linkU.u_pass, 0);
       gl.uniform4fv(this.linkU.u_types, this.palette);
       gl.bindVertexArray(this.linkVao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn);
+      if (!o.hideLinks) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn);
       if (o.hover >= 0 && this.hoverCount) {
         gl.uniform4f(this.linkU.u_color, line[0], line[1], line[2], a);
         gl.uniform1i(this.linkU.u_pass, 1);
@@ -569,7 +569,7 @@ export class WebGLRenderer implements GraphRenderer {
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.hoverCount);
       }
 
-      if (showArrows) {
+      if (showArrows && !o.hideLinks) {
         gl.useProgram(this.arrowProg);
         shared(this.arrowU);
         gl.uniform1f(this.arrowU.u_arrowLen, arrowLen);

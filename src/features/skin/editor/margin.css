@@ -96,7 +96,7 @@
 /* Properties set narrow enough for the column: a short name column leaves the value most of the width. */
 [data-layout-margin='notes'] .md-view[data-margin-wide] :is(.lp-properties, .md-reading-properties) { font-size: var(--font-size-ui-small); }
 [data-layout-margin='notes'] .md-view[data-margin-wide] :is(.lp-properties, .md-reading-properties) .pp-row {
-  grid-template-columns: var(--icon-size-m) minmax(0, var(--margin-props-key)) minmax(0, 1fr);
+  grid-template-columns: var(--props-row-columns-margin);
   column-gap: var(--space-1-5);
 }
 [data-layout-margin='notes'] .md-view[data-margin-wide] :is(.lp-properties, .md-reading-properties) .pp-type { width: var(--icon-size-m); }

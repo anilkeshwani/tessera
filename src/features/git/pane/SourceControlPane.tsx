@@ -420,7 +420,7 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
   };
 
   return (
-    <div class="gs" classList={{ 'is-busy': !!store.busy() }}>
+    <div class="gs" classList={{ 'is-busy': !!store.busy() }} style={{ '--gs-list-h': `${rows().length * ROW_H + 4}px` }}>
       <div class="gs-progress" aria-hidden="true" />
       <Show when={store.loaded()} fallback={<Skeleton rows={6} />}>
         <Show when={repo()?.gitAvailable !== false} fallback={<NoGit />}>
@@ -579,7 +579,7 @@ function CommitBox(props: { app: App; store: GitStoreImpl }) {
         rows={1}
         value={draft()}
         spellcheck={true}
-        placeholder={`Message (${isMac ? '⌘' : 'Ctrl+'}Enter to commit${branch() ? ` on "${branch()}"` : ''})`}
+        placeholder={`Message (${isMac ? '⌘' : 'Ctrl+'}Enter to commit)`}
         aria-label="Commit message"
         onInput={(e) => {
           setDraft(e.currentTarget.value);

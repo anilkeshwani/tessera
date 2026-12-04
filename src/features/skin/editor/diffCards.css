@@ -47,3 +47,20 @@
 }
 /* Cards show their actions up front: a card is the unit a reader decides on, so hover would hide the decision. */
 [data-layout-diff-hunks='cards'] .gd.is-cards .gd-hunk-actions { opacity: 1; }
+/* Dashed rule with the count of lines the diff skips between two cards. */
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-card-sep {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 100%;
+  margin-inline: var(--diff-card-inset);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-xs);
+}
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-card-sep::before,
+[data-layout-diff-hunks='cards'] .gd.is-cards .gd-card-sep::after {
+  flex: 1;
+  content: '';
+  border-top: var(--border-width) dashed var(--diff-card-border);
+}

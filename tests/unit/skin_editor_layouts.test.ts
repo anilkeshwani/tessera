@@ -10,7 +10,7 @@ import { parsePatch } from '@/core/git/patch';
 import { buildRows } from '@/features/git/diff/model';
 import { hunkTitles } from '@/features/skin/editor/diffCards';
 import { findFootnoteRefs, footnoteOrder, plainInline, scanFootnoteDefs, stackNotes } from '@/features/skin/editor/marginModel';
-import { scanHeadings, tickPositions } from '@/features/skin/editor/rulerModel';
+import { headingAt, scanHeadings, tickPositions, visibleTicks } from '@/features/skin/editor/rulerModel';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -283,6 +283,27 @@ describe('heading ruler', () => {
     expect(tickPositions([100, 101, 102], 1000, 100, 3)).toEqual([10, 13, 16]);
     expect(tickPositions([10], 0, 100)).toEqual([0]);
   });
+
+  it('thins crowded ticks by level and always draws the current heading', () => {
+    const ys = Array.from({ length: 40 }, (_, i) => i * 20);
+    const levels = ys.map(() => 2);
+    levels[10] = 1;
+    const shown = visibleTicks(levels, ys, 800, 5);
+    const count = shown.filter(Boolean).length;
+    expect(count).toBeLessThanOrEqual(25);
+    expect(count).toBeGreaterThan(10);
+    expect(shown[10]).toBe(true);
+    expect(shown[5]).toBe(true);
+    expect(visibleTicks([1, 2, 3], [0, 40, 80], 800)).toEqual([true, true, true]);
+  });
+
+  it('finds the heading at or before a position', () => {
+    const hs = scanHeadings(['# A', 'x', '## B', 'y'].values());
+    expect(headingAt(hs, 0)).toBe(0);
+    expect(headingAt(hs, 3)).toBe(0);
+    expect(headingAt(hs, 6)).toBe(1);
+    expect(headingAt([], 5)).toBe(-1);
+  });
 });
 
 const PATCH = `diff --git a/Notes/Pools.md b/Notes/Pools.md
@@ -327,6 +348,12 @@ describe('diff cards', () => {
     const cards = buildRows(files, 'unified', new Set(), true);
     expect(plain.some((r) => r.k === 'end')).toBe(false);
     expect(cards.filter((r) => r.k === 'end')).toHaveLength(3);
-    expect(cards.filter((r) => r.k !== 'end')).toEqual(plain);
+    expect(cards.filter((r) => r.k !== 'end' && r.k !== 'sep')).toEqual(plain);
+  });
+
+  it('counts the unchanged lines between two hunk cards', () => {
+    const cards = buildRows(parsePatch(PATCH), 'unified', new Set(), true);
+    expect(cards.filter((r) => r.k === 'sep')).toEqual([{ k: 'sep', f: 0, n: 15 }]);
+    expect(buildRows(parsePatch(PATCH), 'unified', new Set()).some((r) => r.k === 'sep')).toBe(false);
   });
 });

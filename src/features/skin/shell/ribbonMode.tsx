@@ -22,16 +22,14 @@ export function ribbonMenuItems(app: App, at: { x: number; y: number }): MenuIte
 }
 
 /**
- * `ribbon: hidden`. The stylesheet hides the ribbon and sets the left sidebar's pane tabs as a
- * labeled mode bar; this adds the overflow button that carries the ribbon's other actions. The
- * collapsed sidebar reopens from the toggle the shell already shows when the ribbon is hidden.
+ * The vault's name and note count above the sidebar head, shown through `--vault-title-display`.
+ * Any skin can run it, with the ribbon visible or hidden; a second call returns without mounting
+ * a second title.
  */
-export function installRibbonMode(app: App): () => void {
-  const ws = wsOf(app);
-  let host: HTMLElement | null = null;
-  let unrender: (() => void) | null = null;
+export function installVaultTitle(app: App): () => void {
   let live = true;
   let title: HTMLElement | null = null;
+  let owner = false;
 
   const noteCount = () => {
     let n = 0;
@@ -39,11 +37,12 @@ export function installRibbonMode(app: App): () => void {
     return n;
   };
 
-  // The vault's name and note count above the sidebar head. A theme shows it through --vault-title-display.
   const mountTitle = () => {
     const inner = document.querySelector<HTMLElement>('.ws-sidebar.is-left .ws-sidebar-inner');
     const head = inner?.querySelector('.ws-sidebar-head');
     if (!inner || !head) return;
+    const existing = inner.querySelector<HTMLElement>(':scope > .skin-vault-title');
+    if (existing && !owner) return;
     if (!title?.isConnected) {
       title?.remove();
       title = document.createElement('div');
@@ -54,11 +53,49 @@ export function installRibbonMode(app: App): () => void {
       meta.className = 'skin-vault-meta';
       title.append(name, meta);
       inner.insertBefore(title, head);
+      owner = true;
     }
     title.querySelector('.skin-vault-name')!.textContent = app.vault.name;
     const n = noteCount();
     title.querySelector('.skin-vault-meta')!.textContent = `${n.toLocaleString()} ${n === 1 ? 'note' : 'notes'}`;
   };
+
+  let timer = 0;
+  const refresh = () => {
+    cancelAnimationFrame(timer);
+    timer = requestAnimationFrame(() => live && mountTitle());
+  };
+  // The desktop shell remounts when the window crosses the phone breakpoint; mount again then.
+  const dispose = createRoot((d) => {
+    createEffect(() => {
+      wsOf(app).isMobile();
+      refresh();
+    });
+    return d;
+  });
+  const offVault = (['loaded', 'create', 'delete', 'rename'] as const).map((e) => app.vault.on(e, refresh));
+  mountTitle();
+
+  return () => {
+    live = false;
+    cancelAnimationFrame(timer);
+    offVault.forEach((off) => off());
+    dispose();
+    if (owner) title?.remove();
+    title = null;
+  };
+}
+
+/**
+ * `ribbon: hidden`. The stylesheet hides the ribbon and sets the left sidebar's pane tabs as a
+ * labeled mode bar; this adds the overflow button that carries the ribbon's other actions. The
+ * collapsed sidebar reopens from the toggle the shell already shows when the ribbon is hidden.
+ */
+export function installRibbonMode(app: App): () => void {
+  const ws = wsOf(app);
+  let host: HTMLElement | null = null;
+  let unrender: (() => void) | null = null;
+  let live = true;
 
   const unmountHost = () => {
     unrender?.();
@@ -67,14 +104,7 @@ export function installRibbonMode(app: App): () => void {
     host = null;
   };
 
-  const unmount = () => {
-    title?.remove();
-    title = null;
-    unmountHost();
-  };
-
   const mount = () => {
-    mountTitle();
     const head = document.querySelector<HTMLElement>('.ws-sidebar.is-left .ws-sidebar-head');
     if (!head || (host?.isConnected && head.contains(host))) return;
     unmountHost();
@@ -108,18 +138,12 @@ export function installRibbonMode(app: App): () => void {
     return d;
   });
 
-  let titleTimer = 0;
-  const refreshTitle = () => {
-    cancelAnimationFrame(titleTimer);
-    titleTimer = requestAnimationFrame(() => live && mountTitle());
-  };
-  const offVault = (['loaded', 'create', 'delete', 'rename'] as const).map((e) => app.vault.on(e, refreshTitle));
+  const stopTitle = installVaultTitle(app);
 
   return () => {
     live = false;
-    cancelAnimationFrame(titleTimer);
-    offVault.forEach((off) => off());
     dispose();
-    unmount();
+    stopTitle();
+    unmountHost();
   };
 }

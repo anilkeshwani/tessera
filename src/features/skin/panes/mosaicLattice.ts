@@ -20,6 +20,14 @@ interface Group {
   cursor: number;
 }
 
+/** A group of `HUB_EVERY` notes earns one enlarged hub, up to `MAX_HUBS_PER_GROUP`. */
+const HUB_EVERY = 6;
+const MAX_HUBS_PER_GROUP = 2;
+/** Empty cells kept around each patch: sides, above, and below for the caption. */
+const PAD_X = 2;
+const PAD_TOP = 1;
+const PAD_BOTTOM = 3;
+
 // Sparse chunks keep distant force-layout clusters from allocating an enormous grid.
 class Occupancy {
   private chunks = new Map<string, Uint32Array>();
@@ -88,15 +96,31 @@ export function mosaicLattice(
       };
       byGroup.set(node.group, group);
     }
-    size[i] = node.links >= bigAt ? 2 : 1;
+    size[i] = 1;
     group.count++;
-    group.big += size[i] === 2 ? 1 : 0;
     group.x += node.x;
     group.y += node.y;
     group.minX = Math.min(group.minX, node.x);
     group.minY = Math.min(group.minY, node.y);
     group.maxX = Math.max(group.maxX, node.x);
     group.maxY = Math.max(group.maxY, node.y);
+  }
+
+  // A group enlarges only its few best-linked notes, so tiles stay uniform and hubs stand out.
+  const members = new Map<number, number[]>();
+  for (let i = 0; i < count; i++) {
+    const list = members.get(nodes[i].group);
+    if (list) list.push(i);
+    else members.set(nodes[i].group, [i]);
+  }
+  for (const [id, list] of members) {
+    const group = byGroup.get(id)!;
+    const hubs = Math.min(MAX_HUBS_PER_GROUP, Math.floor(group.count / HUB_EVERY));
+    list.sort((a, b) => nodes[b].links - nodes[a].links || nodes[a].id - nodes[b].id || a - b);
+    for (let k = 0; k < hubs && nodes[list[k]].links >= bigAt; k++) {
+      size[list[k]] = 2;
+      group.big++;
+    }
   }
 
   const groups = [...byGroup.values()];
@@ -135,8 +159,7 @@ export function mosaicLattice(
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let block = 0; block < blocks; block++) {
       // Full blocks connect every spiral step; only the last block can be partial.
-      const big = block < fullBlocks
-        && Math.floor((block + 1) * group.big / fullBlocks) > Math.floor(block * group.big / fullBlocks);
+      const big = block < group.big;
       const tiles = big ? 1 : block < fullBlocks ? 4 : small % 4;
       for (let tile = 0; tile < tiles; tile++) {
         let tx = tile & 1;
@@ -199,7 +222,8 @@ export function mosaicLattice(
     turns = 0;
     // Patch-sized steps bound collision search work when many centroids coincide.
     const stride = Math.max(1, Math.floor(Math.min(width, height) / 2));
-    while (!occupied.rectangle(left, top, width, height)) {
+    const free = () => occupied.rectangle(left - PAD_X, top - PAD_TOP, width + PAD_X * 2, height + PAD_TOP + PAD_BOTTOM);
+    while (!free()) {
       bx += dx;
       by += dy;
       left = homeX + bx * stride;
@@ -212,7 +236,7 @@ export function mosaicLattice(
         remaining = leg;
       }
     }
-    occupied.rectangle(left - 1, top - 1, width + 2, height + 2, true);
+    occupied.rectangle(left - PAD_X, top - PAD_TOP, width + PAD_X * 2, height + PAD_TOP + PAD_BOTTOM, true);
     for (let i = 0; i < members.length; i++) {
       x[members[i]] = (left + slotX[slots[i]] - minX) * cell;
       y[members[i]] = (top + slotY[slots[i]] - minY) * cell;

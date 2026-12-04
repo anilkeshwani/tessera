@@ -1,3 +1,23 @@
+:where(:root) {
+  /* Skin hooks for the properties block; the defaults reproduce the stock look. */
+  --props-icon-display: inline-flex;
+  --props-row-columns: 28px minmax(80px, 160px) minmax(0, 1fr);
+  --props-row-columns-margin: var(--icon-size-m) minmax(0, var(--margin-props-key, 72px)) minmax(0, 1fr);
+  --props-row-min-height: 30px;
+  --props-row-align: center;
+  --props-field-pad-y: var(--space-1);
+  --props-cell-pad-y: var(--space-1);
+  --props-row-rule: 0 solid transparent;
+  --props-block-rule: 0 solid transparent;
+  --props-name-color: var(--text-muted);
+  --props-pill-border: 0 solid transparent;
+  --props-tag-border: 0 solid transparent;
+  --props-pill-radius: var(--radius-l);
+  --props-pill-color: var(--text-normal);
+  --props-tag-color: var(--text-accent);
+  --pp-date-icon-opacity: 1;
+}
+
 .pp {
   margin: var(--space-2) 0 var(--space-4);
   font-family: var(--font-interface);
@@ -23,21 +43,22 @@
 }
 .pp-header:hover { color: var(--text-normal); }
 
-.pp-rows { display: flex; flex-direction: column; }
+.pp-rows { display: flex; flex-direction: column; border-top: var(--props-block-rule); }
 
 .pp-row {
   display: grid;
-  grid-template-columns: 28px minmax(80px, 160px) minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: var(--props-row-columns);
+  align-items: var(--props-row-align);
   column-gap: var(--space-2);
-  min-height: 30px;
+  min-height: var(--props-row-min-height);
   border-radius: var(--radius-s);
+  border-bottom: var(--props-row-rule);
 }
 .pp-row:hover { background: var(--bg-hover); }
 .is-mobile .pp-row { min-height: 40px; }
 
 .pp-type {
-  display: inline-flex;
+  display: var(--props-icon-display);
   align-items: center;
   justify-content: center;
   width: 28px;
@@ -52,7 +73,7 @@ button.pp-type { cursor: pointer; }
 button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); }
 .is-mobile .pp-type { width: 40px; height: 40px; }
 
-.pp-ac { position: relative; flex: 1 1 80px; min-width: 0; }
+.pp-ac { position: relative; flex: 1 1 12px; min-width: 0; }
 .pp-ac-list {
   position: absolute;
   z-index: 50;
@@ -86,7 +107,7 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
 .pp-pill-input {
   width: 100%;
   min-width: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--props-field-pad-y) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-s);
   background: transparent;
@@ -94,8 +115,8 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
   font: inherit;
   box-sizing: border-box;
 }
-.pp-name { color: var(--text-muted); }
-.pp-name-static { display: block; padding: var(--space-1) var(--space-2); }
+.pp-name { color: var(--props-name-color); }
+.pp-name-static { display: block; padding: var(--props-field-pad-y) var(--space-2); }
 .pp-name:focus,
 .pp-input:focus,
 .pp-pill-input:focus {
@@ -106,17 +127,19 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
 }
 /* The browser paints this icon in pure white or black whatever the text color, so a modal scrim
    leaves it brighter than the dimmed properties around it. Muting it keeps it in step with them. */
-.pp-input::-webkit-calendar-picker-indicator { opacity: 0.6; }
+.pp-input::-webkit-calendar-picker-indicator { opacity: var(--pp-date-icon-opacity); }
+/* The browser paints this icon at full black or white, so it glares through a modal's backdrop. */
+:root:has(.modal-backdrop) .pp-input::-webkit-calendar-picker-indicator { opacity: 0.6; }
 .pp-input:hover::-webkit-calendar-picker-indicator,
 .pp-input:focus::-webkit-calendar-picker-indicator { opacity: 1; }
 .is-mobile .pp-name,
 .is-mobile .pp-input,
 .is-mobile .pp-pill-input { min-height: 36px; }
 
-.pp-value-cell { min-width: 0; padding: var(--space-1) 0; }
+.pp-value-cell { min-width: 0; padding: var(--props-cell-pad-y) 0; }
 
 .pp-text-display {
-  padding: var(--space-1) var(--space-2);
+  padding: var(--props-field-pad-y) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-s);
   overflow-wrap: anywhere;
@@ -146,13 +169,14 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
   gap: var(--space-1);
   max-width: 100%;
   padding: var(--props-pill-padding, 1px var(--space-2));
-  border-radius: var(--radius-l);
+  border: var(--props-pill-border);
+  border-radius: var(--props-pill-radius);
   background: var(--props-pill-bg, var(--bg-tertiary));
-  color: var(--text-normal);
+  color: var(--props-pill-color);
   font-size: var(--font-size-ui-small);
   line-height: 1.5;
 }
-.pp-pill-tag { background: var(--props-tag-bg, var(--accent-soft)); color: var(--text-accent); }
+.pp-pill-tag { border: var(--props-tag-border); background: var(--props-tag-bg, var(--accent-soft)); color: var(--props-tag-color); }
 .pp-pill-tag .pp-pill-text::before { content: var(--props-tag-prefix, none); }
 .pp-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-pill-x {
@@ -168,7 +192,9 @@ button.pp-type:hover { background: var(--bg-active); color: var(--text-normal); 
   display: inline-flex;
 }
 @container style(--props-pill-x-display: none) {
-  .pp-pill-x { opacity: 0; }
+  /* The remove button overlays the pill's end on hover, so a hidden one takes no room. */
+  .pp-pill { position: relative; }
+  .pp-pill-x { position: absolute; inset-block: 0; inset-inline-end: 0; background: var(--bg-primary); opacity: 0; }
   .pp-pill:hover .pp-pill-x,
   .pp-pill-x:focus-visible { opacity: 1; }
 }

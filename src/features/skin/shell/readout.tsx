@@ -56,6 +56,7 @@ export function installReadout(app: App): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastRender = 0;
   let timerDue = 0;
+  let cachedVault: VaultFigures | undefined;
 
   const read = (): Figures => {
     const ed = ws.activeEditor();
@@ -69,7 +70,7 @@ export function installReadout(app: App): () => void {
       // Without a note (graph, search, empty tab) the band reports the vault instead.
       vault: path
         ? null
-        : vaultFigures(app.vault.markdownFiles().map((f) => f.path), app.metadata.resolvedLinks),
+        : (cachedVault ??= vaultFigures(app.vault.markdownFiles().map((f) => f.path), app.metadata.resolvedLinks)),
       latency: latency === null ? null : Math.round(latency),
       spark: sparkHeights(ring.last(SPARK_BARS)),
       saved: mtime ? formatSaveAge(Date.now() - mtime) : null,
@@ -100,6 +101,10 @@ export function installReadout(app: App): () => void {
   };
 
   const offs: (() => void)[] = [];
+  const invalidateVault = () => {
+    cachedVault = undefined;
+    dirty();
+  };
   offs.push(startLatencyProbe(ring, dirty));
   const onPointer = () => dirty();
   window.addEventListener('pointerup', onPointer, { capture: true, passive: true });
@@ -108,8 +113,9 @@ export function installReadout(app: App): () => void {
   document.addEventListener('visibilitychange', onVisible);
   offs.push(() => document.removeEventListener('visibilitychange', onVisible));
   offs.push(app.vault.on('modify', dirty));
+  for (const event of ['create', 'delete', 'rename', 'loaded'] as const) offs.push(app.vault.on(event, invalidateVault));
   offs.push(app.metadata.on('changed', (p) => p === ws.activeFile() && dirty()));
-  offs.push(app.metadata.on('resolved', dirty));
+  offs.push(app.metadata.on('resolved', invalidateVault));
   offs.push(app.commands.on('executed', dirty));
   offs.push(
     createRoot((dispose) => {

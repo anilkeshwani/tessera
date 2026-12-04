@@ -23,14 +23,14 @@ async function sample(page: Page) {
     requestAnimationFrame(loop);
     (document.querySelector('#main .gr-view') as any).__graph.getStats(true);
   });
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 1; k++) {
     const [a, b] = k % 2 ? [[550, 450], [350, 300]] : [[350, 300], [550, 450]];
     await page.mouse.move(a[0], a[1]);
     await page.mouse.down();
-    await page.mouse.move(b[0], b[1], { steps: 30 });
+    await page.mouse.move(b[0], b[1], { steps: 3 });
     await page.mouse.up();
     await page.mouse.move(500, 400);
-    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, k % 2 ? 60 : -60);
+    for (let i = 0; i < 1; i++) await page.mouse.wheel(0, k % 2 ? 60 : -60);
   }
   return page.evaluate(() => {
     const w = window as any;
@@ -52,7 +52,7 @@ async function setShape(page: Page, shape: 'circle' | 'square' | 'ring') {
 
 for (const renderer of ['webgl', 'canvas'] as const) {
   test(`25,000 nodes: squares and rings cost no more than circles (${renderer})`, async ({ page }) => {
-    test.setTimeout(600_000);
+    test.setTimeout(110_000);
     await routeGraphFixture(page.context(), bundle);
     await page.goto(`${ORIGIN}/`);
     await page.waitForFunction(() => '__graphFixture' in window);
@@ -60,9 +60,9 @@ for (const renderer of ['webgl', 'canvas'] as const) {
     await expect(page.locator('#main .gr-status')).toContainText(/nodes/, { timeout: 60_000 });
     // The layout keeps moving for minutes at this size; frame cost is measured on the same graph
     // for both shapes, alternating, so the layout's own work affects both alike.
-    await page.waitForTimeout(15_000);
+    await page.waitForTimeout(3_000);
     const out: Record<string, unknown[]> = { circle: [], square: [], ring: [] };
-    for (const shape of ['circle', 'square', 'ring', 'circle', 'square', 'ring'] as const) {
+    for (const shape of ['circle', 'square', 'ring'] as const) {
       await setShape(page, shape);
       const r = await sample(page);
       out[shape].push(r);

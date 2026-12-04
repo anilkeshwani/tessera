@@ -8,6 +8,11 @@
   --ruler-tick-h2: 11px;
   --ruler-tick-h3: 6px;
   --ruler-mark-size: 6px;
+  /* The current heading's tick is this much longer than an h1 tick. */
+  --ruler-tick-current: 20px;
+  /* Dash in the text margin beside each heading line (live preview). */
+  --ruler-heading-dash: 10px;
+  --ruler-heading-dash-inset: 34px;
 }
 
 .skin-col-scale, .skin-heading-ruler { display: none; }
@@ -61,7 +66,7 @@
   left: var(--space-0-5);
   right: var(--space-0-5);
   box-sizing: border-box;
-  border: var(--border-width) solid var(--border-strong);
+  border: var(--border-width) solid var(--border);
   background: var(--bg-hover);
   pointer-events: none;
 }
@@ -72,7 +77,7 @@
   width: var(--ruler-mark-size);
   height: var(--ruler-mark-size);
   margin-top: calc(var(--ruler-mark-size) / -2);
-  background: var(--text-muted);
+  background: var(--text-faint);
   pointer-events: none;
 }
 /* A tick is a full-width button so it is easy to hit; its line is drawn by ::after. */
@@ -97,5 +102,27 @@
 .skin-heading-tick[data-level='1']::after { width: var(--ruler-tick-h1); background: var(--text-normal); }
 .skin-heading-tick[data-level='2']::after { width: var(--ruler-tick-h2); background: var(--text-muted); }
 .skin-heading-tick:hover::after { background: var(--text-accent); }
+/* Thinned ticks stay buttons for keys and clicks but draw nothing until they hold focus or the caret. */
+.skin-heading-tick[data-quiet]::after { display: none; }
+.skin-heading-tick[data-quiet]:focus-visible::after { display: block; }
+/* The caret's heading is drawn in the signal color. */
+.skin-heading-tick[data-current]::after {
+  width: var(--ruler-tick-current);
+  height: var(--border-width-strong);
+  margin-top: calc(var(--border-width-strong) / -2);
+  background: var(--signal, var(--accent));
+}
 .skin-heading-tick:focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: calc(var(--focus-ring-width) * -1); }
 .skin-heading-ruler:focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: calc(var(--focus-ring-width) * -1); }
+
+/* A short dash in the margin beside each heading, drawn on the line so it follows the text. */
+[data-layout-rulers='on'] .md-view .cm-line.lp-heading { position: relative; }
+[data-layout-rulers='on'] .md-view .cm-line.lp-heading::before {
+  content: '';
+  position: absolute;
+  top: 0.6em;
+  left: calc(var(--ruler-heading-dash-inset) * -1);
+  width: var(--ruler-heading-dash);
+  border-top: var(--border-width) solid var(--text-faint);
+  pointer-events: none;
+}

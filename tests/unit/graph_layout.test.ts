@@ -223,7 +223,7 @@ describe('label culling', () => {
     };
     return { canvas: { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement, calls };
   }
-  const theme = { bg: [1, 1, 1, 1], text: [0, 0, 0, 1], font: 'sans-serif' } as unknown as GraphTheme;
+  const theme = { bg: [1, 1, 1, 1], text: [0, 0, 0, 1], font: 'sans-serif', labelFont: 'sans-serif', labelThreshold: 4.2 } as unknown as GraphTheme;
 
   it('skips labels that would overlap a more important one', () => {
     const { canvas, calls } = fakeCanvas();

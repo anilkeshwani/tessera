@@ -18,6 +18,7 @@ html[data-layout-start-screen='console'] .start {
 }
 
 html[data-layout-start-screen='console'] .start-panel {
+  -webkit-app-region: drag;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -25,6 +26,13 @@ html[data-layout-start-screen='console'] .start-panel {
   max-width: none;
   min-height: 100%;
   margin: 0;
+}
+
+html[data-layout-start-screen='console'] .start-actions,
+html[data-layout-start-screen='console'] .start-vault,
+html[data-layout-start-screen='console'] button,
+html[data-layout-start-screen='console'] a {
+  -webkit-app-region: no-drag;
 }
 
 /* The gridded half: hairlines every cell, fading into the page toward the bottom. */

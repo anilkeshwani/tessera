@@ -68,11 +68,16 @@ export class ColorResolver {
       linkTypes: LINK_TYPE_COLOR_TOKENS.map((t) => this.resolve(`var(${t})`, [0.4, 0.5, 0.9, 1])),
       glazes: Array.from({ length: 9 }, (_, k) => this.resolve(`var(--glaze-${k + 1})`, [0.5, 0.5, 0.5, 1])),
       font: style.getPropertyValue('--gr-font').trim() || style.fontFamily || 'sans-serif',
+      labelFont: style.getPropertyValue('--gr-label-font').trim() || style.getPropertyValue('--gr-font').trim() || style.fontFamily || 'sans-serif',
       nodeRadius: Math.max(0, parseFloat(style.getPropertyValue('--gr-node-radius')) || 0),
       captions: style.getPropertyValue('--gr-captions').trim() === '1',
       captionFont: style.getPropertyValue('--gr-caption-font').trim() || `500 12px ${style.getPropertyValue('--gr-font').trim() || 'sans-serif'}`,
       captionSpacing: parseFloat(style.getPropertyValue('--gr-caption-spacing')) || 0,
       captionColor: v('--gr-caption-color', [0.4, 0.4, 0.4, 1]),
+      labelThreshold: parseFloat(style.getPropertyValue('--gr-label-threshold')) || 4.2,
+      nodeBase: parseFloat(style.getPropertyValue('--gr-node-base')) || 3,
+      nodeSpread: parseFloat(style.getPropertyValue('--gr-node-spread')) || 1.9,
+      nodeRank: style.getPropertyValue('--gr-node-rank').trim() === '1',
     };
   }
 

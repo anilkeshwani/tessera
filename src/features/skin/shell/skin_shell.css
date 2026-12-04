@@ -311,3 +311,8 @@ html:not(.is-fullscreen)[data-layout-ribbon='hidden'] .is-electron-mac .ws-sideb
   font-size: var(--font-size-ui-xs);
   font-variant-numeric: tabular-nums;
 }
+
+/* The focus tile sits at the tab's left edge; keep the key out of it. */
+[data-layout-focus-tile='on'][data-layout-key-legends='on'] .ws-tab:nth-child(-n + 8) .ws-tab-title::before {
+  margin-left: var(--space-1);
+}

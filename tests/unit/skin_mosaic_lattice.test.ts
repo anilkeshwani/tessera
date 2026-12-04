@@ -94,19 +94,52 @@ describe('mosaicLattice', () => {
     checkCells(nodes, result);
   });
 
-  it('uses the inclusive link threshold and centers size-2 tiles', () => {
-    const nodes = [5, 6, 7].map((links, id) => ({ id, x: 0, y: 0, group: 0, links }));
+  it('enlarges only the best-linked notes at or above the threshold and centers them on cells', () => {
+    const nodes = Array.from({ length: 12 }, (_, id) => ({ id, x: 0, y: 0, group: 0, links: id < 3 ? 5 + id : 1 }));
     const result = mosaicLattice(nodes);
-    expect([...result.size]).toEqual([1, 2, 2]);
-    expect(Math.abs(result.x[1] % 18)).toBe(0);
-    expect(Math.abs(result.y[1] % 18)).toBe(0);
+    // Twelve notes earn two hubs: the notes with 7 and 6 links. The one with 5 is below the threshold.
+    expect([...result.size]).toEqual([1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    for (const i of [1, 2]) {
+      expect(Math.abs(result.x[i] % 18)).toBe(0);
+      expect(Math.abs(result.y[i] % 18)).toBe(0);
+    }
     checkCells(nodes, result);
   });
 
-  it('honors custom cells and link thresholds', () => {
+  it('caps hubs per group even when every note is highly linked', () => {
+    const nodes = Array.from({ length: 30 }, (_, id) => ({ id, x: 0, y: 0, group: id % 3, links: 20 }));
+    const result = mosaicLattice(nodes);
+    for (let g = 0; g < 3; g++) {
+      const hubs = [...result.size].filter((size, i) => nodes[i].group === g && size === 2);
+      expect(hubs.length).toBeLessThanOrEqual(2);
+    }
+    checkCells(nodes, result);
+  });
+
+  it('leaves at least two empty cells between patches and room under each for a caption', () => {
+    const nodes = fixture(60, 6, true).map((node) => ({ ...node, links: 2 }));
+    const result = mosaicLattice(nodes);
+    const box = new Map<number, [number, number, number, number]>();
+    for (let i = 0; i < nodes.length; i++) {
+      const h = result.size[i] / 2;
+      const [l, t, r, b] = box.get(nodes[i].group) ?? [Infinity, Infinity, -Infinity, -Infinity];
+      box.set(nodes[i].group, [Math.min(l, result.x[i] / 18 - h), Math.min(t, result.y[i] / 18 - h), Math.max(r, result.x[i] / 18 + h), Math.max(b, result.y[i] / 18 + h)]);
+    }
+    const boxes = [...box.values()];
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [al, at, ar, ab] = boxes[i];
+        const [bl, bt, br, bb] = boxes[j];
+        const gapX = Math.max(bl - ar, al - br);
+        const gapY = Math.max(bt - ab, at - bb);
+        expect(Math.max(gapX, gapY)).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
+  it('honors custom cells', () => {
     const nodes = fixture(250, 7);
     const result = mosaicLattice(nodes, { cell: 7.5, bigAt: 3 });
-    expect([...result.size]).toEqual(nodes.map(node => node.links >= 3 ? 2 : 1));
     checkCells(nodes, result, 7.5);
     const defaultResult = mosaicLattice(nodes.map(node => ({
       ...node, x: node.x * 18 / 7.5, y: node.y * 18 / 7.5,
@@ -134,7 +167,7 @@ describe('mosaicLattice', () => {
         const nodes = fixture(count, 1);
         for (let i = 0; i < count; i++) nodes[i].links = i < big ? 6 : 0;
         const result = mosaicLattice(nodes);
-        expect([...result.size].filter(size => size === 2)).toHaveLength(big);
+        expect([...result.size].filter(size => size === 2)).toHaveLength(Math.min(big, 2, Math.floor(count / 6)));
         checkCells(nodes, result);
       }
     }

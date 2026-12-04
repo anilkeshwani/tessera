@@ -89,6 +89,11 @@
   --gr-caption-font: italic 400 15px var(--font-text-default);
   --gr-caption-spacing: 2.2px;
   --gr-caption-color: var(--text-muted);
+  --gr-label-font: var(--font-text);
+  --gr-label-threshold: 11;
+  --gr-node-base: 3.5;
+  --gr-node-spread: 2.2;
+  --gr-node-rank: 1;
   --diff-add-text: var(--text-success);
   --diff-del-text: var(--text-error);
   --diff-ws-bg: var(--code-bg);
@@ -135,6 +140,17 @@
   --palette-query-size: 24px;
   --palette-query-height: 64px;
   --palette-leader-color: var(--border-strong);
+  /* Properties as a flush ruled block: no type icons, short label column, tags inline. */
+  --props-icon-display: none;
+  --props-row-columns: minmax(64px, 84px) minmax(0, 1fr);
+  --props-row-columns-margin: minmax(0, var(--margin-props-key)) minmax(0, 1fr);
+  --props-row-min-height: 24px;
+  --props-field-pad-y: 2px;
+  --props-cell-pad-y: 0px;
+  --props-row-align: baseline;
+  --props-key-width: 84px;
+  --props-name-color: var(--text-muted);
+  --props-pill-border: 0 solid transparent;
 }
 
 .theme-light {

@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cacheLastTheme, LAST_THEME_KEY, readLastBuiltinTheme } from '@/core/skin/bootCache';
 import { applyStartScreenTheme, START_THEME_ID } from '@/features/customize/themes/startTheme';
+import { BUILTIN_THEMES } from '@/features/customize/themes/builtin';
 import { decorateStartScreen, readVaultSummary, summarizeNotes } from '@/features/skin/shell/vaultMosaic';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.clear();
   document.head.innerHTML = '';
   document.body.innerHTML = '';
@@ -56,6 +58,23 @@ describe('start screen theme', () => {
     applyStartScreenTheme()();
     await new Promise((r) => setTimeout(r, 100));
     expect(document.getElementById(START_THEME_ID)).toBeNull();
+  });
+
+  it('does not install delayed CSS after cancellation and a vault theme has applied', async () => {
+    localStorage.setItem(LAST_THEME_KEY, '"editorial"');
+    let resolve!: (css: string) => void;
+    vi.spyOn(BUILTIN_THEMES.find((theme) => theme.id === 'editorial')!, 'load')
+      .mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const cancel = applyStartScreenTheme();
+    cancel();
+    const vaultTheme = document.createElement('style');
+    vaultTheme.textContent = ':root { --accent: blue; }';
+    document.head.append(vaultTheme);
+    resolve(':root { --accent: red; }');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.getElementById(START_THEME_ID)).toBeNull();
+    expect(document.head.lastElementChild).toBe(vaultTheme);
   });
 });
 

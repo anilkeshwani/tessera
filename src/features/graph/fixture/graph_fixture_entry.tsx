@@ -188,6 +188,7 @@ export async function createApp(v: SyntheticVault) {
     revealPane: (id: string) => void revealed.push(id),
     openView: (type: string) => void opened.push(`view:${type}`),
     activeFile: active,
+    recentFiles: () => [] as string[],
     isMobile: () => document.body.classList.contains('is-mobile'),
     openFile: async (path: string) => {
       opened.push(path);

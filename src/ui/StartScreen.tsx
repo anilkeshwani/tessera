@@ -1,5 +1,6 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { layoutValue, watchLayout } from '@/core/skin/layout';
+import { isEditableElement } from '@/core/keybindings/context';
 import { platform } from '@/platform/platform';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
 import { Icon } from './Icon';
@@ -70,6 +71,7 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
   const mod = platform.isMac ? '\u2318' : 'Ctrl';
 
   onMount(() => {
+    let disposed = false;
     let generation = 0;
     let stop: (() => void) | undefined;
     const off = watchLayout('startScreen', (value) => {
@@ -85,10 +87,10 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     // The built-in theme of the last session, so colors and fonts match the layout. Loads after first paint.
     let cancelTheme: (() => void) | undefined;
     void import('@/features/customize/themes/startTheme')
-      .then((m) => (cancelTheme = m.applyStartScreenTheme()))
+      .then((m) => { if (!disposed) cancelTheme = m.applyStartScreenTheme(); })
       .catch((err) => console.error('start screen theme failed to load', err));
     const onKey = (e: KeyboardEvent) => {
-      if (!shortcuts() || e.altKey || e.defaultPrevented || !(platform.isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+      if (!shortcuts() || disabled() || props.ui.hasModal() || isEditableElement(e.target instanceof Element ? e.target : null) || e.altKey || e.defaultPrevented || !(platform.isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'o' && !e.shiftKey && canPick()) openFolder();
       else if (key === 'n' && !e.shiftKey) void create();
@@ -97,6 +99,7 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     };
     window.addEventListener('keydown', onKey);
     onCleanup(() => {
+      disposed = true;
       generation++;
       off();
       stop?.();
@@ -130,9 +133,11 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
   };
 
   const create = async () => {
-    const name = await props.ui.prompt({ title: 'New vault', placeholder: 'Vault name', confirmLabel: 'Create' });
-    if (!name?.trim()) return;
-    await run(() => props.host.create(name.trim()));
+    if (props.ui.hasModal()) return;
+    await run(async () => {
+      const name = await props.ui.prompt({ title: 'New vault', placeholder: 'Vault name', confirmLabel: 'Create' });
+      return name?.trim() && !props.busy ? props.host.create(name.trim()) : null;
+    });
   };
 
   const remove = async (v: VaultInfo) => {

@@ -16,6 +16,8 @@ export interface GraphTheme {
   /** Folder glazes `--glaze-1` to `--glaze-9` (layout option `folderColor`). */
   glazes: Rgba[];
   font: string;
+  /** Family of node labels (token `--gr-label-font`); falls back to `font`. */
+  labelFont: string;
   /** Corner radius of square nodes in CSS px (token `--gr-node-radius`); 0 keeps sharp corners. */
   nodeRadius: number;
   /** Folder captions in the global graph (token `--gr-captions: 1`). */
@@ -24,6 +26,13 @@ export interface GraphTheme {
   captionFont: string;
   captionSpacing: number;
   captionColor: Rgba;
+  /** Zoomed node radius in CSS px above which a label starts to show (token `--gr-label-threshold`). */
+  labelThreshold: number;
+  /** Node radius is `base + spread * ln(1 + links)` in world units (tokens `--gr-node-base`, `--gr-node-spread`). */
+  nodeBase: number;
+  nodeSpread: number;
+  /** Radius follows each note's rank by link count, so the size range stays visible when counts are close (token `--gr-node-rank: 1`). */
+  nodeRank: boolean;
 }
 
 /** Slots in the link type palette; slot 0 stands for untyped links. */
@@ -65,6 +74,8 @@ export interface DrawOptions {
   ring?: boolean;
   /** Draw the selected node in the accent color instead of its own (square and ring nodes). */
   accentSelected?: boolean;
+  /** Skip ordinary links and draw only those of the hovered node (mosaic). */
+  hideLinks?: boolean;
   /** Node radius grows in step with zoom, so tiles stay on their lattice (mosaic). */
   linear?: boolean;
 }

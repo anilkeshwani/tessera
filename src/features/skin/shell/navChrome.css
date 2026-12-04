@@ -8,6 +8,7 @@
   --tree-folder-style: normal;
   --tree-folder-weight: var(--font-weight-medium);
   --tree-folder-color: var(--text-normal);
+  --tree-file-icon-display: var(--tree-icon-display);
   --tab-icon-display: inline;
   --tab-item-height: var(--hit-target);
   --tab-radius: var(--radius-row);
@@ -19,7 +20,19 @@
   --mode-bar-container: inline-size;
   --mode-bar-inset: 0px;
   --mode-bar-gap: 0px;
+  --pane-tab-min-width: 0px;
+  --pane-tab-active-bg: var(--tile-bg);
+  --pane-tab-active-color: var(--text-normal);
+  --pane-tab-active-shadow: 0 0 0 var(--border-width) var(--tile-border), var(--elevation-1);
   --vault-title-display: none;
+  --vault-title-flow: column;
+  --vault-title-style: italic;
+  --vault-title-weight: var(--font-weight-normal);
+  --vault-title-pad: var(--space-2) var(--space-5) var(--space-3);
+  --vault-title-rule: 0 solid transparent;
+  --vault-meta-margin: var(--space-1) 0 0;
+  /* Below the mode bar when 0, above it when -1 (the head sorts first). */
+  --vault-head-order: 0;
   --vault-title-font: var(--font-text);
   --vault-title-size: var(--font-size-title);
   --vault-title-color: var(--text-normal);
@@ -55,6 +68,10 @@
   display: var(--tree-icon-display);
 }
 
+.fx-row:not(.is-folder) .fx-icon {
+  display: var(--tree-file-icon-display);
+}
+
 .fx-row.is-folder {
   color: var(--tree-folder-color);
 }
@@ -88,12 +105,19 @@ html[data-layout-ribbon='hidden'] .ws-sidebar.is-left .ws-pane-tabs {
 .skin-vault-title {
   display: var(--vault-title-display);
   flex: none;
-  padding: var(--space-2) var(--space-5) var(--space-3);
+  flex-direction: var(--vault-title-flow);
+  align-items: baseline;
+  padding: var(--vault-title-pad);
+  border-bottom: var(--vault-title-rule);
   background: var(--tabstrip-bg);
 }
 
+.ws-sidebar.is-left .ws-sidebar-inner > .ws-sidebar-head {
+  order: var(--vault-head-order);
+}
+
 html[data-layout-ribbon='hidden']:not(.is-fullscreen) .is-electron-mac:not(.is-fullscreen) .skin-vault-title {
-  padding-left: max(var(--space-5), calc(var(--traffic-light-inset) - var(--grout)));
+  padding-left: max(var(--vault-title-pad-left, var(--space-5)), calc((var(--traffic-light-inset) - var(--grout)) * var(--vault-title-clear, 1)));
   -webkit-app-region: drag;
 }
 
@@ -102,14 +126,15 @@ html[data-layout-ribbon='hidden']:not(.is-fullscreen) .is-electron-mac:not(.is-f
   color: var(--vault-title-color);
   font-family: var(--vault-title-font);
   font-size: var(--vault-title-size);
-  font-style: italic;
+  font-style: var(--vault-title-style);
+  font-weight: var(--vault-title-weight);
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .skin-vault-meta {
-  margin-top: var(--space-1);
+  margin: var(--vault-meta-margin);
   color: var(--vault-meta-color);
   font-family: var(--font-interface);
   font-size: var(--font-size-ui-small);

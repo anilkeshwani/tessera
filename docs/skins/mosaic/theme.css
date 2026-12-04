@@ -107,8 +107,21 @@
   --md-properties-radius: var(--radius-m);
   --md-properties-padding: var(--space-1-5) var(--space-2);
   --tag-dot-display: inline-block;
-  --glaze-tint: 14%;
-  --glaze-tint-edge: 20%;
+  --glaze-tint: 9%;
+  --glaze-tint-edge: 14%;
+  /* Mosaic chrome: notes without file icons, a vault title, tile-shaped sidebar tabs */
+  --tree-file-icon-display: none;
+  --vault-title-display: block;
+  --vault-title-font: var(--font-interface);
+  --vault-title-size: 16px;
+  --vault-title-style: normal;
+  --vault-title-weight: 650;
+  --vault-title-pad: var(--space-3) var(--space-4) var(--space-2);
+  --vault-meta-color: var(--text-muted);
+  --pane-tab-min-width: 44px;
+  --pane-tab-active-bg: var(--row-selected);
+  --pane-tab-active-color: var(--text-accent);
+  --pane-tab-active-shadow: none;
 }
 
 .theme-light {
@@ -120,7 +133,7 @@
   --bg-active: rgb(27 35 37 / .09);
   --bg-overlay: rgb(40 52 56 / .22);
   --chrome-bg: #dfe4df;
-  --sidebar-bg: #e9ede9;
+  --sidebar-bg: #eef1ee;
   --tabstrip-bg: #e8ece8;
   --tile-border: #d3dad4;
   --tab-active-bg: #fcfcfa;

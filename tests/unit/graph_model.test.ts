@@ -87,3 +87,12 @@ describe('localGraph', () => {
     expect(localGraph(full, 'Nope.md', { depth: 1, incoming: true, outgoing: true, neighborLinks: true })).toBeNull();
   });
 });
+
+describe('degreeRanks', () => {
+  it('spreads nearly equal degrees over 0 to 1 and gives ties one rank', async () => {
+    const { degreeRanks } = await import('@/features/graph/model');
+    const ranks = degreeRanks(Uint32Array.from([5, 6, 6, 7, 40]));
+    expect([...ranks].map((r) => +r.toFixed(3))).toEqual([0, 0.375, 0.375, 0.75, 1]);
+    expect([...degreeRanks(Uint32Array.from([3]))]).toEqual([0]);
+  });
+});
