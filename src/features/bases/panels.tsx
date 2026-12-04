@@ -11,7 +11,8 @@ import { parseForType } from './editors';
 import { PropertyPicker } from './HeaderMenu';
 import type { ColumnInfo } from './layout';
 import { PopItem, Popover } from './ui/Popover';
-import { CARD_SIZES, columnType, TYPE_ICONS, type ColumnType } from './viewOptions';
+import { CARD_SIZES, columnType, editTessera, tesseraOptions, TYPE_ICONS, type ColumnType } from './viewOptions';
+import { TemplatePicker } from '../workflow/templates/templatePickers';
 import { setProp } from './values';
 
 type Opt = { id: string; label: string };
@@ -491,6 +492,14 @@ export function PropertiesPanel(props: { app: App; ctl: BaseController }) {
         </div>
       </Show>
 
+      <div class="db-pop-sep" />
+      <div class="db-pop-caption">New notes</div>
+      <LayoutField label="Template">
+        <TemplatePicker app={props.app} label="Choose view template" value={tesseraOptions(view()).template ?? ''} empty="Use default rules" onChange={(path) => props.ctl.editView((v) => editTessera(v, (t) => { t.template = path; }))} />
+      </LayoutField>
+      <Show when={tesseraOptions(view()).template}>
+        <button type="button" class="db-btn" onClick={() => props.ctl.editView((v) => editTessera(v, (t) => { delete t.template; }))}>Use default rules</button>
+      </Show>
       <Show when={type() === 'cards'}>
         <div class="db-pop-sep" />
         <div class="db-pop-caption">Gallery</div>

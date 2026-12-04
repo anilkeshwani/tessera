@@ -102,7 +102,7 @@ export interface Settings {
    * left out of DEFAULT_SETTINGS to keep the entry chunk small.
    */
   periodicNotes?: Partial<Record<'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly', { enabled?: boolean; folder?: string; format?: string; template?: string }>>;
-  templates: { folder: string; dateFormat: string; timeFormat: string };
+  templates: { folder: string; dateFormat: string; timeFormat: string; rules?: DefaultTemplateRule[]; defaultTemplate?: string };
   uniqueNote: { folder: string; template: string; format: string };
   /** Feature id -> enabled. Missing means the feature default. */
   features: Record<string, boolean>;
@@ -115,6 +115,13 @@ export interface Settings {
   keymapPreset: 'tessera' | 'obsidian';
   /** Free-form per-feature data ("graph", "bookmarks", plugin ids). */
   data: Record<string, unknown>;
+}
+
+export interface DefaultTemplateRule {
+  id: string;
+  folder: string;
+  template: string;
+  enabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

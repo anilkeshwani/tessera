@@ -1,0 +1,18 @@
+.dt-settings { font-family: var(--font-interface); }
+.dt-description, .dt-example { color: var(--text-muted); font-size: var(--font-size-ui-small); line-height: var(--line-height-ui); }
+.dt-description { margin: var(--space-2) 0 var(--space-4); }
+.dt-example { margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+.dt-rules { display: grid; gap: var(--space-3); list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.dt-rule { padding: var(--space-3); border: var(--border-width) solid var(--border); border-radius: var(--radius-m); background: var(--bg-secondary); }
+.dt-rule-header, .dt-actions { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.dt-rule-header { flex-wrap: wrap; margin-bottom: var(--space-3); }
+.dt-rule-title { flex: 1; font-family: var(--font-heading); font-weight: var(--font-weight-medium); }
+.dt-state { color: var(--text-muted); font-size: var(--font-size-ui-small); }
+.dt-rule-fields { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.dt-field { display: grid; gap: var(--space-1); flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--font-size-ui-small); }
+.dt-picker { width: 100%; min-width: 0; height: auto; min-height: var(--control-height); text-align: left; justify-content: flex-start; }
+.dt-picker span { overflow-wrap: anywhere; white-space: normal; }
+.dt-picker svg { flex-shrink: 0; }
+.dt-settings :is(button, input):focus-visible, .dt-picker:focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: var(--space-0-5); }
+.is-mobile .dt-settings :is(button, input), .is-mobile .dt-picker { min-height: var(--space-10); }
+.is-mobile .dt-rule-fields { flex-direction: column; }

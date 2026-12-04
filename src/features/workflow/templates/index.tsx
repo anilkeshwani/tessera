@@ -6,6 +6,7 @@ import { fuzzy } from '@/ui/primitives/fuzzy';
 import { formatDate } from '../shared/dates';
 import { filesInFolder } from '../shared/pickers';
 import { reportError } from '../shared/vaultUtils';
+import { DefaultTemplateSettings } from './DefaultTemplateSettings';
 
 const cfg = (app: App) => app.settings.store.templates;
 
@@ -88,7 +89,8 @@ function TemplatesSettings(props: { app: App }) {
       <SettingRow name="Time format" description={<>Used by {'{{time}}'} and "Insert current time". Now: <code class="wf-preview">{formatDate(new Date(), c().timeFormat, 'HH:mm')}</code></>}>
         <TextInput value={c().timeFormat} placeholder="HH:mm" live onChange={(v) => s.set('templates', 'timeFormat', v)} />
       </SettingRow>
-      <SettingRow name="Variables" description="{{title}}, {{date}}, {{time}}, {{date:FORMAT}} and {{time:FORMAT}}. Template properties are merged into the note's properties." />
+      <SettingRow name="Variables" description="{{title}}, {{date}}, {{time}}, {{date:FORMAT}} and {{time:FORMAT}}. Default templates also accept {{cursor}} to place the cursor in a new note." />
+      <DefaultTemplateSettings app={props.app} />
     </div>
   );
 }

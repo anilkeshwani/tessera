@@ -10,6 +10,8 @@ import type { BaseDefinition, Column, ViewDef } from './engine';
  * `markers`, `separator`) are still read and written where they are.
  */
 export interface TesseraViewOptions {
+  /** Vault path of the template for notes created in this view. */
+  template?: string;
   /** Display type per column id where it differs from the stored property type: "select", "url", "text". */
   columnTypes?: Record<string, string>;
   /** Column ids whose cells wrap instead of truncating. */

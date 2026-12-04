@@ -101,6 +101,7 @@ function applyEdits(text: string, items: { ref: LinkRef; from: string; to: strin
 export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'settings' | 'ui'>): FileManager {
   const { vault, metadata, settings } = app;
   const files = () => settings.store.files;
+  let creating: Promise<unknown> = Promise.resolve();
 
   async function ensureFolder(folder: string): Promise<void> {
     if (folder && !vault.exists(folder)) await vault.createFolder(folder);
@@ -203,11 +204,9 @@ export function createFileManager(app: Pick<App, 'vault' | 'metadata' | 'setting
     },
 
     async createNote(opts = {}) {
-      const folder = normalizePath(opts.folder ?? fm.newNoteFolder(opts.sourcePath));
-      await ensureFolder(folder);
-      const name = (opts.name ?? 'Untitled').replace(/\.md$/i, '');
-      const path = vault.availablePath(folder, name, 'md');
-      return vault.create(path, opts.content ?? '');
+      const job = creating.then(async () => (await import('@/features/workflow/templates/createNote')).createNote(app, fm, opts));
+      creating = job.catch(() => {});
+      return job;
     },
 
     attachmentPath(fileName, sourcePath) {
