@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Index, lazy, Match, onMount, Show, Suspense, Switch, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Index, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, type Accessor, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import type { PropertyType } from '@/core/metadata/types';
 import type { MenuItem } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
+import { watchOverflow } from './overflowFade';
 import {
   PROPERTY_TYPE_LABELS,
   coerceValue,
@@ -316,26 +317,34 @@ function TextValue(p: ValueProps): JSX.Element {
         </div>
       }
     >
-      <AcInput
-        class="pp-input"
-        value={text()}
-        items={valueItems}
-        autofocus={editing()}
-        onEnter={(v, el) => {
-          commit(v);
-          el.blur();
-        }}
-        onBlur={v => {
-          commit(v);
-          setEditing(false);
-        }}
-        onKey={(e, el) => {
-          if (e.key === 'Escape') {
-            el.value = text();
+      <div class="pp-text-field">
+        <AcInput
+          class="pp-input"
+          value={text()}
+          items={valueItems}
+          autofocus={editing()}
+          onEnter={(v, el) => {
+            commit(v);
             el.blur();
-          }
-        }}
-      />
+          }}
+          onBlur={v => {
+            commit(v);
+            setEditing(false);
+          }}
+          onKey={(e, el) => {
+            if (e.key === 'Escape') {
+              el.value = text();
+              el.blur();
+            }
+          }}
+        />
+        {/* The whole value, wrapped. The stylesheet reveals it in place while a cut-off value is hovered. */}
+        <div class="pp-peek" aria-hidden="true">
+          <div class="pp-peek-clip">
+            <div class="pp-peek-text">{text()}</div>
+          </div>
+        </div>
+      </div>
     </Show>
   );
 }
@@ -728,6 +737,7 @@ export function Properties(props: PropertiesProps): JSX.Element {
   const [draft, setDraft] = createSignal(false);
   const [overrides, setOverrides] = createSignal<Record<string, PropertyType>>({});
   const shared = propertyTypes(props.app);
+  onMount(() => onCleanup(watchOverflow(root)));
 
   const parsed = createMemo(() => parseYamlObject(props.yaml()));
   const keys = createMemo<string[]>(() => Object.keys(parsed().data ?? {}), [], {

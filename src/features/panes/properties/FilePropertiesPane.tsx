@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Index, Show } from 'solid-js';
+import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import type { PropertyType } from '@/core/metadata/types';
 import { Icon } from '@/ui/Icon';
@@ -6,6 +6,7 @@ import { Button, IconButton } from '@/ui/primitives/controls';
 import { EmptyState, useMetadataVersion } from '../shared/common';
 import { stringify } from 'yaml';
 import { Properties } from '@/editor/properties/Properties';
+import { watchOverflow } from '@/editor/properties/overflowFade';
 import { ValueEditor } from './editors';
 import { coerceValue, emptyValue, PROPERTY_TYPES, resolveType, TYPE_ICONS, TYPE_LABELS } from './typeLogic';
 import { typesStore } from './typesStore';
@@ -16,6 +17,8 @@ function isNested(v: unknown): boolean {
 
 export function FilePropertiesPane(props: { app: App }) {
   const app = props.app;
+  let root!: HTMLDivElement;
+  onMount(() => onCleanup(watchOverflow(root)));
   const types = typesStore(app);
   const version = useMetadataVersion(app, 120);
   const [adding, setAdding] = createSignal(false);
@@ -108,7 +111,7 @@ export function FilePropertiesPane(props: { app: App }) {
   }
 
   return (
-    <div class="pr">
+    <div class="pr" ref={root}>
       <Show when={isNote()} fallback={<EmptyState icon="file-text" title={active() ? 'No properties here' : 'No note open'}>{active() ? 'Properties are available for Markdown notes.' : 'Open a note to edit its properties.'}</EmptyState>}>
         <div class="ps-toolbar">
           <span class="ps-toolbar-title">{entries().length} {entries().length === 1 ? 'property' : 'properties'}</span>
