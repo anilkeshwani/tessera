@@ -1,14 +1,18 @@
 import type { App } from '@/core/app';
 import { parseLinktext } from '@/editor/deps';
 import { platform } from '@/platform/platform';
+import { stem } from '@/core/path';
 import { renderLinkTarget } from './embed';
+import { lucideIcon } from './icons';
 import type { RenderHandle } from './types';
 
-const SHOW_DELAY = 300;
-const HIDE_GRACE = 250;
-const MAX_W = 420;
-const MAX_H = 360;
+const SHOW_DELAY = 250;
+/** Time to move the pointer from the link into the card before it closes. */
+const HIDE_GRACE = 350;
+const MAX_W = 460;
 const GAP = 6;
+/** Cards are at most 60% of the window tall and scroll inside. */
+const maxHeight = (vh: number): number => Math.min(520, Math.round(vh * 0.6));
 
 interface Card {
   el: HTMLElement;
@@ -26,15 +30,16 @@ function position(card: HTMLElement, rect: DOMRect, win: Window): void {
   const left = Math.max(GAP, Math.min(rect.left, vw - width - GAP));
   card.style.left = `${left}px`;
   card.style.maxWidth = `${width}px`;
+  const maxH = maxHeight(vh);
   const below = vh - rect.bottom - GAP;
   const above = rect.top - GAP;
-  if (below >= MAX_H || below >= above) {
+  if (below >= maxH || below >= above) {
     card.style.top = `${rect.bottom + GAP}px`;
-    card.style.maxHeight = `${Math.min(MAX_H, below - GAP)}px`;
+    card.style.maxHeight = `${Math.min(maxH, below - GAP)}px`;
     card.classList.remove('is-above');
   } else {
     card.style.bottom = `${vh - rect.top + GAP}px`;
-    card.style.maxHeight = `${Math.min(MAX_H, above - GAP)}px`;
+    card.style.maxHeight = `${Math.min(maxH, above - GAP)}px`;
     card.classList.add('is-above');
   }
 }
@@ -45,15 +50,34 @@ export function showHoverPreview(app: App, linktext: string, sourcePath: string,
   const win = doc.defaultView ?? window;
   cards.get(doc)?.hide();
 
-  const { path } = parseLinktext(linktext);
-  if (path && !app.metadata.resolve(path, sourcePath)) return () => {};
+  const { path, subpath: linkSubpath } = parseLinktext(linktext);
+  const target = path ? app.metadata.resolve(path, sourcePath) : sourcePath;
+  if (path && !target) return () => {};
 
   const el = doc.createElement('div');
   el.className = 'md-hover-card';
   el.setAttribute('role', 'tooltip');
+  const header = doc.createElement('div');
+  header.className = 'md-hover-card-header';
+  const title = doc.createElement('span');
+  title.className = 'md-hover-card-title';
+  const section = linkSubpath.replace(/^#\^?/, '').replace(/#/g, ' › ');
+  title.textContent = stem(target ?? '') + (section ? ` › ${section}` : '');
+  title.title = target ?? '';
+  const open = doc.createElement('button');
+  open.type = 'button';
+  open.className = 'md-hover-card-open';
+  open.append(lucideIcon('external-link', 13), doc.createTextNode('Open'));
+  open.title = platform.isApple ? 'Open (⌘-click for a new tab)' : 'Open (Ctrl-click for a new tab)';
+  open.addEventListener('click', (e) => {
+    const mod = platform.isApple ? e.metaKey : e.ctrlKey;
+    hide();
+    void app.workspace.openLink(linktext, sourcePath, { target: mod ? 'tab' : 'current' }).catch((err) => console.error(err));
+  });
+  header.append(title, open);
   const body = doc.createElement('div');
   body.className = 'md-hover-card-body';
-  el.append(body);
+  el.append(header, body);
   doc.body.append(el);
   position(el, anchor instanceof DOMRect ? anchor : anchor.getBoundingClientRect(), win);
 
@@ -96,11 +120,10 @@ export function showHoverPreview(app: App, linktext: string, sourcePath: string,
   doc.addEventListener('keydown', onKey, true);
   doc.addEventListener('scroll', onScroll, true);
   // Scroll to the target heading or block once the note is in.
-  const { subpath } = parseLinktext(linktext);
-  if (subpath) {
+  if (linkSubpath) {
     void handle.done.then(() => {
-      const target = handle.findSubpath(subpath);
-      if (target && !hidden) body.scrollTop = target.offsetTop - body.offsetTop;
+      const found = handle.findSubpath(linkSubpath);
+      if (found && !hidden) body.scrollTop = found.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
     });
   }
   cards.set(doc, { el, handle, hide });

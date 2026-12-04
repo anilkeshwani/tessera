@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { Annotation, EditorSelection, Transaction, type ChangeSet } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Annotation, EditorSelection, Prec, Transaction, type ChangeSet, type Text } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
 import type { ViewProps } from '@/ui/api';
 import type { MarkdownMode, MarkdownViewState } from '../api';
 import type { DocModel, DocPeer } from '../doc/registry';
@@ -18,6 +18,37 @@ import { findSubpathOffset } from './subpath';
 import { installHoverPreview } from '../render/hover';
 import { stem } from '@/core/path';
 import { normalizeCssClasses } from '../cssClasses';
+import { Properties } from '../properties/Properties';
+import { firstHeadingRepeatsTitle, TITLE_SCAN_CHARS } from '../render/inlineTitle';
+import { installImageZoom } from '../render/images';
+
+/** Frontmatter YAML without its fences, or null when the note has none. */
+function frontmatterYaml(text: string): string | null {
+  if (!/^---\r?\n/.test(text)) return null;
+  const m = /\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text.slice(3));
+  if (!m) return null;
+  return text.slice(text.indexOf('\n') + 1, 3 + m.index).replace(/^\r?\n/, '');
+}
+
+/**
+ * Where the caret starts in a note opened without a saved position: after the frontmatter, and
+ * after a leading heading, so live preview shows the heading rendered instead of its `#` marks.
+ */
+function initialCursor(doc: Text): number {
+  let n = 1;
+  if (doc.lines > 1 && doc.line(1).text.trimEnd() === '---') {
+    for (let k = 2; k <= doc.lines; k++) {
+      const t = doc.line(k).text.trimEnd();
+      if (t === '---' || t === '...') {
+        n = k + 1;
+        break;
+      }
+    }
+  }
+  while (n < doc.lines && !doc.line(n).text.trim()) n++;
+  if (n <= doc.lines && /^ {0,3}#{1,6}(\s|$)/.test(doc.line(n).text)) n++;
+  return n <= doc.lines ? doc.line(n).from : doc.length;
+}
 
 const remote = Annotation.define<boolean>();
 
@@ -35,6 +66,11 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   const [error, setError] = createSignal<string | null>(null);
   const [focused, setFocused] = createSignal(false);
   const [cmView, setCmView] = createSignal<EditorView | null>(null);
+  // Text last rendered in reading view, for its inline title and properties.
+  const [readingText, setReadingText] = createSignal('');
+  const readingYaml = createMemo(() => frontmatterYaml(readingText()));
+  const readingTitleShown = createMemo(() => app.settings.store.appearance.showInlineTitle
+    && !firstHeadingRepeatsTitle(readingText().slice(0, TITLE_SCAN_CHARS), stem(file())));
 
   let root!: HTMLDivElement;
   let editorHost!: HTMLDivElement;
@@ -45,6 +81,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   let view: EditorView | null = null;
   let reading: RenderHandle | null = null;
   let readingStale = true;
+  let gutterObserver: ResizeObserver | null = null;
   const compartments = createCompartments();
 
   const path = () => model?.path ?? file();
@@ -58,14 +95,35 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     backlinksInDocument: () => app.settings.store.editor.backlinksInDocument,
   };
 
+  /** Zero-based source line at the top of the reading view, from its rendered sections. */
+  const readingTopLine = (): { line: number; offset: number } | null => {
+    const top = readingScroll.getBoundingClientRect().top;
+    for (const sec of readingHost.querySelectorAll<HTMLElement>(':scope > .md-section')) {
+      const r = sec.getBoundingClientRect();
+      if (r.bottom <= top + 1 || r.height === 0) continue;
+      return { line: Number(sec.dataset.lineStart), offset: r.top - top };
+    }
+    return null;
+  };
+
+  /** Scrolls reading view so the section holding `line` sits `offset` px below the top. */
+  const scrollReadingToLine = (line: number, offset = 0): void => {
+    const el = reading?.ensureLine(line);
+    if (!el) return;
+    const top = readingScroll.getBoundingClientRect().top;
+    readingScroll.scrollTop += el.getBoundingClientRect().top - top - offset;
+  };
+
   // Throttled persistence of scroll and cursor into the tab's view state.
   let persistTimer: ReturnType<typeof setTimeout> | undefined;
   const persist = () => {
     clearTimeout(persistTimer);
     persistTimer = setTimeout(() => {
       const patch: Record<string, unknown> = {};
-      if (mode() === 'reading') patch.scroll = readingScroll.scrollTop;
-      else if (view) {
+      if (mode() === 'reading') {
+        patch.scroll = readingScroll.scrollTop;
+        patch.scrollLine = readingTopLine()?.line;
+      } else if (view) {
         patch.scroll = view.scrollDOM.scrollTop;
         patch.cursor = view.state.selection.main.head;
       }
@@ -124,12 +182,17 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   const renderReading = () => {
     if (!model || !readingStale) return;
     readingStale = false;
-    const scroll = readingScroll.scrollTop;
+    const anchor = readingScroll.scrollTop > 0 ? readingTopLine() : null;
     reading?.dispose();
     readingHost.replaceChildren();
     const m = model;
-    reading = renderMarkdown(app, m.text(), m.path, readingHost, {
+    const text = m.text();
+    setReadingText(text);
+    // The properties block above the note shows frontmatter, so the renderer leaves it out.
+    const propsVisible = app.settings.store.editor.properties === 'visible' && frontmatterYaml(text) !== null;
+    reading = renderMarkdown(app, text, m.path, readingHost, {
       scrollRoot: readingScroll,
+      frontmatter: propsVisible ? 'hidden' : undefined,
       onTaskToggle: (line, next) => {
         if (line + 1 > m.doc.lines) return;
         const l = m.doc.line(line + 1);
@@ -140,13 +203,13 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
         else m.replace(at, at + 1, next);
       },
     });
-    readingScroll.scrollTop = scroll;
+    if (anchor) scrollReadingToLine(anchor.line, anchor.offset);
   };
 
   const createEditor = (m: DocModel) => {
     const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
     const editMode = mode() === 'source' ? 'source' : 'live';
-    const cursor = Math.min(st.cursor ?? 0, m.doc.length);
+    const cursor = Math.min(st.cursor ?? initialCursor(m.doc), m.doc.length);
     view = new EditorView({
       parent: editorHost,
       doc: m.doc,
@@ -167,9 +230,33 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
           }
         }),
         EditorView.domEventHandlers({ scroll: () => persist() }),
+        // Escape with nothing else to dismiss leaves the editor for the tab strip.
+        Prec.lowest(keymap.of([{
+          key: 'Escape',
+          run: () => {
+            if (app.settings.store.editor.vimMode) return false;
+            const tab = document.querySelector<HTMLElement>(`.ws-tab[data-leaf="${CSS.escape(leaf.id)}"]`);
+            if (!tab) return false;
+            tab.focus();
+            return true;
+          },
+        }])),
       ]),
     });
     setCmView(view);
+    // The fold gutter sits left of the text; matching space on the right keeps the text column
+    // centered exactly where reading view puts it.
+    const v = view;
+    const syncGutter = () => {
+      const g = v.dom.querySelector<HTMLElement>('.cm-gutters');
+      v.dom.style.setProperty('--lp-gutter-w', `${g?.offsetWidth ?? 0}px`);
+    };
+    const ro = new ResizeObserver(syncGutter);
+    ro.observe(v.dom);
+    const gutters = v.dom.querySelector('.cm-gutters');
+    if (gutters) ro.observe(gutters);
+    gutterObserver?.disconnect();
+    gutterObserver = ro;
     if (st.scroll !== undefined) {
       const top = st.scroll;
       requestAnimationFrame(() => view && (view.scrollDOM.scrollTop = top));
@@ -236,6 +323,8 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     model.peers.delete(peer);
     fx.docs.release(model);
     model = null;
+    gutterObserver?.disconnect();
+    gutterObserver = null;
     view?.destroy();
     view = null;
     setCmView(null);
@@ -244,16 +333,33 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     if (leaf.editor) leaf.editor = null;
   };
 
-  const applyMode = (m: MarkdownMode) => {
+  /** Zero-based line at the top of the editor's viewport. */
+  const editorTopLine = (v: EditorView): number => {
+    const block = v.lineBlockAtHeight(v.scrollDOM.scrollTop - v.documentTop + v.scrollDOM.getBoundingClientRect().top);
+    return v.state.doc.lineAt(block.from).number - 1;
+  };
+
+  const applyMode = (m: MarkdownMode, prev?: MarkdownMode) => {
     root.dataset.mode = m;
     if (!view || !model) return;
     if (m === 'reading') {
+      // Switching from the editor keeps the same passage at the top.
+      const fromLine = prev && prev !== 'reading' && view.scrollDOM.scrollTop > 0 ? editorTopLine(view) : null;
       void model.flush();
       leaf.editor = null;
       renderReading();
       const st = (leaf.viewState().state ?? {}) as MarkdownViewState;
-      if (st.scroll !== undefined && readingScroll.scrollTop === 0) readingScroll.scrollTop = st.scroll;
+      if (fromLine !== null) scrollReadingToLine(fromLine);
+      else if (readingScroll.scrollTop === 0 && st.scrollLine !== undefined) scrollReadingToLine(st.scrollLine);
+      else if (st.scroll !== undefined && readingScroll.scrollTop === 0) readingScroll.scrollTop = st.scroll;
     } else {
+      if (prev === 'reading' && readingScroll.scrollTop > 0) {
+        const top = readingTopLine();
+        if (top) {
+          const pos = view.state.doc.line(Math.min(view.state.doc.lines, top.line + 1)).from;
+          requestAnimationFrame(() => view?.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start' }) }));
+        }
+      }
       view.dispatch({ effects: compartments.mode.reconfigure(modeExtension(m)) });
       const handle = createEditorHandle(view, path);
       handle.save = () => model?.flush() ?? Promise.resolve();
@@ -266,7 +372,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   createEffect(on(mode, (m, prev) => {
     if (prev === undefined) return;
     void model?.flush();
-    applyMode(m);
+    applyMode(m, prev);
   }));
 
   // One-shot navigation targets can arrive while the tab is already open.
@@ -308,6 +414,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   });
 
   onMount(() => onCleanup(installHoverPreview(app, readingScroll, path)));
+  onMount(() => onCleanup(installImageZoom(readingScroll, '.md-rendered img')));
 
   // Unresolved-link styling depends on the index; refresh after it settles.
   onMount(() => {
@@ -338,8 +445,13 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       <div class="md-editor-host" ref={editorHost} />
       <div class="md-reading-scroll" ref={readingScroll} onScroll={() => persist()}>
         <div class={`md-reading${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`}>
-          <Show when={app.settings.store.appearance.showInlineTitle}>
+          <Show when={readingTitleShown()}>
             <div class="lp-inline-title md-reading-title">{stem(file())}</div>
+          </Show>
+          <Show when={app.settings.store.editor.properties === 'visible' && readingYaml() !== null}>
+            <div class="md-reading-properties">
+              <Properties app={app} yaml={() => readingYaml() ?? ''} sourcePath={path} update={() => {}} readOnly />
+            </div>
           </Show>
           <div class={`md-rendered${app.settings.store.appearance.readableLineLength ? ' is-readable' : ''}`} ref={readingHost} />
           <Show when={app.settings.store.editor.backlinksInDocument && mode() === 'reading' && file()}>

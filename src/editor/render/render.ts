@@ -2,11 +2,12 @@ import { openExternalUrl } from '@/core/urls';
 import type { Token } from 'markdown-it';
 import type { App } from '@/core/app';
 import { platform } from '@/platform/platform';
-import { slugify } from '@/editor/syntax/patterns';
+import { embedKind, slugify } from '@/editor/syntax/patterns';
 import { renderEmbed } from './embed';
 import type { RenderEnv } from './env';
 import { highlightCode } from './highlight';
 import { hydrateIcons, lucideIcon } from './icons';
+import { watchImageErrors } from './images';
 import { getMarkdownIt } from './markdown';
 import { renderMath } from './math';
 import { renderMermaid } from './mermaid';
@@ -19,11 +20,21 @@ import type { PostProcessorContext, RenderHandle, RenderOptions } from './types'
 const SYNC_CHARS = 6000;
 const SYNC_SECTIONS = 60;
 const CHUNK_BUDGET_MS = 8;
+/** A top-level list longer than this is split into sections of about this size. */
+const LIST_SPLIT_CHARS = 6000;
+/** Notes longer than this render sections near the viewport first (reading view only). */
+const LAZY_MIN_CHARS = 40_000;
+/** How far outside the viewport lazy sections render ahead of scrolling. */
+const LAZY_MARGIN_PX = 1600;
+/** Delay before lazy mode fills in the remaining sections in the background. */
+const LAZY_FILL_DELAY_MS = 1500;
 
 interface Section {
   /** Token range [start, end). */
   start: number;
   end: number;
+  /** Tokens of a split list chunk; when set, used instead of the [start, end) range. */
+  tokens?: Token[];
   /** Zero-based source lines, end exclusive, before lineOffset. */
   lineStart: number;
   lineEnd: number;
@@ -40,6 +51,51 @@ function lineStarts(text: string): number[] {
   return out;
 }
 
+function cloneToken(t: Token): Token {
+  const c = Object.assign(Object.create(Object.getPrototypeOf(t) as object), t) as Token;
+  c.attrs = t.attrs ? t.attrs.map(([k, v]) => [k, v] as [string, string]) : null;
+  return c;
+}
+
+/**
+ * Splits one top-level list (tokens [start, end)) into chunks of whole items, so a note that is
+ * one long outline still renders a screen at a time. Ordered chunks continue the numbering.
+ */
+function splitList(tokens: Token[], start: number, end: number, offsetOf: (line: number) => number): Section[] | null {
+  const open = tokens[start];
+  const close = tokens[end - 1];
+  const items: number[] = [];
+  for (let k = start + 1; k < end - 1; k++) if (tokens[k].type === 'list_item_open' && tokens[k].level === open.level + 1) items.push(k);
+  if (items.length < 2) return null;
+  items.push(end - 1);
+  const out: Section[] = [];
+  const ordered = open.type === 'ordered_list_open';
+  const firstNumber = Number(open.attrGet('start') ?? 1) || 1;
+  let chunkStart = 0;
+  for (let n = 0; n < items.length - 1; n++) {
+    const from = items[chunkStart];
+    const to = items[n + 1];
+    const lineStart = tokens[from].map?.[0] ?? 0;
+    const lineEnd = tokens[items[n]].map?.[1] ?? lineStart;
+    const last = n === items.length - 2;
+    if (!last && offsetOf(lineEnd) - offsetOf(lineStart) < LIST_SPLIT_CHARS) continue;
+    const o = cloneToken(open);
+    if (ordered) {
+      const num = Number(tokens[from].info) || firstNumber + chunkStart;
+      if (num !== 1) o.attrSet('start', String(num));
+    }
+    if (!last) o.attrJoin('class', 'md-list-split');
+    o.map = [lineStart, lineEnd];
+    out.push({
+      start: from, end: to, tokens: [o, ...tokens.slice(from, to), close],
+      lineStart, lineEnd, chars: offsetOf(lineEnd) - offsetOf(lineStart),
+      headingLevel: 0, headingText: '', blockIds: [], collapsed: false,
+    });
+    chunkStart = n + 1;
+  }
+  return out.length > 1 ? out : null;
+}
+
 function splitSections(tokens: Token[], starts: number[], textLength: number): Section[] {
   const sections: Section[] = [];
   const offsetOf = (line: number): number => (line < starts.length ? starts[line] : textLength);
@@ -50,6 +106,22 @@ function splitSections(tokens: Token[], starts: number[], textLength: number): S
     let end = i + 1;
     if (first.nesting === 1) {
       for (let depth = 1; end < tokens.length && depth > 0; end++) depth += tokens[end].nesting;
+    }
+    if ((first.type === 'bullet_list_open' || first.type === 'ordered_list_open') && first.level === 0 && first.map
+      && offsetOf(first.map[1]) - offsetOf(first.map[0]) > 2 * LIST_SPLIT_CHARS) {
+      const parts = splitList(tokens, i, end, offsetOf);
+      if (parts) {
+        for (const part of parts) {
+          for (const t of part.tokens!) {
+            const id = t.attrGet('data-block-id');
+            if (id) part.blockIds.push(id);
+          }
+          sections.push(part);
+        }
+        lastLine = Math.max(lastLine, first.map[1]);
+        i = end;
+        continue;
+      }
     }
     let lineStart = first.map?.[0];
     let lineEnd = first.map?.[1];
@@ -138,6 +210,12 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const starts = lineStarts(text);
   const sections = splitSections(tokens, starts, text.length);
   const sectionEls: HTMLElement[] = [];
+  const rendered: boolean[] = [];
+  // Long reading-view notes get a placeholder per section, sized from its source, and render the
+  // sections near the viewport first. Everything else (embeds, hover cards, print) renders in order.
+  const lazy = !opts.sync && !isStatic && depth === 0 && !!opts.scrollRoot && typeof IntersectionObserver !== 'undefined' && text.length > LAZY_MIN_CHARS;
+  let observer: IntersectionObserver | null = null;
+  let fillTimer: ReturnType<typeof setTimeout> | undefined;
   let next = 0;
   let disposed = false;
   let idle: IdleHandle | null = null;
@@ -202,6 +280,13 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
 
   const hydrate = (el: HTMLElement): void => {
     hydrateIcons(el);
+    for (const img of el.querySelectorAll('img')) watchImageErrors(img);
+    // An image alone in its paragraph is shown as a centered figure.
+    for (const p of el.querySelectorAll('p')) {
+      const only = p.childElementCount === 1 ? p.firstElementChild : null;
+      if (!only || p.textContent?.trim()) continue;
+      if (only.tagName === 'IMG' || (only.classList.contains('internal-embed') && embedKind((only as HTMLElement).dataset.src ?? '') === 'image')) p.classList.add('md-image-block');
+    }
     for (const block of el.querySelectorAll<HTMLElement>('.md-code-block')) hydrateCodeBlock(block);
     for (const m of el.querySelectorAll<HTMLElement>('.md-math[data-tex]')) {
       track(renderMath(m.dataset.tex ?? '', m, m.classList.contains('md-math-block') || m.classList.contains('md-math-display')));
@@ -220,24 +305,67 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     }
   };
 
-  const renderSection = (i: number): void => {
+  const sectionShell = (i: number): HTMLElement => {
     const s = sections[i];
     const el = doc.createElement('div');
     el.className = 'md-section';
     el.dataset.lineStart = String(s.lineStart + lineOffset);
     el.dataset.lineEnd = String(Math.max(s.lineStart, s.lineEnd - 1) + lineOffset);
     if (s.headingLevel) el.dataset.headingLevel = String(s.headingLevel);
-    el.append(sanitizeToFragment(md.renderer.render(tokens.slice(s.start, s.end), md.options, env), doc));
+    return el;
+  };
+
+  const fillSection = (i: number, el: HTMLElement): void => {
+    const s = sections[i];
+    rendered[i] = true;
+    el.append(sanitizeToFragment(md.renderer.render(s.tokens ?? tokens.slice(s.start, s.end), md.options, env), doc));
     if (!el.firstChild) el.classList.add('is-empty');
-    container.append(el);
-    sectionEls[i] = el;
     hydrate(el);
   };
 
+  const renderSection = (i: number): void => {
+    if (rendered[i]) return;
+    if (lazy) {
+      const el = sectionEls[i];
+      observer?.unobserve(el);
+      el.classList.remove('is-pending');
+      el.style.removeProperty('height');
+      fillSection(i, el);
+      return;
+    }
+    const el = sectionShell(i);
+    container.append(el);
+    sectionEls[i] = el;
+    fillSection(i, el);
+  };
+
+  /** Renders every section up to `last`, in order (eager mode) or as needed (lazy mode). */
   const renderUpTo = (last: number): void => {
+    if (lazy) {
+      for (let k = 0; k <= last && k < sections.length && !disposed; k++) renderSection(k);
+      if (anyCollapsed) applyCollapse();
+      return;
+    }
     const from = next;
     while (next <= last && next < sections.length && !disposed) renderSection(next++);
     if (anyCollapsed && next > from) applyCollapse();
+  };
+
+  /** Renders section `i` and a few around it, so a jump target lands among real content. */
+  const renderAround = (i: number): void => {
+    if (!lazy) return renderUpTo(i);
+    for (let k = Math.max(0, i - 4); k <= Math.min(sections.length - 1, i + 8) && !disposed; k++) renderSection(k);
+    if (anyCollapsed) applyCollapse();
+  };
+
+  /** Pixel height a pending section reserves: source lines, wrapped at about 90 characters. */
+  const estimateHeight = (s: Section): number => {
+    let h = 0;
+    for (let l = s.lineStart; l < s.lineEnd && l < starts.length; l++) {
+      const len = (l + 1 < starts.length ? starts[l + 1] - 1 : text.length) - starts[l];
+      h += len === 0 ? 0 : Math.ceil(len / 90) * 26;
+    }
+    return Math.max(24, h + (s.headingLevel ? 24 : 14));
   };
 
   const finish = async (): Promise<void> => {
@@ -249,14 +377,20 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     idle = null;
     if (disposed) return;
     const t0 = performance.now();
-    while (next < sections.length && performance.now() - t0 < CHUNK_BUDGET_MS) renderUpTo(next);
+    if (lazy) {
+      while (next < sections.length && performance.now() - t0 < CHUNK_BUDGET_MS) renderSection(next++);
+      if (anyCollapsed) applyCollapse();
+    } else {
+      while (next < sections.length && performance.now() - t0 < CHUNK_BUDGET_MS) renderUpTo(next);
+    }
     if (next < sections.length) idle = scheduleIdle(win, work);
     else void finish();
   };
 
   function applyCollapse(): void {
     let hideLevel = 0;
-    for (let i = 0; i < next; i++) {
+    const count = lazy ? sections.length : next;
+    for (let i = 0; i < count; i++) {
       const s = sections[i];
       if (s.headingLevel && hideLevel && s.headingLevel <= hideLevel) hideLevel = 0;
       sectionEls[i].classList.toggle('is-folded', hideLevel > 0);
@@ -290,7 +424,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     ensureLine(line) {
       const i = sectionForLine(line);
       if (i < 0) return null;
-      renderUpTo(i);
+      renderAround(i);
       return sectionEls[i] ?? null;
     },
     findSubpath(subpath) {
@@ -299,7 +433,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
         const id = parts.slice(1);
         const i = sections.findIndex((s) => s.blockIds.includes(id));
         if (i < 0) return null;
-        renderUpTo(i);
+        renderAround(i);
         return findByAttr(sectionEls[i], 'data-block-id', id);
       }
       const segs = parts.split('#').map(normHeading).filter(Boolean);
@@ -313,7 +447,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
         if ((h === segs[k] || slugify(s.headingText) === segs[k]) && (k === 0 || s.headingLevel > prevLevel)) {
           prevLevel = s.headingLevel;
           if (++k === segs.length) {
-            renderUpTo(i);
+            renderAround(i);
             return sectionEls[i].querySelector<HTMLElement>('h1, h2, h3, h4, h5, h6');
           }
         }
@@ -325,6 +459,8 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
       disposed = true;
       if (activeRenders.get(container) === handle) activeRenders.delete(container);
       idle?.cancel();
+      observer?.disconnect();
+      clearTimeout(fillTimer);
       container.removeEventListener('click', onClick);
       container.removeEventListener('auxclick', onAuxClick);
       for (const c of children) c.dispose();
@@ -423,7 +559,9 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     const href = a.getAttribute('href') ?? '';
     if (a.classList.contains('md-footnote-backref') || (href.startsWith('#fn') && a.closest('.md-footnote-ref'))) {
       e.preventDefault();
-      renderUpTo(sections.length - 1);
+      // Footnotes are the last section; a back link may point anywhere, so render all only then.
+      if (lazy) for (let k = Math.max(0, sections.length - 3); k < sections.length; k++) renderSection(k);
+      if (!lazy || !findByAttr(container, 'id', href.slice(1))) renderUpTo(sections.length - 1);
       reveal(findByAttr(container, 'id', href.slice(1)));
       return;
     }
@@ -462,14 +600,46 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   activeRenders.set(container, handle);
   if (opts.sync) {
     renderUpTo(sections.length - 1);
+  } else if (lazy) {
+    const frag = doc.createDocumentFragment();
+    for (let i = 0; i < sections.length; i++) {
+      const el = sectionShell(i);
+      el.classList.add('is-pending');
+      el.style.height = `${estimateHeight(sections[i])}px`;
+      sectionEls[i] = el;
+      frag.append(el);
+    }
+    container.append(frag);
+    let chars = 0;
+    let k = 0;
+    while (k < sections.length && chars < SYNC_CHARS && k < SYNC_SECTIONS) chars += sections[k++].chars;
+    for (let i = 0; i < k; i++) renderSection(i);
+    observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        renderSection(Number((e.target as HTMLElement).dataset.index));
+      }
+      if (anyCollapsed) applyCollapse();
+    }, { root: opts.scrollRoot, rootMargin: `${LAZY_MARGIN_PX}px 0px` });
+    for (let i = k; i < sections.length; i++) {
+      sectionEls[i].dataset.index = String(i);
+      observer.observe(sectionEls[i]);
+    }
+    // The rest fills in when the reader has settled, so copy all and print see the whole note.
+    fillTimer = setTimeout(() => {
+      if (!disposed) idle = scheduleIdle(win, work);
+    }, LAZY_FILL_DELAY_MS);
   } else {
     let chars = 0;
     let k = 0;
     while (k < sections.length && chars < SYNC_CHARS && k < SYNC_SECTIONS) chars += sections[k++].chars;
     renderUpTo(k - 1);
   }
-  if (next < sections.length) idle = scheduleIdle(win, work);
-  else void finish();
+  // Lazy mode starts its background fill from the timer above; `work` then calls `finish`.
+  if (!lazy) {
+    if (next < sections.length) idle = scheduleIdle(win, work);
+    else void finish();
+  }
 
   return handle;
 }

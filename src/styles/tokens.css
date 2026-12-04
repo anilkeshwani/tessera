@@ -1,32 +1,144 @@
-/* Design tokens. Themes and snippets override these variables; components never hardcode values. */
+/*
+ * Design tokens. Themes and snippets override these variables; components never hardcode values.
+ * Scheme-independent scales come first, then the light and dark color blocks. Themes override the
+ * base names (--radius-s, --grout, --chrome-bg and so on); derived names follow them automatically.
+ */
 :root {
+  /* Fonts */
   --font-interface: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
-  --font-size-text: 16px;
-  --font-size-ui: 13px;
-  --font-size-ui-small: 12px;
-  --font-size-ui-large: 15px;
-  --line-height-text: 1.6;
-  --line-width: 44rem;
+  --font-interface-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-text-default: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono-default: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
 
-  --radius-s: 4px;
-  --radius-m: 8px;
-  --radius-l: 12px;
+  /* Type scale. UI text: 11 badges and key hints only, 12 secondary and section headers, 13 body, 15 dialog titles, 20 page titles. */
+  --font-size-ui-xs: 11px;
+  --font-size-ui-small: 12px;
+  --font-size-ui: 13px;
+  --font-size-ui-large: 15px;
+  --font-size-title: 20px;
+  --font-size-text: 16px;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-strong: 600;
+  --font-weight-bold: 700;
+  --line-height-tight: 1.25;
+  --line-height-ui: 1.4;
+  --line-height-text: 1.6;
+  --line-width: 40rem;
+
+  /* Section headers in sidebars, menus and settings: sentence case, no fill. */
+  --section-header-size: var(--font-size-ui-small);
+  --section-header-weight: var(--font-weight-strong);
+  --section-header-transform: none;
+  --section-header-tracking: 0;
+  --section-header-color: var(--text-muted);
+
+  /* Spacing: a 4 px grid. --space-0-5 and --space-1-5 are for hairline gaps inside dense controls. */
+  --space-0-5: 2px;
   --space-1: 4px;
+  --space-1-5: 6px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
 
-  --ribbon-width: 44px;
-  --tab-height: 38px;
-  --status-height: 24px;
-  --mobile-toolbar-height: 48px;
+  /* Radii: 4 chips, inputs and small buttons; 6 rows, tabs and menu items; 8 cards, popovers and menus; 12 modals. */
+  --radius-xs: 2px;
+  --radius-s: 4px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --radius-row: calc((var(--radius-s) + var(--radius-m)) / 2);
+  --radius-pill: 999px;
 
+  /* Borders and focus */
+  --border-width: 1px;
+  --border-width-strong: 1.5px;
+  --focus-ring-width: 2px;
+  --focus-ring: 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
+  --focus-ring-inset: inset 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 45%, transparent);
+
+  /* Icons: 16 px at stroke 1.5 in 28 px targets; 14 px at stroke 1.75 inside rows. */
+  --icon-size-xs: 12px;
+  --icon-size-s: 14px;
+  --icon-size-m: 16px;
+  --icon-size-l: 20px;
+  --icon-stroke: 1.5;
+  --icon-stroke-s: 1.75;
+  --hit-target-s: 24px;
+  --hit-target: 28px;
+  --hit-target-l: 32px;
+  --control-height: 30px;
+  --control-height-s: 24px;
+
+  /* Layers, lowest to highest. Menus sit above modals because modals open menus. */
+  --z-raised: 1;
+  --z-sticky: 10;
+  --z-pane-overlay: 20;
+  --z-popover: 50;
+  --z-modal: 60;
+  --z-menu: 65;
+  --z-notice: 70;
+  --z-tooltip: 80;
+  --z-fullscreen: 90;
+
+  /* Motion: 120 ms for hover, press and small reveals; 200 ms for panels and modals. */
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --duration-fast: 120ms;
   --duration: 200ms;
+  --duration-flash: 1.2s;
+
+  /* Elevation: 1 raised controls, 2 floating layers (menus, popovers, notices), 3 modals. */
+  --elevation-1: var(--shadow-s);
+  --elevation-2: var(--shadow-m);
+  --elevation-3: var(--shadow-l);
+
+  /* Floating layers share one spec. */
+  --popover-bg: var(--bg-elevated);
+  --popover-border: var(--border);
+  --popover-radius: var(--radius-m);
+  --popover-padding: var(--space-1);
+  --popover-shadow: var(--elevation-2);
+  --modal-radius: var(--radius-l);
+  --modal-padding: var(--space-6);
+  --modal-shadow: var(--elevation-3);
+
+  /* Window layout */
+  --ribbon-width: 44px;
+  --tab-height: 38px;
+  --chrome-header-height: var(--tab-height);
+  --header-height: 40px;
+  --status-height: 24px;
+  --row-height: 28px;
+  --titlebar-inset: 0px;
+  --sidebar-pad: 6px;
+  /* The gap between tiles: chrome shows through it. */
+  --grout: 6px;
+  --tile-radius: var(--radius-m);
+  --sidebar-radius: var(--tile-radius);
+  --mobile-toolbar-height: 48px;
+  --mobile-topbar-height: 52px;
+  --mobile-navbar-height: 56px;
+  --drawer-width: min(86vw, 340px);
+  --keyboard-inset: 0px;
+  --scrollbar-size: 10px;
+
+  /* Chrome surfaces. Light and dark values are in the scheme blocks below. */
+  --tile-bg: var(--bg-primary);
+  --sidebar-bg: var(--tile-bg);
+  --sidebar-border: var(--tile-border);
+  --tabstrip-bg: color-mix(in srgb, var(--chrome-bg) 40%, var(--tile-bg));
+  --divider: var(--tile-border);
+  --row-hover: var(--bg-hover);
+  --scrollbar-thumb: color-mix(in srgb, var(--text-faint) 45%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-faint) 75%, transparent);
 
   --accent-h: 248;
   --accent-s: 72%;
@@ -68,10 +180,10 @@
   --bg-secondary: #f6f6f4;
   --bg-tertiary: #ececea;
   --bg-elevated: #ffffff;
-  --bg-hover: rgb(0 0 0 / 0.055);
-  --bg-active: rgb(0 0 0 / 0.09);
-  --bg-overlay: rgb(20 20 25 / 0.35);
-  --border: #e2e2df;
+  --bg-hover: rgb(0 0 0 / 0.05);
+  --bg-active: rgb(0 0 0 / 0.085);
+  --bg-overlay: rgb(20 20 25 / 0.28);
+  --border: #e3e3e0;
   --border-strong: #cfcfcb;
   --text-normal: #1f2024;
   --text-muted: #63656d;
@@ -83,9 +195,9 @@
   --text-selection: hsl(var(--accent-h) 90% 60% / 0.22);
   --text-highlight: rgb(255 208 0 / 0.4);
   --code-bg: #f3f3f1;
-  --shadow-s: 0 1px 2px rgb(0 0 0 / 0.08);
-  --shadow-m: 0 4px 16px rgb(0 0 0 / 0.12);
-  --shadow-l: 0 12px 40px rgb(0 0 0 / 0.2);
+  --shadow-s: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-m: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -6px rgb(0 0 0 / 0.16);
+  --shadow-l: 0 2px 6px rgb(0 0 0 / 0.05), 0 24px 56px -12px rgb(0 0 0 / 0.3);
   --color-red: #e5484d;
   --color-orange: #e8833a;
   --color-yellow: #d9a514;
@@ -94,6 +206,13 @@
   --color-blue: #2f80ed;
   --color-purple: #8a63d2;
   --color-pink: #d6499b;
+
+  /* Chrome */
+  --chrome-bg: #efefec;
+  --tile-border: #e1e1dd;
+  --tab-active-bg: #ececea;
+  --row-selected: color-mix(in srgb, var(--accent) 12%, transparent);
+  --row-active: color-mix(in srgb, var(--accent) 18%, transparent);
 
   /* Option chips in databases: nine named colors derived from the theme's palette, tuned per scheme for contrast. */
   --chip-gray-bg: color-mix(in srgb, var(--text-muted) 12%, var(--bg-primary));
@@ -122,9 +241,9 @@
   --bg-secondary: #151618;
   --bg-tertiary: #26272b;
   --bg-elevated: #232428;
-  --bg-hover: rgb(255 255 255 / 0.065);
-  --bg-active: rgb(255 255 255 / 0.11);
-  --bg-overlay: rgb(0 0 0 / 0.55);
+  --bg-hover: rgb(255 255 255 / 0.06);
+  --bg-active: rgb(255 255 255 / 0.1);
+  --bg-overlay: rgb(0 0 0 / 0.5);
   --border: #2e2f34;
   --border-strong: #3e4046;
   --text-normal: #dcdde1;
@@ -137,9 +256,9 @@
   --text-selection: hsl(var(--accent-h) 90% 65% / 0.3);
   --text-highlight: rgb(255 208 0 / 0.28);
   --code-bg: #232428;
-  --shadow-s: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-m: 0 4px 16px rgb(0 0 0 / 0.45);
-  --shadow-l: 0 12px 40px rgb(0 0 0 / 0.6);
+  --shadow-s: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-m: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -6px rgb(0 0 0 / 0.5);
+  --shadow-l: 0 2px 6px rgb(0 0 0 / 0.3), 0 24px 56px -12px rgb(0 0 0 / 0.65);
   --color-red: #ff6b6b;
   --color-orange: #f2994a;
   --color-yellow: #e6c14a;
@@ -148,6 +267,13 @@
   --color-blue: #5aa2ff;
   --color-purple: #a78bfa;
   --color-pink: #f06fb5;
+
+  /* Chrome */
+  --chrome-bg: #121315;
+  --tile-border: #27282d;
+  --tab-active-bg: #26272b;
+  --row-selected: color-mix(in srgb, var(--accent) 20%, transparent);
+  --row-active: color-mix(in srgb, var(--accent) 26%, transparent);
 
   /* Option chips in databases, dark scheme. */
   --chip-gray-bg: color-mix(in srgb, var(--text-muted) 18%, var(--bg-primary));
@@ -168,24 +294,6 @@
   --chip-pink-text: color-mix(in srgb, var(--color-pink) 45%, var(--text-normal));
   --chip-red-bg: color-mix(in srgb, var(--color-red) 18%, var(--bg-primary));
   --chip-red-text: color-mix(in srgb, var(--color-red) 45%, var(--text-normal));
-}
-
-/*
- * Editor and reading-view additions from the design review (WP2). Values follow
- * docs/DESIGN_REVIEW.md; the chrome package may fold them into the blocks above.
- */
-:root {
-  --line-width: 40rem;
-  --radius-row: 6px;
-  --radius-pill: 999px;
-  --font-size-ui-xs: 11px;
-  --font-weight-strong: 600;
-  --z-sticky: 10;
-  --z-pane-overlay: 20;
-  --z-popover: 50;
-  --z-modal: 60;
-  --z-notice: 70;
-  --z-tooltip: 80;
 }
 
 /* Categorical chart palette (WP2): the extended colors over the page background, deeper in light, softer in dark. */

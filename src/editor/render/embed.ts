@@ -3,6 +3,7 @@ import { basename } from '@/core/path';
 import { loadBases, loadCanvas, parseLinktext, resolveSubpath } from '@/editor/deps';
 import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
 import { lucideIcon } from './icons';
+import { watchImageErrors } from './images';
 import { renderMarkdown } from './render';
 import type { RenderHandle } from './types';
 
@@ -61,17 +62,16 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     const display = opts.alias && !parseEmbedSize(opts.alias) ? opts.alias : wikilinkDisplay(parseWikilinkInner(linktext));
     container.classList.add('internal-embed');
     if (!target) {
+      // Shown inline as an unresolved link with a small badge; clicking it creates the note.
       container.classList.add('is-unresolved');
-      const card = el(doc, 'div', 'md-embed-missing');
-      card.append(el(doc, 'span', 'md-embed-missing-text', `"${display}" not found.`));
-      if (!opts.static) {
-        const create = el(doc, 'a', 'internal-link is-unresolved md-embed-create', 'Create note');
-        create.dataset.href = linktext;
-        create.setAttribute('href', linktext);
-        openOnClick(app, create, linktext, sourcePath);
-        card.append(create);
-      }
-      container.replaceChildren(card);
+      const missing = el(doc, 'span', 'md-embed-missing');
+      missing.title = `"${display}" not found. Click to create it.`;
+      const link = el(doc, 'a', 'internal-link is-unresolved md-embed-create', display);
+      link.dataset.href = linktext;
+      link.setAttribute('href', linktext);
+      if (!opts.static) openOnClick(app, link, linktext, sourcePath);
+      missing.append(link, el(doc, 'span', 'md-embed-missing-badge', 'missing'));
+      container.replaceChildren(missing);
       return;
     }
     const kind = embedKind(target);
@@ -90,6 +90,7 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
         img.decoding = 'async';
         if (size?.width) img.width = size.width;
         if (size?.height) img.height = size.height;
+        watchImageErrors(img);
         container.replaceChildren(img);
       } else if (kind === 'pdf') {
         const params = new URLSearchParams(subpath.replace(/^#/, ''));
