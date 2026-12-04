@@ -3,7 +3,7 @@
  * Spacing follows the 4px scale in tokens.css; motion uses --duration-fast on --ease and turns off for
  * prefers-reduced-motion. Every color comes from a theme token.
  */
-.db-root, .db-pop, .db-peek {
+.db-root, .db-pop, .db-peek, .db-frame {
   --db-line: color-mix(in srgb, var(--border) 72%, transparent);
   --db-line-strong: var(--border);
   --db-hover: color-mix(in srgb, var(--bg-hover) 70%, transparent);
@@ -11,7 +11,17 @@
   --db-inset: 34px;
   --db-radius: var(--radius-row);
   --db-motion: var(--duration-fast) var(--ease);
+  --db-peek-min: 360px;
+  --db-peek-max: 640px;
+  --db-peek-width: clamp(var(--db-peek-min), 46%, var(--db-peek-max));
+  /* Below this width the side peek fills the database tab, so neither side is squeezed to a sliver. */
+  --db-peek-fill-below: 720px;
+  --db-peek-label: clamp(96px, 32%, 160px);
+  --db-peeked-bg: color-mix(in srgb, var(--accent) 9%, var(--bg-primary));
 }
+.db-frame { display: flex; height: 100%; min-height: 0; min-width: 0; }
+.db-frame > .db-root { flex: 1 1 0; }
+.db-frame.has-peek > .db-root { overflow: hidden; }
 .db-root {
   position: relative;
   display: flex;
@@ -397,6 +407,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 .db-tr { box-shadow: inset 0 -1px 0 var(--db-line); background: var(--bg-primary); transition: background var(--duration-fast) var(--ease); }
 .db-tr:hover, .db-tr:hover .db-gutter, .db-tr:hover .db-td.is-first { background: var(--db-row-hover); }
 .db-tr.is-selected, .db-tr.is-selected .db-gutter, .db-tr.is-selected .db-td.is-first { background: color-mix(in srgb, var(--accent) 7%, var(--bg-primary)); }
+.db-tr.is-peeked, .db-tr.is-peeked .db-gutter, .db-tr.is-peeked .db-td.is-first { background: var(--db-peeked-bg); }
 .db-td {
   position: relative; display: flex; align-items: center; flex-shrink: 0; min-width: 0;
   padding: 0 var(--space-2); overflow: hidden; white-space: nowrap;
@@ -426,7 +437,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 .db-title-cell .bs-filename:hover { border-bottom-color: color-mix(in srgb, var(--text-faint) 60%, transparent); }
 .db-open-btn {
   display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; margin-left: auto;
-  height: 22px; padding: 0 7px;
+  height: var(--hit-target); padding: 0 var(--space-2);
   border: var(--border-width) solid var(--db-line-strong); border-radius: var(--radius-row);
   background: var(--bg-elevated); color: var(--text-muted);
   font: inherit; font-size: var(--font-size-ui-xs); font-weight: var(--font-weight-medium); cursor: pointer;
@@ -434,7 +445,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
   box-shadow: var(--shadow-s);
   transition: opacity var(--db-motion), transform var(--db-motion), background var(--db-motion);
 }
-.db-tr:hover .db-open-btn, .db-td.is-focused .db-open-btn { opacity: 1; transform: none; }
+.db-tr:hover .db-open-btn, .db-td.is-focused .db-open-btn, .db-open-btn:focus-visible { opacity: 1; transform: none; }
 .db-open-btn:hover { background: var(--bg-hover); color: var(--text-normal); }
 
 .bs-editor {
@@ -519,6 +530,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
   transition: transform var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
 }
 .db-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-m); border-color: var(--border-strong); }
+.db-card.is-peeked { border-color: var(--accent); box-shadow: 0 0 0 var(--border-width) var(--accent); }
 .db-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .db-card:active { transform: translateY(0); }
 .db-card-cover { aspect-ratio: 16 / 10; width: 100%; background: color-mix(in srgb, var(--bg-tertiary) 70%, var(--bg-secondary)); border-bottom: var(--border-width) solid var(--db-line); overflow: hidden; }
@@ -536,6 +548,8 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 
 /* ---------- list ---------- */
 .db-list-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* An embed sizes the list from its rows; flex: 1 in the auto-height frame would collapse it to nothing. */
+.db-root.is-embed .db-list-wrap { flex: none; }
 .db-list { flex: 1; min-height: 0; }
 .db-list .vlist-row { padding: 0 var(--db-inset); }
 .db-list-row {
@@ -545,6 +559,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
   transition: background var(--duration-fast) var(--ease);
 }
 .db-list-row:hover { background: var(--db-row-hover); }
+.db-list-row.is-peeked { background: var(--db-peeked-bg); }
 .db-list-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .db-list-marker { width: 22px; flex-shrink: 0; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .db-list-icon { color: var(--text-faint); flex-shrink: 0; }
@@ -600,32 +615,55 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 
 /* ---------- peek ---------- */
 .db-peek {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-popover);
-  display: flex; flex-direction: column;
-  width: min(720px, 56vw); min-width: 360px;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--bg-primary); color: var(--text-normal);
+  font-family: var(--font-interface); font-size: var(--font-size-ui);
+  /* Never part of a window drag region, even where it overlaps one. */
+  -webkit-app-region: no-drag;
+}
+.db-peek.is-docked, .db-peek.is-overlay {
+  /* The peek's width, or all of its container once that is narrower than --db-peek-fill-below. */
+  width: max(var(--db-peek-width), calc((var(--db-peek-fill-below) - 100%) * 1000));
+  max-width: 100%;
+}
+.db-peek.is-docked { flex: none; border-left: var(--border-width) solid var(--db-line-strong); }
+.db-peek.is-overlay {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: var(--z-pane-overlay);
+  border-left: var(--border-width) solid var(--db-line-strong);
+  box-shadow: var(--shadow-l);
+  animation: db-slide-in var(--duration) var(--ease);
+}
+.db-peek.is-sheet {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-popover);
+  width: min(var(--db-peek-max), 100vw);
   border-left: var(--border-width) solid var(--border);
   box-shadow: var(--shadow-l);
-  font-family: var(--font-interface); font-size: var(--font-size-ui);
   animation: db-slide-in var(--duration) var(--ease);
 }
 .db-peek:focus { outline: none; }
-.db-peek-bar { display: flex; align-items: center; gap: var(--space-1); height: 44px; padding: 0 10px; flex-shrink: 0; border-bottom: var(--border-width) solid var(--db-line); }
-.db-peek-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-8) 56px 64px; }
-.db-peek-title { margin: 0 0 18px; font-size: var(--font-size-title); font-weight: var(--font-weight-bold); line-height: 1.2; }
+.db-peek:focus-visible { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--accent); }
+.db-peek-bar {
+  display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0;
+  height: var(--header-height); padding: 0 var(--space-2);
+  border-bottom: var(--border-width) solid var(--db-line);
+}
+.db-peek-action { height: var(--hit-target); padding: 0 var(--space-2); }
+.db-peek-icon { width: var(--hit-target); height: var(--hit-target); }
+.db-peek-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-8) clamp(var(--space-6), 7%, var(--space-12)) var(--space-12); }
+.db-peek-title { margin: 0 0 var(--space-4); font-family: var(--font-heading); font-size: var(--font-size-title); font-weight: var(--font-weight-bold); line-height: var(--line-height-tight); overflow-wrap: anywhere; }
 .db-peek-note, .db-peek-missing { display: flex; align-items: center; gap: var(--space-1-5); margin-bottom: var(--space-3); color: var(--text-muted); font-size: var(--font-size-ui-small); }
 .db-peek-props { display: flex; flex-direction: column; gap: var(--space-0-5); }
-.db-peek-prop { display: flex; align-items: flex-start; gap: var(--space-2); min-height: 34px; }
-.db-peek-label { display: flex; align-items: center; gap: var(--space-2); width: 160px; flex-shrink: 0; height: 34px; padding: 0 var(--space-1-5); color: var(--text-muted); }
+.db-peek-prop { display: flex; align-items: flex-start; gap: var(--space-2); min-height: var(--control-height); }
+.db-peek-label { display: flex; align-items: center; gap: var(--space-2); width: var(--db-peek-label); flex-shrink: 0; min-height: var(--control-height); padding: 0 var(--space-1-5); color: var(--text-muted); }
 .db-peek-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-peek-value { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); min-height: 34px; padding: var(--space-1) var(--space-2); border-radius: var(--db-radius); transition: background var(--db-motion); }
+.db-peek-value { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); min-height: var(--control-height); padding: var(--space-1) var(--space-2); border-radius: var(--db-radius); transition: background var(--db-motion); }
 .db-peek-value.is-editable { cursor: pointer; }
 .db-peek-value.is-editable:hover { background: var(--bg-hover); }
-.db-peek-value:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.db-peek-value:focus-visible { outline: var(--focus-ring-width) solid var(--accent); outline-offset: calc(var(--focus-ring-width) * -1); }
 .db-peek-value .db-chips { flex-wrap: wrap; }
 .db-peek-empty { color: var(--text-faint); }
-.db-peek-divider { height: 1px; margin: var(--space-5) 0 var(--space-6); background: var(--db-line); }
-.db-peek-body { padding-bottom: 30vh; font-family: var(--font-text); font-size: var(--font-size-text); line-height: var(--line-height-text); }
+.db-peek-divider { height: var(--border-width); margin: var(--space-5) 0 var(--space-6); background: var(--db-line); }
+.db-peek-body { padding-bottom: var(--space-12); font-family: var(--font-text); font-size: var(--font-size-text); line-height: var(--line-height-text); }
 
 /* ---------- motion ---------- */
 @keyframes db-pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: none; } }
@@ -638,6 +676,8 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 @media (prefers-reduced-motion: reduce) {
   .db-root *, .db-root *::before, .db-root *::after, .db-pop, .db-pop *, .db-peek { animation: none !important; transition: none !important; }
   .db-card:hover { transform: none; }
+  /* The tab strip's edge fade follows scrolling, not time, so it stays with reduced motion. */
+  .db-root .db-tabs { animation: tabs-fade-l linear both, tabs-fade-r linear both !important; animation-timeline: scroll(self inline); animation-range: 0 20px, calc(100% - 20px) 100%; }
 }
 
 /* ---------- mobile ---------- */
@@ -646,7 +686,8 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 .is-mobile .db-icon-btn { min-width: 40px; }
 .is-mobile .db-input, .is-mobile .db-select { height: 40px; font-size: var(--font-size-text); }
 .is-mobile .db-title { font-size: var(--font-size-title); }
-.is-mobile .db-peek { width: 100vw; min-width: 0; }
-.is-mobile .db-peek-scroll { padding: var(--space-5) var(--space-4) 48px; }
+.is-mobile .db-peek.is-sheet { width: 100vw; }
+.is-mobile .db-peek-scroll { padding: var(--space-5) var(--space-4) var(--space-12); }
+.is-mobile .db-peek-icon, .is-mobile .db-peek-action { min-height: 40px; min-width: 40px; }
 .is-mobile .db-open-btn { opacity: 1; transform: none; }
 .is-mobile .db-gutter .db-check { opacity: 1; }

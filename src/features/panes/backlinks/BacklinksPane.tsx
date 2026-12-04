@@ -36,7 +36,7 @@ export function BacklinksPane(props: { app: App }) {
   const [linkedOpen, setLinkedOpen] = createSignal(true);
   const [unlinkedOpen, setUnlinkedOpen] = createSignal(false);
 
-  const active = () => app.workspace.activeFile();
+  const active = () => app.workspace.contextFile();
   const backlinks = createMemo(() => {
     version();
     const p = active();
@@ -238,7 +238,7 @@ export function BacklinkStatus(props: { app: App }) {
   const [indexing] = wsOf(app).indexProgress;
   const count = createMemo(() => {
     version();
-    const p = app.workspace.activeFile();
+    const p = app.workspace.contextFile();
     if (!p) return null;
     const list = app.metadata.backlinks(p);
     let links = 0;

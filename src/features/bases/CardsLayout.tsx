@@ -5,6 +5,7 @@ import { CellValue, Chip, coverKind, fileTitle, firstEmbeddedImage, VaultImage }
 import { parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
 import { columnInfos, type ColumnInfo, type LayoutProps } from './layout';
 import { editTessera, sameProperty, tesseraOptions } from './viewOptions';
+import { openRow, rowOpenMenu, rowOpenTarget } from './rowOpen';
 
 const PAGE = 60;
 
@@ -29,23 +30,29 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
   const c = () => (p.cover ? coverValue(props, p.row, p.imageProp) : null);
   const fit = () => (props.ctl.view()?.imageFit === 'contain' ? 'contain' : 'cover');
   const fields = () => p.infos.filter((i) => i.index > 0 && i.col.id !== p.imageProp && !(p.row.cells[i.index] === null || toStr(p.row.cells[i.index]) === ''));
-  const open = (e: MouseEvent | KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey) void props.app.workspace.openFile(p.row.path, { target: 'tab' });
-    else props.peek(p.row.path);
-  };
+  const open = (e: MouseEvent | KeyboardEvent) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek);
   return (
     <article
       class="db-card"
+      classList={{ 'is-peeked': props.peeked?.() === p.row.path }}
       tabIndex={0}
       role="button"
       aria-label={fileTitle(p.row.file)}
       draggable={p.draggable}
       onDragStart={p.onDragStart}
       onClick={open}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.app.ui.menu(rowOpenMenu(props.app, p.row.path, props.peek), e);
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           open(e);
+        } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          props.app.ui.menu(rowOpenMenu(props.app, p.row.path, props.peek), { x: r.left, y: r.bottom });
         }
       }}
     >

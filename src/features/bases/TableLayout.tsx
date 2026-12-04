@@ -1,6 +1,6 @@
 import { DateText } from '@/editor/properties/DateField';
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
-import { Icon } from '@/ui/primitives';
+import { hideTooltip, Icon, showTooltip } from '@/ui/primitives';
 import { deletePaths } from '@/features/core/fileActions';
 import { CellValue, Chip, FileNameCell } from './cell';
 import { toStr, type Column, type ResultGroup, type ResultRow, type SummaryResult } from './engine';
@@ -10,6 +10,7 @@ import { BulkEditPopover } from './panels';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
 import { calcShortLabel, calcsFor, columnWidths, editTessera, rowHeightOf, sameProperty, setCalculation, tesseraOptions, TYPE_ICONS } from './viewOptions';
 import { setProp } from './values';
+import { openRow, rowHotkeys, rowOpenMenu, rowOpenTarget } from './rowOpen';
 
 const GUTTER = 34;
 const HEAD_H = 34;
@@ -388,6 +389,13 @@ export function TableLayout(props: LayoutProps) {
     else if (move === 'down') moveFocus(1, 0);
   };
 
+  const openRowMenu = (path: string, at: MouseEvent | HTMLElement | null) => {
+    const pos = at instanceof HTMLElement ? (({ left, bottom }) => ({ x: left, y: bottom }))(at.getBoundingClientRect()) : at;
+    if (pos) props.app.ui.menu(rowOpenMenu(props.app, path, props.peek), pos);
+  };
+  const keys = rowHotkeys(props.app.platform.isMac);
+  const peekTip = `Open in side peek (${keys.peek})`;
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (editing() || e.defaultPrevented) return;
     if ((e.target as HTMLElement).closest('input, textarea, select, button, a')) {
@@ -407,8 +415,14 @@ export function TableLayout(props: LayoutProps) {
       case 'Enter':
         if (!f) return;
         e.preventDefault();
-        if (e.shiftKey || mod) return props.peek(f.path);
+        if (mod) return openRow(props.app, f.path, rowOpenTarget(e), props.peek);
+        if (e.shiftKey) return props.peek(f.path);
         return startEdit(f);
+      case 'ContextMenu':
+      case 'F10':
+        if (!f || (e.key === 'F10' && !e.shiftKey)) return;
+        e.preventDefault();
+        return openRowMenu(f.path, scroller.querySelector<HTMLElement>(`.db-tr[data-path="${CSS.escape(f.path)}"] .db-td.is-focused`));
       case 'Escape':
         if (anchor()) {
           e.preventDefault();
@@ -628,15 +642,17 @@ export function TableLayout(props: LayoutProps) {
                 type="button"
                 class="db-open-btn"
                 tabIndex={-1}
-                title="Open in side peek (Cmd-click opens a new tab)"
+                aria-label={peekTip}
+                onPointerEnter={(e) => showTooltip(e.currentTarget, peekTip, e)}
+                onPointerLeave={hideTooltip}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (e.metaKey || e.ctrlKey) void props.app.workspace.openFile(p.row.path, { target: 'tab' });
-                  else props.peek(p.row.path);
+                  hideTooltip();
+                  openRow(props.app, p.row.path, rowOpenTarget(e), props.peek);
                 }}
               >
-                <Icon name="panel-right-open" size={13} />
-                <span>Open</span>
+                <Icon name="panel-right-open" size={14} />
+                <span>Peek</span>
               </button>
             </div>
           </Show>
@@ -652,7 +668,18 @@ export function TableLayout(props: LayoutProps) {
     const isSel = () => selected().has(p.row.path);
     const first = () => infos()[0];
     return (
-      <div class="db-tr" classList={{ 'is-selected': isSel() }} role="row" data-path={p.row.path} style={{ height: `${rowH()}px`, width: `${totalW()}px` }}>
+      <div
+        class="db-tr"
+        classList={{ 'is-selected': isSel(), 'is-peeked': props.peeked?.() === p.row.path }}
+        role="row"
+        data-path={p.row.path}
+        style={{ height: `${rowH()}px`, width: `${totalW()}px` }}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest('input, textarea, .bs-editor')) return;
+          e.preventDefault();
+          openRowMenu(p.row.path, e);
+        }}
+      >
         <div class="db-gutter" classList={{ 'is-visible': isSel() || selected().size > 0 }}>
           <button type="button" class="db-check db-row-check" classList={{ 'is-on': isSel() }} role="checkbox" aria-checked={isSel()} aria-label="Select row" tabIndex={-1} onClick={() => toggleRow(p.row.path)}>
             <Show when={isSel()}><Icon name="check" size={12} strokeWidth={3} /></Show>

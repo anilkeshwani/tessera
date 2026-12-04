@@ -29,7 +29,7 @@ export function OutlinePane(props: { app: App }) {
   let root!: HTMLDivElement;
   let list: VirtualListHandle | undefined;
   let hovering = false;
-  const active = () => app.workspace.activeFile();
+  const active = () => app.workspace.contextFile();
   const liveEditor = () => {
     const ed = app.workspace.activeEditor();
     return ed && ed.path === active() ? ed : null;
@@ -125,7 +125,8 @@ export function OutlinePane(props: { app: App }) {
     const leaf = app.workspace.activeLeaf();
     const vs = leaf?.viewState();
     if (leaf && vs?.file === p) leaf.setViewState({ ...vs, state: { ...vs.state, subpath } }, { replace: true });
-    else void app.workspace.openFile(p, { state: { subpath } });
+    // A peeked note opens in its own tab, so the view that peeks it stays put.
+    else void app.workspace.openFile(p, { state: { subpath }, target: leaf?.peekFile() === p ? 'tab' : undefined });
   }
 
   async function move(from: number, to: number, where: DropPosition): Promise<void> {

@@ -128,10 +128,11 @@ test.describe('database views', () => {
     await page.locator('.db-peek .bs-editor').fill('9');
     await page.locator('.db-peek .bs-editor').press('Enter');
     await expect.poll(() => read(page, 'Tracker/Rooftop garden.md')).toContain('effort: 9');
-    await expect(page.locator('.db-tr[data-path="Tracker/Rooftop garden.md"] .db-td[data-col="effort"]')).toHaveText('9');
 
     await page.keyboard.press('Escape');
     await expect(peek).toHaveCount(0);
+    // The docked peek narrows the table, so the effort column is in view again only once it closes.
+    await expect(page.locator('.db-tr[data-path="Tracker/Rooftop garden.md"] .db-td[data-col="effort"]')).toHaveText('9');
 
     // Cmd or Ctrl on the name opens the note in a new tab instead.
     await rows(page).filter({ hasText: 'Mural' }).locator('.bs-filename').click({ modifiers: ['ControlOrMeta'] });

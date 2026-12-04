@@ -1,7 +1,7 @@
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, untrack } from 'solid-js';
 import type { App } from '@/core/app';
 import { fold } from '@/core/search/fold';
-import type { ViewProps } from '@/ui/api';
+import type { Leaf, ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/primitives';
 import './bases.css';
 import { BoardLayout } from './BoardLayout';
@@ -11,7 +11,7 @@ import { toStr, type EvalResult, type ResultRow } from './engine';
 import { DatabaseHeader } from './Header';
 import type { LayoutProps } from './layout';
 import { ListLayout } from './ListLayout';
-import { Peek } from './Peek';
+import { Peek, type PeekPlacement } from './Peek';
 import { TableLayout } from './TableLayout';
 import { layoutOf } from './viewOptions';
 
@@ -23,6 +23,8 @@ export interface BaseSurfaceProps {
   /** Hide the view tabs, because the embed names one view. */
   fixedView?: boolean;
   onViewChange?: (name: string) => void;
+  /** The tab that shows this database as its file. Embeds find their host tab from the DOM. */
+  leaf?: Leaf;
 }
 
 const SUPPORTED = ['table', 'cards', 'list', 'kanban'];
@@ -44,7 +46,53 @@ export function searchResult(r: EvalResult, q: string): EvalResult {
 /** Title, tabs, toolbar, pills and the active layout. Shared by the tab view, embeds and code blocks. */
 export function BaseSurface(props: BaseSurfaceProps) {
   const { app, ctl } = props;
-  const [peek, setPeek] = createSignal<string | null>(null);
+  let root!: HTMLDivElement;
+  // A database tab gets its peek back after a switch to another tab and back.
+  const restored = props.leaf?.peekFile() ?? null;
+  const [peek, setPeekRaw] = createSignal<string | null>(restored && app.vault.get(restored) ? restored : null);
+  if (restored && !peek()) props.leaf?.setPeekFile(null);
+  const [placement, setPlacement] = createSignal<{ kind: PeekPlacement; mount?: Node; leaf?: Leaf }>({ kind: 'docked', leaf: props.leaf });
+  let opener: HTMLElement | null = null;
+  const setPeek = (path: string | null) => {
+    if (path && !peek()) {
+      const el = document.activeElement;
+      // Focus goes back to the grid, card or list row, since a row's own buttons hide without hover.
+      opener = el instanceof HTMLElement && root.contains(el) ? (el.closest<HTMLElement>('.db-scroll, .db-card, .db-list-row') ?? el) : null;
+      if (props.embed) {
+        const host = root.closest<HTMLElement>('.ws-leaf');
+        const mount = host?.querySelector('.ws-leaf-content') ?? undefined;
+        const leaf = app.workspace.leaves().find((l) => l.id === host?.dataset.leaf);
+        setPlacement(mount ? { kind: 'overlay', mount, leaf } : { kind: 'sheet', leaf });
+      }
+    }
+    setPeekRaw(path);
+  };
+  const closePeek = () => {
+    setPeek(null);
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+  };
+  // The sidebars describe the peeked note while the peek is open. Clearing leaves a peek that another
+  // embed in the same note has since opened alone.
+  createEffect(
+    on(peek, (p, prev) => {
+      const leaf = untrack(placement).leaf;
+      if (p) leaf?.setPeekFile(p);
+      else if (prev && leaf?.peekFile() === prev) leaf.setPeekFile(null);
+    }),
+  );
+  // Two embeds in one note share its tab: when the other one peeks, this one's peek closes.
+  if (props.embed) {
+    createEffect(() => {
+      const shown = placement().leaf?.peekFile();
+      const own = untrack(peek);
+      if (own && shown !== own) setPeekRaw(null);
+    });
+  }
+  onCleanup(() => {
+    const leaf = placement().leaf;
+    if (props.embed && leaf && leaf.peekFile() === peek()) leaf.setPeekFile(null);
+  });
   const [search, setSearchRaw] = createSignal('');
   const [query, setQuery] = createSignal('');
   const [filterRequest, setFilterRequest] = createSignal<{ id: string; n: number } | null>(null);
@@ -88,6 +136,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
     sourcePath: props.sourcePath,
     embed: props.embed,
     peek: (p) => setPeek(p),
+    peeked: peek,
     newPage: (extra) => void newPage(extra),
     searching: !!query(),
     addFilter,
@@ -131,8 +180,14 @@ export function BaseSurface(props: BaseSurfaceProps) {
     </div>
   );
 
-  return (
-    <div class="bs-root db-root" classList={{ 'is-embed': props.embed, 'is-mobile-layout': app.workspace.isMobile() }}>
+  const onRootKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !peek() || e.defaultPrevented || document.querySelector('.db-pop, .menu-layer .menu, .modal-layer')) return;
+    e.preventDefault();
+    closePeek();
+  };
+
+  const surface = (
+    <div ref={root} class="bs-root db-root" classList={{ 'is-embed': props.embed, 'is-mobile-layout': app.workspace.isMobile() }} onKeyDown={onRootKey}>
       <Show
         when={!ctl.error()}
         fallback={
@@ -223,9 +278,18 @@ export function BaseSurface(props: BaseSurfaceProps) {
             </div>
           )}
         </Show>
-        <Show when={peek()}>
-          {(p) => <Peek app={app} ctl={ctl} path={p()} sourcePath={props.sourcePath} onClose={() => setPeek(null)} />}
+        <Show when={props.embed && peek()}>
+          {(p) => <Peek app={app} ctl={ctl} path={p()} sourcePath={props.sourcePath} placement={placement().kind} mount={placement().mount} onClose={closePeek} />}
         </Show>
+      </Show>
+    </div>
+  );
+  if (props.embed) return surface;
+  return (
+    <div class="db-frame" classList={{ 'has-peek': !!peek() }}>
+      {surface}
+      <Show when={peek()}>
+        {(p) => <Peek app={app} ctl={ctl} path={p()} sourcePath={props.sourcePath} placement="docked" onClose={closePeek} />}
       </Show>
     </div>
   );
@@ -241,5 +305,5 @@ export function BaseView(props: ViewProps & { app: App }) {
     thisPath: () => path(),
     initialView: typeof initial === 'string' ? initial : null,
   });
-  return <BaseSurface app={props.app} ctl={ctl} sourcePath={path()} onViewChange={(name) => props.leaf.patchState({ view: name })} />;
+  return <BaseSurface app={props.app} ctl={ctl} sourcePath={path()} leaf={props.leaf} onViewChange={(name) => props.leaf.patchState({ view: name })} />;
 }

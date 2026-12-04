@@ -254,6 +254,7 @@ export function DatabaseHeader(props: HeaderProps) {
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
               else if (e.key === 'Escape') {
+                e.preventDefault();
                 e.currentTarget.value = title();
                 e.currentTarget.blur();
               }
@@ -295,7 +296,10 @@ export function DatabaseHeader(props: HeaderProps) {
                       })}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') e.currentTarget.blur();
-                        else if (e.key === 'Escape') setRenaming(null);
+                        else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setRenaming(null);
+                        }
                       }}
                       onBlur={(e) => {
                         const name = e.currentTarget.value.trim();

@@ -23,7 +23,7 @@ export function FilePropertiesPane(props: { app: App }) {
   const version = useMetadataVersion(app, 120);
   const [adding, setAdding] = createSignal(false);
   const [newName, setNewName] = createSignal('');
-  const active = () => app.workspace.activeFile();
+  const active = () => app.workspace.contextFile();
   const isNote = () => !!active() && /\.md$/i.test(active()!);
 
   const entries = createMemo(() => {
