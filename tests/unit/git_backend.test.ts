@@ -477,6 +477,31 @@ describe.skipIf(!found)('git backend', () => {
     expect(fs.existsSync(marker)).toBe(false);
   });
 
+  it('blanks a filter defined only in the worktree config, and sees one added to an included file later', async () => {
+    const dir = makeRepo();
+    const id = vault(dir);
+    const marker = path.join(tmpRoot, `marker${n++}`);
+    const touch = `touch '${marker}'; cat`;
+    write(dir, '.gitattributes', '*.md filter=wt\n*.txt filter=late\n');
+    write(dir, 'b.txt', 'text\n');
+    sh(dir, 'add', '.gitattributes', 'b.txt');
+    sh(dir, 'commit', '-q', '-m', 'attrs');
+    sh(dir, 'config', 'extensions.worktreeConfig', 'true');
+    sh(dir, 'config', '--worktree', 'filter.wt.clean', touch);
+    const inc = path.join(tmpRoot, `included${n++}.cfg`);
+    fs.writeFileSync(inc, '');
+    sh(dir, 'config', 'include.path', inc);
+    write(dir, 'a.md', 'one\nchanged\nthree\n');
+    await svc.status(id);
+    expect(fs.existsSync(marker)).toBe(false);
+    // The included file changes without touching .git/config, so a cached list would miss it.
+    fs.writeFileSync(inc, `[filter "late"]\n\tclean = ${touch}\n`);
+    write(dir, 'b.txt', 'text changed\n');
+    await svc.status(id);
+    await svc.diff(id, { kind: 'worktree' });
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
   it('rejects a filter name that cannot be overridden safely', async () => {
     const dir = makeRepo();
     const id = vault(dir);

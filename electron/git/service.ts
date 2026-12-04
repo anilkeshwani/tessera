@@ -80,7 +80,7 @@ export class GitService {
   private inflightStatus = new Map<string, { gen: number; p: Promise<GitStatus> }>();
   private describeCache = new Map<string, { head: string; value: string }>();
   private watches = new Map<string, Watch>();
-  private driverCache = new Map<string, { mtime: number; args: string[] }>();
+  private driverCache = new Map<string, { mtime: string; args: string[] }>();
 
   constructor(private deps: GitServiceDeps) {}
 
@@ -158,33 +158,45 @@ export class GitService {
 
   /**
    * Reads run on any vault the moment it opens, so a downloaded repository must not run programs from
-   * its own config. Filters defined in the repository's config (includes followed) are blanked for reads;
-   * the same names from global or system config (git-lfs) are blanked too, which only matters for files
-   * whose stat changed, so it costs a re-hash at worst. Diff drivers need no override because every diff,
+   * its own config. Filters defined in the repository's local or worktree config (includes followed) are
+   * blanked for reads; a name defined only in global or system config (git-lfs) keeps working. Diff drivers need no override because every diff,
    * log, show and blame read passes --no-ext-diff and --no-textconv (an empty textconv makes git fail).
    * Writes keep filters and hooks: commit, checkout and pull are user actions, as in a terminal.
    */
   private async localDriverOverrides(r: Repo): Promise<string[]> {
     const cfg = path.join(r.commonDir, 'config');
-    const mtime = (await fs.promises.stat(cfg).catch(() => null))?.mtimeMs ?? 0;
+    const stamp = async (f: string) => (await fs.promises.stat(f).catch(() => null))?.mtimeMs ?? 0;
+    // config.worktree applies when extensions.worktreeConfig is set; it lives in this worktree's git dir.
+    const mtime = (await stamp(cfg)) + ':' + (await stamp(path.join(r.gitDir, 'config.worktree'))) + ':' + (await stamp(path.join(r.commonDir, 'config.worktree')));
     const c = this.driverCache.get(cfg);
     if (c && c.mtime === mtime) return c.args;
     const git = await this.need();
     const res = await git.run({
       cwd: r.root,
       kind: 'read',
-      args: ['config', '--local', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(clean|smudge|process)$'],
+      args: ['config', '--includes', '--show-scope', '--name-only', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|include\\.path|includeif\\..*\\.path)$'],
       okCodes: [0, 1],
     });
     const names = new Set<string>();
-    for (const key of res.stdout.toString('utf8').split('\0')) {
-      if (!key) continue;
+    let includes = false;
+    const parts = res.stdout.toString('utf8').split('\0');
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const scope = parts[i];
+      const key = parts[i + 1];
+      // Global and system config belong to the user (git-lfs); every other scope comes with the repository.
+      if (scope === 'global' || scope === 'system') continue;
+      if (!key.toLowerCase().startsWith('filter.')) {
+        includes = true;
+        continue;
+      }
       const name = key.slice('filter.'.length, key.lastIndexOf('.'));
       if (!name || /[\n\r=\0]/.test(name)) throw new GitError('FAILED', 'The repository config defines a filter Tessera cannot safely ignore.', key);
       names.add(name);
     }
     const args = [...names].flatMap((n) => [`filter.${n}.clean=`, `filter.${n}.smudge=`, `filter.${n}.process=`, `filter.${n}.required=false`]);
-    this.driverCache.set(cfg, { mtime, args });
+    // An included file can change without touching the files stamped above, so such repositories are listed on every read.
+    if (includes) this.driverCache.delete(cfg);
+    else this.driverCache.set(cfg, { mtime, args });
     return args;
   }
 
