@@ -13,7 +13,6 @@ import type { ColumnInfo } from './layout';
 import { PopItem, Popover } from './ui/Popover';
 import { CARD_SIZES, columnType, editTessera, tesseraOptions, TYPE_ICONS, type ColumnType } from './viewOptions';
 import { TemplatePicker } from '../workflow/templates/templatePickers';
-import { setProp } from './values';
 
 type Opt = { id: string; label: string };
 
@@ -572,13 +571,8 @@ export function BulkEditPopover(props: { app: App; ctl: BaseController; anchor: 
       props.app.ui.notice('That value does not fit this property', { kind: 'error' });
       return;
     }
-    await Promise.all(
-      props.paths.map((p) =>
-        props.app.files.processFrontmatter(p, (fm) => {
-          setProp(fm, t.col.name, v);
-        }),
-      ),
-    ).catch((e: Error) => props.app.ui.notice(`Could not update: ${e.message}`, { kind: 'error' }));
+    await props.ctl.history.write(props.paths.map((path) => ({ path, values: { [t.col.name]: v } })))
+      .catch((e: Error) => props.app.ui.notice(`Could not update: ${e.message}`, { kind: 'error' }));
     props.onClose();
   };
   return (

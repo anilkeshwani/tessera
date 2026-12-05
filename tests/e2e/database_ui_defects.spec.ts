@@ -22,11 +22,12 @@ async function settleLayout(page: Page) {
 async function selectView(page: Page, name: string) {
   await settleLayout(page);
   const tab = page.getByRole('tab', { name, exact: true });
-  if (await tab.count()) {
+  if (await tab.isVisible()) {
     if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
   }
   else {
-    await page.getByRole('button', { name: 'More views', exact: true }).click();
+    const compact = page.getByRole('button', { name: /^Switch view:/ });
+    await (await compact.isVisible() ? compact : page.getByRole('button', { name: 'More views', exact: true })).click();
     await page.locator('.menu-item, .sheet-row', { hasText: name }).click();
   }
 }
@@ -129,28 +130,41 @@ for (const theme of themes) for (const scheme of ['light', 'dark'] as const) {
     await setTheme(page, theme, scheme);
     await settle(page);
     const frame = page.locator('.db-frame');
-    for (const width of [280, 360, 480, 720]) {
+    for (const width of [280, 360, 480, 720, 800]) {
       await frame.evaluate((el, w) => { el.style.width = `${w}px`; el.style.maxWidth = '100%'; }, width);
-      const more = page.getByRole('button', { name: 'More views', exact: true });
+      const compact = width <= 760 || info.project.name === 'mobile';
+      const more = page.getByRole('button', { name: compact ? /^Switch view:/ : 'More views', exact: !compact });
       await expect(more).toBeVisible();
       await contained(more, frame);
-      await contained(page.getByRole('button', { name: 'Add a view', exact: true }), frame);
+      await contained(page.locator('.db-header').getByRole('button', { name: 'New page', exact: true }), frame);
+      if (!compact) await contained(page.getByRole('button', { name: 'Add a view', exact: true }), frame);
       if (info.project.name === 'mobile') {
         const sizes = await page.locator('.db-bar button').evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => Math.min(r.width, r.height)));
         for (const size of sizes) expect(size).toBeGreaterThanOrEqual(40);
       }
       await more.focus();
       await page.keyboard.press('Enter');
-      await expect(page.locator('.menu-item, .sheet-row')).toHaveText([/All projects/, /Board/, /Gallery/, /List/]);
+      await expect(page.locator('.menu-item[role="menuitemcheckbox"], .sheet-row[aria-pressed]')).toHaveText([/All projects/, /Board/, /Gallery/, /List/]);
+      if (compact) await expect(page.locator('.menu-item, .sheet-row').filter({ hasText: /^Add a view$/ })).toBeVisible();
       await expect(page.locator('.menu-item[aria-checked="true"], .sheet-row[aria-pressed="true"]')).toHaveCount(1);
       if (info.project.name === 'desktop') for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
       else await page.locator('.sheet-row', { hasText: 'List' }).focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('tab', { name: 'List', exact: true })).toHaveAttribute('aria-selected', 'true');
-      await page.getByRole('tab', { name: 'List', exact: true }).focus();
-      await page.keyboard.press('Home');
-      await expect(page.getByRole('tab', { name: 'All projects', exact: true })).toBeFocused();
-      expect(await page.getByRole('tab', { name: 'All projects' }).locator('span').evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+      if (compact) {
+        await expect(more).toHaveAttribute('aria-label', 'Switch view: List');
+        await expect(more).toBeFocused();
+        await page.keyboard.press('Enter');
+        if (info.project.name === 'desktop') await page.keyboard.press('ArrowDown');
+        else await page.locator('.sheet-row', { hasText: 'All projects' }).focus();
+        await page.keyboard.press('Enter');
+        await expect(more).toHaveAttribute('aria-label', 'Switch view: All projects');
+      } else {
+        await expect(page.getByRole('tab', { name: 'List', exact: true })).toHaveAttribute('aria-selected', 'true');
+        await page.getByRole('tab', { name: 'List', exact: true }).focus();
+        await page.keyboard.press('Home');
+        await expect(page.getByRole('tab', { name: 'All projects', exact: true })).toBeFocused();
+        expect(await page.getByRole('tab', { name: 'All projects' }).locator('span').evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+      }
       await screenshot(page, `${tag}-tabs-${width}`);
     }
     await frame.evaluate((el) => { el.style.width = ''; el.style.maxWidth = ''; });

@@ -1,5 +1,5 @@
 import { DateText } from '@/editor/properties/DateField';
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from '@/ui/primitives';
 import { dirname, joinPath, basename } from '@/core/path';
 import { Card } from './CardsLayout';
@@ -8,7 +8,7 @@ import { isoDay } from './editors';
 import { LinkValue, parsePropertyId, toStr, type ResultGroup, type Value } from './engine';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
 import { calcShortLabel, hashColor, sameProperty, tesseraOptions } from './viewOptions';
-import { setProp } from './values';
+import { suggestGroups } from './groupSuggestions';
 
 const PAGE = 50;
 
@@ -38,6 +38,16 @@ export function BoardLayout(props: LayoutProps) {
   const groupKind = () => parsePropertyId(groupId());
   const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? 'select');
   const imageProp = () => (typeof view()?.image === 'string' ? (view()!.image as string) : '');
+  const [suggestions, setSuggestions] = createSignal<ColumnInfo[]>([]);
+  createEffect(() => {
+    const columns = infos();
+    const rows = props.result.rows;
+    const grouped = groupId();
+    let cancelled = false;
+    setSuggestions([]);
+    if (!grouped) void suggestGroups(columns, rows, () => cancelled).then((result) => { if (!cancelled) setSuggestions(result); });
+    onCleanup(() => { cancelled = true; });
+  });
 
   /** Lanes for every group in the result, plus empty lanes for options known from colors or the saved group order. */
   const lanes = createMemo<Lane[]>(() => {
@@ -76,13 +86,66 @@ export function BoardLayout(props: LayoutProps) {
         await props.app.files.rename(path, joinPath(folder, basename(path)));
       } else {
         const v = rawFor(lane.value);
-        await props.app.files.processFrontmatter(path, (fm) => {
-          setProp(fm, k.name, v);
-        });
+        await props.ctl.history.write([{ path, values: { [k.name]: v } }]);
       }
     } catch (e) {
       props.app.ui.notice(`Could not move the card: ${(e as Error).message}`, { kind: 'error' });
     }
+  };
+
+  const LaneWindow = () => {
+    let board!: HTMLDivElement;
+    const [left, setLeft] = createSignal(0);
+    const [width, setWidth] = createSignal(1000);
+    const [sizes, setSizes] = createSignal({ open: 272, closed: 168, gap: 12 });
+    const offsets = createMemo(() => {
+      const s = sizes();
+      const open = expanded();
+      const target = over();
+      const out = [0];
+      for (const lane of lanes()) out.push(out[out.length - 1] + (lane.group?.rows.length || open.has(lane.key) || target === lane.key ? s.open : s.closed) + s.gap);
+      return out;
+    });
+    const range = createMemo(() => {
+      const offsets_ = offsets();
+      const count = lanes().length;
+      let lo = 0, hi = count;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (offsets_[mid + 1] <= left()) lo = mid + 1;
+        else hi = mid;
+      }
+      let end = lo;
+      while (end < count && offsets_[end] < left() + width()) end++;
+      return { start: Math.max(0, lo - 1), end: Math.min(count, end + 1) };
+    });
+    const visible = createMemo(() => lanes().slice(range().start, range().end));
+    onMount(() => {
+      const measure = () => {
+        const css = getComputedStyle(board);
+        setWidth(board.clientWidth);
+        setSizes({ open: parseFloat(css.getPropertyValue('--db-lane-width')), closed: parseFloat(css.getPropertyValue('--db-lane-closed-width')), gap: parseFloat(css.columnGap) });
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(board);
+      measure();
+      let frame = 0;
+      const scroll = () => {
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; setLeft(board.scrollLeft); });
+      };
+      board.addEventListener('scroll', scroll, { passive: true });
+      onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame); board.removeEventListener('scroll', scroll); });
+    });
+    return <div ref={board} class="db-board" classList={{ 'is-embed': props.embed }} tabIndex={0} role="region" aria-label="Board groups" title="Use the left and right arrow keys to scroll groups"
+      onKeyDown={(e) => {
+        if (e.target !== board || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+        e.preventDefault();
+        board.scrollLeft = e.key === 'Home' ? 0 : e.key === 'End' ? board.scrollWidth : board.scrollLeft + (e.key === 'ArrowLeft' ? -1 : 1) * board.clientWidth;
+      }} onDragEnd={() => { setDragging(null); setOver(null); }}>
+      <Show when={range().start > 0}><div aria-hidden="true" class="db-lane-spacer" style={{ width: `${offsets()[range().start] - sizes().gap}px` }} /></Show>
+      <For each={visible()}>{(lane) => <Lane lane={lane} />}</For>
+      <Show when={range().end < lanes().length}><div aria-hidden="true" class="db-lane-spacer" style={{ width: `${offsets()[lanes().length] - offsets()[range().end] - sizes().gap}px` }} /></Show>
+    </div>;
   };
 
   const toggleLane = (key: string) =>
@@ -195,7 +258,7 @@ export function BoardLayout(props: LayoutProps) {
           <div class="db-state-title">Choose how to group the board</div>
           <div class="db-state-text">A board has a column for each value of one property, such as Status.</div>
           <div class="db-state-actions">
-            <For each={infos().filter((i) => i.type === 'select' || i.type === 'checkbox' || i.type === 'text').slice(0, 4)}>
+            <For each={suggestions()}>
               {(i) => (
                 <button type="button" class="db-btn" onClick={() => props.ctl.editView((v) => (v.groupBy = { property: i.col.id, direction: 'ASC' }))}>
                   Group by {i.col.label}
@@ -203,15 +266,11 @@ export function BoardLayout(props: LayoutProps) {
               )}
             </For>
           </div>
+          <Show when={!suggestions().length}><div class="db-state-text">Choose a property with a few shared values from the Group menu.</div></Show>
         </div>
       }
     >
-      <div class="db-board" classList={{ 'is-embed': props.embed }} onDragEnd={() => {
-        setDragging(null);
-        setOver(null);
-      }}>
-        <For each={lanes()}>{(lane) => <Lane lane={lane} />}</For>
-      </div>
+      <LaneWindow />
     </Show>
   );
 }

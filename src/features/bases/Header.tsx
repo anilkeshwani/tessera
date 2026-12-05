@@ -43,11 +43,12 @@ export function DatabaseHeader(props: HeaderProps) {
   const [openPill, setOpenPill] = createSignal<{ scope: Scope; index: number } | null>(null);
   const [renaming, setRenaming] = createSignal<number | null>(null);
   const [dragTab, setDragTab] = createSignal<number | null>(null);
-  const [searchOpen, setSearchOpen] = createSignal(false);
   const [tabCount, setTabCount] = createSignal(1);
   const [compactTools, setCompactTools] = createSignal(false);
   let bar!: HTMLDivElement;
   let switcher: HTMLDivElement | undefined;
+  let tabs: HTMLDivElement | undefined;
+  let searchButton: HTMLButtonElement | undefined;
   const views = () => ctl.def().views;
   const viewCount = createMemo(() => views().length);
   const view = () => ctl.view();
@@ -99,7 +100,11 @@ export function DatabaseHeader(props: HeaderProps) {
     if (!v || !ctl.writable()) return;
     app.ui.menu(
       [
-        { label: 'Rename', icon: 'pencil', onClick: () => setRenaming(i) },
+        { label: 'Rename', icon: 'pencil', onClick: async () => {
+          if (tabs && getComputedStyle(tabs).display !== 'none') return setRenaming(i);
+          const name = await app.ui.prompt({ title: 'Rename view', value: v.name });
+          if (name?.trim() && name.trim() !== v.name) ctl.edit((d) => (d.views[i].name = uniqueViewName(d, name.trim())));
+        } },
         { label: 'Layout', icon: layoutIcon(v), submenu: LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, checked: layoutOf(v) === l.type, onClick: () => ctl.edit((d) => (d.views[i].type = l.type)) })) },
         {
           label: 'Duplicate',
@@ -242,7 +247,7 @@ export function DatabaseHeader(props: HeaderProps) {
     <button
       type="button"
       class="db-tool"
-      classList={{ 'is-active': !!p.count, 'is-open': panel()?.id === p.id }}
+      classList={{ 'is-active': !!p.count, 'is-open': panel()?.id === p.id, 'db-tool-secondary': p.id !== 'search' }}
       aria-label={p.label}
       title={p.label}
       aria-expanded={panel()?.id === p.id}
@@ -311,7 +316,19 @@ export function DatabaseHeader(props: HeaderProps) {
         </Show>
         <Show when={!props.fixedView}>
           <div ref={switcher} class="db-view-switcher">
-            <div class="db-tabs" role="tablist" aria-label="Views">
+            <button type="button" class="db-tool db-view-switch" aria-label={`Switch view: ${view()?.name || 'Views'}`} aria-haspopup="menu"
+              onClick={(e) => app.ui.menu([
+                ...views().map((v, i) => ({ label: v.name || v.type, icon: layoutIcon(v), checked: i === ctl.viewIndex(), onClick: () => props.select(i) })),
+                ...(ctl.writable() ? [
+                  { type: 'separator' as const },
+                  { label: 'View options', icon: 'settings-2', onClick: () => tabMenu(ctl.viewIndex(), e) },
+                  { label: 'Add a view', icon: 'plus', submenu: LAYOUTS.map((l) => ({ label: l.label, icon: l.icon, onClick: () => addView(l.type) })) },
+                ] : []),
+              ], e)}>
+              <Icon name={view() ? layoutIcon(view()!) : 'table-2'} size={14} />
+              <span>{view()?.name || 'Views'}</span><Icon name="chevron-down" size={12} />
+            </button>
+            <div ref={tabs} class="db-tabs" role="tablist" aria-label="Views">
               <For each={views()}>
                 {(v, i) => (
                   <Show when={visibleTab(i())}>
@@ -412,10 +429,11 @@ export function DatabaseHeader(props: HeaderProps) {
             <ToolButton id="sort" icon="arrow-up-down" label="Sort" count={sorts().length} />
             <ToolButton id="group" icon="layers" label="Group" count={view()?.groupBy ? 1 : 0} />
             <ToolButton id="props" icon="sliders-horizontal" label="Properties" />
-            <Show
-              when={searchOpen() || props.search()}
-              fallback={<ToolButton id="search" icon="search" label="Search" onClick={() => setSearchOpen(true)} />}
-            >
+            <button ref={searchButton} type="button" class="db-tool" classList={{ 'is-active': !!props.search() }} aria-label="Search" title="Search" aria-haspopup="dialog" aria-expanded={panel()?.id === 'search'} onClick={(e) => toggle('search', e)}>
+              <Icon name="search" size={15} />
+            </button>
+            <Show when={panel()?.id === 'search'}>
+              <Popover anchor={searchButton!} onClose={() => setPanel(null)} onEscape={() => props.setSearch('')} label="Search this database" placement="bottom-end" class="db-search-pop">
               <label class="db-search">
                 <Icon name="search" size={14} />
                 <input
@@ -423,18 +441,17 @@ export function DatabaseHeader(props: HeaderProps) {
                   placeholder="Search"
                   aria-label="Search this database"
                   value={props.search()}
-                  ref={(el) => queueMicrotask(() => document.activeElement === document.body || !props.search() ? el.focus() : undefined)}
                   onInput={(e) => props.setSearch(e.currentTarget.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
                       e.stopPropagation();
                       props.setSearch('');
-                      setSearchOpen(false);
+                      setPanel(null);
                     }
                   }}
-                  onBlur={() => !props.search() && setSearchOpen(false)}
                 />
               </label>
+              </Popover>
             </Show>
             <div class="db-new-split">
               <button type="button" class="db-new-main" aria-label="New page" onClick={() => props.newPage('peek')}>
@@ -444,18 +461,28 @@ export function DatabaseHeader(props: HeaderProps) {
               <button
                 type="button"
                 class="db-new-more"
-                aria-label="More ways to add"
-                onClick={(e) =>
+                aria-label="More database actions"
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const el = e.currentTarget;
                   app.ui.menu(
                     [
+                      ...([
+                        ['filter-add', 'Filter', 'filter'], ['sort', 'Sort', 'arrow-up-down'],
+                        ['group', 'Group', 'layers'], ['props', 'Properties', 'sliders-horizontal'],
+                      ] as const).map(([id, label, icon]) => ({ label, icon, onClick: () => setPanel({ id, el }) })),
+                      { type: 'separator' },
+                      { label: 'Undo cell edit', icon: 'undo-2', onClick: () => void ctl.history.undo() },
+                      { label: 'Redo cell edit', icon: 'redo-2', onClick: () => void ctl.history.redo() },
+                      { type: 'separator' },
                       { label: 'New page', icon: 'file-plus', onClick: () => props.newPage('peek') },
                       { label: 'New page in a new tab', icon: 'external-link', onClick: () => props.newPage('tab') },
                       { type: 'separator' },
                       ...LAYOUTS.map((l) => ({ label: `New ${l.label.toLowerCase()} view`, icon: l.icon, onClick: () => addView(l.type) })),
                     ],
                     e,
-                  )
-                }
+                  );
+                }}
               >
                 <Icon name="chevron-down" size={13} />
               </button>

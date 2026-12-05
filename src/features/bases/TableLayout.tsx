@@ -9,7 +9,7 @@ import { HeaderMenu } from './HeaderMenu';
 import { BulkEditPopover } from './panels';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
 import { calcShortLabel, calcsFor, columnWidths, editTessera, rowHeightOf, sameProperty, setCalculation, tesseraOptions, TYPE_ICONS } from './viewOptions';
-import { setProp } from './values';
+import type { CellChange } from './editHistory';
 import { openRow, rowHotkeys, rowOpenMenu, rowOpenTarget } from './rowOpen';
 
 const GUTTER = 34;
@@ -32,15 +32,6 @@ function defaultWidth(info: ColumnInfo): number {
 
 type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean; key: string } | { kind: 'row'; row: ResultRow };
 type CellPos = { path: string; col: string };
-
-/** Writes several properties of one note in a single frontmatter update. */
-function writeProps(app: LayoutProps['app'], path: string, values: Record<string, unknown>): Promise<void> {
-  return app.files.processFrontmatter(path, (fm) => {
-    for (const [k, v] of Object.entries(values)) {
-      setProp(fm, k, v);
-    }
-  });
-}
 
 /**
  * Spreadsheet-style table. One scroller holds a sticky header, a sticky first column and a body
@@ -66,13 +57,18 @@ export function TableLayout(props: LayoutProps) {
   const view = () => props.ctl.view();
   const rowH = () => rowHeightOf(view());
   const infos = createMemo(() => columnInfos(props));
+  const hasTitle = createMemo(() => infos().some((i) => i.type === 'title'));
+  const gutter = createMemo(() => hasTitle() ? GUTTER : GUTTER + (props.app.workspace.isMobile() ? 40 : 28));
   const wrapSet = createMemo(() => new Set(tesseraOptions(view()).wrap ?? []));
   const collapsedSet = createMemo(() => new Set(tesseraOptions(view()).collapsed ?? []));
 
   const widths = createMemo(() => {
     const sizes = columnWidths(view());
     const drag = dragWidth();
-    return infos().map((info) => (drag?.id === info.col.id ? drag.w : Math.max(MIN_W, sizes[info.col.id] ?? defaultWidth(info))));
+    return infos().map((info) => {
+      const width = drag?.id === info.col.id ? drag.w : Math.max(MIN_W, sizes[info.col.id] ?? defaultWidth(info));
+      return info.index === 0 ? Math.min(width, Math.max(MIN_W, viewW() - gutter() - MIN_W)) : width;
+    });
   });
   /** Left edge of each column, measured from the end of the gutter. */
   const lefts = createMemo(() => {
@@ -82,7 +78,7 @@ export function TableLayout(props: LayoutProps) {
     for (let i = 0; i < w.length; i++) out[i + 1] = out[i] + w[i];
     return out;
   });
-  const totalW = () => GUTTER + lefts()[widths().length] + 120;
+  const totalW = createMemo(() => gutter() + lefts()[widths().length] + 120);
 
   const items = createMemo<Item[]>(() => {
     const r = props.result;
@@ -129,11 +125,20 @@ export function TableLayout(props: LayoutProps) {
     while (end < n && o[end] < y1) end++;
     return { start: Math.max(0, lo - 6), end: Math.min(n, end + 6) };
   });
+  // Keep overlapping rows mounted when the scroll window advances.
+  const positions = new WeakMap<Item, { item: Item; index: number }>();
   const visibleItems = createMemo(() => {
     const { start, end } = range();
     const list = items();
     const out: { item: Item; index: number }[] = [];
-    for (let i = start; i < end; i++) out.push({ item: list[i], index: i });
+    for (let i = start; i < end; i++) {
+      let positioned = positions.get(list[i]);
+      if (!positioned || positioned.index !== i) {
+        positioned = { item: list[i], index: i };
+        positions.set(list[i], positioned);
+      }
+      out.push(positioned);
+    }
     return out;
   });
   /** Columns after the first that intersect the viewport, plus a few on each side. */
@@ -236,9 +241,9 @@ export function TableLayout(props: LayoutProps) {
     else if (bottom > visBottom) scroller.scrollTop = bottom - scroller.clientHeight + FOOT_H;
     const c = colIds().indexOf(p.col);
     if (c > 0) {
-      const sticky = GUTTER + firstW();
-      const left = GUTTER + lefts()[c];
-      const right = GUTTER + lefts()[c + 1];
+      const sticky = gutter() + firstW();
+      const left = gutter() + lefts()[c];
+      const right = gutter() + lefts()[c + 1];
       if (left - sticky < scroller.scrollLeft) scroller.scrollLeft = left - sticky;
       else if (right > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = right - scroller.clientWidth;
     } else if (c === 0) scroller.scrollLeft = 0;
@@ -325,7 +330,7 @@ export function TableLayout(props: LayoutProps) {
     const startR = single ? b!.r0 : r0;
     const startC = single ? b!.c0 : c0;
     let skipped = 0;
-    const writes: Promise<void>[] = [];
+    const writes: CellChange[] = [];
     for (let i = 0; i < rows && startR + i < paths.length; i++) {
       const row = rowOf(paths[startR + i]);
       if (!row) continue;
@@ -341,10 +346,10 @@ export function TableLayout(props: LayoutProps) {
         if (v === null) skipped++;
         else values[info.col.name] = v;
       }
-      if (Object.keys(values).length) writes.push(writeProps(props.app, row.path, values));
+      if (Object.keys(values).length) writes.push({ path: row.path, values });
     }
     try {
-      await Promise.all(writes);
+      await props.ctl.history.write(writes);
     } catch (e) {
       props.app.ui.notice(`Could not paste: ${(e as Error).message}`, { kind: 'error' });
     }
@@ -356,19 +361,19 @@ export function TableLayout(props: LayoutProps) {
     if (!b || !props.ctl.writable()) return;
     const paths = rowPaths().slice(b.r0, b.r1 + 1);
     const cols = infos().slice(b.c0, b.c1 + 1);
-    await Promise.all(
+    await props.ctl.history.write(
       paths.map((p) => {
         const row = rowOf(p)!;
         const values: Record<string, unknown> = {};
         for (const info of cols) if (info.type !== 'title' && isEditable(info.col, row, info.type)) values[info.col.name] = undefined;
-        return Object.keys(values).length ? writeProps(props.app, p, values) : Promise.resolve();
+        return { path: p, values };
       }),
     ).catch((e: Error) => props.app.ui.notice(`Could not clear: ${e.message}`, { kind: 'error' }));
   };
 
   const toggleCheckbox = (row: ResultRow, info: ColumnInfo) => {
     const cur = rawValue(row, info.col.name) === true;
-    void writeProps(props.app, row.path, { [info.col.name]: !cur }).catch((e: Error) => props.app.ui.notice(`Could not save: ${e.message}`, { kind: 'error' }));
+    void props.ctl.history.write([{ path: row.path, values: { [info.col.name]: !cur } }]).catch((e: Error) => props.app.ui.notice(`Could not save: ${e.message}`, { kind: 'error' }));
   };
 
   const startEdit = (p: CellPos, initial?: string) => {
@@ -617,7 +622,7 @@ export function TableLayout(props: LayoutProps) {
           <Show when={t === 'title'} fallback={
             <Show
               when={t === 'checkbox' && editable()}
-              fallback={<div class="db-cell-content"><CellValue value={p.row.cells[p.info.index]} app={props.app} sourcePath={props.sourcePath} type={t} numberFormat={p.info.numberFormat} color={p.info.color} /></div>}
+              fallback={<div class="db-cell-content"><CellValue value={p.row.cells[p.info.index]} app={props.app} sourcePath={props.sourcePath} rowPath={p.row.path} peek={props.peek} type={t} numberFormat={p.info.numberFormat} color={p.info.color} /></div>}
             >
               <button
                 type="button"
@@ -638,11 +643,10 @@ export function TableLayout(props: LayoutProps) {
           }>
             <div class="db-title-cell">
               <Icon name="file-text" size={15} class="db-title-icon" />
-              <FileNameCell file={p.row.file} app={props.app} onOpen={(path) => props.peek(path)} />
+              <FileNameCell file={p.row.file} app={props.app} onOpen={(path, e) => openRow(props.app, path, rowOpenTarget(e), props.peek)} />
               <button
                 type="button"
                 class="db-open-btn"
-                tabIndex={-1}
                 aria-label={peekTip}
                 onPointerEnter={(e) => showTooltip(e.currentTarget, peekTip, e)}
                 onPointerLeave={hideTooltip}
@@ -682,6 +686,12 @@ export function TableLayout(props: LayoutProps) {
         }}
       >
         <div class="db-gutter" classList={{ 'is-visible': isSel() || selected().size > 0 }}>
+          <Show when={!hasTitle()}>
+            <button type="button" class="db-icon-btn db-row-peek" aria-label={peekTip} title={peekTip}
+              onClick={(e) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek)}>
+              <Icon name="panel-right-open" size={14} />
+            </button>
+          </Show>
           <button type="button" class="db-check db-row-check" classList={{ 'is-on': isSel() }} role="checkbox" aria-checked={isSel()} aria-label="Select row" tabIndex={-1} onClick={() => toggleRow(p.row.path)}>
             <Show when={isSel()}><Icon name="check" size={12} strokeWidth={3} /></Show>
           </button>
@@ -702,7 +712,7 @@ export function TableLayout(props: LayoutProps) {
     const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '');
     return (
       <div class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
-        <div class="db-group-head" style={{ width: `${GUTTER + firstW()}px` }}>
+        <div class="db-group-head" style={{ width: `${gutter() + firstW()}px` }}>
           <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(p.item.key)}>
             <Icon name="chevron-right" size={14} class={`db-group-chevron${!p.item.collapsed ? ' is-open' : ''}`} />
             <Show when={chipLike() && g.key !== null} fallback={<span class="db-group-label"><Show when={g.key instanceof Date} fallback={g.label}><DateText app={props.app} value={g.key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
@@ -740,7 +750,7 @@ export function TableLayout(props: LayoutProps) {
         aria-colcount={infos().length}
         aria-label="Database table"
         tabIndex={0}
-        style={{ height: props.embed ? `${embedHeight()}px` : undefined }}
+        style={{ height: props.embed ? `${embedHeight()}px` : undefined, '--db-gutter': `${gutter()}px` }}
         onKeyDown={onKeyDown}
       >
         <div class="db-grid" style={{ width: `${totalW()}px` }}>

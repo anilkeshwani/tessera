@@ -5,19 +5,12 @@ import { Chip } from './cell';
 import type { BaseController } from './controller';
 import type { Column, ResultRow } from './engine';
 import { Popover, type Anchor } from './ui/Popover';
-import { getProp, isoDay, p2, parseForType, rawText, setProp } from './values';
+import { getProp, isoDay, p2, parseForType, rawText } from './values';
 import { CHIP_COLORS, editTessera, optionColor, type ChipColor, type ColumnType } from './viewOptions';
 
 const DatePicker = lazy(() => import('@/editor/properties/DatePicker'));
 
 export { isoDay, parseForType, rawText };
-
-/** Writes one frontmatter property through the file manager, which keeps the rest of the file as it was. `undefined` removes it. */
-export function writeProperty(app: App, path: string, name: string, value: unknown): Promise<void> {
-  return app.files.processFrontmatter(path, (fm) => {
-    setProp(fm, name, value);
-  });
-}
 
 export function rawValue(row: ResultRow, name: string): unknown {
   return getProp(row.file.frontmatter(), name);
@@ -53,7 +46,7 @@ function useSave(props: EditorProps) {
     finished = true;
     const name = props.column.name;
     const before = rawValue(props.row, name);
-    const p = JSON.stringify(before) === JSON.stringify(value) ? Promise.resolve() : writeProperty(props.app, props.row.path, name, value);
+    const p = JSON.stringify(before) === JSON.stringify(value) ? Promise.resolve() : props.ctl.history.write([{ path: props.row.path, values: { [name]: value } }]);
     p.catch((e: Error) => props.app.ui.notice(`Could not save "${name}": ${e.message}`, { kind: 'error' })).finally(() => props.onDone(move));
   };
   return { done, save };

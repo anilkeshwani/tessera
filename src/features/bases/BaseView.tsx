@@ -14,6 +14,7 @@ import { ListLayout } from './ListLayout';
 import { Peek, type PeekPlacement } from './Peek';
 import { TableLayout } from './TableLayout';
 import { layoutOf } from './viewOptions';
+import { historyKey } from './editHistory';
 
 export interface BaseSurfaceProps {
   app: App;
@@ -189,6 +190,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
   );
 
   const onRootKey = (e: KeyboardEvent) => {
+    if (historyKey(e, ctl.history, app)) return;
     if (e.key !== 'Escape' || !peek() || e.defaultPrevented || document.querySelector('.db-pop, .menu-layer .menu, .modal-layer')) return;
     e.preventDefault();
     closePeek();

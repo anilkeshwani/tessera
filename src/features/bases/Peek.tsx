@@ -8,7 +8,7 @@ import { CellEditor, isEditable, rawValue } from './editors';
 import { columnInfos, type ColumnInfo } from './layout';
 import { rowHotkeys } from './rowOpen';
 import { TYPE_ICONS } from './viewOptions';
-import { setProp } from './values';
+import { historyKey } from './editHistory';
 
 export type PeekPlacement = 'docked' | 'overlay' | 'sheet';
 
@@ -99,6 +99,7 @@ export function Peek(props: {
   });
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (historyKey(e, props.ctl.history, props.app)) return;
     // Editors and popovers inside the peek handle their own Escape first.
     if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.db-pop, .menu-layer .menu, .modal-layer')) return;
     e.preventDefault();
@@ -115,9 +116,8 @@ export function Peek(props: {
       const rr = r();
       if (!rr || !editable()) return;
       if (p.info.type === 'checkbox') {
-        void props.app.files.processFrontmatter(rr.path, (fm) => {
-          setProp(fm, p.info.col.name, !(rawValue(rr, p.info.col.name) === true));
-        });
+        void props.ctl.history.write([{ path: rr.path, values: { [p.info.col.name]: !(rawValue(rr, p.info.col.name) === true) } }])
+          .catch((e: Error) => props.app.ui.notice(`Could not save: ${e.message}`, { kind: 'error' }));
         return;
       }
       setEditing({ id: p.info.col.id, el: valueEl });
