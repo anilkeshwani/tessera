@@ -1,3 +1,4 @@
+import { createEffect, createRoot } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
@@ -22,6 +23,21 @@ describe('document properties view state', () => {
     expect(propertiesCollapsed({ settings: restored } as App, 'Example.md')).toBe(false);
     expect(propertiesCollapsed({ settings: restored } as App, 'Other.md')).toBe(true);
     expect(await fs.readText('Example.md')).toBe('---\ndate: 2026-12-04\n---\nBody\n');
+  });
+
+  it('notifies readers when a note joins an existing remembered map', () => {
+    const settings = new SettingsStore(new MemoryFS('Synthetic properties'));
+    const app = { settings } as App;
+    rememberProperties(app, 'First.md', true);
+    const seen: boolean[] = [];
+    const dispose = createRoot((d) => {
+      createEffect(() => seen.push(propertiesCollapsed(app, 'Second.md')));
+      return d;
+    });
+    rememberProperties(app, 'Second.md', true);
+    rememberProperties(app, 'Second.md', false);
+    dispose();
+    expect(seen).toEqual([false, true, false]);
   });
 
   it('bounds remembered notes and keeps the most recently toggled note', async () => {
