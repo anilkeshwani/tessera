@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+
+const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 // Optional palettes and heavy libraries are cached on first use to keep offline installation small.
 // Core library chunks stay precached because the shell or editor may import them statically.
@@ -52,7 +55,7 @@ export default defineConfig(({ mode }) => {
       // Mermaid ships its own KaTeX; one copy is enough.
       dedupe: ['katex'],
     },
-    define: { __SHELL__: JSON.stringify(shell ? mode : 'web') },
+    define: { __SHELL__: JSON.stringify(shell ? mode : 'web'), __APP_VERSION__: JSON.stringify(APP_VERSION) },
     worker: { format: 'es' },
     build: {
       target: 'es2022',
