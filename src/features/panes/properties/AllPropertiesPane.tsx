@@ -102,7 +102,7 @@ export function AllPropertiesPane(props: { app: App }) {
   const topCount = () => rows().filter((r) => r.top === r.name).length;
   const activeDates = createMemo(() => {
     version();
-    const path = app.workspace.activeFile();
+    const path = app.workspace.contextFile();
     return path ? app.metadata.getCache(path)?.frontmatter : undefined;
   });
   const search = (name: string) => window.dispatchEvent(new CustomEvent('tessera:search', { detail: { query: `[${name}]` } }));

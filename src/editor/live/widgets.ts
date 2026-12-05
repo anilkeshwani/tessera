@@ -269,7 +269,12 @@ export class ImageWidget extends WidgetType {
       img.src = this.src;
     } else if (ctx.app) {
       const target = decodeURI(this.src.replace(/^<|>$/g, ''));
-      const path = ctx.resolve(target) ?? target;
+      const path = ctx.resolve(target);
+      if (!path) {
+        wrap.classList.add('is-unresolved');
+        img.replaceWith(brokenImagePlaceholder(document, this.src, this.alt));
+        return wrap;
+      }
       void ctx.app.vault.resourceUrl(path).then((url) => (img.src = url)).catch(() => {
         wrap.classList.add('is-unresolved');
         img.replaceWith(brokenImagePlaceholder(document, this.src, this.alt));

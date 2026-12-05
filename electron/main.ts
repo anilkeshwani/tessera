@@ -58,24 +58,60 @@ let registry: VaultRegistry;
 let windowStates: WindowStateStore;
 const windows = new Map<string, BrowserWindow>();
 const flushedWindows = new WeakSet<BrowserWindow>();
+const flushingWindows = new WeakMap<BrowserWindow, Promise<void>>();
+const pendingWrites = new Map<number, Set<Promise<unknown>>>();
+let quitting: Promise<void> | undefined;
+let exitDrain: Promise<void> | undefined;
 let quitFlushed = false;
+const FLUSH_TIMEOUT_MS = 5000;
+let quitTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Asks the renderer to finish pending saves. Resolves after the acknowledgement or a timeout, so a hung page cannot block quitting. */
+/** Gives the renderer and its pending writes at most five seconds to finish. */
 function flushWindow(win: BrowserWindow): Promise<void> {
+  const existing = flushingWindows.get(win);
+  if (existing) return existing;
   // isLoading() is also true while a lazy chunk downloads, so only a page that has not loaded at all is skipped.
-  if (win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) return Promise.resolve();
+  if (win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) {
+    flushedWindows.add(win);
+    return Promise.resolve();
+  }
   const token = crypto.randomUUID();
-  return new Promise((resolve) => {
+  const contents = win.webContents;
+  const sender = contents.id;
+  const flushing = new Promise<void>((resolve) => {
     const done = () => {
       clearTimeout(timer);
       ipcMain.removeListener('tessera:flush-done', onAck);
+      contents.removeListener('destroyed', drain);
+      contents.removeListener('render-process-gone', drain);
+      flushedWindows.add(win);
       resolve();
     };
-    const onAck = (_e: Electron.IpcMainEvent, t: string) => t === token && done();
-    const timer = setTimeout(done, 5000);
+    const drain = async () => {
+      ipcMain.removeListener('tessera:flush-done', onAck);
+      contents.removeListener('destroyed', drain);
+      contents.removeListener('render-process-gone', drain);
+      while (pendingWrites.get(sender)?.size) await Promise.allSettled([...pendingWrites.get(sender)!]);
+      done();
+    };
+    const onAck = (e: Electron.IpcMainEvent, t: string) => e.sender.id === sender && t === token && void drain();
+    const timer = setTimeout(done, FLUSH_TIMEOUT_MS);
     ipcMain.on('tessera:flush-done', onAck);
-    win.webContents.send('tessera:flush', token);
+    contents.once('destroyed', drain);
+    contents.once('render-process-gone', drain);
+    contents.send('tessera:flush', token);
   });
+  flushingWindows.set(win, flushing);
+  return flushing;
+}
+
+function trackWrite<T>(sender: number, write: Promise<T>): Promise<T> {
+  const pending = pendingWrites.get(sender) ?? new Set<Promise<unknown>>();
+  pendingWrites.set(sender, pending);
+  pending.add(write);
+  const done = () => { pending.delete(write); if (!pending.size) pendingWrites.delete(sender); };
+  void write.then(done, done);
+  return write;
 }
 const watchers = new Map<string, () => void>();
 /** Paths of the last full listing per vault folder, handed to the next watcher that starts on it and then dropped. */
@@ -146,7 +182,6 @@ function createWindow(vaultId: string | null): BrowserWindow {
   win.on('close', (e) => {
     if (quitFlushed || flushedWindows.has(win)) return;
     e.preventDefault();
-    flushedWindows.add(win);
     void flushWindow(win).finally(() => !win.isDestroyed() && win.close());
   });
 
@@ -290,6 +325,7 @@ function registerIpc(): void {
 
   handle('fs:list-all', async (_e, id: string) => {
     const root = vaultOf(id).path;
+    await ops.cleanStaleConfigTemps(root);
     const entries = await ops.listAll(root);
     const listing = { at: Date.now(), paths: entries.map((e) => e.path) };
     recentListings.set(root, listing);
@@ -304,10 +340,10 @@ function registerIpc(): void {
     return ops.readTextMany(vaultOf(id).path, ps.map((p) => str(p, 'path')));
   });
   handle('fs:read-binary', (_e, id: string, p: string) => ops.readBinary(vaultOf(id).path, str(p, 'path')));
-  handle('fs:write-text', (_e, id: string, p: string, d: string) => ops.writeAtomic(vaultOf(id).path, str(p, 'path'), str(d, 'data')));
+  handle('fs:write-text', (e, id: string, p: string, d: string) => trackWrite(e.sender.id, ops.writeAtomic(vaultOf(id).path, str(p, 'path'), str(d, 'data'))));
   handle('fs:write-binary', (_e, id: string, p: string, d: Uint8Array) => {
     if (!(d instanceof Uint8Array)) throw new TypeError('data must be a Uint8Array');
-    return ops.writeAtomic(vaultOf(id).path, str(p, 'path'), d);
+    return trackWrite(_e.sender.id, ops.writeAtomic(vaultOf(id).path, str(p, 'path'), d));
   });
   handle('fs:mkdir', (_e, id: string, p: string) => ops.mkdir(vaultOf(id).path, str(p, 'path')));
   handle('fs:rename', (_e, id: string, a: string, b: string) => ops.rename(vaultOf(id).path, str(a, 'from'), str(b, 'to')));
@@ -469,12 +505,28 @@ app.on('activate', () => {
 app.on('before-quit', (e) => {
   if (!quitFlushed) {
     e.preventDefault();
-    quitFlushed = true;
-    void Promise.all(BrowserWindow.getAllWindows().map(flushWindow)).finally(() => app.quit());
+    // The deadline also covers writes started during teardown and never resets on repeated quit requests.
+    quitTimer ??= setTimeout(() => app.exit(0), FLUSH_TIMEOUT_MS);
+    quitting ??= Promise.all(BrowserWindow.getAllWindows().map(flushWindow)).then(async () => {
+      while (pendingWrites.size) await Promise.allSettled([...pendingWrites.values()].flatMap((writes) => [...writes]));
+      quitFlushed = true;
+      app.quit();
+    });
     return;
   }
   for (const stop of watchers.values()) stop();
   watchers.clear();
+});
+
+app.on('quit', () => clearTimeout(quitTimer));
+
+app.on('will-quit', (e) => {
+  if (!pendingWrites.size) return;
+  e.preventDefault();
+  // Window teardown can start IPC writes after the renderer acknowledges its flush.
+  exitDrain ??= (async () => {
+    while (pendingWrites.size) await Promise.allSettled([...pendingWrites.values()].flatMap((writes) => [...writes]));
+  })().finally(() => { exitDrain = undefined; app.quit(); });
 });
 
 void app.whenReady().then(() => {

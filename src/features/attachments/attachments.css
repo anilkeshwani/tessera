@@ -2,6 +2,7 @@
 
 :where(:root) {
   --att-row-height: 64px;
+  --att-possible-row-height: 96px;
   --att-thumbnail: 40px;
   --att-dialog-height: 24rem;
   --att-size-width: 5rem;

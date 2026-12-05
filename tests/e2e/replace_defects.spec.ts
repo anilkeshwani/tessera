@@ -11,6 +11,7 @@ async function start(page: Page, files: Record<string, string>, query = 'otter p
   await page.getByRole('textbox', { name: 'Search query', exact: true }).fill(query);
   await page.locator('[data-testid=replace-toggle]').click();
   await page.locator('[data-testid=replace-input]').fill('seal');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
 }
 
 const read = (page: Page, path: string) => page.evaluate((p) => window.__tessera!.vault.read(p), path);
@@ -57,6 +58,7 @@ test('failed regex workers show a message and word replace still works', async (
   await expect(page.getByText(/Regular expression replace is unavailable/)).toBeVisible();
   await expect(page.locator('[data-testid=replace-all]')).toBeDisabled();
   await page.getByRole('textbox', { name: 'Search query', exact: true }).fill('otter path:Review');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('[data-testid=replace-summary]')).toHaveText('1 match in 1 note');
   await page.locator('[data-testid=replace-match]').click();
   await expect.poll(() => read(page, 'Review/Survey.md')).toBe('seal');
@@ -69,6 +71,7 @@ test('replace terminates a regex worker that exceeds its production budget', asy
   await expect(page.locator('[data-testid=replace-left-out]')).toContainText('the regular expression took too long on (Slow)', { timeout: 15_000 });
   await expect(page.locator('[data-testid=replace-summary]')).toHaveText('2 matches in 1 note');
   await page.locator('[data-testid=replace-input]').fill('seal');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await page.locator('[data-testid=replace-all]').click();
   await page.locator('.modal-dialog button', { hasText: 'Replace all' }).click();
   await expect.poll(() => read(page, 'Review/Fast.md')).toBe('seal seal');
@@ -94,6 +97,7 @@ test('undo restores CRLF after saving, closing and reopening a note whose lines 
   // Opening a note closes the phone drawer that holds the search pane.
   if (await isMobile(page)) await reveal(page, 'search');
   await page.locator('[data-testid=replace-input]').fill('');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('[data-testid=replace-summary]')).toHaveText('2 matches in 1 note');
   await page.locator('[data-testid=replace-all]').click();
   await page.locator('.modal-dialog button', { hasText: 'Replace all' }).click();
@@ -114,6 +118,7 @@ test('skipped notes stay virtualized, readable and keyboard reachable across the
   test.setTimeout(90_000);
   const files = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`Review/Long ${i}.md`, `otter ${'a'.repeat(2048)}`]));
   await start(page, files, '/otter/ path:Review');
+  await expect(page.getByTestId('replace-summary')).toHaveText('Nothing to replace');
   const notice = page.locator('[data-testid=search-regex-skipped]');
   await expect(notice).toContainText('left out 80 notes');
   const summary = notice.locator('summary');

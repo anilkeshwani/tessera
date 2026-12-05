@@ -15,7 +15,7 @@ function purifierFor(win: Window): Purifier | null {
   if (purifiers.has(win)) return purifiers.get(win)!;
   let p: Purifier | null = DOMPurify(win as unknown as Window & typeof globalThis);
   try {
-    const probe = p.sanitize('<b>a</b><i onclick="x()">b</i><script>c</script>');
+    const probe = p.sanitize('<b>a</b><i>b</i><script>c</script>');
     if (!p.isSupported || probe !== '<b>a</b><i>b</i>') p = null;
   } catch {
     p = null;
@@ -84,9 +84,17 @@ function fallbackSanitize(html: string, doc: Document): DocumentFragment {
  * Sanitizes rendered HTML into a fragment owned by `doc`. Event handlers, scripts and styles are
  * removed; iframes keep only https sources; inputs other than checkboxes are dropped.
  */
-export function sanitizeToFragment(html: string, doc: Document = document): DocumentFragment {
+export function sanitizeToFragment(html: string, doc: Document = document, prepare?: (fragment: DocumentFragment) => void): DocumentFragment {
   const win = doc.defaultView ?? window;
   const purifier = purifierFor(win);
+  if (/\son\w+\s*=|<(?:img|audio|video|source)\b/i.test(html)) {
+    // Template contents stay inert while handlers and local resource URLs are removed.
+    const template = doc.createElement('template');
+    template.innerHTML = html;
+    for (const el of template.content.querySelectorAll('*')) for (const attr of [...el.attributes]) if (/^on/i.test(attr.name)) el.removeAttribute(attr.name);
+    prepare?.(template.content);
+    html = template.innerHTML;
+  }
   let frag = purifier ? purifier.sanitize(html, CONFIG) ?? doc.createDocumentFragment() : fallbackSanitize(html, doc);
   for (const f of frag.querySelectorAll('iframe')) {
     const src = f.getAttribute('src') ?? '';

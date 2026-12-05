@@ -53,6 +53,7 @@ async function openReplace(page: Page, query: string, replacement: string) {
   await page.evaluate(() => window.__tessera!.commands.execute('global-search:replace'));
   await page.locator('.sr-input-field').first().fill(query);
   await page.locator('[data-testid=replace-input]').fill(replacement);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
 }
 
 test.describe('replace at scale', () => {
@@ -93,14 +94,17 @@ test.describe('replace at scale', () => {
     await openReplace(page, 'otter path:Scale', 'seal');
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText('50,000 matches in 10,000 notes', { timeout: 300_000 });
     const listMs = Date.now() - t0;
-    // Typing in the Replace field while 50,000 rows are listed only repaints the visible rows.
+    // Editing the replacement disarms the preview without reading the vault.
     const typeStart = Date.now();
     await page.locator('[data-testid=replace-input]').pressSequentially('-x', { delay: 30 });
     const typeMs = Date.now() - typeStart;
+    await expect(page.getByTestId('replace-summary')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.getByTestId('replace-summary')).toHaveText('50,000 matches in 10,000 notes', { timeout: 300_000 });
     await page.locator('.rp-list').hover();
     for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 4000);
     expect(await page.locator('.rp-match').count()).toBeLessThan(200);
-    // Replace one match mid-list: the list keeps its place and its count while the search re-runs.
+    // A completed per-match replace clears the armed state too.
     const list = page.locator('.rp-list');
     await page.waitForTimeout(500);
     // Rendered rows include overscan outside the viewport, so pick one that is in view.
@@ -117,19 +121,15 @@ test.describe('replace at scale', () => {
     await target.hover();
     expect(top).toBeGreaterThan(10_000);
     await target.locator('[data-testid=replace-match]').click();
-    const seen = new Set<string>();
-    for (let i = 0; i < 20; i++) {
-      seen.add((await page.locator('[data-testid=replace-summary]').textContent())!);
-      await page.waitForTimeout(100);
-    }
-    expect([...seen].filter((x) => x && !/^4\d,\d{3} matches in 10,000 notes$/.test(x) && x !== '50,000 matches in 10,000 notes')).toEqual([]);
-    const after = await list.evaluate((el) => el.scrollTop);
-    console.log(`REPLACE_SCROLL before ${top} after ${after}`);
-    expect(Math.abs(after - top)).toBeLessThan(100);
+    await expect(page.getByTestId('replace-input')).toHaveValue('');
+    await expect(page.getByTestId('replace-summary')).toHaveCount(0);
     const gap = await stop();
     console.log(`REPLACE_SCALE list ${listMs} ms, two keystrokes ${typeMs} ms, longest stall ${Math.round(gap)} ms`);
     expect(gap).toBeLessThan(250);
 
+    await page.getByTestId('replace-input').fill('seal-x');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.getByTestId('replace-summary')).toHaveText('49,999 matches in 10,000 notes', { timeout: 300_000 });
     await page.locator('[data-testid=replace-all]').click();
     await page.locator('.modal-dialog button', { hasText: 'Replace all' }).click();
     await expect(page.locator('.rp-progress')).toBeVisible();

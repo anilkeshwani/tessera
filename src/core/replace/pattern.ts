@@ -10,14 +10,15 @@ import { findRegions, overlaps } from './regions';
  * terms only choose notes; the search engine applies them.
  */
 export type Needle =
-  | { kind: 'term'; value: string; phrase: boolean; cs: boolean; exact: boolean }
-  | { kind: 'regex'; source: string; cs: boolean };
+  | { kind: 'term'; value: string; phrase: boolean; cs: boolean; exact: boolean; wholeWord?: boolean }
+  | { kind: 'regex'; source: string; cs: boolean; wholeWord?: boolean };
 
 export type ReplaceQuery = { ok: true; needle: Needle } | { ok: false; reason: string };
 
 export interface QueryFlags {
   matchCase: boolean;
   matchAccents: boolean;
+  wholeWord?: boolean;
 }
 
 export const NO_NEEDLE = 'Add a word, a "phrase" or a /regular expression/ to replace. Operators such as path: and tag: only choose the notes.';
@@ -95,6 +96,7 @@ export function replaceQuery(query: string, flags: QueryFlags): ReplaceQuery {
   if (found.length > 1) return { ok: false, reason: MANY_NEEDLES };
   if (!found.length) return { ok: false, reason: NO_NEEDLE };
   const needle = found[0];
+  if (flags.wholeWord) needle.wholeWord = true;
   if (needle.kind === 'regex') {
     try {
       new RegExp(needle.source, 'gm');
@@ -134,6 +136,7 @@ function lowerSameLength(s: string): string {
 /** Every hit of `needle` in `text`, in order and never overlapping. Zero-length regex hits are skipped. */
 export function findOccurrences(text: string, needle: Needle): Occurrence[] {
   const out: Occurrence[] = [];
+  const boundary = (start: number, end: number) => !needle.wholeWord || (!/[\p{L}\p{N}\p{M}_]$/u.test(text.slice(Math.max(0, start - 2), start)) && !/^[\p{L}\p{N}\p{M}_]/u.test(text.slice(end, end + 2)));
   if (needle.kind === 'regex') {
     const re = new RegExp(needle.source, needle.cs ? 'gm' : 'gim');
     for (let m = re.exec(text); m; m = re.exec(text)) {
@@ -142,6 +145,7 @@ export function findOccurrences(text: string, needle: Needle): Occurrence[] {
         continue;
       }
       const o: Occurrence = { start: m.index, end: m.index + m[0].length };
+      if (!boundary(o.start, o.end)) continue;
       if (m.length > 1) o.groups = m.slice(1);
       if (m.groups) o.named = { ...m.groups };
       out.push(o);
@@ -176,6 +180,7 @@ export function findOccurrences(text: string, needle: Needle): Occurrence[] {
     // no source range of its own: replacing the whole character would also replace what it did not match.
     if (start !== toOriginal(f.patch, i, true) || end !== toOriginal(f.patch, i + word.length)) continue;
     if (out.length && start < out[out.length - 1].end) continue;
+    if (!boundary(start, end)) continue;
     out.push({ start, end });
     advance = word.length;
   }

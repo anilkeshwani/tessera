@@ -21,6 +21,8 @@ import { applyAppearance } from '@/ui/appearance';
 import { UiImpl } from '@/ui/primitives/ui';
 import { WorkspaceImpl } from '@/ui/workspace/workspace';
 
+declare const __SHELL__: 'web' | 'electron' | 'capacitor';
+
 declare global {
   interface Window {
     __tessera?: App;
@@ -146,16 +148,13 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
     if (ui.menuState()) return;
     commands.handleKeydown(e);
   };
-  const onUnload = () => {
-    void settings.flush();
-    void workspace.flush();
-  };
+  const onUnload = () => Promise.all([settings.flush(), workspace.flush()]);
   // Registered before the shell mounts, so a failure later in startup can still be torn down.
   teardowns.set(app, async () => {
     window.removeEventListener('keydown', onKeydown, true);
     keybindingsFile.dispose();
     commands.setPersister(null);
-    window.removeEventListener('pagehide', onUnload);
+    if (__SHELL__ !== 'electron') window.removeEventListener('pagehide', onUnload);
     for (const d of disposers.reverse()) {
       try {
         d();
@@ -163,7 +162,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
         console.error('feature teardown failed', err);
       }
     }
-    await Promise.all([settings.flush(), workspace.flush()]);
+    await onUnload();
     disposeRoot();
     workspace.dispose();
     try {
@@ -210,7 +209,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
       });
   }, 0);
 
-  window.addEventListener('pagehide', onUnload);
+  if (__SHELL__ !== 'electron') window.addEventListener('pagehide', onUnload);
 
   window.__tessera = app;
   return app;

@@ -1,4 +1,4 @@
-import { createSignal, type Accessor } from 'solid-js';
+import { batch, createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import type { SearchSort } from '@/core/search/types';
 import { pushHistory } from './searchLogic';
@@ -28,6 +28,11 @@ export interface SearchPaneState {
   setReplaceOpen(v: boolean): void;
   replacement: Accessor<string>;
   setReplacement(v: string): void;
+  preview: Accessor<boolean>;
+  requestPreview(): void;
+  clearPreview(): void;
+  wholeWord: Accessor<boolean>;
+  setWholeWord(v: boolean): void;
   /** Replacements take the case of the text they replace. Off by default. */
   preserveCase: Accessor<boolean>;
   setPreserveCase(v: boolean): void;
@@ -73,6 +78,9 @@ export function searchState(app: App): SearchPaneState {
   const [focusRequested, setFocusRequested] = createSignal(0);
   const [replaceOpen, setReplaceOpen] = createSignal(false);
   const [replacement, setReplacement] = createSignal('');
+  const [preview, setPreview] = createSignal(false);
+  const [wholeWord, setWholeWord] = createSignal(false);
+  const disarm = (change: () => void) => batch(() => { setPreview(false); change(); });
   const [preserveCase, setPreserveCase] = createSignal(saved.preserveCase ?? false);
   const [skipCode, setSkipCode] = createSignal(saved.skipCode ?? true);
   const [skipLinks, setSkipLinks] = createSignal(saved.skipLinks ?? true);
@@ -84,11 +92,11 @@ export function searchState(app: App): SearchPaneState {
     } satisfies Saved);
   st = {
     query,
-    setQuery,
+    setQuery: (q) => disarm(() => setQuery(q)),
     matchCase,
-    setMatchCase: (v) => (setMatchCase(v), persist()),
+    setMatchCase: (v) => disarm(() => (setMatchCase(v), persist())),
     matchAccents,
-    setMatchAccents: (v) => (setMatchAccents(v), persist()),
+    setMatchAccents: (v) => disarm(() => (setMatchAccents(v), persist())),
     collapse,
     setCollapse: (v) => (setCollapse(v), persist()),
     context,
@@ -107,15 +115,20 @@ export function searchState(app: App): SearchPaneState {
     focusRequested,
     requestFocus: () => setFocusRequested((n) => n + 1),
     replaceOpen,
-    setReplaceOpen,
+    setReplaceOpen: (v) => disarm(() => setReplaceOpen(v)),
     replacement,
-    setReplacement,
+    setReplacement: (v) => disarm(() => setReplacement(v)),
+    preview,
+    requestPreview: () => { if (replaceOpen() && query().trim()) setPreview(true); },
+    clearPreview: () => setPreview(false),
+    wholeWord,
+    setWholeWord: (v) => disarm(() => setWholeWord(v)),
     preserveCase,
-    setPreserveCase: (v) => (setPreserveCase(v), persist()),
+    setPreserveCase: (v) => disarm(() => (setPreserveCase(v), persist())),
     skipCode,
-    setSkipCode: (v) => (setSkipCode(v), persist()),
+    setSkipCode: (v) => disarm(() => (setSkipCode(v), persist())),
     skipLinks,
-    setSkipLinks: (v) => (setSkipLinks(v), persist()),
+    setSkipLinks: (v) => disarm(() => (setSkipLinks(v), persist())),
     replaceFocusRequested,
     requestReplaceFocus: () => setReplaceFocusRequested((n) => n + 1),
   };

@@ -5,7 +5,7 @@ import { configurationStamp, excludedAttachment, scanAttachments, type Attachmen
 
 export interface TrashReceipt { path: string; recovery: string }
 export interface AttachmentActionResult { completed: string[]; skipped: string[]; failed: string[]; receipts: TrashReceipt[] }
-export interface AttachmentActionOptions extends ScanOptions { mutationProgress?: (done: number, total: number) => void }
+export interface AttachmentActionOptions extends ScanOptions { mutationProgress?: (done: number, total: number) => void; possible?: string[] }
 
 export function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
@@ -16,10 +16,11 @@ export function formatBytes(size: number): string {
 
 export async function trashAttachments(app: App, entries: VaultEntry[], options: AttachmentActionOptions = {}): Promise<AttachmentActionResult> {
   entries = entries.map((entry) => ({ ...entry, stat: { ...entry.stat } }));
+  const explicit = new Set(options.possible);
   const result: AttachmentActionResult = { completed: [], skipped: [], failed: [], receipts: [] };
   if (!entries.length || !await app.ui.confirm({
-    title: 'Delete unused attachments',
-    message: `Move ${entries.length} attachment${entries.length === 1 ? '' : 's'} (${formatBytes(entries.reduce((n, e) => n + e.stat.size, 0))}) to ${app.settings.store.files.trash === 'system' && app.fs.systemTrash ? 'system trash' : 'vault recovery'}? Each file is checked again before deletion.`,
+    title: explicit.size ? 'Delete possibly referenced attachments' : 'Delete unused attachments',
+    message: `Move ${entries.length} attachment${entries.length === 1 ? '' : 's'} (${formatBytes(entries.reduce((n, e) => n + e.stat.size, 0))}) to ${app.settings.store.files.trash === 'system' && app.fs.systemTrash ? 'system trash' : 'vault recovery'}? Each file is checked again before deletion.${explicit.size ? ' The selected files may be referenced by broken links. Deleting them can remove the intended link targets.' : ''}`,
     confirmLabel: 'Delete attachments', danger: true,
   })) return result;
   let revision = 0;
@@ -35,6 +36,7 @@ export async function trashAttachments(app: App, entries: VaultEntry[], options:
   };
   let checked = -1;
   let snapshot: AttachmentScan | undefined;
+  let possible = new Set<string>();
   let open = buffers();
   try {
     for (const entry of entries) {
@@ -43,6 +45,7 @@ export async function trashAttachments(app: App, entries: VaultEntry[], options:
         const before = revision;
         open = buffers();
         snapshot = await scanAttachments(app, options);
+        possible = new Set(snapshot.possible.map(({ entry }) => entry.path));
         if (before !== revision || changedBuffers(open)) {
           result.skipped.push(...entries.slice(result.completed.length + result.skipped.length + result.failed.length).map((e) => e.path));
           break;
@@ -52,7 +55,7 @@ export async function trashAttachments(app: App, entries: VaultEntry[], options:
       const stat = await app.fs.stat(entry.path);
       const configuration = await configurationStamp(app);
       if (configuration !== snapshot!.configuration) { checked = -1; result.skipped.push(entry.path); continue; }
-      if (checked !== revision || changedBuffers(open) || !stat || stat.type !== 'file' || stat.size !== entry.stat.size || stat.mtime !== entry.stat.mtime || snapshot!.errors.length || snapshot!.references.has(entry.path) || excludedAttachment(app, entry.path)) {
+      if (checked !== revision || changedBuffers(open) || !stat || stat.type !== 'file' || stat.size !== entry.stat.size || stat.mtime !== entry.stat.mtime || snapshot!.errors.length || snapshot!.references.has(entry.path) || (possible.has(entry.path) && !explicit.has(entry.path)) || excludedAttachment(app, entry.path)) {
         result.skipped.push(entry.path);
         continue;
       }

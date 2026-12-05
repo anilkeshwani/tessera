@@ -26,8 +26,10 @@ async function setup(page: Page) {
 async function openReplace(page: Page, query: string, replacement: string) {
   await page.locator('.sr-input-field').first().fill(query);
   if (!(await page.locator('[data-testid=replace-input]').count())) await page.locator('[data-testid=replace-toggle]').click();
+  await page.locator('[data-testid=replace-input]').focus();
   await expect(page.locator('[data-testid=replace-input]')).toBeFocused();
   await page.locator('[data-testid=replace-input]').fill(replacement);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
 }
 
 test.describe('search and replace', () => {
@@ -48,7 +50,7 @@ test.describe('search and replace', () => {
     await second.hover();
     await second.locator('[data-testid=dismiss-match]').click();
     await expect(summary).toHaveText('5 matches in 3 notes');
-    await expect(page.locator('.rp-notes')).toContainText('1 match dismissed');
+    await expect(page.locator('.rp-notes').filter({ hasText: '1 match dismissed' })).toBeVisible();
     for (const scheme of ['light', 'dark'] as const) {
       await setTheme(page, scheme);
       await page.waitForTimeout(200);
@@ -75,13 +77,10 @@ test.describe('search and replace', () => {
     expect(await read(page, 'Reef/Otter log.md')).toBe('Log: seal seen at dawn.\nSecond otter at dusk.\n');
     expect(await read(page, 'Shore/Kelp.md')).toBe('Kelp forest with an seal.');
     expect(await read(page, 'Shore/Notes.md')).toBe(NOTES['Shore/Notes.md']);
-    // The dismissed match stays out until restored.
-    await expect(summary).toHaveText('Nothing to replace', { timeout: 10_000 });
-    await expect(page.locator('.rp-notes')).toContainText('1 match dismissed');
-    await page.screenshot({ path: `${SHOTS}/replace_after.png` });
-    await page.locator('[data-testid=replace-restore]').click();
+    await expect(page.getByTestId('replace-summary')).toHaveCount(0);
+    await expect(page.getByTestId('replace-input')).toHaveValue('');
+    await openReplace(page, 'otter', 'seal');
     await expect(summary).toHaveText('1 match in 1 note');
-    await expect(page.locator('.rp-match .rp-old')).toHaveText('otter');
 
     await page.locator('[data-testid=replace-undo]').click();
     for (const [p, t] of Object.entries(NOTES)) await expect.poll(() => read(page, p)).toBe(t);
@@ -112,6 +111,7 @@ test.describe('search and replace', () => {
     await expect(page.locator('.rp-file', { hasText: 'Slow' })).toHaveCount(0);
     // The field still takes typing while the worker gives up on the slow note.
     await page.locator('[data-testid=replace-input]').fill('yy');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('.rp-match .rp-new').first()).toHaveText('yy');
     expect(await page.evaluate(() => (window as unknown as { __gap: number }).__gap)).toBeLessThan(200);
     await page.locator('[data-testid=replace-all]').click();
@@ -131,7 +131,7 @@ test.describe('search and replace', () => {
     await page.locator('[data-testid=replace-all]').click();
     await page.locator('.modal-dialog button', { hasText: 'Replace all' }).click();
     await expect(page.locator('[data-testid=replace-banner]')).toContainText('Replaced 5 matches in 3 notes', { timeout: 10_000 });
-    await page.locator('[data-testid=replace-restore]').click();
+    await openReplace(page, 'otter', 'seal');
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText('1 match in 1 note');
     // The note changes on disk behind the preview's back, then its listed match is replaced.
     await page.evaluate(() => window.__tessera!.vault.fs.writeText('Reef/Otter log.md', 'Log: seal seen at dawn.\nSecond ottar at dusk.\n'));
@@ -174,19 +174,25 @@ test.describe('search and replace', () => {
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('[data-testid=replace-input]')).toBeFocused();
     await page.keyboard.type('$1 seal');
+    await page.keyboard.press('Enter');
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText('4 matches in 3 notes', { timeout: 10_000 });
     await expect(page.locator('.rp-match .rp-new').first()).toHaveText(/^\w+ seal$/);
 
-    // Enter moves into the list; the first row is a note, the second its first match.
-    await page.keyboard.press('Enter');
+    // ArrowDown moves into the list; the first row is a note, the second its first match.
+    await page.keyboard.press('ArrowDown');
     const list = page.locator('.rp-list');
     await expect(list).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('.rp-match.is-selected')).toHaveAttribute('aria-label', /becomes/);
     await page.keyboard.press('Shift+Enter');
+    await expect(page.getByTestId('replace-input')).toHaveValue('');
+    await page.getByTestId('replace-input').fill('$1 seal');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText(/^3 matches in [23] notes$/, { timeout: 10_000 });
     await expect(page.locator('[data-testid=replace-announce]')).toContainText('Replaced 1 match');
-    await expect(list).toBeFocused();
+    await page.getByTestId('replace-input').focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
     const changedNotes = async () => {
       let n = 0;
       for (const [p, t] of Object.entries(NOTES)) if ((await read(page, p)) !== t) n++;
@@ -203,10 +209,11 @@ test.describe('search and replace', () => {
     await expect(page.locator('.rp-file.is-selected')).toHaveCount(1);
     await page.keyboard.press('Shift+Enter');
     await expect(page.locator('[data-testid=replace-announce]')).toContainText('Replaced', { timeout: 10_000 });
-    // Escape returns to the Replace field.
-    await page.locator('.rp-list').focus();
+    // Escape in an empty Replace field returns focus to the query.
+    await expect(page.getByTestId('replace-input')).toHaveValue('');
+    await page.getByTestId('replace-input').focus();
     await page.keyboard.press('Escape');
-    await expect(page.locator('[data-testid=replace-input]')).toBeFocused();
+    await expect(page.locator('.sr-input-field').first()).toBeFocused();
     expect(await read(page, 'Shore/Notes.md')).toBe(NOTES['Shore/Notes.md']);
   });
 
@@ -215,12 +222,15 @@ test.describe('search and replace', () => {
     await openReplace(page, 'otter dove', 'x');
     await expect(page.locator('[data-testid=replace-why]')).toContainText('one word, "phrase" or /regular expression/');
     await page.locator('.sr-input-field').first().fill('otter path:Reef');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText('5 matches in 2 notes', { timeout: 10_000 });
     await page.locator('[data-testid=replace-left-out] button', { hasText: 'include code' }).click();
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText('7 matches in 2 notes');
     await expect(page.locator('.sr-replace button[aria-label="Skip code"]')).toHaveAttribute('aria-pressed', 'false');
     await page.locator('.sr-replace button[aria-label="Skip code"]').click();
     await page.locator('.sr-replace button[aria-label="Skip link targets"]').click();
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('[data-testid=replace-summary]')).toHaveText('6 matches in 2 notes');
     await expect(page.locator('.rp-match .rp-link-icon')).toHaveCount(1);
     await page.locator('[data-testid=replace-all]').click();

@@ -11,7 +11,9 @@ import { renderEmbed } from './embed';
 import type { RenderEnv } from './env';
 import { DetectionCache, highlightCode } from './highlight';
 import { hydrateIcons, lucideIcon } from './icons';
-import { watchImageErrors } from './images';
+import { brokenImagePlaceholder, watchImageErrors } from './images';
+import { hrefToLinktext } from './plugins/links';
+import { isExternalUrl } from '@/editor/syntax/patterns';
 import { getMarkdownIt } from './markdown';
 import { renderMath } from './math';
 import { renderMermaid } from './mermaid';
@@ -314,6 +316,22 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const deferCode = opts.visibleCodeOnly && detection && !isStatic && typeof IntersectionObserver !== 'undefined';
 
   const hydrate = (el: HTMLElement): void => {
+    for (const resource of el.querySelectorAll<HTMLElement>('[data-vault-src]')) {
+      const src = resource.dataset.vaultSrc!;
+      delete resource.dataset.vaultSrc;
+      const target = app.metadata.resolve(hrefToLinktext(src).split('#')[0], sourcePath);
+      if (!target) {
+        resource.replaceWith(brokenImagePlaceholder(doc, src, resource.getAttribute('alt') ?? ''));
+        continue;
+      }
+      track(app.vault.resourceUrl(target).then((url) => {
+        const release = () => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); };
+        if (disposed) release();
+        else { cleanups.push(release); resource.setAttribute('src', url); }
+      }), () => {
+        if (!disposed) resource.replaceWith(brokenImagePlaceholder(doc, src, resource.getAttribute('alt') ?? ''));
+      });
+    }
     for (const table of el.querySelectorAll<HTMLElement>('.md-table-host')) {
       const a = Number(table.dataset.tableStart), b = Number(table.dataset.tableEnd);
       const source = text.slice(starts[a], starts[b] ?? text.length).replace(/\r?\n$/, '');
@@ -378,7 +396,14 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const fillSection = (i: number, el: HTMLElement): void => {
     const s = sections[i];
     rendered[i] = true;
-    el.append(sanitizeToFragment(md.renderer.render(s.tokens ?? tokens.slice(s.start, s.end), md.options, env), doc));
+    el.append(sanitizeToFragment(md.renderer.render(s.tokens ?? tokens.slice(s.start, s.end), md.options, env), doc, (fragment) => {
+      for (const resource of fragment.querySelectorAll('[src]')) {
+        const src = resource.getAttribute('src')!;
+        if (!src || isExternalUrl(src) || /^(?:data|blob):/i.test(src)) continue;
+        resource.removeAttribute('src');
+        resource.setAttribute('data-vault-src', src);
+      }
+    }));
     if (!el.firstChild) el.classList.add('is-empty');
     hydrate(el);
   };

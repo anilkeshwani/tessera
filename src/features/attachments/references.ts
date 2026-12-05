@@ -1,6 +1,6 @@
 import { parseDocument } from 'yaml';
 
-export interface SourceReferences { paths: string[]; formulas?: Record<string, string>[]; error?: string }
+export interface SourceReferences { paths: string[]; bases?: string[]; warning?: string; error?: string }
 
 export function* strings(value: unknown): Generator<string> {
   const stack = [value];
@@ -55,26 +55,45 @@ export function rawLinkTargets(text: string): string[] {
   return out;
 }
 
-function dataTargets(text: string, formulas?: Record<string, string>[]): string[] {
+function dataTargets(text: string, bases?: string[]): string[] {
   const doc = parseDocument(text);
   if (doc.errors.length) throw new Error('Could not parse database references.');
   const data = doc.toJS({ maxAliasCount: 100 });
-  if (formulas && data?.formulas && typeof data.formulas === 'object') {
-    const expressions = Object.fromEntries(Object.entries(data.formulas).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-    if (Object.keys(expressions).length) formulas.push(expressions);
-  }
-  const out = [...strings(data)];
-  for (const value of [...out, text]) {
+  if (bases && data?.formulas) bases.push(text);
+  const literals = bases && data?.formulas ? {
+    ...data, formulas: undefined, filters: undefined,
+    views: Array.isArray(data.views) ? data.views.map((view: unknown) => view && typeof view === 'object' ? { ...view, filters: undefined } : view) : data.views,
+  } : data;
+  const out = [...strings(literals)];
+  for (const value of [...out]) {
     out.push(...rawLinkTargets(value));
     for (const m of value.matchAll(/["'`]([^"'`\n]+)["'`]/g)) out.push(m[1]);
   }
   return out;
 }
 
+function frontmatterTextTargets(text: string): string[] {
+  const paths = rawLinkTargets(text);
+  for (const line of text.split(/\r?\n/)) {
+    const value = line.replace(/^\s*(?:[^:]+:\s*|-\s*)/, '').trim();
+    paths.push(value);
+    for (const match of value.matchAll(/[^\s"'`\[\]{},:]+\.[\p{L}\p{N}]+/gu)) paths.push(match[0]);
+    for (const part of value.split(/[,\[\]{}"'`]/)) {
+      const candidate = part.trim().replace(/\s+#.*$/, '');
+      if (candidate) paths.push(candidate);
+    }
+  }
+  return paths;
+}
+
 export function sourceReferences(text: string, kind: 'markdown' | 'canvas' | 'database' | 'css'): SourceReferences {
   try {
-    const paths = rawLinkTargets(text);
-    const formulas: Record<string, string>[] = [];
+    const bases: string[] = [];
+    const blocks = kind === 'markdown' ? [...text.matchAll(/^\s*(`{3,}|~{3,})\s*base\s*\r?\n([\s\S]*?)^\s*\1\s*$/gm)] : [];
+    let prose = text;
+    for (const block of [...blocks].reverse()) prose = prose.slice(0, block.index) + prose.slice(block.index! + block[0].length);
+    const paths = kind === 'database' ? [] : rawLinkTargets(prose);
+    let warning: string | undefined;
     if (kind === 'canvas') {
       const data: unknown = JSON.parse(text);
       if (!data || typeof data !== 'object' || !Array.isArray((data as { nodes?: unknown }).nodes)) throw new Error('Invalid canvas.');
@@ -85,7 +104,7 @@ export function sourceReferences(text: string, kind: 'markdown' | 'canvas' | 'da
         }
         if (node.type === 'group' && typeof node.background === 'string') paths.push(node.background);
       }
-    } else if (kind === 'database') paths.push(...dataTargets(text, formulas));
+    } else if (kind === 'database') paths.push(...dataTargets(text, bases));
     else if (kind === 'css') {
       for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)|@import\s+["']([^"']+)["']/gi)) {
         paths.push((m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/\\(?:([0-9a-f]{1,6})\s?|([\s\S]))/gi, (_, hex: string, char: string) => {
@@ -95,10 +114,16 @@ export function sourceReferences(text: string, kind: 'markdown' | 'canvas' | 'da
       }
     } else {
       const fm = text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)\s*(?:\r?\n|$)/);
-      if (fm) paths.push(...dataTargets(fm[1]));
-      for (const m of text.matchAll(/^\s*(`{3,}|~{3,})\s*base\s*\r?\n([\s\S]*?)^\s*\1\s*$/gm)) paths.push(...dataTargets(m[2], formulas));
+      if (fm) {
+        try { paths.push(...dataTargets(fm[1])); }
+        catch {
+          paths.push(...frontmatterTextTargets(fm[1]));
+          warning = 'Invalid note frontmatter. Checked its text for attachment references.';
+        }
+      }
+      for (const block of blocks) paths.push(...dataTargets(block[2], bases));
     }
-    return { paths: [...new Set(paths)], ...(formulas.length ? { formulas } : {}) };
+    return { paths: [...new Set(paths)], ...(bases.length ? { bases } : {}), ...(warning ? { warning } : {}) };
   } catch (error) {
     return { paths: [], error: error instanceof Error ? error.message : String(error) };
   }

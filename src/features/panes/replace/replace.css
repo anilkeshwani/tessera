@@ -22,6 +22,9 @@
   flex-direction: column;
 }
 
+.rp.is-idle { flex: none; }
+.rp > p { margin: 0; }
+
 .rp-bar {
   gap: var(--space-1);
 }
@@ -412,3 +415,5 @@
 .is-mobile .rp-search-skipped summary {
   min-height: var(--space-10);
 }
+.sr-replace-actions { flex-wrap: wrap; height: auto; padding: var(--space-1) 0; gap: var(--space-1); }
+.sr-replace-actions .btn[aria-pressed="true"] { color: var(--text-accent); background: var(--row-active); }

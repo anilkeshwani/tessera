@@ -126,6 +126,7 @@ for (const scheme of ['light', 'dark'] as const) for (const skin of ['', 'builti
     await expect(page.locator('.sr-snip-hit').first()).toHaveText('tide');
     await page.evaluate(() => window.__tessera!.commands.execute('global-search:replace'));
     await page.locator('[data-testid=replace-input]').fill('tidal');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('.rp-pre-text').first()).toBeVisible();
     const boundary = await page.locator('.rp-pre-text').evaluateAll(elements => {
       const el = elements.find(el => el.textContent === 'The ')!;
@@ -139,6 +140,7 @@ for (const scheme of ['light', 'dark'] as const) for (const skin of ['', 'builti
     expect(Math.abs(boundary.right - boundary.edge)).toBeLessThanOrEqual(2);
     await shot(page, info, 'replace-whitespace');
     await search.fill('boundaryhit');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('.rp-pre-text')).toHaveCount(2);
     for (const context of await page.locator('.rp-pre-text').all()) {
       const edge = await context.evaluate(el => {

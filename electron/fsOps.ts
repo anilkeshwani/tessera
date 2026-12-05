@@ -6,6 +6,20 @@ import { relativeInside, resolveInside } from './pathGuards';
 
 const STAT_CONCURRENCY = 64;
 const READ_CONCURRENCY = 32;
+const PROCESS_STARTED = Date.now() - process.uptime() * 1000;
+const writes = new Map<string, Promise<FileStat>>();
+
+export async function cleanStaleConfigTemps(root: string, before = PROCESS_STARTED): Promise<void> {
+  const folder = resolveInside(root, '.tessera');
+  const stat = await fs.promises.lstat(folder).catch(() => null);
+  if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
+  for (const entry of await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isFile() || !/^\..+\.tessera-tmp-[a-f0-9]{8}$/.test(entry.name)) continue;
+    const file = path.join(folder, entry.name);
+    const current = await fs.promises.lstat(file).catch(() => null);
+    if (current?.isFile() && current.mtimeMs < before && current.ctimeMs < before) await fs.promises.unlink(file).catch(() => {});
+  }
+}
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
@@ -171,7 +185,17 @@ export async function readTextMany(root: string, rels: string[]): Promise<(strin
 }
 
 /** Writes via a dot-prefixed temp file in the same folder, then renames over the target. */
-export async function writeAtomic(root: string, rel: string, data: string | Uint8Array): Promise<FileStat> {
+export function writeAtomic(root: string, rel: string, data: string | Uint8Array): Promise<FileStat> {
+  const key = path.resolve(root, rel);
+  const previous = writes.get(key);
+  const next = previous ? previous.catch(() => {}).then(() => writeAtomicNow(root, rel, data)) : writeAtomicNow(root, rel, data);
+  writes.set(key, next);
+  const done = () => { if (writes.get(key) === next) writes.delete(key); };
+  void next.then(done, done);
+  return next;
+}
+
+async function writeAtomicNow(root: string, rel: string, data: string | Uint8Array): Promise<FileStat> {
   if (resolveInside(root, rel) === path.resolve(root)) throw new Error('EISDIR: vault root');
   // A symlinked note keeps its link: the write goes to the real file, which must be inside the vault.
   const abs = await resolveReal(root, rel);
