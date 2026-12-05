@@ -22,6 +22,25 @@ Both rebase resolutions preserve the intended behavior. `Menu.tsx` retains `menu
 
 The standalone comparison spec uses the existing `tables_perf.spec.ts` measurement protocol. It waits 1,200 ms after opening the table and 200 ms after focusing the cell. The reported median is sorted sample 30 and p90 is sample 54, both with zero-based indexing.
 
+## Ten alternating pairs
+
+All 20 trials pass their source-edit and virtualization assertions. Every pair improves both median and p90 typing cost in both locations. Each entry below is median / p90 in milliseconds, rounded to one decimal place.
+
+| Pair | Main near | Repaired near | Main cell | Repaired cell |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2.6 / 3.3 | 0.4 / 0.8 | 3.3 / 4.0 | 0.9 / 1.5 |
+| 2 | 2.8 / 3.5 | 0.4 / 0.8 | 2.8 / 3.5 | 0.8 / 1.4 |
+| 3 | 2.4 / 3.1 | 0.4 / 0.9 | 2.9 / 3.5 | 0.9 / 1.5 |
+| 4 | 2.3 / 3.3 | 0.5 / 1.1 | 2.8 / 3.7 | 0.9 / 1.6 |
+| 5 | 2.2 / 3.6 | 0.5 / 1.0 | 2.8 / 3.7 | 0.8 / 1.3 |
+| 6 | 2.4 / 3.2 | 0.4 / 1.0 | 2.9 / 3.4 | 0.8 / 1.6 |
+| 7 | 2.6 / 3.2 | 0.4 / 0.7 | 3.1 / 4.0 | 0.8 / 1.3 |
+| 8 | 2.6 / 3.4 | 0.4 / 1.0 | 3.1 / 3.8 | 0.9 / 1.6 |
+| 9 | 2.8 / 3.4 | 0.4 / 1.1 | 3.4 / 3.9 | 0.9 / 1.5 |
+| 10 | 2.6 / 3.2 | 0.4 / 0.7 | 3.0 / 3.7 | 0.8 / 1.3 |
+
+The median of the ten run medians falls from 2.60 to 0.40 ms near the table (84.6%) and from 2.95 to 0.85 ms inside a cell (71.2%). The maximum individual sample across the repaired trials is 4.0 ms near the table and 3.7 ms inside a cell. These results establish the improvement for this synthetic typing workload and measurement protocol.
+
 ## Bundle size
 
 `scripts/check_bundle_budget.mjs` reports the following startup JavaScript sizes. Every build passes the 345,000-byte raw and 115,000-byte gzip limits.
@@ -60,3 +79,8 @@ The opening spec passes its virtualization assertion. These measurements record 
 | 60 rows | 71.8 | 80.7 | 122 |
 | 100 rows | 50.9 | 56.9 | 32 |
 | 200 rows | 56.5 | 68.8 | 32 |
+
+## Unverified checks
+
+- Three file-watcher unit tests are skipped under the sandbox: two in `fs_electron_ops.test.ts` and one in `git_backend.test.ts`.
+- The mobile browser project is outside this desktop validation run.
