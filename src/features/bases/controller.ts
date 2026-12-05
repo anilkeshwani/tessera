@@ -10,6 +10,7 @@ import { createVaultSource } from './vaultSource';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import { comparePaths, formatPath, parsePath } from '@/core/metadata/propertyPath';
 import { tesseraOptions } from './viewOptions';
+import { createEditHistory } from './editHistory';
 
 export interface BaseControllerOptions {
   app: App;
@@ -24,6 +25,7 @@ export interface BaseControllerOptions {
 }
 
 export interface BaseController {
+  history: ReturnType<typeof createEditHistory>;
   def: Accessor<BaseDefinition>;
   viewIndex: Accessor<number>;
   view: Accessor<ViewDef | undefined>;
@@ -84,6 +86,8 @@ function debounce(fn: () => void, ms: number): { run(): void; flush(): void; can
 /** Loads a base, keeps its result live against the metadata cache and writes view edits back. Call inside a component. */
 export function createBaseController(opts: BaseControllerOptions): BaseController {
   const { app } = opts;
+  const history = createEditHistory(app);
+  onCleanup(history.dispose);
   const [def, setDef] = createSignal<BaseDefinition>(emptyBase(), { equals: false });
   const [viewIndex, setViewIndexRaw] = createSignal(0);
   const [result, setResult] = createSignal<EvalResult | null>(null);
@@ -94,6 +98,8 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   let disposed = false;
   let viewChosen = false;
   const pathOf = (): string | undefined => (typeof opts.path === 'function' ? opts.path() : opts.path);
+  // A tab can change its path before cleanup flushes this database's pending save.
+  let writePath = pathOf();
 
   const evaluate = () => {
     if (disposed) return;
@@ -109,7 +115,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   const evalDebounced = debounce(evaluate, 200);
 
   const write = debounce(() => {
-    const path = pathOf();
+    const path = writePath;
     if (!path || !writable()) return;
     const text = serializeBase(def(), lastText);
     if (text === lastText) return;
@@ -160,7 +166,10 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     app.metadata.on('resolved', () => evalDebounced.run()),
     app.vault.on('create', () => evalDebounced.run()),
     app.vault.on('delete', () => evalDebounced.run()),
-    app.vault.on('rename', () => evalDebounced.run()),
+    app.vault.on('rename', (entry, oldPath) => {
+      if (writePath === oldPath) writePath = entry.path;
+      evalDebounced.run();
+    }),
     propertyTypes(app).subscribe(() => evalDebounced.run()),
   ];
   onCleanup(() => {
@@ -172,6 +181,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
 
   const edit = (mutate: (d: BaseDefinition) => void) => {
     if (!writable()) return;
+    writePath = pathOf();
     const next = structuredClone(def());
     mutate(next);
     setDef(next);
@@ -180,6 +190,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   };
 
   const controller: BaseController = {
+    history,
     def,
     viewIndex,
     view: () => def().views[Math.min(viewIndex(), def().views.length - 1)],

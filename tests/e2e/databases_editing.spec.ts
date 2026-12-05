@@ -119,7 +119,7 @@ test.describe('database inline editing', () => {
   });
 
   test('the title cell renames the file', async ({ app: page }) => {
-    await cell(page, 'Quoted', 'file.name').click();
+    await cell(page, 'Quoted', 'file.name').click({ position: { x: 4, y: 4 } });
     await page.keyboard.press('Enter');
     await page.locator('.bs-editor.is-title').fill('Quoted renamed');
     await page.locator('.bs-editor.is-title').press('Enter');

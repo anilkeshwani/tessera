@@ -63,7 +63,7 @@
 .pp-collapsed .pp-body-inner, .pp-transitioning .pp-body-inner { overflow: clip; }
 .pp-margin .pp-header { cursor: default; opacity: 1; }
 .pp-margin .pp-header > svg { display: none; }
-.pp-date-display { text-align: start; cursor: pointer; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pp-date-display { display: block; white-space: normal; text-align: start; cursor: pointer; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .pp-date-display:disabled { opacity: 1; cursor: default; }
 .pp-date-display:focus-visible { outline: var(--focus-ring-width) solid var(--accent); }
 .pr-date-preview { max-width: var(--pr-date-preview-width); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--font-size-ui-small); }
@@ -82,6 +82,7 @@
   border-bottom: var(--props-row-rule);
 }
 .pp-row:hover { background: var(--bg-hover); }
+.pp-row:has(.pp-date-display) { align-items: start; }
 /* Too narrow for a name and a value side by side: the value drops under the name. A wrapping flex
    row does this whatever columns a skin sets and whether it hides the icon. Group headers keep
    their meta cell beside the name, and the margin layout sets its own columns. */

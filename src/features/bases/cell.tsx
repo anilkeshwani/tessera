@@ -4,6 +4,7 @@ import { Icon } from '@/ui/primitives';
 import { sanitizeHtml } from './sanitize';
 import { Duration, FileValue, isSafeExternalUrl, LinkValue, Special, toStr, typeOf, type Value } from './engine';
 import { formatNumber, type ChipColor, type ColumnType, type NumberFormat } from './viewOptions';
+import { openRow, rowOpenTarget } from './rowOpen';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 
@@ -89,7 +90,7 @@ export function Chip(props: { label: JSX.Element; color: ChipColor; onRemove?: (
   );
 }
 
-function LinkChip(props: { link: LinkValue; app: App; sourcePath: string }) {
+function LinkChip(props: { link: LinkValue; app: App; sourcePath: string; rowPath?: string; peek?: (path: string) => void }) {
   const l = props.link;
   if (l.isUrl && isSafeExternalUrl(l.target)) {
     return (
@@ -106,7 +107,9 @@ function LinkChip(props: { link: LinkValue; app: App; sourcePath: string }) {
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (l.resolved) openPath(props.app, l.resolved, e);
+        const resolved = l.resolved ?? resolveTarget(props.app, l.target, props.sourcePath);
+        if (resolved === props.rowPath && props.peek) openRow(props.app, resolved!, rowOpenTarget(e), props.peek);
+        else if (l.resolved) openPath(props.app, l.resolved, e);
         else void props.app.workspace.openLink(l.target + l.subpath, props.sourcePath);
       }}
     >
@@ -131,6 +134,8 @@ export interface ValueViewProps {
   value: Value;
   app: App;
   sourcePath: string;
+  rowPath?: string;
+  peek?: (path: string) => void;
   /** Display type of the column, when known. Changes how strings, lists and numbers render. */
   type?: ColumnType;
   numberFormat?: NumberFormat;
@@ -151,8 +156,8 @@ export function CellValue(props: ValueViewProps): JSX.Element {
             <Show when={val === true}><Icon name="check" size={12} strokeWidth={3} /></Show>
           </span>
         );
-      case 'link': return <LinkChip link={val as LinkValue} app={props.app} sourcePath={props.sourcePath} />;
-      case 'file': return <LinkChip link={(val as FileValue).asLink()} app={props.app} sourcePath={props.sourcePath} />;
+      case 'link': return <LinkChip link={val as LinkValue} app={props.app} sourcePath={props.sourcePath} rowPath={props.rowPath} peek={props.peek} />;
+      case 'file': return <LinkChip link={(val as FileValue).asLink()} app={props.app} sourcePath={props.sourcePath} rowPath={props.rowPath} peek={props.peek} />;
       case 'list': {
         const items = val as Value[];
         const chipLike = t === 'multiselect' || t === 'tags' || t === 'select';
@@ -165,7 +170,7 @@ export function CellValue(props: ValueViewProps): JSX.Element {
                 ) : typeof item === 'string' && item.startsWith('#') ? (
                   <Chip label={item.slice(1)} color={props.color?.(item) ?? 'gray'} />
                 ) : (
-                  <span class="db-list-item"><CellValue value={item} app={props.app} sourcePath={props.sourcePath} /></span>
+                  <span class="db-list-item"><CellValue value={item} app={props.app} sourcePath={props.sourcePath} rowPath={props.rowPath} peek={props.peek} /></span>
                 )
               }
             </For>
@@ -217,7 +222,7 @@ export function FileNameCell(props: { file: FileValue; app: App; onOpen?: (path:
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (props.onOpen && !(e.metaKey || e.ctrlKey)) props.onOpen(rec().path, e);
+        if (props.onOpen) props.onOpen(rec().path, e);
         else openPath(props.app, rec().path, e);
       }}
     >

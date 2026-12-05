@@ -6,6 +6,7 @@ export type Anchor = HTMLElement | DOMRect | { x: number; y: number };
 export interface PopoverProps {
   anchor: Anchor;
   onClose: () => void;
+  onEscape?: () => void;
   /** Where to open relative to the anchor. Flips to the other side when there is no room. */
   placement?: 'bottom-start' | 'bottom-end' | 'right-start';
   class?: string;
@@ -92,6 +93,7 @@ export function Popover(props: PopoverProps) {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        props.onEscape?.();
         props.onClose();
       }
     };

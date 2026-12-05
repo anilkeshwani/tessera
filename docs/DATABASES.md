@@ -14,7 +14,7 @@ A database holds only configuration. The data stays in each note's frontmatter, 
 
 Each database has one or more views, shown as tabs under the title. Click the active tab for its menu (rename, layout, duplicate, delete), double-click to rename in place and drag tabs to reorder them. The `+` after the tabs adds a view.
 
-When space is limited, toolbar labels collapse to icons. The view strip keeps the active tab visible and puts additional views in the "More views" menu, which lists every view and checks the active one. The add button stays visible. Arrow keys move between views, including those in the menu; Home and End select the first and last views.
+At normal pane widths, toolbar labels collapse to icons as views fill the strip. The strip keeps the active tab visible and puts additional views in the "More views" menu, which lists every view and checks the active one. The add button stays beside the tabs. Arrow keys move between views, including those in the menu; Home and End select the first and last views. Narrow panes use a menu with the current view's name, view options and an "Add a view" submenu.
 
 | Layout | `type` in the file | What it shows |
 |---|---|---|
@@ -23,7 +23,7 @@ When space is limited, toolbar labels collapse to icons. The view strip keeps th
 | Gallery | `cards` | Cards with an optional cover image |
 | List | `list` | One line per note with its properties trailing on the right |
 
-The toolbar on the right holds Filter, Sort, Group, Properties and Search, and a New button that adds a page (or, from its menu, a view). Search narrows the rows shown on screen without changing the file; it runs 120 ms after the last keystroke over the rows the view already has.
+The toolbar holds Filter, Sort, Group, Properties, Search and New. In a narrow pane, the current view's name opens a view-switcher menu. Filter, Sort, Group and Properties move into the menu beside New. Search opens a field in a popover and narrows the visible rows without changing the file; it runs 120 ms after the last keystroke over the rows the view already has.
 
 ### Table
 
@@ -31,6 +31,7 @@ The toolbar on the right holds Filter, Sort, Group, Properties and Search, and a
 - Click a header for its menu: rename, change type, number format, edit formula, sort, filter, group by, wrap text, insert a property to the left or right and hide in this view.
 - Click a cell to focus it. Double-click, press Enter or start typing to edit it.
 - Click a page name, or the Peek button that shows when the pointer is over a row, to open the page in the side peek. Cmd-click (Ctrl-click on Windows and Linux) opens it in a new tab.
+- A table without a name column shows a peek button at each row's leading edge. Formula links to the row's own file follow the same open rules as its name.
 - The checkbox at the start of a row selects it. With rows selected, a bar at the bottom edits one property on all of them or deletes them.
 - The footer shows one calculation per column; click it to choose. Grouped tables show the same calculations on each group header.
 - The "New page" row creates a note with the values the view's filters imply, for example the folder and tags it filters on. If the new note still does not match, it opens in the side peek with a notice.
@@ -61,7 +62,15 @@ A card without an image has a short cover with a muted file icon. A gallery with
 
 ### Board
 
-A board needs a group property. Lanes come from the values in the notes, plus empty lanes for values that have a stored color. Dragging a card to another lane writes the lane's value to the note; for `file.folder` it moves the file. Formula, list and tag groups cannot be changed by dragging. Each lane shows 50 cards and loads more on request.
+A board needs a group property. Suggestions prefer select, tags and checkbox properties with shared values. A suggestion has at most 30 distinct values and no more than half as many distinct values as rows. Other properties are available in the Group menu.
+
+Lanes come from the values in the notes, plus empty lanes for values that have a stored color. The board renders lanes near the horizontal viewport. Focus the board and use Left, Right, Home or End to reach other groups. Dragging a card to another lane writes the lane's value to the note; for `file.folder` it moves the file. Formula, list and tag groups cannot be changed by dragging. Each lane shows 50 cards and loads more on request.
+
+### Undo cell edits
+
+Cmd-Z (Ctrl-Z on Windows and Linux) undoes a saved property edit while focus is in the database or its side peek. Cmd-Shift-Z or Ctrl-Shift-Z redoes it. The menu beside New also offers both actions. A paste, range clear or bulk property edit is one undo step. While a text field has focus, its own text undo applies.
+
+History belongs to the open database view session and retains up to 100 operations within an 8 MiB text budget. Undo restores the previous frontmatter spacing, comments and line endings. It refuses to overwrite a note that changed afterward or disappeared. Open notes retain their unsaved edits. File renames and moves are outside this property history.
 
 ## Keyboard
 

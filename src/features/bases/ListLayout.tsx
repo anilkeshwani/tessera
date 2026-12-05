@@ -111,7 +111,7 @@ export function ListLayout(props: LayoutProps) {
               </Show>
               <Icon name="file-text" size={15} class="db-list-icon" />
               <span class="db-list-title bs-filename">
-                <Show when={infos()[0]?.type === 'title'} fallback={<CellValue value={row.cells[0] ?? null} app={props.app} sourcePath={props.sourcePath} />}>
+                <Show when={infos()[0]?.type === 'title'} fallback={<CellValue value={row.cells[0] ?? null} app={props.app} sourcePath={props.sourcePath} rowPath={row.path} peek={props.peek} />}>
                   {fileTitle(row.file)}
                 </Show>
               </span>
@@ -121,7 +121,7 @@ export function ListLayout(props: LayoutProps) {
                   {(info) => (
                     <Show when={row.cells[info.index] !== null && toStr(row.cells[info.index]) !== ''}>
                       <span class="db-list-prop" classList={{ [`is-${info.type}`]: true }} title={info.col.label}>
-                        <CellValue value={row.cells[info.index]} app={props.app} sourcePath={props.sourcePath} type={info.type} numberFormat={info.numberFormat} color={info.color} />
+                        <CellValue value={row.cells[info.index]} app={props.app} sourcePath={props.sourcePath} rowPath={row.path} peek={props.peek} type={info.type} numberFormat={info.numberFormat} color={info.color} />
                       </span>
                     </Show>
                   )}

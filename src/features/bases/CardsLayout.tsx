@@ -76,7 +76,7 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
         <For each={fields()}>
           {(info) => (
             <div class="db-card-field" title={info.col.label}>
-              <CellValue value={p.row.cells[info.index]} app={props.app} sourcePath={props.sourcePath} type={info.type} numberFormat={info.numberFormat} color={info.color} />
+              <CellValue value={p.row.cells[info.index]} app={props.app} sourcePath={props.sourcePath} rowPath={p.row.path} peek={props.peek} type={info.type} numberFormat={info.numberFormat} color={info.color} />
             </div>
           )}
         </For>

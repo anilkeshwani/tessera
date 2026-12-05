@@ -72,6 +72,7 @@ const TRIGGERS: Trigger[] = [
           await app.workspace.openFile(p, { target: 'tab' });
         }
       });
+      await expect(page.locator('.cm-content:visible')).toBeFocused();
       return page.getByRole('button', { name: 'Show all tabs' });
     },
     open: MENU,
@@ -88,7 +89,7 @@ const TRIGGERS: Trigger[] = [
     name: 'database more ways to add menu',
     prepare: async (page) => {
       await openFile(page, 'Tracker/Tracker.base');
-      return page.getByRole('button', { name: 'More ways to add' });
+      return page.getByRole('button', { name: 'More database actions' });
     },
     open: MENU,
   },

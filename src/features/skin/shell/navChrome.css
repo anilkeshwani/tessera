@@ -99,6 +99,8 @@
   order: var(--vault-head-order);
 }
 
+.is-electron-mac .ws-ribbon-top { padding-top: calc(var(--border-width) * 2); }
+
 /*
  * macOS: the title block sits on its own row below the window buttons (the transparent top border is
  * the buttons' band, painted with the title's background). --vault-title-clear 0 means the title
