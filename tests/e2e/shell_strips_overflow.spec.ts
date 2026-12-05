@@ -64,6 +64,8 @@ test.describe('sidebar pane strip', () => {
       expect(strip.more).toBe(true);
       await page.locator(`.ws-sidebar.is-${side} .ws-pane-more`).click();
       const items = page.locator('.menu-item');
+      // The menu's code loads on first use, so wait for it before counting.
+      await expect(items.first()).toBeVisible();
       const count = await items.count();
       const total = await page.evaluate((sd) => (window.__tessera!.workspace as unknown as { sidePanes(s: string): unknown[] }).sidePanes(sd).length, side);
       // Every pane is either an icon in the strip or a row in the menu.

@@ -331,6 +331,7 @@ test.describe('phone menu', () => {
     await boot(page, 'light');
     await expect(page.locator('.ws-root.is-mobile')).toBeVisible();
     await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(page.locator('.sheet .sheet-row-label').first()).toBeVisible();
     const names = (await page.locator('.sheet .sheet-row-label').allInnerTexts()).map((l) => l.trim());
     for (const n of ['New note', 'Quick switcher', 'Command palette', "Open today's daily note", 'Open random note', 'Graph view', 'Manage workspace layouts', 'Settings', 'Switch vault']) expect(names).toContain(n);
   });
