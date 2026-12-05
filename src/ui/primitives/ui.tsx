@@ -1,11 +1,13 @@
-import { createSignal, For, onCleanup, onMount, Show, type Accessor, type JSX } from 'solid-js';
+import { createSignal, For, lazy, onCleanup, onMount, Show, Suspense, type Accessor, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { MenuItem, ModalHandle, SuggestOptions, UiApi } from '../api';
 import { Icon } from '../Icon';
 import { Button } from './controls';
-import { ContextMenu, SheetMenu } from './Menu';
 import { SuggestView } from './Suggest';
 import { TooltipLayer, hideTooltip } from './Tooltip';
+
+const ContextMenu = lazy(() => import('./Menu').then(m => ({ default: m.ContextMenu })));
+const SheetMenu = lazy(() => import('./Menu').then(m => ({ default: m.SheetMenu })));
 
 interface Notice {
   id: number;
@@ -292,13 +294,13 @@ export function UiLayer(props: { ui: UiImpl }) {
     <Portal>
       <For each={ui.modals()}>{(m, i) => <ModalFrame entry={m} top={i() === ui.modals().length - 1} mobile={ui.isMobile()} />}</For>
       <Show when={ui.menuState()} keyed>
-        {(m) =>
-          ui.isMobile() ? (
+        {(m) => <Suspense>
+          {ui.isMobile() ? (
             <SheetMenu items={m.items} title={m.title} onClose={() => ui.closeMenu()} />
           ) : (
             <ContextMenu items={m.items} x={m.x} y={m.y} trigger={m.trigger} onClose={() => ui.closeMenu()} />
-          )
-        }
+          )}
+        </Suspense>}
       </Show>
       <div class="notice-stack" aria-live="polite">
         <For each={ui.notices()}>

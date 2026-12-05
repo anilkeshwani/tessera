@@ -1,13 +1,14 @@
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { type EditorState, type Range } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import type { SyntaxNode } from '@lezer/common';
+import { TreeFragment, type SyntaxNode, type Tree } from '@lezer/common';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
 import { canDetectCode, codeLanguage } from './languages';
 import { DetectionCache, MAX_CODE_LENGTH } from './detect';
 import { codeLabels, codeLabelsChanged } from './state';
 import { ctxOf, refreshLive, visualMode } from '../live/context';
 import { blockWidgetShown } from '../live/blocks';
+import { minimalChange } from '../doc/registry';
 
 interface Block {
   from: number;
@@ -15,6 +16,29 @@ interface Block {
   dirty: boolean;
   language: string;
   held: boolean;
+  code?: string;
+  tree?: Tree;
+}
+
+export function codeEdit(u: Pick<ViewUpdate, 'changes' | 'startState' | 'state'>): boolean {
+  let relevant = false;
+  u.changes.iterChanges((from, to, a, b, inserted) => {
+    if (relevant) return;
+    // Fence and container edits can expose code beyond the edited range.
+    if (/[`~>\r\n]/.test(inserted.toString()) || /[`~>\r\n]/.test(u.startState.sliceDoc(from, to))) {
+      relevant = true;
+      return;
+    }
+    for (const pos of [from, to]) for (let node = syntaxTree(u.startState).resolveInner(pos, pos === from ? 1 : -1); node; node = node.parent!) {
+      if (node.name === 'FencedCode') { relevant = true; return; }
+    }
+    if (from === to && /^[\p{L}\p{N}]+$/u.test(inserted.toString())) return;
+    for (const [state, positions] of [[u.startState, [from, to]], [u.state, [a, b]]] as const) for (const pos of positions) {
+      const line = state.doc.lineAt(pos);
+      if (/[`~]{3}/.test(state.sliceDoc(line.from, Math.min(line.to, line.from + 256)))) relevant = true;
+    }
+  });
+  return relevant;
 }
 
 /** CodeText ranges omit Markdown container prefixes, including nested quote markers. */
@@ -59,6 +83,11 @@ class CodePreview {
       }
       this.blocks = mapped;
     }
+    if (u.docChanged && !codeEdit(u)) {
+      this.revision++;
+      return;
+    }
+    if (u.viewportChanged) for (const block of this.blocks.values()) block.dirty = true;
     const detect = ctxOf(u.state).app?.settings.store.editor.detectCodeLanguage !== false;
     const configurationChanged = this.detectionEnabled !== detect || u.startState.facet(visualMode) !== u.state.facet(visualMode);
     this.detectionEnabled = detect;
@@ -83,7 +112,12 @@ class CodePreview {
 
   private async paint(): Promise<void> {
     const view = this.view, state = view.state, revision = this.revision;
-    const alive = () => !this.destroyed && revision === this.revision;
+    const alive = () => {
+      if (this.destroyed) return false;
+      if (revision === this.revision) return true;
+      if (this.timer === undefined) this.schedule();
+      return false;
+    };
     const enabled = view.inView && ctxOf(state).app?.settings.store.editor.detectCodeLanguage !== false && !state.facet(visualMode);
     const found = new Map<number, SyntaxNode>();
     if (enabled) for (const range of view.visibleRanges) syntaxTree(state).iterate({
@@ -116,16 +150,22 @@ class CodePreview {
       const detected = this.cache.get(code);
       const editing = state.selection.ranges.some(r => r.from >= node.from && r.to <= node.to);
       const language = detected?.language ?? (editing && code.trim() ? old?.language ?? '' : '');
-      const block = { from, to: node.to, dirty: false, language, held: !!language && !detected };
+      const block: Block = { from, to: node.to, dirty: false, language, held: !!language && !detected, code };
       const marks: Range<Decoration>[] = [];
       const grammar = language ? codeLanguage(language) : null;
       if (grammar) {
         const support = await grammar.load().catch(() => null);
         if (!alive()) return;
         if (support) {
-          const parse = support.language.parser.startParse(code);
-          let tree;
-          do {
+          let fragments: readonly TreeFragment[] = [];
+          if (old?.tree && old.code !== undefined && old.language === language) {
+            const change = minimalChange(old.code, code);
+            fragments = TreeFragment.addTree(old.tree);
+            if (change) fragments = TreeFragment.applyChanges(fragments, [{ fromA: change.from, toA: change.to, fromB: change.from, toB: change.from + change.insert.length }]);
+          }
+          const parse = support.language.parser.startParse(code, fragments);
+          let tree: Tree | null | undefined = old?.code === code && old.language === language ? old.tree : undefined;
+          while (!tree) {
             const deadline = performance.now() + 6;
             do { tree = parse.advance(); } while (!tree && performance.now() < deadline);
             if (!tree) await new Promise<void>(resolve => {
@@ -133,16 +173,16 @@ class CodePreview {
               this.yieldTimer = setTimeout(() => { this.yieldTimer = undefined; this.resume = undefined; resolve(); }, 0);
             });
             if (!alive()) return;
-          } while (!tree);
-          let rangeIndex = 0;
-          highlightTree(tree, classHighlighter, (a, b, cls) => {
-            while (rangeIndex < ranges.length && ranges[rangeIndex].offset + ranges[rangeIndex].to - ranges[rangeIndex].from <= a) rangeIndex++;
-            for (let i = rangeIndex; i < ranges.length && ranges[i].offset < b; i++) {
-              const r = ranges[i];
-              const start = r.from + Math.max(0, a - r.offset), end = Math.min(r.to, r.from + b - r.offset);
-              if (end > start) marks.push(Decoration.mark({ class: cls }).range(start, end));
-            }
-          });
+          }
+          block.tree = tree;
+          for (const visible of view.visibleRanges) for (const range of ranges) {
+            const from = Math.max(visible.from, range.from), to = Math.min(visible.to, range.to);
+            if (from >= to) continue;
+            const offset = range.from - range.offset;
+            highlightTree(tree, classHighlighter, (a, b, cls) => {
+              marks.push(Decoration.mark({ class: cls }).range(a + offset, b + offset));
+            }, from - offset, to - offset);
+          }
         }
       }
       if (!alive()) return;
@@ -154,9 +194,10 @@ class CodePreview {
     if (!alive()) return;
     this.blocks = nextBlocks;
     const previous = state.field(codeLabels);
-    if (changed || labels.size !== previous.size || [...labels].some(([from, lang]) => previous.get(from) !== lang)) {
+    const labelsChanged = labels.size !== previous.size || [...labels].some(([from, lang]) => previous.get(from) !== lang);
+    if (changed || labelsChanged) {
       this.decorations = decorations;
-      view.dispatch({ effects: codeLabelsChanged.of(labels) });
+      view.dispatch(labelsChanged ? { effects: codeLabelsChanged.of(labels) } : {});
     }
   }
 

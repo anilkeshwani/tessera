@@ -194,6 +194,29 @@ test('typing inside 300 lines of detected code keeps its language and layout', a
   await expect(page.locator('.lp-code-lang.is-detected')).toHaveText('python');
 });
 
+test('prose edits leave detected code idle and preserve its colors', async ({ app: page }) => {
+  await start(page, 'Ordinary words before code.\n\n```\n' + PYTHON_CODE + '\n```');
+  await expect(page.locator('.lp-code-lang.is-detected')).toHaveText('python');
+  await page.waitForTimeout(200);
+  const scheduled = await page.evaluate(async () => {
+    const view = window.__tessera!.workspace.activeEditor()!.cm;
+    const timeout = window.setTimeout;
+    let work = 0;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+      if (delay === 80) work++;
+      return timeout(handler, delay, ...args);
+    }) as typeof window.setTimeout;
+    try {
+      for (let i = 0; i < 20; i++) view.dispatch({ changes: { from: 8, insert: 'x' }, userEvent: 'input.type' });
+      await new Promise(resolve => timeout(resolve, 120));
+      return work;
+    } finally { window.setTimeout = timeout; }
+  });
+  expect(scheduled).toBe(0);
+  await expect(page.locator('.lp-code-lang.is-detected')).toHaveText('python');
+  await expect(page.locator('.cm-content .tok-keyword').first()).toHaveText('def');
+});
+
 test('editing holds an ambiguous language until the evidence changes or the caret leaves', async ({ app: page }) => {
   await start(page, '# Language changes\n\n```\n' + PYTHON_CODE + '\n```');
   const label = page.locator('.lp-code-lang.is-detected');

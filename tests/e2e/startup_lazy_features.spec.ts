@@ -17,10 +17,13 @@ test('the entry chunk stays within its size budget', async ({}, info) => {
   const result = JSON.parse(out) as { entry: { raw: number; gzip: number }; errors: string[] };
   expect(result.errors).toEqual([]);
   expect(result.entry.raw).toBeGreaterThan(50_000);
+  expect(result.entry.gzip).toBeLessThanOrEqual(112_000);
 });
 
 /** Strings that appear only in the lazy implementation chunks, not in the eager stubs. */
 const LAZY_MARKERS: Record<string, string> = {
+  menus: 'menu-item-label',
+  'vault picker': 'Opened just now',
   bookmarks: 'The cursor is not under a heading',
   backlinks: 'No backlinks found',
   'search pane': 'Try fewer words, a different operator',

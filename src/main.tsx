@@ -1,4 +1,4 @@
-import { createSignal, Match, onMount, Switch } from 'solid-js';
+import { createSignal, lazy, Match, onMount, Suspense, Switch } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { getVaultHost } from '@/platform/host';
@@ -8,7 +8,6 @@ import { createApp, disposeApp } from './bootstrap';
 import { applyPlatformClasses, applySystemTheme } from './ui/appearance';
 import { UiImpl, UiLayer } from './ui/primitives/ui';
 import { Shell } from './ui/shell/Shell';
-import { StartScreen } from './ui/StartScreen';
 import type { WorkspaceImpl } from './ui/workspace/workspace';
 import './styles/index.css';
 
@@ -22,6 +21,7 @@ declare global {
 performance.mark('tessera:main-start');
 const host = getVaultHost();
 const ui = new UiImpl();
+const StartScreen = lazy(() => import('./ui/StartScreen').then(m => ({ default: m.StartScreen })));
 
 function Root() {
   const [app, setApp] = createSignal<App | null>(null);
@@ -95,7 +95,9 @@ function Root() {
           <div class="boot" aria-busy="true" />
         </Match>
         <Match when={true}>
-          <StartScreen host={host} ui={ui} onOpen={(id) => void open(id)} busy={busy()} />
+          <Suspense fallback={<div class="boot" aria-busy="true" />}>
+            <StartScreen host={host} ui={ui} onOpen={(id) => void open(id)} busy={busy()} />
+          </Suspense>
         </Match>
       </Switch>
       <UiLayer ui={ui} />

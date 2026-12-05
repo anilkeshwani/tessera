@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
-import { parser, GFM } from '@lezer/markdown';
+import { parser, GFM, Table } from '@lezer/markdown';
 import type { Tree } from '@lezer/common';
 import { obsidianMarkdown } from '@/editor/syntax/obsidian';
 import { cachedTableSyntax } from '@/editor/live/tableSyntax';
 
 const baseline = parser.configure([GFM, obsidianMarkdown]);
-const cached = baseline.configure(cachedTableSyntax());
+const cached = parser.configure([...GFM.filter(extension => extension !== Table), obsidianMarkdown, cachedTableSyntax()]);
 function nodes(tree: Tree) {
   const out: string[] = []; tree.iterate({ enter: n => { out.push(`${n.name}:${n.from}:${n.to}`); } }); return out;
 }

@@ -103,7 +103,6 @@ export function watchOverflow(root: HTMLElement): () => void {
   root.addEventListener('focusout', hideTooltip);
   root.addEventListener('keydown', dismiss);
   document.fonts?.addEventListener('loadingdone', schedule);
-  void document.fonts?.ready.then(schedule);
   schedule();
   return () => {
     active = false;
