@@ -42,3 +42,32 @@ Tessera 0.2.0 adds visual editing, editable tables, three skins and more ways to
 Open-note title edits use the shared editor buffer, so unsaved edits survive. Attachment-move undo preserves later edits. Replace operations check for changes before writing, and quitting the macOS app waits for pending note saves.
 
 macOS release downloads include checksums and build attestations. The project uses the MIT license.
+
+## Performance
+
+Measured against the last 0.1.x development build (`c6231c6`) in five alternating pairs on synthetic vaults; medians in milliseconds. The method and full results are in [PERFORMANCE_0.2.0_COMPARISON.md](PERFORMANCE_0.2.0_COMPARISON.md).
+
+| Measurement | Before | 0.2.0 |
+| --- | ---: | ---: |
+| Prose typing | 3.5 | 3.4 |
+| Typing beside a code block | 4.5 | 3.6 |
+| Typing inside a code block | 4.3 | 3.1 |
+| Typing in a 6 MB paragraph | 23.1 | 3.4 |
+| Typing in a 16 MB paragraph | 58.7 | 3.4 |
+| Cold shell paint | 425.0 | 426.0 |
+| First search | 13.8 | 13.8 |
+| Quick switcher keystroke | 2.0 | 2.2 |
+| First note open | 25.5 | 27.0 |
+| Subsequent note open | 12.3 | 14.9 |
+| Repeated search | 7.3 | 9.5 |
+
+Known regressions: opening a note is 1.5 to 2.6 ms slower and a repeated search is 2.2 ms slower. Both are the first items for 0.2.1.
+
+## Install
+
+```sh
+curl -fsSL https://keshwani.io/projects/tessera/install.sh | sh
+```
+
+or `brew install --cask anilkeshwani/tap/tessera`. Disk images and zips for Apple silicon and Intel are attached to the release with `SHA256SUMS.txt`.
+

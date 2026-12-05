@@ -218,9 +218,9 @@ npm run build -- --configLoader runner --mode electron --outDir dist-perf-electr
 node scripts/check_bundle_budget.mjs dist-perf-electron
 npx tsc --noEmit
 TESSERA_SANDBOX=1 npx vitest run --configLoader runner
-PLAYWRIGHT_BROWSERS_PATH=/Users/anilkeshwani/projects/tessera/.cache/ms-playwright \
+PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright \
   node scripts/perf/run_interaction_performance_pairs.mjs BASELINE_DIST dist-perf-after "$TMPDIR/tessera-regression-pairs" 5
-PLAYWRIGHT_BROWSERS_PATH=/Users/anilkeshwani/projects/tessera/.cache/ms-playwright \
+PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright \
   node scripts/perf/run_interaction_performance_pairs.mjs BASELINE_DIST dist-perf-after "$TMPDIR/tessera-opening-pairs" 5 tests/e2e/perf_large_vault.spec.ts
 ```
 
