@@ -25,6 +25,7 @@ async function start(page: Page, time = NOW): Promise<void> {
     app.settings.set('dailyNotes', 'folder', 'Journal/Daily');
     app.settings.set('dailyNotes', 'template', 'Templates/Daily');
     app.settings.set('periodicNotes', { weekly: { folder: 'Journal/Weekly', template: 'Templates/Weekly.md' }, monthly: { folder: 'Journal/Monthly' } });
+    app.settings.setData('calendar', { weekNumbers: true });
   });
   await showPane(page);
 }
@@ -40,6 +41,21 @@ const focused = (page: Page) => page.locator('.cal-grid [tabindex="0"]');
 const activeFile = (page: Page) => page.evaluate(() => window.__tessera!.workspace.activeFile());
 const exists = (page: Page, p: string) => page.evaluate((x) => window.__tessera!.vault.exists(x), p);
 const read = (page: Page, p: string) => page.evaluate((x) => window.__tessera!.vault.read(x), p);
+
+test('hides week numbers until enabled and keeps the preference after reopening', async ({ app: page }) => {
+  await boot(page, 'light');
+  await showPane(page);
+  await expect(page.locator('.cal-week')).toHaveCount(0);
+  await page.evaluate(() => window.__tessera!.ui.openSettings('daily-notes'));
+  await page.getByRole('switch', { name: 'Show week numbers' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cal-week')).toHaveCount(6);
+  await page.evaluate(() => window.__tessera!.settings.flush());
+  await page.reload();
+  await page.waitForFunction(() => !!window.__tessera);
+  await showPane(page);
+  await expect(page.locator('.cal-week')).toHaveCount(6);
+});
 
 test('navigates months with the mouse and the keyboard', async ({ app: page }) => {
   await start(page);

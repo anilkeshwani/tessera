@@ -409,6 +409,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
 
   const applyMode = (m: MarkdownMode, prev?: MarkdownMode) => {
     cancelAnimationFrame(focusFrame); focusFrame = 0;
+    const hadFocus = view?.hasFocus;
     root.dataset.mode = m;
     if (!view || !model) return;
     if (m === 'reading') {
@@ -436,6 +437,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       leaf.editor = ownHandle = handle;
       syncGutter(view);
       view.requestMeasure();
+      if (hadFocus && leaf.active() && !app.commands.contextFor(null)('modalOpen')) view.focus();
       if (leaf.active()) focusFrame = requestAnimationFrame(() => {
         focusFrame = 0;
         if (leaf.active() && !app.commands.contextFor(null)('modalOpen')) view?.focus();

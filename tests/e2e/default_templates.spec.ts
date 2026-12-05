@@ -126,7 +126,7 @@ test('saves a view template in the base and keeps template and filter properties
   await expect.poll(() => read(page, 'Projects/Tracker.base')).toContain('template: Templates/Row.md');
   expect(await read(page, 'Projects/Tracker.base')).toContain('tessera:');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Database tools' }).getByRole('button', { name: 'New page', exact: true }).click();
   await expect.poll(() => exists(page, 'Projects/Untitled.md')).toBe(true);
   const text = await read(page, 'Projects/Untitled.md');
   expect(text).toContain('status: ready # Keep comment');
@@ -137,7 +137,7 @@ test('saves a view template in the base and keeps template and filter properties
   await page.locator('.db-toolbar').getByRole('button', { name: 'Properties', exact: true }).click();
   await page.getByRole('button', { name: 'Use default rules', exact: true }).click();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Database tools' }).getByRole('button', { name: 'New page', exact: true }).click();
   await expect.poll(() => exists(page, 'Projects/Untitled 1.md')).toBe(true);
   expect(await read(page, 'Projects/Untitled 1.md')).toContain('Folder text');
   expect(await read(page, 'Projects/Untitled 1.md')).toContain('status: ready');

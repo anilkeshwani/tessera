@@ -161,6 +161,23 @@ describe('Obsidian variable compatibility', () => {
 });
 
 describe('theme discovery', () => {
+  it('uses manifest names without changing storage keys and falls back for missing names', async () => {
+    const themes = await discoverThemes(new MemoryFS('names', {
+      '.tessera/themes/atlas/theme.css': ':root{}',
+      '.tessera/themes/atlas/manifest.json': JSON.stringify({ name: '  Field atlas  ' }),
+      '.tessera/themes/empty/theme.css': ':root{}',
+      '.tessera/themes/empty/manifest.json': JSON.stringify({ name: '  ' }),
+      '.tessera/themes/invalid/theme.css': ':root{}',
+      '.tessera/themes/invalid/manifest.json': JSON.stringify({ name: 42 }),
+      '.tessera/themes/missing/theme.css': ':root{}',
+      '.obsidian/themes/reference/theme.css': ':root{}',
+      '.obsidian/themes/reference/manifest.json': JSON.stringify({ name: 'Reference palette' }),
+    }));
+    expect(Object.fromEntries(themes.filter((t) => t.source !== 'builtin').map((t) => [t.key, t.name]))).toEqual({
+      atlas: 'Field atlas', empty: 'empty', invalid: 'invalid', missing: 'missing', 'obsidian:reference': 'Reference palette',
+    });
+  });
+
   const files = {
     '.tessera/themes/Folder theme/theme.css': '.theme-dark{--bg-primary:#000}',
     '.tessera/themes/Folder theme/manifest.json': JSON.stringify({ name: 'Folder theme', version: '1.2.0', author: 'Ada' }),

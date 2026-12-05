@@ -75,6 +75,39 @@ describe('visual mode isolation', () => {
 });
 
 describe('visual caret ranges', () => {
+  it('places clicks at rendered block edges in adjacent paragraphs and leaves controls usable', () => {
+    const code = '~~~\ncode\n~~~';
+    const doc = 'Intro\n\n' + code + '\n\nEnd';
+    let state = create(doc);
+    const widget = state.field(blockField).decos.iter().value!.spec.widget;
+    const view = {
+      get state() { return state; }, posAtDOM: () => 7, focus: vi.fn(),
+      dispatch: (spec: TransactionSpec) => { state = state.update(spec).state; },
+    } as unknown as EditorView;
+    const block: HTMLElement = widget.toDOM(view);
+    try {
+      vi.spyOn(block, 'getBoundingClientRect').mockReturnValue({ top: 100, height: 100 } as DOMRect);
+      for (const [y, anchor] of [[101, 6], [199, 8 + code.length]]) {
+        const event = new MouseEvent('mousedown', { button: 0, clientY: y, bubbles: true, cancelable: true });
+        block.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+        expect(view.state.selection.main.head).toBe(anchor);
+      }
+      block.querySelector<HTMLButtonElement>('.ve-block-edit')!.click();
+      expect(view.state.field(popup)?.kind).toBe('block');
+      for (const className of ['md-callout-fold', 'md-callout-title', 'md-copy-code']) {
+        const control = block.appendChild(document.createElement('div'));
+        control.className = className;
+        const before = view.state;
+        const event = new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true });
+        control.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(view.state).toBe(before);
+      }
+      expect(view.state.doc.toString()).toBe(doc);
+    } finally { widget.destroy(block); }
+  });
+
   it('adds blocks parsed while an unrelated paragraph changes', () => {
     const doc = 'Intro\n\n~~~\nfirst\n~~~\n\n~~~\nsecond\n~~~\n\nEnd';
     let tick = Date.now();
@@ -485,6 +518,7 @@ describe.each(['complete', 'expired'] as const)('visual block boundary keys (%s 
       return runScopeHandlers(view, new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }), 'editor');
     } finally { clock.mockRestore(); }
   }
+
 
   it('places the caret beside a fence when the initial parse stops before it', () => {
     const doc = 'Intro\n\n~~~\ncode\n~~~\n\nEnd';

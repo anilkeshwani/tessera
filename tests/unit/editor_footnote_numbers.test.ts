@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Tree } from '@lezer/common';
 import MarkdownIt from 'markdown-it';
 import { footnotesPlugin } from '@/editor/render/plugins/footnotes';
@@ -11,9 +11,16 @@ import { footnoteNumbers } from '@/editor/live/footnoteNumbers';
 
 function make(doc: string): EditorState {
   const s = EditorState.create({ doc, extensions: [markdownSupport(), footnoteNumbers] });
-  ensureSyntaxTree(s, doc.length, 5000);
-  return EditorState.create({ doc, extensions: [markdownSupport(), footnoteNumbers] });
+  expect(ensureSyntaxTree(s, doc.length, Infinity)).not.toBeNull();
+  return s.update({}).state;
 }
+
+beforeEach(() => {
+  // Completed-tree comparisons must not depend on wall-clock parser budgets under load.
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+});
+afterEach(() => vi.restoreAllMocks());
 
 const labels = (s: EditorState) => Object.fromEntries(s.field(footnoteNumbers).byLabel);
 const reading = new MarkdownIt().use(footnotesPlugin);
@@ -29,6 +36,19 @@ const fresh = (s: EditorState) => labels(make(s.doc.toString()));
 const DOC = 'A[^b] and B[^a] then A[^b] again.\n\nInline^[note] here.\n\n[^a]: first def\n[^b]: second def\n';
 
 describe('footnote numbers', () => {
+  it('finishes numbering when a deliberately incomplete parse catches up', () => {
+    let tick = Date.now();
+    vi.mocked(Date.now).mockImplementation(() => tick += 100);
+    let state = EditorState.create({ doc: DOC, extensions: [markdownSupport(), footnoteNumbers] });
+    expect(state.field(footnoteNumbers).complete).toBe(false);
+    vi.mocked(Date.now).mockReturnValue(tick);
+    expect(ensureSyntaxTree(state, state.doc.length, Infinity)).not.toBeNull();
+    state = state.update({}).state;
+    expect(state.field(footnoteNumbers).complete).toBe(true);
+    expectReading(state);
+    expect(labels(state)).toEqual({ b: 1, a: 2 });
+  });
+
   it('numbers defined labels in order of first reference, inline notes in the same sequence', () => {
     const s = make(DOC);
     expect(labels(s)).toEqual({ b: 1, a: 2 });

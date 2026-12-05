@@ -3,13 +3,12 @@ import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 
-// Chunks made only of third-party code that the app imports on demand (Mermaid and its diagram types,
-// KaTeX, PDF, code-block languages) go to assets/lazy/. The service worker leaves them out of the
-// install-time precache and caches each one when it is first fetched. Chunks holding core libraries
-// stay in the precache, since the shell or the editor may import them statically.
+// Optional palettes and heavy libraries are cached on first use to keep offline installation small.
+// Core library chunks stay precached because the shell or editor may import them statically.
 const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer|@capacitor)\//;
 const isLazyChunk = (ids: string[]) =>
-  ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id)));
+  ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
+    || /\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id));
 
 // Modes: default (web/PWA), "electron" and "capacitor". Shells load the bundle from
 // a file-like origin, so their builds use relative asset URLs.

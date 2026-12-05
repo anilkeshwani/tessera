@@ -75,7 +75,7 @@ test('typing at rendered fence edges uses the adjacent empty paragraphs', async 
     const caret = edge === 7 ? edge - 1 : edge + 1;
     expect(await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.main.head)).toBe(caret);
     await page.keyboard.type('`');
-    expect(await value(page)).toBe(doc.slice(0, caret) + '`' + doc.slice(caret));
+    await expect.poll(() => value(page)).toBe(doc.slice(0, caret) + '`' + doc.slice(caret));
     await expect(page.locator('.lp-rendered-code code')).toHaveText('const a = 1;\n');
     await expect(page.locator('.lp-table-widget')).toHaveCount(1);
     await expect(page.getByRole('dialog', { name: 'Edit code' })).toHaveCount(0);

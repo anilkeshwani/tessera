@@ -29,7 +29,7 @@ export function snippetController(app: App): SnippetController | undefined {
 
 export function snippetTemplate(name: string): string {
   return `/* ${name}
- * A Tessera CSS snippet. Turn it on under Settings, Snippets.
+ * A Tessera CSS snippet. Turn it on under Settings, CSS snippets.
  *
  * Override color and font tokens for each color scheme:
  *   .theme-light { --bg-primary: #fffdf8; }

@@ -73,7 +73,7 @@ export interface CalendarPrefs {
   confirmCreate: boolean;
 }
 
-export const DEFAULT_PREFS: CalendarPrefs = { weekStart: 'monday', weekNumbers: true, confirmCreate: false };
+export const DEFAULT_PREFS: CalendarPrefs = { weekStart: 'monday', weekNumbers: false, confirmCreate: false };
 
 export function calendarPrefs(app: App): CalendarPrefs {
   const raw = app.settings.data<Partial<CalendarPrefs>>('calendar', {});
