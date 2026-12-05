@@ -152,6 +152,35 @@ test('table menus group actions, filter axes and keep keyboard submenus inside t
   }
 });
 
+test('keeps the palette focused when an opened note finishes loading', async ({ app: page }) => {
+  await boot(page, 'light');
+  let releasePalette!: () => void;
+  const paletteReady = new Promise<void>(resolve => releasePalette = resolve);
+  await page.route(/\/assets\/openPalette-.*\.js$/, async route => { await paletteReady; await route.fallback(); });
+  try {
+    await page.evaluate(async path => {
+      const app = window.__tessera!, text = 'An invented note waiting for its editor.\n';
+      await app.vault.create(path, text);
+      const read = app.vault.read.bind(app.vault);
+      app.vault.read = file => file === path ? new Promise<string>(resolve => {
+        Object.assign(window, { releaseTableNote: () => { app.vault.read = read; resolve(text); } });
+      }) : read(file);
+      await app.workspace.openFile(path);
+    }, NOTE);
+    await page.keyboard.press('ControlOrMeta+p');
+    await expect(page.locator('.suggest-input')).toBeFocused();
+    await page.evaluate(() => (window as unknown as { releaseTableNote(): void }).releaseTableNote());
+    await expect(page.locator('.cm-content')).toBeVisible();
+    await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
+    await expect(page.locator('.suggest-input')).toBeFocused();
+    releasePalette();
+    await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Commands', exact: true }).click();
+    await page.locator('.suggest-input').fill('table');
+    await expect(page.locator('.suggest-item').filter({ hasText: 'Insert table' })).toBeVisible();
+  } finally { releasePalette(); }
+});
+
 test('typing table in the palette finds insertion in every editing mode and actions for a table', async ({ app: page }, info) => {
   test.setTimeout(120_000);
   await start(page, 'An invented note without a table.\n');
@@ -165,7 +194,7 @@ test('typing table in the palette finds insertion in every editing mode and acti
     await pickTheme(page, skin);
     for (const scheme of ['light', 'dark'] as const) {
       await page.evaluate(s => window.__tessera!.settings.set('appearance', 'theme', s), scheme);
-      for (const mode of ['live', 'source'] as const) {
+      for (const mode of ['live', 'source', 'visual'] as const) {
         await page.evaluate(async ({ path, mode }) => { await window.__tessera!.workspace.openFile(path, { state: { mode } }); window.__tessera!.workspace.activeEditor()!.focus(); }, { path: NOTE, mode });
         await page.keyboard.press('ControlOrMeta+Shift+p');
         await page.locator('.suggest-input').fill('table');

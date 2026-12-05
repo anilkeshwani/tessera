@@ -82,6 +82,20 @@ describe('live preview inline decorations', () => {
     const near = kinds(inline(d, 1));
     expect(near.filter((x) => x === 'BulletWidget')).toHaveLength(0);
   });
+  it.each(['- item', '1. item', '- [ ] task', '- [x] task'])('marks measured hanging indents for %s', item => {
+    const doc = `${item}\n\nend`;
+    for (const cursor of [0, doc.length]) {
+      const s = state(doc, cursor);
+      const lines = (measure?: (text: string) => number) => buildInline(s, [{ from: 0, to: doc.length }], measure)
+        .decorations.filter(d => d.value.spec.class?.includes('lp-list-line'));
+      const measured = lines(text => text.length * 8);
+      expect(measured).toHaveLength(1);
+      expect(measured[0].value.spec.class).toContain('lp-list-hanging');
+      expect(measured[0].value.spec.attributes.style).toContain('--lp-hang:');
+      expect(lines()[0].value.spec.class).not.toContain('lp-list-hanging');
+      expect(lines(() => 0)[0].value.spec.class).not.toContain('lp-list-hanging');
+    }
+  });
   it('styles tags and comments and replaces inline math', () => {
     const d = 'a #tag %%note%% $x^2$\n\nz';
     const k = kinds(inline(d, d.length));

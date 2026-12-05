@@ -181,7 +181,10 @@ export class TableController {
       this.layoutObserver = new ResizeObserver(entries => {
         for (const entry of entries) if (entry.target === this.scroller && entry.contentRect.width > 0 && entry.contentRect.width !== this.available) {
           this.available = entry.contentRect.width;
-          if (!this.editor) this.applyWidths();
+          if (!this.editor) {
+            if (this.measures.length) this.applyWidths();
+            else this.fitNow();
+          }
         }
       });
       this.layoutObserver.observe(this.scroller);
@@ -190,7 +193,9 @@ export class TableController {
     this.render();
     queueMicrotask(() => {
       if (this.dead || !this.wrap.isConnected) return;
-      this.widths = tableViewState(host.app, host.path(), host.position(), this.model.header); this.applyWidths(); this.scheduleFit();
+      this.widths = tableViewState(host.app, host.path(), host.position(), this.model.header);
+      this.available = this.scroller.getBoundingClientRect().width;
+      this.fitNow();
     });
   }
 
@@ -614,6 +619,16 @@ export class TableController {
   private resize(col: number, width: number): void { this.widths.widths[col] = Math.max(this.columnMinimum(col), Math.min(this.maxWidth, width)); this.applyWidths(); }
   private syncPinnedEdges(): void { if (this.widths.sticky) this.wrap.style.setProperty('--table-scroll-offset', `${this.scroller.scrollLeft}px`); }
 
+  private fitNow(): void {
+    if (this.dead || this.editor || this.resizing || !this.wrap.isConnected) return;
+    cancelAnimationFrame(this.fitFrame); this.fitFrame = 0;
+    clearTimeout(this.fitTimer); this.fitVersion++;
+    const cell = this.cellAt({ row: -1, col: 0 });
+    if (!cell) return;
+    const style = getComputedStyle(cell);
+    this.measureColumns({ font: style.font, padding: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 * tableMetric('border-width'), size: parseFloat(style.fontSize) });
+  }
+
   private scheduleFit = (): void => {
     if (this.dead) return;
     clearTimeout(this.fitTimer);
@@ -647,6 +662,7 @@ export class TableController {
     const step = () => {
       if (this.dead || this.editor || this.resizing || version !== this.fitVersion) return;
       const start = performance.now();
+      // A variable-height table must finish fitting before paint. Virtual tables keep a fixed viewport.
       do {
         const source = (row < 0 ? model.header : model.rows[row])[col] ?? '';
         let width = this.textWidths.get(source);
@@ -660,7 +676,7 @@ export class TableController {
         }
         measures[col].natural = Math.max(measures[col].natural, Math.ceil(width + metrics.padding));
         if (++col === model.header.length) { col = 0; row++; }
-      } while (row < model.rows.length && performance.now() - start < 4);
+      } while (row < model.rows.length && (!this.virtual || performance.now() - start < 4));
       if (row < model.rows.length) { this.fitTimer = setTimeout(step, 0); return; }
       for (const measure of measures) measure.minimum = measure.natural <= 24 * ch + metrics.padding ? measure.natural : Math.max(this.minWidth, 13 * ch + metrics.padding);
       this.measures = measures; this.applyWidths(); this.host.measure();

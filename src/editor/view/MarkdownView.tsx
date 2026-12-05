@@ -59,6 +59,11 @@ function initialCursor(doc: Text): number {
 
 const remote = Annotation.define<boolean>();
 
+function syncGutter(view: EditorView): void {
+  const gutter = view.dom.querySelector<HTMLElement>('.cm-gutters');
+  view.dom.style.setProperty('--lp-gutter-w', `${gutter?.offsetWidth ?? 0}px`);
+}
+
 function viewMode(props: ViewProps, fx: EditorFeatureContext): MarkdownMode {
   const st = props.leaf.viewState().state as MarkdownViewState | undefined;
   return st?.mode ?? fx.app.settings.store.editor.defaultMode;
@@ -87,6 +92,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
 
   let model: DocModel | null = null;
   let view: EditorView | null = null;
+  let focusFrame = 0;
   let reading: RenderHandle | null = null;
   let readingStale = true;
   let gutterObserver: ResizeObserver | null = null;
@@ -311,11 +317,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     // The fold gutter sits left of the text; matching space on the right keeps the text column
     // centered exactly where reading view puts it.
     const v = view;
-    const syncGutter = () => {
-      const g = v.dom.querySelector<HTMLElement>('.cm-gutters');
-      v.dom.style.setProperty('--lp-gutter-w', `${g?.offsetWidth ?? 0}px`);
-    };
-    const ro = new ResizeObserver(syncGutter);
+    const ro = new ResizeObserver(() => syncGutter(v));
     ro.observe(v.dom);
     const gutters = v.dom.querySelector('.cm-gutters');
     if (gutters) ro.observe(gutters);
@@ -354,7 +356,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     }
     if (anchor === null) return;
     view.dispatch({ selection: EditorSelection.range(anchor, head ?? anchor), effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 80 }) });
-    if (leaf.active()) view.focus();
+    if (leaf.active() && !app.commands.contextFor(null)('modalOpen')) view.focus();
   };
 
   // Load the document whenever the tab shows a different file (not when ours was renamed).
@@ -383,6 +385,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   );
 
   const teardownDoc = () => {
+    cancelAnimationFrame(focusFrame); focusFrame = 0;
     if (!model) return;
     model.peers.delete(peer);
     fx.docs.release(model);
@@ -405,6 +408,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   };
 
   const applyMode = (m: MarkdownMode, prev?: MarkdownMode) => {
+    cancelAnimationFrame(focusFrame); focusFrame = 0;
     root.dataset.mode = m;
     if (!view || !model) return;
     if (m === 'reading') {
@@ -430,8 +434,12 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       const handle = createEditorHandle(view, path);
       handle.save = () => model?.flush() ?? Promise.resolve();
       leaf.editor = ownHandle = handle;
+      syncGutter(view);
       view.requestMeasure();
-      if (leaf.active()) requestAnimationFrame(() => view?.focus());
+      if (leaf.active()) focusFrame = requestAnimationFrame(() => {
+        focusFrame = 0;
+        if (leaf.active() && !app.commands.contextFor(null)('modalOpen')) view?.focus();
+      });
     }
   };
 

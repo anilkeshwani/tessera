@@ -201,11 +201,11 @@
 .lp-math-block.is-error { white-space: normal; }
 
 /* Lists and tasks. List lines get a hanging indent (inline style from inline.ts) so wrapped text aligns with the item text. */
-.is-live-preview .cm-line.lp-list-line[style*='--lp-hang'] {
+.is-live-preview .cm-line.lp-list-line.lp-list-hanging {
   padding-inline-start: calc(var(--lp-hang) + 2px) !important;
   text-indent: calc(-1 * var(--lp-hang));
 }
-.is-live-preview .cm-line.lp-list-line[style*='--lp-hang'] > * { text-indent: 0; }
+.is-live-preview .cm-line.lp-list-line.lp-list-hanging > * { text-indent: 0; }
 .lp-bullet {
   display: inline-block;
   width: 1ch;
