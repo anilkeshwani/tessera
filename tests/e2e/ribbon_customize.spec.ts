@@ -77,6 +77,54 @@ test('order and hidden items persist, including a plugin that registers after re
   await expect.poll(() => order(page)).toEqual(['action:late:wave', 'view:file-explorer', 'view:search', 'view:bookmarks', 'graph', 'action:new:wave']);
 });
 
+test('a drop in its own slot leaves settings untouched and later panes keep their default order', async ({ app: page }) => {
+  await settle(page);
+  const before = await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.settings.flush();
+    document.body.dataset.settingsChanges = '0';
+    app.settings.onChange(() => document.body.dataset.settingsChanges = String(Number(document.body.dataset.settingsChanges) + 1));
+    return app.fs.readText('.tessera/settings.json');
+  });
+  await startDrag(page, 'view:file-explorer', 'view:file-explorer', true);
+  await page.mouse.up();
+  expect(await order(page)).toEqual(DEFAULTS);
+  await expect(page.locator('body')).toHaveAttribute('data-settings-changes', '0');
+  await expect(page.locator('.ws-ribbon [role="status"]')).toBeEmpty();
+  expect(await page.evaluate(async () => {
+    await window.__tessera!.settings.flush();
+    return window.__tessera!.fs.readText('.tessera/settings.json');
+  })).toBe(before);
+  await page.evaluate(() => window.__tessera!.workspace.registerPane({ id: 'early', title: 'Early', icon: 'star', side: 'left', order: -1, component: () => document.createTextNode('Invented pane') as never }));
+  expect((await order(page))[0]).toBe('view:early');
+});
+
+test('Escape reaches the app while a button is held below the drag threshold', async ({ app: page }) => {
+  await page.evaluate(() => document.body.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') document.body.dataset.escapeReached = 'yes';
+  }, { once: true }));
+  const rect = (await item(page, 'view:file-explorer').boundingBox())!;
+  await page.mouse.move(rect.x + 24, rect.y + 20);
+  await page.mouse.down();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).toHaveAttribute('data-escape-reached', 'yes');
+  await page.mouse.up();
+});
+
+test('keyboard boundaries announce first and last, including repeated messages', async ({ app: page }) => {
+  const live = page.locator('.ws-ribbon [role="status"]');
+  await item(page, 'view:file-explorer').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(live).toHaveText('Files is already first');
+  const first = await live.textContent();
+  await page.keyboard.press('Alt+ArrowUp');
+  expect((await live.textContent())?.replace(/\u200b/g, '')).toBe('Files is already first');
+  expect(await live.textContent()).not.toBe(first);
+  await item(page, 'graph').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(live).toHaveText('Graph view is already last');
+});
+
 test('menu hides and shows views, pins the optional toggle and resets', async ({ app: page }) => {
   await context(page);
   await expect(menu(page).getByRole('menuitem', { name: 'Reset ribbon' })).toHaveAttribute('aria-disabled', 'true');
@@ -144,6 +192,10 @@ test('hidden ribbon tabs follow the same view order and include hidden views', a
   await expect.poll(() => tabs.evaluateAll((buttons) => buttons.map((b) => (b as HTMLElement).dataset.pane))).toEqual(['tags', 'file-explorer', 'search', 'bookmarks']);
   await tabs.first().click();
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await page.setViewportSize({ width: 400, height: 900 });
+  await page.getByTestId('mobile-left').click();
+  const drawerTabs = page.locator('.mb-drawer.is-left .ws-pane-tabs [data-pane]');
+  await expect.poll(() => drawerTabs.evaluateAll((buttons) => buttons.map((b) => (b as HTMLElement).dataset.pane))).toEqual(['file-explorer', 'search', 'bookmarks', 'tags']);
 });
 
 test('all items can be hidden; empty space opens the menu; sidebar remains collapsible', async ({ app: page }) => {
@@ -206,9 +258,13 @@ for (const scheme of ['light', 'dark'] as const) test(`drag and menu appearance 
 
 test('touch and pen reorder, and switching to the phone shell cancels a captured drag', async ({ app: page, context: browser }) => {
   const cdp = await browser.newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   const source = (await item(page, 'graph').boundingBox())!;
   const destination = (await item(page, 'view:search').boundingBox())!;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: source.x + 24, y: source.y + 20 }] });
+  await expect(item(page, 'graph')).toHaveClass(/is-dragging/);
+  await item(page, 'graph').dispatchEvent('contextmenu');
+  await expect(menu(page)).toHaveCount(0);
   for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: source.x + 24, y: source.y + 20 + (destination.y + 3 - source.y - 20) * i / 8 }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'graph', 'view:search', 'view:bookmarks', 'view:tags']);
@@ -227,8 +283,44 @@ test('touch and pen reorder, and switching to the phone shell cancels a captured
   await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags']);
 });
 
+test('touch swipes scroll an overflowing ribbon; a long press then move reorders', async ({ app: page, context: browser }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.evaluate(() => {
+    for (let i = 0; i < 18; i++) window.__tessera!.workspace.registerRibbonAction({ id: `touch:${i}`, title: `Touch action ${i}`, icon: 'star', onClick: () => {} });
+  });
+  const cdp = await browser.newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const zone = page.locator('.ws-ribbon-items');
+  const before = await order(page);
+  const saved = await page.evaluate(() => JSON.stringify(window.__tessera!.settings.store.appearance.ribbonCustomization));
+  expect(await item(page, 'graph').evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-y');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 24, y: 226 }] });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 24, y: 226 - i * 20 }] });
+    await page.waitForTimeout(20);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => zone.evaluate((el) => el.scrollTop)).toBeGreaterThan(80);
+  expect(await order(page)).toEqual(before);
+  expect(await page.evaluate(() => JSON.stringify(window.__tessera!.settings.store.appearance.ribbonCustomization))).toBe(saved);
+  await expect(page.locator('.ws-ribbon-insert')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await zone.evaluate((el) => el.scrollTop = 0);
+  const from = (await item(page, 'graph').boundingBox())!;
+  const to = (await item(page, 'view:search').boundingBox())!;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 24, y: from.y + 20 }] });
+  await expect(item(page, 'graph')).toHaveClass(/is-dragging/);
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 24, y: from.y + 20 + (to.y + 3 - from.y - 20) * i / 8 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'graph', 'view:search', 'view:bookmarks', 'view:tags', ...before.slice(5)]);
+  expect(await zone.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(menu(page)).toHaveCount(0);
+});
+
 test('the first gesture survives a delayed customization module', async ({ app: page }) => {
+  let hits = 0;
   await page.route('**/ribbonCustomize-*.js', async (route) => {
+    hits++;
     await new Promise((resolve) => setTimeout(resolve, 250));
     await route.fallback();
   });
@@ -244,6 +336,41 @@ test('the first gesture survives a delayed customization module', async ({ app: 
   await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags']);
   await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.viewState().type)).not.toBe('graph');
   await expect(page.locator('.ws-ribbon-insert')).toHaveCount(0);
+  expect(hits).toBe(1);
+});
+
+test('removing an item during module loading cleans up its pending touch listener', async ({ app: page, context: browser }) => {
+  let hits = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => release = resolve);
+  await page.route('**/ribbonCustomize-*.js', async (route) => {
+    hits++;
+    await gate;
+    await route.fallback();
+  });
+  await page.mouse.move(800, 500);
+  await page.reload();
+  await page.waitForSelector('.ws-ribbon-items');
+  const cdp = await browser.newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const { result } = await cdp.send('Runtime.evaluate', { expression: 'document.querySelector(".ws-ribbon-items")' });
+  const listeners = async () => (await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId! })).listeners.filter((l) => l.type === 'scroll').length;
+  const before = await listeners();
+  try {
+    const rect = (await item(page, 'graph').boundingBox())!;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: rect.x + 24, y: rect.y + 20 }] });
+    await expect.poll(() => hits).toBe(1);
+    expect(await listeners()).toBe(before + 1);
+    await page.evaluate(() => window.__tessera!.settings.set('appearance', 'ribbonCustomization', 'hidden', ['graph']));
+    await expect(item(page, 'graph')).toHaveCount(0);
+    release();
+    await expect.poll(listeners).toBe(before);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('.ws-ribbon-insert')).toHaveCount(0);
+  } finally {
+    release();
+    await cdp.detach();
+  }
 });
 
 test('menu text meets AA in every skin and scheme and reduced motion removes ribbon transitions', async ({ app: page }) => {

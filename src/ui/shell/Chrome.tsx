@@ -26,7 +26,7 @@ export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: bool
   const current = createMemo(() => activePane(props.app, props.side));
   const panes = createMemo(() => {
     const list = ws.sidePanes(props.side);
-    return props.side === 'left' ? orderedRibbonItems(list, props.app.settings.store.appearance.ribbonCustomization.order, (p) => `view:${p.id}`) : list;
+    return props.side === 'left' && !ws.isMobile() ? orderedRibbonItems(list, props.app.settings.store.appearance.ribbonCustomization.order, (p) => `view:${p.id}`) : list;
   });
   const [fit, setFit] = createSignal(Infinity);
   let strip: HTMLDivElement | undefined;

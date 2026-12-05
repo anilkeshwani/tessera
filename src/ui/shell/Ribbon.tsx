@@ -50,7 +50,7 @@ export function Ribbon(props: { app: App }) {
   let customization: ReturnType<typeof import('./ribbonCustomize')['installRibbonCustomization']> | undefined;
   let loading: Promise<typeof customization> | undefined;
   let pendingOff = () => {};
-  const load = () => loading ??= import('./ribbonCustomize').then((m) => bar.isConnected ? (customization = m.installRibbonCustomization(app, bar, defaults, (message) => { live.textContent = message; })) : undefined);
+  const load = () => loading ??= import('./ribbonCustomize').then((m) => bar.isConnected ? (customization = m.installRibbonCustomization(app, bar, defaults, live)) : undefined);
   onCleanup(() => { pendingOff(); customization?.dispose(); hideTooltip(); });
 
   const buttons = () => [...bar.querySelectorAll<HTMLButtonElement>('.ws-ribbon-btn')];
@@ -104,19 +104,22 @@ export function Ribbon(props: { app: App }) {
     pendingOff();
     button.setPointerCapture(e.pointerId);
     if (customization) return customization.drag(button, [e]);
-    const events: (PointerEvent | KeyboardEvent)[] = [e];
-    const track = (event: PointerEvent | KeyboardEvent) => {
+    const zone = button.parentElement!;
+    const events: Event[] = [e];
+    const track = (event: Event) => {
       events.push(event);
-      if (event instanceof PointerEvent && Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) >= 5) bar.dataset.dragged = '';
-      if (event.type === 'pointerup' || event.type === 'pointercancel' || (event instanceof KeyboardEvent && event.key === 'Escape')) off();
+      if (e.pointerType !== 'touch' && event instanceof PointerEvent && Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) >= 5) bar.dataset.dragged = '';
+      if (event.type === 'pointerup' || event.type === 'pointercancel') off();
     };
     const off = () => {
       for (const name of ['pointermove', 'pointerup', 'pointercancel'] as const) button.removeEventListener(name, track);
       window.removeEventListener('keydown', track, true);
+      zone.removeEventListener('scroll', track);
     };
     pendingOff = off;
     for (const name of ['pointermove', 'pointerup', 'pointercancel'] as const) button.addEventListener(name, track);
     window.addEventListener('keydown', track, true);
+    zone.addEventListener('scroll', track, { passive: true });
     void load().then((c) => { off(); c?.drag(button, events); }, off);
   };
 
@@ -176,7 +179,7 @@ export function Ribbon(props: { app: App }) {
           data-ribbon-item="manage"
           data-testid="ribbon-manage"
           data-command="app:open-settings"
-          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); void load().then((c) => c?.manage({ x: r.right, y: r.top })); }}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); void load().then((c) => c?.manage({ x: r.right + 4, y: r.top })); }}
         />
       </div>
       <div ref={live} class="ws-ribbon-announcement" role="status" aria-live="polite" aria-atomic="true" />

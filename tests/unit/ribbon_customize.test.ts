@@ -1,7 +1,10 @@
-import { describe, expect, test } from 'vitest';
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
 import { DEFAULT_SETTINGS, parseRibbonCustomization, SettingsStore } from '@/core/settings';
 import { isDefaultRibbon, mergeRibbonOrder, moveRibbonItem, orderedRibbonItems } from '@/ui/shell/ribbonModel';
+import { installRibbonCustomization, ribbonOrderAfterMove } from '@/ui/shell/ribbonCustomize';
 
 const defaults = ['view:files', 'view:search', 'graph', 'action:early', 'action:late'];
 const id = (value: string) => value;
@@ -39,7 +42,23 @@ describe('ribbon customization', () => {
   });
 
   test('moves by visible neighbors without deleting hidden entries', () => {
-    expect(moveRibbonItem(defaults, [], 'view:files', 'graph', true)).toEqual(['view:search', 'graph', 'view:files', 'action:early', 'action:late']);
+    const saved = ['view:files', 'view:search', 'action:early', 'view:unregistered', 'graph'];
+    const moved = moveRibbonItem(defaults, saved, 'view:files', 'graph', true);
+    expect(moved).toEqual(['view:search', 'action:early', 'view:unregistered', 'graph', 'view:files', 'action:late']);
+    expect(orderedRibbonItems(defaults, moved, id, ['action:early'])).toEqual(['view:search', 'graph', 'view:files', 'action:late']);
+  });
+
+  test('no-op moves keep an unsaved order unsaved', () => {
+    expect(ribbonOrderAfterMove(defaults, [], 'view:files', 'view:search', false)).toBeNull();
+    expect(ribbonOrderAfterMove(defaults, [], 'action:late', 'action:early', true)).toBeNull();
+  });
+
+  test('a move saves only the necessary prefix and preserves existing preferences', () => {
+    const saved = ribbonOrderAfterMove(defaults, [], 'view:search', 'view:files', false)!;
+    expect(saved).toEqual(['view:search']);
+    expect(mergeRibbonOrder(['view:new', ...defaults], saved)).toEqual(['view:search', 'view:new', 'view:files', 'graph', 'action:early', 'action:late']);
+    const pinned = ['action:disabled', 'view:files'];
+    expect(ribbonOrderAfterMove(defaults, pinned, 'graph', 'view:files', false)).toEqual(['action:disabled', 'graph', 'view:files']);
   });
 
   test('a stale move leaves the merged order alone', () => {
@@ -63,6 +82,96 @@ describe('ribbon customization', () => {
     expect(isDefaultRibbon(defaults, config)).toBe(true);
     expect(isDefaultRibbon(defaults, { ...config, order: [...defaults, 'action:disabled'] })).toBe(false);
     expect(isDefaultRibbon(defaults, { ...config, hidden: ['action:disabled'] })).toBe(false);
+  });
+});
+
+describe('ribbon gestures', () => {
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  function setup() {
+    const bar = document.createElement('div');
+    const zone = document.createElement('div');
+    const live = document.createElement('div');
+    const buttons = defaults.map((id, i) => {
+      const button = document.createElement('button');
+      button.className = 'ws-ribbon-btn';
+      button.dataset.ribbonItem = id;
+      button.setAttribute('aria-label', id);
+      button.hasPointerCapture = () => false;
+      button.scrollIntoView = () => {};
+      button.getBoundingClientRect = () => new DOMRect(0, i * 40, 48, 40);
+      return button;
+    });
+    zone.append(...buttons);
+    zone.getBoundingClientRect = () => new DOMRect(0, 0, 48, 400);
+    bar.append(zone, live);
+    document.body.append(bar);
+    const settings = new SettingsStore(new MemoryFS('Gestures'));
+    const write = vi.spyOn(settings, 'set');
+    const app = { settings } as unknown as App;
+    const control = installRibbonCustomization(app, bar, () => defaults.map((id) => ({ id, title: id, icon: 'file' })), live);
+    const pointer = (type: string, pointerType = 'mouse', y = 20) => {
+      const event = new PointerEvent(type, { pointerId: 1, pointerType, clientX: 24, clientY: y });
+      Object.defineProperty(event, 'timeStamp', { value: performance.now() });
+      return event;
+    };
+    return { bar, zone, live, button: buttons[0], write, control, pointer };
+  }
+
+  test('a drop in the original slot neither saves nor announces', () => {
+    const { button, write, live, control, pointer } = setup();
+    control.drag(button, [pointer('pointerdown')]);
+    button.dispatchEvent(pointer('pointermove', 'mouse', 30));
+    button.dispatchEvent(pointer('pointerup', 'mouse', 20));
+    expect(write).not.toHaveBeenCalled();
+    expect(live.textContent).toBe('');
+    control.dispose();
+  });
+
+  test.each(['pointermove', 'pointerup', 'pointercancel', 'scroll', 'dispose'])('touch %s cancels a pending long press', (type) => {
+    vi.useFakeTimers();
+    const { bar, zone, button, write, control, pointer } = setup();
+    control.drag(button, [pointer('pointerdown', 'touch')]);
+    vi.advanceTimersByTime(200);
+    if (type === 'scroll') zone.dispatchEvent(new Event('scroll'));
+    else if (type === 'dispose') control.dispose();
+    else button.dispatchEvent(pointer(type, 'touch', type === 'pointermove' ? 26 : 20));
+    vi.advanceTimersByTime(500);
+    expect(bar.classList.contains('is-dragging')).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    control.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('touch holds within the threshold activate and Escape is intercepted only during a drag', () => {
+    vi.useFakeTimers();
+    const { bar, button, control, pointer } = setup();
+    control.drag(button, [pointer('pointerdown', 'touch')]);
+    const escape = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+      button.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(escape()).toBe(false);
+    button.dispatchEvent(pointer('pointermove', 'touch', 22));
+    vi.advanceTimersByTime(401);
+    expect(bar.classList.contains('is-dragging')).toBe(true);
+    expect(escape()).toBe(true);
+    expect(bar.classList.contains('is-dragging')).toBe(false);
+    control.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('repeated boundary announcements change the live text', () => {
+    const { live, button, control } = setup();
+    const event = new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true });
+    control.key(event, button);
+    const first = live.textContent;
+    expect(first?.replace(/\u200b/g, '')).toBe('view:files is already first');
+    control.key(event, button);
+    expect(live.textContent?.replace(/\u200b/g, '')).toBe('view:files is already first');
+    expect(live.textContent).not.toBe(first);
+    control.dispose();
   });
 });
 

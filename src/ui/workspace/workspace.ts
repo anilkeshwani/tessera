@@ -4,6 +4,7 @@ import type { App } from '@/core/app';
 import type { EditorHandle } from '@/editor/api';
 import { basename, extname, joinPath, isInside, stem } from '@/core/path';
 import { parseLinktext } from '@/core/links';
+import { orderedRibbonItems } from '../shell/ribbonModel';
 import type {
   HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewState, Workspace,
 } from '../api';
@@ -660,7 +661,14 @@ export class WorkspaceImpl implements Workspace {
   /** The pane a sidebar shows: the stored choice while it is still on that side, else the first. */
   shownPane(side: 'left' | 'right'): PaneDefinition | null {
     const panes = this.sidePanes(side);
-    return panes.find((p) => p.id === this.sidebars[side].active) ?? panes[0] ?? null;
+    const active = panes.find((p) => p.id === this.sidebars[side].active);
+    if (active) return active;
+    if (side === 'left' && !this.isMobile()) {
+      const { order, hidden } = this.app.settings.store.appearance.ribbonCustomization;
+      const ordered = orderedRibbonItems(panes, order, (p) => `view:${p.id}`);
+      return ordered.find((p) => !hidden.includes(`view:${p.id}`)) ?? ordered[0] ?? null;
+    }
+    return panes[0] ?? null;
   }
 
   // Vault events

@@ -204,8 +204,23 @@ for (const theme of themes) for (const scheme of ['light', 'dark'] as const) {
         return Math.max(0, Math.min(b.right, h.right) - Math.max(b.left, h.left)) * Math.max(0, Math.min(b.bottom, h.bottom) - Math.max(b.top, h.top));
       });
       expect(overlap).toBe(0);
+      const band = () => page.locator('.ws-ribbon').evaluate((el) => {
+        const style = getComputedStyle(el, '::before');
+        return { region: style.getPropertyValue('-webkit-app-region'), height: parseFloat(style.height), display: style.display };
+      });
+      expect((await band()).region).toBe('drag');
+      expect((await band()).height).toBe((await button.boundingBox())!.y);
+      expect(await button.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+      expect(await page.locator('.ws-ribbon').evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
       await button.click({ position: { x: 1, y: 1 } });
       await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.sidebarOpen('left'))).toBe(false);
+      expect((await band()).region).toBe('drag');
+      await page.locator('.ws-ribbon-items').click({ button: 'right', position: { x: 24, y: 300 } });
+      await expect(page.getByRole('menuitem', { name: 'Reset ribbon' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.documentElement.classList.add('is-fullscreen'));
+      expect((await band()).display).toBe('none');
+      await expect(button).toBeInViewport();
     });
   });
 }

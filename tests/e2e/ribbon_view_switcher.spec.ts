@@ -178,6 +178,7 @@ test.describe('ribbon view switcher', () => {
       await expect(menu).toBeVisible();
     };
     await open();
+    expect((await menu.boundingBox())!.x - ((await item(page, 'manage').boundingBox())!.x + (await item(page, 'manage').boundingBox())!.width)).toBe(4);
     const labels = await menu.getByRole('menuitem').allInnerTexts();
     const names = labels.map((l) => l.split('\n')[0].trim());
     expect(names).toEqual(['Settings', 'Keyboard shortcuts', 'Themes', 'Command palette', 'Manage workspace layouts', 'Switch vault']);
@@ -266,7 +267,10 @@ test.describe('ribbon view switcher', () => {
     await expect(page.locator('.ws-ribbon-items [data-ribbon]')).toHaveCount(0);
     await page.evaluate(() => (window.__tessera!.workspace as unknown as { registerRibbonAction(a: object): void }).registerRibbonAction({ id: 'demo:wave', title: 'Wave', icon: 'star', onClick: () => document.body.setAttribute('data-waved', '1') }));
     await expect(page.locator('.ws-ribbon-items [data-ribbon="demo:wave"]')).toBeVisible();
-    await expect(page.locator('.ws-ribbon-sep')).toHaveCount(0);
+    const zone = page.locator('.ws-ribbon-items');
+    await expect(zone.locator(':scope > .ws-ribbon-btn')).toHaveCount(6);
+    expect(await zone.locator(':scope > *').count()).toBe(await zone.locator('.ws-ribbon-btn').count());
+    await expect(zone.getByRole('separator')).toHaveCount(0);
     await page.locator('[data-ribbon="demo:wave"]').click();
     await expect(page.locator('body')).toHaveAttribute('data-waved', '1');
   });

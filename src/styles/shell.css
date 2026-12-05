@@ -508,9 +508,6 @@
   --ribbon-pad-bottom: 8px;
   --ribbon-tile-inset: 2px 6px;
   --ribbon-tile-radius: 8px;
-  --ribbon-group-gap: 6px;
-  --ribbon-rule-inset: 12px;
-  --ribbon-rule-width: 1px;
   --ribbon-indicator-width: 2px;
   --ribbon-indicator-inset: 8px;
   --ribbon-badge-size: 16px;
@@ -518,8 +515,9 @@
   --ribbon-badge-offset: 3px;
   --ribbon-badge-inset: 4px;
   --ribbon-badge-font: 10px;
-  --ribbon-mac-clearance: 37px;
+  --ribbon-mac-clearance: 39px;
   --ribbon-drag-opacity: 0.45;
+  --ribbon-announcement-size: 1px;
 }
 
 .ws-ribbon {
@@ -565,12 +563,14 @@
 }
 
 .ws-ribbon-items .ws-ribbon-btn {
-  touch-action: none;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
 }
 
 .ws-ribbon.is-dragging,
 .ws-ribbon.is-dragging .ws-ribbon-btn {
   cursor: grabbing;
+  touch-action: none;
 }
 
 .ws-ribbon-btn.is-dragging {
@@ -579,8 +579,11 @@
 
 .ws-ribbon-announcement {
   position: absolute;
-  width: var(--ribbon-rule-width);
-  height: var(--ribbon-rule-width);
+  width: var(--ribbon-announcement-size);
+  height: var(--ribbon-announcement-size);
+  padding: 0;
+  border: 0;
+  margin: calc(-1 * var(--ribbon-announcement-size));
   clip-path: inset(50%);
   overflow: hidden;
   white-space: nowrap;
@@ -912,8 +915,13 @@ html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not
   --traffic-light-inset: 78px;
 }
 
+.is-electron-mac .ws-ribbon {
+  position: relative;
+}
+
 .is-electron-mac .ws-sidebar-head,
-.is-electron-mac .ws-tabstrip-fill {
+.is-electron-mac .ws-tabstrip-fill,
+.is-electron-mac .ws-ribbon::before {
   -webkit-app-region: drag;
 }
 
@@ -934,6 +942,13 @@ html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not
  */
 .is-electron-mac .ws-ribbon-items {
   margin-top: var(--ribbon-mac-clearance);
+}
+
+.is-electron-mac .ws-ribbon::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--ribbon-pad-top) + var(--ribbon-mac-clearance));
 }
 
 .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
@@ -979,6 +994,11 @@ html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
 .is-fullscreen .is-electron-mac .ws-ribbon-items,
 .is-fullscreen.is-electron-mac .ws-ribbon-items {
   margin-top: 0;
+}
+
+.is-fullscreen .is-electron-mac .ws-ribbon::before,
+.is-fullscreen.is-electron-mac .ws-ribbon::before {
+  display: none;
 }
 
 .is-fullscreen .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head,

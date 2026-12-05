@@ -2,6 +2,8 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { CommandRegistry } from '@/core/commands';
+import { SettingsStore } from '@/core/settings';
+import { MemoryFS } from '@/core/fs/memory';
 import { tagsLazyFeature } from '@/features/lazyFeatures';
 import type { PaneDefinition } from '@/ui/api';
 import { clickView, manageMenu, ribbonActions, ribbonViews, selectedView, viewCommand, withShortcut } from '@/ui/shell/ribbonModel';
@@ -9,11 +11,11 @@ import { WorkspaceImpl, type SavedWorkspace } from '@/ui/workspace/workspace';
 
 const pane = (id: string, side: 'left' | 'right', order: number, title = id): PaneDefinition => ({ id, title, icon: 'file', side, order, component: () => null as never });
 
-function setup() {
-  const ws = new WorkspaceImpl(() => false);
+function setup(mobile = false) {
+  const ws = new WorkspaceImpl(() => mobile);
   const commands = new CommandRegistry({ os: 'mac' });
   const ui = { openSettings: vi.fn(), notice: vi.fn(), menu: vi.fn() };
-  const app = { workspace: ws, commands, ui, vault: { exists: () => true, get: () => undefined } } as unknown as App;
+  const app = { workspace: ws, commands, ui, settings: new SettingsStore(new MemoryFS('Views')), vault: { exists: () => true, get: () => undefined } } as unknown as App;
   ws.app = app;
   for (const p of [pane('file-explorer', 'left', 0, 'Files'), pane('search', 'left', 10, 'Search'), pane('bookmarks', 'left', 20), pane('tags', 'left', 30), pane('git', 'left', 40), pane('backlinks', 'right', 10)]) ws.registerPane(p);
   return { ws, app, commands, ui };
@@ -58,6 +60,19 @@ describe('ribbon views', () => {
     expect(selectedView(app)).toBe('file-explorer');
     clickView(app, 'file-explorer');
     expect(ws.sidebars.left.open).toBe(false);
+  });
+
+  test.each([false, true])('a stale view follows the ribbon only on desktop (mobile: %s)', async (mobile) => {
+    const { ws, app } = setup(mobile);
+    app.settings.set('appearance', 'ribbonCustomization', { order: ['view:tags', 'view:search'], hidden: ['view:tags'], showSidebarToggle: false });
+    ws.setSidebarPane('left', 'gone');
+    expect(ws.shownPane('left')?.id).toBe(mobile ? 'file-explorer' : 'search');
+    ws.setSidebarPane('left', 'tags');
+    expect(ws.shownPane('left')?.id).toBe('tags');
+    ws.setSidebarPane('left', 'gone');
+    app.settings.set('appearance', 'ribbonCustomization', 'hidden', ribbonViews(app).map((p) => `view:${p.id}`));
+    expect(ws.shownPane('left')?.id).toBe(mobile ? 'file-explorer' : 'tags');
+    await app.settings.flush();
   });
 
   test('tooltips carry the reveal command shortcut when one is bound', () => {

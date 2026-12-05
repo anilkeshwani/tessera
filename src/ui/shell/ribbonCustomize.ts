@@ -3,14 +3,37 @@ import type { App } from '@/core/app';
 import { parseRibbonCustomization } from '@/core/settings';
 import type { MenuItem } from '../api';
 import { hideTooltip } from '../primitives/Tooltip';
-import { isDefaultRibbon, manageMenu, moveRibbonItem, orderedRibbonItems, type RibbonItem } from './ribbonModel';
+import { isDefaultRibbon, manageMenu, mergeRibbonOrder, moveRibbonItem, orderedRibbonItems, type RibbonItem } from './ribbonModel';
 
-export function installRibbonCustomization(app: App, bar: HTMLElement, defaults: Accessor<RibbonItem[]>, announce: (message: string) => void) {
+export function ribbonOrderAfterMove(defaults: readonly string[], saved: readonly string[], id: string, neighbor: string, after: boolean): string[] | null {
+  const current = mergeRibbonOrder(defaults, saved);
+  const next = moveRibbonItem(defaults, saved, id, neighbor, after);
+  if (next.every((id, i) => id === current[i])) return null;
+  // Saved ids form a prefix. Keep existing preferences, but leave the unchanged default suffix
+  // unsaved so later plugins can join it at their default positions.
+  const positions = new Map(defaults.map((id, i) => [id, i]));
+  const pinned = new Set(saved);
+  let end = next.length;
+  let position = defaults.length;
+  while (end) {
+    const id = next[end - 1];
+    const index = positions.get(id);
+    if (pinned.has(id) || index === undefined || index >= position) break;
+    position = index;
+    end--;
+  }
+  return next.slice(0, end);
+}
+
+export function installRibbonCustomization(app: App, bar: HTMLElement, defaults: Accessor<RibbonItem[]>, live: HTMLElement) {
   const config = () => app.settings.store.appearance.ribbonCustomization;
   const all = () => orderedRibbonItems(defaults(), config().order, (i) => i.id);
   const visible = () => all().filter((i) => !config().hidden.includes(i.id));
   let cancel = () => {};
   let disposed = false;
+  const announce = (message: string) => {
+    live.textContent = live.textContent === message ? message + '\u200b' : message;
+  };
 
   const focus = (id: string) => {
     const button = [...bar.querySelectorAll<HTMLButtonElement>('[data-ribbon-item]')].find((b) => b.dataset.ribbonItem === id);
@@ -18,7 +41,9 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
     button?.scrollIntoView({ block: 'nearest' });
   };
   const move = (id: string, neighbor: string, after: boolean) => {
-    app.settings.set('appearance', 'ribbonCustomization', 'order', moveRibbonItem(defaults().map((i) => i.id), config().order, id, neighbor, after));
+    const order = ribbonOrderAfterMove(defaults().map((i) => i.id), config().order, id, neighbor, after);
+    if (!order) return;
+    app.settings.set('appearance', 'ribbonCustomization', 'order', order);
     const list = visible();
     const index = list.findIndex((i) => i.id === id);
     focus(id);
@@ -29,6 +54,7 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
     const index = list.findIndex((i) => i.id === id);
     const neighbor = list[index + direction];
     if (index >= 0 && neighbor) move(id, neighbor.id, direction > 0);
+    else if (index >= 0) announce(`${list[index].title} is already ${direction < 0 ? 'first' : 'last'}`);
   };
   const toggle = (id: string) => {
     const hidden = config().hidden;
@@ -37,7 +63,7 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
     if (!bar.contains(document.activeElement)) queueMicrotask(() => bar.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus());
   };
   const menu = (target: Element, at: { x: number; y: number }) => {
-    if (disposed) return;
+    if (disposed || bar.classList.contains('is-dragging')) return;
     cancel();
     hideTooltip();
     const id = target.closest<HTMLElement>('[data-ribbon-item]')?.dataset.ribbonItem;
@@ -76,10 +102,13 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
     } else step(button.dataset.ribbonItem!, e.key === 'ArrowUp' ? -1 : 1);
   };
 
-  const drag = (button: HTMLButtonElement, events: (PointerEvent | KeyboardEvent)[]) => {
+  const drag = (button: HTMLButtonElement, events: Event[]) => {
     if (disposed || !button.isConnected) return;
     cancel();
     const start = events[0] as PointerEvent;
+    const touch = start.pointerType === 'touch';
+    const hold = 400;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const zone = button.parentElement!;
     const id = button.dataset.ribbonItem!;
     const children = [...zone.querySelectorAll<HTMLButtonElement>('.ws-ribbon-btn')];
@@ -129,16 +158,21 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
       lastFrame = time;
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
-    const scroll = () => { measure(); schedule(); };
+    const scroll = () => {
+      if (!active) { finish(); return; }
+      measure(); schedule();
+    };
     const finish = (commit = false) => {
       if (ended) return;
       ended = true;
+      clearTimeout(timer);
       cancelAnimationFrame(raf);
       button.removeEventListener('pointermove', pointer);
       button.removeEventListener('pointerup', pointer);
       button.removeEventListener('pointercancel', pointer);
       button.removeEventListener('lostpointercapture', lost);
       zone.removeEventListener('scroll', scroll);
+      zone.removeEventListener('touchmove', preventPan);
       window.removeEventListener('keydown', escape, true);
       window.removeEventListener('blur', lost);
       window.removeEventListener('resize', lost);
@@ -161,15 +195,28 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
     };
     const lost = () => finish();
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(); }
+      if (active && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(); }
     };
+    const activate = () => {
+      if (ended || active) return;
+      active = true;
+      bar.dataset.dragged = '';
+      button.classList.add('is-dragging');
+      bar.classList.add('is-dragging');
+      hideTooltip();
+      schedule();
+    };
+    // Browsers fix touch-action at pointerdown, so an active long press must also cancel panning.
+    const preventPan = (event: TouchEvent) => { if (active && event.cancelable) event.preventDefault(); };
     const pointer = (event: PointerEvent) => {
       if (event.pointerId !== start.pointerId || ended) return;
       x = event.clientX; y = event.clientY;
-      if (!active && Math.hypot(x - start.clientX, y - start.clientY) >= 5) {
-        active = true;
-        bar.dataset.dragged = '';
-        hideTooltip();
+      if (!active && event.type === 'pointermove') {
+        if (touch && event.timeStamp - start.timeStamp >= hold) activate();
+        if (Math.hypot(x - start.clientX, y - start.clientY) >= 5) {
+          if (touch && !active) { finish(); return; }
+          activate();
+        }
       }
       if (event.type === 'pointerup') finish(true);
       else if (event.type === 'pointercancel') finish();
@@ -185,13 +232,16 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
     button.addEventListener('pointercancel', pointer);
     button.addEventListener('lostpointercapture', lost);
     zone.addEventListener('scroll', scroll, { passive: true });
+    if (touch) zone.addEventListener('touchmove', preventPan, { passive: false });
     window.addEventListener('keydown', escape, true);
     window.addEventListener('blur', lost);
     window.addEventListener('resize', lost);
     for (const event of events.slice(1)) {
       if (event instanceof KeyboardEvent) escape(event);
-      else pointer(event);
+      else if (event instanceof PointerEvent) pointer(event);
+      else if (event.type === 'scroll') scroll();
     }
+    if (touch && !ended && !active) timer = setTimeout(activate, Math.max(0, hold - (performance.now() - start.timeStamp)));
   };
   return { menu, key, drag, cancel: () => cancel(), manage: (at: { x: number; y: number }) => { if (!disposed) app.ui.menu(manageMenu(app), at); }, dispose: () => { disposed = true; cancel(); } };
 }
