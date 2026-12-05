@@ -4,6 +4,14 @@ Tessera runs as a macOS app, an Android app, an iOS app and a web app. Tagged ve
 
 ## macOS
 
+The quickest install is one command. It downloads the latest release, checks its SHA-256 checksum and puts Tessera in Applications:
+
+```sh
+curl -fsSL https://keshwani.io/projects/tessera/install.sh | sh
+```
+
+Homebrew works too: `brew install --cask anilkeshwani/tap/tessera`. Both routes open without a Gatekeeper warning. To install from a disk image by hand:
+
 1. Download `Tessera-<version>-arm64.dmg` (Apple Silicon) or `Tessera-<version>-x64.dmg` (Intel) from the `tessera-macos` artifact of the "macOS" workflow, or from a release. A `.zip` with the same app is published next to each dmg.
 2. Open the dmg and drag Tessera to Applications.
 3. The app is ad-hoc signed and not notarized, so Gatekeeper refuses it on first launch ("Tessera is damaged"). Remove the quarantine flag once:
