@@ -1,11 +1,20 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { dotLevel, localeNames, monthForFocus, monthIndex, monthWeeks, moveFocus, msUntilNextDay, reconcileFocus, type Focus } from '@/features/panes/calendar/calendarModel';
 import { dayKey, ISO_WEEKS, parseDayKey, type WeekSystem } from '@/features/workflow/periodic/periodDates';
+import { calendarPrefs } from '@/features/workflow/periodic/config';
+import type { App } from '@/core/app';
 
 const D = (k: string) => parseDayKey(k)!;
 const SUNDAY: WeekSystem = { firstDay: 0, minDays: 1 };
 const SATURDAY: WeekSystem = { firstDay: 6, minDays: 1 };
 const DEC_2026 = monthIndex(2026, 11);
+
+it('hides week numbers by default and preserves an explicit preference', () => {
+  for (const value of [undefined, null, 'true', false, true]) {
+    const app = { settings: { data: () => ({ weekNumbers: value }) } } as unknown as App;
+    expect(calendarPrefs(app).weekNumbers).toBe(value === true);
+  }
+});
 
 describe('month grid', () => {
   it('has six rows from the week that holds the 1st, with week numbers', () => {

@@ -91,6 +91,16 @@ describe('commit level', () => {
 });
 
 describe('commit strip', () => {
+  it.each(['on', 'off'] as const)('aligns date captions with newest-first tiles with folder colors %s', async (folderColor) => {
+    const newest = commit('newest');
+    const oldest = { ...commit('oldest'), authorDate: newest.authorDate - 3 * 86400 };
+    const { host } = mountStrip(vi.fn().mockResolvedValue([newest, oldest]), folderColor);
+    await vi.waitFor(() => expect(host.querySelectorAll('button')).toHaveLength(2));
+    expect([...host.querySelectorAll('.cs-dates span')].map((el) => el.textContent)).toEqual(['2 min ago', '3 d ago']);
+    expect(host.querySelector('button')?.getAttribute('aria-label')).toContain('Update newest');
+    expect(host.querySelectorAll('button')[1].getAttribute('aria-label')).toContain('Update oldest');
+  });
+
   it('shades tiles by files changed without folder colors outside Mosaic', async () => {
     const sizes = [1, 3, 8, 9];
     const rows = sizes.map((size, index) => commit(`hash-${index}`, Array.from({ length: size }, (_, file) => `notes/Pools/${file}.md`)));
@@ -141,11 +151,11 @@ describe('commit strip', () => {
     tiles[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(document.activeElement).toBe(diff);
     expect(openView).toHaveBeenCalledWith('git-diff', {
-      state: { spec: { request: { kind: 'commit', ref: 'second' }, title: 'second Update second' } }, target: undefined,
+      state: { spec: { request: { kind: 'commit', ref: 'second' }, title: 'second: Update second' } }, target: undefined,
     });
     tiles[0].click();
     expect(openView).toHaveBeenLastCalledWith('git-diff', {
-      state: { spec: { request: { kind: 'commit', ref: 'first' }, title: 'first Update first' } }, target: undefined,
+      state: { spec: { request: { kind: 'commit', ref: 'first' }, title: 'first: Update first' } }, target: undefined,
     });
     tiles[0].dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
     expect(showTooltip).toHaveBeenLastCalledWith(tiles[0], 'Update first · 1 file · 2 min ago', expect.any(PointerEvent));

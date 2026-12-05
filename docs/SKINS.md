@@ -2,6 +2,21 @@
 
 A skin combines a `theme.css` stylesheet with a Tessera-only manifest block for layout options, bundled fonts and color modes. Tessera ships Editorial, Instrument and Mosaic as built-in themes. `docs/skins/` holds copyable folders for all three.
 
+## The four appearances
+
+Settings > Appearance > Theme offers the default appearance and three skins. Each has light and dark schemes. The same editor modes, pane icons, recent-commit tiles and graph Web/Mosaic toggle work in all four.
+
+| Appearance | Type and surfaces | Default layout |
+| --- | --- | --- |
+| Default | System sans-serif text, system monospace code and softly rounded workspace tiles | Inline properties and footnotes, snippet search, list palette, standard status bar and circular graph nodes |
+| Editorial | Newsreader text and navigation, JetBrains Mono code and a paper-like sheet | Margin properties and footnotes in wide panes, aligned search matches, fading chrome while typing, index palette, ring graph nodes and a title-page start screen |
+| Instrument | Instrument Sans interface, Commit Mono figures, fine borders and an amber signal accent | Focus squares, cursor and latency readouts, shortcut legends while Command is held, heading and character rulers, square graph nodes, local range rings and a console start screen |
+| Mosaic | Figtree text, Bricolage Grotesque headings, JetBrains Mono code and colored tiles separated by gaps | Folder colors across panes and tabs, square graph nodes, diff cards and a start screen with vault thumbnails |
+
+Layout overrides apply to every theme. Graph mosaic groups notes into patches by folder; the Mosaic skin also colors those patches by folder. Recent-commit tiles run from newest on the left to oldest on the right, with matching date captions. The default theme, Editorial and Instrument shade tiles by file count; Mosaic uses the dominant folder color.
+
+The web app caches optional palettes and fonts when first used. A palette must be loaded once online before it is available offline. The macOS app includes those assets locally.
+
 ## Folder format
 
 A vault theme lives in `.tessera/themes/<Name>/`:
@@ -13,6 +28,8 @@ A vault theme lives in `.tessera/themes/<Name>/`:
 ```
 
 `theme.css` is required. `manifest.json` is optional; without it the folder is a plain theme. A single file `.tessera/themes/<Name>.css` also works, with no manifest. Pick it in Settings, Appearance, Theme; "Themes: reload themes" rereads the folders.
+
+The picker uses the manifest's nonempty `name`, falling back to the folder name. The folder name remains the saved theme key, so changing the display name keeps the selected theme.
 
 To start from a built-in skin, copy `docs/skins/editorial/` (or `instrument/`, `mosaic/`) into `.tessera/themes/` under a new name.
 
@@ -526,7 +543,7 @@ These tokens apply with `folderColor: on`. Each top-level folder receives a glaz
 
 ### Commit strip
 
-Every theme shows up to 30 recent commits at the bottom of native Git source control, newest first. A click or Enter opens the commit's diff, and the tooltip names the subject, the number of files and the age.
+Every theme shows up to 30 recent commits at the bottom of native Git source control, newest on the left and oldest on the right. The date captions follow the same order. A click or Enter opens the commit's diff with a title such as "abc1234: Subject". The tooltip names the subject, the number of files and the age.
 
 Without `folderColor`, each square is shaded by commit size: one changed path, 2 to 3, 4 to 8 and 9 or more give levels 1 to 4 (`data-level`), from faint to full strength of `--commit-tile-color`. The caption reads "by files changed". Every square carries a 1px edge in `--commit-tile-edge` so the faintest level stays visible. With `folderColor: on`, each square uses the color of the top-level folder with the most changed paths in that commit and the caption reads "by folder touched".
 

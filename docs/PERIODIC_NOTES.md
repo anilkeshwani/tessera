@@ -56,7 +56,7 @@ A new note gets its period's template with these variables filled in:
 
 ## The calendar pane
 
-The pane shows six rows of the month with week numbers. Today has a filled marker, the day of the note open in the editor has a ring and days outside the month are muted. A dot marks a day with a daily note and grows a little at 100 and 500 words. Week numbers, the month title and the year and quarter chips under it carry the same dot when their note exists.
+The pane shows six rows of the month. Week numbers are off by default; Settings > Periodic notes > Show week numbers enables the week column. Saved preferences keep their value. Today has a filled marker, the day of the note open in the editor has a ring and days outside the month are muted. A dot marks a day with a daily note and grows a little at 100 and 500 words. Week numbers, the month title and the year and quarter chips under it carry the same dot when their note exists.
 
 - A click on a day opens its daily note; a click on a muted day of the month before or after also moves the grid to that month. When the note is missing it is created at once and an Undo button appears under the grid for ten seconds; Undo deletes the note only if it is unchanged, counting edits the editor has not saved yet; otherwise it keeps the note and says so. With "Ask before creating a note" on, Tessera asks first instead.
 - A click on a week number opens the weekly note; the month title, year chip and quarter chip open those notes. Cmd or Ctrl click opens in a new tab.

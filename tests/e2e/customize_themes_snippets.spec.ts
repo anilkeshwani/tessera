@@ -62,7 +62,7 @@ test.describe('themes', () => {
     await boot(page);
     await write(page, {
       '.tessera/themes/Ocean/theme.css': '.theme-light, .theme-dark { --bg-primary: rgb(10, 20, 30); }',
-      '.tessera/themes/Ocean/manifest.json': JSON.stringify({ name: 'Ocean', version: '2.0.0', author: 'Ada' }),
+      '.tessera/themes/Ocean/manifest.json': JSON.stringify({ name: 'Ocean atlas', version: '2.0.0', author: 'Ada' }),
       '.tessera/themes/Flat.css': '.theme-light, .theme-dark { --bg-primary: rgb(40, 50, 60); }',
       '.obsidian/themes/Minimal/theme.css': '.theme-light, .theme-dark { --background-primary: rgb(70, 80, 90); }',
     });
@@ -71,6 +71,7 @@ test.describe('themes', () => {
     const row = (key: string) => page.locator(`.cz-item[data-theme-key="${key}"]`);
     await expect(row('Ocean')).toContainText('Vault theme');
     await expect(row('Ocean')).toContainText('by Ada');
+    await expect(row('Ocean')).toContainText('Ocean atlas');
     await expect(row('Flat')).toBeVisible();
     await expect(row('obsidian:Minimal')).toContainText('From Obsidian config');
     await expect(row('builtin:dusk')).toContainText('Soft dusk');
@@ -82,7 +83,7 @@ test.describe('themes', () => {
       await page.mouse.move(5, 5);
       await expect.poll(() => page.locator('style#tessera-theme').textContent()).toBe('');
     }
-    await row('Ocean').getByRole('button', { name: 'Use theme Ocean' }).click();
+    await row('Ocean').getByRole('button', { name: 'Use theme Ocean atlas' }).click();
     await expect(row('Ocean')).toContainText('In use');
     await expect.poll(() => page.locator('style#tessera-theme').textContent()).toContain('rgb(10, 20, 30)');
     expect(await cssVar(page, '--bg-primary')).toBe('rgb(10, 20, 30)');
@@ -196,6 +197,7 @@ test.describe('snippets', () => {
     await expect(page.locator('.cz-item[data-snippet-key="mine"]')).toBeVisible();
     const text = await page.evaluate(() => window.__tessera!.fs.readText('.tessera/snippets/mine.css'));
     expect(text.startsWith('/* mine')).toBe(true);
+    expect(text).toContain('Settings, CSS snippets');
     await expect(page.locator('style[data-snippet="mine"]')).toHaveCount(1);
   });
 });

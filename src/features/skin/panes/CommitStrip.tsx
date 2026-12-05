@@ -86,7 +86,7 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
   };
   const open = (commit: GitCommitFiles) => {
     hideTooltip();
-    openDiff(app, { request: { kind: 'commit', ref: commit.hash }, title: `${shortHash(commit.hash)} ${commit.subject}` });
+    openDiff(app, { request: { kind: 'commit', ref: commit.hash }, title: `${shortHash(commit.hash)}: ${commit.subject}` });
   };
   const glazeIndex = (commit: GitCommitFiles) =>
     byFolder() ? glazeOf(dominantCommitFolder(commit.paths, (path) => store.toVaultPath(path)), true) : 0;
@@ -144,8 +144,8 @@ export default function CommitStrip(props: { app: App; store: GitStore }) {
         </Index>
       </div>
       <div class="cs-dates" aria-hidden="true">
-        <span>{relativeDate(commits()[commits().length - 1].authorDate)}</span>
         <span>{relativeDate(commits()[0].authorDate)}</span>
+        <span>{relativeDate(commits()[commits().length - 1].authorDate)}</span>
       </div>
     </Show>
   );

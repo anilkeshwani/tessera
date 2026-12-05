@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
+import { createEffect, createRoot, createSignal } from 'solid-js';
 import { ChangeSet } from '@codemirror/state';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
@@ -23,6 +24,47 @@ function peer(): DocPeer & { remote: ChangeSet[]; reloads: ChangeSet[] } {
 }
 
 describe('DocModel', () => {
+  it.each([['a.md', 'b.md'], ['Folder', 'Moved']])('moves shared models before reactive tabs follow %s', async (from, to) => {
+    const path = from.endsWith('.md') ? from : `${from}/a.md`;
+    const next = from.endsWith('.md') ? to : `${to}/a.md`;
+    const vault = new Vault(new MemoryFS('rename', { [path]: 'Original' }));
+    await vault.load();
+    const app = { vault, ui: { notice: vi.fn() } } as unknown as App;
+    let docs!: DocRegistry;
+    let current!: ReturnType<DocRegistry['acquire']>;
+    const dispose = createRoot((dispose) => {
+      const [file, setFile] = createSignal(path);
+      vault.on('rename', (entry, old) => {
+        if (file() === old) setFile(entry.path);
+      });
+      docs = new DocRegistry(app);
+      createEffect(() => {
+        const model = docs.acquire(file());
+        if (current) docs.release(current);
+        current = model;
+      });
+      return dispose;
+    });
+    try {
+      await current.loaded;
+      const original = current;
+      original.replace(0, 8, 'Unsaved');
+      await vault.rename(from, to);
+      expect(current).toBe(original);
+      expect(docs.get(next)).toBe(original);
+      expect(current.text()).toBe('Unsaved');
+      await current.flush();
+      await vault.modify(next, 'External');
+      await current.onModify();
+      expect(current.text()).toBe('External');
+    } finally {
+      dispose();
+      docs.release(current);
+      docs.dispose();
+      vault.dispose();
+    }
+  });
+
   it('shares one model per path and forwards changes to other peers', async () => {
     const { docs } = await setup({ 'a.md': 'hello' });
     const m1 = docs.acquire('a.md');

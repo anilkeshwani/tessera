@@ -1,5 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
+import { hotkeyToString } from '@/core/commands';
+import { isBuiltinCommand } from '@/core/keybindings/builtin';
 import { CATEGORIES, categoryOf, type Category } from '@/core/keybindings/defaults';
 import { resolveRules, type ResolvedBinding } from '@/core/keybindings/engine';
 import type { OS } from '@/core/keybindings/keys';
@@ -28,6 +30,8 @@ export function CheatSheet(props: { app: App; back: () => void }) {
             [
               { source: 'default', rules: cmds.defaultRules() },
               { source: 'preset', rules: cmds.presetRules() },
+              { source: 'extension', rules: cmds.list().filter((c) => !isBuiltinCommand(c.id)).flatMap((c) =>
+                (c.hotkeys ?? []).map((h) => ({ key: hotkeyToString(h), command: c.id }))) },
               { source: 'user', rules: cmds.userRules() },
             ],
             target,

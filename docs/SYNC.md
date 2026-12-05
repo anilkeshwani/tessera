@@ -39,7 +39,7 @@ The built-in rules live in `.git/info/exclude`, which belongs to the device and 
 
 | Trigger | Default | Setting |
 | --- | --- | --- |
-| "Sync: Sync now" command, the ribbon button or the status bar menu | Always available | |
+| "Sync: Sync now" command or the status bar menu | Always available | |
 | When the vault opens | On, after 3 seconds | When the vault opens |
 | Timer | Every 10 minutes | Every so many minutes (0 is off) |
 | After you stop editing | 60 seconds after the last change | After editing stops (0 is off) |

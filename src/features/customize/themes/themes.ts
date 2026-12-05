@@ -158,7 +158,7 @@ async function scanFolder(fs: VaultFS, folder: string, source: Exclude<ThemeSour
     if (seen.has(key)) return;
     seen.add(key);
     out.push({
-      key, name, source, author: m.author, version: m.version, path, modes: m.modes, layout: m.layout, fonts: m.fonts, accents: m.accents, accentLabel: m.accentLabel,
+      key, name: m.name ?? name, source, author: m.author, version: m.version, path, modes: m.modes, layout: m.layout, fonts: m.fonts, accents: m.accents, accentLabel: m.accentLabel,
       load: async () => {
         const css = await readCapped(fs, path, THEME_CSS_MAX_BYTES);
         if (css === null && (await fs.stat(path).catch(() => null))) console.warn(`theme "${name}" is larger than ${THEME_CSS_MAX_BYTES} bytes and was not applied`);

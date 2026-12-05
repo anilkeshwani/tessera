@@ -30,6 +30,17 @@ class VisualBlockWidget extends WidgetType {
       const from = view.posAtDOM(dom);
       view.dispatch({ effects: setPopup.of({ kind: 'block', from, to: from + this.text.length, label: edit.textContent! }) });
     });
+    dom.addEventListener('mousedown', (event) => {
+      if (event.button !== 0 || (event.target as HTMLElement).closest('a, button, input, summary, .md-callout-fold, .md-callout-title, .md-copy-code, iframe, video, audio')) return;
+      // Native selection inside a noneditable widget maps back to its opening fence.
+      event.preventDefault();
+      event.stopPropagation();
+      const from = view.posAtDOM(dom);
+      const rect = dom.getBoundingClientRect();
+      const anchor = event.clientY < rect.top + rect.height / 2 ? from : from + this.text.length;
+      view.dispatch({ selection: { anchor } });
+      view.focus();
+    }, { capture: true });
     return dom;
   }
   destroy(dom: HTMLElement): void { if (this.child) this.child.destroy(dom.firstElementChild as HTMLElement); }
