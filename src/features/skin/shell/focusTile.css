@@ -37,7 +37,7 @@ html[data-layout-focus-tile="on"] :is(.ws-tab, .ws-pane-tabs > .icon-btn).is-act
 
 html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row, .suggest-item, .ws-tab, .ws-pane-tabs > .icon-btn):focus-visible,
 html[data-layout-focus-tile="on"] :is(.fx-row, .sr-file, .sr-match, .ou-row, .bk-row):has(:focus-visible),
-html[data-layout-focus-tile="on"] .fx-list:focus .fx-row.is-focused:not(.is-sticky),
+html[data-layout-focus-tile="on"] .fx:not(.fx-pointer-focus) .fx-list:focus-visible .fx-row.is-focused:not(.is-sticky),
 html[data-layout-focus-tile="on"] .sr-list:focus :is(.sr-file, .sr-match).is-selected,
 html[data-layout-focus-tile="on"] .suggest:has(.suggest-input:focus) .suggest-item.is-selected {
   --ft-size: var(--focus-tile-size);

@@ -120,10 +120,13 @@ function createPopup(view: EditorView, initial: Popup, original: string): Toolti
     const wiki = span?.name === 'WikiLink';
     const wikiTarget = wiki ? original.slice(2, -2).split('|')[0] : '';
     const mdTarget = span && !wiki ? /^\]\(\s*(?:<([^>]*)>|([^\s]*?))(?:\s+[^)]*)?\)$/.exec(span.close) : null;
-    const display = wiki ? wikilinkDisplay(parseWikilinkInner(original.slice(2, -2))) : span ? view.state.sliceDoc(span.start, span.end) : original;
+    const parsedWiki = wiki ? parseWikilinkInner(original.slice(2, -2)) : null;
+    const display = parsedWiki ? wikilinkDisplay(parsedWiki) : span ? view.state.sliceDoc(span.start, span.end) : original;
     const reference = span && !wiki && !mdTarget ? referenceTarget(view.state, /^\]\[([^\]]*)\]$/.exec(span.close)?.[1] || display) : '';
     const destination = wiki ? wikiTarget : mdTarget?.[1] ?? mdTarget?.[2] ?? reference;
-    const text = field('Text', display);
+    const alias = parsedWiki?.alias ?? '';
+    const text = field('Text', wiki ? alias : display);
+    text.placeholder = display;
     const target = field('Target', destination);
     target.spellcheck = false;
     const suggestions = dom.appendChild(document.createElement('div'));
@@ -164,16 +167,16 @@ function createPopup(view: EditorView, initial: Popup, original: string): Toolti
       }, 120);
     });
     save = () => {
-      if (!target.value.trim()) { commit(text.value); return; }
+      if (!target.value.trim()) { commit(text.value || display); return; }
       const dest = target.value.trim();
       const escapeText = (s: string) => s.replace(/[\\[\]]/g, '\\$&');
       const value = wiki
-        ? `[[${dest.replace(/[\]\r\n|]/g, '')}|${text.value.replace(/[\]\r\n|]/g, '')}]]`
+        ? `[[${dest.replace(/[\]\r\n|]/g, '')}${text.value ? '|' + text.value.replace(/[\]\r\n|]/g, '') : ''}]]`
         : `[${escapeText(text.value || dest)}](${dest.replace(/[\s()<>]/g, (c) => encodeURIComponent(c).replace(/\(/g, '%28').replace(/\)/g, '%29'))})`;
-      if (span && text.value === display && dest === destination) close();
+      if (span && text.value === (wiki ? alias : display) && dest === destination) close();
       else commit(value, wiki ? value.length - 2 : 1 + escapeText(text.value || dest).length);
     };
-    actions.append(button('Open', () => { if (app && target.value) openLinkFromEvent(app, target.value, ctxOf(view.state).path(), null); }), button('Remove', () => commit(text.value)));
+    actions.append(button('Open', () => { if (app && target.value) openLinkFromEvent(app, target.value, ctxOf(view.state).path(), null); }), button('Remove', () => commit(text.value || display)));
     firstInput = target;
   } else {
     let from = 0;

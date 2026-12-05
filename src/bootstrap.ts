@@ -16,6 +16,7 @@ import type { SearchEngine } from '@/core/search/types';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
 import { FEATURES } from '@/features';
+import { themeControllerReady } from '@/features/customize/themes';
 import { platform } from '@/platform/platform';
 import { applyAppearance } from '@/ui/appearance';
 import { UiImpl } from '@/ui/primitives/ui';
@@ -82,6 +83,8 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   const settings = new SettingsStore(fs);
   await settings.load();
   mark('settings');
+  const themeName = settings.store.appearance.themeName;
+  if (themeName) void import('@/features/customize/themes/controller').then((m) => m.preloadTheme(themeName)).catch(() => {});
   const vault = new Vault(fs);
   const commands = new CommandRegistry();
   const ui = opts.ui ?? new UiImpl();
@@ -191,6 +194,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   window.addEventListener('keydown', onKeydown, true);
   if (platform.shell === 'electron') disposers.push((await import('@/platform/electronBridge')).installElectronBridge(app));
 
+  if (settings.store.appearance.themeName) await (await themeControllerReady(app))?.ready;
   await workspace.restore();
   mark('restored');
 

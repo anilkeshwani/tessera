@@ -1,44 +1,55 @@
 import { StateField } from '@codemirror/state';
-import { EditorView, showTooltip, type Tooltip } from '@codemirror/view';
+import { EditorView, showTooltip, type Tooltip, type TooltipView } from '@codemirror/view';
 import { render } from 'solid-js/web';
 import { Icon } from '@/ui/Icon';
+import { hideTooltip, hideTooltipWithin, showTooltip as showAppTooltip } from '@/ui/primitives/Tooltip';
 import { ctxOf } from '../live/context';
 import { insertCallout, setHeading, toggleBlockquote, toggleList } from '../cm/formatting';
 import { markActive } from './caret';
 import { visualWrap } from './marks';
 import { editLink, popup } from './popover';
+import { toolbarTop } from './toolbarPosition';
 
-const toolbar = (view: EditorView) => {
+const toolbar = (view: EditorView): TooltipView => {
   const dom = document.createElement('div');
   dom.className = 've-toolbar';
   dom.setAttribute('role', 'toolbar');
   dom.setAttribute('aria-label', 'Text formatting');
   const disposers: (() => void)[] = [];
-  const add = (label: string, icon: string, run: (button: HTMLButtonElement) => void, pressed?: boolean) => {
+  const app = ctxOf(view.state).app;
+  const add = (label: string, icon: string, run: (button: HTMLButtonElement) => void, id?: string, pressed?: boolean) => {
     const button = dom.appendChild(document.createElement('button'));
     button.type = 'button';
     button.className = 'icon-btn ve-tool';
     button.setAttribute('aria-label', label);
-    button.title = label;
+    const tip = (event?: PointerEvent) => {
+      const key = id && app?.commands.keyLabel(`editor:${id}`);
+      showAppTooltip(button, key ? `${label} (${key})` : label, event);
+    };
+    button.addEventListener('pointerenter', tip);
+    button.addEventListener('pointerleave', hideTooltip);
+    button.addEventListener('pointerdown', hideTooltip);
+    button.addEventListener('focus', () => tip());
+    button.addEventListener('blur', hideTooltip);
     if (pressed !== undefined) button.setAttribute('aria-pressed', String(pressed));
     disposers.push(render(() => <Icon name={icon} />, button));
     button.addEventListener('mousedown', (e) => e.preventDefault());
     button.addEventListener('click', () => run(button));
   };
   const command = (run: (v: EditorView) => unknown) => { run(view); view.focus(); };
-  for (const [label, icon, open] of [
-    ['Bold', 'bold', '**'], ['Italic', 'italic', '*'], ['Strikethrough', 'strikethrough', '~~'], ['Highlight', 'highlighter', '=='], ['Code', 'code', '`'],
-  ]) add(label, icon, () => command(visualWrap(open)), markActive(view.state, open));
-  add('Link', 'link', () => editLink(view));
+  for (const [label, icon, open, id] of [
+    ['Bold', 'bold', '**', 'toggle-bold'], ['Italic', 'italic', '*', 'toggle-italic'], ['Strikethrough', 'strikethrough', '~~', 'toggle-strikethrough'], ['Highlight', 'highlighter', '==', 'toggle-highlight'], ['Code', 'code', '`', 'toggle-code'],
+  ]) add(label, icon, () => command(visualWrap(open)), id, markActive(view.state, open));
+  add('Link', 'link', () => editLink(view), 'insert-link');
   add('Block type', 'heading', (button) => {
     const rect = button.getBoundingClientRect();
-    ctxOf(view.state).app?.ui.menu([0, 1, 2, 3, 4, 5, 6].map((level) => ({ label: level ? `Heading ${level}` : 'Paragraph', onClick: () => command(setHeading(level)) })), { x: rect.left, y: rect.bottom });
+    app?.ui.menu([0, 1, 2, 3, 4, 5, 6].map((level) => ({ label: level ? `Heading ${level}` : 'Paragraph', hotkey: app.commands.keyLabel(`editor:${level ? `set-heading-${level}` : 'set-paragraph'}`), onClick: () => command(setHeading(level)) })), { x: rect.left, y: rect.bottom });
   });
-  add('Bullet list', 'list', () => command(toggleList('bullet')));
-  add('Numbered list', 'list-ordered', () => command(toggleList('ordered')));
-  add('Task list', 'list-checks', () => command(toggleList('task')));
-  add('Quote', 'quote', () => command(toggleBlockquote));
-  add('Callout', 'message-square-quote', () => command(insertCallout()));
+  add('Bullet list', 'list', () => command(toggleList('bullet')), 'toggle-bullet-list');
+  add('Numbered list', 'list-ordered', () => command(toggleList('ordered')), 'toggle-numbered-list');
+  add('Task list', 'list-checks', () => command(toggleList('task')), 'toggle-checklist');
+  add('Quote', 'quote', () => command(toggleBlockquote), 'toggle-blockquote');
+  add('Callout', 'message-square-quote', () => command(insertCallout()), 'insert-callout');
   dom.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); view.focus(); }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -48,7 +59,29 @@ const toolbar = (view: EditorView) => {
       event.preventDefault();
     }
   });
-  return { dom, destroy() { disposers.forEach((dispose) => dispose()); } };
+  let geometry: { top: number; bottom: number; height: number; gap: number; ceiling: number; floor: number; previous: number };
+  return {
+    dom,
+    getCoords() {
+      const r = view.state.selection.main;
+      const start = view.coordsAtPos(r.from) ?? { left: 0, right: 0, top: 0, bottom: 0 };
+      const end = view.coordsAtPos(r.to, -1) ?? start;
+      const node = view.domAtPos(r.from).node;
+      const line = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line') ?? view.contentDOM.children[view.domAtPos(r.from).offset];
+      let previous = line?.previousElementSibling;
+      while (previous && !previous.textContent?.trim()) previous = previous.previousElementSibling;
+      const bounds = view.scrollDOM.getBoundingClientRect();
+      geometry = { top: start.top, bottom: end.bottom, height: dom.getBoundingClientRect().height, gap: parseFloat(getComputedStyle(dom).getPropertyValue('--ve-toolbar-gap')), ceiling: bounds.top, floor: bounds.bottom, previous: previous?.getBoundingClientRect().bottom ?? -Infinity };
+      return { left: start.left, right: start.right, top: start.top, bottom: end.bottom };
+    },
+    positioned(space) {
+      const g = geometry;
+      const top = toolbarTop(g.top, g.bottom, g.height, g.gap, Math.max(space.top, g.ceiling), Math.min(space.bottom, g.floor), g.previous);
+      const placed = dom.classList.contains('cm-tooltip-above') ? g.top - g.height : g.bottom;
+      dom.style.top = `${parseFloat(dom.style.top) + (top - placed) / view.scaleY}px`;
+    },
+    destroy() { hideTooltipWithin(dom); disposers.forEach((dispose) => dispose()); },
+  };
 };
 
 export const selectionToolbar = StateField.define<Tooltip | null>({

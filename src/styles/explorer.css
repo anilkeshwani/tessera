@@ -125,7 +125,7 @@
   color: var(--text-accent);
 }
 
-.fx-list:focus-visible .fx-row.is-focused {
+.fx:not(.fx-pointer-focus) .fx-list:focus-visible .fx-row.is-focused {
   box-shadow: var(--focus-ring-inset);
 }
 

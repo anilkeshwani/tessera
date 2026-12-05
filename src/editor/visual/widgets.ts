@@ -24,7 +24,7 @@ class VisualBlockWidget extends WidgetType {
     dom.append(rendered);
     const edit = dom.appendChild(document.createElement('button'));
     edit.type = 'button';
-    edit.className = 'btn btn-ghost ve-block-edit';
+    edit.className = 'btn ve-block-edit';
     edit.textContent = this.kind === 'FencedCode' ? 'Edit code' : this.kind === 'BlockMath' ? 'Edit math' : 'Edit as Markdown';
     edit.addEventListener('click', () => {
       const from = view.posAtDOM(dom);

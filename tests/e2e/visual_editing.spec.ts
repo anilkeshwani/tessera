@@ -72,6 +72,7 @@ test('typing at rendered fence edges uses the adjacent empty paragraphs', async 
     await select(page, edge);
     await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.patchState({ mode: 'visual' }));
     await expect(page.locator('.is-visual-mode')).toHaveAttribute('data-visual-ready', 'true');
+    await expect(page.locator('.cm-content')).toBeFocused();
     const caret = edge === 7 ? edge - 1 : edge + 1;
     expect(await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.main.head)).toBe(caret);
     await page.keyboard.type('`');

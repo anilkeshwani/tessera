@@ -76,6 +76,7 @@
    line's padding, so padding on .cm-content would pull the bands out of the text column. */
 .md-view .cm-editor { --cm-inset: calc(var(--space-6) + var(--space-2)); }
 .md-view .cm-content {
+  min-width: 0;
   padding: var(--space-6) 0 40vh;
   margin-inline: var(--cm-inset);
   caret-color: var(--text-accent);

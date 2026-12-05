@@ -2,7 +2,6 @@ import { readLastBuiltinTheme } from '@/core/skin/bootCache';
 import { loadBundledFont } from '@/ui/fonts';
 import { BUILTIN_THEME_META } from '@/ui/themeCatalog';
 import { BUILTIN_THEMES } from './builtin';
-import { prepareCss } from './css';
 
 export const START_THEME_ID = 'tessera-start-theme';
 
@@ -19,7 +18,8 @@ export function applyStartScreenTheme(): () => void {
   if (!theme) return () => {};
   void (async () => {
     try {
-      const prepared = prepareCss(await theme.load());
+      const [raw, { prepareCss }] = await Promise.all([theme.load(), import('./css')]);
+      const prepared = prepareCss(raw);
       if (cancelled || prepared.refused) return;
       let el = document.getElementById(START_THEME_ID) as HTMLStyleElement | null;
       if (!el) {

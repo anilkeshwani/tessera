@@ -1,7 +1,6 @@
 import { createEffect, createSignal, untrack, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { OBSIDIAN_DIR, SNIPPETS_DIR, baseName, isSafeName, listEntries, readOptional } from '../shared';
-import { prepareCss } from '../themes/css';
 
 export interface SnippetInfo {
   /** Value stored in `settings.appearance.snippets`: "name" or "obsidian:name". */
@@ -82,8 +81,8 @@ export function createSnippetController(app: App, host: HTMLElement): SnippetCon
     const texts = await Promise.all(
       wanted.map(async (s) => {
         if (!cache.has(s.key)) {
-          const raw = (await readOptional(app.fs, s.path)) ?? '';
-          const { css, removed, refused } = prepareCss(raw);
+          const [raw, { prepareCss }] = await Promise.all([readOptional(app.fs, s.path), import('../themes/css')]);
+          const { css, removed, refused } = prepareCss(raw ?? '');
           if ((refused || removed.length) && !warned.has(s.key)) {
             warned.add(s.key);
             console.warn(`snippet "${s.name}": ${refused ? 'refused' : `removed ${removed.length} external reference(s)`}`, removed);

@@ -5,7 +5,7 @@
  * runs on resize, on added or changed rows and when fonts load, never per keystroke.
  */
 
-import { hideTooltip, showTooltip } from '@/ui/primitives/Tooltip';
+import { hideTooltip, hideTooltipWithin, showTooltip } from '@/ui/primitives/Tooltip';
 
 const TEXT_INPUTS = '.pp-text-field > .pp-ac > input.pp-input';
 // The File properties pane has its own single-line inputs; they fade but do not expand.
@@ -117,7 +117,7 @@ export function watchOverflow(root: HTMLElement): () => void {
     root.removeEventListener('focusin', reveal);
     root.removeEventListener('focusout', hideTooltip);
     root.removeEventListener('keydown', dismiss);
-    hideTooltip();
+    hideTooltipWithin(root);
     document.fonts?.removeEventListener('loadingdone', schedule);
   };
 }

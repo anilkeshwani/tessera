@@ -23,6 +23,7 @@ import { popup, setPopup } from '@/editor/visual/popover';
 import { parseMarkdown } from '@/core/metadata/parse';
 import { createCompartments, createExtensions, modeExtension } from '@/editor/cm/setup';
 import { DEFAULT_SETTINGS } from '@/core/settings';
+import { HeaderWidget } from '@/editor/live/header';
 import { buildInline as buildLiveInline } from '@/editor/live/inline';
 
 const context = liveContext.of({ app: null, path: () => 'Synthetic.md', resolve: () => 'Note.md', properties: () => 'visible', showInlineTitle: () => false });
@@ -48,6 +49,12 @@ function type(state: EditorState, text: string): EditorState {
 }
 
 describe('visual mode isolation', () => {
+  it.each(['visible', 'collapsed', 'hidden'] as const)('shows properties in visual mode when the preference is %s', (properties) => {
+    const state = EditorState.create({ doc: '---\nsite: Lantern Shoal\n---\n\nText', extensions: [markdownSupport(), liveContext.of({ app: null, path: () => 'Synthetic.md', resolve: () => null, properties: () => properties, showInlineTitle: () => false }), visual()] });
+    let header: HeaderWidget | undefined;
+    state.field(blockField).decos.between(0, state.doc.length, (_from, _to, deco) => { if (deco.spec.widget instanceof HeaderWidget) header = deco.spec.widget; });
+    expect(header?.showProps).toBe(properties !== 'hidden');
+  });
   it.each(['live', 'source'] as const)('leaves no visual hooks in %s after switching out of visual mode', (mode) => {
     const c = createCompartments();
     const ctx = { app: null, path: () => 'Synthetic.md', resolve: () => 'Note.md', properties: () => 'visible' as const, showInlineTitle: () => false };
@@ -363,6 +370,25 @@ describe('visual popover sessions', () => {
   }
 
   const apply = (form: HTMLElement) => [...form.querySelectorAll('button')].find((b) => b.textContent === 'Apply')!.click();
+
+  it('uses the displayed wikilink text as the placeholder and keeps an empty alias absent', () => {
+    const { view, form } = open('[[Target]]', 'link', '', 10);
+    const text = form.querySelector<HTMLInputElement>('[aria-label="Text"]')!;
+    expect(text.value).toBe('');
+    expect(text.placeholder).toBe('Target');
+    form.querySelector<HTMLInputElement>('[aria-label="Target"]')!.value = 'Other target';
+    apply(form);
+    expect(view.state.doc.toString()).toBe('[[Other target]]');
+  });
+
+  it('removes a cleared alias without leaving an empty pipe', () => {
+    const { view, form } = open('[[Target|Label]]', 'link', '', 16);
+    const text = form.querySelector<HTMLInputElement>('[aria-label="Text"]')!;
+    expect(text.value).toBe('Label');
+    text.value = '';
+    apply(form);
+    expect(view.state.doc.toString()).toBe('[[Target]]');
+  });
 
   it('keeps the tooltip factory and draft while edits map its range', () => {
     const code = '~~~\noriginal\n~~~';

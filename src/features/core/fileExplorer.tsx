@@ -687,7 +687,10 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
   };
 
   return (
-    <div class="fx" ref={tree}>
+    <div class="fx" ref={tree}
+      onPointerDown={() => tree.classList.add('fx-pointer-focus')}
+      onKeyDown={() => tree.classList.remove('fx-pointer-focus')}
+      onFocusOut={(e) => { if (!tree.contains(e.relatedTarget as Node | null)) tree.classList.remove('fx-pointer-focus'); }}>
       <div class="fx-toolbar">
         <IconButton icon="square-pen" label="New note" onClick={() => void newNoteHere(app, st, targetFolder(app, st))} data-testid="fx-new-note" />
         <IconButton icon="folder-plus" label="New folder" onClick={() => void createFolderInline(app, st, targetFolder(app, st))} />
