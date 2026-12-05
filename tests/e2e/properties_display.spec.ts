@@ -149,6 +149,32 @@ test('reading notes keep separate states and reduced motion disables the height 
   expect(await read(page)).toBe(NOTE);
 });
 
+test('a note toggles on the first click after another note was toggled, by mouse, keyboard and command', async ({ app: page }) => {
+  const second = NOTE.replace('status: draft', 'status: review');
+  await seed(page, { 'Display/Second.md': second, 'Display/Third.md': NOTE.replace('status: draft', 'status: final') });
+  await open(page);
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  for (const mode of ['live', 'reading']) {
+    await open(page, mode, 'Display/Second.md');
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    await expect(block(page)).not.toHaveClass(/pp-collapsed/);
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  }
+  await open(page, 'live', 'Display/Third.md');
+  await toggle(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await open(page, 'reading', 'Display/Third.md');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-properties'));
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => window.__tessera!.vault.read('Display/Second.md'))).toBe(second);
+});
+
 test('date settings change documents, both property panes and all database layouts', async ({ app: page }) => {
   await open(page);
   await page.evaluate(() => window.__tessera!.ui.openSettings('editor'));

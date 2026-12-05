@@ -37,7 +37,10 @@ export default function PropertySummary(props: { app: App; data: Record<string, 
   onMount(() => {
     const ro = new ResizeObserver(measure);
     ro.observe(root);
-    const mo = new MutationObserver(measure);
+    // measure() rewrites the +N label, and the label's width feeds the next measure; reacting to that
+    // write can flip between two counts forever and freeze the window.
+    const inLabel = (node: Node) => !!(node instanceof Element ? node : node.parentElement)?.closest('.pp-summary-rest');
+    const mo = new MutationObserver((records) => { if (records.some((r) => !inLabel(r.target))) measure(); });
     mo.observe(root, { childList: true, characterData: true, subtree: true });
     measure();
     onCleanup(() => { ro.disconnect(); mo.disconnect(); });
