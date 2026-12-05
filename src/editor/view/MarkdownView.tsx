@@ -431,7 +431,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
           requestAnimationFrame(() => view?.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start' }) }));
         }
       }
-      view.dispatch({ effects: compartments.mode.reconfigure(modeExtension(m)) });
+      if (prev !== undefined) view.dispatch({ effects: compartments.mode.reconfigure(modeExtension(m)) });
       const handle = createEditorHandle(view, path);
       handle.save = () => model?.flush() ?? Promise.resolve();
       leaf.editor = ownHandle = handle;

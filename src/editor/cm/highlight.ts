@@ -1,4 +1,5 @@
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, languageDataProp, syntaxHighlighting } from '@codemirror/language';
+import { commonmarkLanguage } from '@codemirror/lang-markdown';
 import { tagHighlighter, tags as t } from '@lezer/highlight';
 import type { Extension } from '@codemirror/state';
 import { mdTags } from '../syntax/obsidian';
@@ -54,7 +55,7 @@ const codeHighlighter = tagHighlighter([
   { tag: [t.operator, t.punctuation, t.bracket, t.separator], class: 'tok-operator' },
   { tag: [t.self, t.special(t.string)], class: 'tok-self' },
   { tag: t.invalid, class: 'tok-invalid' },
-]);
+], { scope: node => node.prop(languageDataProp) !== commonmarkLanguage.data });
 
 export function markdownHighlighting(): Extension {
   return [syntaxHighlighting(markdownStyle), syntaxHighlighting(codeHighlighter)];

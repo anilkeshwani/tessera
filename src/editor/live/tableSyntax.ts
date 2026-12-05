@@ -1,5 +1,5 @@
 import { Tree } from '@lezer/common';
-import type { BlockContext, Element, LeafBlock, LeafBlockParser, Line, MarkdownConfig, MarkdownParser } from '@lezer/markdown';
+import { Table, type BlockContext, type Element, type LeafBlock, type LeafBlockParser, type Line, type MarkdownConfig, type MarkdownParser } from '@lezer/markdown';
 import { splitRow } from '../logic/tableModel';
 
 /** Each editor owns this bounded cache because Lezer otherwise reparses every cell in a changed table. */
@@ -7,7 +7,7 @@ export function cachedTableSyntax(): MarkdownConfig {
   const rows = new Map<string, Tree>();
   let rowParser: MarkdownParser | undefined;
   let chars = 0;
-  const hasPipe = (text: string) => /(?:^|[^\\])(?:\\\\)*\|/.test(text);
+  const hasPipe = (text: string) => text.includes('|') && /(?:^|[^\\])(?:\\\\)*\|/.test(text);
   const delimiter = (text: string) => /^(?:\s*>)*\s*\|?\s*:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*\s*(?::?-+:?\s*)?$/.test(text);
   const count = (text: string) => /^\s*\|\s*$/.test(text) ? 0 : splitRow(text).length;
 
@@ -61,7 +61,7 @@ export function cachedTableSyntax(): MarkdownConfig {
       cx.addLeafElement(leaf, cx.elt('Table', leaf.start, leaf.start + leaf.content.length, this.elements)); return true;
     }
   }
-  return { parseBlock: [{
+  return { defineNodes: Table.defineNodes, parseBlock: [{
     name: 'Table',
     leaf: (_cx, leaf) => hasPipe(leaf.content) ? new TableParser() : null,
     endLeaf(cx, line, leaf) {

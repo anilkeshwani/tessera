@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { budgetMs } from '../timingBudget';
 import { expect, ORIGIN, test } from './harness';
@@ -163,6 +163,10 @@ async function startProfile(cdp: CDPSession): Promise<void> {
 async function stopProfile(cdp: CDPSession, label: string): Promise<void> {
   if (!PROFILE) return;
   const { profile } = await cdp.send('Profiler.stop');
+  if (process.env.PERF_PROFILE_DIR) {
+    mkdirSync(process.env.PERF_PROFILE_DIR, { recursive: true });
+    writeFileSync(join(process.env.PERF_PROFILE_DIR, `${label.replaceAll(' ', '-')}.cpuprofile`), JSON.stringify(profile));
+  }
   const byId = new Map(profile.nodes.map((n) => [n.id, n]));
   const self = new Map<string, number>();
   const deltas = profile.timeDeltas ?? [];
@@ -232,8 +236,10 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
   const cdp = await context.newCDPSession(page);
 
   // Cold start: nothing persisted yet.
+  await startProfile(cdp);
   await page.goto(`${ORIGIN}/`);
   const cold = await boot(page);
+  await stopProfile(cdp, 'cold start');
   expect(cold.stats.restored).toBe(0);
   // A warm start has nothing to parse and starts no indexer worker, so check the cold load here.
   const coldWorkerUrls: string[] = await page.evaluate(() => (window as any).__perf.workers);
@@ -317,7 +323,9 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
       },
       { command, query },
     );
+  await startProfile(cdp);
   const sw = await picker('switcher:open', 'lorem ips 12');
+  await stopProfile(cdp, 'quick switcher');
   await page.keyboard.press('Escape');
   row('switcher open', sw.open);
   row('switcher keystroke (max)', sw.max, `median ${sw.median.toFixed(1)}`);
@@ -379,11 +387,13 @@ test('large vault performance @perf', { tag: '@perf' }, async ({ app: page, cont
       },
       { path, target },
     );
-  await openNote(notes[10]);
+  await startProfile(cdp);
+  row('first note open', await openNote(notes[10]));
   const opens: number[] = [];
   for (const p of notes.slice(20, 25)) opens.push(await openNote(p));
   opens.sort((a, b) => a - b);
   row('open note', opens[2], `median of 5, max ${opens[4].toFixed(0)}`);
+  await stopProfile(cdp, 'note open');
   await openNote(notes[30], 'tab');
   const tabSwitch = await page.evaluate(async (title) => {
     const app = (window as any).__tessera;

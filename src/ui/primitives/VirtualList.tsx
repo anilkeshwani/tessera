@@ -129,11 +129,13 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
       scrollToIndex(index, align = 'auto', topInset = 0) {
         const h = heightOf(index);
         const at = pad() + top(index);
-        const view = el.clientHeight;
         if (align === 'start') el.scrollTop = at - topInset;
-        else if (align === 'center') el.scrollTop = at - view / 2 + h / 2;
-        else if (at - topInset < el.scrollTop) el.scrollTop = at - topInset;
-        else if (at + h > el.scrollTop + view) el.scrollTop = at + h - view;
+        else {
+          const view = el.clientHeight;
+          if (align === 'center') el.scrollTop = at - view / 2 + h / 2;
+          else if (at - topInset < el.scrollTop) el.scrollTop = at - topInset;
+          else if (at + h > el.scrollTop + view) el.scrollTop = at + h - view;
+        }
         setScrollTop(el.scrollTop);
       },
     });
