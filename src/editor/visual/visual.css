@@ -8,6 +8,7 @@
   font-size: var(--font-size-ui);
 }
 .ve-toolbar {
+  --ve-toolbar-gap: var(--space-2);
   display: flex;
   flex-wrap: wrap;
   padding: var(--space-1);
@@ -47,8 +48,12 @@
 .ve-block-edit {
   display: block;
   margin-inline-start: auto;
+  margin-block: var(--space-2);
+  min-height: var(--hit-target);
   padding: var(--space-1) var(--space-2);
-  color: var(--text-muted);
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg-secondary);
+  color: var(--text-normal);
   font: var(--font-size-ui-small) var(--font-interface);
   border-radius: var(--radius-s);
 }

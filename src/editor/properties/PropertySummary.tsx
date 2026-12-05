@@ -22,12 +22,13 @@ export default function PropertySummary(props: { app: App; data: Record<string, 
     const chips = [...root.querySelectorAll<HTMLElement>('.pp-summary-chip')];
     const rest = root.querySelector<HTMLElement>('.pp-summary-rest');
     const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+    const available = root.getBoundingClientRect().width;
     let width = 0;
     let n = 0;
     for (const chip of chips) {
-      const next = width + (n ? gap : 0) + chip.offsetWidth;
-      const reserve = n + 1 < summary().total ? (rest?.offsetWidth ?? 0) + gap : 0;
-      if (next + reserve > root.clientWidth) break;
+      const next = width + (n ? gap : 0) + chip.getBoundingClientRect().width;
+      const reserve = n + 1 < summary().total ? (rest?.getBoundingClientRect().width ?? 0) + gap : 0;
+      if (next + reserve > available) break;
       width = next;
       n++;
     }
@@ -54,6 +55,6 @@ export default function PropertySummary(props: { app: App; data: Record<string, 
         </Show>
       </span>;
     }}</For>
-    <span class="pp-summary-rest" classList={{ 'is-hidden': summary().total <= shown() }} aria-hidden={summary().total <= shown()}>+{summary().total - shown()}</span>
+    <span class="pp-summary-rest" data-total={`+${summary().total}`} classList={{ 'is-hidden': summary().total <= shown() }} aria-hidden={summary().total <= shown()}><span>+{summary().total - shown()}</span></span>
   </span>;
 }

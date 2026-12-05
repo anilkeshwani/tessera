@@ -7,10 +7,12 @@ import { disposeSkinModules, ensureSkinModules } from '@/features/skin';
 import { loadBundledFont } from '@/ui/fonts';
 import { prepareCss } from './css';
 import { START_THEME_ID } from './startTheme';
+import { BUILTIN_THEMES } from './builtin';
 import { LAYOUT_LABELS } from './layoutLabels';
 import { discoverThemes, forcedModeOf, type ThemeInfo } from './themes';
 
 export interface ThemeController {
+  readonly ready: Promise<void>;
   themes: Accessor<ThemeInfo[]>;
   /** Stored key of the applied theme. */
   active: Accessor<string>;
@@ -35,6 +37,21 @@ export interface ThemeController {
 
 const controllers = new WeakMap<App, ThemeController>();
 
+function builtinInfo(key: string): ThemeInfo | undefined {
+  const theme = BUILTIN_THEMES.find((theme) => `builtin:${theme.id}` === key);
+  return theme ? { ...theme, key, source: 'builtin' } : undefined;
+}
+
+const loadFonts = (families: string[]) => Promise.allSettled(families.map(async (family) => {
+  await loadBundledFont(family);
+  await document.fonts?.load(`16px "${family}"`);
+}));
+
+export async function preloadTheme(key: string): Promise<void> {
+  const theme = builtinInfo(key);
+  if (theme) await Promise.allSettled([theme.load(), loadFonts(theme.fonts ?? [])]);
+}
+
 export function themeController(app: App): ThemeController | undefined {
   return controllers.get(app);
 }
@@ -51,7 +68,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
   const offs: (() => void)[] = [];
 
   const active = () => app.settings.store.appearance.themeName;
-  const info = (key: string) => themes().find((t) => t.key === key);
+  const info = (key: string) => themes().find((t) => t.key === key) ?? builtinInfo(key);
   const themeLayout = (key: string): Partial<SkinLayout> => {
     const t = info(key);
     return t && t.source !== 'obsidian' ? parseLayout(t.layout) : {};
@@ -103,10 +120,11 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
 
   async function show(key: string): Promise<void> {
     const t = ++token;
-    await ready;
+    if (key && !builtinInfo(key)) await ready;
     const css = await cssFor(key);
     if (disposed || t !== token) return;
-    for (const family of info(key)?.fonts ?? []) void loadBundledFont(family);
+    await loadFonts(info(key)?.fonts ?? []);
+    if (disposed || t !== token) return;
     if (el.theme.textContent !== css) el.theme.textContent = css;
     // The start screen's borrowed theme has done its job once the open vault's own is in place.
     document.getElementById(START_THEME_ID)?.remove();
@@ -123,10 +141,8 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
   }
 
   ready = refresh();
-  createEffect(() => {
-    const key = active();
-    untrack(() => void show(previewing ?? key));
-  });
+  const initialTheme = show(untrack(active));
+  createEffect(on(active, (key) => void show(previewing ?? key), { defer: true }));
   // Overrides change the layout only; the stylesheet stays.
   createEffect(on(overrides, () => void ready.then(() => !disposed && showLayout(previewing ?? untrack(active))), { defer: true }));
 
@@ -152,6 +168,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
   const writeOverrides = (next: Partial<SkinLayout>) => app.settings.set('appearance', 'layout', reconcile(next) as never);
 
   const controller: ThemeController = {
+    ready: initialTheme,
     themes,
     active,
     themeLayout,

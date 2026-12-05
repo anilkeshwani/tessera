@@ -52,8 +52,9 @@
 .lp-table-widget .lp-cell { box-sizing: border-box; min-height: var(--table-cell-height); padding: var(--space-2) var(--space-5); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
 .lp-table-widget .lp-table th .lp-cell { white-space: pre-wrap; }
 .lp-table-widget .lp-table tr > :first-child .lp-cell { padding-inline-start: var(--space-5); }
-.lp-table-widget .lp-cell[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset var(--table-zero) var(--table-zero) var(--table-zero) var(--border-width) var(--accent); }
-.lp-table-widget .lp-cell:focus, .lp-table-widget .lp-cell:focus-within { box-shadow: inset var(--table-zero) var(--table-zero) var(--table-zero) var(--focus-ring-width) var(--accent); border-radius: var(--radius-xs); }
+.lp-table-widget .lp-table :is(th, td):has(> .lp-cell[aria-selected="true"]) { background: var(--accent-soft); box-shadow: inset var(--table-zero) var(--table-zero) var(--table-zero) var(--border-width) var(--accent); }
+.lp-table-widget .lp-cell:focus, .lp-table-widget .lp-cell:focus-within { box-shadow: none; background: transparent; }
+.lp-table-widget .lp-table :is(th, td):has(> .lp-cell:focus, > .lp-cell:focus-within) { box-shadow: inset var(--table-zero) var(--table-zero) var(--table-zero) var(--focus-ring-width) var(--accent); border-radius: var(--radius-xs); }
 .lp-table-widget .lp-cell .cm-editor { padding: var(--table-zero); height: auto; background: transparent; font: inherit; }
 .lp-table-widget .lp-table .lp-cell .cm-editor .cm-scroller { font: inherit; overflow: visible; padding: var(--table-zero); }
 .lp-table-widget .lp-table .lp-cell .cm-editor .cm-content { padding: var(--table-zero); margin: var(--table-zero); width: 100%; max-width: none; min-height: var(--table-zero); white-space: pre-wrap; font-family: inherit; }

@@ -50,6 +50,17 @@ export function SearchPane(props: { app: App }) {
   let list: VarListHandle | undefined;
   let root: HTMLDivElement | undefined;
   const concordance = createConcordance();
+  const [narrow, setNarrow] = createSignal(false);
+  const [compactHeights, setCompactHeights] = createSignal({ file: 0, match: 0 });
+  createEffect(() => {
+    if (!concordance() || !root) return;
+    const style = getComputedStyle(root);
+    const breakpoint = parseFloat(style.getPropertyValue('--sr-concordance-breakpoint'));
+    setCompactHeights({ file: parseFloat(style.getPropertyValue('--sr-concordance-file-height')), match: parseFloat(style.getPropertyValue('--sr-concordance-match-height')) });
+    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width <= breakpoint));
+    observer.observe(root);
+    onCleanup(() => observer.disconnect());
+  });
   // The hit column is as wide as the longest hit shown, so the context beside it stays on one line.
   const [hitCh, setHitCh] = createSignal(0);
   createEffect(on(results, () => setHitCh(0), { defer: true }));
@@ -75,12 +86,12 @@ export function SearchPane(props: { app: App }) {
     return [...history, ...hintList().map((hint): PopItem => ({ kind: 'hint', hint }))];
   });
 
-  const rowHeight = (r: SearchRow): number => {
+  const rowHeights = createMemo(() => {
     const m = mobile();
-    if (r.kind === 'file') return m ? 48 : 30;
-    if (r.kind === 'more') return m ? 40 : 24;
-    return st.context() ? (m ? 92 : 70) : m ? 44 : 26;
-  };
+    const compact = concordance() && narrow() ? compactHeights() : null;
+    return { file: compact?.file ?? (m ? 48 : 30), more: m ? 40 : 24, match: (compact?.match ?? (m ? 44 : 26)) + (st.context() ? (m ? 48 : 44) : 0) };
+  });
+  const rowHeight = (r: SearchRow): number => rowHeights()[r.kind];
 
   let seq = 0;
   async function run(): Promise<void> {
@@ -355,7 +366,7 @@ export function SearchPane(props: { app: App }) {
     <div
       class="sr"
       ref={root}
-      classList={{ 'is-concordance': concordance() }}
+      classList={{ 'is-concordance': concordance(), 'is-concordance-narrow': concordance() && narrow() && !(st.replaceOpen() && st.preview()) }}
       style={concordance() ? { '--sr-hit-ch': String(hitCh()) } : undefined}
     >
       <div class="sr-inputwrap">

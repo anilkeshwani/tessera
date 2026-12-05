@@ -5,10 +5,12 @@ type Side = 'above' | 'below' | 'right';
 const [tip, setTip] = createSignal<{ text: string; x: number; y: number; side: Side } | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastHide = 0;
+let anchor: Element | null = null;
 
 /** Shows the tooltip for an element. Ignored for touch, since touch has no hover. */
 export function showTooltip(el: Element, text: string, ev?: PointerEvent): void {
   if (ev && ev.pointerType !== 'mouse') return;
+  anchor = el;
   clearTimeout(timer);
   // A tooltip that just closed reopens instantly when the pointer moves to a neighbor.
   const delay = Date.now() - lastHide < 400 ? 0 : 500;
@@ -23,9 +25,14 @@ export function showTooltip(el: Element, text: string, ev?: PointerEvent): void 
 }
 
 export function hideTooltip(): void {
+  anchor = null;
   clearTimeout(timer);
   if (tip()) lastHide = Date.now();
   setTip(null);
+}
+
+export function hideTooltipWithin(root: Element): void {
+  if (anchor && root.contains(anchor)) hideTooltip();
 }
 
 /** Wraps one element and shows `text` on hover after a short delay. */

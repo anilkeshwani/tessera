@@ -59,6 +59,44 @@ afterEach(() => {
 });
 
 describe('theme controller layout', () => {
+  it('applies a built-in theme without waiting for vault theme discovery', async () => {
+    const { app, settings } = makeApp();
+    settings.set('appearance', 'themeName', 'builtin:editorial');
+    let release!: (entries: []) => void;
+    const scan = vi.spyOn(app.fs, 'list').mockReturnValue(new Promise<[]>((resolve) => { release = resolve; }));
+    const theme = document.head.appendChild(document.createElement('style'));
+    let dispose!: () => void;
+    const controller = createRoot((d) => { dispose = d; return createThemeController(app, { theme }); });
+    try {
+      await controller.ready;
+      expect(theme.textContent).toContain('Newsreader');
+      expect(attr('search-results')).toBe('concordance');
+      expect(controller.themes()).toEqual([]);
+    } finally {
+      release([]);
+      scan.mockRestore();
+      controller.dispose();
+      dispose();
+      theme.remove();
+    }
+  });
+  it('resolves initial readiness after applying the saved stylesheet and layout', async () => {
+    const { app, settings } = makeApp();
+    settings.set('appearance', 'themeName', 'Skin');
+    const theme = document.createElement('style');
+    document.head.append(theme);
+    let dispose!: () => void;
+    const controller = createRoot((d) => { dispose = d; return createThemeController(app, { theme }); });
+    try {
+      await controller.ready;
+      expect(theme.textContent).toContain('#101010');
+      expect(attr('margin')).toBe('notes');
+    } finally {
+      controller.dispose();
+      dispose();
+      theme.remove();
+    }
+  });
   it('applies the active theme layout with its stylesheet, and caches it for the next launch', async () => {
     const t = await withController();
     t.c.apply('Skin');

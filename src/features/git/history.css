@@ -211,7 +211,11 @@
   font-size: var(--font-size-ui-small);
   line-height: 18px;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
 }
+
+.gh-row-meta > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .gh-dot {
   width: 2px;
@@ -292,13 +296,17 @@
 
 .gh-chips {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   align-items: center;
   gap: var(--space-1);
 }
 
 .gh-chip {
-  max-width: 160px;
+  min-width: 0;
+  max-width: calc(var(--space-10) * 4);
   padding: 0 var(--space-1-5);
   overflow: hidden;
   border-radius: var(--radius-s);

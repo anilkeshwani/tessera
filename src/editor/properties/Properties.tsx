@@ -835,7 +835,10 @@ export function Properties(props: PropertiesProps): JSX.Element {
           onClick={() => handle.toggle()}
         >
           <Icon name={collapsed() ? 'chevron-right' : 'chevron-down'} size={14} />
-          <span id={`${disclosureId}-count`}>{collapsed() ? `${keys().length} ${keys().length === 1 ? 'property' : 'properties'}` : 'Properties'}</span>
+          <span class="pp-header-label" id={`${disclosureId}-count`}>
+            <span classList={{ 'is-hidden': collapsed() }}>Properties</span>
+            <span classList={{ 'is-hidden': !collapsed() }}>{keys().length} {keys().length === 1 ? 'property' : 'properties'}</span>
+          </span>
         </button>
         <Show when={collapsed()}><Suspense><PropertySummary app={props.app} data={parsed().data} /></Suspense></Show>
         </div>

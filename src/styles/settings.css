@@ -283,6 +283,11 @@
   font-family: var(--settings-field-font);
 }
 
+.settings-tab .btn,
+.settings-tab .seg-item {
+  font-family: var(--settings-field-font);
+}
+
 .settings-tab .setting-row.is-vertical textarea.text-input {
   width: 100%;
   min-height: calc(var(--control-height) * 3);

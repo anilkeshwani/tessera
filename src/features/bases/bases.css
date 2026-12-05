@@ -149,7 +149,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 .db-title {
   flex: 1; min-width: 0; padding: var(--space-0-5) var(--space-1); margin-left: -4px;
   border: 0; border-radius: var(--db-radius); background: transparent; color: var(--text-normal);
-  font: inherit; font-size: calc(var(--font-size-text) * 1.75); font-weight: var(--heading-weight, var(--font-weight-bold)); line-height: 1.25;
+  font: inherit; font-family: var(--font-heading); font-size: calc(var(--font-size-text) * 1.75); font-weight: var(--heading-weight, var(--font-weight-bold)); line-height: 1.25;
   text-overflow: ellipsis;
 }
 .db-title:hover { background: var(--db-hover); }
