@@ -71,12 +71,26 @@ test('resizes from a body-row boundary with the mouse and preserves only the cho
 
 test('matches body typography and keeps chrome out of document flow in every skin and mode', async ({ app: page }, info) => {
   test.setTimeout(240_000); await start(page);
+  await page.evaluate(() => window.__tessera!.vault.create('Table layout blank.md', 'An invented blank page.'));
   for (const skin of ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic'] as const) {
     await pickTheme(page, skin);
     for (const scheme of ['light', 'dark'] as const) {
       await page.evaluate(s => window.__tessera!.settings.set('appearance', 'theme', s), scheme); await settle(page);
       for (const mode of ['live', 'visual', 'reading'] as const) {
-        await page.evaluate(async ({ path, mode }) => { await window.__tessera!.workspace.openFile(path, { state: { mode } }); }, { path, mode });
+        await page.evaluate(() => window.__tessera!.workspace.openFile('Table layout blank.md'));
+        await expect(page.locator('.lp-table-widget')).toHaveCount(0);
+        const firstFrames = await page.evaluate(async ({ path, mode }) => {
+          await window.__tessera!.workspace.openFile(path, { state: { mode, scroll: 0 } });
+          const sizes: number[][] = [], deadline = performance.now() + 5000;
+          while (sizes.length < 8 && performance.now() < deadline) {
+            await new Promise(requestAnimationFrame);
+            const root = [...document.querySelectorAll<HTMLElement>('.lp-table-widget')].find(el => el.offsetParent);
+            if (root) { const box = root.getBoundingClientRect(); sizes.push([box.width, box.height]); }
+          }
+          return sizes;
+        }, { path, mode });
+        expect(firstFrames, `${skin || 'default'} ${scheme} ${mode}: first paint`).toHaveLength(8);
+        expect(firstFrames, `${skin || 'default'} ${scheme} ${mode}: stable size`).toEqual(Array(8).fill(firstFrames[0]));
         await expect(cell(page)).toBeVisible();
         await page.mouse.move(0, 0);
         await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
@@ -86,6 +100,19 @@ test('matches body typography and keeps chrome out of document flow in every ski
         await cell(page).focus();
         await expect(toolbar).toHaveCSS('opacity', '1');
         expect(await page.locator('.lp-table-widget:visible').first().boundingBox()).toEqual(geometry);
+        await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+        await cell(page).hover();
+        expect(await page.locator('.lp-table-widget:visible').first().boundingBox()).toEqual(geometry);
+        const frames = await page.locator('.lp-table-widget:visible').first().evaluate(async root => {
+          const sizes: number[][] = [];
+          for (let i = 0; i < 8; i++) {
+            await new Promise(requestAnimationFrame);
+            const box = root.getBoundingClientRect();
+            sizes.push([box.width, box.height]);
+          }
+          return sizes;
+        });
+        expect(frames).toEqual(Array(8).fill([geometry!.width, geometry!.height]));
         const fonts = await page.locator('.lp-table-widget:visible').first().evaluate(root => {
           const body = root.closest('.md-reading')?.querySelector('p') ?? root.closest('.cm-content')!.querySelector('.cm-line')!;
           const font = (el: Element) => { const s = getComputedStyle(el); return [s.fontFamily, s.fontSize, s.lineHeight]; };

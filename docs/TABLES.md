@@ -2,7 +2,7 @@
 
 Tables in live preview keep cell contents in Markdown. Click a cell to edit its source. Only the focused cell mounts a CodeMirror editor; other cells render HTML. This shares Markdown highlighting and completion with the editor while limiting the number of editor instances.
 
-Type `table` in the command palette and run **Insert table** to choose a row and column count. On macOS, Cmd+Shift+P opens commands with the default keymap; Cmd+P opens notes. The Obsidian keymap uses Cmd+P for commands. The palette's **Commands** tab also switches to commands. Insertion is available in live preview and source mode, including notes without a table.
+Type `table` in the command palette and run **Insert table** to choose a row and column count. On macOS, Cmd+Shift+P opens commands with the default keymap; Cmd+P opens notes. The Obsidian keymap uses Cmd+P for commands. The palette's **Commands** tab also switches to commands. Insertion is available in live preview, visual editing and source mode, including notes without a table.
 
 Paste TSV, CSV or an HTML table into a note to create a table. Paste into a cell to fill a range and expand the table when needed. CSV accepts quoted commas, doubled quotes and multiline fields. HTML row and column spans become empty covered cells.
 
@@ -40,9 +40,9 @@ Shift+arrows and pointer dragging select a cell range. Copy writes TSV and a `te
 
 Columns fit their contents when no width is saved. Short labels keep enough room for their longest cell. Prose columns share the remaining text width, with a minimum of 13 characters plus padding. A table stays compact when every cell fits on one line. Long URLs and code wrap inside their cells. Live preview, visual editing and reading view use the note body's font family, size and line height, including in headers and the active cell editor.
 
-Widths stay fixed while a cell editor is open. Closing the cell fits the table again. Loading the note, loading a font and resizing the pane also update the fit. Fitting reads only the table model, measures text with a canvas and yields between four-millisecond batches. CodeMirror batches style reads with its measurement cycle. The text-width cache holds at most 2,048 entries per table.
+Widths stay fixed while a cell editor is open. Closing the cell fits the table again. Loading the note, loading a font and resizing the pane also update the fit. Tables with up to 60 body rows finish their initial fit before paint, after the editor measures its gutter. Larger tables keep a fixed viewport and yield between four-millisecond fitting batches. Fitting reads only the table model and measures text with a canvas. The text-width cache holds at most 2,048 entries per table.
 
-Tables with up to 60 body rows use their natural height and scroll with the note. Larger tables use an inner viewport and row virtualization. The header sticks as a single row in that viewport. The threshold bounds the number of rendered cells: the synthetic two-column opening benchmark mounts 122 cells at 60 rows and 32 at 100 rows. Two runs on a 10,000-note vault give median opening times of 47.7 to 48.1 ms at 60 rows and 44.1 to 45.3 ms at 100 rows. The 2,000-row fixture also mounts 32 cells. Print and HTML export include every row and use content-adaptive native table layout.
+Tables with up to 60 body rows use their natural height and scroll with the note. Larger tables use an inner viewport and row virtualization. The header sticks as a single row in that viewport. The threshold bounds the number of rendered cells: the synthetic two-column opening benchmark mounts 122 cells at 60 rows and 32 at 100 rows. The 2,000-row fixture also mounts 32 cells. Print and HTML export include every row and use content-adaptive native table layout. [Table regression validation](TABLE_REGRESSION_VALIDATION.md) records the measured opening and typing costs.
 
 Table controls appear when the pointer is over the table or a control has keyboard focus. The controls overlay the space above the table without moving the note. Each cell has an inset focus ring. Hovering a row uses the skin's hover background.
 

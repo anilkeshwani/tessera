@@ -350,7 +350,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
                 const after = doc.sliceString(marker.to, marker.to + 1) === ' ' ? ' ' : '';
                 // The checkbox widget is 1.05em wide plus 0.4em of margin.
                 const h = shown ? hang(indent, doc.sliceString(from, marker.to) + after) : hang(indent, after, 1.45);
-                lineClass(line.from, `lp-list-line lp-task${status !== ' ' ? ' is-checked' : ''}`, { 'data-task': status, ...h });
+                lineClass(line.from, `lp-list-line lp-task${h ? ' lp-list-hanging' : ''}${status !== ' ' ? ' is-checked' : ''}`, { 'data-task': status, ...h });
                 if (!touches(state, from, marker.to)) {
                   hide(from, marker.from);
                   const w = Decoration.replace({ widget: new CheckboxWidget(status) }).range(marker.from, marker.to);
@@ -363,7 +363,8 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             const after = doc.sliceString(to, to + 1) === ' ' ? ' ' : '';
             // The bullet widget is 1ch wide (the width of "0").
             const bulletShown = list.name === 'OrderedList' || touches(state, from, to + 1);
-            lineClass(line.from, 'lp-list-line', hang(indent, (bulletShown ? doc.sliceString(from, to) : '0') + after));
+            const h = hang(indent, (bulletShown ? doc.sliceString(from, to) : '0') + after);
+            lineClass(line.from, `lp-list-line${h ? ' lp-list-hanging' : ''}`, h);
             if (list.name === 'OrderedList') {
               add(Decoration.mark({ class: 'lp-list-number' }).range(from, to));
               return false;
