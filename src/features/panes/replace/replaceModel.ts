@@ -1,6 +1,7 @@
 import { scanText, type Guards, type Needle, type Occurrence, type Scan } from '@/core/replace/pattern';
 import { diffEdits, remapDismissed, type Edit, type FileSnapshot } from '@/core/replace/plan';
 import { yieldTask } from '@/core/yieldTask';
+import { replacementFor, type ReplaceOptions } from '@/core/replace/substitute';
 import type { ScanOutcome } from './regexScanner';
 
 /**
@@ -57,6 +58,7 @@ export class ReplaceModel {
   needle: Needle | null = null;
   guards: Guards = { skipCode: true, skipLinks: true };
   private spec = '';
+  private options?: ReplaceOptions;
   private dirty = new Set<string>();
   private seq = 0;
   /** Paths still to be read for the current list. */
@@ -79,10 +81,11 @@ export class ReplaceModel {
    * Brings the preview up to date with the search's notes, `needle` and `guards`. A newer call
    * supersedes this one. Resolves false when superseded.
    */
-  async refresh(paths: string[], needle: Needle | null, guards: Guards): Promise<boolean> {
+  async refresh(paths: string[], needle: Needle | null, guards: Guards, options?: ReplaceOptions): Promise<boolean> {
     if (needle?.kind !== 'regex') this.unavailable = false;
     const my = ++this.seq;
-    const spec = needle ? JSON.stringify([needle, guards]) : '';
+    const spec = needle ? JSON.stringify([needle, guards, options]) : '';
+    this.options = options;
     const specChanged = spec !== this.spec;
     this.spec = spec;
     this.needle = needle;
@@ -171,15 +174,17 @@ export class ReplaceModel {
    * scanner. Returns null when `stale()` turns true (a newer refresh started).
    */
   private async scanSliced(texts: string[], needle: Needle, guards: Guards, stale: () => boolean): Promise<ScanOutcome[] | null> {
+    const options = this.options;
+    const changes = (scan: ScanOutcome, text: string): ScanOutcome => typeof scan === 'string' || !options ? scan : { ...scan, occ: scan.occ.filter((o) => replacementFor(needle, text, o, options) !== text.slice(o.start, o.end)) };
     if (needle.kind === 'regex') {
       const out = await this.scanNotes(texts, needle, guards);
       if (!stale()) this.unavailable = out.includes('unavailable');
-      return stale() || out.includes('cancelled') ? null : out;
+      return stale() || out.includes('cancelled') ? null : out.map((scan, i) => changes(scan, texts[i]));
     }
     const out: ScanOutcome[] = [];
     let start = performance.now();
     for (const t of texts) {
-      out.push(scanText(t, needle, guards));
+      out.push(changes(scanText(t, needle, guards), t));
       if (performance.now() - start > SLICE_MS) {
         await yieldTask();
         if (stale()) return null;

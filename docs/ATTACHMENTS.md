@@ -34,11 +34,11 @@ Files used by computed database formulas stay in place during note moves. Rewrit
 
 ## Unused attachments
 
-The unused tab lists non-Markdown files with no detected reference. It shows thumbnails for images, paths, sizes and modified dates, with a total reclaimable size. Type and folder filters narrow the list. Sorting supports path, largest first and recently modified.
+The unused tab lists attachments with no detected reference. Attachments are files other than Markdown notes, `.base` databases and `.canvas` documents. It shows thumbnails for images, paths, sizes and modified dates, with a total reclaimable size. Type and folder filters narrow the list. Sorting supports path, largest first and recently modified.
 
 An empty report distinguishes a vault with no unused attachments from a list hidden by filters. Clear filters restores the full list. Scan progress occupies a reserved row so the list stays in place during refresh.
 
-The scan combines the metadata index with source text checks. The source checks protect references that ordinary Markdown rendering ignores, including examples inside inline code or fenced code blocks. Reference parsing runs in a worker in the browser. The main thread yields between bounded slices and reports progress. Cancel stops the scan and discards its incomplete result.
+The scan combines the metadata index with source text checks. The source checks protect references that ordinary Markdown rendering ignores, including examples inside inline code or fenced code blocks. The scan reads up to 16 sources ahead to overlap file access with reference parsing, which runs in a worker in the browser. The main thread yields between bounded slices and reports progress. Cancel stops the scan and discards its incomplete result.
 
 The scan protects:
 
@@ -48,11 +48,13 @@ The scan protects:
 - String references in `.base`, `.database`, `.db`, `.json`, `.yaml` and `.yml` files and fenced `base` blocks.
 - Local `url(...)` and `@import` references in CSS under `.tessera/`, including disabled snippets and themes.
 
-Database formulas also run through the app's expression engine in bounded slices, so computed image and link paths protect their files. Link targets use the app's case-insensitive resolver. A bare filename resolves to the same closest candidate as an ordinary note link. A second file with that name can still be unused. External URLs do not reference local files.
+Database formulas run through the app's expression engine in bounded slices for rows matching the database filters and at least one view's filters. A database without views uses its database filters alone. A formula result pointing to its own row does not protect that file. Results pointing to another file protect it. Filter expressions select rows without creating references. The scan conservatively includes rows beyond view limits and literal paths outside formulas and filters. Link targets use the app's case-insensitive resolver. A bare filename resolves to the same closest candidate as an ordinary note link. A second file with that name can still be unused. External URLs do not reference local files.
+
+An unresolved link whose basename identifies exactly one vault file puts that attachment in "Possibly referenced by a broken link". The group shows the referencing notes. Its checkboxes start unchecked, Select all excludes it and deletion requires individual selection with an additional warning in the confirmation. A resolved reference always protects its target from deletion.
 
 Files in hidden folders, the configured templates folder, excluded paths and the attachment keep list never appear. Keep entries support exact paths, folder prefixes and glob patterns: `*` matches within a name, `?` matches one character and `**` crosses folders. The list lives in `.tessera/settings.json` and is editable in Files and links settings.
 
-An unreadable or malformed reference source prevents the scan from listing any file as unused. A vault, theme or snippet change during the scan also requires a refresh. This conservative behavior can retain files whose names occur in examples or database strings.
+Invalid note frontmatter produces a non-blocking notice naming the note. The scan checks its raw frontmatter for links, quoted strings, list values and plain paths. Unreadable sources, malformed canvases or database data, invalid database filters and formulas that cannot be evaluated prevent the scan from listing files as unused. A vault, theme or snippet change during the scan also requires a refresh. This conservative behavior can retain files whose names occur in examples or database strings.
 
 ## Cleanup actions
 

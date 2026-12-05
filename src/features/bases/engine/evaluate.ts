@@ -72,7 +72,7 @@ function propertyGetter(id: string): Getter {
 
 type Pred = (env: Env) => boolean;
 
-function compileFilter(f: Filter | undefined, scope: Scope, errors: string[]): Pred | null {
+export function compileFilter(f: Filter | undefined, scope: Scope, errors: string[]): Pred | null {
   if (f === undefined) return null;
   if (typeof f === 'string') {
     if (!f.trim()) return null;

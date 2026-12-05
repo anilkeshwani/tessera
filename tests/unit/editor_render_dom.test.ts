@@ -49,6 +49,18 @@ function container(): HTMLElement {
 }
 
 describe('renderMarkdown', () => {
+  it('does not request missing local images from raw HTML or Markdown', async () => {
+    const { app } = fakeApp();
+    const resource = vi.spyOn(app.vault, 'resourceUrl');
+    const el = container();
+    const handle = renderMarkdown(app, '<img src="missing-html.png" onerror="alert(1)">\n\n![Photo](missing-markdown.png)', 'a.md', el, { sync: true });
+    await handle.done;
+    expect(resource).not.toHaveBeenCalled();
+    expect(el.querySelector('img[src]')).toBeNull();
+    expect(el.querySelectorAll('.md-image-broken, .md-embed-missing')).toHaveLength(2);
+    handle.dispose();
+    el.remove();
+  });
   it('strips scripts and event handlers', async () => {
     const { app } = fakeApp();
     const el = container();

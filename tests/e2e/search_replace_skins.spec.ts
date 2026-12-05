@@ -19,6 +19,7 @@ for (const scheme of ['light', 'dark'] as Scheme[]) {
       await page.locator('.sr-input-field').first().fill('salinity reading');
       await page.locator('.sr-input-field').first().fill('"salinity reading"');
       await page.locator('[data-testid=replace-input]').fill('salt reading');
+      await page.getByRole('button', { name: 'Preview', exact: true }).click();
       await expect(page.locator('[data-testid=replace-summary]')).toHaveText(/matches in \d+ notes/, { timeout: 15_000 });
       const row = page.locator('.rp-match').nth(1);
       await row.hover();

@@ -5,7 +5,7 @@ import { Vault } from '@/core/vault';
 import type { App } from '@/core/app';
 import { DocRegistry } from '@/editor/doc/registry';
 import { setOpenDocs } from '@/editor/doc/openDocs';
-import { findOccurrences, scanText, type Needle } from '@/core/replace/pattern';
+import { findOccurrences, replaceQuery, scanText, type Needle } from '@/core/replace/pattern';
 import { apply, BulkChanged, BulkMissing, type BulkJob, type Plan } from '@/features/panes/shared/bulk/engine';
 import { RegexScanner, NOTE_BUDGET_MS, type WorkerLike } from '@/features/panes/replace/regexScanner';
 import { runReplace, undoReplace } from '@/features/panes/replace/runReplace';
@@ -33,6 +33,24 @@ function worker(): WorkerLike {
 }
 
 describe('replace defect regressions', () => {
+  it('uses Unicode whole-word boundaries in both the preview and the written plan', async () => {
+    const text = 'cat scatter cat_ cat2 café cat. 𐐀cat cat\u0301s';
+    const q = replaceQuery('cat', { matchCase: false, matchAccents: false, wholeWord: true });
+    expect(q.ok).toBe(true);
+    if (!q.ok) return;
+    const { app, docs } = await setup({ 'Words.md': text });
+    const preview = scanText(text, q.needle, guards);
+    expect(preview.occ.map((o) => o.start)).toEqual([0, 27]);
+    const report = await runReplace(app, {
+      needle: q.needle, guards, opts: { template: 'dog', preserveCase: false },
+      files: new Map([['Words.md', { text, occ: preview.occ, include: preview.occ.map((_, i) => i) }]]),
+    }, () => {}, { cancelled: false });
+    expect(report.matches).toBe(preview.occ.length);
+    expect(await app.vault.read('Words.md')).toBe('dog scatter cat_ cat2 café dog. 𐐀cat cat\u0301s');
+    expect(findOccurrences(text, { ...term, value: 'cat' })).toHaveLength(7);
+    await docs.flushAll();
+    docs.get('Words.md')?.announcePending();
+  });
   it('keeps the successful journal when a replaced note closes during the same batch', async () => {
     const { app, vault, docs, job, plan } = await setup({ 'a.md': 'otter', 'b.md': 'otter' });
     const a = docs.acquire('a.md');

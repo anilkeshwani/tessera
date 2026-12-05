@@ -7,13 +7,14 @@ import type { App } from '@/core/app';
 export function installElectronBridge(app: App): () => void {
   const native = window.tesseraNative;
   if (app.platform.shell !== 'electron' || !native) return () => {};
-  const offFlush = native.onFlushRequest?.(async () => {
+  let flushing: Promise<void> | undefined;
+  const offFlush = native.onFlushRequest?.(() => flushing ??= (async () => {
     // Editors listen for this event and push their pending saves into `detail`.
     const pending: Promise<unknown>[] = [];
     window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
     pending.push(app.settings.flush(), (app.workspace as unknown as { flush?: () => Promise<void> }).flush?.() ?? Promise.resolve());
     await Promise.allSettled(pending);
-  });
+  })());
   // The accelerator code is only needed in the desktop shell, so it stays out of the web entry chunk.
   let offKeymap = () => {};
   let disposed = false;

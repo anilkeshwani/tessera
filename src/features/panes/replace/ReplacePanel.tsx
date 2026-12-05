@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import type { SearchResult } from '@/core/search/types';
+import type { Text } from '@codemirror/state';
 import { replaceQuery, type Guards } from '@/core/replace/pattern';
 import type { FileSnapshot } from '@/core/replace/plan';
 import { replacementFor } from '@/core/replace/substitute';
@@ -45,6 +46,7 @@ export default function ReplacePanel(props: {
   searching: Accessor<boolean>;
   /** The query the results belong to. */
   searched: Accessor<string>;
+  previewReady: Accessor<boolean>;
   concordance: Accessor<boolean>;
   /** Called when focus should go back to the query field. */
   onEscape: () => void;
@@ -55,16 +57,17 @@ export default function ReplacePanel(props: {
   const runs = replaceRuns(app);
   const mobile = app.workspace.isMobile;
 
-  const rq = createMemo(() => replaceQuery(st.query(), { matchCase: st.matchCase(), matchAccents: st.matchAccents() }));
+  const rq = createMemo(() => replaceQuery(st.query(), { matchCase: st.matchCase(), matchAccents: st.matchAccents(), wholeWord: st.wholeWord() }));
   const guards = createMemo<Guards>(() => ({ skipCode: st.skipCode(), skipLinks: st.skipLinks() }), { skipCode: true, skipLinks: true }, {
     equals: (a, b) => a.skipCode === b.skipCode && a.skipLinks === b.skipLinks,
   });
   const ready = () => {
     const q = rq();
-    return q.ok && !!st.query().trim() && props.searched() === st.query().trim();
+    return st.replaceOpen() && st.preview() && props.previewReady() && q.ok && !!st.query().trim() && props.searched() === st.query().trim();
   };
 
   const [tick, setTick] = createSignal(0);
+  const previewDocs = new Map<string, { doc: Text; text: string }>();
   const readNotes = async (paths: string[]): Promise<(string | null)[]> => {
     const docs = openDocs(app);
     const out: (string | null)[] = new Array(paths.length).fill(null);
@@ -72,7 +75,16 @@ export default function ReplacePanel(props: {
     await Promise.all(
       paths.map(async (p, i) => {
         const m = docs?.get(p);
-        if (m && !m.disposed) out[i] = (await readNote(app, p))?.text ?? null;
+        if (m && !m.disposed) {
+          await m.loaded;
+          if (m.loadError) out[i] = (await readNote(app, p))?.text ?? null;
+          else {
+            const doc = m.doc;
+            const text = doc.toString();
+            previewDocs.set(p, { doc, text });
+            out[i] = text;
+          }
+        }
         else if (app.vault.get(p)) closed.push(i);
       }),
     );
@@ -109,18 +121,19 @@ export default function ReplacePanel(props: {
     const key = q.ok && ready() ? JSON.stringify([props.searched(), q.needle, guards()]) : '';
     if (key && key === shown && props.searching()) return;
     shown = key;
+    if (!key) previewDocs.clear();
     previewScan.cancel();
-    void model.refresh(ready() ? paths() : [], q.ok ? q.needle : null, guards());
+    void model.refresh(ready() ? paths() : [], ready() && q.ok ? q.needle : null, guards(), { template: st.replacement(), preserveCase: st.preserveCase() });
   };
-  createEffect(on([props.results, rq, guards, props.searched, props.searching], refresh));
+  createEffect(on([props.results, rq, guards, props.searched, props.searching, ready], refresh));
 
-  // A note changed on disk or in an editor: read it again shortly, without a new search.
-  let again: ReturnType<typeof setTimeout> | undefined;
   const touch = (path: string) => {
     if (!model.entries.has(path)) return;
+    const snapshot = previewDocs.get(path);
+    if (snapshot?.doc === openDocs(app)?.get(path)?.doc && snapshot?.text === model.entries.get(path)?.text) return;
+    previewDocs.delete(path);
     model.invalidate(path);
-    clearTimeout(again);
-    again = setTimeout(refresh, 250);
+    if (!runs.busy()) st.clearPreview();
   };
   const offs = [
     app.vault.on('modify', (e) => touch(e.path)),
@@ -135,13 +148,13 @@ export default function ReplacePanel(props: {
   onCleanup(() => {
     offs.forEach((o) => o());
     window.removeEventListener('tessera:doc-changed', onDoc);
-    clearTimeout(again);
   });
 
   const [collapsed, setCollapsed] = createSignal<Set<string>>(new Set(), { equals: false });
   const totals = createMemo(() => (tick(), model.totals()));
   const rows = createMemo<Row[]>(() => {
     tick();
+    if (!ready()) return [];
     const out: Row[] = [];
     const closed = collapsed();
     for (const e of model.listed()) {
@@ -211,7 +224,7 @@ export default function ReplacePanel(props: {
 
   async function run(only?: { path: string; index?: number }, chosen?: Map<string, FileSnapshot>): Promise<void> {
     const q = rq();
-    if (disposed || !q.ok || runs.busy()) return;
+    if (disposed || !ready() || !q.ok || runs.busy()) return;
     const files = chosen ?? model.snapshot(only);
     if (!files.size) return;
     const before = rows().findIndex((r) => r.key === selected());
@@ -223,7 +236,6 @@ export default function ReplacePanel(props: {
     try {
       const report = await runReplace(app, { needle: q.needle, guards: guards(), opts: { template: st.replacement(), preserveCase: st.preserveCase() }, files, scanner: runScan }, (p) => files.size > 1 && setProgress(p), c);
       const written = new Map(report.journal.map((j) => [j.path, toLF(j.after).lf]));
-      if (!disposed) await model.afterRun(report.edits, written);
       for (const p of [...report.changed, ...report.missing, ...report.slow, ...report.failed.map((f) => f.path)]) model.invalidate(p);
       const where = report.notes === 1 && files.size === 1 ? noteList([...written.keys()]) : plural(report.notes, 'note', 'notes');
       let message = report.matches ? `Replaced ${plural(report.matches, 'match', 'matches')} in ${where}` : 'Nothing was replaced';
@@ -235,10 +247,10 @@ export default function ReplacePanel(props: {
       if (report.journal.length || !prev?.journal) runs.set({ message, ...skipped, journal: report.journal.length ? report.journal : null });
       // A run that wrote nothing keeps the previous run's undo, and still says what it skipped.
       else if (skippedLines(skipped).length) runs.set({ ...prev, followUp: skipped });
-      const left = totals();
-      say(`${message}.${left.matches ? ` ${plural(left.matches, 'match', 'matches')} left in ${plural(left.notes, 'note', 'notes')}.` : ''}`);
+      say(`${message}.`);
       // The banner above the list reports the run and offers its undo; no notice repeats it.
-      refresh();
+      st.clearPreview();
+      st.setReplacement('');
       if (!disposed && before >= 0) keepSelection(before);
     } finally {
       cancel = null;
@@ -249,7 +261,7 @@ export default function ReplacePanel(props: {
 
   async function replaceAll(): Promise<void> {
     const q = rq();
-    if (!q.ok || runs.busy() || pending() || props.searching()) return;
+    if (!ready() || !q.ok || runs.busy() || pending() || props.searching()) return;
     // The confirmation states the counts of exactly the notes and matches that run, even if the list refreshes meanwhile.
     const chosen = model.snapshot();
     const t = { matches: 0, notes: chosen.size, links: 0 };
@@ -393,7 +405,8 @@ export default function ReplacePanel(props: {
   });
 
   return (
-    <div class="rp" style={props.concordance() ? { '--sr-hit-ch': String(hitCh()) } : undefined} aria-busy={runs.busy()}>
+    <div class="rp" classList={{ 'is-idle': !st.preview() }} style={props.concordance() ? { '--sr-hit-ch': String(hitCh()) } : undefined} aria-busy={runs.busy()}>
+      <p class="rp-notes">{st.wholeWord() ? 'Matches whole words only.' : 'Matches inside words are included.'}</p>
       <Show when={last() && !bannerHidden()}>
         <div class="rp-banner" role="status" data-testid="replace-banner">
           <Icon name={last()!.undone ? 'undo-2' : 'check'} size={14} class="rp-banner-icon" />
@@ -538,11 +551,9 @@ export default function ReplacePanel(props: {
         when={rows().length > 0}
         fallback={
           <Show
-            when={st.query().trim()}
+            when={st.preview() && st.query().trim()}
             fallback={
-              <EmptyState icon="replace" title="Replace across your notes">
-                Type what to find above and its replacement here. Add <code>path:</code>, <code>tag:</code> or <code>[property]</code> to choose notes; a <code>/regex/</code> takes <code>$1</code> for its groups.
-              </EmptyState>
+              <p class="rp-notes">Choose Preview or press Enter in the replacement field to check changes.</p>
             }
           >
             <Show

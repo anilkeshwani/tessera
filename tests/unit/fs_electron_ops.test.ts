@@ -13,6 +13,28 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('electron fsOps', () => {
+  it('removes only old atomic temp files directly inside the config folder', async () => {
+    const config = path.join(root, '.tessera');
+    fs.mkdirSync(config);
+    for (const name of ['.workspace.json.tessera-tmp-deadbeef', 'workspace.json', 'user.tessera-tmp-deadbeef', '.notes.tessera-tmp-custom']) fs.writeFileSync(path.join(config, name), 'keep or clean');
+    fs.writeFileSync(path.join(root, '.user.md.tessera-tmp-deadbeef'), 'user file');
+    const cutoff = Date.now() + 1000;
+    await ops.cleanStaleConfigTemps(root, cutoff);
+    expect(fs.readdirSync(config).sort()).toEqual(['.notes.tessera-tmp-custom', 'user.tessera-tmp-deadbeef', 'workspace.json']);
+    expect(fs.existsSync(path.join(root, '.user.md.tessera-tmp-deadbeef'))).toBe(true);
+    fs.writeFileSync(path.join(config, '.settings.json.tessera-tmp-aabbccdd'), 'in flight');
+    await ops.cleanStaleConfigTemps(root, Date.now() - 1000);
+    expect(fs.existsSync(path.join(config, '.settings.json.tessera-tmp-aabbccdd'))).toBe(true);
+  });
+
+  it('does not follow a config directory symlink when cleaning stale files', async () => {
+    fs.mkdirSync(path.join(root, 'user'));
+    fs.writeFileSync(path.join(root, 'user/.workspace.json.tessera-tmp-deadbeef'), 'user file');
+    fs.symlinkSync(path.join(root, 'user'), path.join(root, '.tessera'));
+    await ops.cleanStaleConfigTemps(root, Date.now() + 1000);
+    expect(fs.readdirSync(path.join(root, 'user'))).toEqual(['.workspace.json.tessera-tmp-deadbeef']);
+  });
+
   it('writes atomically, creates parents and leaves no temp files', async () => {
     const st = await ops.writeAtomic(root, 'a/b/c.md', 'hello');
     expect(st.type).toBe('file');
@@ -21,6 +43,12 @@ describe('electron fsOps', () => {
     await ops.writeAtomic(root, 'a/b/c.md', new Uint8Array([104, 105]));
     expect(await ops.readText(root, 'a/b/c.md')).toBe('hi');
     expect(fs.readdirSync(path.join(root, 'a/b'))).toEqual(['c.md']);
+  });
+
+  it('finishes overlapping writes to the same config file in request order', async () => {
+    await Promise.all(Array.from({ length: 10 }, (_, i) => ops.writeAtomic(root, '.tessera/workspace.json', JSON.stringify({ last: i, data: 'x'.repeat((10 - i) * 10000) }))));
+    expect(JSON.parse(await ops.readText(root, '.tessera/workspace.json')).last).toBe(9);
+    expect(fs.readdirSync(path.join(root, '.tessera'))).toEqual(['workspace.json']);
   });
 
   it('listAll skips dot folders and includes folders', async () => {

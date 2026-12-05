@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, createSignal, For, lazy, on, 
 import type { App } from '@/core/app';
 import type { SearchResult, SearchSkipped } from '@/core/search/types';
 import { Icon } from '@/ui/Icon';
-import { Highlighted, IconButton } from '@/ui/primitives/controls';
+import { Button, Highlighted, IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
 import type { UiImpl } from '@/ui/primitives/ui';
 import { bookmarkSearch } from '../bookmarks/store';
@@ -32,6 +32,7 @@ export function SearchPane(props: { app: App }) {
   const mobile = app.workspace.isMobile;
 
   const [results, setResults] = createSignal<SearchResult[]>([]);
+  const [previewReady, setPreviewReady] = createSignal(false);
   const [skipped, setSkipped] = createSignal<SearchSkipped[]>([]);
   const [searching, setSearching] = createSignal(false);
   const [searched, setSearched] = createSignal('');
@@ -107,13 +108,14 @@ export function SearchPane(props: { app: App }) {
     };
     try {
       // Replace lists every note the query finds and reads its hits itself, so it asks for all notes and one line each.
-      const replacing = st.replaceOpen();
+      const replacing = st.replaceOpen() && st.preview();
       const res = await app.search.search(query, {
         matchCase: st.matchCase(), matchAccents: st.matchAccents(), sort: st.sort(), limit: replacing ? Number.MAX_SAFE_INTEGER : PAGE * pages(),
         maxMatchesPerFile: replacing ? 1 : undefined, recentFiles: app.workspace.recentFiles(), onResults: show,
         onSkipped: (files) => { if (my === seq) setSkipped(files); },
       });
       show(res);
+      if (my === seq) setPreviewReady(replacing);
     } catch (err) {
       console.error('search failed', err);
     } finally {
@@ -126,7 +128,7 @@ export function SearchPane(props: { app: App }) {
     seq++;
   });
 
-  createEffect(on([st.query, st.matchCase, st.matchAccents, st.sort, st.replaceOpen], () => (setPages(1), runDebounced()), { defer: false }));
+  createEffect(on([st.query, st.matchCase, st.matchAccents, st.sort, st.preview], () => { setPreviewReady(false); setPages(1); runDebounced(); }, { defer: false }));
   // Results follow index changes while a query is active, without clearing them first.
   const version = useMetadataVersion(app, 800);
   createEffect(on(version, () => st.query().trim() && void run(), { defer: true }));
@@ -161,7 +163,10 @@ export function SearchPane(props: { app: App }) {
     if (e.key === 'Enter' && isMod(e)) {
       e.preventDefault();
       replacer?.replaceAll();
-    } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      st.requestPreview();
+    } else if (e.key === 'ArrowDown') {
       if (replacer?.focusList()) e.preventDefault();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
@@ -513,10 +518,14 @@ export function SearchPane(props: { app: App }) {
               <Icon name="link" size={14} />
             </button>
           </div>
+          <div class="sr-bar sr-replace-actions">
+            <Button disabled={!st.query().trim() || !!error()} onClick={() => st.requestPreview()}>Preview</Button>
+            <Button variant="ghost" aria-pressed={st.wholeWord()} onClick={() => st.setWholeWord(!st.wholeWord())}>Match whole word</Button>
+          </div>
         </div>
       </Show>
 
-      <Show when={!st.replaceOpen()}>
+      <Show when={!st.preview()}>
       <div class="sr-bar">
         <div class="sr-summary" aria-live="polite" title={summary()}>
           <span class="sr-summary-text">{error() ? '' : shortSummary()}</span>
@@ -540,6 +549,7 @@ export function SearchPane(props: { app: App }) {
             results={results}
             searching={searching}
             searched={searched}
+            previewReady={previewReady}
             concordance={concordance}
             onEscape={() => replaceInput?.focus()}
             ref={(h) => (replacer = h)}
@@ -548,10 +558,10 @@ export function SearchPane(props: { app: App }) {
       </Show>
 
       <Show
-        when={!st.replaceOpen() && rows().length > 0}
+        when={!st.preview() && rows().length > 0}
         fallback={
           <Show
-            when={!st.replaceOpen()}
+            when={!st.preview()}
           >
           <Show
             when={!error()}

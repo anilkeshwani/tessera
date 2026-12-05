@@ -1,6 +1,6 @@
 import type { App } from '@/core/app';
 import type { VaultEntry } from '@/core/vault';
-import { isMarkdown } from '@/core/path';
+import { basename, isMarkdown } from '@/core/path';
 import { metadataIdle } from '@/core/metadata';
 import { yieldTask } from '@/core/yieldTask';
 import { openDocs } from '@/editor/doc/openDocs';
@@ -9,16 +9,19 @@ import { localTarget, matchesIgnore, sourceReferences, strings, type SourceRefer
 export interface MissingAttachment { source: string; target: string; line: number; from: number; to: number }
 export interface AttachmentScan {
   unused: VaultEntry[];
+  possible: { entry: VaultEntry; sources: string[] }[];
   missing: MissingAttachment[];
   references: Map<string, Set<string>>;
   computed: Set<string>;
   errors: string[];
+  warnings: string[];
   elapsedMs: number;
   maxSliceMs: number;
   configuration: string;
 }
 export interface ScanOptions { signal?: AbortSignal; progress?: (done: number, total: number) => void }
 export type ScanApp = Pick<App, 'vault' | 'metadata' | 'settings'> & Partial<Pick<App, 'workspace'>>;
+const READ_AHEAD = 16;
 
 export async function configurationStamp(app: ScanApp, signal?: AbortSignal): Promise<string> {
   const folders = ['.tessera'];
@@ -69,6 +72,7 @@ function reader(signal?: AbortSignal) {
 }
 
 export function excludedAttachment(app: ScanApp, path: string): boolean {
+  if (isMarkdown(path) || /\.(?:base|canvas)$/i.test(path)) return true;
   if (path.split('/').some((s) => s.startsWith('.'))) return true;
   const patterns = [app.settings.store.templates.folder, ...app.settings.store.files.excluded, ...(app.settings.store.files.attachmentIgnore ?? [])];
   return patterns.some((pattern) => matchesIgnore(path, pattern));
@@ -76,7 +80,9 @@ export function excludedAttachment(app: ScanApp, path: string): boolean {
 
 export async function scanAttachments(app: ScanApp, options: ScanOptions = {}): Promise<AttachmentScan> {
   const started = performance.now();
-  const result: AttachmentScan = { unused: [], missing: [], references: new Map(), computed: new Set(), errors: [], elapsedMs: 0, maxSliceMs: 0, configuration: '' };
+  const result: AttachmentScan = { unused: [], possible: [], missing: [], references: new Map(), computed: new Set(), errors: [], warnings: [], elapsedMs: 0, maxSliceMs: 0, configuration: '' };
+  const names = new Map<string, string | null>();
+  const possible = new Map<string, Set<string>>();
   const parser = reader(options.signal);
   let changed = false;
   const stops = (['create', 'modify', 'delete', 'rename', 'loaded'] as const).map((event) => app.vault.on(event, () => { changed = true; }));
@@ -91,12 +97,22 @@ export async function scanAttachments(app: ScanApp, options: ScanOptions = {}): 
   const reference = (value: string, source: string) => {
     const target = localTarget(value);
     if (!target) return;
+    let resolved = false;
     for (const candidate of target === value ? [target] : [value, target]) {
       const path = app.metadata.resolve(candidate, source);
+      if (path) resolved = true;
       if (!path || isMarkdown(path)) continue;
       let refs = result.references.get(path);
       if (!refs) result.references.set(path, refs = new Set());
       refs.add(source);
+    }
+    if (!resolved) {
+      const path = names.get(basename(target).normalize('NFC').toLowerCase());
+      if (path && path !== source) {
+        let refs = possible.get(path);
+        if (!refs) possible.set(path, refs = new Set());
+        refs.add(source);
+      }
     }
   };
   const documents = app.workspace ? openDocs(app as App) : undefined;
@@ -118,6 +134,8 @@ export async function scanAttachments(app: ScanApp, options: ScanOptions = {}): 
     for (const entry of app.vault.all()) {
       if (!entry.isFolder) {
         entries.push(entry);
+        const name = entry.name.normalize('NFC').toLowerCase();
+        names.set(name, names.has(name) ? null : entry.path);
         if (isMarkdown(entry.path)) sources.push({ path: entry.path, kind: 'markdown' });
         else if (entry.ext === 'canvas') sources.push({ path: entry.path, kind: 'canvas' });
         else if (['base', 'database', 'db', 'json', 'yaml', 'yml'].includes(entry.ext)) sources.push({ path: entry.path, kind: 'database' });
@@ -139,8 +157,10 @@ export async function scanAttachments(app: ScanApp, options: ScanOptions = {}): 
         if (await app.vault.fs.stat(folder)) result.errors.push(`Could not read ${folder}`);
       }
     }
+    let texts: PromiseSettledResult<string>[] = [];
     for (let i = 0; i < sources.length; i++) {
       options.signal?.throwIfAborted();
+      if (i % READ_AHEAD === 0) texts = await Promise.allSettled(sources.slice(i, i + READ_AHEAD).map(({ path }) => read(path)));
       const { path, kind } = sources[i];
       slice = performance.now();
       const cache = kind === 'markdown' ? app.metadata.getCache(path) : undefined;
@@ -158,15 +178,18 @@ export async function scanAttachments(app: ScanApp, options: ScanOptions = {}): 
       }
       await pause(true);
       try {
-        const text = await read(path);
+        const got = texts[i % READ_AHEAD];
+        if (got.status === 'rejected') throw got.reason;
+        const text = got.value;
         const refs = await parser.read(text, kind);
         slice = performance.now();
         if (refs.error) result.errors.push(`${path}: ${refs.error}`);
+        if (refs.warning) result.warnings.push(`${path}: ${refs.warning}`);
         for (const value of refs.paths) { reference(value, path); await pause(); }
-        if (refs.formulas?.length) {
+        if (refs.bases?.length) {
           await pause(true);
           const { databaseReferences } = await import('./databaseReferences');
-          const duration = await databaseReferences(app, path, refs.formulas, (value, from) => {
+          const duration = await databaseReferences(app, path, refs.bases, (value, from) => {
             const target = localTarget(value);
             const resolved = target && app.metadata.resolve(target, from);
             if (resolved) { result.computed.add(resolved); reference(resolved, path); }
@@ -184,12 +207,18 @@ export async function scanAttachments(app: ScanApp, options: ScanOptions = {}): 
     if (result.configuration !== await configurationStamp(app, options.signal)) result.errors.push('A theme or snippet changed during the scan. Refresh to check it again.');
     slice = performance.now();
     if (!result.errors.length) for (const entry of entries) {
-      if (!isMarkdown(entry.path) && !excludedAttachment(app, entry.path) && !result.references.has(entry.path)) result.unused.push({ ...entry, stat: { ...entry.stat } });
+      if (!excludedAttachment(app, entry.path) && !result.references.has(entry.path)) {
+        const snapshot = { ...entry, stat: { ...entry.stat } };
+        const sources = possible.get(entry.path);
+        if (sources) result.possible.push({ entry: snapshot, sources: [...sources] });
+        else result.unused.push(snapshot);
+      }
       await pause();
     }
     if (changed || buffers.some(({ leaf, editor, doc }) => leaf.editor !== editor || leaf.editor?.cm.state.doc !== doc)) {
       result.errors.push('The vault changed during the scan. Refresh to check it again.');
       result.unused = [];
+      result.possible = [];
     }
     result.elapsedMs = performance.now() - started;
     return result;

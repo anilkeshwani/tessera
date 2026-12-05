@@ -31,6 +31,87 @@ async function setup(initial: Record<string, string> = {}) {
 const unused = async (app: App) => (await scanAttachments(app)).unused.map((f) => f.path).sort();
 
 describe('attachment references', () => {
+  it.each(['file.asLink(file.name)', 'file.asLink(if(title, title, file.name))'])('ignores a database row linking to itself: %s', async (formula) => {
+    const app = await setup({ 'Note.md': '# Note', 'Gallery.base': `formulas:\n  link: ${formula}\n`, 'unused.png': '' });
+    expect(await unused(app)).toEqual(['unused.png']);
+  });
+
+  it('evaluates formulas only for global filters and the union of view filters', async () => {
+    const app = await setup({
+      'Gallery.base': `filters: file.ext == "md"\nformulas:\n  cover: 'image("assets/" + file.basename + ".png")'\nviews:\n  - name: One\n    filters: file.basename == "One"\n  - name: Two\n    filters: file.basename == "Two"\n`,
+      'One.md': '', 'Two.md': '', 'Outside.md': '',
+      'assets/One.png': '', 'assets/Two.png': '', 'assets/Outside.png': '',
+    });
+    expect(await unused(app)).toEqual(['assets/Outside.png']);
+  });
+
+  it('does not treat a filter selecting an attachment as a reference to that row', async () => {
+    const app = await setup({ 'Gallery.base': 'filters: file.path == "photo.png"\nformulas:\n  link: file.asLink()\n', 'photo.png': '' });
+    expect(await unused(app)).toEqual(['photo.png']);
+  });
+
+  it('protects cross-row links even when another row links to itself', async () => {
+    const app = await setup({
+      'Note.md': '', 'photo.png': '',
+      'Gallery.base': 'formulas:\n  link: \'link(if(file.ext == "md", "photo.png", file.path))\'\n',
+    });
+    expect(await unused(app)).toEqual([]);
+  });
+
+  it.each(['Gallery.base', 'Note.md'])('ignores formula literals from rows excluded by filters in %s', async (path) => {
+    const base = 'filters: false\nformulas:\n  cover: \'image("photo.png")\'\n  wiki: \'"[[photo.png]]"\'\n';
+    const app = await setup({ [path]: path.endsWith('.md') ? `\`\`\`base\n${base}\`\`\`` : base, 'photo.png': '' });
+    expect(await unused(app)).toEqual(['photo.png']);
+  });
+
+  it('protects formulas evaluated in the context of a note embedding a base', async () => {
+    const app = await setup({
+      'Note.md': '---\nart: Tide\n---\n![[Gallery.base]]', 'Other.md': '',
+      'Gallery.base': 'filters: file.ext == "md"\nformulas:\n  cover: \'image("assets/" + this.basename + ".png")\'\n',
+      'assets/Note.png': '', 'unused.png': '',
+    });
+    expect(await unused(app)).toEqual(['unused.png']);
+  });
+
+  it('blocks cleanup when a database filter cannot be evaluated', async () => {
+    const app = await setup({ 'Gallery.base': 'filters: file.nonexistent()\nformulas:\n  link: file.asLink()\n', 'unused.png': '' });
+    const result = await scanAttachments(app);
+    expect(result.errors).toHaveLength(1);
+    expect(result.unused).toEqual([]);
+  });
+
+  it('does not infer a broken-link target from duplicate basenames', async () => {
+    const app = await setup({ 'Note.md': '[photo](/photo.png)', 'a/photo.png': '', 'b/photo.png': '' });
+    const result = await scanAttachments(app);
+    expect(result.possible).toEqual([]);
+    expect(result.unused).toHaveLength(2);
+  });
+
+  it('separates unique basenames mentioned by broken links and protects deletion rechecks', async () => {
+    const app = await setup({
+      'Notes/One.md': '[photo](/photo.png) [[./document.pdf]]',
+      'assets/photo.png': '', 'assets/document.pdf': '', 'unused.png': '',
+    });
+    const result = await scanAttachments(app);
+    expect(result.unused.map((e) => e.path)).toEqual(['unused.png']);
+    expect(result.possible.map((p) => [p.entry.path, p.sources])).toEqual([
+      ['assets/photo.png', ['Notes/One.md']], ['assets/document.pdf', ['Notes/One.md']],
+    ]);
+    const deleted = await trashAttachments(app, [app.vault.get('assets/photo.png')!]);
+    expect(deleted.skipped).toEqual(['assets/photo.png']);
+  });
+
+  it('scans malformed note frontmatter as text with a non-blocking warning', async () => {
+    const app = await setup({
+      'Template.md': '---\ntitle: {{title}}\nbroken: [\ncover: assets/My photo.png\nlinks: ["[[assets/wiki.png]]", assets/list.png]\n---\n',
+      'assets/My photo.png': '', 'assets/wiki.png': '', 'assets/list.png': '', 'unused.png': '',
+    });
+    const result = await scanAttachments(app);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual(['Template.md: Invalid note frontmatter. Checked its text for attachment references.']);
+    expect(result.unused.map((e) => e.path)).toEqual(['unused.png']);
+  });
+
   it('protects canvas group backgrounds without file nodes', async () => {
     const app = await setup({
       'Board.canvas': JSON.stringify({ nodes: [{ type: 'group', background: 'background.png' }, { type: 'group' }], edges: [] }),
