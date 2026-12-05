@@ -150,6 +150,8 @@ Conventions for all tables:
 | `footnotes:open` | Footnotes view: show footnotes | unbound | unbound | - | Tessera |
 | `bookmarks:show` | Bookmarks: show bookmarks pane | unbound | unbound | - | Tessera |
 
+The ribbon has one tab stop. Up and Down move focus through visible buttons; Home and End focus the first and last. Enter or Space activates a button. Alt+Up and Alt+Down move a focused view, graph or action one position and keep focus on it. Shift+F10 or the ContextMenu key opens the ribbon menu, which also offers Move up and Move down. The optional sidebar toggle and Manage button stay pinned at the bottom.
+
 Tessera has no bottom panel, so `Cmd+J` (Toggle Panel †) stays free.
 
 ### File explorer

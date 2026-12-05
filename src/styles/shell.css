@@ -518,6 +518,8 @@
   --ribbon-badge-offset: 3px;
   --ribbon-badge-inset: 4px;
   --ribbon-badge-font: 10px;
+  --ribbon-mac-clearance: 37px;
+  --ribbon-drag-opacity: 0.45;
 }
 
 .ws-ribbon {
@@ -530,18 +532,17 @@
   overflow: hidden;
 }
 
-.ws-ribbon-top,
-.ws-ribbon-group,
+.ws-ribbon-items,
 .ws-ribbon-bottom {
   flex: none;
   display: flex;
   flex-direction: column;
 }
 
-.ws-ribbon-views {
-  flex: 0 1 auto;
+.ws-ribbon-items {
+  position: relative;
+  flex: 1 1 auto;
   min-height: 0;
-  margin-top: var(--ribbon-group-gap);
   /* Many plugin views on a short window scroll here, so the gear stays in reach. */
   overflow-y: auto;
   scrollbar-width: none;
@@ -551,14 +552,42 @@
   margin-top: auto;
 }
 
-.ws-ribbon-sep {
-  flex: none;
+.ws-ribbon-insert {
+  position: absolute;
+  top: max(0px, calc(var(--ribbon-drop-y) - var(--ribbon-indicator-width)));
+  left: var(--ribbon-indicator-inset);
+  right: var(--ribbon-indicator-inset);
+  height: var(--ribbon-indicator-width);
+  background: var(--ribbon-indicator);
+  border-radius: var(--ribbon-indicator-width);
+  pointer-events: none;
+  z-index: var(--z-raised);
+}
+
+.ws-ribbon-items .ws-ribbon-btn {
+  touch-action: none;
+}
+
+.ws-ribbon.is-dragging,
+.ws-ribbon.is-dragging .ws-ribbon-btn {
+  cursor: grabbing;
+}
+
+.ws-ribbon-btn.is-dragging {
+  opacity: var(--ribbon-drag-opacity);
+}
+
+.ws-ribbon-announcement {
+  position: absolute;
+  width: var(--ribbon-rule-width);
   height: var(--ribbon-rule-width);
-  margin: var(--ribbon-group-gap) var(--ribbon-rule-inset);
-  background: var(--divider);
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .ws-ribbon-btn {
+  flex: none;
   position: relative;
   display: flex;
   align-items: center;
@@ -570,7 +599,8 @@
   background: transparent;
   color: var(--ribbon-icon);
   cursor: pointer;
-  transition: color var(--duration-fast) var(--ease);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* The hover and focus tile sits inside the full-width hit target. */
@@ -579,7 +609,6 @@
   position: absolute;
   inset: var(--ribbon-tile-inset);
   border-radius: var(--ribbon-tile-radius);
-  transition: background-color var(--duration-fast) var(--ease);
 }
 
 .ws-ribbon-btn > .icon {
@@ -653,10 +682,12 @@ html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not
   display: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ws-ribbon-btn,
+@media (prefers-reduced-motion: no-preference) {
+  .ws-ribbon-btn {
+    transition: color var(--duration-fast) var(--ease), opacity var(--duration-fast) var(--ease);
+  }
   .ws-ribbon-btn::before {
-    transition: none;
+    transition: background-color var(--duration-fast) var(--ease);
   }
 }
 
@@ -881,14 +912,13 @@ html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not
   --traffic-light-inset: 78px;
 }
 
-.is-electron-mac .ws-ribbon-top,
 .is-electron-mac .ws-sidebar-head,
-.is-electron-mac .ws-tabstrip-fill,
-.is-electron-mac .ws-ribbon {
+.is-electron-mac .ws-tabstrip-fill {
   -webkit-app-region: drag;
 }
 
 .is-electron-mac .ws-ribbon-btn,
+.is-electron-mac .ws-ribbon,
 .is-electron-mac .ws-sidebar-head .icon-btn,
 .is-electron-mac .ws-sidebar-head .ws-pane-title,
 .is-electron-mac .ws-tab,
@@ -900,11 +930,10 @@ html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not
 }
 
 /*
- * The traffic lights cover the ribbon's top slot, so its toggle moves below them, onto the same
- * center line as the explorer's action row (y 63).
+ * The traffic lights need clearance above the first view button.
  */
-.is-electron-mac .ws-ribbon-top {
-  margin-top: 37px;
+.is-electron-mac .ws-ribbon-items {
+  margin-top: var(--ribbon-mac-clearance);
 }
 
 .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
@@ -947,8 +976,8 @@ html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
 }
 
 /* Fullscreen has no traffic lights, so the insets that make room for them go away. */
-.is-fullscreen .is-electron-mac .ws-ribbon-top,
-.is-fullscreen.is-electron-mac .ws-ribbon-top {
+.is-fullscreen .is-electron-mac .ws-ribbon-items,
+.is-fullscreen.is-electron-mac .ws-ribbon-items {
   margin-top: 0;
 }
 
@@ -959,7 +988,7 @@ html:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-body {
   padding-left: var(--space-1-5);
 }
 
-/* In fullscreen the ribbon's toggle returns to the header row, so the card's head starts past the ribbon. */
+/* In fullscreen the first view returns to the header row, so the card's head starts past the ribbon. */
 html.is-fullscreen:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-sidebar-head {
   padding-left: calc(var(--ribbon-width) - var(--grout) + var(--space-1-5));
 }
@@ -969,7 +998,6 @@ html.is-fullscreen:not(.hide-ribbon) .is-electron-mac .ws-sidebar.is-left .ws-si
 }
 
 /* Left sidebar controls for when the ribbon is hidden. */
-.ws-sidebar.is-left .ws-sidebar-collapse,
 .ws-left-toggle {
   display: none;
 }

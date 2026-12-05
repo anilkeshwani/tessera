@@ -264,8 +264,8 @@ test.describe('behavior in the real window', () => {
         const badButtons = clickables.filter((e) => region(e) === 'drag').map((e) => e.outerHTML.slice(0, 120));
         const strip = document.querySelector('.ws-tabstrip') as HTMLElement | null;
         const fill = document.querySelector('.ws-tabstrip-fill, .ws-sidebar-head-fill') as HTMLElement | null;
-        const ribbon = document.querySelector('.ws-ribbon-top') as HTMLElement | null;
-        const first = document.querySelector('.ws-sidebar-head, .ws-ribbon-top, .ws-tabstrip') as HTMLElement | null;
+        const ribbon = document.querySelector('.ws-ribbon-items') as HTMLElement | null;
+        const first = document.querySelector('.ws-sidebar-head, .ws-ribbon-items, .ws-tabstrip') as HTMLElement | null;
         return {
           dragRegions: [...document.querySelectorAll('*')].filter((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') === 'drag').length,
           badButtons,
@@ -273,7 +273,7 @@ test.describe('behavior in the real window', () => {
           stripRegion: strip ? region(strip) : 'missing',
           ribbonTop: ribbon ? Math.round(ribbon.getBoundingClientRect().top) : null,
           firstLeft: first ? Math.round(first.getBoundingClientRect().left) : null,
-          topLeftPad: [...document.querySelectorAll('.ws-ribbon-top, .ws-sidebar-head, .ws-tabstrip')].map((e) => `${e.className}:${getComputedStyle(e).paddingLeft}/${getComputedStyle(e).paddingTop}`),
+          topLeftPad: [...document.querySelectorAll('.ws-ribbon-items, .ws-sidebar-head, .ws-tabstrip')].map((e) => `${e.className}:${getComputedStyle(e).paddingLeft}/${getComputedStyle(e).paddingTop}`),
         };
       });
     const windowed = await probe();

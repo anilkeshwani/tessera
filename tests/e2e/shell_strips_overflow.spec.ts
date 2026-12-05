@@ -29,7 +29,7 @@ async function expectStripFits(page: Page, side: 'left' | 'right'): Promise<{ sh
     expect(b.l).toBeGreaterThanOrEqual(hb.x - 0.5);
     expect(b.r).toBeLessThanOrEqual(hb.x + hb.width + 0.5);
   }
-  // The left head hides its collapse button behind the ribbon toggle.
+  await expect(head.locator('.ws-sidebar-collapse')).toBeVisible();
   const collapse = await head.locator('.ws-sidebar-collapse').boundingBox();
   if (collapse) {
     for (const b of info) {

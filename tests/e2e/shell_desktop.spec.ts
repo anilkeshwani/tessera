@@ -211,7 +211,7 @@ test.describe('desktop shell', () => {
     await expect(page.locator('.ws-sidebar.is-left .ws-sidebar-collapse')).toBeVisible();
     await page.evaluate(() => window.__tessera!.settings.set('appearance', 'showRibbon', true));
     await page.evaluate(() => document.body.classList.add('is-electron-mac'));
-    await expect(page.locator('.ws-ribbon-top .ws-ribbon-btn')).toBeVisible();
+    await expect(page.locator('.ws-ribbon-items [data-ribbon-item="view:file-explorer"]')).toBeVisible();
     await shot(page, 'desktop-electron-mac-light');
   });
 

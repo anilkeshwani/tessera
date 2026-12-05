@@ -193,10 +193,10 @@ for (const theme of themes) for (const scheme of ['light', 'dark'] as const) {
       await page.screenshot({ path: test.info().outputPath('datetime.png') });
     });
 
-    test('macOS ribbon toggle clears the sidebar drag region', async ({ app: page }) => {
+    test('macOS first view clears the sidebar drag region', async ({ app: page }) => {
       await page.setViewportSize({ width: 900, height: 600 });
       await page.evaluate(() => document.body.classList.add('is-electron-mac'));
-      const button = page.locator('.ws-ribbon-top .ws-ribbon-btn').first();
+      const button = page.locator('.ws-ribbon-items .ws-ribbon-btn').first();
       await expect(button).toBeVisible();
       const overlap = await button.evaluate((el) => {
         const b = el.getBoundingClientRect();

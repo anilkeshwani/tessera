@@ -260,7 +260,7 @@ export function createPluginHost(app: App, manifest: PluginManifest, deps: HostD
       },
       addRibbonAction(action) {
         if (!live('addRibbonAction')) return;
-        track(app.workspace.registerRibbonAction({ id: fullId(action.id), title: action.title, icon: action.icon, onClick: (ev) => safe(`plugin "${id}" ribbon action`, () => action.onClick(ev)) }));
+        track(app.workspace.registerRibbonAction({ id: fullId(action.id), title: action.title, icon: action.icon, order: action.order, onClick: (ev) => safe(`plugin "${id}" ribbon action`, () => action.onClick(ev)) }));
       },
       addStatusBarItem(opts) {
         const el = document.createElement('span');

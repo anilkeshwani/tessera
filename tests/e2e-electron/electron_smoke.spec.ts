@@ -327,7 +327,7 @@ test('dark mode and the title bar inset', async () => {
   await shoot(page, app, '03-workspace-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   const inset = await page.evaluate(() => {
-    const tab = document.querySelector('.ws-group.is-top-left .ws-tabstrip, .ws-ribbon-top') as HTMLElement | null;
+    const tab = document.querySelector('.ws-group.is-top-left .ws-tabstrip, .ws-ribbon-items') as HTMLElement | null;
     const r = tab?.getBoundingClientRect();
     return { dataset: document.documentElement.dataset.titlebar, mac: document.body.classList.contains('is-electron-mac'), x: r?.x ?? -1, y: r?.y ?? -1 };
   });

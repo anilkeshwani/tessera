@@ -88,7 +88,7 @@ for (const scheme of ['light', 'dark'] as const) for (const skin of ['', 'builti
     await expect(page.getByRole('tooltip')).toHaveCount(0);
 
     await page.keyboard.press('Tab');
-    const ribbon = page.locator('.ws-ribbon-btn').first();
+    const ribbon = page.locator('[data-ribbon-item="view:file-explorer"]');
     await ribbon.focus();
     expect(await ribbon.evaluate(el => el.matches(':focus-visible'))).toBe(true);
     expect(await ribbon.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');

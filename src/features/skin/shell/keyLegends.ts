@@ -50,6 +50,11 @@ export function collectLegends(root: ParentNode, keyLabel: (id: string) => strin
       if (!label) continue;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0 || rect.right < 0 || rect.bottom < 0 || rect.left > vw || rect.top > vh) continue;
+      const ribbonZone = el.closest('.ws-ribbon-items');
+      if (ribbonZone) {
+        const clip = ribbonZone.getBoundingClientRect();
+        if (rect.top < clip.top || rect.bottom > clip.bottom) continue;
+      }
       out.push({ label, rect });
     }
   }

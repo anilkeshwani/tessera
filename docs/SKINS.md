@@ -88,7 +88,7 @@ The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layou
 
 Every option works with every theme, including the default theme and Obsidian themes.
 
-The ribbon is not a layout option. It shows the same items at the same size and place in every theme and skin; a skin can only recolor it (see [Ribbon](#ribbon)). A saved `ribbon` value from an earlier version is ignored, in the manifest, the user's overrides and the cached launch layout. The user can still hide it with the "Show ribbon" setting.
+The ribbon is not a layout option. It follows the user's item order and visibility at the same size in every theme and skin; a skin can only recolor it (see [Ribbon](#ribbon)). A saved `ribbon` value from an earlier version is ignored, in the manifest, the user's overrides and the cached launch layout. The user can still hide it with the "Show ribbon" setting.
 
 The sidebar mounts the vault name and note count while any layout option has a non-default value. A skin shows the title through `--vault-title-display`, for example `flex` or `block`.
 
@@ -162,7 +162,7 @@ The status bar hides save age and latency at 1100 px, then vault and link counts
 
 ### Ribbon
 
-The ribbon is the view switcher at the window's left edge: the sidebar toggle, one button per left sidebar view (Files, Search, Bookmarks, Tags, Source control in the desktop app, then plugin views), Graph view, plugin actions and the Manage menu. Its width (48 px), button height (40 px), icon size (20 px) and spacing are fixed in `src/styles/shell.css` on `.ws-root`, so no theme changes them. These tokens recolor it:
+The ribbon is the view switcher at the window's left edge: one button per left sidebar view (Files, Search, Bookmarks, Tags, Source control in the desktop app, then plugin views), Graph view and plugin actions in one reorderable list. The Manage menu stays pinned at the bottom, with an optional sidebar toggle directly above it. The toggle is hidden by default. The ribbon's width (48 px), button height (40 px), icon size (20 px) and spacing are fixed in `src/styles/shell.css` on `.ws-root`, so no theme changes them. These tokens recolor it:
 
 | Token | Default | What it does |
 | --- | --- | --- |
@@ -173,6 +173,8 @@ The ribbon is the view switcher at the window's left edge: the sidebar toggle, o
 | `--ribbon-badge-text` | `var(--on-accent)` | Count badge text |
 
 The ribbon sits on `--chrome-bg`. The built-in skins keep the defaults.
+
+The per-vault `appearance.ribbonCustomization` setting stores `order`, `hidden` and `showSidebarToggle`. Right-clicking the ribbon opens its visibility and reset controls. Hidden views stay available through commands and the sidebar tabs when the ribbon is hidden. Settings for disabled plugins remain saved until the user resets the ribbon.
 
 ### Sidebar and vault title
 

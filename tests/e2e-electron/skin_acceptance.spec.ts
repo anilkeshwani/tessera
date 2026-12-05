@@ -115,7 +115,7 @@ for (const skin of SKINS) {
       expect(r.mac, 'macOS Electron class on <body>').toBe(true);
       expect(r.ribbonShown, 'the ribbon shows in every skin').toBe(true);
       expect(r.ribbonWidth).toBe(48);
-      expect(r.views).toEqual(['sidebar', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'view:git', 'graph', 'manage']);
+      expect(r.views).toEqual(['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'view:git', 'graph', 'manage']);
       expect(r.hits, 'elements with content under the window buttons').toEqual([]);
     });
 

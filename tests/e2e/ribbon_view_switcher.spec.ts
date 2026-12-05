@@ -13,7 +13,7 @@ test.skip(({ isMobile }) => !!isMobile, 'the ribbon is desktop only; the phone m
 
 const SHOTS = process.env.RIBBON_SHOTS;
 // The Git pane registers only in the desktop app, so the browser shows four views.
-const ITEMS = ['sidebar', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'manage'];
+const ITEMS = ['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'manage'];
 
 const item = (page: Page, id: string) => page.locator(`.ws-ribbon [data-ribbon-item="${id}"]`);
 const leftOpen = (page: Page) => page.evaluate(() => (window.__tessera!.workspace as unknown as { sidebars: { left: { open: boolean } } }).sidebars.left.open);
@@ -78,6 +78,7 @@ test.describe('ribbon view switcher', () => {
     test(`same items, order and geometry in every skin (${scheme})`, async ({ app: page }) => {
       test.setTimeout(120_000);
       await boot(page, scheme);
+      await page.evaluate(() => document.body.classList.add('is-electron-mac'));
       let base: Probe | null = null;
       for (const skin of ['', 'editorial', 'instrument', 'mosaic'] as ('' | SkinId)[]) {
         await pickTheme(page, skin ? `builtin:${skin}` : '');
@@ -153,15 +154,17 @@ test.describe('ribbon view switcher', () => {
     expect(await shownPane(page)).toBe('search');
     // The search pane takes focus; the ribbon's tab stop follows the shown view.
     await expect(page.locator('.ws-ribbon .ws-ribbon-btn[tabindex="0"]')).toHaveAttribute('data-ribbon-item', 'view:search');
+    // Search loads lazily and focuses its input on mount; wait before moving focus back.
+    await expect(page.locator('.sr-input-field').first()).toBeFocused();
     await item(page, 'view:search').focus();
     await page.keyboard.press('End');
     await expect(item(page, 'manage')).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(item(page, 'sidebar')).toBeFocused();
+    await expect(item(page, 'view:file-explorer')).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await expect(item(page, 'manage')).toBeFocused();
     await page.keyboard.press('Home');
-    await expect(item(page, 'sidebar')).toBeFocused();
+    await expect(item(page, 'view:file-explorer')).toBeFocused();
     expect(await page.locator('.ws-ribbon .ws-ribbon-btn[tabindex="0"]').count()).toBe(1);
   });
 
@@ -258,12 +261,12 @@ test.describe('ribbon view switcher', () => {
     await expect.poll(() => page.evaluate(() => window.__tessera!.commands.available().some((c) => c.id === 'sync:now'))).toBe(true);
     expect(await hasKey('sync:now')).toBe(true);
 
-    // Nothing built in registers a ribbon action any more; plugins still can, in their own group.
+    // Nothing built in registers a ribbon action any more; plugins join the same reorderable list.
     expect(await page.evaluate(() => (window.__tessera!.workspace as unknown as { ribbonList(): unknown[] }).ribbonList().length)).toBe(0);
-    await expect(page.locator('.ws-ribbon-actions')).toHaveCount(0);
+    await expect(page.locator('.ws-ribbon-items [data-ribbon]')).toHaveCount(0);
     await page.evaluate(() => (window.__tessera!.workspace as unknown as { registerRibbonAction(a: object): void }).registerRibbonAction({ id: 'demo:wave', title: 'Wave', icon: 'star', onClick: () => document.body.setAttribute('data-waved', '1') }));
-    await expect(page.locator('.ws-ribbon-actions [data-ribbon="demo:wave"]')).toBeVisible();
-    await expect(page.locator('.ws-ribbon-sep')).toHaveCount(2);
+    await expect(page.locator('.ws-ribbon-items [data-ribbon="demo:wave"]')).toBeVisible();
+    await expect(page.locator('.ws-ribbon-sep')).toHaveCount(0);
     await page.locator('[data-ribbon="demo:wave"]').click();
     await expect(page.locator('body')).toHaveAttribute('data-waved', '1');
   });

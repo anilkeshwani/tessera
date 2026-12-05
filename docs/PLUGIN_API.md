@@ -204,8 +204,10 @@ Paths are vault-relative with `/` separators. Dot folders (`.tessera`, `.obsidia
 | `workspace.registerView({ type, title, icon, extensions?, mount })` | A tab view. Registered as `plugin:<id>:<type>` |
 | `workspace.registerPane({ id, title, icon, side, order?, mount })` | A sidebar pane. `side` is `left` or `right`. Registered as `plugin:<id>:<id>` |
 | `workspace.revealPane(id)` | Show a pane registered by this plugin, by its local id |
-| `workspace.addRibbonAction({ id, title, icon, onClick })` | A ribbon button |
+| `workspace.addRibbonAction({ id, title, icon, order?, onClick })` | A ribbon button |
 | `workspace.addStatusBarItem({ order? })` | Returns `{ el, setText, setTitle, remove }` |
+
+Users can drag left ribbon views and actions into any order. The ribbon menu offers movement and visibility controls. Pane and ribbon action `order` values set the default position. Saved positions take priority; previously unseen items follow in default order (left panes followed by graph and actions). Disabled plugins retain their saved positions and visibility. Hiding a ribbon view leaves its commands and sidebar tab available.
 
 Views and panes use a DOM callback instead of a UI framework. `mount(el, ctx)` fills `el`, which Tessera adds to the page. For views, `ctx` has `file`, `state` and `addCleanup(fn)`. `mount` may return a cleanup function, which runs when the tab or pane closes.
 

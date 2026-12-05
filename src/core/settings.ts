@@ -6,6 +6,18 @@ import type { TrashMode } from './vault';
 
 export type OpenIn = 'current' | 'tab' | 'tab-background';
 
+export interface RibbonCustomization {
+  order: string[];
+  hidden: string[];
+  showSidebarToggle: boolean;
+}
+
+export function parseRibbonCustomization(value: unknown): RibbonCustomization {
+  const v = value as Partial<RibbonCustomization> | null;
+  const ids = (a: unknown): string[] => Array.isArray(a) ? [...new Set(a.filter((id): id is string => typeof id === 'string' && /^(graph|view:.+|action:.+)$/.test(id)))] : [];
+  return { order: ids(v?.order), hidden: ids(v?.hidden), showSidebarToggle: v?.showSidebarToggle === true };
+}
+
 export interface Settings {
   appearance: {
     theme: 'system' | 'light' | 'dark';
@@ -42,6 +54,7 @@ export interface Settings {
     readableLineLength: boolean;
     showInlineTitle: boolean;
     showRibbon: boolean;
+    ribbonCustomization: RibbonCustomization;
     showStatusBar: boolean;
     showTabTitleBar: boolean;
   };
@@ -147,6 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
     theme: 'system', accent: '', fontSize: 16, interfaceFont: '', textFont: '', monoFont: '', monoLigatures: true,
     themeName: '', snippets: [], readableLineLength: true, showInlineTitle: true, showRibbon: true,
     showStatusBar: true, showTabTitleBar: true,
+    ribbonCustomization: { order: [], hidden: [], showSidebarToggle: false },
   },
   editor: {
     defaultMode: 'live', lineNumbers: false, spellcheck: true, autoPairBrackets: true, autoPairMarkdown: true,
@@ -221,7 +235,9 @@ export class SettingsStore {
     } catch (err) {
       console.warn('settings file is unreadable, using defaults', err);
     }
-    this.setStore(reconcile(mergeDefaults(DEFAULT_SETTINGS, loaded)));
+    const merged = mergeDefaults(DEFAULT_SETTINGS, loaded);
+    merged.appearance.ribbonCustomization = parseRibbonCustomization(merged.appearance.ribbonCustomization);
+    this.setStore(reconcile(merged));
   }
 
   /** Same call shapes as a Solid store setter: `set('editor', 'lineNumbers', true)`. */

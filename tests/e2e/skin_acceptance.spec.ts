@@ -80,7 +80,7 @@ async function ribbonCheck(page: Page): Promise<void> {
   await openMainNote(page);
   await expect(page.locator('.ws-ribbon')).toBeVisible();
   const items = await page.locator('.ws-ribbon .ws-ribbon-btn').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.ribbonItem));
-  expect(items).toEqual(['sidebar', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'manage']);
+  expect(items).toEqual(['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'manage']);
   await expect(page.locator('.ws-sidebar.is-left .ws-pane-tabs')).toBeHidden();
   await expect(page.locator('.ws-sidebar.is-left .ws-sidebar-title')).toHaveText('Files');
   await page.locator('.ws-ribbon [data-ribbon-item="manage"]').click();

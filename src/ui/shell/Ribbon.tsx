@@ -1,9 +1,9 @@
-import { createEffect, createMemo, For, on, Show, splitProps, type JSX } from 'solid-js';
+import { createEffect, createMemo, For, onCleanup, Show, splitProps, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { Icon } from '../Icon';
 import { hideTooltip, showTooltip } from '../primitives/Tooltip';
 import { wsOf } from './leafMenu';
-import { clickView, manageMenu, ribbonActions, ribbonViews, selectedView, viewCommand, withShortcut } from './ribbonModel';
+import { clickView, orderedRibbonItems, ribbonItems, selectedView, viewCommand, withShortcut } from './ribbonModel';
 
 type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & { icon: string; label: string; tip?: string; badge?: number | null; selected?: boolean };
 
@@ -18,7 +18,14 @@ function RibbonButton(props: ButtonProps) {
       class={`ws-ribbon-btn ${local.class ?? ''}`}
       classList={{ 'is-selected': !!local.selected }}
       aria-label={count() ? `${local.label} (${count()})` : local.label}
-      onPointerEnter={(e) => showTooltip(e.currentTarget, local.tip ?? local.label, e)}
+      onPointerEnter={(e) => !e.buttons && !e.currentTarget.closest('[data-dragged]') && showTooltip(e.currentTarget, local.tip ?? local.label, e)}
+      onPointerMove={(e) => {
+        const bar = e.currentTarget.closest<HTMLElement>('[data-dragged]');
+        if (bar && !e.buttons) {
+          delete bar.dataset.dragged;
+          showTooltip(e.currentTarget, local.tip ?? local.label, e);
+        }
+      }}
       onPointerLeave={hideTooltip}
       onPointerDown={hideTooltip}
     >
@@ -30,53 +37,88 @@ function RibbonButton(props: ButtonProps) {
   );
 }
 
-/**
- * The view switcher at the window's left edge, as in VS Code's activity bar: the sidebar toggle,
- * one button per left-side pane, the graph, plugin actions and the gear menu. Every theme and skin
- * shows the same items at the same size; skins only recolor it through the `--ribbon-*` tokens.
- * One tab stop: arrow keys move between the buttons.
- */
 export function Ribbon(props: { app: App }) {
   const app = props.app;
   const ws = wsOf(app);
-  const views = createMemo(() => ribbonViews(app));
-  const actions = createMemo(() => ribbonActions(app));
+  const defaults = createMemo(() => ribbonItems(app));
+  const config = () => app.settings.store.appearance.ribbonCustomization;
+  const items = createMemo(() => orderedRibbonItems(defaults(), config().order, (i) => i.id, config().hidden));
   const selected = createMemo(() => selectedView(app));
-  const hasGraph = createMemo(() => ws.viewList().some((v) => v.type === 'graph'));
   let bar!: HTMLDivElement;
+  let live!: HTMLDivElement;
+  let focused: HTMLButtonElement | undefined;
+  let customization: ReturnType<typeof import('./ribbonCustomize')['installRibbonCustomization']> | undefined;
+  let loading: Promise<typeof customization> | undefined;
+  let pendingOff = () => {};
+  const load = () => loading ??= import('./ribbonCustomize').then((m) => bar.isConnected ? (customization = m.installRibbonCustomization(app, bar, defaults, (message) => { live.textContent = message; })) : undefined);
+  onCleanup(() => { pendingOff(); customization?.dispose(); hideTooltip(); });
 
   const buttons = () => [...bar.querySelectorAll<HTMLButtonElement>('.ws-ribbon-btn')];
   const setStop = (target: HTMLButtonElement | undefined) => {
     for (const b of buttons()) b.tabIndex = b === target ? 0 : -1;
   };
-  // While focus is elsewhere the tab stop follows the shown view, so Tab lands where the user is.
-  createEffect(
-    on([selected, views, actions, hasGraph], () =>
-      queueMicrotask(() => {
-        if (!bar?.isConnected || bar.contains(document.activeElement)) return;
-        const list = buttons();
-        setStop(list.find((b) => b.getAttribute('aria-pressed') === 'true') ?? list[0]);
-      }),
-    ),
-  );
+  createEffect(() => {
+    selected(); items(); config().showSidebarToggle;
+    queueMicrotask(() => {
+      if (!bar?.isConnected) return;
+      const list = buttons();
+      const active = document.activeElement as HTMLButtonElement;
+      const target = list.includes(active) ? active : list.find((b) => b.getAttribute('aria-pressed') === 'true') ?? list[0];
+      setStop(target);
+      if (focused && !focused.isConnected && document.activeElement === document.body) target?.focus();
+    });
+  });
+  createEffect(() => {
+    items(); config().showSidebarToggle; app.settings.store.appearance.showRibbon;
+    customization?.cancel();
+  });
 
   const onKeyDown = (e: KeyboardEvent) => {
+    delete bar.dataset.dragged;
     const list = buttons();
     const i = list.indexOf(document.activeElement as HTMLButtonElement);
     if (i < 0) return;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || (e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key))) {
+      e.preventDefault();
+      e.stopPropagation();
+      void load().then((c) => c?.key(e, list[i]));
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const next = e.key === 'ArrowDown' ? (i + 1) % list.length : e.key === 'ArrowUp' ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1;
     if (next < 0) return;
     e.preventDefault();
+    e.stopPropagation();
     hideTooltip();
     setStop(list[next]);
     list[next].focus();
+    list[next].scrollIntoView({ block: 'nearest' });
   };
 
-  const openManage = (e: MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    app.ui.menu(manageMenu(app), { x: r.right + 4, y: r.top });
+  // Buffer the first gesture while its module loads, including a quick release on touch devices.
+  const onPointerDown = (e: PointerEvent) => {
+    delete bar.dataset.dragged;
+    const button = (e.target as Element).closest<HTMLButtonElement>('.ws-ribbon-items .ws-ribbon-btn');
+    if (!button || e.button !== 0 || !e.isPrimary) return;
+    customization?.cancel();
+    pendingOff();
+    button.setPointerCapture(e.pointerId);
+    if (customization) return customization.drag(button, [e]);
+    const events: (PointerEvent | KeyboardEvent)[] = [e];
+    const track = (event: PointerEvent | KeyboardEvent) => {
+      events.push(event);
+      if (event instanceof PointerEvent && Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) >= 5) bar.dataset.dragged = '';
+      if (event.type === 'pointerup' || event.type === 'pointercancel' || (event instanceof KeyboardEvent && event.key === 'Escape')) off();
+    };
+    const off = () => {
+      for (const name of ['pointermove', 'pointerup', 'pointercancel'] as const) button.removeEventListener(name, track);
+      window.removeEventListener('keydown', track, true);
+    };
+    pendingOff = off;
+    for (const name of ['pointermove', 'pointerup', 'pointercancel'] as const) button.addEventListener(name, track);
+    window.addEventListener('keydown', track, true);
+    void load().then((c) => { off(); c?.drag(button, events); }, off);
   };
-  const graphCmd = () => (app.commands.get('graph:open') ? 'graph:open' : undefined);
 
   return (
     <div
@@ -86,63 +128,47 @@ export function Ribbon(props: { app: App }) {
       aria-orientation="vertical"
       aria-label="Ribbon"
       data-tooltip-side="right"
+      onPointerEnter={() => void load()}
+      onPointerDown={onPointerDown}
+      onDragStart={(e) => e.preventDefault()}
+      {...{ 'oncapture:click': (e: MouseEvent) => { if ('dragged' in bar.dataset) { e.preventDefault(); e.stopPropagation(); hideTooltip(); } } }}
+      onContextMenu={(e) => { e.preventDefault(); void load().then((c) => c?.menu(e.target as Element, { x: e.clientX, y: e.clientY })); }}
       onKeyDown={onKeyDown}
-      onFocusIn={(e) => e.target instanceof HTMLButtonElement && setStop(e.target)}
+      onFocusIn={(e) => { if (e.target instanceof HTMLButtonElement) { focused = e.target; setStop(e.target); } void load(); }}
     >
-      <div class="ws-ribbon-top">
-        <RibbonButton
-          icon={ws.sidebars.left.open ? 'panel-left-close' : 'panel-left-open'}
-          label="Toggle left sidebar"
-          tip={withShortcut(app, ws.sidebars.left.open ? 'Collapse left sidebar' : 'Expand left sidebar', 'app:toggle-left-sidebar')}
-          aria-expanded={ws.sidebars.left.open}
-          data-ribbon-item="sidebar"
-          data-command="app:toggle-left-sidebar"
-          onClick={() => ws.toggleSidebar('left')}
-        />
-      </div>
-      <div class="ws-ribbon-group ws-ribbon-views">
-        <For each={views()}>
-          {(p) => {
-            const command = () => viewCommand(app, p.id);
-            return (
-              <RibbonButton
-                icon={p.icon}
-                label={p.title}
-                tip={withShortcut(app, p.title, command())}
-                badge={p.badge?.()}
-                selected={selected() === p.id}
-                aria-pressed={selected() === p.id}
-                data-ribbon-item={`view:${p.id}`}
-                data-view={p.id}
-                data-command={command()}
-                onClick={() => clickView(app, p.id)}
-              />
-            );
+      <div class="ws-ribbon-items">
+        <For each={items()}>
+          {(item) => {
+            const command = () => item.pane ? viewCommand(app, item.pane.id) : item.id === 'graph' ? 'graph:open' : undefined;
+            return <RibbonButton
+              icon={item.icon}
+              label={item.title}
+              tip={withShortcut(app, item.title, command())}
+              badge={item.pane?.badge?.()}
+              selected={!!item.pane && selected() === item.pane.id}
+              aria-pressed={item.pane ? selected() === item.pane.id : undefined}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              data-ribbon-item={item.id}
+              data-view={item.pane?.id}
+              data-ribbon={item.action?.id}
+              data-command={command()}
+              onClick={(e) => item.pane ? clickView(app, item.pane.id) : item.action ? item.action.onClick(e) : ws.openView('graph', { target: (app.platform.isApple ? e.metaKey : e.ctrlKey) ? 'tab' : undefined })}
+            />;
           }}
         </For>
       </div>
-      <Show when={hasGraph()}>
-        <div class="ws-ribbon-sep" role="separator" />
-        <div class="ws-ribbon-group">
-          <RibbonButton
-            icon="waypoints"
-            label="Graph view"
-            tip={withShortcut(app, 'Graph view', graphCmd())}
-            data-ribbon-item="graph"
-            data-command={graphCmd()}
-            onClick={(e) => ws.openView('graph', { target: (app.platform.isApple ? e.metaKey : e.ctrlKey) ? 'tab' : undefined })}
-          />
-        </div>
-      </Show>
-      <Show when={actions().length}>
-        <div class="ws-ribbon-sep" role="separator" />
-        <div class="ws-ribbon-group ws-ribbon-actions">
-          <For each={actions()}>
-            {(a) => <RibbonButton icon={a.icon} label={a.title} data-ribbon-item={`action:${a.id}`} data-ribbon={a.id} onClick={(e) => a.onClick(e)} />}
-          </For>
-        </div>
-      </Show>
       <div class="ws-ribbon-bottom">
+        <Show when={config().showSidebarToggle}>
+          <RibbonButton
+            icon={ws.sidebars.left.open ? 'panel-left-close' : 'panel-left-open'}
+            label="Toggle left sidebar"
+            tip={withShortcut(app, ws.sidebars.left.open ? 'Collapse left sidebar' : 'Expand left sidebar', 'app:toggle-left-sidebar')}
+            aria-expanded={ws.sidebars.left.open}
+            data-ribbon-item="sidebar"
+            data-command="app:toggle-left-sidebar"
+            onClick={() => ws.toggleSidebar('left')}
+          />
+        </Show>
         <RibbonButton
           icon="settings"
           label="Manage"
@@ -150,9 +176,10 @@ export function Ribbon(props: { app: App }) {
           data-ribbon-item="manage"
           data-testid="ribbon-manage"
           data-command="app:open-settings"
-          onClick={openManage}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); void load().then((c) => c?.manage({ x: r.right, y: r.top })); }}
         />
       </div>
+      <div ref={live} class="ws-ribbon-announcement" role="status" aria-live="polite" aria-atomic="true" />
     </div>
   );
 }

@@ -32,7 +32,7 @@ async function fakeApp(files: Record<string, string> = {}) {
   const workspace = {
     registerView: (d: { type: string }) => record('view', d.type),
     registerPane: (d: { id: string }) => record('pane', d.id),
-    registerRibbonAction: (d: { id: string }) => record('ribbon', d.id),
+    registerRibbonAction: vi.fn((d: { id: string; order?: number }) => record('ribbon', d.id)),
     registerStatusBarItem: (d: { id: string; component: () => unknown }) => {
       statusItems.push(d);
       return record('status', d.id);
@@ -159,7 +159,7 @@ describe('plugin lifecycle', () => {
         api.addCommand({ id: 'hello', name: 'Hello', run: () => log('ran') });
         api.workspace.registerView({ type: 'v', title: 'V', icon: 'x', mount() {} });
         api.workspace.registerPane({ id: 'pane', title: 'P', icon: 'x', side: 'right', mount() {} });
-        api.workspace.addRibbonAction({ id: 'rib', title: 'R', icon: 'x', onClick() {} });
+        api.workspace.addRibbonAction({ id: 'rib', title: 'R', icon: 'x', order: 12, onClick() {} });
         api.workspace.addStatusBarItem().setText('hi');
         api.registerCodeBlockProcessor('thing', () => {});
         api.registerPostProcessor(() => {});
@@ -184,6 +184,7 @@ describe('plugin lifecycle', () => {
     expect(t.reg.view[0].id).toBe('plugin:full:v');
     expect(t.reg.pane[0].id).toBe('plugin:full:pane');
     expect(t.reg.ribbon[0].id).toBe('plugin:full:rib');
+    expect(t.app.workspace.registerRibbonAction).toHaveBeenCalledWith(expect.objectContaining({ order: 12 }));
     expect(t.reg.status).toHaveLength(1);
     expect(t.reg['settings-tab'][0].id).toBe('plugin-full');
     expect(t.codeBlocks.has('thing')).toBe(true);

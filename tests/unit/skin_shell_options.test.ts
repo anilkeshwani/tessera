@@ -99,6 +99,13 @@ describe('readout model', () => {
 });
 
 describe('key legends', () => {
+  it('omits ribbon buttons clipped by the scroll zone and includes pinned controls', () => {
+    document.body.innerHTML = '<div class="ws-ribbon-items"><button data-command="visible">V</button><button data-command="clipped">C</button></div><button data-command="pinned">P</button>';
+    for (const el of document.querySelectorAll('*')) (el as HTMLElement).getBoundingClientRect = () => ({ left: 0, top: 40, right: 48, bottom: 80, width: 48, height: 40 }) as DOMRect;
+    document.querySelector<HTMLElement>('[data-command="clipped"]')!.getBoundingClientRect = () => ({ left: 0, top: 70, right: 48, bottom: 110, width: 48, height: 40 }) as DOMRect;
+    expect(collectLegends(document, (id) => id).map((l) => l.label)).toEqual(['visible', 'pinned']);
+  });
+
   it('maps shell controls to bound commands and skips unbound or hidden ones', () => {
     document.body.innerHTML = `
       <div class="ws-group is-active"><div class="ws-tabs"><div class="ws-tab">A</div><div class="ws-tab">B</div></div>

@@ -109,6 +109,7 @@ export interface PluginRibbonAction {
   id: string;
   title: string;
   icon: string;
+  order?: number;
   onClick: (ev: MouseEvent) => void;
 }
 

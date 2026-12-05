@@ -5,6 +5,7 @@ import type { PaneDefinition } from '../api';
 import { Icon } from '../Icon';
 import { IconButton } from '../primitives/controls';
 import { wsOf } from './leafMenu';
+import { orderedRibbonItems } from './ribbonModel';
 
 /** The pane shown in a sidebar: the stored choice when it still exists, else the first. */
 export function activePane(app: App, side: 'left' | 'right'): PaneDefinition | null {
@@ -23,7 +24,10 @@ export function PaneHost(props: { pane: PaneDefinition }) {
 export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: boolean }) {
   const ws = wsOf(props.app);
   const current = createMemo(() => activePane(props.app, props.side));
-  const panes = () => ws.sidePanes(props.side);
+  const panes = createMemo(() => {
+    const list = ws.sidePanes(props.side);
+    return props.side === 'left' ? orderedRibbonItems(list, props.app.settings.store.appearance.ribbonCustomization.order, (p) => `view:${p.id}`) : list;
+  });
   const [fit, setFit] = createSignal(Infinity);
   let strip: HTMLDivElement | undefined;
   // Width of each pane's tab from the last time every tab was drawn, so tabs of different widths

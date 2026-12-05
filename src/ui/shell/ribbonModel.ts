@@ -1,6 +1,42 @@
 import type { App } from '@/core/app';
+import type { RibbonCustomization } from '@/core/settings';
 import type { MenuItem, PaneDefinition, RibbonAction } from '../api';
 import type { WorkspaceImpl } from '../workspace/workspace';
+
+// Saved ids keep their positions, including disabled plugins. Unseen items follow in default
+// order (panes, graph and actions), so fresh vaults keep that order and new actions land at the end.
+export function mergeRibbonOrder(defaults: readonly string[], saved: readonly string[]): string[] {
+  return [...new Set([...saved, ...defaults])];
+}
+
+export function orderedRibbonItems<T>(items: readonly T[], saved: readonly string[], id: (item: T) => string, hidden: readonly string[] = []): T[] {
+  const byId = new Map(items.map((item) => [id(item), item]));
+  const hide = new Set(hidden);
+  return mergeRibbonOrder([...byId.keys()], saved).filter((key) => byId.has(key) && !hide.has(key)).map((key) => byId.get(key)!);
+}
+
+export function moveRibbonItem(defaults: readonly string[], saved: readonly string[], id: string, neighbor: string, after: boolean): string[] {
+  const order = mergeRibbonOrder(defaults, saved);
+  if (id === neighbor || !order.includes(id) || !order.includes(neighbor)) return order;
+  order.splice(order.indexOf(id), 1);
+  order.splice(order.indexOf(neighbor) + Number(after), 0, id);
+  return order;
+}
+
+export function isDefaultRibbon(defaults: readonly string[], config: RibbonCustomization): boolean {
+  const order = mergeRibbonOrder(defaults, config.order);
+  return !config.hidden.length && !config.showSidebarToggle && order.length === defaults.length && order.every((id, i) => id === defaults[i]);
+}
+
+export type RibbonItem = { id: string; title: string; icon: string; pane?: PaneDefinition; action?: RibbonAction };
+
+export function ribbonItems(app: App): RibbonItem[] {
+  return [
+    ...ribbonViews(app).map((pane) => ({ id: `view:${pane.id}`, title: pane.title, icon: pane.icon, pane })),
+    ...(ws(app).viewList().some((v) => v.type === 'graph') ? [{ id: 'graph', title: 'Graph view', icon: 'waypoints' }] : []),
+    ...ribbonActions(app).map((action) => ({ id: `action:${action.id}`, title: action.title, icon: action.icon, action })),
+  ];
+}
 
 /** Reveal commands of the built-in views whose id is not `<pane>:open` or `<pane>:show`. */
 const PANE_COMMANDS: Record<string, string> = {
