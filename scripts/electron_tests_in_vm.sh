@@ -5,6 +5,7 @@
 set -uo pipefail
 VM=${TESSERA_TEST_VM:-tessera-test}
 ROOT=${0:A:h:h}
+NODE_VERSION=$(node -v) || { echo "Node is not on the host PATH." >&2; exit 2; }
 
 if tart exec "$VM" true 2>/dev/null; then
   echo "The VM \"$VM\" is already running. Stop it with: tart stop $VM" >&2
@@ -17,7 +18,20 @@ for i in {1..60}; do tart exec "$VM" true 2>/dev/null && break; sleep 3; done
 tart exec "$VM" true 2>/dev/null || { echo "The VM \"$VM\" did not start." >&2; exit 2; }
 
 tart exec "$VM" zsh -c '
-  export PATH=/opt/homebrew/bin:$PATH
+  # The guest runs the same Node release as the host, from the official build, kept between runs.
+  want=$1; shift
+  node_dir=$HOME/.cache/tessera-node/node-$want-darwin-arm64
+  if [ ! -x "$node_dir/bin/node" ]; then
+    tarball=node-$want-darwin-arm64.tar.gz
+    mkdir -p ~/.cache/tessera-node && cd ~/.cache/tessera-node \
+      && curl -fsSLO "https://nodejs.org/dist/$want/$tarball" \
+      && curl -fsSL "https://nodejs.org/dist/$want/SHASUMS256.txt" | grep " $tarball\$" | shasum -a 256 -c - >/dev/null \
+      && tar -xzf "$tarball" && rm "$tarball" \
+      || { echo "Could not install Node $want in the VM."; exit 2; }
+  fi
+  export PATH=$node_dir/bin:/opt/homebrew/bin:$PATH
+  [ "$(node -v)" = "$want" ] || { echo "The VM runs Node $(node -v), not the host version $want."; exit 2; }
+  echo "Node $want on the host and in the VM"
   # Window-size tests need a display larger than the 1024x768 the guest boots with.
   id=$(displayplacer list | sed -n "s/^Persistent screen id: //p" | head -1)
   mode=$(displayplacer list | sed -n "s/^ *mode \([0-9]*\): res:1920x1200 .*scaling:on.*/\1/p" | head -1)
@@ -34,4 +48,4 @@ tart exec "$VM" zsh -c '
   grep -E "^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +[0-9]+\) " /tmp/tessera-electron.log | sort -u
   [ $code -ne 0 ] && grep -A25 -E "^ +[0-9]+\) " /tmp/tessera-electron.log | head -150
   exit $code
-' vm "$@"
+' vm "$NODE_VERSION" "$@"

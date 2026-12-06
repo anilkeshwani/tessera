@@ -18,7 +18,7 @@ tart exec tessera-test /opt/homebrew/bin/brew install displayplacer
 tart stop tessera-test
 ```
 
-The image download is about 25 GB and the VM takes about 34 GB on disk. The base image ships Node and Homebrew. `displayplacer` switches the guest display to 1920x1200, because the guest boots at 1024x768 and the window-size tests need more room.
+The image download is about 25 GB and the VM takes about 34 GB on disk. The base image ships Homebrew. `displayplacer` switches the guest display to 1920x1200, because the guest boots at 1024x768 and the window-size tests need more room.
 
 ## Run the suite
 
@@ -31,15 +31,16 @@ Arguments after the script name go to Playwright, for example a spec path or `--
 The script:
 
 1. Starts the VM without a window and shares the checkout it lives in, read-only.
-2. Copies the checkout, including `node_modules`, to the guest's disk. The host and the guest are both macOS on Apple silicon, so the installed packages work in both.
-3. Builds the Electron bundle, checks the startup budget and runs the suite.
-4. Prints the pass and fail counts, prints failure details and exits with Playwright's exit code.
-5. Stops the VM.
+2. Installs the host's Node release in the guest if it is missing. The build comes from nodejs.org, the script checks its SHA-256 sum and the guest keeps it in `~/.cache/tessera-node` for later runs. The run stops if the guest's `node -v` differs from the host's.
+3. Copies the checkout, including `node_modules`, to the guest's disk. The host and the guest are both macOS on Apple silicon, so the installed packages work in both.
+4. Builds the Electron bundle, checks the startup budget and runs the suite.
+5. Prints the pass and fail counts, prints failure details and exits with Playwright's exit code.
+6. Stops the VM.
 
 Set `TESSERA_TEST_VM` to use a VM with another name. The script refuses to start while that VM is already running, because the shared folder is fixed when the VM starts.
 
 ## Limits
 
-- The guest's Node version is the one in the base image and can differ from the host's by a minor version.
+- The first run after the host's Node version changes needs network access in the guest, to download that release.
 - Logs stay in the guest under `/tmp` and are lost when the image is replaced. Read them with `tart exec tessera-test cat /tmp/tessera-electron.log` while the VM runs.
 - A run takes about four minutes for the tests, plus the boot, the copy and the build.
