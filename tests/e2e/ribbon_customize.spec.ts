@@ -187,7 +187,11 @@ test('hidden ribbon tabs follow the same view order and include hidden views', a
   await context(page);
   await menu(page).getByRole('menuitem', { name: 'Hide ribbon', exact: true }).click();
   await expect(page.locator('.ws-ribbon')).toBeHidden();
-  await expect(page.getByText('Show the ribbon again in Settings → General → Show ribbon.')).toBeVisible();
+  await expect(page.getByText('Ribbon hidden. Run "Toggle ribbon" from the command palette or the View menu to show it again.')).toBeVisible();
+  await page.evaluate(() => window.__tessera!.commands.execute('app:toggle-ribbon'));
+  await expect(page.locator('.ws-ribbon')).toBeVisible();
+  await page.evaluate(() => window.__tessera!.commands.execute('app:toggle-ribbon'));
+  await expect(page.locator('.ws-ribbon')).toBeHidden();
   const tabs = page.locator('.ws-sidebar.is-left .ws-pane-tabs [data-pane]');
   await expect.poll(() => tabs.evaluateAll((buttons) => buttons.map((b) => (b as HTMLElement).dataset.pane))).toEqual(['tags', 'file-explorer', 'search', 'bookmarks']);
   await tabs.first().click();

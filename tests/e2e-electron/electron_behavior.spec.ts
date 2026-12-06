@@ -385,7 +385,7 @@ test.describe('behavior in the real window', () => {
       'Settings...': 'app:open-settings', 'New Note': 'app:new-note', 'New Folder': 'file-explorer:new-folder', "Open Today's Daily Note": 'daily-notes:open-today',
       'Quick Switcher...': 'switcher:open', 'Switch Vault...': 'app:switch-vault', 'Close Tab': 'workspace:close', 'Command Palette...': 'command-palette:open',
       'Search in Vault': 'global-search:open', 'Find in Note': 'editor:find', 'Toggle Reading View': 'editor:toggle-reading', 'Toggle Left Sidebar': 'app:toggle-left-sidebar',
-      'Toggle Right Sidebar': 'app:toggle-right-sidebar', 'Graph View': 'graph:open', 'Actual Size': 'window:reset-zoom', 'Zoom In': 'window:zoom-in', 'Zoom Out': 'window:zoom-out',
+      'Toggle Right Sidebar': 'app:toggle-right-sidebar', 'Toggle Ribbon': 'app:toggle-ribbon', 'Graph View': 'graph:open', 'Actual Size': 'window:reset-zoom', 'Zoom In': 'window:zoom-in', 'Zoom Out': 'window:zoom-out',
       'Keyboard Shortcuts': 'app:open-hotkeys', 'Go to File...': 'switcher:open', 'Find Next': 'editor:find-next', 'Zen Mode': 'app:toggle-zen-mode',
       Commit: 'git:commit', 'Commit All': 'git:commit-all', 'Amend Last Commit': 'git:amend', 'Stage All Changes': 'git:stage-all', 'Unstage All Changes': 'git:unstage-all',
       Pull: 'git:pull', 'Pull (Rebase)': 'git:pull-rebase', Push: 'git:push', Sync: 'git:sync', Fetch: 'git:fetch', 'Checkout to...': 'git:checkout',

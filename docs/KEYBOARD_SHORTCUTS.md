@@ -141,6 +141,7 @@ Conventions for all tables:
 | --- | --- | --- | --- | --- | --- |
 | `app:toggle-left-sidebar` | Toggle left sidebar | `Cmd+B`; `Cmd+K Cmd+B` | `Ctrl+B`; `Ctrl+K Ctrl+B` | `!editorTextFocus` for `Cmd+B`; the chord is global | Toggle Primary Side Bar (⌘B) |
 | `app:toggle-right-sidebar` | Toggle right sidebar | `Cmd+Option+B` | `Ctrl+Alt+B` | - | Toggle Secondary Side Bar (⌥⌘B) |
+| `app:toggle-ribbon` | Toggle ribbon | unbound | unbound | - | Toggle Activity Bar Visibility |
 | `backlinks:open` | Backlinks: show backlinks pane | `Cmd+Shift+B` | `Ctrl+Shift+B` | - | Tessera (VS Code `⇧⌘B` is Run Build Task, which Tessera lacks) |
 | `outgoing-links:open` | Outgoing links: show outgoing links pane | unbound | unbound | - | Tessera |
 | `tags-view:open` | Tags view: show tags | unbound | unbound | - | Tessera |

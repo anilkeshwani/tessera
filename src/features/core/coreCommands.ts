@@ -145,6 +145,7 @@ export const coreCommandsFeature: Feature = {
       } },
       { id: 'app:toggle-left-sidebar', name: 'Toggle left sidebar', icon: 'panel-left', run: () => app.workspace.toggleSidebar('left') },
       { id: 'app:toggle-right-sidebar', name: 'Toggle right sidebar', icon: 'panel-right', run: () => app.workspace.toggleSidebar('right') },
+      { id: 'app:toggle-ribbon', name: 'Toggle ribbon', icon: 'panel-left', run: () => app.settings.set('appearance', 'showRibbon', !app.settings.store.appearance.showRibbon) },
       { id: 'workspace:split-right', name: 'Split right', icon: 'columns-2', run: () => void ws.splitActive('right') },
       { id: 'workspace:split-down', name: 'Split down', icon: 'rows-2', run: () => void ws.splitActive('bottom') },
       ...(['left', 'right', 'up', 'down'] as const).map((d): Command => ({

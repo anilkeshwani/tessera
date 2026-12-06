@@ -15,6 +15,7 @@ export const MENU_COMMANDS = {
   findNext: 'editor:find-next',
   toggleLeftSidebar: 'app:toggle-left-sidebar',
   toggleRightSidebar: 'app:toggle-right-sidebar',
+  toggleRibbon: 'app:toggle-ribbon',
   zenMode: 'app:toggle-zen-mode',
   graph: 'graph:open',
   switchVault: 'app:switch-vault',

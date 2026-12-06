@@ -87,7 +87,7 @@ export function installRibbonCustomization(app: App, bar: HTMLElement, defaults:
       { label: 'Reset ribbon', disabled: isDefaultRibbon(defaults().map((i) => i.id), config()), onClick: () => app.settings.set('appearance', 'ribbonCustomization', parseRibbonCustomization(undefined)) },
       { label: 'Hide ribbon', onClick: () => {
         app.settings.set('appearance', 'showRibbon', false);
-        app.ui.notice('Show the ribbon again in Settings → General → Show ribbon.');
+        app.ui.notice('Ribbon hidden. Run "Toggle ribbon" from the command palette or the View menu to show it again.');
       } },
     );
     app.ui.menu(items, at);
