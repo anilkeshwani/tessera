@@ -45,7 +45,7 @@ export function validateHash(h: unknown): string {
   return h;
 }
 
-/** POSIX single quoting: safe for sh, dash, bash, zsh, fish and csh as the login shell. */
+/** POSIX single quoting. The script it wraps has no `!`, so csh and tcsh login shells pass it through too. */
 export function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
@@ -62,8 +62,9 @@ export interface BootstrapOptions {
 }
 
 /**
- * The bootstrap as one line of POSIX sh. One line because csh refuses newlines inside quotes; the
- * only single quotes are around the validated node path, and `shellQuote` handles the outer layer.
+ * The bootstrap as one line of POSIX sh. One line because csh refuses newlines inside quotes, and no
+ * `!` anywhere because csh and tcsh expand history even inside single quotes. The only single quotes
+ * are around the validated node path, and `shellQuote` handles the outer layer.
  */
 export function buildBootstrapScript(o: BootstrapOptions): string {
   const hash = validateHash(o.bundleHash);
@@ -78,10 +79,11 @@ export function buildBootstrapScript(o: BootstrapOptions): string {
     `F="$D/${BUNDLE_NAME}"`,
     `N=""`,
     `OLD=""`,
-    `for c in ${hint}"$HOME/.local/share/mise/shims/node" "$(command -v node 2>/dev/null)"; do [ -n "$c" ] && [ -x "$c" ] || continue; v=$("$c" -v </dev/null 2>/dev/null); m=\${v#v}; m=\${m%%.*}; case "$m" in ""|*[!0-9]*) continue;; esac; if [ "$m" -ge ${MIN_NODE_MAJOR} ]; then N=$c; break; fi; [ -n "$OLD" ] || OLD=$v; done`,
+    `for c in ${hint}"$HOME/.local/share/mise/shims/node" "$(command -v node 2>/dev/null)"; do [ -n "$c" ] && [ -x "$c" ] || continue; v=$("$c" -v </dev/null 2>/dev/null); m=\${v#v}; m=\${m%%.*}; [ -n "$m" ] || continue; [ -z "$(printf %s "$m" | tr -d 0-9)" ] || continue; if [ "$m" -ge ${MIN_NODE_MAJOR} ]; then N=$c; break; fi; [ -n "$OLD" ] || OLD=$v; done`,
     `if [ -z "$N" ]; then if [ -n "$OLD" ]; then ${say('ERR node-too-old $OLD')}; else ${say('ERR node-missing')}; fi; exit 3; fi`,
     ...(o.reinstall ? [`rm -f "$F"`] : []),
-    `if [ ! -f "$F" ]; then umask 077; mkdir -p "$S" || { ${say('ERR state-unwritable')}; exit 4; }; if command -v sha256sum >/dev/null 2>&1; then X="sha256sum"; elif command -v shasum >/dev/null 2>&1; then X="shasum -a 256"; else ${say('ERR no-sha256')}; exit 4; fi; T="$S/.upload.$$"; ${say('NEED $H $Z')}; head -c "$Z" > "$T" || { rm -f "$T"; ${say('ERR upload-failed')}; exit 4; }; G=$($X < "$T" 2>/dev/null); G=\${G%% *}; if [ "$G" != "$H" ]; then rm -f "$T"; ${say('ERR bad-hash $G')}; exit 4; fi; mkdir -p "$D" && mv -f "$T" "$F" || { rm -f "$T"; ${say('ERR install-failed')}; exit 4; }; fi`,
+    // The install runs in a subshell so its umask 077 and its exits never reach the server's exec.
+    `if [ -f "$F" ]; then :; else ( umask 077; mkdir -m 700 -p "$S" && chmod 700 "$S" 2>/dev/null; [ -d "$S" ] || { ${say('ERR state-unwritable')}; exit 4; }; if command -v sha256sum >/dev/null 2>&1; then X="sha256sum"; elif command -v shasum >/dev/null 2>&1; then X="shasum -a 256"; else ${say('ERR no-sha256')}; exit 4; fi; T="$S/.upload.$$"; ${say('NEED $H $Z')}; head -c "$Z" > "$T" || { rm -f "$T"; ${say('ERR upload-failed')}; exit 4; }; G=$($X < "$T" 2>/dev/null); G=\${G%% *}; [ "$G" = "$H" ] || { rm -f "$T"; ${say('ERR bad-hash $G')}; exit 4; }; mkdir -p "$D" && mv -f "$T" "$F" || { rm -f "$T"; ${say('ERR install-failed')}; exit 4; } ) || exit 4; fi`,
     `touch "$D" 2>/dev/null`,
     say('EXEC'),
     `exec "$N" "$F"`,
@@ -130,6 +132,7 @@ export function readPreamble(stdout: Readable, stdin: Writable, bundle: Bundle):
     let buf: Buffer = Buffer.alloc(0);
     let seen = 0;
     let done = false;
+    let needed = false;
     const finish = (err: Error | null, rest?: Buffer) => {
       if (done) return;
       done = true;
@@ -154,6 +157,9 @@ export function readPreamble(stdout: Readable, stdin: Writable, bundle: Bundle):
         if (word === 'EXEC') return finish(null, Buffer.from(buf));
         if (word === 'ERR') return finish(new BootstrapError((rest[0] as BootstrapErrorKind) || 'unexpected', rest.slice(1).join(' ')));
         if (word === 'NEED') {
+          // The bundle goes out once; a server that asks again would make the client resend it forever.
+          if (needed) return finish(new BootstrapError('unexpected', 'asked for the bundle twice'));
+          needed = true;
           if (rest[0] !== bundle.hash || Number(rest[1]) !== bundle.data.length) return finish(new BootstrapError('unexpected', `asked for ${rest.join(' ')}`));
           stdin.write(bundle.data);
         }
