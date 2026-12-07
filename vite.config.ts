@@ -4,7 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 
-const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+// TESSERA_VERSION labels a build that package.json does not describe, such as a release candidate.
+const APP_VERSION: string = process.env.TESSERA_VERSION || JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 // Optional palettes and heavy libraries are cached on first use to keep offline installation small.
 // Core library chunks stay precached because the shell or editor may import them statically.
