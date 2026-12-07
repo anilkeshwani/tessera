@@ -14,6 +14,8 @@ import {
   DEFAULT_RESPONSE_LIMIT,
   ErrorCode,
   FEATURES,
+  GIT_NETWORK_METHODS,
+  GIT_NETWORK_TIMEOUT_MS,
   isIncompressible,
   LIST_RESPONSE_LIMIT,
   Method,
@@ -24,6 +26,8 @@ import {
   READ_TEXT_LIMIT,
   RECONNECT_BACKOFF_MS,
   RemoteError,
+  STABLE_AFTER_MS,
+  TRANSFER_TIMEOUT_MS,
   type ClientHello,
   type GitMethod,
   type ListDirsResult,
@@ -84,6 +88,12 @@ export interface RemoteConnectionOptions {
   backoffMs?: number[];
   /** Whole start-up, from spawn to hello reply. */
   connectTimeoutMs?: number;
+  /** A connection must stay up this long before the next loss starts the backoff from the first step again. */
+  stableAfterMs?: number;
+  /** Timeout of a call that sets none and does not stream; default 120 s. */
+  requestTimeoutMs?: number;
+  /** A received stream that is not read for this long is canceled; default 60 s. */
+  streamIdleMs?: number;
   session?: SessionOptions;
   log?(message: string): void;
 }
@@ -104,6 +114,8 @@ export interface ReadStreamResult extends ReadStreamHeader {
 }
 
 const STDERR_LINES = 50;
+const STDERR_LINE_BYTES = 4096;
+const STDERR_TOTAL_BYTES = 32 * 1024;
 const CONNECT_TIMEOUT_MS = 60_000;
 const GIT_RESPONSE_LIMIT = 64 * 1024 * 1024;
 
@@ -134,9 +146,13 @@ export class RemoteConnection {
   lastError: RemoteStartError | null = null;
   serverHello: ServerHello | null = null;
   private peer: Peer | null = null;
-  private child: SpawnedProcess | null = null;
+  /** Every `ssh` spawned and not yet gone, with its peer once there is one, so `close` can end them all. */
+  private live = new Set<{ child: SpawnedProcess; peer: Peer | null }>();
   private bundle: Promise<Bundle> | null = null;
   private stderr: string[] = [];
+  private stderrBytes = 0;
+  private stableTimer: NodeJS.Timeout | null = null;
+  private opening: Promise<void> | null = null;
   private closed = false;
   private attempts = 0;
   private retryTimer: NodeJS.Timeout | null = null;
@@ -158,25 +174,35 @@ export class RemoteConnection {
   // ---- lifecycle -----------------------------------------------------------------------------
 
   /** First connection. Rejects with a `RemoteStartError` and leaves the state 'failed'. */
-  async open(): Promise<void> {
-    if (this.closed) throw new RemoteError(ErrorCode.EDISCONNECTED, 'connection closed');
+  open(): Promise<void> {
+    if (this.closed) return Promise.reject(new RemoteError(ErrorCode.EDISCONNECTED, 'connection closed'));
+    // One attempt at a time: a second call joins the one in progress.
+    if (this.opening) return this.opening;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.setState('connecting');
-    try {
-      await this.attempt();
-      this.setState('connected');
-      await this.startWatches();
-    } catch (e) {
-      this.lastError = e as RemoteStartError;
-      this.setState('failed');
-      throw e;
-    }
+    const run = async () => {
+      try {
+        await this.attempt();
+        this.setState('connected');
+        this.watchStability();
+        await this.startWatches();
+      } catch (e) {
+        this.lastError = e as RemoteStartError;
+        this.setState('failed');
+        throw e;
+      } finally {
+        this.opening = null;
+      }
+    };
+    return (this.opening = run());
   }
 
   /** For wake and network-change events: retries at once when down, pings at once when up. */
   reconnectNow(): void {
     if (this.closed) return;
     if (this.state === 'connected') return this.peer?.pingNow();
-    if (this.attempting) return;
+    if (this.attempting || this.opening) return;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.attempts = 0;
@@ -188,10 +214,12 @@ export class RemoteConnection {
     this.closed = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = null;
     const p = this.peer;
     this.peer = null;
     p?.close();
-    this.killChild();
+    for (const ent of [...this.live]) this.dispose(ent);
     this.setState('offline');
   }
 
@@ -276,7 +304,7 @@ export class RemoteConnection {
 
   /** The whole file, up to `READ_BINARY_LIMIT`; larger files go through `readStream`. */
   async readBinary(path: string, signal?: AbortSignal): Promise<Uint8Array> {
-    return (await this.call(Method.ReadStream, { path }, { maxBytes: READ_BINARY_LIMIT, signal })).payload;
+    return (await this.call(Method.ReadStream, { path }, { maxBytes: READ_BINARY_LIMIT, signal, timeoutMs: TRANSFER_TIMEOUT_MS })).payload;
   }
 
   /** `end` is inclusive, as in an HTTP range. */
@@ -298,7 +326,7 @@ export class RemoteConnection {
    */
   async write(path: string, data: string | Uint8Array, opts: { ifMatch?: StatMatch | null; signal?: AbortSignal } = {}): Promise<WriteResult> {
     const payload = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
-    const r = await this.call(Method.Write, { path, ifMatch: opts.ifMatch ?? undefined }, { payload, signal: opts.signal, compress: !isIncompressible(path) });
+    const r = await this.call(Method.Write, { path, ifMatch: opts.ifMatch ?? undefined }, { payload, signal: opts.signal, compress: !isIncompressible(path), timeoutMs: TRANSFER_TIMEOUT_MS });
     return r.value as WriteResult;
   }
 
@@ -325,7 +353,8 @@ export class RemoteConnection {
    */
   async git<T = unknown>(method: GitMethod, args: unknown[] = [], opts: { signal?: AbortSignal } = {}): Promise<T> {
     try {
-      return (await this.call(Method.GitCall, { method, args }, { signal: opts.signal, maxBytes: GIT_RESPONSE_LIMIT })).value as T;
+      const timeoutMs = GIT_NETWORK_METHODS.includes(method) ? GIT_NETWORK_TIMEOUT_MS : undefined;
+      return (await this.call(Method.GitCall, { method, args }, { signal: opts.signal, maxBytes: GIT_RESPONSE_LIMIT, timeoutMs })).value as T;
     } catch (e) {
       if (e instanceof RemoteError && e.code === ErrorCode.EGIT && e.data && typeof e.data === 'object') {
         const info = e.data as GitErrorInfo;
@@ -361,23 +390,44 @@ export class RemoteConnection {
     await Promise.all([this.fsSubs.size ? this.quiet(Method.WatchStart) : null, this.gitSubs.size ? this.quiet(Method.GitWatch) : null]);
   }
 
-  private killChild(): void {
-    const c = this.child;
-    this.child = null;
-    if (!c) return;
+  /** Closes the entry's peer and ends its `ssh`. Safe to repeat. */
+  private dispose(ent: { child: SpawnedProcess; peer: Peer | null }): void {
+    this.live.delete(ent);
+    ent.peer?.close();
     try {
-      c.stdin?.end();
-      c.kill('SIGTERM');
+      ent.child.stdin?.end();
+      ent.child.kill('SIGTERM');
     } catch {
       // Already gone.
     }
   }
 
+  /** Keeps the last lines of stderr within a line count, a per-line size and a total size, dropping the excess. */
   private pushStderr(text: string): void {
-    const lines = text.split(/\r?\n/);
-    if (this.stderr.length && lines.length) this.stderr[this.stderr.length - 1] += lines.shift();
-    this.stderr.push(...lines);
-    if (this.stderr.length > STDERR_LINES) this.stderr.splice(0, this.stderr.length - STDERR_LINES);
+    const pieces = text.split(/\r?\n/);
+    pieces.forEach((piece, i) => {
+      if (i > 0 || !this.stderr.length) this.stderr.push('');
+      const at = this.stderr.length - 1;
+      const room = STDERR_LINE_BYTES - Buffer.byteLength(this.stderr[at]);
+      if (room > 0 && piece) {
+        const kept = Buffer.byteLength(piece) <= room ? piece : Buffer.from(piece).subarray(0, room).toString('utf8');
+        this.stderr[at] += kept;
+        this.stderrBytes += Buffer.byteLength(kept);
+      }
+    });
+    while (this.stderr.length > STDERR_LINES || (this.stderrBytes > STDERR_TOTAL_BYTES && this.stderr.length > 1)) {
+      this.stderrBytes -= Buffer.byteLength(this.stderr.shift()!);
+    }
+  }
+
+  /** After a connection has stayed up long enough, the next loss retries from the first backoff step. */
+  private watchStability(): void {
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = null;
+      this.attempts = 0;
+    }, this.o.stableAfterMs ?? STABLE_AFTER_MS);
+    this.stableTimer.unref?.();
   }
 
   private dispatch(v: unknown): void {
@@ -398,6 +448,7 @@ export class RemoteConnection {
   private async attempt(reinstall = false): Promise<void> {
     const bundle = await (this.bundle ??= loadBundle(this.o.bundlePath));
     this.stderr = [];
+    this.stderrBytes = 0;
     const command = buildRemoteCommand({ bundleHash: bundle.hash, bundleSize: bundle.data.length, nodePath: this.o.nodePath, reinstall });
     let exitCode: number | null = null;
     let spawnError: Error | null = null;
@@ -409,7 +460,8 @@ export class RemoteConnection {
     spawnFailed.catch(() => {});
     const stderrEnded = new Promise<void>((r) => (stderrDone = r));
     const child = this.spawnFn(this.o.sshPath ?? 'ssh', buildSshArgs(this.o.host, command));
-    this.child = child;
+    const ent: { child: SpawnedProcess; peer: Peer | null } = { child, peer: null };
+    this.live.add(ent);
     child.on('error', (e) => {
       spawnError = e;
       exited();
@@ -418,6 +470,7 @@ export class RemoteConnection {
     });
     child.on('exit', (code) => {
       exitCode = code;
+      this.live.delete(ent);
       exited();
     });
     if (child.stderr) {
@@ -429,7 +482,7 @@ export class RemoteConnection {
     const fail = async (e: unknown): Promise<never> => {
       // `exit` can come before the last stderr bytes, so both are awaited before classifying.
       await Promise.race([Promise.all([exitedP, stderrEnded]), new Promise((r) => setTimeout(r, 1000).unref())]);
-      if (this.child === child) this.killChild();
+      this.dispose(ent);
       throw classifyStartFailure(spawnError ?? e, this.stderr.join('\n').trim(), exitCode);
     };
     const timeoutMs = this.o.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
@@ -451,8 +504,11 @@ export class RemoteConnection {
         pingIntervalMs: this.o.pingIntervalMs ?? PING_INTERVAL_MS,
         deadAfterMs: this.o.deadAfterMs ?? DEAD_AFTER_MS,
         onEvent: (v) => this.dispatch(v),
-        onClose: (err) => this.lost(peer, err),
+        streamIdleMs: this.o.streamIdleMs,
+        requestTimeoutMs: this.o.requestTimeoutMs,
+        onClose: (err) => this.lost(ent, peer, err),
       });
+      ent.peer = peer;
       child.stdout.resume();
       const hello: ClientHello = {
         protocol: PROTOCOL,
@@ -469,14 +525,13 @@ export class RemoteConnection {
       } catch (e) {
         peer.close();
         if (e instanceof RemoteError && e.code !== ErrorCode.EDISCONNECTED && e.code !== ErrorCode.ETIMEDOUT) {
-          this.killChild();
+          this.dispose(ent);
           throw new RemoteStartError('vault', e.message, this.stderr.join('\n').trim());
         }
         throw e;
       }
       if (!reply || typeof reply.protocol !== 'number' || typeof reply.minProtocol !== 'number' || !compatible(hello, reply)) {
-        peer.close();
-        this.killChild();
+        this.dispose(ent);
         const theirs = `${reply?.protocol}`;
         if (!reinstall) {
           this.log(`server speaks protocol ${theirs}; reinstalling the bundle`);
@@ -485,7 +540,7 @@ export class RemoteConnection {
         throw new RemoteStartError('protocol', `The server speaks protocol ${theirs} but this app speaks ${PROTOCOL}, even after reinstalling the server. Update Tessera on this computer or remove the server state folder on the host.`, this.stderr.join('\n').trim());
       }
       if (this.closed) {
-        peer.close();
+        this.dispose(ent);
         throw new RemoteError(ErrorCode.EDISCONNECTED, 'closed during start-up');
       }
       // A bad frame right behind the hello closes the peer before this point; `lost` ignored it then.
@@ -501,18 +556,24 @@ export class RemoteConnection {
     }
   }
 
-  private lost(peer: Peer, err: RemoteError): void {
-    if (this.peer !== peer) return;
+  private lost(ent: { child: SpawnedProcess; peer: Peer | null }, peer: Peer, err: RemoteError): void {
+    if (this.peer !== peer) {
+      // A peer that closes before it became the connection's (a superseded attempt) still takes its `ssh` with it.
+      if (this.peer === null && !this.closed) this.dispose(ent);
+      return;
+    }
     this.peer = null;
     this.log(`connection lost: ${err.message}`);
-    this.killChild();
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = null;
+    this.dispose(ent);
     if (this.closed) return;
     this.setState('offline');
     this.scheduleRetry();
   }
 
   private scheduleRetry(): void {
-    if (this.closed || this.retryTimer || this.attempting) return;
+    if (this.closed || this.retryTimer || this.attempting || this.opening) return;
     const backoff = this.o.backoffMs ?? RECONNECT_BACKOFF_MS;
     const delay = backoff[Math.min(this.attempts, backoff.length - 1)];
     this.attempts++;
@@ -524,14 +585,14 @@ export class RemoteConnection {
   }
 
   private retry(): void {
-    if (this.closed || this.attempting) return;
+    if (this.closed || this.attempting || this.opening) return;
     this.attempting = this.attempt()
       .then(
         () => {
           this.attempting = null;
           if (this.closed) return;
-          this.attempts = 0;
           this.setState('connected');
+          this.watchStability();
           // Watches are seeded first, so the caller's relist on `reconnected` misses no change.
           return this.startWatches().then(() => {
             if (!this.closed) for (const cb of [...this.reconnectSubs]) cb();
