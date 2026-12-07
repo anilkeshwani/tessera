@@ -246,3 +246,17 @@ test('scrolls and drops in a grouped table of 10,000 notes @perf', async ({ app:
   await page.mouse.up();
   await expect.poll(() => read(page, 'Flights/Flight 00000.md')).toContain('status: Bravo');
 });
+
+test('a drag survives another note changing and the table grip stays out of the Tab order', async ({ app: page }) => {
+  await setup(page);
+  await expect(grip(page, 'Alpha')).toHaveAttribute('tabindex', '-1');
+  await lift(page, grip(page, 'Alpha'), row(page, 'Gamma').locator('[data-col="detail"]'));
+  // Saving any note rebuilds the view's groups mid-drag.
+  await page.evaluate((p) => window.__tessera!.vault.modify(p, '---\nstatus: Active\ndetail: Edited during the drag\n---\n# Beta\n'), path('Beta'));
+  await expect(row(page, 'Beta').locator('[data-col="detail"]')).toContainText('Edited during the drag');
+  await expect(ghost(page)).toBeVisible();
+  const end = await center(row(page, 'Gamma').locator('[data-col="detail"]'));
+  await page.mouse.move(end.x + 3, end.y, { steps: 2 });
+  await page.mouse.up();
+  await expect.poll(() => read(page, path('Alpha'))).toContain('status: Done # Keep the status comment');
+});

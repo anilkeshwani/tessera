@@ -713,7 +713,7 @@ export function TableLayout(props: LayoutProps) {
         }}
       >
         <div class="db-gutter" classList={{ 'is-visible': isSel() || selected().size > 0 }}>
-          <Show when={p.group}>{(group) => <Grip row={p.row} group={group()} />}</Show>
+          <Show when={p.group}>{(group) => <Grip row={p.row} group={group()} tabIndex={-1} />}</Show>
           <Show when={!hasTitle()}>
             <button type="button" class="db-icon-btn db-row-peek" aria-label={peekTip} title={peekTip}
               onClick={(e) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek)}>

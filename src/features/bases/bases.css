@@ -600,6 +600,10 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
   width: var(--db-group-grip-size); height: var(--db-group-grip-size); margin-inline-start: 0;
 }
 .is-mobile .db-root { --db-group-grip-size: var(--space-10); }
+/* With a mouse the grip appears on the row in use, so a long table stays quiet. */
+@media (hover: hover) {
+  :is(.db-tr, .db-list-entry, .db-gallery-entry):not(:hover):not(:focus-within) .db-group-grip { opacity: 0; }
+}
 .is-group-moving, .is-group-moving .db-group-grip { cursor: grabbing; user-select: none; }
 .db-tr.is-group-drop,
 .db-tr.is-group-drop :is(.db-gutter, .db-td.is-first, .db-group-head),

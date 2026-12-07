@@ -41,6 +41,7 @@ export function createGroupDrag(
     const { property, type } = config();
     return groupMoveRefusal(props.ctl.writable(), property, type, row);
   };
+  let activeSource: GroupedRow | undefined;
   const notice = (message: string) => props.app.ui.notice(message, { kind: 'error' });
 
   const bindGroup = (el: HTMLElement, group: ResultGroup | undefined) => {
@@ -86,6 +87,16 @@ export function createGroupDrag(
     }
   };
 
+  /** The row and its group in the latest result. Results are rebuilt whenever any note changes. */
+  const current = (source: GroupedRow): GroupedRow | undefined => {
+    for (const group of props.result.groups ?? []) {
+      const row = group.rows.find((r) => r.path === source.row.path);
+      if (row) return { row, group };
+    }
+    return undefined;
+  };
+  const sameGroup = (a: ResultGroup, b: ResultGroup) => a.label === b.label && (a.key === null) === (b.key === null);
+
   const choices = (source: GroupedRow): MenuItem[] => {
     const groups = props.result.groups;
     const why = refusal(source.row);
@@ -94,7 +105,10 @@ export function createGroupDrag(
     return (groups ?? []).filter((g) => g !== source.group).map((g) => ({
       label: g.key === null ? 'None (clear property)' : g.label,
       onClick: () => {
-        if (props.result.groups === groups) void move(source, g, selection);
+        const now = current(source);
+        const target = (props.result.groups ?? []).find((x) => sameGroup(x, g));
+        if (now && target) void move(now, target, props.result.groups === groups ? selection : select(now));
+        else notice('The database changed before the move. Nothing was moved.');
       },
     }));
   };
@@ -118,7 +132,7 @@ export function createGroupDrag(
     const region = scroller();
     const targetAt = (p: Point) => {
       const hit = document.elementFromPoint(p.x, p.y)?.closest('[data-db-group]');
-      return resolveGroupTarget(source.group, hit ? hitGroups.get(hit) : undefined);
+      return resolveGroupTarget((current(source) ?? source).group, hit ? hitGroups.get(hit) : undefined);
     };
     const placeGhost = (p: Point) => {
       if (!ghost || (p.x === ghostPoint?.x && p.y === ghostPoint.y)) return;
@@ -129,11 +143,13 @@ export function createGroupDrag(
     };
     const finish = () => {
       stopPointer = undefined;
+      activeSource = undefined;
       updateTarget(undefined);
       region.classList.remove('is-group-moving');
       setPreview('');
       ghost = undefined;
     };
+    activeSource = source;
     stopPointer = trackBoardPointer(event, {
       start: (p) => {
         active = true;
@@ -160,8 +176,9 @@ export function createGroupDrag(
       },
       drop: (p) => {
         const target = targetAt(p);
+        const now = current(source);
         finish();
-        if (target) void move(source, target, selection);
+        if (target && now) void move(now, target, now.group === source.group ? selection : select(now));
       },
       cancel: () => {
         if (active) skipClick = true;
@@ -170,10 +187,11 @@ export function createGroupDrag(
     });
   };
 
-  createEffect(on(() => props.result.groups, () => stopPointer?.(), { defer: true }));
+  // An unrelated note saving rebuilds the groups; the drag continues unless its own row is gone.
+  createEffect(on(() => props.result.groups, () => { if (activeSource && !current(activeSource)) stopPointer?.(); }, { defer: true }));
   onCleanup(() => stopPointer?.());
-  const Grip = (p: GroupedRow) => (
-    <button type="button" class="db-icon-btn db-board-grip db-group-grip"
+  const Grip = (p: GroupedRow & { tabIndex?: number }) => (
+    <button type="button" class="db-icon-btn db-board-grip db-group-grip" tabIndex={p.tabIndex}
       aria-label={`Move ${fileTitle(p.row.file)}`} aria-haspopup="menu"
       title="Drag or choose a group"
       onPointerDown={(event) => start(event, p)}
