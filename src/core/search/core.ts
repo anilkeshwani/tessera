@@ -713,6 +713,17 @@ export class SearchCore {
     const out: Scored[] = [];
     let t0 = now();
     try {
+      // Backlink counts come from every source note, so bring all structures current before matching any target.
+      if (hasBack(ast)) {
+        for (let i = 0; i < docs.length; i++) {
+          if ((i & 31) === 31 && now() - t0 > slice) {
+            this.dropCopies();
+            yield null;
+            t0 = now();
+          }
+          if (this.docs.get(docs[i].path) === docs[i]) this.struct(docs[i]);
+        }
+      }
       for (let i = 0; i < docs.length; i++) {
         if ((i & 31) === 31 && now() - t0 > slice) {
           this.dropCopies();
@@ -1661,5 +1672,20 @@ export class SearchCore {
       out.push({ line: l.line, start: fs - ws, end: Math.min(fe, we) - ws, text: lineText.slice(ws, we), offset: oStart + fs, ranges: shown });
     }
     return out;
+  }
+}
+
+function hasBack(n: QueryNode): boolean {
+  switch (n.type) {
+    case 'and':
+    case 'or':
+      return n.children.some(hasBack);
+    case 'not':
+    case 'op':
+      return hasBack(n.child);
+    case 'linktype':
+      return n.back;
+    default:
+      return false;
   }
 }

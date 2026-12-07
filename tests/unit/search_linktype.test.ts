@@ -71,4 +71,13 @@ describe('linktype: evaluation', () => {
     expect(paths(c, 'backlinktype:*')).toEqual(['Café.md']);
     expect(paths(c, 'backlinktype:supports')).toEqual([]);
   });
+
+  it('finds a target scanned before a source whose structure was never sent', () => {
+    const c = new SearchCore();
+    c.set([
+      { path: 'A.md', mtime: 1, ctime: 1, text: 'Target' },
+      { path: 'B.md', mtime: 1, ctime: 1, text: 'supports:: [[A]]' },
+    ]);
+    expect(paths(c, 'backlinktype:supports')).toEqual(['A.md']);
+  });
 });
