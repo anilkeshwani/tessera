@@ -23,7 +23,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Display titles | Built | Show a note's `title` property or first heading in place of its file name in the explorer, tabs, window title, note headers, quick switcher, autocomplete, backlinks, bookmarks, search and graph. F2 still renames the file; "Edit title" edits the property or heading. Off by default. See [DISPLAY_TITLES.md](DISPLAY_TITLES.md) |
 | Import from an Obsidian vault's `.obsidian` (themes, snippets, hotkeys, settings) | Built | Asks once per vault |
 | Import and export (Markdown, HTML, PDF print) | Partial | PDF export goes through the system print dialog |
-| `tessera://open` URI action | Built | The macOS app opens a vault and file from `tessera://open?vault=<id>&file=<path>`. There is no `obsidian://` handler |
+| `tessera://open` URI action | Built | The macOS app opens a vault and file from `tessera://open?vault=<id>&file=<path>`. Links to `obsidian://` and `tessera://` addresses inside a note open in Tessera, and any link that writes asks first. macOS does not hand `obsidian://` links from other apps to Tessera |
 
 ### Editor
 
@@ -71,7 +71,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Graph mosaic layout | Built | Web/Mosaic toggle in every theme; Mosaic arranges notes into rectangular patches by top-level folder. Folder colors follow the layout settings. Local graphs keep the web layout |
 | Graph presets | Built | Save the full set of graph options under a name, optionally with camera and pinned positions; switch, update, rename, duplicate and delete presets; separate defaults for the global and local graph; JSON import and export. See [GRAPH_PRESETS.md](GRAPH_PRESETS.md) |
 | Canvas (JSON Canvas): text, file, link and group cards, edges | Built | |
-| Databases: table, board, gallery and list views over note properties, saved as `.base` files or `base` code blocks | Built | The UI says "Database"; the file format is unchanged, so Obsidian Bases reads the same files. See [DATABASES.md](DATABASES.md). Calendar view is not built |
+| Databases: table, board, calendar, gallery and list views over note properties, saved as `.base` files or `base` code blocks | Built | The UI says "Database"; the file format is unchanged, so Obsidian Bases reads the same files. See [DATABASES.md](DATABASES.md). The board has manual card order, lane limits and quick filters, and the calendar layout has month, week, day and agenda modes. Board swimlanes are not built |
 | Database editing: inline cell editors per property type, side peek, filter and sort pills, grouping, calculations, column resize, reorder and hide | Built | Edits write only the edited note's frontmatter. Keyboard navigation, copy and paste of cell ranges, row selection with bulk edit and delete. Undo and redo cover saved property edits. The toolbar and view switcher adapt to narrow panes |
 | Database row opening | Built | A click opens a row in a side peek docked inside the database tab; the right sidebar describes the peeked note. The peek bar offers "Open as page", "Open in new tab" and close; rows, cards and list items have the same actions in a context menu; Cmd-click opens a new tab. Below 720 px the peek fills the tab |
 
@@ -92,7 +92,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 |---|---|---|
 | Light and dark mode, accent color, font sizes | Built | Named accent swatches (eight stock colors, or the active theme's own presets), a theme-default swatch and a custom picker; a live sample page at the top of Settings, Appearance follows font, size, accent and theme |
 | Theme cards and skinned settings window | Built | Each theme card draws that theme's colors, heading font, corner radius and, for a skin, a sketch of its layout, read from the theme's custom properties only. Themes style the settings window through `--settings-*` and `--swatch-*` tokens, and a manifest can name accent presets (`accentLabel`, `accents`). Under Mosaic with folder colors on, a row assigns a color to each top-level folder. See [SETTINGS_SKINNING.md](SETTINGS_SKINNING.md). Not built: counts beside the settings nav items, borderless fields |
-| Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors), Border and the skins Editorial, Instrument and Mosaic; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
+| Built-in themes | Built | Warm paper, High contrast, Soft dusk, Flexoki, GitHub (Light, Dark, Dark Dimmed), Bearded Arc (five variants), Catppuccin (four flavors), Border and the skins Editorial, Instrument and Mosaic. Mosaic is the default theme and the plain theme is named Vanilla; see `docs/THIRD_PARTY_THEMES_AND_FONTS.md` |
 | Bundled fonts | Built | Inter, Source Serif 4, Fira Code, JetBrains Mono, Newsreader, Instrument Sans, Commit Mono, Figtree and Bricolage Grotesque, with a ligatures toggle; loaded on first use, no network |
 | Skins | Built | A theme folder's `manifest.json` can carry a Tessera-only `tessera` block with layout options (closed enums), bundled fonts and color modes; Settings, Appearance, Layout overrides each option and resets to the theme default; palette toggles; the last layout paints before the app loads. The start screen takes the last active built-in theme's colors and fonts from the app bundle through a validated theme ID; no CSS text is cached and vault themes supply no start-screen colors. A token controls the sidebar vault title while any layout option is on. Skins cannot hide or resize the ribbon; it looks the same in every skin. See `docs/SKINS.md` for tokens and known limits |
 | Built-in skins | Built | Editorial (paper sheet, Newsreader, margin notes, concordance search, recede, index palette, ring graph nodes, title-page start screen), Instrument (hairlines, amber signal, focus tile, readout band, key legends, rulers, square graph nodes with range rings, console start screen) and Mosaic (tiles on grout, folder colors, square graph nodes, diff cards with unchanged-line separators, mosaic start screen); light and dark beside the default appearance; graph mosaic and recent-commit tiles work in all themes; copyable folders in `docs/skins/` |
@@ -152,7 +152,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) | Built |
 | 13 | Periodic notes and a calendar pane | Weekly, monthly and quarterly notes with a sidebar calendar | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1i0orrr/whats_the_1_feature_you_want_to_see_on_obsidian/) | Built |
 | 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) | Built |
-| 15 | Start page | A home view with recent notes and pinned items for new users | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1hjdwqq/my_critique_of_the_app_as_an_obsidian_beginner/) | Planned |
+| 15 | Start page | A home view with recent notes and pinned items for new users | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1hjdwqq/my_critique_of_the_app_as_an_obsidian_beginner/) | Built |
 
 ### Tier 2: larger features
 
@@ -160,20 +160,20 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 |---|---|---|---|---|
 | 16 | Edit embeds in place | Edit an embedded note or block where it appears (top open request, 1.1k likes) | [forum](https://forum.obsidian.md/t/edit-transcluded-embedded-notes-blocks-in-place-likely-requires-wyswyg-first/15339) | Built (R1) |
 | 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) | Built |
-| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) | Planned |
+| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) | Partial: a Tasks pane lists tasks by due date; recurrence and reminders are not built |
 | 19 | Nested properties | Multi-level YAML in properties and Bases | [forum](https://forum.obsidian.md/t/properties-bases-support-multi-level-yaml-mapping-of-mappings-nested-attributes-nested-properties/63826) | Built (R7) |
 | 20 | Typed links | Links that carry a type and show in the graph | [forum](https://forum.obsidian.md/t/add-support-for-link-types-link-info-link-metadata/6994) | Built (R5) |
-| 21 | Bases calendar and Kanban views | Calendar view, manual card order, quick column filters | [forum](https://forum.obsidian.md/t/base-calendar-view/104383) | Planned |
-| 22 | Canvas completion | Card links counted as backlinks and in the graph, readable canvas embeds, hotkeys | [forum](https://forum.obsidian.md/t/canvas-links-in-cards-and-outgoing-arrows-in-graph-view/49697) | Planned |
+| 21 | Bases calendar and Kanban views | Calendar view, manual card order, quick column filters | [forum](https://forum.obsidian.md/t/base-calendar-view/104383) | Built |
+| 22 | Canvas completion | Card links counted as backlinks and in the graph, readable canvas embeds, hotkeys | [forum](https://forum.obsidian.md/t/canvas-links-in-cards-and-outgoing-arrows-in-graph-view/49697) | Partial: card links are indexed, follow renames and can show in the graph; card text does not appear in the backlinks pane |
 | 23 | PDF annotation and PDF text search | Highlight and annotate PDFs; find text inside them | [forum](https://forum.obsidian.md/t/highlighting-annotation-of-pdfs-as-a-core-feature-of-obsidian-annotate/31015) | Planned |
-| 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) | Planned |
+| 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) | Partial: copy as rich text and HTML export with heading anchors and a table of contents; PDF export is unchanged |
 | 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) | Planned |
 | 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) | Planned |
 | 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) | Built |
 | 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) | Planned |
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) | Planned |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) | Planned |
-| 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Planned |
+| 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Built |
 | 32 | Read aloud | See "Read aloud with on-device speech" below | Requested by the project owner | Planned |
 
 ### Tier 3: gaps in built features
@@ -183,9 +183,9 @@ The owner added these on 2026-12-07. Each one finishes a feature that is built o
 | # | Item | What it adds | Source | Status |
 |---|---|---|---|---|
 | 33 | Pop-out windows | Move a tab or pane into its own window | Gap in tabs and splits | Planned |
-| 34 | `obsidian://` links | Open `obsidian://open` and related links in Tessera; only `tessera://open` works today | Gap in URI actions | Planned |
-| 35 | Canvas and graph keys as commands | Canvas and graph shortcuts in the shortcut editor, plus peek link and shrink selection | Gap in keyboard shortcuts | Planned |
-| 36 | Settings window polish | Counts beside the settings nav items and borderless fields in skinned settings | Gap in the skinned settings window | Planned |
+| 34 | `obsidian://` links | Open `obsidian://open` and related links in Tessera; only `tessera://open` works today | Gap in URI actions | Partial: links inside notes work; links from other apps do not |
+| 35 | Canvas and graph keys as commands | Canvas and graph shortcuts in the shortcut editor, plus peek link and shrink selection | Gap in keyboard shortcuts | Partial: canvas commands and shrink selection are built; peek link is not |
+| 36 | Settings window polish | Counts beside the settings nav items and borderless fields in skinned settings | Gap in the skinned settings window | Built |
 | 37 | Obsidian plugin compatibility | Run Obsidian community plugins; Tessera has its own plugin API today | Gap in plugins | Planned |
 | 38 | iOS and Android apps | Resume the mobile builds; the Android APK builds in CI and the iOS build is unverified | Gap in platforms | Planned |
 | 39 | Vim key bindings | Vim mode in the editor | Gap in the editor | Planned |
