@@ -117,6 +117,15 @@ const api: TesseraNative = {
     worktreeRepair: (id) => invoke('git:worktree-repair', id),
     onChange: (cb) => subscribe('tessera:git-change', cb),
   },
+  remote: {
+    hosts: () => invoke('remote:hosts'),
+    browse: (host, p, nodePath) => invoke('remote:browse', host, p, nodePath),
+    add: (host, p, name, nodePath) => invoke('remote:add', host, p, name, nodePath),
+    status: (id) => invoke('remote:status', id),
+    reconnect: (id) => invoke('remote:reconnect', id),
+    rescan: (id) => invoke('remote:rescan', id),
+    onStatus: (cb) => subscribe('tessera:remote-status', cb),
+  },
 };
 
 contextBridge.exposeInMainWorld('tesseraNative', api);

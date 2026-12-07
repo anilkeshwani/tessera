@@ -12,6 +12,7 @@ import type { RemoteDirListing, RemoteVaultStatus } from '../../src/platform/tes
 import { GitError } from '../git/errors';
 import { isHiddenPath } from '../pathGuards';
 import { RemoteConnection, RemoteStartError, type RemoteConnectionOptions, type SpawnFn } from './connection';
+import { sshConfigHosts } from './sshConfig';
 import { ErrorCode, errorCode, isGitMethod, RemoteError, type StatMatch, type WatchStatusInfo } from './protocol';
 import { isDirEntry, isFileStat, isSafeVaultPath, sha256, TextCache, writeFileAtomic } from './textCache';
 
@@ -103,6 +104,15 @@ export function normalizeVaultPath(v: unknown, what = 'path'): string {
     } else out.push(s);
   }
   return out.join('/');
+}
+
+/** `Host` aliases of an SSH config file; a missing or unreadable file gives none. Nothing else is read out. */
+export async function readSshConfigHosts(file: string): Promise<string[]> {
+  try {
+    return sshConfigHosts(await fs.promises.readFile(file, 'utf8'));
+  } catch {
+    return [];
+  }
 }
 
 /** The JSON a failed browse or add carries in its message, for the dialog. */

@@ -78,17 +78,24 @@ function validateRequest(v: unknown): NativeSyncRequest {
   return { url: str(r.url, 'url'), method, headers, body: r.body };
 }
 
-/** Registers the `sync:*` IPC channels. `handle` is main.ts's trusted-sender wrapper. */
-export function registerSyncIpc(handle: Handle, userDataDir: string): void {
+/**
+ * Registers the `sync:*` IPC channels. `handle` is main.ts's trusted-sender wrapper. Ids for which
+ * `isRemoteVault` is true are refused: a remote vault syncs through Git on its server.
+ */
+export function registerSyncIpc(handle: Handle, userDataDir: string, isRemoteVault: (id: string) => boolean = () => false): void {
   const store = new CredentialFile(path.join(userDataDir, 'sync-credentials.json'));
+  const checked = (id: unknown): string => {
+    if (isRemoteVault(str(id, 'id'))) throw new Error('ENOTSUP: sync is not available for a remote vault; use Git on the server');
+    return id as string;
+  };
   const get = (id: unknown): StoredCredential => {
-    const c = store.read()[str(id, 'id')];
+    const c = store.read()[checked(id)];
     if (!c) throw new Error('ENOENT: no saved credentials for this vault; set up sync again');
     return c;
   };
 
   handle('sync:set-credentials', async (_e, id: string, remoteUrl: string, username: string, token: string, allowPlaintext: boolean) => {
-    if (!ID_RE.test(str(id, 'id'))) throw new Error('EINVAL: bad credential id');
+    if (!ID_RE.test(checked(id))) throw new Error('EINVAL: bad credential id');
     const check = checkRemoteUrl(str(remoteUrl, 'remoteUrl'));
     if (!check.ok) throw new Error(`EINVAL: ${check.error}`);
     if (!str(token, 'token') || token.length > 4096 || /[\s]/.test(token)) throw new Error('EINVAL: the token is empty or malformed');
@@ -100,13 +107,13 @@ export function registerSyncIpc(handle: Handle, userDataDir: string): void {
   });
 
   handle('sync:credentials-info', (_e, id: string) => {
-    const c = store.read()[str(id, 'id')];
+    const c = store.read()[checked(id)];
     return c ? { remoteUrl: c.remoteUrl, username: c.username, encrypted: c.encrypted } : null;
   });
 
   handle('sync:clear-credentials', (_e, id: string) => {
     const all = store.read();
-    delete all[str(id, 'id')];
+    delete all[checked(id)];
     store.write(all);
   });
 
