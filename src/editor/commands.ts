@@ -3,8 +3,9 @@ import type { StateCommand } from '@codemirror/state';
 import { EditorSelection } from '@codemirror/state';
 import {
   addCursorAbove, addCursorBelow, copyLineDown, copyLineUp, cursorMatchingBracket, deleteLine, indentLess, indentMore, insertBlankLine,
-  moveLineDown, moveLineUp, selectLine, selectParentSyntax, undoSelection,
+  moveLineDown, moveLineUp, selectLine, undoSelection,
 } from '@codemirror/commands';
+import { expandSelection, shrinkSelection } from './selectionHistory';
 import { foldAll, foldCode, unfoldAll, unfoldCode, foldedRanges } from '@codemirror/language';
 import {
   SearchQuery, findNext, findPrevious, getSearchQuery, gotoLine, openSearchPanel, searchPanelOpen, selectMatches, selectNextOccurrence,
@@ -243,7 +244,8 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     ec('add-cursors-line-ends', 'Add cursor at end of each selected line', cursorsAtLineEnds, { icon: 'text-cursor' }),
     ec('select-line', 'Select current line', selectLine, { icon: 'text-select' }),
     ec('undo-selection', 'Undo last cursor operation', undoSelection, { icon: 'undo-2' }),
-    ec('expand-selection', 'Expand selection', selectParentSyntax, { icon: 'expand' }),
+    ec('expand-selection', 'Expand selection', expandSelection, { icon: 'expand' }),
+    ec('shrink-selection', 'Shrink selection', shrinkSelection, { icon: 'shrink' }),
     ec('jump-to-bracket', 'Jump to matching bracket', cursorMatchingBracket, { icon: 'brackets' }),
     ec('go-to-line', 'Go to line', gotoLine, { icon: 'arrow-down-to-line' }),
     panelCommand('go-to-heading', 'Go to heading', (v) => openHeadingPicker(app, v), 'heading'),

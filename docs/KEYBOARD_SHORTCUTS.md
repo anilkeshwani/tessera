@@ -244,6 +244,7 @@ These commands wrap CodeMirror functions, so they appear in the palette and the 
 | `editor:select-line` | Select current line | `Cmd+L` | `Ctrl+L` | `editorTextFocus` | Select Current Line (⌘L) |
 | `editor:undo-selection` | Undo last cursor operation | `Cmd+U` | `Ctrl+U` | `editorTextFocus` | Undo Last Cursor Operation (⌘U) |
 | `editor:expand-selection` | Expand selection | `Ctrl+Shift+Cmd+Right` | `Shift+Alt+Right` | `editorTextFocus` | Expand Selection (⌃⇧⌘→) |
+| `editor:shrink-selection` | Shrink selection | `Ctrl+Shift+Cmd+Left` | `Shift+Alt+Left` | `editorTextFocus` | Shrink Selection (⌃⇧⌘←) |
 | `editor:jump-to-bracket` | Jump to matching bracket | `Cmd+Shift+\` | `Ctrl+Shift+\` | `editorTextFocus` | Jump to Matching Bracket (⇧⌘\) |
 
 Mouse gestures keep CodeMirror's defaults: `Option+drag` selects a rectangle and `Cmd+click` adds a cursor. VS Code's gestures (`Shift+Option+drag`, `Option+click`) are a gap (section 7).
@@ -477,7 +478,6 @@ The Obsidian preset (`src/core/keybindings/presets.ts`) moves these commands bac
 Commands from the design that do not exist:
 
 - `editor:peek-link` (`Option+F12`): Tessera has no inline link preview to open.
-- `editor:shrink-selection`: CodeMirror keeps no history of expanded selections.
 - `graph:zoom-to-fit`: the graph view has no keyboard handler of its own, so there is no key to move.
 - `canvas:edit-card`: `Enter` stays in the canvas's own handler (section 2, Canvas).
 - `app:open-vault-new-window` and `app:close-window`: the Electron menu items do these. The `close` role owns `Cmd+Shift+W` natively.

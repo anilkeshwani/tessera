@@ -130,6 +130,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('editor:select-line', 'mod+l', ED),
   r('editor:undo-selection', 'mod+u', ED),
   r('editor:expand-selection', { mac: 'ctrl+shift+meta+right', win: 'shift+alt+right' }, ED),
+  r('editor:shrink-selection', { mac: 'ctrl+shift+meta+left', win: 'shift+alt+left' }, ED),
   r('editor:jump-to-bracket', 'mod+shift+\\', ED),
 
   // Search
