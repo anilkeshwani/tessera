@@ -176,6 +176,21 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Planned |
 | 32 | Read aloud | See "Read aloud with on-device speech" below | Requested by the project owner | Planned |
 
+### Tier 3: gaps in built features
+
+The owner added these on 2026-12-07. Each one finishes a feature that is built or partial.
+
+| # | Item | What it adds | Source | Status |
+|---|---|---|---|---|
+| 33 | Pop-out windows | Move a tab or pane into its own window | Gap in tabs and splits | Planned |
+| 34 | `obsidian://` links | Open `obsidian://open` and related links in Tessera; only `tessera://open` works today | Gap in URI actions | Planned |
+| 35 | Canvas and graph keys as commands | Canvas and graph shortcuts in the shortcut editor, plus peek link and shrink selection | Gap in keyboard shortcuts | Planned |
+| 36 | Settings window polish | Counts beside the settings nav items and borderless fields in skinned settings | Gap in the skinned settings window | Planned |
+| 37 | Obsidian plugin compatibility | Run Obsidian community plugins; Tessera has its own plugin API today | Gap in plugins | Planned |
+| 38 | iOS and Android apps | Resume the mobile builds; the Android APK builds in CI and the iOS build is unverified | Gap in platforms | Planned |
+| 39 | Vim key bindings | Vim mode in the editor | Gap in the editor | Planned |
+| 40 | Remote vaults over SSH | Open a vault on another machine through SSH, with file access, search and Git running on the remote host | Requested by the project owner | Planned |
+
 ### Instant vault search
 
 Status: Planned, requested by the owner on 2026-12-03. Not started.
