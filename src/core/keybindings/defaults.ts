@@ -33,7 +33,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('switcher:open', 'mod+o'),
   r('switcher:open', 'mod+p'),
   r('editor:go-to-heading', 'mod+shift+o', MD),
-  r('editor:go-to-line', 'ctrl+g', MD),
+  r('editor:go-to-line', 'ctrl+g', `${MD} && !${CV}`),
   r('app:go-back', { mac: 'ctrl+-', win: 'alt+left', linux: 'ctrl+alt+-' }),
   r('app:go-forward', { mac: 'ctrl+shift+-', win: 'alt+right', linux: 'ctrl+shift+-' }),
   r('editor:follow-link', 'f12', ED),
@@ -141,7 +141,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('editor:replace', 'mod+alt+f'),
   r('editor:replace', { win: 'ctrl+h' }),
   // Reading view has no CodeMirror ancestor, so `editorFocus` alone would leave these keys dead there.
-  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || ${MD}`),
+  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || (${MD} && !${CV})`),
   r('editor:find-previous', { mac: 'meta+shift+g', win: 'shift+f3' }, `editorFocus || ${MD}`),
   r('editor:find-toggle-case', { mac: 'meta+alt+c', win: 'alt+c' }, PANEL),
   r('editor:find-toggle-regex', { mac: 'meta+alt+r', win: 'alt+r' }, PANEL),
@@ -159,8 +159,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('canvas:redo', 'mod+y', CV),
   r('canvas:select-all', 'mod+a', CV),
   r('canvas:duplicate', 'mod+d', CV),
-  // Spelled out so the conflict check sees it cannot overlap find-next's markdown clause.
-  r('canvas:group', 'mod+g', `${CV} && activeViewType != 'markdown'`),
+  r('canvas:group', 'mod+g', CV),
   r('canvas:delete', 'delete', CV),
   r('canvas:delete', 'backspace', CV),
   r('canvas:clear-selection', 'escape', CV),

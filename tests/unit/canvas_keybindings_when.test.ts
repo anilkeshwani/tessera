@@ -17,9 +17,9 @@ function leaf(type: string) {
   return { viewport, textarea };
 }
 
-function commandsFor(target: Element, e: { key: string; code: string; shiftKey?: boolean; metaKey?: boolean }): string[] {
+function commandsFor(target: Element, e: { key: string; code: string; shiftKey?: boolean; metaKey?: boolean }, activeViewType?: string): string[] {
   const c = eventToChord({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...e });
-  const r = dispatch(idx, chordToString(c!), null, createContext('mac', target));
+  const r = dispatch(idx, chordToString(c!), null, createContext('mac', target, { activeViewType: () => activeViewType ?? null }));
   return r.kind === 'run' ? r.bindings.map((b) => b.command) : [];
 }
 
@@ -53,5 +53,11 @@ describe('canvas keys', () => {
     expect(commandsFor(v, { key: '=', code: 'Equal' })).toEqual(['canvas:zoom-in']);
     expect(commandsFor(v, { key: '+', code: 'Equal', shiftKey: true })).toEqual(['canvas:zoom-in']);
     expect(commandsFor(v, { key: '-', code: 'Minus' })).toEqual(['canvas:zoom-out']);
+  });
+
+  it('group in a focused canvas whose split is not the active leaf', () => {
+    const g = { key: 'g', code: 'KeyG', metaKey: true };
+    expect(commandsFor(canvas.viewport, g, 'markdown')).toEqual(['canvas:group']);
+    expect(commandsFor(note.viewport, g, 'markdown')).toEqual(['editor:find-next']);
   });
 });
