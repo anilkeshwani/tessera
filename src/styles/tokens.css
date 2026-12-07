@@ -232,7 +232,7 @@ body {
   --settings-field-underline-width: var(--border-width);
   --settings-field-radius: var(--radius-row);
   --settings-field-bg: var(--bg-primary);
-  --settings-field-focus-outline: none;
+  --settings-field-focus-outline: var(--focus-ring-width) solid transparent;
   --settings-count-font: inherit;
   --settings-count-size: var(--font-size-ui-xs);
   --settings-count-color: var(--text-muted);

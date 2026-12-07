@@ -22,7 +22,7 @@ A theme restyles the settings window through tokens, with no selectors. Every to
 | `--settings-field-font`, `--settings-field-height` | `inherit`, `var(--control-height)` | Selects and text fields |
 | `--settings-field-border-width`, `-underline-width` | `var(--border-width)`, `var(--border-width)` | Box border and bottom border of selects and text fields; `0` and `1px` give an underline, `0` and `0` a plain fill |
 | `--settings-field-radius`, `-bg` | `var(--radius-row)`, `var(--bg-primary)` | Field corners and fill |
-| `--settings-field-focus-outline` | `none` | An outline on keyboard focus, for fields without a box to recolor |
+| `--settings-field-focus-outline` | `var(--focus-ring-width) solid transparent` | An outline on keyboard focus; the transparent default paints nothing except in forced-colors mode. A theme that sets both field widths to `0` sets this to a visible outline, since the field has no border to recolor |
 | `--settings-count-font`, `-size`, `-color`, `-bg`, `-radius`, `-pad`, `-min-width` | `inherit`, `var(--font-size-ui-xs)`, `var(--text-muted)`, `transparent`, `var(--radius-pill)`, `var(--space-1)`, `0px` | The count beside a section |
 | `--settings-seg-bg`, `-border`, `-radius`, `-active-bg`, `-active-text` | `var(--bg-tertiary)`, `0 solid transparent`, `var(--radius-m)`, `var(--bg-primary)`, `var(--text-normal)` | Segmented controls such as the color scheme |
 | `--settings-preview-display` | `block` | `none` hides the sample page in Appearance |
