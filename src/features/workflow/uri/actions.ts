@@ -74,9 +74,14 @@ export async function handleUriAction(app: App, action: UriAction, origin: UriOr
         window.dispatchEvent(new CustomEvent('tessera:search', { detail: { query: action.query } }));
         app.workspace.revealPane('search');
         return;
-      case 'daily':
+      case 'daily': {
+        const periods = await import('../periodic/periodNotes');
+        if (!periods.ensureEnabled(app, 'day')) return;
+        const path = periods.notePathFor(app, 'day', periods.currentStart(app, 'day'));
+        if (!app.vault.exists(path) && !(await confirmWrite(app, 'create', path))) return;
         await (await import('../daily')).openDailyNote(app);
         return;
+      }
     }
   } catch (err) {
     reportError(app, 'Could not follow the link', err);

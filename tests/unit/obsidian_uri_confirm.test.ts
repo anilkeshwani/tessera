@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
+import { DEFAULT_SETTINGS } from '@/core/settings';
 import { handleUriAction } from '@/features/workflow/uri/actions';
 
 function fakeApp(confirmAnswer: boolean, files: string[] = []) {
@@ -7,6 +8,7 @@ function fakeApp(confirmAnswer: boolean, files: string[] = []) {
     vault: {
       name: 'v',
       get: (p: string) => (files.includes(p) ? { path: p, isFolder: false } : null),
+      exists: (p: string) => files.includes(p),
       modify: vi.fn(async () => ({})),
     },
     files: {
@@ -16,6 +18,7 @@ function fakeApp(confirmAnswer: boolean, files: string[] = []) {
     workspace: { openFile: vi.fn(async () => {}), revealPane: vi.fn() },
     metadata: { resolve: () => null },
     ui: { confirm: vi.fn(async () => confirmAnswer), notice: vi.fn() },
+    settings: { store: structuredClone(DEFAULT_SETTINGS), data: <T,>(_k: string, d: T) => d },
   };
   return app;
 }
@@ -71,6 +74,13 @@ describe('URI write confirmation', () => {
     await run(accepted, newAction({ silent: true }), 'os');
     expect(accepted.files.createNote).toHaveBeenCalled();
     expect(accepted.workspace.openFile).not.toHaveBeenCalled();
+  });
+
+  it('asks before a daily link creates a missing daily note', async () => {
+    const app = fakeApp(false);
+    await run(app, { action: 'daily', vault: 'v' }, 'os');
+    expect(app.ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringMatching(/^Create "/) }));
+    expect(app.workspace.openFile).not.toHaveBeenCalled();
   });
 
   it('refuses a note link for another vault', async () => {
