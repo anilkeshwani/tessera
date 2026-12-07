@@ -141,12 +141,14 @@ export function toggleTaskLine(lineText: string, doneDate?: string): string {
 /** Set or clear the due date on one line, keeping the convention the line already uses. */
 export function setTaskDue(lineText: string, date: string | null): string {
   const emojiRe = /\s*\u{1F4C5}️?\s*\d{4}-\d{2}-\d{2}/u;
-  const fieldRe = /\s*\[\s*due\s*::\s*[^\]]*\]/i;
+  const fieldRe = /\s*([[(])\s*due\s*::\s*[^\])]*[\])]/i;
   if (emojiRe.test(lineText)) {
     return date ? lineText.replace(emojiRe, ` \u{1F4C5} ${date}`) : lineText.replace(emojiRe, '');
   }
   if (fieldRe.test(lineText)) {
-    return date ? lineText.replace(fieldRe, ` [due:: ${date}]`) : lineText.replace(fieldRe, '');
+    return date
+      ? lineText.replace(fieldRe, (_m, open: string) => (open === '(' ? ` (due:: ${date})` : ` [due:: ${date}]`))
+      : lineText.replace(fieldRe, '');
   }
   return date ? `${lineText.replace(/\s+$/, '')} \u{1F4C5} ${date}` : lineText;
 }

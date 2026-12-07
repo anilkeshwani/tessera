@@ -62,3 +62,11 @@ describe('rewriteTaskLine', () => {
     expect(state.notices).toBe(1);
   });
 });
+
+describe('setTaskDue with round-bracket fields', () => {
+  it('replaces the existing field and keeps its brackets', () => {
+    expect(setTaskDue('- [ ] pay (due:: 2026-01-01)', '2026-12-08')).toBe('- [ ] pay (due:: 2026-12-08)');
+    expect(setTaskDue('- [ ] pay [due:: 2026-01-01]', '2026-12-08')).toBe('- [ ] pay [due:: 2026-12-08]');
+    expect(setTaskDue('- [ ] pay (due:: 2026-01-01) next', null)).toBe('- [ ] pay next');
+  });
+});
