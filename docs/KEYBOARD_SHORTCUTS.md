@@ -273,7 +273,7 @@ Mouse gestures keep CodeMirror's defaults: `Option+drag` selects a rectangle and
 
 ### Canvas
 
-The canvas editing keys are commands with `canvasFocus` rules, so the command palette and the shortcut editor list them and they can be rebound. `canvasFocus` is false while a card's text is being edited, so text keys keep their usual meaning there. The canvas still handles `Enter` (edit the selected card), the arrow keys (nudge) and `Space` (hold to pan) in its own `keydown` handler in `CanvasView.tsx`, because they depend on pointer and gesture state. In the Obsidian preset, `Cmd+G` opens the graph everywhere except in a canvas, where it groups the selection.
+Most canvas editing keys (undo, redo, select all, duplicate, group, delete, clear selection and zoom) are commands with `canvasFocus` rules, so the command palette and the shortcut editor list them and they can be rebound. A key runs on the canvas that has focus. `canvasFocus` is false while a card's text is being edited, so text keys keep their usual meaning there. The canvas still handles `Enter` (edit the selected card), the arrow keys (nudge) and `Space` (hold to pan) in its own `keydown` handler in `CanvasView.tsx`, because they depend on pointer and gesture state. It also zooms on a typed `+` or `-` that no command handled, which covers non-US layouts and the numpad. `Cmd+X`, `Cmd+C` and `Cmd+V` stay in its clipboard handler and cannot be rebound. In the Obsidian preset, `Cmd+G` opens the graph everywhere except in a canvas, where it groups the selection.
 
 | Command id | Command | macOS default | Windows/Linux default | When | VS Code equivalent |
 | --- | --- | --- | --- | --- | --- |
