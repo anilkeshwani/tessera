@@ -26,11 +26,11 @@ describe('Home note lists', () => {
 });
 
 describe('Home getting started', () => {
-  it('shows for a quiet small vault until dismissed', () => {
-    expect(showGettingStarted(0, 0, false)).toBe(true);
-    expect(showGettingStarted(5, 0, false)).toBe(true);
-    expect(showGettingStarted(6, 0, false)).toBe(false);
-    expect(showGettingStarted(2, 1, false)).toBe(false);
-    expect(showGettingStarted(0, 0, true)).toBe(false);
+  it('shows for small vaults until dismissed', () => {
+    expect(showGettingStarted(0, false)).toBe(true);
+    expect(showGettingStarted(5, false)).toBe(true);
+    expect(showGettingStarted(6, false)).toBe(false);
+    expect(showGettingStarted(0, true)).toBe(false);
+    expect(showGettingStarted(undefined, false)).toBe(false);
   });
 });

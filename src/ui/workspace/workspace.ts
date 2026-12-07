@@ -420,7 +420,9 @@ export class WorkspaceImpl implements Workspace {
     const g = groupOfTab(this.layout.root, leaf.id);
     if (!g) return;
     const vs = leaf.viewState();
-    if (vs.type !== EMPTY_VIEW && !(vs.type === 'home' && vs.state?.automaticHome)) {
+    const automaticHome = vs.type === 'home' && vs.state?.automaticHome;
+    if (automaticHome && this.leaves().length === 1 && this.app.settings.store.appearance.emptyWorkspace !== 'none') return;
+    if (vs.type !== EMPTY_VIEW && !automaticHome) {
       this.closed.push({ state: structuredClone(unwrap(vs)), group: g.id, index: g.tabs.indexOf(leaf.id) });
       if (this.closed.length > 30) this.closed.shift();
     }

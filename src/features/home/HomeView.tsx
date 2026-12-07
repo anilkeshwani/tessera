@@ -1,25 +1,26 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Accessor, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
-import { basename, dirname, isMarkdown, stem } from '@/core/path';
+import { basename, dirname, isMarkdown, MARKDOWN_EXTS, stem } from '@/core/path';
 import { Icon } from '@/ui/Icon';
 import { KeyCombo } from '@/ui/KeyCombo';
-import type { Leaf, MenuItem, OpenOptions } from '@/ui/api';
+import type { MenuItem, OpenOptions } from '@/ui/api';
 import { copyText, wsOf } from '@/ui/shell/leafMenu';
 import { duplicate, pickFolderAndMove, renamePrompt, revealInOs } from '@/features/core/fileActions';
+import { measurerFor, splitName } from '@/features/core/explorerName';
 import { iconForBookmark, openBookmark } from '@/features/panes/bookmarks/open';
 import { bookmarkStore } from '@/features/panes/bookmarks/store';
 import { addItem, bookmarkTitle, findByTarget, removeItem, type BookmarkItem } from '@/features/panes/bookmarks/tree';
 import { glazeOf } from '@/features/skin/panes/folderColorState';
-import { homeActivity } from './activity';
-import { HOME_ROWS, selectEdited, selectRecent, showGettingStarted } from './data';
+import type { homeActivity } from './activity';
+import { EDITED_CANDIDATES, HOME_ROWS, selectEdited, selectRecent, showGettingStarted } from './data';
 import './home.css';
 
 const ACTIONS = [
   { id: 'app:new-note', label: 'New note', icon: 'square-pen' },
-  { id: 'switcher:open', label: 'Open note', icon: 'file-search' },
-  { id: 'global-search:open', label: 'Search', icon: 'search' },
-  { id: 'daily-notes:open-today', label: 'Today’s daily note', icon: 'calendar' },
-  { id: 'random-note:open', label: 'Random note', icon: 'dices' },
+  { id: 'switcher:open', label: 'Open note', icon: 'file-search', needsNotes: true },
+  { id: 'global-search:open', label: 'Search', icon: 'search', feature: 'search' },
+  { id: 'daily-notes:open-today', label: 'Daily note', icon: 'calendar', feature: 'daily-notes' },
+  { id: 'random-note:open', label: 'Random note', icon: 'dices', feature: 'random-note', needsNotes: true },
 ];
 
 type Where = 'current' | 'tab' | 'split-right';
@@ -28,7 +29,8 @@ const targetFor = (ev: MouseEvent | KeyboardEvent): Where =>
   ev.metaKey || ev.ctrlKey ? (ev.altKey ? 'split-right' : 'tab') : 'current';
 
 function relativeTime(format: Intl.RelativeTimeFormat, time: number, now: number): string {
-  const minutes = Math.max(0, now - time) / 60_000;
+  if (time > now) return new Date(time).toLocaleDateString();
+  const minutes = (now - time) / 60_000;
   if (minutes < 1) return 'Just now';
   if (minutes < 60) return format.format(-Math.floor(minutes), 'minute');
   const hours = minutes / 60;
@@ -42,13 +44,37 @@ function relativeTime(format: Intl.RelativeTimeFormat, time: number, now: number
 interface HomeRowProps {
   path?: string;
   folder?: boolean;
-  icon: string;
+  icon?: string;
   label: string;
   detail: string;
   time?: JSX.Element;
   open: (target: Where, focus?: boolean) => void;
   menu: (at: MouseEvent | { x: number; y: number }) => void;
   select: () => void;
+  tabStop: boolean;
+  fontEpoch: Accessor<unknown>;
+}
+
+function MiddleName(props: { name: string; fontEpoch: Accessor<unknown> }) {
+  const [width, setWidth] = createSignal(0);
+  let label!: HTMLSpanElement;
+  const observe = (el: HTMLSpanElement) => {
+    label = el;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  };
+  const split = createMemo(() => {
+    props.fontEpoch();
+    return width() > 0 ? splitName(props.name, width() - 1, measurerFor(label)) : null;
+  });
+  return (
+    <span class="home-row-name fx-name" classList={{ 'is-split': !!split() }} title={props.name} ref={observe}>
+      <Show when={split()} fallback={props.name}>
+        {(parts) => <><span class="fx-name-head">{parts().head}</span><span class="fx-name-tail">{parts().tail}</span></>}
+      </Show>
+    </span>
+  );
 }
 
 function HomeRow(props: HomeRowProps) {
@@ -56,7 +82,7 @@ function HomeRow(props: HomeRowProps) {
   return (
     <li>
       <button type="button" class="home-row" data-glaze={glaze() || undefined} data-path={props.path}
-        aria-keyshortcuts="Shift+F10" onFocus={props.select}
+        tabindex={props.tabStop ? 0 : -1} aria-keyshortcuts="Shift+F10" onFocus={props.select}
         onClick={(ev) => props.open(targetFor(ev))}
         onAuxClick={(ev) => { if (ev.button === 1) props.open('tab', false); }}
         onContextMenu={(ev) => { ev.preventDefault(); props.select(); props.menu(ev); }}
@@ -71,9 +97,14 @@ function HomeRow(props: HomeRowProps) {
           }
         }}
       >
-        <span class="home-row-icon" aria-hidden="true"><Icon name={props.icon} /></span>
+        <span class="home-row-icon" aria-hidden="true"><Show when={!glaze() && props.icon}>{(icon) => <Icon name={icon()} />}</Show></span>
         <span class="home-row-text">
-          <span class="home-row-name" title={props.label}>{props.label}</span>
+          <span class="home-row-accessible-name">{props.label}</span>
+          <span class="home-row-label" aria-hidden="true">
+            <Show when={props.label.length > 26} fallback={<span class="home-row-name" title={props.label}>{props.label}</span>}>
+              <MiddleName name={props.label} fontEpoch={props.fontEpoch} />
+            </Show>
+          </span>
           <span class="home-row-detail" title={props.detail}>{props.detail}</span>
         </span>
         {props.time}
@@ -86,47 +117,67 @@ function moveFocus(ev: KeyboardEvent & { currentTarget: HTMLElement }): void {
   const row = (ev.target as HTMLElement).closest<HTMLButtonElement>('.home-row');
   if (!row || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
   let next: HTMLButtonElement | undefined;
-  if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+  const section = row.closest('section')!;
+  if (ev.key === 'Home' || ev.key === 'End') {
+    const rows = section.querySelectorAll<HTMLButtonElement>('.home-row');
+    next = rows[ev.key === 'Home' ? 0 : rows.length - 1];
+  } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
     const rows = [...ev.currentTarget.querySelectorAll<HTMLButtonElement>('.home-row')];
     next = rows[rows.indexOf(row) + (ev.key === 'ArrowUp' ? -1 : 1)];
   } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
-    const sections = [...ev.currentTarget.querySelectorAll('section')].filter((section) => section.querySelector('.home-row'));
-    const section = row.closest('section')!;
-    const peer = sections[sections.indexOf(section) + (ev.key === 'ArrowLeft' ? -1 : 1)];
-    if (peer) {
-      const index = [...section.querySelectorAll('.home-row')].indexOf(row);
-      const rows = peer.querySelectorAll<HTMLButtonElement>('.home-row');
-      next = rows[Math.min(index, rows.length - 1)];
+    const from = section.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const y = (rowBox.top + rowBox.bottom) / 2;
+    let horizontal = Infinity;
+    let vertical = Infinity;
+    for (const peer of ev.currentTarget.querySelectorAll('section')) {
+      const rect = peer.getBoundingClientRect();
+      const gap = ev.key === 'ArrowLeft' ? from.left - rect.right : rect.left - from.right;
+      if (gap < 0 || gap > horizontal) continue;
+      for (const candidate of peer.querySelectorAll<HTMLButtonElement>('.home-row')) {
+        const box = candidate.getBoundingClientRect();
+        const distance = Math.abs((box.top + box.bottom) / 2 - y);
+        if (gap === horizontal && distance >= vertical) continue;
+        horizontal = gap;
+        vertical = distance;
+        next = candidate;
+      }
     }
   } else return;
   ev.preventDefault();
   next?.focus();
 }
 
-export function HomeView(props: { app: App; leaf: Leaf }) {
+export function HomeView(props: { app: App; activity: ReturnType<typeof homeActivity> }) {
   const { app } = props;
   const ws = wsOf(app);
-  const activity = homeActivity(app);
-  const ready = createMemo(() => !!activity());
-  const store = () => bookmarkStore(app);
-  const bookmarksEnabled = !!app.commands.get('bookmarks:show');
+  const activity = props.activity.snapshot;
+  const [commandVersion, setCommandVersion] = createSignal(0);
+  const [keymapVersion, setKeymapVersion] = createSignal(0);
+  const available = (id: string, feature?: string) => {
+    commandVersion();
+    return (!feature || app.settings.store.features[feature] !== false) && !!app.commands.get(id);
+  };
+  const store = () => available('bookmarks:show', 'bookmarks') ? bookmarkStore(app) : undefined;
   const [selection, setSelection] = createSignal<string>();
+  const [focused, setFocused] = createSignal<Partial<Record<'recent' | 'edited' | 'bookmarks', string>>>({});
   const [pathsVersion, setPathsVersion] = createSignal(0);
   const [now, setNow] = createSignal(Date.now());
+  const [fontVersion, setFontVersion] = createSignal(0);
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
   const relative = new Intl.RelativeTimeFormat(undefined, { style: 'short', numeric: 'auto' });
   const number = new Intl.NumberFormat();
 
-  let midnight: ReturnType<typeof setTimeout>;
-  const refreshClock = () => {
-    const today = new Date();
-    setNow(today.getTime());
-    today.setHours(24, 0, 0, 0);
-    clearTimeout(midnight);
-    midnight = setTimeout(refreshClock, today.getTime() - Date.now());
-  };
-  createEffect(() => { props.leaf.active(); refreshClock(); });
+  const refreshClock = () => setNow(Date.now());
+  createEffect(() => { activity(); refreshClock(); });
+  const clock = setInterval(refreshClock, 60_000);
   window.addEventListener('focus', refreshClock);
+  const refreshFonts = () => setFontVersion((v) => v + 1);
+  document.fonts.addEventListener('loadingdone', refreshFonts);
+  const fontEpoch = createMemo(() => {
+    const { themeName, theme, interfaceFont } = app.settings.store.appearance;
+    return { themeName, theme, interfaceFont, version: fontVersion() };
+  });
 
   let pathChange = false;
   let disposed = false;
@@ -139,6 +190,8 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
     });
   };
   const off = [
+    app.commands.on('changed', () => setCommandVersion((v) => v + 1)),
+    app.commands.on('keymap', () => setKeymapVersion((v) => v + 1)),
     app.vault.on('delete', invalidatePaths),
     app.vault.on('create', invalidatePaths),
     app.vault.on('loaded', invalidatePaths),
@@ -149,23 +202,24 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
   ];
   onCleanup(() => {
     disposed = true;
-    clearTimeout(midnight);
+    clearInterval(clock);
     window.removeEventListener('focus', refreshClock);
+    document.fonts.removeEventListener('loadingdone', refreshFonts);
     off.forEach((stop) => stop());
   });
 
   const name = (path: string) => app.titles?.get()?.displayTitle(path) ?? (isMarkdown(path) ? stem(path) : basename(path));
   const recent = createMemo(() => {
-    if (!ready()) return [];
+    pathsVersion();
     return selectRecent(app.workspace.recentFiles(), (path) => {
       const entry = app.vault.get(path);
       return !!entry && !entry.isFolder && isMarkdown(path);
     });
   });
   const edited = createMemo(() => selectEdited(activity()?.edited ?? [], recent()));
-  const pinned = createMemo(() => {
+  const editedTimes = createMemo(() => new Map(edited().map(({ path, mtime }) => [path, mtime])));
+  const bookmarks = createMemo(() => {
     pathsVersion();
-    if (!ready()) return [];
     const rows: BookmarkItem[] = [];
     const collect = (items: BookmarkItem[]) => {
       for (const item of items) {
@@ -177,9 +231,33 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
     collect(store()?.items() ?? []);
     return rows;
   });
-  const gettingStarted = () => {
-    const status = activity();
-    return status && showGettingStarted(status.notes, recent().length, app.settings.data('home:gettingStartedDismissed', false));
+  const noteCount = createMemo(() => {
+    const indexed = activity();
+    if (indexed) return indexed.notes;
+    pathsVersion();
+    // A small vault can show onboarding before indexing. Bound the work for attachment-heavy vaults.
+    let seen = 0;
+    let count = 0;
+    for (const entry of app.vault.all()) {
+      if (!entry.isFolder && MARKDOWN_EXTS.has(entry.ext) && ++count === EDITED_CANDIDATES) return count;
+      if (++seen === 128) return;
+    }
+    return count;
+  });
+  const pendingEdits = () => activity() === undefined;
+  const reservedEditRows = () => Math.max(1, Math.min(HOME_ROWS, (noteCount() ?? EDITED_CANDIDATES) - recent().length));
+  const gettingStarted = () => showGettingStarted(noteCount(), app.settings.data('home:gettingStartedDismissed', false));
+  const actions = createMemo(() => ACTIONS.filter((action) =>
+    available(action.id, action.feature) && (!action.needsNotes || !!noteCount()) &&
+    (action.feature !== 'daily-notes' || app.settings.store.periodicNotes?.daily?.enabled !== false)));
+
+  const recentStop = () => recent().find((path) => path === focused().recent) ?? recent()[0];
+  const editedStop = () => (edited().find(({ path }) => path === focused().edited) ?? edited()[0])?.path;
+  const bookmarkRows = createMemo(() => bookmarks().slice(0, HOME_ROWS));
+  const bookmarkStop = () => (bookmarkRows().find(({ id }) => id === focused().bookmarks) ?? bookmarkRows()[0])?.id;
+  const select = (section: keyof ReturnType<typeof focused>, id: string, path?: string) => {
+    setFocused((last) => last[section] === id ? last : { ...last, [section]: id });
+    setSelection(path);
   };
 
   const run = (id: string) => app.commands.execute(id);
@@ -187,7 +265,7 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
     const options: OpenOptions = { target, origin: 'explorer', focus, state: subpath ? { subpath } : undefined };
     void app.workspace.openFile(path, options).catch((err) => app.ui.notice(`Could not open the file: ${(err as Error).message}`, { kind: 'error' }));
   };
-  const pinMenu = (ev: MouseEvent) => {
+  const addBookmarkMenu = (ev: MouseEvent) => {
     const bookmarks = store();
     if (!bookmarks?.loaded()) return;
     const entry = app.vault.get(selection() ?? '') ?? app.vault.get(ws.selectedInExplorer?.() ?? '') ?? app.vault.get(app.workspace.activeFile() ?? '');
@@ -196,7 +274,7 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
       const target = { type: entry.isFolder ? 'folder' as const : 'file' as const, path: entry.path };
       const exists = !!findByTarget(bookmarks.items(), target);
       items.push({
-        label: exists ? `Already pinned: ${name(entry.path)}` : `Pin ${name(entry.path)}`,
+        label: exists ? `Already bookmarked: ${name(entry.path)}` : `Bookmark ${name(entry.path)}`,
         icon: 'bookmark-plus', disabled: exists,
         onClick: () => {
           if (!app.vault.exists(entry.path) || findByTarget(bookmarks.items(), target)) return;
@@ -204,7 +282,7 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
         },
       }, { type: 'separator' });
     } else {
-      items.push({ label: 'Select a note or folder to pin', disabled: true }, { type: 'separator' });
+      items.push({ label: 'Select a note or folder to bookmark', disabled: true }, { type: 'separator' });
     }
     items.push({ label: 'Show bookmarks', icon: 'bookmark', onClick: () => app.workspace.revealPane('bookmarks') });
     app.ui.menu(items, ev);
@@ -225,7 +303,9 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
         { label: 'Rename', icon: 'pencil', onClick: () => void renamePrompt(app, entry.path) },
         { label: 'Duplicate', icon: 'copy', disabled: entry.isFolder, onClick: () => void duplicate(app, entry.path) },
         { label: 'Move to...', icon: 'folder-input', onClick: () => pickFolderAndMove(app, [entry.path]) },
-        ...ws.fileMenuItems([entry.path]),
+        ...ws.fileMenuItems([entry.path]).filter((action) =>
+          action.type === 'separator' || (action.label !== 'Bookmark' && action.label !== 'Remove bookmark') ||
+          (!item && available('bookmarks:show', 'bookmarks'))),
         { type: 'separator' },
         { label: 'Reveal in file explorer', icon: 'files', onClick: () => ws.revealInExplorer?.(entry.path) },
         { label: 'Copy path', icon: 'clipboard', onClick: () => void copyText(app, entry.path, 'Path copied') },
@@ -235,7 +315,7 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
     }
     if (item || entry) {
       if (items.length) items.push({ type: 'separator' });
-      if (item) items.push({ label: 'Unpin', icon: 'bookmark', onClick: () => store()?.update((list) => removeItem(list, item.id)) });
+      if (item) items.push({ label: 'Remove bookmark', icon: 'bookmark', onClick: () => store()?.update((list) => removeItem(list, item.id)) });
       if (entry) items.push({ label: 'Delete', icon: 'trash-2', danger: true, onClick: () => void app.files.delete(entry.path) });
       app.ui.menu(items, at);
     }
@@ -249,18 +329,17 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
       </Show>
     );
   };
-  const noteRow = (path: string, time: () => number | undefined) => (
-    <HomeRow path={path} icon="file-text" label={name(path)} detail={dirname(path) || 'Vault root'} time={timestamp(time)}
-      select={() => setSelection(path)} open={(where, focus) => openFile(path, where, focus)} menu={(at) => rowMenu(at, path)} />
+  const noteRow = (section: 'recent' | 'edited', path: string, time: () => number | undefined) => (
+    <HomeRow path={path} label={name(path)} detail={dirname(path) || 'Vault root'} time={timestamp(time)} fontEpoch={fontEpoch}
+      tabStop={(section === 'recent' ? recentStop() : editedStop()) === path}
+      select={() => select(section, path, path)} open={(where, focus) => openFile(path, where, focus)} menu={(at) => rowMenu(at, path)} />
   );
   const linkHelp = () => app.ui.modal({
     title: 'Link two notes',
     content: (close) => (
       <div class="home-link-help">
         <p>Open a note and type <code>[[</code> in the editor. Choose a note from the suggestions to insert a link.</p>
-        <button type="button" class="home-action" onClick={() => { close(); run(activity()?.notes ? 'switcher:open' : 'app:new-note'); }}>
-          {activity()?.notes ? 'Open a note' : 'Create a note'}
-        </button>
+        <Show when={noteCount()}><button type="button" class="home-action" onClick={() => { close(); run('switcher:open'); }}>Open note</button></Show>
       </div>
     ),
   });
@@ -271,97 +350,106 @@ export function HomeView(props: { app: App; leaf: Leaf }) {
     }}>
       <div class="home-content">
         <header class="home-header">
-          <div class="home-identity">
-            <span class="home-mark" aria-hidden="true"><Icon name="house" /></span>
-            <div>
-              <time class="home-date" dateTime={new Date(now()).toISOString()}>{date.format(now())}</time>
-              <h1 title={app.vault.name}>{app.vault.name}</h1>
-              <p class="home-count">
-                <Show when={activity()} fallback="Indexing notes…">
-                  {(a) => <>{number.format(a().notes)} {a().notes === 1 ? 'note' : 'notes'}<Show when={a().tags}> · {number.format(a().tags)} {a().tags === 1 ? 'tag' : 'tags'}</Show></>}
-                </Show>
-              </p>
-            </div>
-          </div>
+          <time class="home-date" dateTime={new Date(now()).toISOString()}>{date.format(now())}</time>
+          <h1 title={app.vault.name}>{app.vault.name}</h1>
+          <p class="home-count">
+            <Show when={activity()} fallback={<Show when={noteCount() === 0}>0 notes</Show>}>
+              {(a) => <>{number.format(a().notes)} {a().notes === 1 ? 'note' : 'notes'}<Show when={a().tags}> · {number.format(a().tags)} {a().tags === 1 ? 'tag' : 'tags'}</Show></>}
+            </Show>
+          </p>
           <nav class="home-actions" aria-label="Quick actions">
-            <For each={ACTIONS.filter((action) => !!app.commands.get(action.id))}>
-              {(action) => (
-                <Show when={action.id !== 'daily-notes:open-today' || app.settings.store.periodicNotes?.daily?.enabled !== false}>
-                  <button type="button" class="home-action" onClick={() => run(action.id)}>
+            <For each={actions()}>
+              {(action) => {
+                const binding = () => (keymapVersion(), app.commands.primaryBinding(action.id));
+                return (
+                  <button type="button" class="home-action" classList={{ 'is-primary': gettingStarted() && action.id === 'app:new-note' }}
+                    title={binding() ? `${action.label} (${app.commands.label(binding()!.key)})` : undefined}
+                    onClick={() => run(action.id)}>
                     <Icon name={action.icon} />
                     <span>{action.label}</span>
-                    <Show when={app.commands.primaryBinding(action.id)}>{(binding) => <KeyCombo commands={app.commands} sequence={binding().key} />}</Show>
+                    <Show when={binding()}>{(current) => (
+                      <span class="home-key-hint" aria-hidden="true"><KeyCombo commands={app.commands} sequence={current().key} /></span>
+                    )}</Show>
                   </button>
-                </Show>
-              )}
+                );
+              }}
             </For>
           </nav>
         </header>
-        <Show when={ready()} fallback={<div class="home-loading" aria-hidden="true"><span /><span /><span /></div>}>
-          <div class="home-grid" onKeyDown={moveFocus}>
+        <Show when={gettingStarted()}>
+          <section class="home-getting-started" aria-label="Getting started">
+            <div class="home-section-head">
+              <h2>Getting started</h2>
+              <button type="button" class="home-inline" onClick={() => app.settings.setData('home:gettingStartedDismissed', true)}>Dismiss</button>
+            </div>
+            <div class="home-actions">
+              <button type="button" class="home-action" onClick={linkHelp}><Icon name="link-2" /> Link two notes</button>
+              <Show when={available('command-palette:open')}>
+                <button type="button" class="home-action" onClick={() => run('command-palette:open')}><Icon name="command" /> Open command palette</button>
+              </Show>
+              <Show when={available('obsidian-import:run')}>
+                <button type="button" class="home-action" onClick={() => app.ui.openSettings('obsidian-import')}><Icon name="import" /> Import from Obsidian</button>
+              </Show>
+            </div>
+          </section>
+        </Show>
+        <div class="home-grid" onKeyDown={moveFocus}>
+          <Show when={recent().length || !gettingStarted()}>
             <section class="home-section" aria-label="Recent">
               <div class="home-section-head"><h2>Recent</h2></div>
               <Show when={recent().length} fallback={<p class="home-empty">Notes you open appear here.</p>}>
                 <ul class="home-list" role="list">
-                  <For each={recent()}>{(path) => noteRow(path, () => app.workspace.recentOpenedAt?.(path))}</For>
+                  <For each={recent()}>{(path) => noteRow('recent', path, () => app.workspace.recentOpenedAt?.(path))}</For>
                 </ul>
               </Show>
             </section>
+          </Show>
+          <Show when={available('bookmarks:show', 'bookmarks') || edited().length || !gettingStarted()}>
             <div class="home-side">
-              <Show when={bookmarksEnabled}>
-                <section class="home-section" aria-label="Pinned">
+              <Show when={available('bookmarks:show', 'bookmarks')}>
+                <section class="home-section" aria-label="Bookmarks">
                   <div class="home-section-head">
-                    <h2>Pinned</h2>
-                    <button type="button" class="home-inline" aria-haspopup="menu" disabled={!store()?.loaded()} onClick={pinMenu}>
-                      <Icon name="bookmark-plus" /> Pin item
+                    <h2>Bookmarks</h2>
+                    <button type="button" class="home-inline" aria-haspopup="menu" disabled={!store()?.loaded()} onClick={addBookmarkMenu}>
+                      <Icon name="bookmark-plus" /> Add bookmark
                     </button>
                   </div>
-                  <Show when={pinned().length} fallback={<p class="home-empty">{store()?.loaded() ? 'Select a row and choose Pin item, or bookmark it from its menu.' : 'Loading bookmarks…'}</p>}>
+                  <Show when={bookmarkRows().length} fallback={<p class="home-empty">Bookmark notes you return to. Right-click a note and choose Bookmark.</p>}>
                     <ul class="home-list" role="list">
-                      <For each={pinned().slice(0, HOME_ROWS)}>{(item) => (
-                        <HomeRow path={item.path} folder={item.type === 'folder'} icon={iconForBookmark(item)}
+                      <For each={bookmarkRows()}>{(item) => (
+                        <HomeRow path={item.path} folder={item.type === 'folder'} icon={item.type === 'file' ? undefined : iconForBookmark(item)}
                           label={bookmarkTitle(item, item.type === 'file' && item.path ? name(item.path) : undefined)}
                           detail={item.type === 'file' ? (dirname(item.path ?? '') || 'Vault root') : item.type === 'folder' ? 'Folder' : item.type === 'search' ? 'Saved search' : item.type === 'graph' ? 'View' : 'Web link'}
-                          select={() => setSelection(item.path)} menu={(at) => rowMenu(at, item.path, item)}
+                          fontEpoch={fontEpoch} tabStop={bookmarkStop() === item.id}
+                          select={() => select('bookmarks', item.id, item.path)} menu={(at) => rowMenu(at, item.path, item)}
                           open={(where, focus) => {
                             if (item.type === 'file' && item.path) openFile(item.path, where, focus, item.subpath);
                             else if (focus !== false) openBookmark(app, item, where);
                           }} />
                       )}</For>
                     </ul>
-                    <Show when={pinned().length > HOME_ROWS}>
+                    <Show when={bookmarks().length > HOME_ROWS}>
                       <button type="button" class="home-inline home-all" onClick={() => app.workspace.revealPane('bookmarks')}>Show all bookmarks <Icon name="arrow-right" /></button>
                     </Show>
                   </Show>
                 </section>
               </Show>
-              <section class="home-section" aria-label="Recently edited">
-                <div class="home-section-head"><h2>Recently edited</h2></div>
-                <Show when={edited().length} fallback={<p class="home-empty">Edits to other notes appear here.</p>}>
-                  <ul class="home-list" role="list">
-                    <For each={edited()}>{({ path, mtime }) => noteRow(path, () => mtime)}</For>
-                  </ul>
-                </Show>
-              </section>
+              <Show when={edited().length || !gettingStarted()}>
+                <section class="home-section" aria-label="Recently edited" aria-busy={pendingEdits()}
+                  style={{ '--home-section-rows': pendingEdits() ? reservedEditRows() : undefined }}>
+                  <div class="home-section-head"><h2>Recently edited</h2></div>
+                  <Show when={edited().length} fallback={
+                    <p class="home-empty">{activity() === null ? 'Recent edits are unavailable.' : activity() ? 'Edits to other notes appear here.' : 'Finding recent edits…'}</p>
+                  }>
+                    <ul class="home-list" role="list">
+                      <For each={edited().map(({ path }) => path)}>{(path) => noteRow('edited', path, () => editedTimes().get(path))}</For>
+                    </ul>
+                  </Show>
+                </section>
+              </Show>
             </div>
-          </div>
-          <Show when={gettingStarted()}>
-            <section class="home-getting-started" aria-label="Getting started">
-              <div class="home-section-head">
-                <h2>Getting started</h2>
-                <button type="button" class="home-inline" onClick={() => app.settings.setData('home:gettingStartedDismissed', true)}>Dismiss</button>
-              </div>
-              <div class="home-actions">
-                <button type="button" class="home-action" onClick={() => run('app:new-note')}><Icon name="square-pen" /> Create a note</button>
-                <button type="button" class="home-action" onClick={linkHelp}><Icon name="link-2" /> Link two notes</button>
-                <button type="button" class="home-action" onClick={() => run('command-palette:open')}><Icon name="command" /> Open command palette</button>
-                <Show when={app.commands.get('obsidian-import:run')}>
-                  <button type="button" class="home-action" onClick={() => app.ui.openSettings('obsidian-import')}><Icon name="import" /> Import from Obsidian</button>
-                </Show>
-              </div>
-            </section>
           </Show>
-        </Show>
+        </div>
       </div>
     </div>
   );

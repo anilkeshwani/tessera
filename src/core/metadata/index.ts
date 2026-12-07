@@ -331,6 +331,7 @@ type QueuedEvent = ['create' | 'modify' | 'delete', VaultEntry] | ['rename', Vau
 
 class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache {
   readonly ready: Promise<void>;
+  initialIndexFailed = false;
   private markReady!: () => void;
   private started: Promise<void> | null = null;
   private unsubs: (() => void)[] = [];
@@ -380,7 +381,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   start(onProgress?: (p: IndexProgress) => void): Promise<void> {
-    if (!this.started) this.started = this.init(onProgress);
+    if (!this.started) this.started = this.init(onProgress).catch((err) => {
+      this.initialIndexFailed = true;
+      this.emit('failed');
+      throw err;
+    });
     return this.started;
   }
 

@@ -31,6 +31,6 @@ export function selectEdited(top: readonly EditedNote[], recent: readonly string
   return top.filter(({ path }) => !seen.has(path)).slice(0, HOME_ROWS);
 }
 
-export function showGettingStarted(notes: number, recents: number, dismissed: boolean): boolean {
-  return notes <= 5 && recents === 0 && !dismissed;
+export function showGettingStarted(notes: number | undefined, dismissed: boolean): boolean {
+  return notes !== undefined && notes <= 5 && !dismissed;
 }

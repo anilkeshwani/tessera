@@ -6,6 +6,8 @@ import { pickTheme } from './skin_acceptance_support';
 const FIELD = 'Fieldwork/Basalt transect.md';
 const MAP = 'Maps/Moon inlet.md';
 const TIDE = 'Records/Tide register.md';
+const LONG = 'Fieldwork/Quarterly review of the estuary sediment sampling program and lessons learned.md';
+const ROOT = 'Survey checklist.md';
 
 async function bootHome(page: Page, options: {
   files?: Record<string, string>;
@@ -64,8 +66,35 @@ async function closeActive(page: Page): Promise<void> {
   await page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.close());
 }
 
+async function expectLeaves(page: Page, types: string[]): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.leaves().map((leaf) => leaf.viewState().type))).toEqual(types);
+}
+
+async function openNarrowSplit(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => window.__tessera!.workspace.openView('empty', { target: 'split-right' }));
+  const split = page.locator('.ws-main > .ws-split');
+  await expect(split).toBeVisible();
+  await split.evaluate((element) => {
+    const workspace = window.__tessera!.workspace as import('@/ui/workspace/workspace').WorkspaceImpl;
+    const children = [...element.querySelectorAll(':scope > .ws-split-child')];
+    const width = children.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+    const chrome = children[0].getBoundingClientRect().width - element.querySelector('.home')!.getBoundingClientRect().width;
+    const share = (420 + chrome) / width;
+    workspace.resizeSplit(workspace.layout.root.id, [share, 1 - share]);
+  });
+  await expect.poll(() => page.locator('.home').evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(420);
+}
+
+async function screenshot(page: Page, name: string): Promise<void> {
+  const directory = process.env.TESSERA_HOME_SCREENSHOTS;
+  if (!directory) return;
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await page.screenshot({ path: join(directory, `${name}.png`), animations: 'disabled' });
+}
+
 async function textContrast(page: Page): Promise<number> {
-  return page.locator('.home :is(h1, h2, .home-date, .home-count, .home-action, .home-inline, .home-row-name, .home-row-detail, .home-row-time, .kc)').evaluateAll((elements) => {
+  return page.locator('.home :is(h1, h2, .home-date, .home-count, .home-action, .home-inline, .home-row-name, .home-row-detail, .home-row-time, .home-empty, .kc)').evaluateAll((elements) => {
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const rgb = (color: string) => {
       ctx.clearRect(0, 0, 1, 1);
@@ -90,6 +119,7 @@ async function textContrast(page: Page): Promise<number> {
 }
 
 test('opens Home on an empty workspace and follows activity live', async ({ app: page }) => {
+  await page.clock.install();
   await bootHome(page, { files: {
     [FIELD]: '---\ntitle: Basalt survey\n---\n# Fieldwork\n\n#site/basalt',
     [MAP]: '# Moon inlet\n\nA new chart.',
@@ -100,16 +130,37 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
   await expect(page.locator('.home-count')).toHaveText('3 notes · 2 tags');
   await expect(section(page, 'Getting started')).toBeVisible();
   await expect(row(page, 'Recently edited', FIELD)).toContainText('Basalt survey');
+  const currentTime = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(currentTime - 2 * 60 * 60_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const editedTime = row(page, 'Recently edited', FIELD).locator('time');
+  const editDate = await editedTime.evaluate((el: HTMLTimeElement) => new Date(el.dateTime).toLocaleDateString());
+  await expect(editedTime).toHaveText(editDate);
+  await page.clock.setSystemTime(currentTime);
   await section(page, 'Getting started').getByRole('button', { name: 'Link two notes' }).click();
   await expect(page.getByRole('dialog', { name: 'Link two notes' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__tessera!.settings.set('periodicNotes', { daily: { enabled: false } }));
   await expect(page.getByRole('navigation', { name: 'Quick actions' }).getByRole('button', { name: /daily note/ })).toHaveCount(0);
+  await page.evaluate(() => {
+    const settings = window.__tessera!.settings;
+    settings.set('features', 'bookmarks', false);
+    settings.set('features', 'random-note', false);
+  });
+  await expect(section(page, 'Bookmarks')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Random note', exact: true })).toHaveCount(0);
+  await page.evaluate(() => {
+    const settings = window.__tessera!.settings;
+    settings.set('features', 'bookmarks', true);
+    settings.set('features', 'random-note', true);
+  });
+  await expect(section(page, 'Bookmarks')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Random note', exact: true })).toBeVisible();
 
   await row(page, 'Recently edited', FIELD).focus();
-  await section(page, 'Pinned').getByRole('button', { name: 'Pin item' }).click();
-  await page.getByText('Pin Basalt survey', { exact: true }).click();
-  await expect(row(page, 'Pinned', FIELD)).toBeVisible();
+  await section(page, 'Bookmarks').getByRole('button', { name: 'Add bookmark' }).click();
+  await page.getByText('Bookmark Basalt survey', { exact: true }).click();
+  await expect(row(page, 'Bookmarks', FIELD)).toBeVisible();
 
   await row(page, 'Recently edited', FIELD).click();
   await expect.poll(() => activeFile(page)).toBe(FIELD);
@@ -118,11 +169,11 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
   await expect(recent).toContainText('Basalt survey');
   await expect(recent.locator('time')).toBeVisible();
   await expect(row(page, 'Recently edited', FIELD)).toHaveCount(0);
-  await expect(section(page, 'Getting started')).toHaveCount(0);
+  await expect(section(page, 'Getting started')).toBeVisible();
 
   await recent.focus();
   await page.keyboard.press('ArrowDown');
-  await expect(row(page, 'Pinned', FIELD)).toBeFocused();
+  await expect(row(page, 'Bookmarks', FIELD)).toBeFocused();
   await page.keyboard.press('Shift+F10');
   await expect(page.getByText('Open in new tab', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -134,37 +185,57 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
   await row(page, 'Recently edited', MAP).click({ modifiers: [mod] });
   await expect.poll(() => activeFile(page)).toBe(MAP);
   await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.leaves().length)).toBe(2);
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const home = document.querySelector<HTMLElement>('.home');
+      if (!home) return;
+      home.dataset.firstRenderHasActivity = String(!!home.querySelector('.home-count')?.textContent?.includes('3 notes'));
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
   await openHome(page);
+  await expect(page.locator('.home')).toHaveAttribute('data-first-render-has-activity', 'true');
   await row(page, 'Recently edited', TIDE).press(`${mod}+Alt+Enter`);
   await expect.poll(() => activeFile(page)).toBe(TIDE);
   await expect(page.locator('.ws-group')).toHaveCount(2);
-  await expect(row(page, 'Recent', TIDE)).toBeVisible();
+  const splitTime = row(page, 'Recent', TIDE).locator('time');
+  await expect(splitTime).toHaveText('Just now');
+  await page.clock.fastForward(61_000);
+  await expect(splitTime).toContainText('ago');
+  expect(await activeFile(page)).toBe(TIDE);
 
   const moved = 'Fieldwork/Basalt marker.md';
   await page.evaluate(async ([from, to]) => window.__tessera!.files.rename(from, to), [FIELD, moved] as const);
   await expect(row(page, 'Recent', FIELD)).toHaveCount(0);
   await expect(row(page, 'Recent', moved)).toBeVisible();
-  await expect(row(page, 'Pinned', moved)).toBeVisible();
+  await expect(row(page, 'Bookmarks', moved)).toBeVisible();
+  await row(page, 'Bookmarks', moved).click({ button: 'right' });
+  await page.getByText('Remove bookmark', { exact: true }).click();
+  await expect(row(page, 'Bookmarks', moved)).toHaveCount(0);
   await page.evaluate((path) => window.__tessera!.vault.delete(path, 'permanent'), moved);
   await expect(row(page, 'Recent', moved)).toHaveCount(0);
-  await expect(row(page, 'Pinned', moved)).toHaveCount(0);
+  await expect(row(page, 'Bookmarks', moved)).toHaveCount(0);
   await expect(page.locator('.home-count')).toHaveText('2 notes');
 });
 
 test('restores a saved note and can leave the workspace blank', async ({ app: page }) => {
   await bootHome(page, { files: { [FIELD]: '# Fieldwork' }, saved: true });
   await expect.poll(() => activeFile(page)).toBe(FIELD);
-  await expect(page.locator('.home')).toHaveCount(0);
+  await expectLeaves(page, ['markdown']);
   await closeActive(page);
   await expect(page.locator('.home')).toBeVisible();
+  const autoHome = await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.id);
+  await closeActive(page);
+  await expectLeaves(page, ['home']);
+  expect(await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.id)).toBe(autoHome);
   await section(page, 'Getting started').getByRole('button', { name: 'Dismiss' }).click();
   await expect(section(page, 'Getting started')).toHaveCount(0);
 
   await page.evaluate(() => window.__tessera!.ui.openSettings('general'));
   await page.getByRole('combobox', { name: 'Empty workspace' }).selectOption('none');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.home')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.leaves().length)).toBe(0);
+  await expectLeaves(page, []);
   await page.evaluate(async () => {
     const app = window.__tessera!;
     await app.settings.flush();
@@ -172,13 +243,51 @@ test('restores a saved note and can leave the workspace blank', async ({ app: pa
   });
   await page.reload();
   await page.waitForFunction(() => !!window.__tessera);
-  await expect(page.locator('.home')).toHaveCount(0);
+  await expectLeaves(page, []);
 
   await page.getByRole('button', { name: 'Open home', exact: true }).click();
   await expect(page.locator('.home')).toBeVisible();
   await expect(section(page, 'Getting started')).toHaveCount(0);
   await closeActive(page);
-  await expect(page.locator('.home')).toHaveCount(0);
+  await expectLeaves(page, []);
+
+  await page.evaluate(() => window.__tessera!.ui.openSettings('general'));
+  await page.getByRole('combobox', { name: 'Empty workspace' }).selectOption('home');
+  await page.keyboard.press('Escape');
+  await expectLeaves(page, ['home']);
+  await expect(page.locator('.home')).toBeVisible();
+});
+
+test('shows recent notes and bookmarks while the index waits and after it fails', async ({ app: page }) => {
+  await page.addInitScript(() => {
+    let app: typeof window.__tessera;
+    Object.defineProperty(window, '__tessera', {
+      configurable: true,
+      get: () => app,
+      set: (value: NonNullable<typeof app>) => {
+        app = value;
+        value.fs.readTextMany = () => new Promise((_, reject) => {
+          document.documentElement.dataset.indexWaiting = 'true';
+          window.addEventListener('home-test-index-failed', () => reject(new Error('Synthetic index failure')), { once: true });
+        });
+      },
+    });
+  });
+  await bootHome(page, {
+    files: Object.fromEntries([FIELD, MAP, TIDE, ROOT, LONG, 'Shoal.md'].map((path) => [path, '# Fictional survey'])),
+    recent: [FIELD],
+    bookmarks: [{ id: 'map', type: 'file', path: MAP }],
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-index-waiting', 'true');
+  await expect(row(page, 'Recent', FIELD)).toBeVisible();
+  await expect(row(page, 'Bookmarks', MAP)).toBeVisible();
+  await expect(section(page, 'Recently edited')).toContainText('Finding recent edits');
+  const recentBox = await section(page, 'Recent').boundingBox();
+  const bookmarksBox = await section(page, 'Bookmarks').boundingBox();
+  await page.evaluate(() => window.dispatchEvent(new Event('home-test-index-failed')));
+  await expect(section(page, 'Recently edited')).toContainText('Recent edits are unavailable.');
+  expect(await section(page, 'Recent').boundingBox()).toEqual(recentBox);
+  expect(await section(page, 'Bookmarks').boundingBox()).toEqual(bookmarksBox);
 });
 
 test('reflows at narrow pane widths and uses Mosaic folder colors', async ({ app: page }) => {
@@ -187,8 +296,8 @@ test('reflows at narrow pane widths and uses Mosaic folder colors', async ({ app
   const edited = ['Lamp inventory', 'Waterline sketches', 'Low water marks', 'Silt samples', 'Channel markers', 'Evening light', 'Phragmites survey'];
   const recents = [
     'Fieldwork/Basalt transect.md', 'Maps/Moon inlet.md', 'Records/Tide register.md',
-    'Fieldwork/Quiet cove.md', 'Maps/East bank.md', 'Records/Survey schedule.md',
-    'Fieldwork/Amber channel.md', 'Records/Weather window.md', 'Maps/Reed crossing.md',
+    LONG, 'Maps/East bank.md', 'Records/Survey schedule.md',
+    ROOT, 'Records/Weather window.md', 'Maps/Reed crossing.md',
   ];
   const files = Object.fromEntries(
     [...recents, ...edited.map((name, i) => `${['Fieldwork', 'Maps', 'Records'][i % 3]}/${name}.md`)]
@@ -200,24 +309,47 @@ test('reflows at narrow pane widths and uses Mosaic folder colors', async ({ app
     { id: 'search', type: 'search', query: 'tag:#estuary', title: 'Estuary observations' },
   ] });
   await expect(section(page, 'Recent').locator('.home-row')).toHaveCount(9);
-  await expect(section(page, 'Pinned').locator('.home-row')).toHaveCount(3);
+  await expect(section(page, 'Bookmarks').locator('.home-row')).toHaveCount(3);
   await expect(row(page, 'Recent', FIELD)).toHaveAttribute('data-glaze', /[1-9]/);
+  await expect(row(page, 'Recent', ROOT).locator('.home-row-icon svg')).toHaveCount(0);
+  await expect(row(page, 'Recent', LONG).locator('.fx-name-tail')).toContainText('learned');
   const columns = () => page.locator('.home-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
-  const screenshots = process.env.TESSERA_HOME_SCREENSHOTS;
+  await expect(section(page, 'Recent').locator('.home-row[tabindex="0"]')).toHaveCount(1);
+  await row(page, 'Recent', FIELD).press('End');
+  await expect(row(page, 'Recent', recents.at(-1)!)).toBeFocused();
+  await expect(row(page, 'Recent', recents.at(-1)!)).toHaveAttribute('tabindex', '0');
+  await page.keyboard.press('Home');
+  await expect(row(page, 'Recent', FIELD)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(page, 'Bookmarks', 'Fieldwork')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(page, 'Recent', FIELD)).toBeFocused();
+  await page.getByRole('heading', { name: 'Lantern Estuary' }).click();
   for (const scheme of ['light', 'dark'] as const) {
     await page.evaluate((value) => window.__tessera!.settings.set('appearance', 'theme', value), scheme);
     await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${scheme}`));
+    const newNote = page.getByRole('navigation', { name: 'Quick actions' }).getByRole('button', { name: 'New note', exact: true });
+    const actionFill = () => newNote.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const restingFill = await actionFill();
+    await newNote.hover();
+    await expect.poll(actionFill).not.toBe(restingFill);
+    await page.mouse.move(0, 0);
     for (const [width, height] of [[1440, 900], [900, 700]]) {
       await page.setViewportSize({ width, height });
       await expect.poll(columns).toBe(width === 1440 ? 2 : 1);
       const overflow = await page.locator('.home').evaluate((el) => el.scrollWidth > el.clientWidth);
       expect(overflow).toBe(false);
       await expect.poll(() => textContrast(page), { message: `Mosaic ${scheme}` }).toBeGreaterThanOrEqual(4.5);
-      if (screenshots) {
-        await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        await page.screenshot({ path: join(screenshots, `mosaic-${scheme}-${width}x${height}.png`), animations: 'disabled' });
-      }
+      await screenshot(page, `populated-mosaic-${scheme}-${width}x${height}`);
     }
+    await openNarrowSplit(page);
+    await expect(newNote.locator('.kc-seq')).toBeHidden();
+    await expect(newNote).toHaveAttribute('title', /New note \(.+\)/);
+    await row(page, 'Recent', FIELD).press('ArrowRight');
+    await expect(row(page, 'Recent', FIELD)).toBeFocused();
+    await page.getByRole('heading', { name: 'Lantern Estuary' }).click();
+    await screenshot(page, `populated-mosaic-${scheme}-420-split`);
+    await page.evaluate(() => window.__tessera!.workspace.leaves().find((leaf) => leaf.viewState().type === 'empty')!.close());
   }
   for (const theme of ['', 'builtin:editorial', 'builtin:instrument'] as const) {
     await pickTheme(page, theme);
@@ -228,14 +360,57 @@ test('reflows at narrow pane widths and uses Mosaic folder colors', async ({ app
       expect(await page.locator('.home').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     }
   }
-  await row(page, 'Pinned', 'Fieldwork').click();
+  await row(page, 'Bookmarks', 'Fieldwork').click();
   await expect(page.locator('.fx-row[data-path="Fieldwork"]')).toHaveAttribute('aria-selected', 'true');
   await page.locator('.fx-row[data-path="Maps"]').click();
-  await section(page, 'Pinned').getByRole('button', { name: 'Pin item' }).click();
-  await page.getByText('Pin Maps', { exact: true }).click();
-  await expect(row(page, 'Pinned', 'Maps')).toBeVisible();
-  await section(page, 'Pinned').getByRole('button', { name: /Estuary observations/ }).click();
+  await section(page, 'Bookmarks').getByRole('button', { name: 'Add bookmark' }).click();
+  await page.getByText('Bookmark Maps', { exact: true }).click();
+  await expect(row(page, 'Bookmarks', 'Maps')).toBeVisible();
+  await section(page, 'Bookmarks').getByRole('button', { name: /Estuary observations/ }).click();
   await expect(page.getByPlaceholder('Search', { exact: true })).toHaveValue('tag:#estuary');
-  await row(page, 'Pinned', TIDE).click();
+  await row(page, 'Bookmarks', TIDE).click();
   await expect.poll(() => activeFile(page)).toBe(TIDE);
+});
+
+test('keeps onboarding in reach before and after the first note', async ({ app: page }) => {
+  test.setTimeout(60_000);
+  await bootHome(page, { settings: { appearance: { themeName: 'builtin:mosaic', theme: 'light' } } });
+  const actions = page.getByRole('navigation', { name: 'Quick actions' });
+  const onboarding = section(page, 'Getting started');
+  const linkNotes = onboarding.getByRole('button', { name: 'Link two notes' });
+  await expect(onboarding).toBeVisible();
+  await expect(section(page, 'Recent')).toHaveCount(0);
+  await expect(section(page, 'Recently edited')).toHaveCount(0);
+  await expect(actions.getByRole('button', { name: /^(Open|Random) note$/ })).toHaveCount(0);
+  await expect(onboarding.getByRole('button', { name: 'Create a note' })).toHaveCount(0);
+  await expect(section(page, 'Bookmarks')).toContainText('Bookmark notes you return to. Right-click a note and choose Bookmark.');
+
+  for (const phase of ['empty', 'first-note']) {
+    if (phase === 'first-note') {
+      await actions.getByRole('button', { name: 'New note', exact: true }).click();
+      await expect.poll(() => activeFile(page)).toBe('Untitled.md');
+      await openHome(page);
+      await expect(row(page, 'Recent', 'Untitled.md')).toBeVisible();
+      await expect(section(page, 'Recently edited')).toHaveCount(0);
+      await expect(linkNotes).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Open note', exact: true })).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Random note', exact: true })).toBeVisible();
+      await linkNotes.click();
+      await expect(page.getByRole('dialog', { name: 'Link two notes' })).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.evaluate((value) => window.__tessera!.settings.set('appearance', 'theme', value), scheme);
+      await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${scheme}`));
+      for (const [width, height] of [[1440, 900], [900, 700]]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => textContrast(page)).toBeGreaterThanOrEqual(4.5);
+        await screenshot(page, `${phase}-mosaic-${scheme}-${width}x${height}`);
+      }
+      await openNarrowSplit(page);
+      await expect(linkNotes).toBeVisible();
+      await screenshot(page, `${phase}-mosaic-${scheme}-420-split`);
+      await page.evaluate(() => window.__tessera!.workspace.leaves().find((leaf) => leaf.viewState().type === 'empty')!.close());
+    }
+  }
 });

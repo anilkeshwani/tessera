@@ -90,6 +90,7 @@ export type MetadataEvents = {
   /** One file was (re)indexed. */
   changed: [path: string, cache: FileCache];
   deleted: [path: string];
+  failed: [];
   /** Link graph is up to date. Fires after the initial index and after each batch of changes. */
   resolved: [];
 };
@@ -108,6 +109,8 @@ export interface MetadataCache {
   on<K extends keyof MetadataEvents>(name: K, fn: (...args: MetadataEvents[K]) => void): () => void;
   /** Resolves when the initial index is complete. */
   readonly ready: Promise<void>;
+  /** True if the initial pass failed before ready could resolve. */
+  readonly initialIndexFailed?: boolean;
   /** Starts indexing. `onProgress` reports the initial pass. */
   start(onProgress?: (p: IndexProgress) => void): Promise<void>;
   dispose(): void;

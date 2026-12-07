@@ -1,11 +1,11 @@
-import { createSignal, onCleanup, onMount } from 'solid-js';
+import { createSignal } from 'solid-js';
 import type { App } from '@/core/app';
 import { MARKDOWN_EXTS } from '@/core/path';
 import { EDITED_CANDIDATES, insertEdited, type EditedNote } from './data';
 
 export function homeActivity(app: App) {
   const { metadata, vault } = app;
-  const [activity, setActivity] = createSignal<{ notes: number; tags: number; edited: EditedNote[] }>();
+  const [snapshot, setSnapshot] = createSignal<{ notes: number; tags: number; edited: EditedNote[] } | null>();
   const pending = new Map<string, boolean>();
   const subscriptions: (() => void)[] = [];
   let task: ReturnType<typeof setTimeout> | undefined;
@@ -14,7 +14,7 @@ export function homeActivity(app: App) {
   let reload = false;
   let notes = 0;
   let edited: EditedNote[] = [];
-  const publish = () => setActivity({ ...(metadata.noteCounts?.() ?? { notes, tags: 0 }), edited });
+  const publish = () => setSnapshot({ ...(metadata.noteCounts?.() ?? { notes, tags: 0 }), edited });
 
   function queueFlush() {
     if (!scanning && task === undefined) task = setTimeout(flush, 80);
@@ -27,16 +27,15 @@ export function homeActivity(app: App) {
       scan();
       return;
     }
-    const next = edited.slice();
+    const cutoff = edited[EDITED_CANDIDATES - 1];
+    const next = edited.filter(({ path }) => !pending.has(path));
     for (const [path, present] of pending) {
-      const index = next.findIndex((note) => note.path === path);
       const entry = present ? vault.get(path) : undefined;
-      if (index >= 0) {
-        if ((!entry || entry.stat.mtime < next[index].mtime) && next.length === EDITED_CANDIDATES) reload = true;
-        next.splice(index, 1);
-      }
-      if (entry && !entry.isFolder) insertEdited(next, path, entry.stat.mtime);
+      if (entry && !entry.isFolder && MARKDOWN_EXTS.has(entry.ext)) insertEdited(next, path, entry.stat.mtime);
     }
+    // A rename emits both a deletion and an insertion. Refill only if the batch lowers the cutoff.
+    const last = next[EDITED_CANDIDATES - 1];
+    reload = !!cutoff && (!last || last.mtime < cutoff.mtime);
     pending.clear();
     edited = next;
     publish();
@@ -76,7 +75,10 @@ export function homeActivity(app: App) {
     step();
   }
 
-  onMount(() => {
+  const fail = () => { if (!stopped) setSnapshot(null); };
+  if (metadata.initialIndexFailed) fail();
+  else {
+    subscriptions.push(metadata.on('failed', fail));
     void metadata.ready.then(() => {
       if (stopped) return;
       const change = (path: string, exists: boolean) => {
@@ -110,13 +112,15 @@ export function homeActivity(app: App) {
       // Let the index-ready handlers finish before Home takes its first slice.
       scanning = true;
       task = setTimeout(scan, 0);
-    });
-  });
+    }, fail);
+  }
 
-  onCleanup(() => {
-    stopped = true;
-    clearTimeout(task);
-    subscriptions.forEach((off) => off());
-  });
-  return activity;
+  return {
+    snapshot,
+    dispose() {
+      stopped = true;
+      clearTimeout(task);
+      subscriptions.forEach((off) => off());
+    },
+  };
 }
