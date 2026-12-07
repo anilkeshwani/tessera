@@ -63,6 +63,17 @@ describe('vault mosaic review regressions', () => {
     expect(mosaicTiles(summary, 17)).toHaveLength(17);
   });
 
+  it('draws a single tile for a known empty vault', async () => {
+    seed('B', 0);
+    mosaic();
+    const root = mount();
+    await vi.dynamicImportSettled();
+    const row = root.querySelector('[data-vault="B"]');
+    expect(row?.querySelectorAll('.start-mosaic[data-empty] i')).toHaveLength(1);
+    expect(row?.querySelector('.start-vault-count')?.textContent).toBe('Empty');
+    expect(root.querySelector('[data-vault="A"] .start-vault-count')).toBeNull();
+  });
+
   it('does not use startup history when the Electron vault has no ID', async () => {
     vi.useFakeTimers();
     seed('A', 2);

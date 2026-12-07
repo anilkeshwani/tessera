@@ -5,9 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { ThemePicker } from '@/features/customize/themes/ThemesTab';
 
-const { preview } = vi.hoisted(() => ({ preview: vi.fn() }));
+const { preview, themes } = vi.hoisted(() => ({ preview: vi.fn(), themes: vi.fn(() => [{ key: 'builtin:mosaic', name: 'Mosaic' }]) }));
 vi.mock('@/features/customize/themes/index', () => ({
-  themeControllerReady: async () => ({ themes: () => [{ key: 'builtin:mosaic', name: 'Mosaic' }], active: () => '', preview }),
+  themeControllerReady: async () => ({ themes, active: () => '', preview }),
 }));
 vi.mock('@/features/customize/themes/cardPreview', () => ({ loadCardLooks: async () => ({}) }));
 
@@ -48,4 +48,14 @@ it('clears preview on window blur and permits the same card to preview again', a
   preview.mockClear();
   window.dispatchEvent(new Event('blur'));
   expect(preview).not.toHaveBeenCalled();
+});
+
+it('offers Vanilla while theme discovery has no results', async () => {
+  themes.mockReturnValue([]);
+  try {
+    const { card } = await mount();
+    expect(card.getAttribute('aria-label')).toBe('Use theme Vanilla');
+  } finally {
+    themes.mockRestore();
+  }
 });

@@ -80,7 +80,7 @@ async function editorShape(page: Page) {
     const props = document.querySelector<HTMLElement>('.md-view .lp-properties, .md-view .md-reading-properties');
     const content = document.querySelector<HTMLElement>('.md-view .cm-content');
     return {
-      skinEls: q('[class*="skin-"]'),
+      skinEls: q('.md-view [class*="skin-"]'),
       wide: q('[data-margin-wide]'),
       receded: document.documentElement.classList.contains('skin-receded'),
       propsPosition: props ? getComputedStyle(props).position : null,

@@ -152,15 +152,15 @@ describe('vault mosaic summary', () => {
     expect(JSON.stringify(summarizeNotes(mixed, now, colors))).not.toMatch(/Alpha|beta|Aaa/);
   });
 
-  it('keeps the thumbnail palette in startMosaic.css equal to the explorer glazes in panes.css', () => {
+  it('draws picker tiles and explorer icons from the same glaze tokens', () => {
     const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8');
+    const tokens = read('src/styles/tokens.css');
     const panes = read('src/features/skin/panes/panes.css');
     const mosaic = read('src/features/skin/shell/startMosaic.css');
     for (let n = 1; n <= GLAZE_COUNT; n++) {
-      const explorer = new RegExp(`--glaze-${n}: ([^;]+);`).exec(panes)?.[1];
-      expect(explorer, `--glaze-${n}`).toBeTruthy();
-      expect(new RegExp(`--mosaic-glaze-${n}: ([^;]+);`).exec(mosaic)?.[1]).toBe(explorer);
-      expect(mosaic).toContain(`i[data-g='${n}'] { background: var(--mosaic-glaze-${n}); }`);
+      expect(tokens).toContain(`--glaze-${n}:`);
+      expect(panes).toContain(`[data-glaze='${n}'] { --glaze: var(--glaze-${n}); }`);
+      expect(mosaic).toContain(`i[data-g='${n}'] { background: var(--glaze-${n}); }`);
     }
   });
 

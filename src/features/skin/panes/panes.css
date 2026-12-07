@@ -3,17 +3,7 @@
  * <html>, so nothing here applies while the options are at their defaults.
  */
 
-:root {
-  /* Folder glazes: nine categorical colors, mixed from the theme's palette so every theme has them. */
-  --glaze-1: color-mix(in srgb, var(--color-blue) 82%, var(--text-normal));
-  --glaze-2: color-mix(in srgb, var(--color-green) 78%, var(--text-normal));
-  --glaze-3: color-mix(in srgb, var(--color-cyan) 74%, var(--text-normal));
-  --glaze-4: color-mix(in srgb, var(--color-yellow) 70%, var(--text-normal));
-  --glaze-5: color-mix(in srgb, var(--color-red) 82%, var(--text-normal));
-  --glaze-6: color-mix(in srgb, var(--color-purple) 82%, var(--text-normal));
-  --glaze-7: color-mix(in srgb, var(--color-blue) 22%, var(--text-muted));
-  --glaze-8: color-mix(in srgb, var(--color-pink) 78%, var(--text-normal));
-  --glaze-9: color-mix(in srgb, var(--color-orange) 78%, var(--text-normal));
+:where(:root) {
   /* Strength of a glaze behind text and along a tile's edge; low enough to keep text contrast AA. */
   --glaze-tint: 9%;
   --glaze-tint-edge: 16%;

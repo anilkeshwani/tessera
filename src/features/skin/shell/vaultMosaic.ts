@@ -136,7 +136,6 @@ export function installVaultSummaryWriter(app: App, value: string, id: string | 
   if (value === 'standard' || !id) return () => {};
   const write = () => {
     const notes = app.vault.files().filter((f) => f.ext === 'md').map((f) => ({ path: f.path, mtime: f.stat.mtime }));
-    if (!notes.length) return;
     try {
       const folders = app.vault.childrenOf('').filter((e) => e.isFolder).map((e) => e.path);
       const pins = parsePins(app.settings.data(PINS_KEY, {}));
@@ -171,7 +170,7 @@ export function decorateStartScreen(panel: HTMLElement, layout: string = 'mosaic
         const grid = document.createElement('span');
         grid.className = 'start-mosaic';
         grid.setAttribute('aria-hidden', 'true');
-        if (s) {
+        if (s?.total) {
           const tiles = mosaicTiles(s);
           const { columns, rows } = mosaicGrid(tiles.length);
           grid.style.setProperty('--mosaic-columns', String(columns));
@@ -179,9 +178,13 @@ export function decorateStartScreen(panel: HTMLElement, layout: string = 'mosaic
           for (const t of tiles) {
             const i = document.createElement('i');
             i.dataset.g = String(t.glaze);
-            i.dataset.age = String(t.age);
             grid.append(i);
           }
+        } else if (s) {
+          grid.dataset.empty = '';
+          grid.style.setProperty('--mosaic-columns', '1');
+          grid.style.setProperty('--mosaic-rows', '1');
+          grid.append(document.createElement('i'));
         }
         row.prepend(grid);
       }
@@ -189,7 +192,7 @@ export function decorateStartScreen(panel: HTMLElement, layout: string = 'mosaic
         row.dataset.notes = String(s.total);
         const count = document.createElement('span');
         count.className = 'start-vault-count';
-        count.textContent = countLabel(s.total);
+        count.textContent = s.total || layout !== 'mosaic' ? countLabel(s.total) : 'Empty';
         row.querySelector('.start-vault-text')?.append(count);
       }
     }

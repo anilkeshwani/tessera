@@ -34,12 +34,17 @@ for (const [colorScheme, background] of [['light', 'rgb(223, 228, 223)'], ['dark
       expect(await activeTheme(page)).toBe(mosaic);
       const position = () => page.locator('.ws-sidebar.is-left .ws-sidebar-body').evaluate((el) => el.getBoundingClientRect().top);
       const initialTop = await position();
-      await expect(page.locator('#tessera-compat')).toHaveText('');
+      const [alias, token] = await root(page).evaluate((el) => {
+        const css = getComputedStyle(el);
+        return ['--background-primary', '--bg-primary'].map((name) => css.getPropertyValue(name).trim());
+      });
+      expect(alias).toBe(token);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await page.evaluate(() => [...document.fonts].filter((font) => font.status === 'loaded').map((font) => font.family))).toContain('Figtree');
       release();
       await expect(page.locator('.skin-vault-meta')).toHaveText('0 notes');
       expect(await position()).toBe(initialTop);
       expect(await chrome(page)).toBe(background);
-      expect(await page.evaluate(() => performance.getEntriesByType('resource').some((entry) => /\.woff2(?:$|\?)/.test(entry.name)))).toBe(false);
     } finally {
       release();
     }
@@ -55,6 +60,7 @@ test('the theme cards show Mosaic first and Vanilla persists through reload', as
   await expect(cards.nth(0)).toHaveAccessibleName('Use theme Mosaic');
   await expect(cards.nth(0).getByText('Default', { exact: true })).toBeVisible();
   await expect(cards.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards.nth(0).locator('.cz-swatch-half[data-tiles]')).toHaveCount(2);
   await expect(cards.nth(1)).toHaveAccessibleName('Use theme Vanilla');
   await cards.nth(1).click();
   await expect(cards.nth(1)).toHaveAttribute('aria-pressed', 'true');
@@ -64,6 +70,17 @@ test('the theme cards show Mosaic first and Vanilla persists through reload', as
   expect(await activeTheme(page)).toBe('');
   await expect(root(page)).not.toHaveAttribute('data-theme-mosaic');
   await expect(root(page)).not.toHaveAttribute('data-layout-folder-color');
+});
+
+test('the custom accent picker follows Mosaic’s dark scheme', async ({ app: page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(ORIGIN);
+  await page.getByTestId('create-demo').click();
+  await page.waitForFunction(() => !!window.__tessera);
+  await page.evaluate(() => window.__tessera!.ui.openSettings('appearance'));
+  await expect(page.getByLabel('Custom accent color')).toHaveValue('#8ca6f0');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.getByLabel('Custom accent color')).toHaveValue('#2d4fa3');
 });
 
 test('appearance resets to the Mosaic accent and folder colors', async ({ app: page }) => {
@@ -76,7 +93,7 @@ test('appearance resets to the Mosaic accent and folder colors', async ({ app: p
   await page.getByRole('button', { name: 'Reset accent color to default' }).click();
   await expect(page.getByRole('button', { name: 'Accent from theme' })).toHaveAttribute('aria-pressed', 'true');
   const folderColors = page.getByRole('combobox', { name: 'Folder colors' });
-  await expect(folderColors.locator('option').first()).toHaveText('Default (on)');
+  await expect(folderColors.locator('option').first()).toHaveText('Theme setting (on)');
   await folderColors.selectOption('off');
   await expect(root(page)).not.toHaveAttribute('data-layout-folder-color');
   await page.getByRole('button', { name: 'Reset folder colors to default', exact: false }).click();

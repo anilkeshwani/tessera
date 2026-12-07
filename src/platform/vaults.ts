@@ -5,6 +5,7 @@ export interface VaultInfo {
   name: string;
   /** Human-readable location: a folder path on desktop, "On this device" elsewhere. */
   location: string;
+  locationIsPath?: boolean;
   /** Milliseconds since epoch, 0 when never opened. */
   lastOpened: number;
 }

@@ -19,7 +19,7 @@ const VANILLA_SWATCH: Partial<Record<ThemeMode, Swatch>> = {
   light: ['#eeeeeb', '#ffffff', '#1f2024', '#6c5ce7'],
   dark: ['#121315', '#1b1c1f', '#dcdde1', '#a78bfa'],
 };
-const VANILLA: Row = { key: '', name: VANILLA_NAME, description: 'Simple panels and a violet accent.' };
+const VANILLA: Row = { key: '', name: VANILLA_NAME, description: 'The original Tessera look: simple panels and a violet accent.' };
 
 const FAMILY_PREFIXES: [string, string][] = [['flexoki', 'Flexoki'], ['github', 'GitHub'], ['catppuccin', 'Catppuccin'], ['bearded', 'Bearded Arc']];
 const FAMILY_ORDER = ['Tessera', 'Flexoki', 'GitHub', 'Catppuccin', 'Bearded Arc', 'Your themes', 'From Obsidian config'];
@@ -136,7 +136,11 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
   const c = props.c;
   // The preview is app-wide, so it must end with this view however the dialog closes.
   onCleanup(() => c.preview(null));
-  const rows = createMemo<Row[]>(() => c.themes().flatMap((t) => t.key === MOSAIC_THEME ? [t, VANILLA] : [t]));
+  const rows = createMemo<Row[]>(() => {
+    const themes: readonly Row[] = c.themes();
+    const mosaic = themes.findIndex((t) => t.key === MOSAIC_THEME);
+    return themes.toSpliced(mosaic + 1, 0, VANILLA);
+  });
   const groups = createMemo(() => {
     const by = new Map<string, Row[]>();
     for (const t of rows()) {

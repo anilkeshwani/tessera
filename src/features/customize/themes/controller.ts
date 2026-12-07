@@ -8,7 +8,6 @@ import { disposeSkinModules, ensureSkinModules } from '@/features/skin';
 import { loadBundledFont } from '@/ui/fonts';
 import { prepareCss } from './css';
 import { BUILTIN_THEMES } from './builtin';
-import { COMPAT_CSS } from './compat';
 import { LAYOUT_LABELS } from './layoutLabels';
 import { discoverThemes, forcedModeOf, type ThemeInfo } from './themes';
 
@@ -58,8 +57,7 @@ export function themeController(app: App): ThemeController | undefined {
 }
 
 /** Must run inside the feature's reactive root: it creates effects on the settings. */
-export function createThemeController(app: App, el: { theme: HTMLStyleElement; compat?: HTMLStyleElement }): ThemeController {
-  if (el.compat) el.compat.textContent = COMPAT_CSS;
+export function createThemeController(app: App, el: { theme: HTMLStyleElement }): ThemeController {
   const [themes, setThemes] = createSignal<ThemeInfo[]>([]);
   const cache = new Map<string, string>();
   const warned = new Set<string>();
@@ -125,7 +123,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement; c
     if (key && !builtinInfo(key)) await ready;
     const css = await cssFor(key);
     if (disposed || t !== token) return;
-    await loadFonts(info(key)?.fonts ?? []);
+    if (key !== MOSAIC_THEME) await loadFonts(info(key)?.fonts ?? []);
     if (disposed || t !== token) return;
     if (el.theme.textContent !== css) el.theme.textContent = css;
     setMosaicPalette(key === MOSAIC_THEME);
@@ -225,7 +223,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement; c
     if (!command || LAYOUT_OPTIONS[key].length !== 2) continue;
     offs.push(app.commands.register({ id: `appearance:layout-${key}`, name: `Appearance: ${command}`, icon: 'layout', run: () => controller.toggle(key) }));
   }
-  offs.push(app.commands.register({ id: 'appearance:layout-reset', name: 'Appearance: reset layout to theme default', icon: 'rotate-ccw', run: () => controller.resetLayout() }));
+  offs.push(app.commands.register({ id: 'appearance:layout-reset', name: 'Appearance: reset layout to theme settings', icon: 'rotate-ccw', run: () => controller.resetLayout() }));
 
   controllers.set(app, controller);
   return controller;

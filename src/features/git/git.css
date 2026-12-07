@@ -1,8 +1,7 @@
 /* Source control pane ("gs-") and diff view ("gd-"). Colors derive from the theme's palette, so every
    theme family gets diff colors in its own hues. */
 
-:root,
-.theme-light {
+:where(:root, .theme-light) {
   --diff-add-bg: color-mix(in srgb, var(--color-green) 11%, var(--bg-primary));
   --diff-del-bg: color-mix(in srgb, var(--color-red) 9%, var(--bg-primary));
   --diff-add-emph: color-mix(in srgb, var(--color-green) 30%, var(--bg-primary));
@@ -20,7 +19,7 @@
   --diff-conflict: var(--color-purple);
 }
 
-.theme-dark {
+:where(.theme-dark) {
   --diff-add-bg: color-mix(in srgb, var(--color-green) 14%, var(--bg-primary));
   --diff-del-bg: color-mix(in srgb, var(--color-red) 13%, var(--bg-primary));
   --diff-add-emph: color-mix(in srgb, var(--color-green) 36%, var(--bg-primary));

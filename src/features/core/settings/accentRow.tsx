@@ -1,6 +1,5 @@
-import { createMemo, createResource, For } from 'solid-js';
+import { createMemo, createResource, createSignal, For, onCleanup } from 'solid-js';
 import type { App } from '@/core/app';
-import { MOSAIC_ID, MOSAIC_THEME } from '@/core/skin/mosaic';
 import { appliedAccent, explicitAccent } from '@/ui/appearance';
 import { builtinThemeMeta } from '@/ui/themeCatalog';
 import { PrefRow } from './prefRows';
@@ -57,19 +56,29 @@ export function AccentRow(props: { app: App }) {
   const { choices, label } = useThemeAccents(props.app);
   const explicit = () => explicitAccent(value()) !== null;
   const picked = (c: AccentChoice) => explicit() && value().trim().toLowerCase() === c.color;
-  const customStart = () => s.store.appearance.themeName === MOSAIC_THEME ? builtinThemeMeta(MOSAIC_ID)?.swatch.light?.[3] : undefined;
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const [systemDark, setSystemDark] = createSignal(system.matches);
+  const updateScheme = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+  system.addEventListener('change', updateScheme);
+  onCleanup(() => system.removeEventListener('change', updateScheme));
+  const customStart = () => {
+    const { theme, themeName, forcedMode } = s.store.appearance;
+    if (!themeName.startsWith('builtin:')) return;
+    const scheme = forcedMode ?? (theme === 'system' ? (systemDark() ? 'dark' : 'light') : theme);
+    return builtinThemeMeta(themeName.slice(8))?.swatch[scheme]?.[3];
+  };
   return (
     <PrefRow
       name={label()}
-      description="Links, selection, focus rings and primary buttons. Theme default follows the selected theme."
+      description="Choose a color for links, selection, focus rings and primary buttons."
       dirty={!!value()}
       onReset={() => s.set('appearance', 'accent', '')}
       resetLabel="accent color"
     >
       <div class="swatches" role="group" aria-label={label()} data-accent-row>
-        <button type="button" class="swatch-item" classList={{ 'is-on': !explicit() }} aria-pressed={!explicit()} aria-label="Accent from theme" title="Theme default" onClick={() => s.set('appearance', 'accent', '')}>
+        <button type="button" class="swatch-item" classList={{ 'is-on': !explicit() }} aria-pressed={!explicit()} aria-label="Accent from theme" title="From theme" onClick={() => s.set('appearance', 'accent', '')}>
           <span class="swatch swatch-theme" />
-          <span class="swatch-name" aria-hidden="true">Theme</span>
+          <span class="swatch-name" aria-hidden="true">From theme</span>
         </button>
         <For each={choices()}>
           {(c) => (

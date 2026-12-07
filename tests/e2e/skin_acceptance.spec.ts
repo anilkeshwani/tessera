@@ -553,7 +553,7 @@ async function overrideChecks(page: Page, { manifest, skin }: Ctx): Promise<void
   await page.evaluate(() => window.__tessera!.ui.openSettings('appearance'));
   const select = page.locator(`[data-layout-option="${key}"] select`);
   await select.waitFor({ state: 'visible' });
-  await expect(select.locator('option').first()).toContainText(`Default (${manifest.tessera.layout[key]})`);
+  await expect(select.locator('option').first()).toContainText(`Theme setting (${manifest.tessera.layout[key]})`);
   const off = await select.locator('option').evaluateAll((os, cur) => os.map((o) => (o as HTMLOptionElement).value).find((v) => v && v !== cur)!, manifest.tessera.layout[key]);
   await select.selectOption(off);
   await expect.poll(() => layoutAttrs(page)).not.toHaveProperty(kebab(key));

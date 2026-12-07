@@ -78,14 +78,14 @@ test.describe('skins', () => {
     await expect.poll(() => layoutAttrs(page)).toMatchObject({ margin: 'notes' });
     await page.evaluate(() => window.__tessera!.ui.openSettings('appearance'));
     const select = page.locator('[data-layout-option="margin"] select');
-    await expect(select.locator('option').first()).toHaveText('Default (notes)');
+    await expect(select.locator('option').first()).toHaveText('Theme setting (notes)');
     await select.selectOption('off');
     await expect.poll(() => layoutAttrs(page)).not.toHaveProperty('margin');
     await select.selectOption('');
     await expect.poll(() => layoutAttrs(page)).toMatchObject({ margin: 'notes' });
     await page.locator('[data-layout-option="rulers"] select').selectOption('on');
     await expect.poll(() => layoutAttrs(page)).toMatchObject({ rulers: 'on' });
-    await page.getByRole('button', { name: 'Reset layout to theme default' }).click();
+    await page.getByRole('button', { name: 'Reset layout to theme settings' }).click();
     await expect.poll(() => layoutAttrs(page)).not.toHaveProperty('rulers');
     expect(await page.evaluate(() => window.__tessera!.settings.store.appearance.layout)).toEqual({});
   });

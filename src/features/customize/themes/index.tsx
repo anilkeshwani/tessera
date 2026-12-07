@@ -5,6 +5,7 @@ import { applyLayout, mergeLayout } from '@/core/skin/layout';
 import { MOSAIC_LAYOUT, MOSAIC_THEME, setMosaicPalette } from '@/core/skin/mosaic';
 import { canOpenFolder, ensureStyleRoot, openFolder, removeFromStyleRoot, THEMES_DIR } from '../shared';
 import { lazyTab } from '../lazyTab';
+import { COMPAT_CSS } from './compat';
 import type { ThemeController } from './controller';
 
 const pending = new WeakMap<App, Promise<ThemeController | undefined>>();
@@ -56,7 +57,7 @@ export const themesFeature: Feature = {
   setup(app: App) {
     const root = ensureStyleRoot();
     const theme = root.querySelector<HTMLStyleElement>('#tessera-theme')!;
-    const compat = root.querySelector<HTMLStyleElement>('#tessera-compat')!;
+    root.querySelector<HTMLStyleElement>('#tessera-compat')!.textContent = COMPAT_CSS;
     const { themeName, layout } = app.settings.store.appearance;
     const mosaic = themeName === MOSAIC_THEME;
     const wasMosaic = document.documentElement.hasAttribute('data-theme-mosaic');
@@ -67,7 +68,7 @@ export const themesFeature: Feature = {
     let disposed = false;
     const owner = getOwner();
     const ready = import('./controller').then(
-      (m) => (disposed ? undefined : runWithOwner(owner, () => m.createThemeController(app, { theme, compat }))),
+      (m) => (disposed ? undefined : runWithOwner(owner, () => m.createThemeController(app, { theme }))),
       (err) => {
         console.error('theme controller failed to load', err);
         return undefined;

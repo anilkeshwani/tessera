@@ -74,7 +74,7 @@ export function createCapacitorHost(): VaultHost {
   if (Capacitor.isNativePlatform()) followThemeWithSystemBars();
   // On iOS the app's Documents folder appears in Files as a folder named after the app, holding Tessera/.
   const where = platform.isIOS ? `On My ${/iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone'} > Tessera > Tessera` : 'Documents/Tessera';
-  const info = (e: Entry): VaultInfo => ({ id: e.id, name: e.name, location: e.absolute ?? `${where} > ${e.name}`, lastOpened: e.lastOpened });
+  const info = (e: Entry): VaultInfo => ({ id: e.id, name: e.name, location: e.absolute ?? `${where} > ${e.name}`, locationIsPath: !!e.absolute, lastOpened: e.lastOpened });
 
   /** Folders that appeared in Documents/Tessera (copied in with the Files app) join the registry. */
   async function discover(reg: Registry): Promise<boolean> {

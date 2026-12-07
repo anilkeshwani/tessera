@@ -34,3 +34,41 @@ test('the native window and a fresh vault use the Mosaic palette', async () => {
     rmSync(vault, { recursive: true, force: true });
   }
 });
+
+test('the native background follows the saved scheme and updates for system mode', async () => {
+  const vault = tempDir('appearance-vault');
+  const profile = tempDir('appearance-profile');
+  const readBackground = (app: Awaited<ReturnType<typeof launch>>['app']) =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor());
+  try {
+    const first = await launch({ vault, userData: profile, themeSeed: '' });
+    try {
+      await waitForWorkspace(first.page);
+      await first.page.evaluate(async () => {
+        const { settings } = window.__tessera!;
+        settings.set('appearance', 'theme', 'dark');
+        await settings.flush();
+      });
+      await expect.poll(() => readBackground(first.app)).toBe('#121315');
+      await first.app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light'; });
+      expect(await readBackground(first.app)).toBe('#121315');
+    } finally {
+      await first.app.close();
+    }
+    const second = await launch({ vault, userData: profile, themeSeed: null });
+    try {
+      expect(await readBackground(second.app)).toBe('#121315');
+      await waitForWorkspace(second.page);
+      await second.page.evaluate(() => window.__tessera!.settings.set('appearance', 'theme', 'system'));
+      await second.app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light'; });
+      await expect.poll(() => readBackground(second.app)).toBe('#efefec');
+      await second.app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
+      await expect.poll(() => readBackground(second.app)).toBe('#121315');
+    } finally {
+      await second.app.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+    rmSync(vault, { recursive: true, force: true });
+  }
+});

@@ -133,7 +133,7 @@ describe('card look extraction', () => {
   it('reads the real skin stylesheets', () => {
     const read = (id: string, scheme: 'light' | 'dark') => cardLook(stock[scheme], collectTokens(readFileSync(`docs/skins/${id}/theme.css`, 'utf8'), scheme));
     expect(read('editorial', 'light').font).toContain('"Newsreader"');
-    expect(read('mosaic', 'light').font).toContain('-apple-system');
+    expect(read('mosaic', 'light').font).toMatch(/^"Bricolage Grotesque"/);
     expect(read('mosaic', 'light').gap).toBeGreaterThan(0);
     expect(read('instrument', 'light').gap).toBe(0);
     expect(read('instrument', 'light').surface).toBe('#fcfcfb');

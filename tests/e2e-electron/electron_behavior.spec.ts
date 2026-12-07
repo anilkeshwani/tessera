@@ -145,7 +145,7 @@ views:
     writeFileSync(join(vault, '.tessera/settings.json'), JSON.stringify({ files: { trash: 'permanent' } }));
     writeFileSync(join(vault, 'Hello.md'), '# Hello\n');
     const before = readFileSync(join(vault, '.tessera/settings.json'), 'utf8');
-    const l = await launch({ vault });
+    const l = await launch({ vault, themeSeed: null });
     await waitForWorkspace(l.page);
     await l.page.waitForTimeout(2500);
     await l.app.evaluate(({ app }) => app.quit());

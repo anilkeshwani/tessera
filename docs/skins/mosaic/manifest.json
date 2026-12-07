@@ -4,6 +4,7 @@
   "author": "Tessera",
   "tessera": {
     "modes": ["light", "dark"],
+    "fonts": ["Figtree", "Bricolage Grotesque", "JetBrains Mono"],
     "accentLabel": "Accent glaze",
     "accents": [
       { "name": "Slate", "color": "#5a6772" },

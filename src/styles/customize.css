@@ -455,24 +455,29 @@ body.is-mobile .cz-item .setting-row {
 }
 
 /* Tiles on grout: the sidebar and the page are separate rounded tiles with a gap between them. */
+.cz-swatch-half[data-tiles] {
+  --sw-inset: max(var(--sw-gap), var(--space-1));
+  --sw-corner: max(var(--sw-radius), var(--radius-s));
+}
+
 .cz-swatch-half[data-tiles] .cz-mini-side {
-  top: var(--sw-gap);
-  bottom: var(--sw-gap);
-  left: var(--sw-gap);
-  width: calc(26% - var(--sw-gap));
-  padding: 10px 6px 0 12px;
-  border-radius: var(--sw-radius);
+  top: var(--sw-inset);
+  bottom: var(--sw-inset);
+  left: var(--sw-inset);
+  width: calc(26% - var(--sw-inset));
+  padding: var(--space-2) var(--space-1-5) 0 var(--space-3);
+  border-radius: var(--sw-corner);
   background: var(--sw-side);
 }
 
 .cz-swatch-half[data-tiles] .cz-mini-page {
-  inset: var(--sw-gap) var(--sw-gap) var(--sw-gap) calc(26% + var(--sw-gap));
-  border-radius: var(--sw-radius);
+  inset: var(--sw-inset) var(--sw-inset) var(--sw-inset) calc(26% + var(--sw-inset));
+  border-radius: var(--sw-corner);
   box-shadow: none;
 }
 
 .cz-mini[data-band] .cz-swatch-half[data-tiles] .cz-mini-page {
-  bottom: calc(var(--sw-gap) + 9px);
+  bottom: calc(var(--sw-inset) + var(--space-2));
 }
 
 /* Colors by folder: one line per top-level folder, with its color and a select to change it. */

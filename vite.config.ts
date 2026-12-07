@@ -61,6 +61,7 @@ export default defineConfig(({ mode }) => {
           postcssPlugin: 'tessera-mosaic-scope',
           Rule(rule) {
             if (!rule.source?.input.file?.replaceAll('\\', '/').endsWith('/docs/skins/mosaic/theme.css')) return;
+            if (rule.parent?.type === 'atrule' && /(?:^|-)keyframes$/i.test(rule.parent.name)) return;
             // The bundled palette is switchable. The copyable stylesheet keeps its original selectors.
             const mosaic = ':where([data-theme-mosaic], [data-theme-mosaic] > body)';
             if (!rule.selector.startsWith(mosaic)) rule.selectors = rule.selectors.map((selector) => mosaic + selector);

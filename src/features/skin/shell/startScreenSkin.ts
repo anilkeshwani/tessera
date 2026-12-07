@@ -25,7 +25,7 @@ export interface StartScreenContext {
 const LAUNCH_WINDOW_MS = 15_000;
 
 const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0';
-const LEDE = 'Each tile is a note, colored by folder. Brighter tiles changed this week.';
+const LEDE = 'Notes are grouped and colored by folder.';
 const NOTE = 'Each vault is a folder of plain Markdown files.';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string, ...kids: Node[]): HTMLElementTagNameMap[K] {

@@ -1,7 +1,7 @@
 /**
- * Bundled fonts (SIL Open Font License 1.1, files in `src/assets/fonts/`). Each family has its own
- * stylesheet of `@font-face` rules that loads on first use, and the browser fetches a font file only
- * when text in that family is rendered. Nothing is requested from the network.
+ * Bundled fonts (SIL Open Font License 1.1, files in `src/assets/fonts/`). Mosaic's font faces
+ * are in the entry stylesheet. Other faces load on first use. The browser fetches a local
+ * font file only when a surface uses it or a theme asks for it.
  */
 export type FontRole = 'interface' | 'text' | 'mono';
 
@@ -10,18 +10,18 @@ export interface BundledFont {
   roles: FontRole[];
   /** True for monospace fonts that ship programming ligatures. */
   ligatures?: boolean;
-  load: () => Promise<unknown>;
+  load?: () => Promise<unknown>;
 }
 
 export const BUNDLED_FONTS: BundledFont[] = [
   { family: 'Inter', roles: ['interface', 'text'], load: () => import('@/styles/fonts/inter.css') },
   { family: 'Source Serif 4', roles: ['text'], load: () => import('@/styles/fonts/source-serif-4.css') },
   { family: 'Fira Code', roles: ['mono'], ligatures: true, load: () => import('@/styles/fonts/fira-code.css') },
-  { family: 'JetBrains Mono', roles: ['mono'], ligatures: true, load: () => import('@/styles/fonts/jetbrains-mono.css') },
+  { family: 'JetBrains Mono', roles: ['mono'], ligatures: true },
   { family: 'Newsreader', roles: ['text', 'interface'], load: () => import('@/styles/fonts/newsreader.css') },
   { family: 'Instrument Sans', roles: ['interface', 'text'], load: () => import('@/styles/fonts/instrument-sans.css') },
-  { family: 'Figtree', roles: ['interface', 'text'], load: () => import('@/styles/fonts/figtree.css') },
-  { family: 'Bricolage Grotesque', roles: ['interface', 'text'], load: () => import('@/styles/fonts/bricolage-grotesque.css') },
+  { family: 'Figtree', roles: ['interface', 'text'] },
+  { family: 'Bricolage Grotesque', roles: ['interface', 'text'] },
   { family: 'Commit Mono', roles: ['mono'], load: () => import('@/styles/fonts/commit-mono.css') },
 ];
 
@@ -41,7 +41,7 @@ export function bundledFont(list: string): BundledFont | undefined {
 /** Loads the stylesheet for a bundled family. Other names resolve at once. */
 export function loadBundledFont(list: string): Promise<unknown> {
   const font = bundledFont(list);
-  if (!font) return Promise.resolve();
+  if (!font?.load) return Promise.resolve();
   let p = loaded.get(font.family);
   if (!p) {
     p = font.load().catch((err) => {

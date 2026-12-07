@@ -220,4 +220,17 @@ describe('layout settings round trip', () => {
     expect(await t.app.fs.readText('.tessera/settings.json')).toBe(JSON.stringify({ appearance: { themeName: '' } }));
     t.done();
   });
+
+  it('uses Mosaic without rewriting settings that have no stored theme', async () => {
+    const path = '.tessera/settings.json';
+    const before = JSON.stringify({ files: { trash: 'permanent' } });
+    const t = await withController({ [path]: before });
+    try {
+      await t.settings.flush();
+      expect(t.c.active()).toBe('builtin:mosaic');
+      expect(await t.app.fs.readText(path)).toBe(before);
+    } finally {
+      t.done();
+    }
+  });
 });

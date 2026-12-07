@@ -5,9 +5,10 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import type { FsEvent } from '../src/core/fs/VaultFS';
-import { MOSAIC_CHROME } from '../src/core/skin/mosaic';
+import { MOSAIC_ID } from '../src/core/skin/mosaic';
 import { mimeOf } from '../src/core/fs/memory';
 import type { NativeVault } from '../src/platform/tesseraNative';
+import { builtinThemeMeta, forcedMode } from '../src/ui/themeCatalog';
 import * as ops from './fsOps';
 import { registerGitIpc } from './git';
 import { buildMenu, type MenuKeymap } from './menu';
@@ -15,7 +16,7 @@ import { registerSyncIpc } from './net'; // sync
 import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
 import { watchVault } from './watcher';
-import { WindowStateStore } from './windowState';
+import { WindowStateStore, type WindowAppearance } from './windowState';
 
 const APP_ORIGIN = 'app://tessera';
 const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
@@ -58,6 +59,8 @@ if (!app.requestSingleInstanceLock()) {
 let registry: VaultRegistry;
 let windowStates: WindowStateStore;
 const windows = new Map<string, BrowserWindow>();
+const windowAppearance = new WeakMap<BrowserWindow, WindowAppearance>();
+const vibrantWindows = new WeakSet<BrowserWindow>();
 const flushedWindows = new WeakSet<BrowserWindow>();
 const flushingWindows = new WeakMap<BrowserWindow, Promise<void>>();
 const pendingWrites = new Map<number, Set<Promise<unknown>>>();
@@ -137,7 +140,18 @@ function windowKey(vaultId: string | null): string {
   return vaultId ?? START_KEY;
 }
 
-function createWindow(vaultId: string | null): BrowserWindow {
+const defaultAppearance: WindowAppearance = { theme: MOSAIC_ID, scheme: 'system' };
+
+function backgroundColor({ theme, scheme }: WindowAppearance): string {
+  const dark = scheme === 'system' ? nativeTheme.shouldUseDarkColors : scheme === 'dark';
+  return builtinThemeMeta(theme)?.swatch[dark ? 'dark' : 'light']?.[0] ?? (dark ? '#121315' : '#efefec');
+}
+
+function syncWindowBackground(win: BrowserWindow): void {
+  win.setBackgroundColor(vibrantWindows.has(win) ? '#00000000' : backgroundColor(windowAppearance.get(win) ?? defaultAppearance));
+}
+
+function createWindow(vaultId: string | null, fallbackAppearance = defaultAppearance): BrowserWindow {
   const key = windowKey(vaultId);
   const existing = windows.get(key);
   if (existing && !existing.isDestroyed()) {
@@ -146,6 +160,9 @@ function createWindow(vaultId: string | null): BrowserWindow {
     return existing;
   }
   const state = windowStates.initial(key);
+  const lastAppearance = windowStates.appearance ?? fallbackAppearance;
+  const appearance: WindowAppearance = vaultId ? lastAppearance : { ...lastAppearance, scheme: 'system' };
+  const vibrant = process.platform === 'darwin' && windowStates.vibrancy;
   const win = new BrowserWindow({
     ...state.bounds,
     minWidth: 420,
@@ -155,8 +172,8 @@ function createWindow(vaultId: string | null): BrowserWindow {
     // The header band spans y 7 to 45 (6 px grout, 1 px border, 38 px row). A 16 px button frame at
     // y 18 centers the lights on y 26, level with the pane tabs and the first tab.
     trafficLightPosition: { x: 16, y: 18 },
-    backgroundColor: MOSAIC_CHROME[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
-    ...(process.platform === 'darwin' && windowStates.vibrancy ? {
+    backgroundColor: backgroundColor(appearance),
+    ...(vibrant ? {
       vibrancy: 'sidebar' as const,
       visualEffectState: 'followWindow' as const,
       backgroundColor: '#00000000',
@@ -170,6 +187,8 @@ function createWindow(vaultId: string | null): BrowserWindow {
       spellcheck: true,
     },
   });
+  windowAppearance.set(win, appearance);
+  if (vibrant) vibrantWindows.add(win);
   windows.set(key, win);
   windowStates.track(key, win);
   if (state.maximized) win.maximize();
@@ -269,6 +288,15 @@ function vaultOf(id: unknown): NativeVault {
 }
 
 function registerIpc(): void {
+  handle('window:set-appearance', (e, theme: string, scheme: WindowAppearance['scheme'], remember: boolean) => {
+    if (typeof theme !== 'string' || typeof remember !== 'boolean' || !['light', 'dark', 'system'].includes(scheme)) throw new TypeError('Invalid window appearance');
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || win.isDestroyed()) return;
+    const appearance = { theme: builtinThemeMeta(theme)?.id ?? 'vanilla', scheme };
+    windowAppearance.set(win, appearance);
+    if (remember) windowStates.setAppearance(appearance);
+    if (!vibrantWindows.has(win)) syncWindowBackground(win);
+  });
   handle('window:set-vibrancy', (e, on: boolean) => {
     if (typeof on !== 'boolean') throw new TypeError('vibrancy must be a boolean');
     if (process.platform !== 'darwin') return;
@@ -276,7 +304,9 @@ function registerIpc(): void {
     if (!win || win.isDestroyed()) return;
     windowStates.setVibrancy(on);
     win.setVibrancy(on ? 'sidebar' : null);
-    win.setBackgroundColor(on ? '#00000000' : '#1e1e1e');
+    if (on) vibrantWindows.add(win);
+    else vibrantWindows.delete(win);
+    syncWindowBackground(win);
   });
   handle('vaults:list', () => registry.list());
   handle('vaults:get', (_e, id: string) => registry.get(str(id, 'id')));
@@ -530,10 +560,15 @@ app.on('will-quit', (e) => {
   })().finally(() => { exitDrain = undefined; app.quit(); });
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   const userData = app.getPath('userData');
   registry = new VaultRegistry(path.join(userData, 'vaults.json'));
   windowStates = new WindowStateStore(path.join(userData, 'window-state.json'));
+  nativeTheme.on('updated', () => {
+    for (const win of windows.values()) {
+      if (!win.isDestroyed() && windowAppearance.get(win)?.scheme === 'system' && !vibrantWindows.has(win)) syncWindowBackground(win);
+    }
+  });
 
   app.setAsDefaultProtocolClient('tessera');
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'));
@@ -575,6 +610,23 @@ void app.whenReady().then(() => {
 
   const launchUrl = pendingUrl ?? process.argv.find((a) => a.startsWith('tessera://')) ?? null;
   const testVault = process.env[TEST_VAULT_ENV];
-  createWindow(testVault ? registry.add(testVault).id : registry.lastOpenedId());
+  const startupVault = testVault ? registry.add(testVault) : registry.get(registry.lastOpenedId() ?? '');
+  let fallbackAppearance = defaultAppearance;
+  if (startupVault && !windowStates.appearance) {
+    // Profiles that predate the native cache still have their appearance in vault settings.
+    try {
+      const { appearance } = JSON.parse(await ops.readText(startupVault.path, '.tessera/settings.json'));
+      const { themeName, theme, forcedMode: savedMode } = appearance ?? {};
+      const key = typeof themeName === 'string' ? themeName : `builtin:${MOSAIC_ID}`;
+      const scheme = forcedMode(key) ?? savedMode ?? theme;
+      fallbackAppearance = {
+        theme: key.startsWith('builtin:') && builtinThemeMeta(key.slice(8)) ? key.slice(8) : 'vanilla',
+        scheme: scheme === 'dark' || scheme === 'light' ? scheme : 'system',
+      };
+    } catch {
+      // A missing settings file uses the same defaults as the renderer.
+    }
+  }
+  createWindow(startupVault?.id ?? null, fallbackAppearance);
   if (launchUrl) handleTesseraUrl(launchUrl);
 });

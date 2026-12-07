@@ -1,4 +1,4 @@
-:root {
+:where(:root) {
   --surface-glass: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
 }
 

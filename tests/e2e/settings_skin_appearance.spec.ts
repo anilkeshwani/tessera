@@ -169,7 +169,7 @@ test.describe('theme cards', () => {
     const half = (key: string, mode = 'light') => page.locator(`[data-theme-key="${key}"] .cz-swatch-half[data-mode="${mode}"]`);
     const v = (key: string, name: string, mode = 'light') => half(key, mode).evaluate((el, n) => (el as HTMLElement).style.getPropertyValue(n), name);
     await expect.poll(() => v('builtin:editorial', '--sw-font')).toContain('Newsreader');
-    await expect.poll(() => v('builtin:mosaic', '--sw-font')).toContain('-apple-system');
+    await expect.poll(() => v('builtin:mosaic', '--sw-font')).toContain('Bricolage Grotesque');
     expect(await v('builtin:paper', '--sw-font')).toMatch(/serif/);
     expect(await v('', '--sw-font')).not.toContain('Newsreader');
     // Colors come from the theme's tokens: the default and Warm paper differ, light and dark differ.

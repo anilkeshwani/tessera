@@ -10,16 +10,23 @@ interface State {
 
 const DEFAULT: Rectangle = { x: 0, y: 0, width: 1280, height: 820 };
 
+export interface WindowAppearance {
+  theme: string;
+  scheme: 'light' | 'dark' | 'system';
+}
+
 /** Persists window bounds per key (a vault id, or "start") and the native appearance preference. */
 export class WindowStateStore {
   private states: Record<string, State> = {};
   private vibrancyEnabled = false;
+  private lastAppearance: WindowAppearance | undefined;
 
   constructor(private file: string) {
     try {
-      const { vibrancy, ...states } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, State> & { vibrancy?: boolean };
+      const { vibrancy, appearance, ...states } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, State> & { vibrancy?: boolean; appearance?: WindowAppearance };
       this.states = states;
       this.vibrancyEnabled = vibrancy === true;
+      if (typeof appearance?.theme === 'string' && ['light', 'dark', 'system'].includes(appearance.scheme)) this.lastAppearance = appearance;
     } catch {
       // No saved state yet.
     }
@@ -28,7 +35,7 @@ export class WindowStateStore {
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify({ ...this.states, vibrancy: this.vibrancyEnabled }));
+      fs.writeFileSync(this.file, JSON.stringify({ ...this.states, vibrancy: this.vibrancyEnabled, appearance: this.lastAppearance }));
     } catch {
       // An unwritable store must not prevent window updates.
     }
@@ -41,6 +48,16 @@ export class WindowStateStore {
   setVibrancy(on: boolean): void {
     if (this.vibrancyEnabled === on) return;
     this.vibrancyEnabled = on;
+    this.save();
+  }
+
+  get appearance(): WindowAppearance | undefined {
+    return this.lastAppearance;
+  }
+
+  setAppearance(value: WindowAppearance): void {
+    if (value.theme === this.lastAppearance?.theme && value.scheme === this.lastAppearance.scheme) return;
+    this.lastAppearance = value;
     this.save();
   }
 

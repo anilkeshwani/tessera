@@ -1,6 +1,6 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { readLastBuiltinTheme } from '@/core/skin/bootCache';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
-import { Icon } from './Icon';
 import { Button, IconButton } from './primitives/controls';
 import type { UiImpl } from './primitives/ui';
 import { TesseraMark } from './shell/Mark';
@@ -47,6 +47,10 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
   launchAt ??= performance.now();
 
   onMount(() => {
+    if (window.tesseraNative?.setWindowAppearance) {
+      const id = document.documentElement.hasAttribute('data-theme-mosaic') ? 'mosaic' : readLastBuiltinTheme(() => true) ?? 'vanilla';
+      void window.tesseraNative.setWindowAppearance(id, 'system', false).catch(console.error);
+    }
     let disposed = false;
     let stopSkin: (() => void) | undefined;
     // The skin layouts add their own markup, so their code loads only when `<html>` names one.
@@ -205,9 +209,9 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
         <Show when={vaults()?.length} fallback={
           <Show when={!vaults.loading}>
             <section class="start-empty" aria-labelledby="start-empty-title">
-              <span class="start-empty-mark"><Icon name="vault" /></span>
+              <TesseraMark class="start-empty-mark" />
               <h2 id="start-empty-title" class="start-recent-title">Your vaults</h2>
-              <p>Vaults you open appear here for quick access.</p>
+              <p>Choose Create new vault to start writing or open the demo vault to explore.</p>
             </section>
           </Show>
         }>
@@ -236,7 +240,7 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
                     <span class="start-vault-tile">{v.name.slice(0, 1).toUpperCase()}</span>
                     <span class="start-vault-text">
                       <span class="start-vault-name">{v.name}</span>
-                      <span class="start-vault-meta" title={v.location}>{v.location}</span>
+                      <span class="start-vault-meta" classList={{ 'is-path': v.locationIsPath }} title={v.location}>{v.location}</span>
                     </span>
                     <Show when={props.busy === v.id} fallback={<span class="start-vault-when">{ago(v.lastOpened)}</span>}>
                       <span class="start-vault-when is-opening" role="status">Opening…</span>

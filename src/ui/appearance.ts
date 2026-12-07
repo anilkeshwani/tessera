@@ -157,6 +157,12 @@ export function applyAppearance(settings: SettingsStore): void {
   mq.addEventListener('change', onMq);
   onCleanup(() => mq.removeEventListener('change', onMq));
 
+  if (window.tesseraNative?.setWindowAppearance) createEffect(() => {
+    const { theme, themeName, forcedMode } = settings.store.appearance;
+    const id = themeName.startsWith('builtin:') ? themeName.slice(8) : 'vanilla';
+    void window.tesseraNative?.setWindowAppearance?.(id, forcedMode ?? theme).catch(console.error);
+  });
+
   createEffect(() => {
     // A single-scheme theme (GitHub Dark Dimmed, Bearded Arc) forces its scheme, also while hovered.
     const forced = settings.themePreview() !== null ? settings.themePreviewMode() : settings.store.appearance.forcedMode;

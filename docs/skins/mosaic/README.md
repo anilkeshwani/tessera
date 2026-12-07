@@ -1,6 +1,6 @@
 # Mosaic skin
 
-Mosaic is Tessera's default theme. It pairs porcelain tiles and celadon chrome with cobalt accents. Nine folder glazes connect notes across the explorer and graph. The interface, notes and code use system fonts from first paint.
+Mosaic is Tessera's default theme. It pairs porcelain tiles and celadon chrome with cobalt accents. Nine folder glazes connect notes across the explorer and graph. Mosaic uses bundled Figtree for the interface and notes, Bricolage Grotesque for headings and JetBrains Mono for code. System fallback fonts let text paint while the local files load.
 
 To customize a copy, place this folder under `.tessera/themes/` inside a vault with a distinct folder and manifest name. Select the copy in Settings > Appearance > Theme.
 

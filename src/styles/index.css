@@ -9,4 +9,7 @@
 @import './start.css';
 @import './viewers.css';
 @import './keybindings.css';
+@import './fonts/figtree.css';
+@import './fonts/bricolage-grotesque.css';
+@import './fonts/jetbrains-mono.css';
 @import '../../docs/skins/mosaic/theme.css';

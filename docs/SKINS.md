@@ -100,7 +100,7 @@ Live preview numbers footnote references in first-reference order, including inl
 
 ## Start screen and launch
 
-The start screen uses the last effective layout and the last active built-in theme's colors and bundled fonts. Tessera stores a theme ID, validates it against the built-in catalog and loads the stylesheet from the app bundle. Vault themes and themes from `.obsidian/themes/` clear that ID and supply no start-screen colors or fonts.
+The start screen uses the last effective layout and the last active built-in theme's colors and bundled fonts. Tessera stores a theme ID and validates it against the built-in catalog. Mosaic's styles are available at first paint. Other built-in themes load their styles from the app bundle. Vault themes and themes from `.obsidian/themes/` use Vanilla colors and fonts on the start screen.
 
 The launch cache contains layout values and the built-in theme ID, with no CSS text. Themes do not paint from a CSS cache at launch. The opened vault's theme replaces the start-screen theme after loading.
 
@@ -494,7 +494,7 @@ The renderer also reads the following component-scoped tokens. `graph.css` decla
 
 ### Start screen
 
-These tokens style the selected start-screen layout. Mosaic thumbnail tiles use the explorer's folder colors through `--mosaic-glaze-1` to `--mosaic-glaze-9`, which repeat `--glaze-1` to `--glaze-9`. Root notes use `--mosaic-root-tile`.
+These tokens style the selected start-screen layout. Mosaic thumbnail tiles use the same `--glaze-1` to `--glaze-9` tokens as the explorer. Root notes use `--mosaic-root-tile`. An empty vault shows a single muted tile.
 
 Each thumbnail computes `--mosaic-columns` and `--mosaic-rows` from its tile count and writes them inline. Their root defaults of `20` and `12` are placeholders. CSS computes `--mosaic-tile` on the thumbnail to fit its frame, capped by `--mosaic-tile-max`. Use the frame dimensions and tile cap to size thumbnails.
 
@@ -633,7 +633,7 @@ Every mark on a day or week number (hover, selection, keyboard focus, today and 
 
 ## Your overrides
 
-Settings, Appearance, Layout has one row per option. "Theme default" follows the active theme and shows its current value; any other choice is your override and wins over every theme. "Reset layout to theme default" clears all overrides. The command palette has toggles for the main options, such as "Appearance: toggle margin notes". Overrides are stored in `.tessera/settings.json` under `appearance.layout` and also apply to Obsidian themes.
+Settings, Appearance, Layout has one row per option. "Theme setting" follows the active theme and shows its value in parentheses. Choosing a value overrides the setting for every theme. "Reset layout to theme settings" clears all overrides. The command palette has toggles for the main options, such as "Appearance: toggle margin notes". Overrides are stored in `.tessera/settings.json` under `appearance.layout` and also apply to Obsidian themes.
 
 ## Known limits
 

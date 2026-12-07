@@ -11,7 +11,7 @@
  * line (`--md-line`) because live preview separates blocks with blank lines, so the reading view
  * matches it when blocks are one line apart.
  */
-:root {
+:where(:root) {
   --h1-size: 1.75em;
   --h2-size: 1.4em;
   --h3-size: 1.2em;

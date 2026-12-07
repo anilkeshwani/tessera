@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, buildApp, launch, makeSmokeVault, shoot, tempDir, waitForWorkspace, type Launched } from './electron_harness';
+import { ROOT, buildApp, launch, makeSmokeVault, seedVaultTheme, shoot, tempDir, waitForWorkspace, type Launched } from './electron_harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -385,9 +385,11 @@ test.describe('vault lifecycle', () => {
     const userData = tempDir('userdata-lifecycle');
     const picked = tempDir('picked-vault');
     writeFileSync(join(picked, 'Hello.md'), '# Hello\n');
+    seedVaultTheme(picked, '');
     const parent = tempDir('create-parent');
     let l = await launch({ userData, env: { TESSERA_TEST_PICK_FOLDER: picked } });
     await l.page.waitForSelector('.start-panel', { timeout: 30_000 });
+    await expect(l.page.locator('html')).not.toHaveAttribute('data-theme-mosaic');
     await shoot(l.page, l.app, '04-start-screen');
     await l.page.getByText('Open folder as vault').click();
     await waitForWorkspace(l.page);
@@ -411,6 +413,12 @@ test.describe('vault lifecycle', () => {
     await waitForWorkspace(l.page);
     expect(existsSync(join(parent, 'Fresh vault'))).toBe(true);
     expect(await l.page.title()).toContain('Fresh vault');
+    await l.page.evaluate(async () => {
+      const { settings } = window.__tessera!;
+      settings.set('appearance', 'themeName', '');
+      await settings.flush();
+    });
+    await expect(l.page.locator('html')).not.toHaveAttribute('data-theme-mosaic');
 
     // Open the first vault in a second window.
     const firstId = await l.page.evaluate(async () => (await window.tesseraNative!.vaults.list()).find((v) => v.name !== 'Fresh vault')!.id);

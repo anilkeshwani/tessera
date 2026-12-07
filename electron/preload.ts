@@ -52,6 +52,7 @@ const api: TesseraNative = {
   openExternal: (url) => invoke('shell:open-external', url),
   setMenuKeymap: (keymap) => ipcRenderer.send('tessera:menu-keymap', keymap),
   setVibrancy: (on) => invoke('window:set-vibrancy', on),
+  setWindowAppearance: (theme, scheme, remember = true) => invoke('window:set-appearance', theme, scheme, remember),
   releaseMemory: () => webFrame.clearCache(),
   onFlushRequest: (cb) => {
     flushHandlers.add(cb);

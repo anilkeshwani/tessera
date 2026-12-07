@@ -16,8 +16,7 @@ const FolderColorSettings = lazy(() => import('./FolderColorSettings'));
 const shownKeys = (): LayoutKey[] => LAYOUT_KEYS.filter((k) => k !== 'vibrancy' || (platform.shell === 'electron' && platform.isMac));
 
 /**
- * One row per layout option. Each select offers "Default (X)", the theme's own value, and every explicit
- * value; picking the theme default removes the override, so a later theme change carries through.
+ * Picking the theme setting removes the override, so a later theme change carries through.
  */
 export function LayoutSettings(props: { c: ThemeController; app: App }) {
   const c = props.c;
@@ -31,7 +30,7 @@ export function LayoutSettings(props: { c: ThemeController; app: App }) {
           const label = LAYOUT_LABELS[key];
           const override = () => c.overrides()[key] as string | undefined;
           const options = () => [
-            { value: THEME_DEFAULT, label: `Default (${layoutValueLabel(fromTheme()[key]).toLowerCase()})` },
+            { value: THEME_DEFAULT, label: `Theme setting (${layoutValueLabel(fromTheme()[key]).toLowerCase()})` },
             ...(LAYOUT_OPTIONS[key] as readonly string[]).map((v) => ({ value: v, label: layoutValueLabel(v) })),
           ];
           return (
@@ -49,7 +48,7 @@ export function LayoutSettings(props: { c: ThemeController; app: App }) {
         </Suspense>
       </Show>
       <div class="cz-toolbar">
-        <Button icon="rotate-ccw" disabled={!hasOverrides()} onClick={() => c.resetLayout()}>Reset layout to theme default</Button>
+        <Button icon="rotate-ccw" disabled={!hasOverrides()} onClick={() => c.resetLayout()}>Reset layout to theme settings</Button>
       </div>
     </div>
   );

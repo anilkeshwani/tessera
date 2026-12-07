@@ -189,10 +189,9 @@ function projectsBase(): string {
     '      - formula.effort_days',
     '      - formula.overdue',
     '    columnSize:',
-    '      file.name: 250',
-    '      note.status: 108',
-    '      note.priority: 88',
-    '      note.due: 94',
+    '      file.name: 280',
+    '      note.status: 112',
+    '      note.priority: 112',
     '    summaries:',
     '      note.effort: hoursTotal',
     '      note.priority: Average',
@@ -244,6 +243,8 @@ created: ${today}
 ---
 
 # Start here
+
+![[tessera-mosaic.svg|120]]
 
 Tessera is a local-first Markdown knowledge base. Your notes are plain files in a folder, so you keep them, and the app reads and writes the same vault format that other Markdown editors use. This demo vault shows each feature once, with links that connect the pieces.
 
@@ -309,6 +310,8 @@ tags:
 # Welcome to Tessera
 
 A tessera is one small tile in a mosaic. A note works the same way: small by itself, and more useful once it sits next to its neighbors.
+
+![[tessera-mosaic.svg|120]]
 
 ## What you get
 

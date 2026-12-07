@@ -110,21 +110,22 @@ export interface Launched {
   logs: string[];
 }
 
+export function seedVaultTheme(vault: string, theme: string): void {
+  const dir = join(vault, '.tessera');
+  const file = join(dir, 'settings.json');
+  const settings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  if (settings.appearance?.themeName !== undefined) return;
+  mkdirSync(dir, { recursive: true });
+  settings.appearance = { ...settings.appearance, themeName: theme };
+  writeFileSync(file, JSON.stringify(settings, null, 2));
+}
+
 export async function launch(opts: { vault?: string; userData?: string; env?: Record<string, string>; themeSeed?: string | null } = {}): Promise<Launched> {
   const userData = opts.userData ?? tempDir('userdata');
   const env: Record<string, string> = { ...(process.env as Record<string, string>), ...opts.env };
   if (opts.vault) {
     env.TESSERA_TEST_VAULT = opts.vault;
-    if (opts.themeSeed !== null) {
-      const dir = join(opts.vault, '.tessera');
-      const path = join(dir, 'settings.json');
-      const settings = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
-      if (settings.appearance?.themeName === undefined) {
-        mkdirSync(dir, { recursive: true });
-        settings.appearance = { ...settings.appearance, themeName: opts.themeSeed ?? '' };
-        writeFileSync(path, JSON.stringify(settings, null, 2));
-      }
-    }
+    if (opts.themeSeed !== null) seedVaultTheme(opts.vault, opts.themeSeed ?? '');
   } else delete env.TESSERA_TEST_VAULT;
   // TESSERA_APP_BINARY points at a packaged Tessera.app/Contents/MacOS/Tessera to test the build instead of the source tree.
   const binary = process.env.TESSERA_APP_BINARY;
@@ -136,6 +137,18 @@ export async function launch(opts: { vault?: string; userData?: string; env?: Re
     if (m.type() === 'error' || m.type() === 'warning') logs.push(`${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
+  if (opts.themeSeed !== null) {
+    const theme = opts.themeSeed ?? '';
+    await app.context().addInitScript((id) => {
+      if (location.protocol !== 'app:' || location.hostname !== 'tessera') return;
+      if (localStorage.getItem('tessera:last-theme') === null && localStorage.getItem('tessera:layout:last') === null) {
+        localStorage.setItem('tessera:last-theme', JSON.stringify(id));
+      }
+    }, theme.startsWith('builtin:') ? theme.slice(8) : 'vanilla');
+    if (!new URL(page.url()).searchParams.has('vault') && await page.evaluate(() => localStorage.getItem('tessera:last-theme') === null && localStorage.getItem('tessera:layout:last') === null)) {
+      await page.reload();
+    }
+  }
   return { app, page, userData, logs };
 }
 

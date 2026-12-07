@@ -132,6 +132,9 @@ for (const skin of SKINS) {
       const cards = page.locator('.gd.is-cards');
       if (skin === 'mosaic') {
         await expect(cards).toHaveCount(1);
+        const addBackground = await cards.evaluate((el) => getComputedStyle(el).getPropertyValue('--diff-add-bg').trim());
+        const dark = await page.locator('html').evaluate((el) => el.classList.contains('theme-dark'));
+        expect(addBackground).toBe(dark ? '#17312a' : '#e3f1e8');
         await expect(page.locator('.gd-card-sep').first()).toBeVisible();
         await expect(page.locator('.gd-card-sep').first()).toContainText(/\d+ unchanged lines?/);
         const titles = await page.locator('.gd-hunk-title').allTextContents();
@@ -245,6 +248,7 @@ test.describe('vibrancy', () => {
     const { vault } = makeRepo();
     const l = await launch({ vault, env: GIT_ENV });
     await waitForWorkspace(l.page);
+    await l.page.evaluate(() => window.__tessera!.settings.set('appearance', 'theme', 'light'));
     // Record the window's setVibrancy calls in the main process; vibrancy itself cannot be judged without a screen.
     await l.app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
@@ -263,6 +267,7 @@ test.describe('vibrancy', () => {
     await set('off');
     await expect(l.page.locator('html')).not.toHaveClass(/has-vibrancy/);
     await expect.poll(() => l.app.evaluate(() => (globalThis as unknown as { __vibrancyCalls: unknown[] }).__vibrancyCalls)).toContain(null);
+    await expect.poll(() => l.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())).toBe('#efefec');
     expect(errorsOf(l), 'no console errors while toggling').toEqual([]);
     await l.app.close();
   });

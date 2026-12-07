@@ -1,10 +1,13 @@
 /* Glazes preserve folder identity; text colors meet AA across the skin surfaces. */
 .theme-light,
 .theme-dark {
+  --font-interface-default: "Figtree", "Avenir Next", -apple-system, "Helvetica Neue", sans-serif;
+  --font-text-default: "Figtree", "Avenir Next", -apple-system, "Helvetica Neue", sans-serif;
+  --font-mono-default: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-interface: var(--font-interface-default);
   --font-text: var(--font-text-default);
   --font-mono: var(--font-mono-default);
-  --font-heading: var(--font-interface-default);
+  --font-heading: "Bricolage Grotesque", "Avenir Next", -apple-system, "Helvetica Neue", sans-serif;
   --font-size-ui-xs: 11px;
   --font-size-ui-small: 12px;
   --font-size-ui: 13px;
