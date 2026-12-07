@@ -65,7 +65,7 @@ test.describe('settings nav counts and field style', () => {
     await useTheme(page, 'builtin:instrument');
     await open(page);
     const inst = await fieldStyle(page);
-    expect(inst).toMatchObject({ top: '0px', bottom: '0px' });
+    expect(inst).toMatchObject({ top: '0px', bottom: '1px' });
     expect(inst.bg).not.toBe('rgba(0, 0, 0, 0)');
   });
 

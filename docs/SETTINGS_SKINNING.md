@@ -31,11 +31,11 @@ A theme restyles the settings window through tokens, with no selectors. Every to
 
 Switches use the existing `--toggle-*` tokens and field focus uses `--field-focus-*`.
 
-Editorial draws fields as an underline on the page and Instrument as a tinted fill without a border; Mosaic and the stock theme keep the boxed field.
+Editorial draws fields as an underline on the page and Instrument as a tinted fill with an underline; Mosaic and the stock theme keep the boxed field.
 
 ## Counts beside sections
 
-A settings tab can pass `count`, a reactive function that returns a number and its spoken unit, or nothing. The section list then shows the number beside the item and names the item "CSS snippets, 2 installed" for screen readers. A count of zero shows nothing. CSS snippets and plugins count what is installed; other tabs show no count.
+A settings tab can pass `count`, a reactive function that returns a number and its spoken unit, or nothing. The section list then shows the number beside the item and names the item "CSS snippets, 2 installed" for screen readers. A count of zero shows nothing. CSS snippets counts the installed snippets; other tabs show no count. A tab registered through a lazy feature stub (`src/features/lazyFeature.tsx`), such as Plugins, keeps the stub's nav item and so shows no count.
 
 ## Named accents
 

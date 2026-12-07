@@ -28,7 +28,7 @@ export const pluginsFeature: Feature = {
     });
     managers.set(app, manager);
     const offs = [
-      app.workspace.registerSettingsTab({ id: 'plugins', title: 'Plugins', icon: 'puzzle', order: 33, section: 'options', count: () => manager.records().length ? { n: manager.records().length, unit: 'installed' } : undefined, component: lazyTab(app, () => import('./PluginsTab')) }),
+      app.workspace.registerSettingsTab({ id: 'plugins', title: 'Plugins', icon: 'puzzle', order: 33, section: 'options', component: lazyTab(app, () => import('./PluginsTab')) }),
       app.commands.register({ id: 'plugins:reload', name: 'Plugins: reload all plugins', icon: 'refresh-cw', run: async () => {
         await manager.scan();
         if (manager.pluginsEnabled()) {
