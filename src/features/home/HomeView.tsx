@@ -258,7 +258,7 @@ export function HomeView(props: { app: App; activity: ReturnType<typeof homeActi
     available(action.id, action.feature) && (!action.needsNotes || !!noteCount()) && (noteCount() ?? 0) >= (action.minNotes ?? 0) &&
     (action.feature !== 'daily-notes' || app.settings.store.periodicNotes?.daily?.enabled !== false)));
 
-  const showBookmarks = () => available('bookmarks:show', 'bookmarks') && (!gettingStarted() || bookmarkRows().length > 0);
+  const showBookmarks = () => available('bookmarks:show', 'bookmarks') && (!gettingStarted() || (noteCount() ?? 0) > 0);
   const recentStop = () => recent().find((path) => path === focused().recent) ?? recent()[0];
   const editedStop = () => (edited().find(({ path }) => path === focused().edited) ?? edited()[0])?.path;
   const bookmarkRows = createMemo(() => bookmarks().slice(0, HOME_ROWS));

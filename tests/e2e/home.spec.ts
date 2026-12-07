@@ -156,11 +156,12 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
     settings.set('features', 'random-note', true);
   });
   await expect(page.getByRole('button', { name: 'Random note', exact: true })).toBeVisible();
-  // Onboarding hides an empty Bookmarks section until something is bookmarked.
-  await expect(section(page, 'Bookmarks')).toHaveCount(0);
+  await expect(section(page, 'Bookmarks').locator('.home-empty')).toBeVisible();
   await row(page, 'Recently edited', FIELD).click();
   await expect.poll(() => activeFile(page)).toBe(FIELD);
   await page.evaluate(async () => { await window.__tessera!.commands.execute('bookmarks:bookmark-current-file'); });
+  // The re-enabled feature loads lazily, so the command can finish after execute() resolves.
+  await expect(page.getByText('Bookmarked', { exact: true })).toBeVisible();
   await closeActive(page);
   await expect(row(page, 'Bookmarks', FIELD)).toBeVisible();
   const recent = row(page, 'Recent', FIELD);
@@ -409,7 +410,7 @@ test('keeps onboarding in reach before and after the first note', async ({ app: 
       await expect(step('first-note')).toHaveClass(/is-done/);
       await expect(step('second-note')).not.toHaveClass(/is-done/);
       await expect(step('second-note')).toContainText('Rename "Untitled"');
-      await expect(section(page, 'Bookmarks')).toHaveCount(0);
+      await expect(section(page, 'Bookmarks').locator('.home-empty')).toBeVisible();
       await linkNotes.click();
       await expect(page.getByRole('dialog', { name: 'Link two notes' })).toBeVisible();
       await page.keyboard.press('Escape');
