@@ -1,0 +1,535 @@
+/**
+ * One remote vault (or a browse session) on one host: spawns `ssh`, runs the bootstrap, speaks the
+ * protocol, reconnects with backoff and restarts watch subscriptions. Node-only; no `electron`.
+ */
+import { spawn as nodeSpawn } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
+import type { DirEntry, FileStat, FsEvent } from '../../src/core/fs/VaultFS';
+import type { GitErrorInfo } from '../../src/platform/gitNative';
+import { GitError } from '../git/errors';
+import { BootstrapError, buildRemoteCommand, buildSshArgs, loadBundle, readPreamble, validateHost, validateNodePath, type Bundle } from './bootstrap';
+import {
+  compatible,
+  DEAD_AFTER_MS,
+  DEFAULT_RESPONSE_LIMIT,
+  ErrorCode,
+  FEATURES,
+  isIncompressible,
+  LIST_RESPONSE_LIMIT,
+  Method,
+  MIN_PROTOCOL,
+  PING_INTERVAL_MS,
+  PROTOCOL,
+  READ_BINARY_LIMIT,
+  READ_TEXT_LIMIT,
+  RECONNECT_BACKOFF_MS,
+  RemoteError,
+  type ClientHello,
+  type GitMethod,
+  type ListDirsResult,
+  type ReadStreamHeader,
+  type ServerHello,
+  type ServerInfo,
+  type SessionOptions,
+  type StatMatch,
+  type TextRead,
+  type WatchStatusInfo,
+  type WriteResult,
+} from './protocol';
+import { Peer, type RequestOptions, type Response } from './rpc';
+
+/** What the connection needs from a spawned `ssh` (a `ChildProcess` fits). */
+export interface SpawnedProcess {
+  stdin: Writable | null;
+  stdout: Readable | null;
+  stderr: Readable | null;
+  kill(signal?: NodeJS.Signals | number): boolean;
+  on(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+  on(event: 'error', listener: (err: Error) => void): unknown;
+}
+
+export type SpawnFn = (command: string, args: string[]) => SpawnedProcess;
+
+export type ConnectionState = 'connecting' | 'connected' | 'offline' | 'failed';
+
+export type StartErrorKind = 'auth' | 'host-key' | 'dns' | 'timeout' | 'refused' | 'ssh-missing' | 'node-missing' | 'node-too-old' | 'install' | 'protocol' | 'vault' | 'unknown';
+
+/** A failed start: `kind` for the dialog, a plain `message`, and ssh's stderr verbatim. */
+export class RemoteStartError extends Error {
+  constructor(
+    readonly kind: StartErrorKind,
+    message: string,
+    readonly stderr: string,
+    readonly exitCode: number | null = null,
+  ) {
+    super(message);
+    this.name = 'RemoteStartError';
+  }
+}
+
+export interface RemoteConnectionOptions {
+  /** SSH host, `user@host` or config alias. */
+  host: string;
+  /** Absolute vault folder on the server, or null for browse mode. */
+  root: string | null;
+  /** The built `tessera-server.mjs`; see `defaultBundlePath`. */
+  bundlePath: string;
+  appVersion: string;
+  /** Explicit node on the server, tried before the mise shim and PATH. */
+  nodePath?: string;
+  sshPath?: string;
+  spawn?: SpawnFn;
+  pingIntervalMs?: number;
+  deadAfterMs?: number;
+  backoffMs?: number[];
+  /** Whole start-up, from spawn to hello reply. */
+  connectTimeoutMs?: number;
+  session?: SessionOptions;
+  log?(message: string): void;
+}
+
+export interface CallOptions {
+  payload?: Uint8Array;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  stream?: boolean;
+  maxBytes?: number;
+  compress?: boolean;
+}
+
+export interface ReadStreamResult extends ReadStreamHeader {
+  /** Chunks with backpressure; `break` or the signal stops the server. */
+  chunks: AsyncIterable<Uint8Array>;
+  cancel(): void;
+}
+
+const STDERR_LINES = 50;
+const CONNECT_TIMEOUT_MS = 60_000;
+const GIT_RESPONSE_LIMIT = 64 * 1024 * 1024;
+
+const defaultSpawn: SpawnFn = (command, args) => nodeSpawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+
+/** Maps ssh's exit and stderr, or the bootstrap's error line, to a start error. */
+export function classifyStartFailure(e: unknown, stderr: string, exitCode: number | null): RemoteStartError {
+  if (e instanceof RemoteStartError) return e;
+  const mk = (kind: StartErrorKind, msg: string) => new RemoteStartError(kind, msg, stderr, exitCode);
+  if ((e as NodeJS.ErrnoException)?.code === 'ENOENT' && (e as NodeJS.ErrnoException).syscall?.startsWith('spawn')) return mk('ssh-missing', 'The ssh program was not found on this computer.');
+  if (e instanceof BootstrapError) {
+    if (e.kind === 'node-missing') return mk('node-missing', 'Node 20 or newer is required on the server, and no node was found there.');
+    if (e.kind === 'node-too-old') return mk('node-too-old', `Node 20 or newer is required on the server; it has ${e.detail || 'an older version'}.`);
+    if (e.kind !== 'exited') return mk('install', `Installing the Tessera server failed (${e.kind}${e.detail ? `: ${e.detail}` : ''}).`);
+  }
+  if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|No \S+ host key is known/i.test(stderr)) return mk('host-key', 'The server host key is unknown or has changed. Connect once from a terminal to accept the host key.');
+  if (/Permission denied/i.test(stderr)) return mk('auth', 'The server refused the SSH login. Tessera logs in with keys only and never prompts: add your key to the SSH agent, or log in once from a terminal with ControlMaster set.');
+  if (/Could not resolve hostname|Name or service not known|nodename nor servname/i.test(stderr)) return mk('dns', 'The host name could not be resolved.');
+  if (/timed out/i.test(stderr)) return mk('timeout', 'The connection to the server timed out.');
+  if (/Connection refused/i.test(stderr)) return mk('refused', 'The server refused the connection.');
+  if (e instanceof RemoteError && e.code === ErrorCode.ETIMEDOUT) return mk('timeout', `Starting the server timed out: ${e.message}`);
+  return mk('unknown', `Could not start the Tessera server${exitCode !== null ? ` (ssh exited with ${exitCode})` : ''}: ${(e as Error)?.message ?? String(e)}`);
+}
+
+export class RemoteConnection {
+  state: ConnectionState = 'offline';
+  /** The reason for the last failed start or reconnect attempt. */
+  lastError: RemoteStartError | null = null;
+  serverHello: ServerHello | null = null;
+  private peer: Peer | null = null;
+  private child: SpawnedProcess | null = null;
+  private bundle: Promise<Bundle> | null = null;
+  private stderr: string[] = [];
+  private closed = false;
+  private attempts = 0;
+  private retryTimer: NodeJS.Timeout | null = null;
+  private attempting: Promise<void> | null = null;
+  private stateSubs = new Set<(s: ConnectionState) => void>();
+  private reconnectSubs = new Set<() => void>();
+  private fsSubs = new Set<(events: FsEvent[]) => void>();
+  private gitSubs = new Set<() => void>();
+  private watchSubs = new Set<(s: WatchStatusInfo) => void>();
+  private readonly spawnFn: SpawnFn;
+
+  constructor(private o: RemoteConnectionOptions) {
+    validateHost(o.host);
+    if (o.nodePath !== undefined) validateNodePath(o.nodePath);
+    if (o.root !== null && (typeof o.root !== 'string' || !o.root.startsWith('/'))) throw new Error('EINVAL: the vault root must be an absolute path or null');
+    this.spawnFn = o.spawn ?? defaultSpawn;
+  }
+
+  // ---- lifecycle -----------------------------------------------------------------------------
+
+  /** First connection. Rejects with a `RemoteStartError` and leaves the state 'failed'. */
+  async open(): Promise<void> {
+    if (this.closed) throw new RemoteError(ErrorCode.EDISCONNECTED, 'connection closed');
+    this.setState('connecting');
+    try {
+      await this.attempt();
+      this.setState('connected');
+    } catch (e) {
+      this.lastError = e as RemoteStartError;
+      this.setState('failed');
+      throw e;
+    }
+  }
+
+  /** For wake and network-change events: retries at once when down, pings at once when up. */
+  reconnectNow(): void {
+    if (this.closed) return;
+    if (this.state === 'connected') return this.peer?.pingNow();
+    if (this.attempting) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.attempts = 0;
+    this.retry();
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const p = this.peer;
+    this.peer = null;
+    p?.close();
+    this.killChild();
+    this.setState('offline');
+  }
+
+  /** The last lines ssh and the bootstrap wrote to stderr. */
+  stderrLines(): string[] {
+    return [...this.stderr];
+  }
+
+  onState(cb: (s: ConnectionState) => void): () => void {
+    this.stateSubs.add(cb);
+    return () => this.stateSubs.delete(cb);
+  }
+
+  /** After a reconnect: the caller should list the vault again and replay pending writes. */
+  onReconnected(cb: () => void): () => void {
+    this.reconnectSubs.add(cb);
+    return () => this.reconnectSubs.delete(cb);
+  }
+
+  /** File events; the first subscriber starts the server's watcher, the last one stops it. */
+  onFsEvents(cb: (events: FsEvent[]) => void): () => void {
+    this.fsSubs.add(cb);
+    if (this.fsSubs.size === 1) void this.quiet(Method.WatchStart);
+    return () => {
+      if (this.fsSubs.delete(cb) && this.fsSubs.size === 0) void this.quiet(Method.WatchStop);
+    };
+  }
+
+  onGitChange(cb: () => void): () => void {
+    this.gitSubs.add(cb);
+    if (this.gitSubs.size === 1) void this.quiet(Method.GitWatch);
+    return () => {
+      if (this.gitSubs.delete(cb) && this.gitSubs.size === 0) void this.quiet(Method.GitUnwatch);
+    };
+  }
+
+  onWatchStatus(cb: (s: WatchStatusInfo) => void): () => void {
+    this.watchSubs.add(cb);
+    return () => this.watchSubs.delete(cb);
+  }
+
+  // ---- calls ---------------------------------------------------------------------------------
+
+  /** Rejects at once with `EDISCONNECTED` unless connected. */
+  call(method: string, args?: unknown, options: CallOptions = {}): Promise<Response> {
+    const p = this.peer;
+    if (!p || this.state !== 'connected') return Promise.reject(new RemoteError(ErrorCode.EDISCONNECTED, `not connected to ${this.o.host}`));
+    const opts: RequestOptions = { ...options, maxBytes: options.maxBytes ?? DEFAULT_RESPONSE_LIMIT };
+    return p.request(method, args, opts);
+  }
+
+  async serverInfo(): Promise<ServerInfo> {
+    return (await this.call(Method.ServerInfo)).value as ServerInfo;
+  }
+
+  /** Browse mode only: folder names in an absolute folder, or the home folder for ''. */
+  async listDirs(path = ''): Promise<ListDirsResult> {
+    return (await this.call(Method.ListDirs, { path })).value as ListDirsResult;
+  }
+
+  async listAll(): Promise<DirEntry[]> {
+    return (await this.call(Method.ListAll, {}, { maxBytes: LIST_RESPONSE_LIMIT })).value as DirEntry[];
+  }
+
+  async list(folder: string): Promise<DirEntry[]> {
+    return (await this.call(Method.List, { path: folder }, { maxBytes: LIST_RESPONSE_LIMIT })).value as DirEntry[];
+  }
+
+  async stat(path: string): Promise<FileStat | null> {
+    return (await this.call(Method.Stat, { path })).value as FileStat | null;
+  }
+
+  async readText(path: string): Promise<TextRead> {
+    const r = await this.call(Method.ReadText, { path }, { maxBytes: READ_TEXT_LIMIT });
+    return { text: r.payload.toString('utf8'), stat: (r.value as { stat: FileStat }).stat };
+  }
+
+  /** A missing or unreadable file yields null. Callers batch paths (about 250 per call). */
+  async readTextMany(paths: string[]): Promise<(TextRead | null)[]> {
+    return (await this.call(Method.ReadTextMany, { paths }, { maxBytes: READ_TEXT_LIMIT })).value as (TextRead | null)[];
+  }
+
+  /** The whole file, up to `READ_BINARY_LIMIT`; larger files go through `readStream`. */
+  async readBinary(path: string, signal?: AbortSignal): Promise<Uint8Array> {
+    return (await this.call(Method.ReadStream, { path }, { maxBytes: READ_BINARY_LIMIT, signal })).payload;
+  }
+
+  /** `end` is inclusive, as in an HTTP range. */
+  async readStream(path: string, range: { start?: number; end?: number; signal?: AbortSignal } = {}): Promise<ReadStreamResult> {
+    const r = await this.call(Method.ReadStream, { path, start: range.start, end: range.end }, { stream: true, signal: range.signal });
+    const header = r.value as ReadStreamHeader;
+    const s = r.stream;
+    if (!s) {
+      const payload = r.payload;
+      return { ...header, chunks: (async function* () { if (payload.length) yield payload; })(), cancel: () => {} };
+    }
+    range.signal?.addEventListener('abort', () => s.cancel(), { once: true });
+    return { ...header, chunks: s, cancel: () => s.cancel() };
+  }
+
+  /**
+   * Atomic write. With `ifMatch` the server refuses (`ECONFLICT`) when the file changed since it was
+   * read; writing bytes the file already holds succeeds without a write, so a retry is safe.
+   */
+  async write(path: string, data: string | Uint8Array, opts: { ifMatch?: StatMatch | null; signal?: AbortSignal } = {}): Promise<WriteResult> {
+    const payload = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+    const r = await this.call(Method.Write, { path, ifMatch: opts.ifMatch ?? undefined }, { payload, signal: opts.signal, compress: !isIncompressible(path) });
+    return r.value as WriteResult;
+  }
+
+  async mkdir(path: string): Promise<void> {
+    await this.call(Method.Mkdir, { path });
+  }
+
+  async rename(from: string, to: string): Promise<void> {
+    await this.call(Method.Rename, { from, to });
+  }
+
+  async remove(path: string): Promise<void> {
+    await this.call(Method.Remove, { path });
+  }
+
+  /** A full reconcile scan; resolves after its events were delivered. */
+  async rescan(): Promise<void> {
+    await this.call(Method.Rescan, {}, { timeoutMs: 120_000 });
+  }
+
+  /**
+   * One `NativeGit` method, without the vault id. Git failures reject like the local path does: an
+   * `Error` whose message is the JSON of a `GitErrorInfo`. Transport failures stay `RemoteError`.
+   */
+  async git<T = unknown>(method: GitMethod, args: unknown[] = [], opts: { signal?: AbortSignal } = {}): Promise<T> {
+    try {
+      return (await this.call(Method.GitCall, { method, args }, { signal: opts.signal, maxBytes: GIT_RESPONSE_LIMIT })).value as T;
+    } catch (e) {
+      if (e instanceof RemoteError && e.code === ErrorCode.EGIT && e.data && typeof e.data === 'object') {
+        const info = e.data as GitErrorInfo;
+        throw new GitError(info.code, info.message, info.detail);
+      }
+      throw e;
+    }
+  }
+
+  // ---- internals -----------------------------------------------------------------------------
+
+  private setState(s: ConnectionState): void {
+    if (this.state === s) return;
+    this.state = s;
+    for (const cb of [...this.stateSubs]) cb(s);
+  }
+
+  private log(msg: string): void {
+    this.o.log?.(msg);
+  }
+
+  private async quiet(method: string): Promise<void> {
+    if (this.state !== 'connected') return;
+    try {
+      const r = await this.call(method);
+      if (method === Method.WatchStart && r.value) this.dispatch({ watch: r.value });
+    } catch (e) {
+      this.log(`${method} failed: ${(e as Error).message}`);
+    }
+  }
+
+  private killChild(): void {
+    const c = this.child;
+    this.child = null;
+    if (!c) return;
+    try {
+      c.stdin?.end();
+      c.kill('SIGTERM');
+    } catch {
+      // Already gone.
+    }
+  }
+
+  private pushStderr(text: string): void {
+    const lines = text.split(/\r?\n/);
+    if (this.stderr.length && lines.length) this.stderr[this.stderr.length - 1] += lines.shift();
+    this.stderr.push(...lines);
+    if (this.stderr.length > STDERR_LINES) this.stderr.splice(0, this.stderr.length - STDERR_LINES);
+  }
+
+  private dispatch(v: unknown): void {
+    const ev = v as Record<string, unknown> | null;
+    if (!ev || typeof ev !== 'object') return this.log('ignored a malformed event');
+    if (Array.isArray(ev.events)) {
+      const events = ev.events as FsEvent[];
+      for (const cb of [...this.fsSubs]) cb(events);
+    } else if (ev.git === 'changed') {
+      for (const cb of [...this.gitSubs]) cb();
+    } else if (ev.watch && typeof ev.watch === 'object') {
+      const s = ev.watch as WatchStatusInfo;
+      for (const cb of [...this.watchSubs]) cb(s);
+    } else this.log(`ignored an unknown event: ${Object.keys(ev).join(',')}`);
+  }
+
+  /** One spawn, bootstrap and handshake. A protocol mismatch reinstalls once, then fails. */
+  private async attempt(reinstall = false): Promise<void> {
+    const bundle = await (this.bundle ??= loadBundle(this.o.bundlePath));
+    this.stderr = [];
+    const command = buildRemoteCommand({ bundleHash: bundle.hash, bundleSize: bundle.data.length, nodePath: this.o.nodePath, reinstall });
+    let exitCode: number | null = null;
+    let spawnError: Error | null = null;
+    let exited!: () => void;
+    const exitedP = new Promise<void>((r) => (exited = r));
+    const child = this.spawnFn(this.o.sshPath ?? 'ssh', buildSshArgs(this.o.host, command));
+    this.child = child;
+    child.on('error', (e) => {
+      spawnError = e;
+      exited();
+    });
+    child.on('exit', (code) => {
+      exitCode = code;
+      exited();
+    });
+    child.stderr?.on('data', (b: Buffer) => this.pushStderr(b.toString('utf8')));
+    child.stdin?.on('error', () => {});
+    const fail = async (e: unknown): Promise<never> => {
+      // A moment for ssh to exit, so its code and last stderr lines inform the classification.
+      await Promise.race([exitedP, new Promise((r) => setTimeout(r, 1000).unref())]);
+      if (this.child === child) this.killChild();
+      throw classifyStartFailure(spawnError ?? e, this.stderr.join('\n').trim(), exitCode);
+    };
+    const timeoutMs = this.o.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+    let timer: NodeJS.Timeout | null = null;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new RemoteError(ErrorCode.ETIMEDOUT, `no answer within ${timeoutMs} ms`)), timeoutMs);
+      timer.unref?.();
+    });
+    try {
+      if (!child.stdout || !child.stdin) throw new Error('spawned process has no pipes');
+      const failed = exitedP.then(() => {
+        throw spawnError ?? new BootstrapError('exited');
+      });
+      failed.catch(() => {});
+      const rest = await Promise.race([readPreamble(child.stdout, child.stdin, bundle), timeout, failed]);
+      if (this.closed) throw new RemoteError(ErrorCode.EDISCONNECTED, 'closed during start-up');
+      const peer = new Peer({
+        side: 'client',
+        input: child.stdout,
+        output: child.stdin,
+        initialData: rest,
+        pingIntervalMs: this.o.pingIntervalMs ?? PING_INTERVAL_MS,
+        deadAfterMs: this.o.deadAfterMs ?? DEAD_AFTER_MS,
+        onEvent: (v) => this.dispatch(v),
+        onClose: (err) => this.lost(peer, err),
+      });
+      child.stdout.resume();
+      const hello: ClientHello = {
+        protocol: PROTOCOL,
+        minProtocol: MIN_PROTOCOL,
+        appVersion: this.o.appVersion,
+        bundleHash: bundle.hash,
+        features: [...FEATURES],
+        root: this.o.root,
+        options: this.o.session,
+      };
+      let reply: ServerHello;
+      try {
+        reply = (await Promise.race([peer.hello(hello), timeout])) as ServerHello;
+      } catch (e) {
+        peer.close();
+        if (e instanceof RemoteError && e.code !== ErrorCode.EDISCONNECTED && e.code !== ErrorCode.ETIMEDOUT) {
+          this.killChild();
+          throw new RemoteStartError('vault', e.message, this.stderr.join('\n').trim());
+        }
+        throw e;
+      }
+      if (!reply || typeof reply.protocol !== 'number' || typeof reply.minProtocol !== 'number' || !compatible(hello, reply)) {
+        peer.close();
+        this.killChild();
+        const theirs = `${reply?.protocol}`;
+        if (!reinstall) {
+          this.log(`server speaks protocol ${theirs}; reinstalling the bundle`);
+          return await this.attempt(true);
+        }
+        throw new RemoteStartError('protocol', `The server speaks protocol ${theirs} but this app speaks ${PROTOCOL}, even after reinstalling the server. Update Tessera on this computer or remove the server state folder on the host.`, this.stderr.join('\n').trim());
+      }
+      if (this.closed) {
+        peer.close();
+        throw new RemoteError(ErrorCode.EDISCONNECTED, 'closed during start-up');
+      }
+      this.serverHello = reply;
+      this.peer = peer;
+      this.lastError = null;
+    } catch (e) {
+      if (e instanceof RemoteStartError) throw e;
+      return fail(e);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private lost(peer: Peer, err: RemoteError): void {
+    if (this.peer !== peer) return;
+    this.peer = null;
+    this.log(`connection lost: ${err.message}`);
+    this.killChild();
+    if (this.closed) return;
+    this.setState('offline');
+    this.scheduleRetry();
+  }
+
+  private scheduleRetry(): void {
+    if (this.closed || this.retryTimer || this.attempting) return;
+    const backoff = this.o.backoffMs ?? RECONNECT_BACKOFF_MS;
+    const delay = backoff[Math.min(this.attempts, backoff.length - 1)];
+    this.attempts++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.retry();
+    }, delay);
+    this.retryTimer.unref?.();
+  }
+
+  private retry(): void {
+    if (this.closed || this.attempting) return;
+    this.attempting = this.attempt()
+      .then(
+        () => {
+          this.attempting = null;
+          if (this.closed) return;
+          this.attempts = 0;
+          this.setState('connected');
+          if (this.fsSubs.size) void this.quiet(Method.WatchStart);
+          if (this.gitSubs.size) void this.quiet(Method.GitWatch);
+          for (const cb of [...this.reconnectSubs]) cb();
+        },
+        (e: RemoteStartError) => {
+          this.attempting = null;
+          this.lastError = e;
+          this.log(`reconnect failed: ${e.message}`);
+          if (this.closed) return;
+          if (e.kind === 'protocol' || e.kind === 'vault') return this.setState('failed');
+          if (this.state !== 'offline') this.setState('offline');
+          this.scheduleRetry();
+        },
+      );
+  }
+}
