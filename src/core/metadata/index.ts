@@ -462,7 +462,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
             okTexts.push(t);
           }
         });
-        this.deliverText(ok.map((f, k) => ({ path: f.path, text: okTexts[k] })).filter((t) => !isCanvas(t.path)));
+        this.deliverText(ok.map((f, k) => ({ path: f.path, text: okTexts[k] })));
         const caches = await this.pool!.parse(ok.map((f, k) => forParse(f.path, okTexts[k])));
         if (this.disposed) return;
         ok.forEach((f, k) => {
@@ -676,7 +676,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       const texts = await this.vault.fs.readTextMany(paths);
       const ok: number[] = [];
       for (let i = 0; i < paths.length; i++) if (texts[i] !== null) ok.push(i);
-      this.deliverText(ok.filter((i) => !isCanvas(paths[i])).map((i) => ({ path: paths[i], text: texts[i]! })));
+      this.deliverText(ok.map((i) => ({ path: paths[i], text: texts[i]! })));
       const caches = await this.pool!.parse(ok.map((i) => forParse(paths[i], texts[i]!)));
       if (this.disposed) return;
       ok.forEach((i, k) => {
