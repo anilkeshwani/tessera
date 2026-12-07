@@ -16,6 +16,7 @@ const CASES: [string, string][] = [
   ['wikilink with alias', 'Some [[Other note|alias]] text MARK'],
   ['markdown link', 'Some [label](https://example.com) text MARK'],
   ['heading', '## Heading MARK'],
+  ['level 6 heading', '###### Small MARK'],
   ['highlight', 'Some ==marked== text MARK'],
   ['strikethrough', 'Some ~~struck~~ text MARK'],
   ['tag', 'Some #tagged text MARK'],
@@ -75,7 +76,7 @@ test('revealing syntax under the cursor keeps text in place', async ({ app: page
     const before = await measure(page, lineNo, parked);
     const inside = lineFrom + text.search(/[*`[=~#]/) + 2;
     const after = await measure(page, lineNo, inside);
-    if (name === 'heading') headingAt = [lineNo, inside];
+    if (name === 'level 6 heading') headingAt = [lineNo, inside];
     rows.push({
       name,
       dx: Math.round((after.mark.x - before.mark.x) * 10) / 10,
@@ -84,8 +85,10 @@ test('revealing syntax under the cursor keeps text in place', async ({ app: page
     });
   }
   console.log('live preview shift (px)\n' + rows.map((r) => `${r.name}: dx=${r.dx} dy=${r.dy} nextDy=${r.nextDy}`).join('\n'));
-  expect.soft(rows.find((r) => r.name === 'heading')!.dx, 'heading text moves sideways').toBeLessThanOrEqual(0.5);
+  expect.soft(Math.max(...rows.filter((r) => r.name.includes('heading')).map((r) => Math.abs(r.dx))), 'heading text moves sideways').toBeLessThanOrEqual(0.5);
   // The hanging heading marks must stay inside the scroller, left of the text column.
+  await page.evaluate(() => window.__tessera!.settings.set('appearance', 'readableLineLength', false));
+  await page.waitForTimeout(300);
   await measure(page, ...headingAt);
   const heading = await page.evaluate(() => {
     const hang = document.querySelector('.md-view .lp-heading-hang')!.getBoundingClientRect();

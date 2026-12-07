@@ -15,6 +15,7 @@ Desktop project, 1440 by 900 viewport, default theme. `dx` is the horizontal shi
 | Wikilink with alias | 104.8 | 104.8 | 0 | 0 |
 | Markdown link | 170.6 | 170.6 | 0 | 0 |
 | Heading | 19.3 | 0 | 0 | 0 |
+| Level 6 heading | not measured | 0 | 0 | 0 |
 | Highlight | 39.1 | 39.1 | 0 | 0 |
 | Strikethrough | 39.1 | 39.1 | 0 | 0 |
 | Tag | 0 | 0 | 0 | 0 |
@@ -24,7 +25,7 @@ No construct moves text vertically. The spec fails if any vertical shift exceeds
 
 ## Headings
 
-When the cursor is on a heading line, the leading `#` marks and the space after them hang in the left padding of the line (`lp-heading-hang` in `src/editor/live/inline.ts`). The heading text stays where it was. Headings indented with spaces keep their marks inline.
+When the cursor is on a heading line, the leading `#` marks and the space after them hang in the left padding of the line (`lp-heading-hang` in `src/editor/live/inline.ts`). The heading text stays where it was. Headings indented with spaces and headings with no text yet keep their marks inline, so an empty heading line keeps its height. While the cursor is inside the marks, the caret sits in the margin. The spec checks that level 6 marks stay inside the scroller with readable line length off; in a pane with less left padding (a narrow pane, mobile or an embedded editor) the marks can be cut off, which is not verified.
 
 ## Inline constructs
 
@@ -32,4 +33,4 @@ Inline constructs shift later text by the width of the revealed syntax. Reveal i
 
 ## Fenced code in list items
 
-A fenced code block indented under a list item renders as a code block with syntax highlighting and fence lines. The code block background starts at the line edge, left of the list item text, and the two-space list indent shows inside the block.
+A fenced code block indented under a list item renders as a code block with syntax highlighting and fence lines. Indentation is wrong and not fixed: the code block background starts at the line edge (556.7 px in the spec's layout), left of the list item text (572.9 px), and the two-space list indent shows inside the block.

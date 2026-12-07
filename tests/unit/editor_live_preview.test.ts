@@ -67,6 +67,8 @@ describe('live preview inline decorations', () => {
     expect(inline(d, 4)).toContainEqual({ from: 0, to: 3, kind: 'mark:lp-heading-hang' });
     expect(kinds(inline(d, d.length))).not.toContain('mark:lp-heading-hang');
     expect(kinds(inline('  ## Title\n\nbody', 5))).not.toContain('mark:lp-heading-hang');
+    expect(kinds(inline('#\n\nbody', 1))).not.toContain('mark:lp-heading-hang');
+    expect(kinds(inline('## \n\nbody', 3))).not.toContain('mark:lp-heading-hang');
   });
   it('shows wikilink alias and marks unresolved links', () => {
     const d = 'See [[Missing|the alias]] here\n\nx';
