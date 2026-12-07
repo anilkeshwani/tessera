@@ -3,7 +3,7 @@ import type { App } from '@/core/app';
 import type { FileCache } from '@/core/metadata/types';
 import { EmptyState, FilterBox, PaneToolbar, SectionHeader, useMetadataVersion } from '../shared/common';
 import { VarList } from '../shared/VarList';
-import { bucketTask, dayKey, parseTaskDates, toggleTaskLine, setTaskDue, type TaskBucket, type TaskDateKind } from './taskParser';
+import { bucketTask, dayKey, displayTaskText, parseTaskDates, toggleTaskLine, setTaskDue, type TaskBucket, type TaskDateKind } from './taskParser';
 import { doneStamp, rewriteTaskLine, taskSettings } from './taskActions';
 import './tasks.css';
 
@@ -13,6 +13,7 @@ interface Row {
   status: string;
   done: boolean;
   text: string;
+  label: string;
   dates: Partial<Record<TaskDateKind, string>>;
 }
 type Item = { kind: 'head'; id: string; title: string; count: number; open: boolean } | { kind: 'task'; row: Row };
@@ -29,9 +30,11 @@ function rowsOf(app: App, path: string): Row[] {
   if (!p || p.tasks.length === 0) return [];
   let rows = perFile.get(p);
   if (!rows) {
+    // Empty tasks (template placeholders such as `- [ ] `) would render as blank rows.
     rows = p.tasks.map((t) => ({
-      path, line: t.pos.line, status: t.status, done: DONE.has(t.status), text: t.text, dates: parseTaskDates(t.text),
-    }));
+      path, line: t.pos.line, status: t.status, done: DONE.has(t.status), text: t.text,
+      label: displayTaskText(t.text), dates: parseTaskDates(t.text),
+    })).filter((r) => r.label !== '');
     perFile.set(p, rows);
   }
   return rows;
@@ -117,7 +120,7 @@ function TaskRow(props: { app: App; row: Row; onOpen: (r: Row) => void }) {
     <div class="tasks-row" classList={{ 'is-done': r.done }} data-path={r.path} data-line={r.line}>
       <input type="checkbox" class="tasks-check" checked={r.done} aria-label={r.done ? 'Mark not done' : 'Mark done'}
         onChange={() => void rewriteTaskLine(props.app, r.path, r.line, r, (l) => toggleTaskLine(l, doneStamp(props.app)))} />
-      <button type="button" class="tasks-text" onClick={() => props.onOpen(r)}>{r.text}</button>
+      <button type="button" class="tasks-text" onClick={() => props.onOpen(r)}>{r.label}</button>
       <input type="date" class="tasks-due" aria-label="Due date" value={r.dates.due ?? ''}
         onChange={(e) => {
           const value = e.currentTarget.value || null;

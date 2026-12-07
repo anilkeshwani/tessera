@@ -56,6 +56,15 @@ export function parseTaskDates(text: string): Partial<Record<TaskDateKind, strin
   return dates;
 }
 
+/** Task text without date markers (emoji dates and `[due:: …]` style fields), for display. */
+export function displayTaskText(text: string): string {
+  return text
+    .replace(/(?:\u{1F4C5}|⏳|\u{1F6EB}|✅)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu, '')
+    .replace(/[[(]\s*(?:due|scheduled|start|completion|done)\s*::\s*[^\])]*[\])]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function parseTaskLine(lineText: string): { indent: number; status: string; text: string } | null {
   const m = TASK_RE.exec(lineText);
   if (!m) return null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bucketTask, dayKey, isValidDate, parseTasks, setTaskDue, toggleTaskLine,
+  bucketTask, dayKey, displayTaskText, isValidDate, parseTasks, setTaskDue, toggleTaskLine,
 } from '../../src/features/panes/tasks/taskParser';
 
 describe('parseTasks', () => {
@@ -89,5 +89,18 @@ describe('line rewrites', () => {
     expect(setTaskDue('- [ ] pay [due:: 2026-12-01]', '2026-12-31')).toBe('- [ ] pay [due:: 2026-12-31]');
     expect(setTaskDue('- [ ] pay [due:: 2026-12-01]', null)).toBe('- [ ] pay');
     expect(setTaskDue('- [ ] pay \u{1F4C5} 2026-12-01', null)).toBe('- [ ] pay');
+  });
+});
+
+describe('displayTaskText', () => {
+  it('strips emoji dates and date fields', () => {
+    expect(displayTaskText('Pay rent \u{1F4C5} 2026-11-27')).toBe('Pay rent');
+    expect(displayTaskText('Buy milk [due:: 2026-12-01] now')).toBe('Buy milk now');
+    expect(displayTaskText('Call (scheduled:: 2026-12-01) ✅ 2026-12-02')).toBe('Call');
+    expect(displayTaskText('Keep [[link]] and #tag')).toBe('Keep [[link]] and #tag');
+  });
+  it('is empty for blank and date-only tasks, which the pane skips', () => {
+    expect(displayTaskText('')).toBe('');
+    expect(displayTaskText('  \u{1F4C5} 2026-11-27 ')).toBe('');
   });
 });
