@@ -596,7 +596,12 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
       const step = e.shiftKey ? GRID * 5 : c.snap() ? GRID : 1;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] ?? [0, 0];
       c.nudge(d[0], d[1]);
-    } else handled = false;
+    }
+    // The zoom commands bind US-layout codes; this follows the typed character on other layouts
+    // and the numpad. The window-level dispatcher runs first and prevents default when it zooms.
+    else if (!mod && !e.altKey && !e.defaultPrevented && (e.key === '+' || e.key === '=')) zoomBy(1.25);
+    else if (!mod && !e.altKey && !e.defaultPrevented && e.key === '-') zoomBy(0.8);
+    else handled = false;
     if (handled) {
       e.preventDefault();
       e.stopPropagation();
