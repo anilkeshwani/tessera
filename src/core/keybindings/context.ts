@@ -45,7 +45,8 @@ export function createContext(os: OS, target: Element | null, hooks: ContextHook
     const free = !editable;
     f.explorerFocus = free && !!el?.closest('.fx');
     f.graphFocus = free && (leafType === 'graph' || leafType === 'localgraph');
-    f.canvasFocus = free && leafType === 'canvas';
+    // A database card's side peek floats over the canvas tab; its keys are its own.
+    f.canvasFocus = free && leafType === 'canvas' && !el?.closest('.db-peek');
     f.basesFocus = free && leafType === 'base';
     return f;
   };

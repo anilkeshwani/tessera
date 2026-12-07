@@ -293,6 +293,31 @@ test.describe('database row open actions', () => {
     await expect.poll(() => contextFile(page)).toBe('Notes/Review.md');
   });
 
+  test('a peek opened from a database card on a canvas closes with its button and with Escape', async ({ app: page }) => {
+    await setup(page);
+    const canvas = { nodes: [{ id: 'db', type: 'file', file: 'Tracker/Tracker.base', x: 0, y: 0, width: 640, height: 420 }], edges: [] };
+    await seed(page, { 'Notes/Map.canvas': JSON.stringify(canvas) });
+    await openFile(page, 'Notes/Map.canvas');
+    const name = page.locator('.cv-node .db-root .db-tr', { hasText: 'Rooftop garden' }).locator('.bs-filename');
+    await expect(name).toHaveCount(1, { timeout: 20_000 });
+    const openPeek = async () => {
+      await name.click();
+      if (!(await peek(page).count())) await name.click();
+      await expect(peek(page)).toHaveClass(/is-overlay/);
+      await peek(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    };
+    await openPeek();
+    await peek(page).getByRole('button', { name: 'Close side peek' }).click();
+    await expect(peek(page)).toHaveCount(0);
+
+    await openPeek();
+    // A click inside the peek must not hand the keyboard to the canvas behind it.
+    await peek(page).locator('.db-peek-scroll').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('Escape');
+    await expect(peek(page)).toHaveCount(0);
+    await expect(page.locator('.cv-node')).toHaveCount(1);
+  });
+
   test('two embeds in one note share a single peek', async ({ app: page }) => {
     await setup(page);
     await seed(page, { 'Notes/Two.md': '# Two views\n\n![[Tracker.base]]\n\n![[Tracker.base#List]]\n' });

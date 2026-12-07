@@ -229,7 +229,12 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
 
   const cancelLongPress = () => clearTimeout(longPressTimer);
 
+  // A panel a card portals over the canvas (a database's side peek) sits outside the canvas in the
+  // page, but its events still reach these handlers through the component tree.
+  const fromOverlay = (e: Event) => e.target instanceof Node && !root.contains(e.target);
+
   const onPointerDown = (e: PointerEvent) => {
+    if (fromOverlay(e)) return;
     const target = e.target as HTMLElement;
     lastPointerType = e.pointerType;
     if (target.closest('[data-cv-ui]') || isEditable(target)) return;
@@ -549,7 +554,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
   };
 
   const onDblClick = (e: MouseEvent) => {
-    if (lastPointerType !== 'mouse') return;
+    if (fromOverlay(e) || lastPointerType !== 'mouse') return;
     const t = e.target as HTMLElement;
     if (t.closest('[data-cv-ui]') || isEditable(t)) return;
     if (t.closest('.cv-node.is-editing')) return;
@@ -582,7 +587,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
   // ------------------------------------------------------------ keyboard and clipboard
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (isEditable(e.target)) return;
+    if (fromOverlay(e) || isEditable(e.target)) return;
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
     let handled = true;
@@ -699,6 +704,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
   };
 
   const onDragOver = (e: DragEvent) => {
+    if (fromOverlay(e)) return;
     const types = e.dataTransfer?.types ?? [];
     if (types.includes('application/x-tessera-path') || types.includes('text/plain') || types.includes('Files') || types.includes('text/uri-list')) {
       e.preventDefault();
@@ -708,7 +714,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
 
   const onDrop = (e: DragEvent) => {
     const dt = e.dataTransfer;
-    if (!dt) return;
+    if (!dt || fromOverlay(e)) return;
     e.preventDefault();
     refreshRect();
     const at = worldAt(e);
@@ -903,7 +909,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
 
   const onContextMenu = (e: MouseEvent) => {
     const t = e.target as HTMLElement;
-    if (isEditable(t) || t.closest('[data-cv-ui]')) return;
+    if (fromOverlay(e) || isEditable(t) || t.closest('[data-cv-ui]')) return;
     e.preventDefault();
     if (lastPointerType !== 'mouse') return;
     refreshRect();
