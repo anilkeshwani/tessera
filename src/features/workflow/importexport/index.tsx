@@ -5,6 +5,7 @@ import { downloadBlob, reportError } from '../shared/vaultUtils';
 import { convertLinks, type ConvertDirection } from './convertLinks';
 import { buildHtmlDocument, codeSyntaxStyles } from './htmlDocument';
 import { planImport } from './importPlan';
+import { addHeadingAnchors, buildToc, toPlainText, toRichClipboardHtml } from './richCopy';
 import { zipStore, type ZipFile } from './zip';
 
 type RenderFn = (app: App, text: string, sourcePath: string, container: HTMLElement, opts?: { sync?: boolean; static?: boolean }) => RenderHandle;
@@ -182,7 +183,7 @@ async function inlineImages(container: HTMLElement): Promise<void> {
   }
 }
 
-async function exportNoteHtml(app: App): Promise<void> {
+async function exportNoteHtml(app: App, toc = false): Promise<void> {
   const path = app.workspace.activeFile();
   if (!path || !isMarkdown(path)) {
     app.ui.notice('Open a note to export it as HTML.', { kind: 'error' });
@@ -200,9 +201,10 @@ async function exportNoteHtml(app: App): Promise<void> {
     handle = mod.renderMarkdown(app, text, path, host, { sync: true, static: true });
     await handle.done;
     await inlineImages(host);
+    const headings = addHeadingAnchors(host);
     const html = buildHtmlDocument({
       title: stem(path),
-      bodyHtml: host.innerHTML,
+      bodyHtml: (toc ? buildToc(headings) : '') + host.innerHTML,
       variables: themeVariables(),
       syntaxCss: codeSyntaxStyles(document),
       dark: document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('theme-dark'),
@@ -211,6 +213,41 @@ async function exportNoteHtml(app: App): Promise<void> {
     app.ui.notice(`Exported "${stem(path)}" as HTML.`);
   } catch (err) {
     reportError(app, 'Could not export the note', err);
+  } finally {
+    handle?.dispose();
+    host.remove();
+  }
+}
+
+async function copyRich(app: App, source: boolean): Promise<void> {
+  const path = app.workspace.activeFile();
+  const ed = app.workspace.activeEditor();
+  if (!path || !isMarkdown(path)) {
+    app.ui.notice('Open a note to copy it.', { kind: 'error' });
+    return;
+  }
+  const selected = ed && ed.path === path ? ed.getSelection() : '';
+  const text = selected || (ed && ed.path === path ? ed.getValue() : await app.vault.read(path));
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-99999px;top:0;width:800px;visibility:hidden';
+  document.body.append(host);
+  let handle: RenderHandle | null = null;
+  try {
+    const mod = (await import('@/editor/index')) as { renderMarkdown?: RenderFn };
+    if (!mod.renderMarkdown) throw new Error('The Markdown renderer is not available yet');
+    handle = mod.renderMarkdown(app, text, path, host, { sync: true, static: true });
+    await handle.done;
+    await inlineImages(host);
+    addHeadingAnchors(host);
+    const html = toRichClipboardHtml(host, { wikilinks: 'text' });
+    const plain = source ? html : toPlainText(host);
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([plain], { type: 'text/plain' }),
+    })]);
+    app.ui.notice(source ? 'Copied as HTML source.' : 'Copied as rich text.');
+  } catch (err) {
+    reportError(app, 'Could not copy the note', err);
   } finally {
     handle?.dispose();
     host.remove();
@@ -241,6 +278,9 @@ export const importExportFeature: Feature = {
       cmd('import:convert-vault-links-to-markdown', 'Importer: Convert wikilinks to Markdown links in the whole vault', 'replace', () => convertScope(app, 'wiki-to-md', 'vault')),
       cmd('export:vault-zip', 'Export: Download the vault as a ZIP file', 'archive', () => exportVaultZip(app)),
       cmd('export:note-html', 'Export: Download this note as HTML', 'file-code', () => exportNoteHtml(app), true),
+      cmd('export:note-html-toc', 'Export: Download this note as HTML with contents', 'file-code', () => exportNoteHtml(app, true), true),
+      cmd('export:copy-rich-text', 'Copy as rich text', 'clipboard-copy', () => copyRich(app, false), true),
+      cmd('export:copy-html-source', 'Copy as HTML source', 'code', () => copyRich(app, true), true),
     ];
     return () => offs.forEach((o) => o());
   },

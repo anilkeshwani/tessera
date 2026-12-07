@@ -31,6 +31,9 @@ table{border-collapse:collapse}
 th,td{border:1px solid var(--border);padding:.4em .7em}
 hr{border:0;border-top:1px solid var(--border);margin:2em 0}
 .frontmatter,.md-properties{color:var(--text-muted);font-size:.9em}
+.md-toc{margin:0 0 2em}
+@page{margin:2cm 1.5cm;@bottom-center{content:counter(page) " / " counter(pages);font-size:9pt}}
+@media print{main{max-width:none;padding:0}pre,table,img{break-inside:avoid}h1,h2,h3{break-after:avoid}}
 `;
 
 /** Export uses the loaded token rules so its colors follow the editor's stylesheet. */
