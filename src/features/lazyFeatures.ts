@@ -382,6 +382,9 @@ export const importExportLazyFeature = lazyFeature(
       { id: 'import:convert-vault-links-to-markdown', name: 'Importer: Convert wikilinks to Markdown links in the whole vault', icon: 'replace' },
       { id: 'export:vault-zip', name: 'Export: Download the vault as a ZIP file', icon: 'archive' },
       { id: 'export:note-html', name: 'Export: Download this note as HTML', icon: 'file-code', available: hasMarkdownFile },
+      { id: 'export:note-html-toc', name: 'Export: Download this note as HTML with contents', icon: 'file-code', available: hasMarkdownFile },
+      { id: 'export:copy-rich-text', name: 'Copy as rich text', icon: 'clipboard-copy', available: hasMarkdownFile },
+      { id: 'export:copy-html-source', name: 'Copy as HTML source', icon: 'code', available: hasMarkdownFile },
     ],
   },
 );
