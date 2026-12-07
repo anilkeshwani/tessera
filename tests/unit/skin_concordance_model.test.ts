@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { concordanceRow, concordanceRows } from '@/features/skin/panes/concordanceModel';
 
+let calibrationLines = 0;
+
+/**
+ * 200 ms on a developer laptop, scaled up when one linear pass over the same text runs slow,
+ * as it does on shared CI runners. A quadratic regression still exceeds the budget by orders of magnitude.
+ */
+function budgetMs(text: string): number {
+  let best = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const started = performance.now();
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) calibrationLines++;
+    best = Math.min(best, performance.now() - started);
+  }
+  return Math.max(200, best * 40);
+}
+
 describe('concordanceRow', () => {
   it('splits ASCII context and preserves the supplied line number', () => {
     expect(concordanceRow('the quick fox jumps', 4, 9, 7)).toEqual({
@@ -140,7 +156,7 @@ describe('concordanceRows', () => {
     ]);
   });
 
-  it('processes a 5 MB note with 10,000 matches in under 200 ms', () => {
+  it('processes a 5 MB note with 10,000 matches within a calibrated time budget', () => {
     const line = `${'word '.repeat(50)}hit${' text'.repeat(54)}\n`;
     const text = line.repeat(Math.ceil(5 * 1024 * 1024 / line.length));
     const matches = Array.from({ length: 10_000 }, (_, i) => ({ start: i * line.length + 250, end: i * line.length + 253 }));
@@ -149,11 +165,11 @@ describe('concordanceRows', () => {
     const elapsed = performance.now() - started;
     expect(rows).toHaveLength(10_000);
     expect(rows.every((row, i) => row.match === 'hit' && row.line === i + 1 && row.left.length <= 60 && row.right.length <= 60)).toBe(true);
-    expect(elapsed).toBeLessThan(200);
-    console.info(`Concordance: ${text.length} bytes, ${rows.length} matches, ${elapsed.toFixed(1)} ms`);
+    expect(elapsed).toBeLessThan(budgetMs(text));
+    console.info(`Concordance (budget ${budgetMs(text).toFixed(0)} ms, ${calibrationLines} lines scanned): ${text.length} bytes, ${rows.length} matches, ${elapsed.toFixed(1)} ms`);
   });
 
-  it('processes 10,000 matches on one 5 MB line in under 200 ms', () => {
+  it('processes 10,000 matches on one 5 MB line within a calibrated time budget', () => {
     const text = 'abc '.repeat(5 * 1024 * 1024 / 4);
     const matches = Array.from({ length: 10_000 }, (_, i) => ({ start: i * 400, end: i * 400 + 3 }));
     const started = performance.now();
@@ -161,7 +177,7 @@ describe('concordanceRows', () => {
     const elapsed = performance.now() - started;
     expect(rows).toHaveLength(10_000);
     expect(rows.every((row) => row.match === 'abc' && row.line === 1)).toBe(true);
-    expect(elapsed).toBeLessThan(200);
+    expect(elapsed).toBeLessThan(budgetMs(text));
     console.info(`Concordance single line: ${elapsed.toFixed(1)} ms`);
   });
 });

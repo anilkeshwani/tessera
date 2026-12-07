@@ -228,7 +228,11 @@ describe('CapacitorFS over the filesystem plugin', () => {
     const big = new Uint8Array(2 * 1024 * 1024).map((_, i) => (i * 7) & 0xff);
     await fs.writeBinary('big.bin', big);
     expect((await fs.stat('big.bin'))?.size).toBe(big.length);
-    expect(await fs.readBinary('big.bin')).toEqual(big);
+    const back = await fs.readBinary('big.bin');
+    // toEqual walks a 2 MB array element by element and takes seconds on CI runners.
+    expect(back).toBeInstanceOf(Uint8Array);
+    expect(back.length).toBe(big.length);
+    expect(Buffer.compare(back, big)).toBe(0);
   });
 
   it('renames across folders and guards the destination', async () => {
