@@ -14,3 +14,4 @@
 .tasks-due.is-empty { background: none; opacity: 0; }
 .tasks-row:hover .tasks-due.is-empty, .tasks-due.is-empty:focus-visible { opacity: 1; }
 .tasks-text:focus-visible, .tasks-due:focus-visible, .tasks-check:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); }
+.tasks-pane .ps-toolbar .ps-filter { flex: 1; min-width: 0; margin: 0; }

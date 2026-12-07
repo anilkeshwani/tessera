@@ -4,6 +4,7 @@ import type { FileCache } from '@/core/metadata/types';
 import { EmptyState, FilterBox, PaneToolbar, SectionHeader, useMetadataVersion } from '../shared/common';
 import { VarList } from '../shared/VarList';
 import { Icon } from '@/ui/Icon';
+import { IconButton } from '@/ui/primitives/controls';
 import { bucketTask, dayKey, displayTaskText, parseTaskDates, relativeDueLabel, toggleTaskLine, setTaskDue, type TaskBucket, type TaskDateKind } from './taskParser';
 import { doneStamp, openDuePicker, rewriteTaskLine, taskSettings } from './taskActions';
 import './tasks.css';
@@ -86,23 +87,22 @@ export function TasksPane(props: { app: App }) {
     if (!n.delete(id)) n.add(id);
     return n;
   });
+  const setStampDone = (on: boolean) => {
+    setStamp(on);
+    app.settings.setData('tasks', { ...taskSettings(app), stampDone: on });
+  };
+  const viewMenu = (e: MouseEvent) => app.ui.menu([
+    { label: 'Group by date', checked: groupBy() === 'date', onClick: () => setGroupBy('date') },
+    { label: 'Group by file', checked: groupBy() === 'file', onClick: () => setGroupBy('file') },
+    { label: 'Add done date when checked', checked: stamp(), onClick: () => setStampDone(!stamp()) },
+  ], e);
   const open = (r: Row) => void app.workspace.openFile(r.path, { state: { line: r.line } });
 
   return (
     <div class="tasks-pane">
       <PaneToolbar>
         <FilterBox value={query()} onInput={setQuery} placeholder="Filter tasks" />
-        <select class="tasks-group" aria-label="Group tasks" value={groupBy()} onChange={(e) => setGroupBy(e.currentTarget.value as 'date' | 'file')}>
-          <option value="date">By date</option>
-          <option value="file">By file</option>
-        </select>
-        <label class="tasks-stamp">
-          <input type="checkbox" checked={stamp()} onChange={(e) => {
-            setStamp(e.currentTarget.checked);
-            app.settings.setData('tasks', { ...taskSettings(app), stampDone: e.currentTarget.checked });
-          }} />
-          Add done date
-        </label>
+        <IconButton icon="sliders-horizontal" label="View options" onClick={viewMenu} />
       </PaneToolbar>
       <Show when={items().length > 0} fallback={<EmptyState icon="list-checks" title={query() ? 'No matching tasks' : 'No tasks'} />}>
         <VarList items={items()} heightOf={(it) => (it.kind === 'head' ? 30 : 28)} class="tasks-list" aria-label="Tasks">
