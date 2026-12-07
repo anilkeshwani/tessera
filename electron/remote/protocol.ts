@@ -100,6 +100,16 @@ export const DEAD_AFTER_MS = 30_000;
 /** Full rescan of the vault that catches events the watcher dropped. */
 export const RECONCILE_MS = 30_000;
 export const IDLE_TIMEOUT_MS = 120_000;
+/** A call that sets no timeout and does not stream fails with `ETIMEDOUT` after this long. */
+export const REQUEST_TIMEOUT_MS = 120_000;
+/** Network Git calls get more than the 120 s limit the Git runner puts on the command itself. */
+export const GIT_NETWORK_TIMEOUT_MS = 150_000;
+/** Whole-file uploads and downloads of up to 256 MiB need longer than a metadata call. */
+export const TRANSFER_TIMEOUT_MS = 600_000;
+/** A received stream that no consumer takes a chunk from for this long is canceled. */
+export const STREAM_IDLE_MS = 60_000;
+/** A connection must stay up this long before the reconnect backoff starts over. */
+export const STABLE_AFTER_MS = 30_000;
 export const RECONNECT_BACKOFF_MS = [1000, 2000, 4000, 8000, 15_000];
 
 // ---- methods ---------------------------------------------------------------------------------

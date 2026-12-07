@@ -19,7 +19,9 @@ import {
   REQUEST_BODY_LIMIT,
   UPLOAD_LIMIT,
   PING_INTERVAL_MS,
+  REQUEST_TIMEOUT_MS,
   RemoteError,
+  STREAM_IDLE_MS,
 } from './protocol';
 
 export interface IncomingRequest {
@@ -47,9 +49,12 @@ export interface Reply {
 export interface RequestOptions {
   payload?: Uint8Array;
   signal?: AbortSignal;
+  /** Rejects with `ETIMEDOUT` and cancels the call. Default: the peer's `requestTimeoutMs` unless `stream` is set; 0 means none. */
   timeoutMs?: number;
   /** Resolve with the response stream instead of collecting it into `payload`. */
   stream?: boolean;
+  /** Idle limit of the response stream this call receives; default is the peer's `streamIdleMs`. */
+  streamIdleMs?: number;
   /** Largest response body this call accepts when collected; default `DEFAULT_RESPONSE_LIMIT`. */
   maxBytes?: number;
   compress?: boolean;
@@ -89,9 +94,14 @@ export interface PeerOptions {
   streamUploads?: (method: string) => boolean;
   /** Server side: largest streamed upload. */
   uploadLimit?: number;
+  /** Client side: a received stream that no consumer takes a chunk from for this long is canceled. Default `STREAM_IDLE_MS`; 0 disables. */
+  streamIdleMs?: number;
+  /** Client side: timeout of a call that sets none and does not stream. Default `REQUEST_TIMEOUT_MS`; 0 disables. */
+  requestTimeoutMs?: number;
 }
 
 const EMPTY = Buffer.alloc(0);
+const ABANDONED_MAX = 4096;
 
 interface OutStream {
   credit: number;
@@ -106,8 +116,15 @@ interface Pending {
   reject(e: Error): void;
   wantStream: boolean;
   maxBytes: number;
+  streamIdleMs?: number;
   /** Called once when the request settles or is abandoned. */
   cleanup(): void;
+}
+
+/** A response being collected into memory, with the bytes it holds against the collect budget. */
+interface Collecting {
+  p: Pending;
+  held: number;
 }
 
 interface Served {
@@ -125,6 +142,7 @@ export class IncomingStream implements AsyncIterable<Buffer> {
   private wake: (() => void) | null = null;
   private granted: number;
   private received = 0;
+  private idleTimer: NodeJS.Timeout | null = null;
   /** Bytes queued and not yet taken by the consumer. */
   buffered = 0;
 
@@ -132,8 +150,38 @@ export class IncomingStream implements AsyncIterable<Buffer> {
     private peer: Peer,
     readonly id: number,
     initialCredit: number,
+    private idleMs = 0,
   ) {
     this.granted = initialCredit;
+    this.touchIdle();
+  }
+
+  /** True once the sender's end chunk arrived. */
+  get sawEnd(): boolean {
+    return this.ended && !this.error;
+  }
+
+  /** The consumer has not taken a chunk for `idleMs`: free the sender's share of the in-flight cap. */
+  private touchIdle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    if (this.idleMs <= 0 || this.finished || this.error) return;
+    this.idleTimer = setTimeout(() => this.onIdle(), this.idleMs);
+    this.idleTimer.unref?.();
+  }
+
+  private onIdle(): void {
+    this.idleTimer = null;
+    if (this.finished || this.error) return;
+    const senderDone = this.ended;
+    this.queue = [];
+    this.peer.consumed(this.buffered);
+    this.buffered = 0;
+    this.error = new RemoteError(ErrorCode.ETIMEDOUT, `stream ${this.id} was not read for ${this.idleMs} ms and was canceled`);
+    this.ended = true;
+    this.signal();
+    if (senderDone) this.peer.dropIncoming(this);
+    else this.peer.cancelIncoming(this);
   }
 
   /** Returns false when the sender overran its credit. */
@@ -148,6 +196,7 @@ export class IncomingStream implements AsyncIterable<Buffer> {
 
   end(): void {
     this.ended = true;
+    if (this.queue.length === 0 && this.idleTimer) clearTimeout(this.idleTimer);
     this.signal();
   }
 
@@ -155,7 +204,17 @@ export class IncomingStream implements AsyncIterable<Buffer> {
     if (this.ended) return;
     this.error = e;
     this.ended = true;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
     this.signal();
+  }
+
+  /** `fail` that also drops what is queued, so the consumer sees the error at its next call. */
+  abort(e: Error): void {
+    if (this.ended) return;
+    this.queue = [];
+    this.peer.consumed(this.buffered);
+    this.buffered = 0;
+    this.fail(e);
   }
 
   get finished(): boolean {
@@ -199,7 +258,10 @@ export class IncomingStream implements AsyncIterable<Buffer> {
         // Granted after the end chunk too: the sender counts these bytes against its in-flight cap until then.
         this.granted += c.length;
         this.peer.grant(this.id, c.length);
-        if (this.ended && this.queue.length === 0 && !this.error) this.peer.dropIncoming(this);
+        if (this.ended && this.queue.length === 0 && !this.error) {
+          this.peer.dropIncoming(this);
+          if (this.idleTimer) clearTimeout(this.idleTimer);
+        } else this.touchIdle();
         return { value: c, done: false };
       }
       if (this.error) throw this.error;
@@ -287,7 +349,17 @@ function parseJson(buf: Buffer): unknown {
 export class Peer {
   private decoder = new FrameDecoder();
   private nextId: number;
+  /** Requests waiting for their response header. */
   private pending = new Map<number, Pending>();
+  /** Streamed responses being collected into memory; kept apart from `pending` so a second response for the id is caught. */
+  private collectingById = new Map<number, Collecting>();
+  /**
+   * Ids this side gave up on (timeout, abort, canceled stream): the server's answer may still be in
+   * flight, so one late response or error per id is expected. Bounded; the oldest are forgotten.
+   */
+  private abandoned = new Map<number, 'await' | 'stream'>();
+  /** Ids whose stream ended; a later chunk for one is a protocol error. Bounded like `abandoned`. */
+  private endedIds = new Set<number>();
   private served = new Map<number, Served>();
   private outStreams = new Map<number, OutStream>();
   private inStreams = new Map<number, IncomingStream>();
@@ -306,14 +378,14 @@ export class Peer {
   private readonly cap: number;
   private readonly chunk: number;
   private readonly budget: number;
-  private collecting = 0;
+  private collected = 0;
   private readonly reserve = (n: number): boolean => {
-    if (this.collecting + n > this.budget) return false;
-    this.collecting += n;
+    if (this.collected + n > this.budget) return false;
+    this.collected += n;
     return true;
   };
   private readonly release = (n: number): void => {
-    this.collecting = Math.max(0, this.collecting - n);
+    this.collected = Math.max(0, this.collected - n);
   };
   private readonly onData = (b: Buffer) => this.receive(b);
   private readonly onEnd = () => this.close(disconnected());
@@ -347,12 +419,12 @@ export class Peer {
   /** Counters for tests and diagnostics. */
   stats(): { inflight: number; inBuffered: number; outStreams: number; inStreams: number; pending: number; writableLength: number; collecting: number } {
     return {
-      collecting: this.collecting,
+      collecting: this.collected,
       inflight: this.inflight,
       inBuffered: this.inBuffered,
       outStreams: this.outStreams.size,
       inStreams: this.inStreams.size,
-      pending: this.pending.size,
+      pending: this.pending.size + this.collectingById.size,
       writableLength: this.o.output.writableLength ?? 0,
     };
   }
@@ -399,20 +471,29 @@ export class Peer {
       };
       const abandon = (e: RemoteError) => {
         const p = this.pending.get(id);
+        const c = this.collectingById.get(id);
         if (p) {
           this.pending.delete(id);
           p.cleanup();
         }
+        if (c) {
+          this.collectingById.delete(id);
+          this.release(c.held);
+          c.held = 0;
+          c.p.cleanup();
+        }
         this.cancelOut(id);
+        this.markAbandoned(id, c ? 'stream' : 'await');
         const s = this.inStreams.get(id);
         if (s) s.cancel();
         else if (!this.closed) this.send(FrameType.Cancel, id);
         reject(e);
       };
-      this.pending.set(id, { resolve, reject, wantStream: opts.stream === true, maxBytes: opts.maxBytes ?? DEFAULT_RESPONSE_LIMIT, cleanup });
+      this.pending.set(id, { resolve, reject, wantStream: opts.stream === true, maxBytes: opts.maxBytes ?? DEFAULT_RESPONSE_LIMIT, streamIdleMs: opts.streamIdleMs, cleanup });
       opts.signal?.addEventListener('abort', onAbort, { once: true });
-      if (opts.timeoutMs) {
-        timer = setTimeout(() => abandon(new RemoteError(ErrorCode.ETIMEDOUT, `${method} timed out`)), opts.timeoutMs);
+      const timeoutMs = opts.timeoutMs ?? (opts.stream ? 0 : (this.o.requestTimeoutMs ?? REQUEST_TIMEOUT_MS));
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => abandon(new RemoteError(ErrorCode.ETIMEDOUT, `${method} timed out after ${timeoutMs} ms`)), timeoutMs);
         timer.unref?.();
       }
       try {
@@ -436,6 +517,8 @@ export class Peer {
   event(value: unknown, payload?: Uint8Array): void {
     if (this.closeError) return;
     const packed = packJson('v', value, payload);
+    // Events cannot stream and a receiver refuses frames past MAX_FRAME, so an oversized one is the caller's to split.
+    if ((packed.payload?.length ?? 0) > INLINE_MAX) throw new RemoteError('EFBIG', `event payload of ${packed.payload!.length} bytes exceeds the ${INLINE_MAX} byte limit`);
     this.send(FrameType.Event, 0, packed.header, packed.payload);
   }
 
@@ -461,7 +544,15 @@ export class Peer {
       p.cleanup();
       p.reject(err.code === ErrorCode.EDISCONNECTED ? err : new RemoteError(ErrorCode.EDISCONNECTED, err.message));
     }
-    for (const s of this.inStreams.values()) s.fail(new RemoteError(ErrorCode.EDISCONNECTED, err.message));
+    for (const c of this.collectingById.values()) {
+      c.p.cleanup();
+      c.p.reject(err.code === ErrorCode.EDISCONNECTED ? err : new RemoteError(ErrorCode.EDISCONNECTED, err.message));
+      this.release(c.held);
+      c.held = 0;
+    }
+    this.collectingById.clear();
+    this.abandoned.clear();
+    for (const s of this.inStreams.values()) s.abort(new RemoteError(ErrorCode.EDISCONNECTED, err.message));
     this.inStreams.clear();
     for (const s of this.outStreams.values()) s.canceled = true;
     this.outStreams.clear();
@@ -497,6 +588,8 @@ export class Peer {
   cancelIncoming(s: IncomingStream): void {
     this.dropIncoming(s);
     if (this.closeError) return;
+    // The sender's last frames for the stream may already be on the wire.
+    if (this.o.side === 'client') this.markAbandoned(s.id, 'stream');
     // A client refuses cancel frames from the server, so a server stops an upload with an error.
     if (this.o.side === 'client') this.send(FrameType.Cancel, s.id);
     // While the request is served, its own response or error tells the client to stop sending.
@@ -504,6 +597,16 @@ export class Peer {
   }
 
   // ---- internals -----------------------------------------------------------------------------
+
+  private markAbandoned(id: number, state: 'await' | 'stream'): void {
+    this.abandoned.set(id, state);
+    if (this.abandoned.size > ABANDONED_MAX) this.abandoned.delete(this.abandoned.keys().next().value!);
+  }
+
+  private markEnded(id: number): void {
+    this.endedIds.add(id);
+    if (this.endedIds.size > ABANDONED_MAX) this.endedIds.delete(this.endedIds.values().next().value!);
+  }
 
   private allocId(): number {
     const id = this.nextId;
@@ -777,7 +880,16 @@ export class Peer {
 
   private onResponseFrame(f: Frame, h: Record<string, unknown>): void {
     const p = this.pending.get(f.id);
-    if (!p) return;
+    if (!p) {
+      // The server is untrusted: a response is welcome once per request this side still awaits, or once for one it gave up on.
+      const gone = this.abandoned.get(f.id);
+      if (gone === 'await') {
+        if (typeof h.s === 'number') this.abandoned.set(f.id, 'stream');
+        else this.abandoned.delete(f.id);
+        return;
+      }
+      return this.protocolError(`response for request ${f.id}, which is not awaiting one`);
+    }
     this.pending.delete(f.id);
     if (typeof h.s !== 'number') {
       p.cleanup();
@@ -789,7 +901,7 @@ export class Peer {
       }
       return;
     }
-    const s = new IncomingStream(this, f.id, this.credit);
+    const s = new IncomingStream(this, f.id, this.credit, p.streamIdleMs ?? this.o.streamIdleMs ?? STREAM_IDLE_MS);
     this.inStreams.set(f.id, s);
     if (p.wantStream && !h.j) {
       p.cleanup();
@@ -804,12 +916,26 @@ export class Peer {
       return;
     }
     // Still abortable while collecting: the request's abort handler cancels the stream.
-    this.pending.set(f.id, p);
-    s.collect(p.maxBytes, this.reserve, this.release).then(
+    const entry: Collecting = { p, held: 0 };
+    this.collectingById.set(f.id, entry);
+    const reserve = (n: number) => {
+      if (!this.reserve(n)) return false;
+      entry.held += n;
+      return true;
+    };
+    const release = () => {
+      this.release(entry.held);
+      entry.held = 0;
+    };
+    const finish = () => {
+      if (this.collectingById.get(f.id) !== entry) return false;
+      this.collectingById.delete(f.id);
+      p.cleanup();
+      return true;
+    };
+    s.collect(p.maxBytes, reserve, release).then(
       (buf) => {
-        if (this.pending.get(f.id) !== p) return;
-        this.pending.delete(f.id);
-        p.cleanup();
+        if (!finish()) return;
         try {
           p.resolve(h.j ? { value: parseJson(buf), payload: EMPTY } : { value: h.v, payload: buf });
         } catch (e) {
@@ -817,10 +943,7 @@ export class Peer {
         }
       },
       (e) => {
-        if (this.pending.get(f.id) !== p) return;
-        this.pending.delete(f.id);
-        p.cleanup();
-        p.reject(e);
+        if (finish()) p.reject(e);
       },
     );
   }
@@ -828,19 +951,32 @@ export class Peer {
   private onErrorFrame(f: Frame, h: Record<string, unknown>): void {
     const e = new RemoteError(String(h.code ?? ErrorCode.EIO), String(h.message ?? 'remote error'), h.data);
     if (f.id === 0) return this.close(e);
+    const p = this.pending.get(f.id);
+    const c = this.collectingById.get(f.id);
+    const s = this.inStreams.get(f.id);
+    const gone = this.abandoned.has(f.id);
+    if (!p && !c && !s && !gone && !this.outStreams.has(f.id) && !this.served.has(f.id)) {
+      return this.protocolError(`error for request ${f.id}, which is not awaiting one`);
+    }
+    this.abandoned.delete(f.id);
     // A failed request also stops any upload still going to it.
     this.cancelOut(f.id);
-    const p = this.pending.get(f.id);
     if (p) {
       this.pending.delete(f.id);
       p.cleanup();
       p.reject(e);
     }
-    const s = this.inStreams.get(f.id);
+    if (c) {
+      // The collect's own rejection finds the entry gone and stays quiet; settle it here.
+      this.collectingById.delete(f.id);
+      c.p.cleanup();
+      this.release(c.held);
+      c.held = 0;
+      c.p.reject(e);
+    }
     if (s) {
       this.inStreams.delete(f.id);
-      this.consumed(s.buffered);
-      s.fail(e);
+      s.abort(e);
     }
   }
 
@@ -855,9 +991,20 @@ export class Peer {
 
   private onChunk(f: Frame): void {
     const s = this.inStreams.get(f.id);
-    // Chunks for a stream this side already canceled are still in flight; drop them.
-    if (!s) return;
-    if (!f.payload.length) return s.end();
+    if (!s) {
+      // Chunks for a stream this side already canceled are still in flight; drop them.
+      if (this.endedIds.has(f.id)) return this.protocolError(`stream ${f.id} sent a chunk after its end`);
+      if (!f.payload.length) {
+        this.abandoned.delete(f.id);
+        this.markEnded(f.id);
+      }
+      return;
+    }
+    if (s.sawEnd) return this.protocolError(`stream ${f.id} sent a chunk after its end`);
+    if (!f.payload.length) {
+      this.markEnded(f.id);
+      return s.end();
+    }
     if (!s.push(f.payload)) return this.protocolError(`stream ${f.id} exceeded its credit`);
     this.inBuffered += f.payload.length;
     if (this.inBuffered > this.cap) this.protocolError(`peer exceeded the ${this.cap} byte in-flight cap`);
@@ -876,8 +1023,7 @@ export class Peer {
     const s = this.inStreams.get(id);
     if (s) {
       this.inStreams.delete(id);
-      this.consumed(s.buffered);
-      s.fail(new RemoteError(ErrorCode.ECANCELED, 'canceled by the sender'));
+      s.abort(new RemoteError(ErrorCode.ECANCELED, 'canceled by the sender'));
     }
   }
 
