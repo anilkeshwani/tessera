@@ -14,7 +14,7 @@ test('linktype: finds notes by the type of their links', async ({ app: page }) =
   });
   const query = page.getByRole('textbox', { name: 'Search query' });
   await query.fill('linkt');
-  await expect(page.getByText('Notes with links of a type, or * for any')).toBeVisible();
+  await expect(page.getByText('Links of a type, * for any')).toBeVisible();
   await query.fill('linktype:supports');
   await expect(page.locator('.sr-file')).toHaveCount(1);
   await expect(page.locator('.sr-file')).toContainText('Lt claim');
