@@ -10,10 +10,13 @@ const truthy = (v: string | null) => v !== null && /^(?:|1|true|yes)$/i.test(v);
 
 /**
  * A link parameter is untrusted: it must name a vault-relative path with no `..` segment,
- * no leading slash or drive letter, no backslash and no control character.
+ * no leading slash or drive letter, no backslash, no control character and no bidi override.
  */
 export function isSafeVaultPath(p: string): boolean {
-  if (!p || /[\u0000-\u001f\u007f\\]/.test(p)) return false;
+  if (!p || /[\u0000-\u001f\u007f-\u009f\\]/.test(p)) return false;
+  // Bidi overrides and invisible characters would make the confirmation show a different path.
+  // Zero-width (non-)joiners stay allowed: emoji and Persian or Indic names use them.
+  if (/[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(p)) return false;
   if (p.startsWith('/') || /^[a-z]:/i.test(p)) return false;
   return !p.split('/').some((s) => s === '..' || s === '.');
 }
