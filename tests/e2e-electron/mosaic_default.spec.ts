@@ -39,7 +39,7 @@ test('the native background follows the saved scheme and updates for system mode
   const vault = tempDir('appearance-vault');
   const profile = tempDir('appearance-profile');
   const readBackground = (app: Awaited<ReturnType<typeof launch>>['app']) =>
-    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor());
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase());
   try {
     const first = await launch({ vault, userData: profile, themeSeed: '' });
     try {

@@ -116,7 +116,7 @@ for (const skin of SKINS) {
       expect(r.mac, 'macOS Electron class on <body>').toBe(true);
       expect(r.ribbonShown, 'the ribbon shows in every skin').toBe(true);
       expect(r.ribbonWidth).toBe(48);
-      expect(r.views).toEqual(['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'view:git', 'graph', 'manage']);
+      expect(r.views).toEqual(['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'view:git', 'graph', 'action:home', 'manage']);
       expect(r.hits, 'elements with content under the window buttons').toEqual([]);
     });
 
@@ -267,7 +267,7 @@ test.describe('vibrancy', () => {
     await set('off');
     await expect(l.page.locator('html')).not.toHaveClass(/has-vibrancy/);
     await expect.poll(() => l.app.evaluate(() => (globalThis as unknown as { __vibrancyCalls: unknown[] }).__vibrancyCalls)).toContain(null);
-    await expect.poll(() => l.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())).toBe('#efefec');
+    await expect.poll(() => l.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase())).toBe('#efefec');
     expect(errorsOf(l), 'no console errors while toggling').toEqual([]);
     await l.app.close();
   });

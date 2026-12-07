@@ -24,6 +24,8 @@ test('quits ten times after one completed workspace flush without leaving atomic
         await page.evaluate(async (iteration) => {
           const app = window.__tessera!;
           await app.workspace.openFile('Synthetic note.md', { state: { mode: 'source' } });
+          // A fresh vault starts on Home, so the note's editor mounts a frame after openFile resolves.
+          while (!app.workspace.activeEditor()) await new Promise((done) => requestAnimationFrame(done));
           const flush = (app.workspace as unknown as { flush(): Promise<void> }).flush.bind(app.workspace);
           let count = 0;
           (app.workspace as unknown as { flush(): Promise<void> }).flush = async () => {

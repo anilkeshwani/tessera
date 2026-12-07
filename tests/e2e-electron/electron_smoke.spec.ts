@@ -207,7 +207,7 @@ test('window.tesseraNative exposes no Node primitives', async () => {
     };
   });
   expect(probe.globals).toEqual([]);
-  expect(probe.keys.sort()).toEqual(['fs', 'git', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'platform', 'releaseMemory', 'setMenuKeymap', 'setVibrancy', 'sync', 'vaults']);
+  expect(probe.keys.sort()).toEqual(['fs', 'git', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'platform', 'releaseMemory', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'sync', 'vaults']);
   expect(probe.shape.every((s) => /:(function|string)$/.test(s))).toBe(true);
   // Path traversal through the IPC surface is refused in the main process.
   const escape = await page.evaluate(async () => {
@@ -245,8 +245,9 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
   expect(used.length).toBeGreaterThan(10);
   expect(used.filter((id) => !ids.includes(id))).toEqual([]);
   // Natively registered accelerators must not collide with the resolved web keymap.
+  // Canvas undo, redo and select all share the native Edit keys on purpose: they apply only while a canvas has focus.
   console.log('native accelerators:', missing.join(', '));
-  const webKeys = await page.evaluate(() => window.__tessera!.commands.resolved().filter((b) => b.command && b.chords.length === 1).map((b) => b.key));
+  const webKeys = await page.evaluate(() => window.__tessera!.commands.resolved().filter((b) => b.command && b.chords.length === 1 && !b.command.startsWith('canvas:')).map((b) => b.key));
   const MOD: Record<string, string> = { cmdorctrl: 'meta', commandorcontrol: 'meta', cmd: 'meta', command: 'meta', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', option: 'alt', shift: 'shift' };
   const canonical = (acc: string) => {
     const parts = acc.toLowerCase().split('+');
