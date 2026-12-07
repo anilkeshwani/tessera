@@ -1,3 +1,4 @@
+import { parseMarkdown } from './parse';
 import type { LinkRef } from './types';
 
 export interface CanvasEdit {
@@ -31,8 +32,8 @@ export function applyCanvasEdits(text: string, edits: CanvasEdit[]): string {
   }
   if (!data || typeof data !== 'object' || !Array.isArray(data.nodes)) return text;
   const files = new Map<string, string>();
-  const texts: CanvasEdit[] = [];
-  for (const e of edits) (isCanvasFileRef(e.ref) ? files.set(e.from, e.to) : texts.push(e));
+  const texts = new Map<string, string>();
+  for (const e of edits) (isCanvasFileRef(e.ref) ? files : texts).set(e.from, e.to);
   let changed = false;
   for (const node of data.nodes as Record<string, unknown>[]) {
     if (!node || typeof node !== 'object') continue;
@@ -40,8 +41,7 @@ export function applyCanvasEdits(text: string, edits: CanvasEdit[]): string {
       node.file = files.get(node.file);
       changed = true;
     } else if (node.type === 'text' && typeof node.text === 'string') {
-      let t = node.text;
-      for (const e of texts) t = t.split(e.from).join(e.to);
+      const t = rewriteCardText(node.text, texts);
       if (t !== node.text) {
         node.text = t;
         changed = true;
@@ -51,4 +51,16 @@ export function applyCanvasEdits(text: string, edits: CanvasEdit[]): string {
   if (!changed) return text;
   const out = JSON.stringify(data, null, detectIndent(text));
   return text.endsWith('\n') ? out + '\n' : out;
+}
+
+/** Replaces only parsed link spans (not code), in one pass so one edit's output is never edited again. */
+function rewriteCardText(text: string, edits: Map<string, string>): string {
+  if (!edits.size) return text;
+  const card = parseMarkdown(text);
+  const spans = [...card.links, ...card.embeds]
+    .filter((l) => edits.has(l.original) && text.slice(l.pos.start, l.pos.start + l.original.length) === l.original)
+    .sort((a, b) => b.pos.start - a.pos.start);
+  let out = text;
+  for (const l of spans) out = out.slice(0, l.pos.start) + edits.get(l.original)! + out.slice(l.pos.start + l.original.length);
+  return out;
 }

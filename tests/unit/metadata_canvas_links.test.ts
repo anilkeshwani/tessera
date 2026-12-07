@@ -138,6 +138,16 @@ describe('canvas links on rename', () => {
     expect(JSON.parse(await vault.read('Board.canvas')).nodes[0].text).toBe('Edited [[Beta]]');
   });
 
+  it('rewrites card links once and leaves code untouched', () => {
+    const ref = { path: 'a/x', subpath: '', original: '[[a/x]]', embed: false, markdown: false, pos: { start: 0, end: 0, line: 0 } };
+    const text = canvas([{ id: 'a', type: 'text', text: '[[a/x]] `[[a/x]]` [[b/x]]', x: 0, y: 0, width: 10, height: 10 }]);
+    const out = applyCanvasEdits(text, [
+      { ref, from: '[[a/x]]', to: '[[b/x]]' },
+      { ref: { ...ref, path: 'b/x', original: '[[b/x]]' }, from: '[[b/x]]', to: '[[c/x]]' },
+    ]);
+    expect(JSON.parse(out).nodes[0].text).toBe('[[b/x]] `[[a/x]]` [[c/x]]');
+  });
+
   it('keeps compact canvases compact and leaves malformed ones alone', () => {
     const ref = { path: 'A.md', subpath: '', original: 'A.md', embed: true, markdown: false, pos: { start: 0, end: 0, line: 0 } };
     const compact = JSON.stringify({ nodes: [{ id: 'a', type: 'file', file: 'A.md' }], edges: [] });
