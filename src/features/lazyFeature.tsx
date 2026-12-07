@@ -327,6 +327,7 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
         offs.push(
           ws.registerSettingsTab({
             ...t,
+            count: () => (host.ready() ? host.captured.tabs.get(t.id)?.count?.() : t.count?.()),
             component: () => createComponent(Loaded<SettingsTab>, { host, what: `the ${t.title} settings`, get: () => host.captured.tabs.get(t.id), fallback: <div class="settings-loading" />, children: (d) => <Dynamic component={d.component} /> }),
           }),
         );

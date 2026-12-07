@@ -35,7 +35,7 @@ Editorial draws fields as an underline on the page and Instrument as a tinted fi
 
 ## Counts beside sections
 
-A settings tab can pass `count`, a reactive function that returns a number and its spoken unit, or nothing. The section list then shows the number beside the item and names the item "CSS snippets, 2 installed" for screen readers. A count of zero shows nothing. CSS snippets counts the installed snippets; other tabs show no count. A tab registered through a lazy feature stub (`src/features/lazyFeature.tsx`), such as Plugins, keeps the stub's nav item and so shows no count.
+A settings tab can pass `count`, a reactive function that returns a number and its spoken unit, or nothing. The section list then shows the number beside the item and names the item "CSS snippets, 2 installed" for screen readers. A count of zero shows nothing. CSS snippets counts the installed snippets; other tabs show no count. A tab registered through a lazy feature stub (`src/features/lazyFeature.tsx`) shows the real tab's count once its feature loads, and before that the manifest's own `count`, if it has one.
 
 ## Named accents
 

@@ -9,18 +9,19 @@ function fakeApp() {
   const views = new Map<string, any>();
   const panes = new Map<string, any>();
   const ribbon = new Map<string, any>();
+  const tabs = new Map<string, any>();
   const notices: string[] = [];
   const workspace: any = {
     registerView: (d: any) => (views.set(d.type, d), () => views.delete(d.type)),
     registerPane: (d: any) => (panes.set(d.id, d), () => panes.delete(d.id)),
     registerRibbonAction: (d: any) => (ribbon.set(d.id, d), () => ribbon.delete(d.id)),
-    registerSettingsTab: () => () => {},
+    registerSettingsTab: (d: any) => (tabs.set(d.id, d), () => tabs.delete(d.id)),
     registerStatusBarItem: () => () => {},
     registerFileMenu: () => () => {},
     activeFile: () => 'a.md',
   };
   const app = { commands: new CommandRegistry(), workspace, ui: { notice: (m: string) => notices.push(m) } } as unknown as App;
-  return { app, views, panes, ribbon, notices };
+  return { app, views, panes, ribbon, tabs, notices };
 }
 
 function realFeature(log: string[]): Feature {
@@ -167,5 +168,23 @@ describe('lazyFeature', () => {
     expect(panes.get('demo-pane').badge()).toBeNull();
     await app.commands.get('demo:run')!.run!();
     expect(panes.get('demo-pane').badge()).toBe(7);
+  });
+
+  test('a settings tab stub reads its count from the real tab once it loads', async () => {
+    const { app, tabs } = fakeApp();
+    const real: Feature = {
+      ...meta,
+      setup: (a) => {
+        const offs = [
+          a.workspace.registerSettingsTab({ id: 'demo-tab', title: 'Demo', count: () => ({ n: 3, unit: 'installed' }), component: () => null as never }),
+          a.commands.register({ id: 'demo:run', name: 'Demo: run', run: () => {} }),
+        ];
+        return () => offs.forEach((o) => o());
+      },
+    };
+    createRoot(() => lazyFeature(meta, async () => real, { commands: [{ id: 'demo:run', name: 'Demo: run' }], tabs: [{ id: 'demo-tab', title: 'Demo' }] }).setup(app));
+    expect(tabs.get('demo-tab').count()).toBeUndefined();
+    await app.commands.get('demo:run')!.run!();
+    expect(tabs.get('demo-tab').count()).toEqual({ n: 3, unit: 'installed' });
   });
 });
