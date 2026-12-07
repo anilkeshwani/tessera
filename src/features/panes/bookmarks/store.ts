@@ -84,7 +84,8 @@ export function createBookmarkStore(app: App): BookmarkStore {
       offRename();
       void flush();
       if (current === store) current = null;
-      slot(app)[1](undefined);
+      // Re-enabling the feature can create the next store before this one is disposed.
+      if (slot(app)[0]() === store) slot(app)[1](undefined);
     },
   };
   slot(app)[1](store);
