@@ -770,7 +770,7 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
   position: relative; display: flex; align-items: center; min-width: 0; gap: var(--space-1);
   font-size: var(--font-size-ui-small); cursor: default;
 }
-.db-board-field-prefix, .db-board-field-date, .db-board-field-empty { color: var(--text-muted); }
+.db-board-field-prefix, .db-board-field-empty { color: var(--text-muted); }
 .db-board-field-prefix { flex-shrink: 1; }
 .db-board-field-prefix, .db-board-field-value { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .db-board-field-value.is-editing { flex: 1; overflow: visible; }

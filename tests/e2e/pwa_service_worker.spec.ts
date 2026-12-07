@@ -21,6 +21,6 @@ test('registers the service worker with a light precache', async ({ app: page },
   expect(urls.filter((u) => u.startsWith('/assets/lazy/') || u.includes('KaTeX_'))).toEqual([]);
   // Features stay available offline; optional theme palettes join libraries in the runtime cache.
   expect(urls.some((u) => /\/assets\/(?:theme|manifest|flexoki|github|catppuccin|bearded|border)-/.test(u))).toBe(false);
-  // 216 entries since menus and the vault picker became their own chunks, which offline use needs.
-  expect(urls.length).toBeLessThan(220);
+  // 242 entries: menus, the vault picker and each lazy feature are their own chunks, which offline use needs.
+  expect(urls.length).toBeLessThan(250);
 });

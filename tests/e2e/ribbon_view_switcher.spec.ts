@@ -13,7 +13,7 @@ test.skip(({ isMobile }) => !!isMobile, 'the ribbon is desktop only; the phone m
 
 const SHOTS = process.env.RIBBON_SHOTS;
 // The Git pane registers only in the desktop app, so the browser shows four views.
-const ITEMS = ['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'manage'];
+const ITEMS = ['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'action:home', 'manage'];
 
 const item = (page: Page, id: string) => page.locator(`.ws-ribbon [data-ribbon-item="${id}"]`);
 const leftOpen = (page: Page) => page.evaluate(() => (window.__tessera!.workspace as unknown as { sidebars: { left: { open: boolean } } }).sidebars.left.open);
@@ -262,13 +262,13 @@ test.describe('ribbon view switcher', () => {
     await expect.poll(() => page.evaluate(() => window.__tessera!.commands.available().some((c) => c.id === 'sync:now'))).toBe(true);
     expect(await hasKey('sync:now')).toBe(true);
 
-    // Nothing built in registers a ribbon action any more; plugins join the same reorderable list.
-    expect(await page.evaluate(() => (window.__tessera!.workspace as unknown as { ribbonList(): unknown[] }).ribbonList().length)).toBe(0);
-    await expect(page.locator('.ws-ribbon-items [data-ribbon]')).toHaveCount(0);
+    // Home is the one built-in ribbon action; plugins join the same reorderable list.
+    expect(await page.evaluate(() => (window.__tessera!.workspace as unknown as { ribbonList(): unknown[] }).ribbonList().length)).toBe(1);
+    await expect(page.locator('.ws-ribbon-items [data-ribbon]')).toHaveCount(1);
     await page.evaluate(() => (window.__tessera!.workspace as unknown as { registerRibbonAction(a: object): void }).registerRibbonAction({ id: 'demo:wave', title: 'Wave', icon: 'star', onClick: () => document.body.setAttribute('data-waved', '1') }));
     await expect(page.locator('.ws-ribbon-items [data-ribbon="demo:wave"]')).toBeVisible();
     const zone = page.locator('.ws-ribbon-items');
-    await expect(zone.locator(':scope > .ws-ribbon-btn')).toHaveCount(6);
+    await expect(zone.locator(':scope > .ws-ribbon-btn')).toHaveCount(7);
     expect(await zone.locator(':scope > *').count()).toBe(await zone.locator('.ws-ribbon-btn').count());
     await expect(zone.getByRole('separator')).toHaveCount(0);
     await page.locator('[data-ribbon="demo:wave"]').click();

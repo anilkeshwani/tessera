@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './harness';
 import { boot, openMainNote, pickTheme, settle } from './skin_acceptance_support';
 
-const DEFAULTS = ['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph'];
+const DEFAULTS = ['view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'action:home'];
 const item = (page: Page, id: string) => page.locator(`.ws-ribbon [data-ribbon-item="${id}"]`);
 const order = (page: Page) => page.locator('.ws-ribbon-items .ws-ribbon-btn').evaluateAll((buttons) => buttons.map((b) => (b as HTMLElement).dataset.ribbonItem));
 const menu = (page: Page) => page.getByRole('menu');
@@ -35,7 +35,7 @@ test('mouse drag crosses kinds; a small movement still clicks; Escape and outsid
   await registerAction(page);
   await startDrag(page, 'action:late:wave', 'view:search');
   await page.mouse.up();
-  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'action:late:wave', 'view:search', 'view:bookmarks', 'view:tags', 'graph']);
+  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'action:late:wave', 'view:search', 'view:bookmarks', 'view:tags', 'graph', 'action:home']);
   await expect(page.locator('body')).not.toHaveAttribute('data-waved');
   await page.waitForTimeout(550);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -70,11 +70,11 @@ test('order and hidden items persist, including a plugin that registers after re
   await page.reload();
   await page.waitForSelector('.ws-root');
   await expect(item(page, 'view:tags')).toHaveCount(0);
-  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'view:search', 'view:bookmarks', 'graph']);
+  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'view:search', 'view:bookmarks', 'graph', 'action:home']);
   await registerAction(page);
-  await expect.poll(() => order(page)).toEqual(['action:late:wave', 'view:file-explorer', 'view:search', 'view:bookmarks', 'graph']);
+  await expect.poll(() => order(page)).toEqual(['action:late:wave', 'view:file-explorer', 'view:search', 'view:bookmarks', 'graph', 'action:home']);
   await registerAction(page, 'new:wave');
-  await expect.poll(() => order(page)).toEqual(['action:late:wave', 'view:file-explorer', 'view:search', 'view:bookmarks', 'graph', 'action:new:wave']);
+  await expect.poll(() => order(page)).toEqual(['action:late:wave', 'view:file-explorer', 'view:search', 'view:bookmarks', 'graph', 'action:new:wave', 'action:home']);
 });
 
 test('a drop in its own slot leaves settings untouched and later panes keep their default order', async ({ app: page }) => {
@@ -120,9 +120,9 @@ test('keyboard boundaries announce first and last, including repeated messages',
   await page.keyboard.press('Alt+ArrowUp');
   expect((await live.textContent())?.replace(/\u200b/g, '')).toBe('Files is already first');
   expect(await live.textContent()).not.toBe(first);
-  await item(page, 'graph').focus();
+  await item(page, 'action:home').focus();
   await page.keyboard.press('Alt+ArrowDown');
-  await expect(live).toHaveText('Graph view is already last');
+  await expect(live).toHaveText('Open home is already last');
 });
 
 test('menu hides and shows views, pins the optional toggle and resets', async ({ app: page }) => {
@@ -155,12 +155,12 @@ test('menu hides and shows views, pins the optional toggle and resets', async ({
 test('keyboard reorder keeps focus and announces; visual order controls roving focus and menu moves', async ({ app: page }) => {
   await item(page, 'view:search').focus();
   await page.keyboard.press('Alt+ArrowUp');
-  await expect.poll(() => order(page)).toEqual(['view:search', 'view:file-explorer', 'view:bookmarks', 'view:tags', 'graph']);
+  await expect.poll(() => order(page)).toEqual(['view:search', 'view:file-explorer', 'view:bookmarks', 'view:tags', 'graph', 'action:home']);
   await expect(item(page, 'view:search')).toBeFocused();
-  await expect(page.locator('.ws-ribbon [role="status"]')).toHaveText('Search moved to position 1 of 5');
+  await expect(page.locator('.ws-ribbon [role="status"]')).toHaveText('Search moved to position 1 of 6');
   await page.keyboard.press('Alt+ArrowDown');
   await expect(item(page, 'view:search')).toBeFocused();
-  await expect(page.locator('.ws-ribbon [role="status"]')).toHaveText('Search moved to position 2 of 5');
+  await expect(page.locator('.ws-ribbon [role="status"]')).toHaveText('Search moved to position 2 of 6');
   await page.keyboard.press('Shift+F10');
   await menu(page).getByRole('menuitem', { name: 'Move up', exact: true }).click();
   await expect(item(page, 'view:search')).toBeFocused();
@@ -214,12 +214,12 @@ test('all items can be hidden; empty space opens the menu; sidebar remains colla
   await expect(page.locator('.ws-sidebar.is-left')).not.toHaveClass(/is-collapsed/);
   for (const id of DEFAULTS) {
     await context(page, id);
-    await menu(page).getByRole('menuitem', { name: /^Hide (Files|Search|Bookmarks|Tags|Graph view)$/ }).click();
+    await menu(page).getByRole('menuitem', { name: /^Hide (Files|Search|Bookmarks|Tags|Graph view|Open home)$/ }).click();
   }
   await expect(page.locator('.ws-ribbon .ws-ribbon-btn')).toHaveCount(1);
   await expect(item(page, 'manage')).toHaveAttribute('tabindex', '0');
   await page.locator('.ws-ribbon-items').click({ button: 'right', position: { x: 24, y: 250 } });
-  await expect(menu(page).getByRole('menuitemcheckbox')).toHaveCount(6);
+  await expect(menu(page).getByRole('menuitemcheckbox')).toHaveCount(7);
   await menu(page).getByRole('menuitem', { name: 'Reset ribbon' }).click();
   expect(await order(page)).toEqual(DEFAULTS);
 });
@@ -271,20 +271,20 @@ test('touch and pen reorder, and switching to the phone shell cancels a captured
   await expect(menu(page)).toHaveCount(0);
   for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: source.x + 24, y: source.y + 20 + (destination.y + 3 - source.y - 20) * i / 8 }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'graph', 'view:search', 'view:bookmarks', 'view:tags']);
+  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'graph', 'view:search', 'view:bookmarks', 'view:tags', 'action:home']);
   const pen = (await item(page, 'graph').boundingBox())!;
   const files = (await item(page, 'view:file-explorer').boundingBox())!;
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pen.x + 24, y: pen.y + 20, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen' });
   for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pen.x + 24, y: pen.y + 20 + (files.y + 3 - pen.y - 20) * i / 8, button: 'left', buttons: 1, pointerType: 'pen' });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: files.x + 24, y: files.y + 3, button: 'left', buttons: 0, clickCount: 1, pointerType: 'pen' });
-  await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags']);
+  await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'action:home']);
   await startDrag(page, 'graph', 'view:tags');
   await page.setViewportSize({ width: 400, height: 900 });
   await expect(page.locator('.ws-root.is-mobile')).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('.ws-ribbon-insert')).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags']);
+  await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'action:home']);
 });
 
 test('touch swipes scroll an overflowing ribbon; a long press then move reorders', async ({ app: page, context: browser }) => {
@@ -316,7 +316,7 @@ test('touch swipes scroll an overflowing ribbon; a long press then move reorders
   await expect(item(page, 'graph')).toHaveClass(/is-dragging/);
   for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 24, y: from.y + 20 + (to.y + 3 - from.y - 20) * i / 8 }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'graph', 'view:search', 'view:bookmarks', 'view:tags', ...before.slice(5)]);
+  await expect.poll(() => order(page)).toEqual(['view:file-explorer', 'graph', 'view:search', 'view:bookmarks', 'view:tags', 'action:home', ...before.slice(6)]);
   expect(await zone.evaluate((el) => el.scrollTop)).toBe(0);
   await expect(menu(page)).toHaveCount(0);
 });
@@ -337,7 +337,7 @@ test('the first gesture survives a delayed customization module', async ({ app: 
   await page.mouse.down();
   await page.mouse.move(to.x + 24, to.y + 3, { steps: 3 });
   await page.mouse.up();
-  await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags']);
+  await expect.poll(() => order(page)).toEqual(['graph', 'view:file-explorer', 'view:search', 'view:bookmarks', 'view:tags', 'action:home']);
   await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.viewState().type)).not.toBe('graph');
   await expect(page.locator('.ws-ribbon-insert')).toHaveCount(0);
   expect(hits).toBe(1);

@@ -17,7 +17,8 @@ test('the entry chunk stays within its size budget', async ({}, info) => {
   const result = JSON.parse(out) as { entry: { raw: number; gzip: number }; errors: string[] };
   expect(result.errors).toEqual([]);
   expect(result.entry.raw).toBeGreaterThan(50_000);
-  expect(result.entry.gzip).toBeLessThanOrEqual(112_000);
+  // Mosaic is the default theme, so its skin loads in the entry chunk (about 1,200 gzip bytes).
+  expect(result.entry.gzip).toBeLessThanOrEqual(113_500);
 });
 
 /** Strings that appear only in the lazy implementation chunks, not in the eager stubs. */
@@ -79,6 +80,11 @@ test('no lazy feature implementation loads before the layout is restored', async
 test('background features load after startup without a trigger', async ({ app: page }, info) => {
   test.skip(info.project.name !== 'desktop', 'loading order does not depend on the form factor');
   await boot(page);
+  // The backlinks status item needs an open note; a fresh vault starts on Home.
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.workspace.openFile(app.vault.markdownFiles()[0].path);
+  });
   // The backlinks status item and the bookmark file menu come from features that load once idle.
   await page.waitForFunction(() => document.querySelector('.bl-status') !== null, null, { timeout: 15_000 });
   expect(await hasMark(page, 'restored')).toBe(true);
