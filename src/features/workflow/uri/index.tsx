@@ -17,7 +17,21 @@ function resolveTarget(app: App, action: Extract<UriAction, { action: 'open' }>)
   return null;
 }
 
-export async function handleUriAction(app: App, action: UriAction): Promise<void> {
+/** Where a link came from: a note is untrusted content, so changes it asks for need a confirmation. */
+export type UriOrigin = 'note' | 'os';
+
+/** Asks before a link creates, appends to or overwrites a note. Returns false when declined. */
+async function confirmWrite(app: App, op: 'create' | 'append' | 'overwrite', path: string): Promise<boolean> {
+  const verb = op === 'create' ? 'Create' : op === 'append' ? 'Append to' : 'Overwrite';
+  return app.ui.confirm({
+    title: `${verb} "${path}"?`,
+    message: `A link asks to ${verb.toLowerCase()} the note "${path}".`,
+    confirmLabel: verb,
+    danger: op === 'overwrite',
+  });
+}
+
+export async function handleUriAction(app: App, action: UriAction, origin: UriOrigin = 'os'): Promise<void> {
   if (action.vault && action.vault !== app.vault.name) {
     app.ui.notice(`This link is for the vault "${action.vault}". The open vault is "${app.vault.name}".`, { kind: 'error' });
     return;
@@ -39,17 +53,19 @@ export async function handleUriAction(app: App, action: UriAction): Promise<void
         const folder = action.folder ? normalizePath(action.folder) : '';
         const path = folder ? `${folder}/${name}.md` : `${name}.md`;
         const existing = app.vault.get(path) && !app.vault.get(path)!.isFolder ? path : null;
+        const op = existing && action.append ? 'append' : existing && action.overwrite ? 'overwrite' : 'create';
+        if ((origin === 'note' || op !== 'create') && !(await confirmWrite(app, op, op === 'create' ? path : existing!))) return;
         let target: string;
-        if (existing && action.append) {
-          await app.files.append(existing, action.content);
-          target = existing;
-        } else if (existing && action.overwrite) {
-          await app.vault.modify(existing, action.content);
-          target = existing;
+        if (op === 'append') {
+          await app.files.append(existing!, action.content);
+          target = existing!;
+        } else if (op === 'overwrite') {
+          await app.vault.modify(existing!, action.content);
+          target = existing!;
         } else {
           target = (await app.files.createNote({ name, content: action.content, ...(folder ? { folder } : {}) })).path;
         }
-        if (!action.silent) await app.workspace.openFile(target);
+        if (!action.silent || origin === 'note') await app.workspace.openFile(target);
         return;
       }
       case 'search':
@@ -67,13 +83,13 @@ export async function handleUriAction(app: App, action: UriAction): Promise<void
 }
 
 /** Handles a raw `tessera://` or `obsidian://` URL. Unknown or malformed links are reported and ignored. */
-export function handleUri(app: App, url: string): void {
+export function handleUri(app: App, url: string, origin: UriOrigin = 'os'): void {
   const action = parseTesseraUri(url);
   if (!action) {
     app.ui.notice('This link is not supported.', { kind: 'error' });
     return;
   }
-  void handleUriAction(app, action);
+  void handleUriAction(app, action, origin);
 }
 
 export const uriFeature: Feature = {
@@ -88,7 +104,7 @@ export const uriFeature: Feature = {
     // Notes send tessera:// and obsidian:// links here instead of to the OS (see editor/live).
     const onNoteUri = (e: Event) => {
       const url = (e as CustomEvent<{ url?: unknown }>).detail?.url;
-      if (typeof url === 'string') handleUri(app, url);
+      if (typeof url === 'string') handleUri(app, url, 'note');
     };
     window.addEventListener('tessera:open-uri', onNoteUri);
     offs.push(() => window.removeEventListener('tessera:open-uri', onNoteUri));
