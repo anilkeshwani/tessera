@@ -36,6 +36,12 @@ export const canvasFeature: Feature = {
       const leaf = app.workspace.activeLeaf();
       return leaf && leaf.viewState().type === 'canvas' ? ctx.controllers.get(leaf.id) ?? null : null;
     };
+    // A key acts on the canvas that has focus, which need not be the active leaf (Tab into a split).
+    const focused = () => {
+      const host = document.activeElement?.closest<HTMLElement>('.ws-leaf-content');
+      const id = host?.dataset.type === 'canvas' ? host.dataset.leaf : undefined;
+      return (id && ctx.controllers.get(id)) || active();
+    };
     const singleText = () => {
       const c = active();
       if (!c) return null;
@@ -88,7 +94,7 @@ export const canvasFeature: Feature = {
         name,
         icon,
         check: (checking) => {
-          const c = active();
+          const c = focused();
           if (!c) return false;
           if (!checking) act(c);
           return true;

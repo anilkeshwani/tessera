@@ -13,7 +13,7 @@ export function LeafView(props: { app: App; leaf: LeafImpl }) {
   const ws = wsOf(props.app);
   const def = createMemo(() => ws.viewDef(props.leaf.viewState().type) ?? ws.viewDef('unsupported'));
   return (
-    <div class="ws-leaf-content" data-type={props.leaf.viewState().type}>
+    <div class="ws-leaf-content" data-type={props.leaf.viewState().type} data-leaf={props.leaf.id}>
       <Show when={`${props.leaf.viewKey()}:${def()?.type ?? ''}`} keyed>
         {(_key) => (
           <ErrorBoundary
