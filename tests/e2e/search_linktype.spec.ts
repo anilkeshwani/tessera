@@ -21,6 +21,7 @@ test('linktype: finds notes by the type of their links', async ({ app: page }) =
   await query.fill('linktype:* path:Lt');
   await expect(page.locator('.sr-file')).toHaveCount(2);
   await query.fill('linktype:refutes:[[lt claim]]');
+  await expect(page.locator('.sr-file')).toHaveCount(1);
   await expect(page.locator('.sr-file')).toContainText('Lt rebuttal');
   await query.fill('backlinktype:supports');
   await expect(page.locator('.sr-file')).toHaveCount(1);
