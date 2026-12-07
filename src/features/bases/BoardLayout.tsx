@@ -6,13 +6,14 @@ import { batch, createEffect, createMemo, createSelector, createSignal, createUn
 import { BoardCard, boardTitle } from './BoardCard';
 import { BoardFilter, createBoardFilter } from './BoardFilter';
 import { laneKey, orderedCards, orderFits, patchLaneOrders, placeCards, renameLane, type BoardOptions, type CardPlacement } from './boardOrder';
-import { trackBoardPointer } from './boardPointer';
+import { edgeStep, trackBoardPointer, type Point } from './boardPointer';
 import { resolveBoardPath } from './boardPaths';
 import { coverValue } from './CardsLayout';
 import { Chip } from './cell';
 import type { ViewHistoryChange } from './editHistory';
-import { rawValue } from './editors';
-import { isEmptyValue, LinkValue, parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
+import { rawValue } from './values';
+import { isEmptyValue, parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
+import { canMoveNoteGroup, groupPropertyChange, noteGroupValue } from './groupMove';
 import { Portal } from 'solid-js/web';
 import { suggestGroups } from './groupSuggestions';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
@@ -22,7 +23,6 @@ type Lane = { key: string; label: string; value: Value; group?: ResultGroup };
 type Drag = { kind: 'card'; lane: string; paths: Set<string>; rows: ResultRow[]; index: number; label: string; keyboard: boolean }
   | { kind: 'lane'; lane: string; label: string; keyboard: false };
 type Drop = CardPlacement;
-type Point = { x: number; y: number };
 type CardGeometry = { top(index: number): number; at(offset: number): number; cover(index: number): boolean };
 type Metrics = { lane: number; closed: number; gap: number; inset: number; base: number; field: number; cover: number; cardGap: number };
 const NO_ROWS: ResultRow[] = [];
@@ -30,17 +30,6 @@ const NO_OPTIONS: BoardOptions = {};
 const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
 const ORDER_LIMIT_MESSAGE = 'Manual order has reached its storage limit. Switch to View sort to move cards between lanes.';
 const sameDrop = (a: Drop | null, b: Drop | null) => a?.lane === b?.lane && a?.index === b?.index;
-
-function noteLaneValue(lane: Lane, property: string): unknown {
-  const value = lane.value;
-  if (value === null) return undefined;
-  if (value instanceof LinkValue) {
-    if (value.isUrl) return value.target;
-    return `[[${value.resolved?.replace(/\.md$/i, '') ?? value.target}${value.subpath}${value.display ? `|${value.display}` : ''}]]`;
-  }
-  const representative = lane.group?.rows[0];
-  return representative ? rawValue(representative, property) : value;
-}
 
 function cardGeometry(rows: ResultRow[], pitch: number, coverHeight: number, hasCover?: (row: ResultRow) => boolean): CardGeometry {
   if (!hasCover) return { top: (i) => i * pitch, at: (y) => Math.floor(y / pitch), cover: () => false };
@@ -62,14 +51,6 @@ function cardGeometry(rows: ResultRow[], pitch: number, coverHeight: number, has
   };
 }
 
-function edgeStep(point: number, from: number, to: number): number {
-  if (point < from || point > to) return 0;
-  const margin = Math.min(48, (to - from) / 3);
-  if (point < from + margin) return -Math.ceil((from + margin - point) / 3);
-  if (point > to - margin) return Math.ceil((point - to + margin) / 3);
-  return 0;
-}
-
 export function BoardLayout(props: LayoutProps & { toolbar: () => HTMLElement | undefined; emptyState: () => JSX.Element }) {
   const { app, ctl } = props;
   const groupId = createMemo(() => ctl.view()?.groupBy?.property ?? '');
@@ -80,7 +61,7 @@ export function BoardLayout(props: LayoutProps & { toolbar: () => HTMLElement | 
     return columnType(app, ctl.view(), column ?? { id, ...kind(), label: id });
   });
   const canCross = () => kind().kind === 'file' ? kind().name === 'folder'
-    : kind().kind === 'note' && !['multiselect', 'tags', 'links'].includes(groupType());
+    : kind().kind === 'note' && canMoveNoteGroup(groupType());
   const canSaveBoard = () => !!ctl.currentPath() && ctl.writable();
   const canAdd = () => canSaveBoard() && kind().kind === 'note' && ['select', 'text'].includes(groupType());
   const options = createMemo(() => {
@@ -302,10 +283,8 @@ export function BoardLayout(props: LayoutProps & { toolbar: () => HTMLElement | 
           };
         });
       } else {
-        await ctl.history.write(cross.map((r) => ({
-          path: r.path, values: { [group.name]: noteLaneValue(lane, group.name) },
-          expected: { [group.name]: rawValue(r, group.name) },
-        })), { finish: restoreOrder });
+        const value = cross.length ? noteGroupValue(lane.value, lane.group?.rows[0], group.name) : undefined;
+        await ctl.history.write(cross.map((r) => groupPropertyChange(r, group.name, value)), { finish: restoreOrder });
       }
       if (moving.keyboard) {
         const first = moving.rows[0].path;
@@ -333,7 +312,7 @@ export function BoardLayout(props: LayoutProps & { toolbar: () => HTMLElement | 
   const newIn = (lane: Lane) => {
     const k = kind();
     if (k.kind === 'file') props.newPage(undefined, lane.value === null ? '' : toStr(lane.value));
-    else props.newPage({ [k.name]: noteLaneValue(lane, k.name) });
+    else props.newPage({ [k.name]: noteGroupValue(lane.value, lane.group?.rows[0], k.name) });
   };
   const addLane = (label: string) => {
     const clean = label.trim();

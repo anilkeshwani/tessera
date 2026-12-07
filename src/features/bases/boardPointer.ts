@@ -1,4 +1,12 @@
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
+
+export function edgeStep(point: number, from: number, to: number): number {
+  if (point < from || point > to) return 0;
+  const margin = Math.min(48, (to - from) / 3);
+  if (point < from + margin) return -Math.ceil((from + margin - point) / 3);
+  if (point > to - margin) return Math.ceil((point - to + margin) / 3);
+  return 0;
+}
 
 export function trackBoardPointer(event: PointerEvent, callbacks: {
   start: (point: Point) => void;

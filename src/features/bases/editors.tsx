@@ -5,21 +5,12 @@ import { Chip } from './cell';
 import type { BaseController } from './controller';
 import type { Column, ResultRow } from './engine';
 import { Popover, type Anchor } from './ui/Popover';
-import { getProp, isoDay, p2, parseForType, rawText } from './values';
+import { isoDay, p2, parseForType, rawText, rawValue } from './values';
 import { CHIP_COLORS, editTessera, optionColor, type ChipColor, type ColumnType } from './viewOptions';
 
 const DatePicker = lazy(() => import('@/editor/properties/DatePicker'));
 
-export { isoDay, parseForType, rawText };
-
-export function rawValue(row: ResultRow, name: string): unknown {
-  return getProp(row.file.frontmatter(), name);
-}
-
-export function isEditable(col: Column, row: ResultRow, type: ColumnType): boolean {
-  if (type === 'title') return row.file.rec.ext === 'md';
-  return col.kind === 'note' && row.file.rec.ext === 'md' && type !== 'formula' && type !== 'links' && type !== 'file';
-}
+export { isEditable, isoDay, parseForType, rawText, rawValue } from './values';
 
 export interface EditorProps {
   app: App;

@@ -1,10 +1,20 @@
 import { deletePath, getPath, setPath } from '@/core/metadata/propertyPath';
+import type { Column, ResultRow } from './engine';
 import type { ColumnType } from './viewOptions';
 
 // Parsing between typed text and stored frontmatter values. Kept free of UI imports so unit tests can load it.
 
 export const p2 = (n: number) => String(n).padStart(2, '0');
 export const isoDay = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+
+export function rawValue(row: ResultRow, name: string): unknown {
+  return getProp(row.file.frontmatter(), name);
+}
+
+export function isEditable(col: Pick<Column, 'kind'>, row: ResultRow, type: ColumnType): boolean {
+  if (type === 'title') return row.file.rec.ext === 'md';
+  return col.kind === 'note' && row.file.rec.ext === 'md' && type !== 'formula' && type !== 'links' && type !== 'file';
+}
 
 /** Parses typed or pasted text into the value stored for a column type. `undefined` clears the property. */
 export function parseForType(type: ColumnType, text: string): unknown {

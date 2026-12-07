@@ -97,7 +97,7 @@ Drag an entry to reschedule it, or drag either edge of a multi-day bar to resize
 
 ### Undo cell edits
 
-Cmd-Z (Ctrl-Z on Windows and Linux) undoes a saved property edit while focus is in the database or its side peek. Cmd-Shift-Z or Ctrl-Shift-Z redoes it. The menu beside New also offers both actions. A paste, range clear, bulk property edit, board move, lane rename or calendar drag is one undo step. While a text field has focus, its own text undo applies.
+Cmd-Z (Ctrl-Z on Windows and Linux) undoes a saved property edit while focus is in the database or its side peek. Cmd-Shift-Z or Ctrl-Shift-Z redoes it. The menu beside New also offers both actions. A paste, range clear, bulk property edit, group move, board move, lane rename or calendar drag is one undo step. While a text field has focus, its own text undo applies.
 
 History belongs to the open database view session and retains up to 100 operations within an 8 MiB text budget. Undo restores the previous frontmatter spacing, comments and line endings. It refuses to overwrite a note that changed afterward or disappeared. Open notes retain their unsaved edits. The board records folder moves made by dropping cards. File operations elsewhere have their own behavior.
 
@@ -153,6 +153,12 @@ Active filters and sorts show as pills under the tabs. Click a pill to edit it i
 The filter editor offers a property, an operator and a value for common conditions, and switches to a raw expression with the `<>` button. Expressions use the Bases expression language, for example `effort > 4 && status != "Done"` or `file.inFolder("Projects")`.
 
 Sorts apply in order; drag them in the sort panel to change the order. Grouping takes one property and a direction. Click a group header to collapse it; the collapsed state is saved with the view.
+
+In a grouped Table, List or Gallery, drag the grip on a row or card onto a different group's header or contents. Collapsed headers accept drops. The view scrolls near its top and bottom edges. Escape cancels the drag.
+
+Dropping changes the note's group property. The view's sort determines where the note appears in its destination group. Dropping on the source group leaves the property unchanged. Dropping on **None** clears an editable single-value property. Formula groups, file properties and groups based on tags or other lists refuse moves. Read-only databases and rows that cannot edit the group property also refuse moves.
+
+In Table, select rows with their checkboxes and drag the grip on a selected row to move the selection together. Undo restores the move in one step. To choose a destination without dragging, click the grip or focus a row or card, press Shift-F10 and choose **Move to group**.
 
 ## Calculations
 

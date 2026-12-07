@@ -591,6 +591,51 @@ textarea.db-input { height: auto; padding: var(--space-1-5) var(--space-2); resi
 .db-list-new { display: flex; align-items: center; gap: 7px; width: 100%; height: 40px; padding: 0 var(--space-2); border: 0; border-radius: var(--db-radius); background: transparent; color: var(--text-faint); font: inherit; cursor: pointer; }
 .db-list-new:hover { background: var(--db-row-hover); color: var(--text-muted); }
 
+/* ---------- grouped rows and cards ---------- */
+.db-root {
+  --db-group-grip-size: var(--space-6);
+  --db-group-drop-bg: var(--db-peeked-bg);
+}
+.db-group-grip {
+  width: var(--db-group-grip-size); height: var(--db-group-grip-size); margin-inline-start: 0;
+}
+.is-mobile .db-root { --db-group-grip-size: var(--space-10); }
+.is-group-moving, .is-group-moving .db-group-grip { cursor: grabbing; user-select: none; }
+.db-tr.is-group-drop,
+.db-tr.is-group-drop :is(.db-gutter, .db-td.is-first, .db-group-head),
+.db-list-entry.is-group-drop,
+.db-list-group.is-group-drop { background: var(--db-group-drop-bg); }
+.db-tr.is-group-drop :is(.db-gutter, .db-group-head),
+.db-list-entry.is-group-drop,
+.db-list-group.is-group-drop { box-shadow: inset var(--focus-ring-width) 0 var(--accent); }
+.db-group-tr.is-group-drop .db-group-toggle,
+.db-list-group.is-group-drop .db-section-head,
+.db-gallery-section.is-group-drop .db-section-head { color: var(--text-accent); }
+.db-group-tr.is-group-drop .db-group-count,
+.db-list-group.is-group-drop .db-group-count,
+.db-gallery-section.is-group-drop .db-group-count { color: var(--text-muted); }
+.db-list-entry { height: 100%; display: flex; align-items: center; border-radius: var(--db-radius); }
+.db-list-entry.is-group-drop { border-radius: 0; }
+.db-list-entry .db-list-row { flex: 1; min-width: 0; }
+.db-list-entry .db-group-grip { margin-inline-start: var(--space-1); }
+.db-gallery-entry { position: relative; display: grid; min-width: 0; }
+.db-gallery-entry .db-group-grip {
+  position: absolute; inset-block-start: var(--space-1-5); inset-inline-end: var(--space-1-5);
+  background: var(--bg-elevated);
+}
+.db-gallery-entry .db-card-body:first-child .db-card-title { padding-inline-end: var(--db-group-grip-size); }
+.db-gallery-section.is-group-drop {
+  border-radius: var(--radius-m); background: var(--db-group-drop-bg);
+  outline: var(--focus-ring-width) solid var(--accent); outline-offset: var(--space-1);
+}
+.db-board-ghost.db-group-ghost {
+  max-width: min(calc(5 * var(--space-12)), calc(100vw - var(--space-8))); font-family: var(--font-interface);
+}
+.db-group-ghost-copy { min-width: 0; }
+.db-group-ghost-title, .db-group-ghost-target { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.db-group-ghost-target { color: var(--text-accent); font-size: var(--font-size-ui-small); }
+.db-group-ghost-target.is-refused { color: var(--text-error); }
+
 /* ---------- board ---------- */
 .db-board-shell {
   --db-lane-width: 272px;

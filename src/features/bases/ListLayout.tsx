@@ -5,15 +5,18 @@ import { CellValue, Chip, fileTitle } from './cell';
 import { toStr, type ResultGroup, type ResultRow } from './engine';
 import { columnInfos, summaryText, type LayoutProps } from './layout';
 import { calcShortLabel, editTessera, sameProperty, tesseraOptions } from './viewOptions';
-import { openRow, rowOpenMenu, rowOpenTarget } from './rowOpen';
+import { openRow, rowOpenTarget } from './rowOpen';
+import { createGroupDrag } from './GroupDrag';
 
-type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow; n: number } | { kind: 'new' };
+type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow; n: number; group?: ResultGroup } | { kind: 'new' };
 
 const ROW_H = 40;
 const GROUP_H = 44;
 
 /** Compact list: the page title on the left and the view's other properties trailing on the right. */
 export function ListLayout(props: LayoutProps) {
+  let scroller!: HTMLDivElement;
+  const { bindGroup, Grip, Feedback, rowMenu } = createGroupDrag(props, () => scroller);
   const view = () => props.ctl.view();
   const markers = () => (view()?.markers === 'numbers' ? 'numbers' : view()?.markers === 'bullets' ? 'bullets' : 'none');
   const infos = createMemo(() => columnInfos(props));
@@ -27,7 +30,7 @@ export function ListLayout(props: LayoutProps) {
     return [
       ...r.groups.flatMap<Item>((g) => {
         const closed = collapsed().has(g.label);
-        return [{ kind: 'group', group: g, collapsed: closed }, ...(closed ? [] : g.rows.map<Item>((row, i) => ({ kind: 'row', row, n: i + 1 })))];
+        return [{ kind: 'group', group: g, collapsed: closed }, ...(closed ? [] : g.rows.map<Item>((row, i) => ({ kind: 'row', row, n: i + 1, group: g })))];
       }),
       ...tail,
     ];
@@ -42,14 +45,15 @@ export function ListLayout(props: LayoutProps) {
       }),
     );
   const open = (row: ResultRow, e: MouseEvent | KeyboardEvent) => openRow(props.app, row.path, rowOpenTarget(e), props.peek);
-  const menu = (row: ResultRow, at: MouseEvent | { x: number; y: number }) => props.app.ui.menu(rowOpenMenu(props.app, row.path, props.peek), at);
 
   const heightOf = (it: Item) => (it.kind === 'group' ? GROUP_H : ROW_H);
   const embedHeight = () => Math.min(items().reduce((n, it) => n + heightOf(it), 0) + 8, 440);
 
   return (
     <div class="db-list-wrap" style={{ height: props.embed ? `${embedHeight()}px` : undefined }}>
-      <VirtualList<Item> items={items()} rowHeight={(it) => heightOf(it)} class="db-list" overscan={10} padding={4}>
+      <Show when={props.result.groups}><Feedback /></Show>
+      <VirtualList<Item> ref={(handle) => { scroller = handle.element; }} tabIndex={-1}
+        items={items()} rowHeight={(it) => heightOf(it)} class="db-list" overscan={10} padding={4}>
         {(item) => {
           if (item.kind === 'new') {
             return (
@@ -62,7 +66,7 @@ export function ListLayout(props: LayoutProps) {
           if (item.kind === 'group') {
             const g = item.group;
             return (
-              <div class="db-list-group">
+              <div ref={(el) => bindGroup(el, g)} class="db-list-group">
                 <button type="button" class="db-section-head" aria-expanded={!item.collapsed} onClick={() => toggle(g.label)}>
                   <Icon name="chevron-right" size={14} class={`db-group-chevron${!item.collapsed ? ' is-open' : ''}`} />
                   <Show when={g.key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label"><Show when={g.key instanceof Date} fallback={g.label}><DateText app={props.app} value={g.key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
@@ -85,7 +89,7 @@ export function ListLayout(props: LayoutProps) {
             );
           }
           const row = item.row;
-          return (
+          const content = (
             <div
               class="db-list-row"
               classList={{ 'is-peeked': props.peeked?.() === row.path }}
@@ -95,14 +99,14 @@ export function ListLayout(props: LayoutProps) {
               onClick={(e) => open(row, e)}
               onContextMenu={(e) => {
                 e.preventDefault();
-                menu(row, e);
+                rowMenu(row, item.group, e);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') open(row, e);
                 else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
                   e.preventDefault();
                   const r = e.currentTarget.getBoundingClientRect();
-                  menu(row, { x: r.left, y: r.bottom });
+                  rowMenu(row, item.group, { x: r.left, y: r.bottom });
                 }
               }}
             >
@@ -129,6 +133,12 @@ export function ListLayout(props: LayoutProps) {
               </span>
             </div>
           );
+          return item.group ? (
+            <div ref={(el) => bindGroup(el, item.group)} class="db-list-entry">
+              <Grip row={row} group={item.group} />
+              {content}
+            </div>
+          ) : content;
         }}
       </VirtualList>
     </div>

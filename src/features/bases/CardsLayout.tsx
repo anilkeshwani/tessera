@@ -5,7 +5,8 @@ import { CellValue, Chip, coverKind, fileTitle, firstEmbeddedImage, VaultImage }
 import { parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
 import { columnInfos, type ColumnInfo, type LayoutProps } from './layout';
 import { editTessera, sameProperty, tesseraOptions } from './viewOptions';
-import { openRow, rowOpenMenu, rowOpenTarget } from './rowOpen';
+import { openRow, rowOpenTarget } from './rowOpen';
+import { createGroupDrag } from './GroupDrag';
 
 const PAGE = 60;
 
@@ -39,7 +40,7 @@ export function CardCover(p: { props: LayoutProps; row: ResultRow; imageProp: st
 }
 
 /** One gallery card: cover, title and the view's properties. */
-export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[]; cover: boolean; imageProp: string }) {
+function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[]; cover: boolean; imageProp: string; menu: (at: MouseEvent | { x: number; y: number }) => void }) {
   const props = p.props;
   const fields = () => p.infos.filter((i) => i.index > 0 && i.col.id !== p.imageProp && !(p.row.cells[i.index] === null || toStr(p.row.cells[i.index]) === ''));
   const open = (e: MouseEvent | KeyboardEvent) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek);
@@ -53,7 +54,7 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
       onClick={open}
       onContextMenu={(e) => {
         e.preventDefault();
-        props.app.ui.menu(rowOpenMenu(props.app, p.row.path, props.peek), e);
+        p.menu(e);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -62,7 +63,7 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
         } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
           e.preventDefault();
           const r = e.currentTarget.getBoundingClientRect();
-          props.app.ui.menu(rowOpenMenu(props.app, p.row.path, props.peek), { x: r.left, y: r.bottom });
+          p.menu({ x: r.left, y: r.bottom });
         }
       }}
     >
@@ -92,6 +93,7 @@ export function CardsLayout(props: LayoutProps) {
   const [shown, setShown] = createSignal(PAGE);
   let sentinel!: HTMLDivElement;
   let scroller!: HTMLDivElement;
+  const { bindGroup, Grip, Feedback, rowMenu } = createGroupDrag(props, () => scroller);
   const view = () => props.ctl.view();
   const size = () => (typeof view()?.cardSize === 'number' ? Math.max(140, Math.min(600, view()!.cardSize as number)) : 240);
   const imageProp = () => (typeof view()?.image === 'string' ? (view()!.image as string) : '');
@@ -132,10 +134,11 @@ export function CardsLayout(props: LayoutProps) {
     );
 
   return (
-    <div ref={scroller} class="db-gallery-scroll" classList={{ 'is-embed': props.embed }}>
+    <div ref={scroller} tabIndex={-1} class="db-gallery-scroll" classList={{ 'is-embed': props.embed }}>
+      <Show when={props.result.groups}><Feedback /></Show>
       <For each={sections()}>
         {(s) => (
-          <section class="db-gallery-section">
+          <section ref={(el) => bindGroup(el, s.group ?? undefined)} class="db-gallery-section">
             <Show when={s.group}>
               {(g) => (
                 <button type="button" class="db-section-head" aria-expanded={!collapsed().has(g().label)} onClick={() => toggle(g().label)}>
@@ -149,7 +152,11 @@ export function CardsLayout(props: LayoutProps) {
             </Show>
             <Show when={s.rows.length}>
               <div class="db-gallery" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(min(100%, ${size()}px), 1fr))` }}>
-                <For each={s.rows}>{(row) => <Card props={props} row={row} infos={infos()} cover={showCover()} imageProp={imageProp()} />}</For>
+                <For each={s.rows}>{(row) => {
+                  const card = <Card props={props} row={row} infos={infos()} cover={showCover()} imageProp={imageProp()}
+                    menu={(at) => rowMenu(row, s.group ?? undefined, at)} />;
+                  return s.group ? <div class="db-gallery-entry">{card}<Grip row={row} group={s.group} /></div> : card;
+                }}</For>
                 <Show when={!s.group && props.ctl.writable() && s.rows.length === props.result.rows.length}>
                   <button type="button" class="db-card db-card-new" onClick={() => props.newPage()}>
                     <Icon name="plus" size={16} />

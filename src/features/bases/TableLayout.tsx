@@ -10,7 +10,8 @@ import { BulkEditPopover } from './panels';
 import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
 import { calcShortLabel, calcsFor, columnWidths, editTessera, rowHeightOf, sameProperty, setCalculation, tesseraOptions, TYPE_ICONS } from './viewOptions';
 import type { CellChange } from './editHistory';
-import { openRow, rowHotkeys, rowOpenMenu, rowOpenTarget } from './rowOpen';
+import { openRow, rowHotkeys, rowOpenTarget } from './rowOpen';
+import { createGroupDrag } from './GroupDrag';
 
 const GUTTER = 34;
 const HEAD_H = 34;
@@ -18,6 +19,8 @@ const FOOT_H = 34;
 const NEW_ROW_H = 34;
 const GROUP_H = 42;
 const MIN_W = 72;
+const GRIP_W = 24;
+const TOUCH_GRIP_W = 40;
 
 function defaultWidth(info: ColumnInfo): number {
   if (info.index === 0) return 280;
@@ -30,7 +33,7 @@ function defaultWidth(info: ColumnInfo): number {
   }
 }
 
-type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean; key: string } | { kind: 'row'; row: ResultRow };
+type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow; group?: ResultGroup };
 type CellPos = { path: string; col: string };
 
 /**
@@ -55,10 +58,15 @@ export function TableLayout(props: LayoutProps) {
   const [pendingTitle, setPendingTitle] = createSignal<string | null>(null);
 
   const view = () => props.ctl.view();
-  const rowH = () => rowHeightOf(view());
+  const grouped = createMemo(() => !!props.result.groups);
+  const gripWidth = () => props.app.workspace.isMobile() ? TOUCH_GRIP_W : GRIP_W;
+  const rowH = () => Math.max(rowHeightOf(view()), grouped() ? gripWidth() : 0);
   const infos = createMemo(() => columnInfos(props));
   const hasTitle = createMemo(() => infos().some((i) => i.type === 'title'));
-  const gutter = createMemo(() => hasTitle() ? GUTTER : GUTTER + (props.app.workspace.isMobile() ? 40 : 28));
+  const gutter = createMemo(() => {
+    const mobile = props.app.workspace.isMobile();
+    return GUTTER + (hasTitle() ? 0 : mobile ? 40 : 28) + (grouped() ? gripWidth() : 0);
+  });
   const wrapSet = createMemo(() => new Set(tesseraOptions(view()).wrap ?? []));
   const collapsedSet = createMemo(() => new Set(tesseraOptions(view()).collapsed ?? []));
 
@@ -87,8 +95,8 @@ export function TableLayout(props: LayoutProps) {
     const closed = collapsedSet();
     for (const g of r.groups) {
       const isClosed = closed.has(g.label);
-      out.push({ kind: 'group', group: g, collapsed: isClosed, key: g.label });
-      if (!isClosed) for (const row of g.rows) out.push({ kind: 'row', row });
+      out.push({ kind: 'group', group: g, collapsed: isClosed });
+      if (!isClosed) for (const row of g.rows) out.push({ kind: 'row', row, group: g });
     }
     return out;
   });
@@ -106,6 +114,23 @@ export function TableLayout(props: LayoutProps) {
     return m;
   });
   const rowPaths = createMemo(() => items().flatMap((it) => (it.kind === 'row' ? [it.row.path] : [])));
+  const rowItem = (path: string) => {
+    const item = items()[rowIndex().get(path) ?? -1];
+    return item?.kind === 'row' ? item : undefined;
+  };
+  const { bindGroup, Grip, Feedback, rowMenu } = createGroupDrag(props, () => scroller, (source) => {
+    const paths = selected();
+    if (!paths.has(source.row.path) || paths.size < 2) return { size: 1, rows: () => [source] };
+    return {
+      size: paths.size,
+      *rows() {
+        for (const path of paths) {
+          const item = rowItem(path);
+          if (item?.group) yield { row: item.row, group: item.group };
+        }
+      },
+    };
+  }, () => ({ top: HEAD_H, bottom: hasCalcs() ? FOOT_H : 0 }));
   const colIds = createMemo(() => infos().map((i) => i.col.id));
 
   const range = createMemo(() => {
@@ -396,7 +421,8 @@ export function TableLayout(props: LayoutProps) {
 
   const openRowMenu = (path: string, at: MouseEvent | HTMLElement | null) => {
     const pos = at instanceof HTMLElement ? (({ left, bottom }) => ({ x: left, y: bottom }))(at.getBoundingClientRect()) : at;
-    if (pos) props.app.ui.menu(rowOpenMenu(props.app, path, props.peek), pos);
+    const item = rowItem(path);
+    if (pos && item) rowMenu(item.row, item.group, pos);
   };
   const keys = rowHotkeys(props.app);
   const peekTip = `Open in side peek (${keys.peek})`;
@@ -669,11 +695,12 @@ export function TableLayout(props: LayoutProps) {
     );
   };
 
-  const RowView = (p: { row: ResultRow }) => {
+  const RowView = (p: { row: ResultRow; group?: ResultGroup }) => {
     const isSel = () => selected().has(p.row.path);
     const first = () => infos()[0];
     return (
       <div
+        ref={(el) => bindGroup(el, p.group)}
         class="db-tr"
         classList={{ 'is-selected': isSel(), 'is-peeked': props.peeked?.() === p.row.path }}
         role="row"
@@ -686,6 +713,7 @@ export function TableLayout(props: LayoutProps) {
         }}
       >
         <div class="db-gutter" classList={{ 'is-visible': isSel() || selected().size > 0 }}>
+          <Show when={p.group}>{(group) => <Grip row={p.row} group={group()} />}</Show>
           <Show when={!hasTitle()}>
             <button type="button" class="db-icon-btn db-row-peek" aria-label={peekTip} title={peekTip}
               onClick={(e) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek)}>
@@ -711,9 +739,9 @@ export function TableLayout(props: LayoutProps) {
     };
     const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '');
     return (
-      <div class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
+      <div ref={(el) => bindGroup(el, g)} class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
         <div class="db-group-head" style={{ width: `${gutter() + firstW()}px` }}>
-          <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(p.item.key)}>
+          <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(g.label)}>
             <Icon name="chevron-right" size={14} class={`db-group-chevron${!p.item.collapsed ? ' is-open' : ''}`} />
             <Show when={chipLike() && g.key !== null} fallback={<span class="db-group-label"><Show when={g.key instanceof Date} fallback={g.label}><DateText app={props.app} value={g.key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
               <Chip label={g.label} color={groupInfo()?.color(g.label) ?? 'gray'} />
@@ -741,6 +769,7 @@ export function TableLayout(props: LayoutProps) {
 
   return (
     <div class="db-table-wrap" classList={{ 'is-embed': props.embed }}>
+      <Show when={grouped()}><Feedback /></Show>
       <div
         ref={scroller}
         class="db-scroll"
@@ -863,7 +892,7 @@ export function TableLayout(props: LayoutProps) {
             <For each={visibleItems()}>
               {(v) => (
                 <div class="db-row-pos" style={{ transform: `translateY(${offsets()[v.index]}px)` }}>
-                  {v.item.kind === 'group' ? <GroupRow item={v.item} /> : <RowView row={v.item.row} />}
+                  {v.item.kind === 'group' ? <GroupRow item={v.item} /> : <RowView row={v.item.row} group={v.item.group} />}
                 </div>
               )}
             </For>
