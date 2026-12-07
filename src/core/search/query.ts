@@ -122,13 +122,11 @@ class Parser {
     }
     if (c === '[') return this.property();
     RE_OPERATOR.lastIndex = this.i;
-    const lt = RE_OPERATOR.exec(s);
-    if (lt && (lt[1] === 'linktype' || lt[1] === 'backlinktype')) {
-      this.i = RE_OPERATOR.lastIndex;
-      return this.linkType(lt[1] === 'backlinktype', start);
-    }
-    RE_OPERATOR.lastIndex = this.i;
     const m = RE_OPERATOR.exec(s);
+    if (m && (m[1] === 'linktype' || m[1] === 'backlinktype')) {
+      this.i = RE_OPERATOR.lastIndex;
+      return this.linkType(m[1] === 'backlinktype', start);
+    }
     if (m && OPERATORS.has(m[1] as Operator)) {
       this.i = RE_OPERATOR.lastIndex;
       if (this.i >= s.length || isWs(s[this.i]) || s[this.i] === ')') throw new QuerySyntaxError(`"${m[1]}:" needs a value`, start);
