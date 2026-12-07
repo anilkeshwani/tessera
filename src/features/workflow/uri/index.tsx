@@ -36,14 +36,20 @@ export async function handleUriAction(app: App, action: UriAction): Promise<void
       }
       case 'new': {
         const name = sanitizeFileName(action.name.replace(/\.md$/i, '')) || 'Untitled';
-        const existing = [`${name}.md`].find((p) => app.vault.get(p));
-        if (action.append && existing) {
+        const folder = action.folder ? normalizePath(action.folder) : '';
+        const path = folder ? `${folder}/${name}.md` : `${name}.md`;
+        const existing = app.vault.get(path) && !app.vault.get(path)!.isFolder ? path : null;
+        let target: string;
+        if (existing && action.append) {
           await app.files.append(existing, action.content);
-          await app.workspace.openFile(existing);
+          target = existing;
+        } else if (existing && action.overwrite) {
+          await app.vault.modify(existing, action.content);
+          target = existing;
         } else {
-          const entry = await app.files.createNote({ name, content: action.content });
-          await app.workspace.openFile(entry.path);
+          target = (await app.files.createNote({ name, content: action.content, ...(folder ? { folder } : {}) })).path;
         }
+        if (!action.silent) await app.workspace.openFile(target);
         return;
       }
       case 'search':
@@ -60,11 +66,11 @@ export async function handleUriAction(app: App, action: UriAction): Promise<void
   }
 }
 
-/** Handles a raw `tessera://` URL. Unknown or malformed links are reported and ignored. */
+/** Handles a raw `tessera://` or `obsidian://` URL. Unknown or malformed links are reported and ignored. */
 export function handleUri(app: App, url: string): void {
   const action = parseTesseraUri(url);
   if (!action) {
-    app.ui.notice('This Tessera link is not supported.', { kind: 'error' });
+    app.ui.notice('This link is not supported.', { kind: 'error' });
     return;
   }
   void handleUriAction(app, action);
@@ -73,11 +79,19 @@ export function handleUri(app: App, url: string): void {
 export const uriFeature: Feature = {
   id: 'uri',
   name: 'URI handling',
-  description: 'Handles tessera:// links that open, create or search notes, and copies links to notes.',
+  description: 'Handles tessera:// and obsidian:// links that open, create or search notes, and copies links to notes.',
   defaultOn: true,
   setup(app) {
     const offs: (() => void)[] = [];
     let disposed = false;
+
+    // Notes send tessera:// and obsidian:// links here instead of to the OS (see editor/live).
+    const onNoteUri = (e: Event) => {
+      const url = (e as CustomEvent<{ url?: unknown }>).detail?.url;
+      if (typeof url === 'string') handleUri(app, url);
+    };
+    window.addEventListener('tessera:open-uri', onNoteUri);
+    offs.push(() => window.removeEventListener('tessera:open-uri', onNoteUri));
 
     const native = window.tesseraNative;
     if (native?.onOpenUrl) {

@@ -1,6 +1,6 @@
 export type UriAction =
   | { action: 'open'; vault?: string; file?: string; path?: string }
-  | { action: 'new'; vault?: string; name: string; content: string; append: boolean }
+  | { action: 'new'; vault?: string; name: string; folder?: string; content: string; append: boolean; overwrite?: boolean; silent?: boolean }
   | { action: 'search'; vault?: string; query: string }
   | { action: 'daily'; vault?: string };
 
@@ -8,23 +8,80 @@ export const URI_SCHEME = 'tessera:';
 
 const truthy = (v: string | null) => v !== null && /^(?:|1|true|yes)$/i.test(v);
 
-/** Parses a `tessera://` link. Returns null for another scheme, an unknown action or missing required parameters. */
+/**
+ * A link parameter is untrusted: it must name a vault-relative path with no `..` segment,
+ * no leading slash or drive letter, no backslash and no control character.
+ */
+export function isSafeVaultPath(p: string): boolean {
+  if (!p || /[\u0000-\u001f\u007f\\]/.test(p)) return false;
+  if (p.startsWith('/') || /^[a-z]:/i.test(p)) return false;
+  return !p.split('/').some((s) => s === '..' || s === '.');
+}
+
+/** Returns the parameter when it is a safe vault path (fragments after `#` are not checked), otherwise null. */
+function safeParam(v: string | null): string | null | undefined {
+  if (!v) return undefined;
+  const hash = v.indexOf('#');
+  return isSafeVaultPath(hash < 0 ? v : v.slice(0, hash)) || (hash === 0 && v.length > 1) ? v : null;
+}
+
+/** True for a `tessera://` or `obsidian://` link that this module may handle. */
+export function isAppUri(url: string): boolean {
+  return /^(?:tessera|obsidian):\/\//i.test(url.trim());
+}
+
+/**
+ * Parses a `tessera://` or `obsidian://` link. Returns null for another scheme, an unknown
+ * action, missing required parameters or a parameter that would leave the vault.
+ */
 export function parseTesseraUri(url: string): UriAction | null {
-  const m = /^tessera:\/\/([^/?#]*)\/?(?:\?([^#]*))?(?:#.*)?$/i.exec(url.trim());
+  const m = /^(?:tessera|obsidian):\/\/([^?#]*?)\/?(?:\?([^#]*))?(?:#(.*))?$/i.exec(url.trim());
   if (!m) return null;
-  const action = decodeURIComponent(m[1]).toLowerCase();
+  let segments: string[];
+  try {
+    segments = m[1].split('/').map((s) => decodeURIComponent(s));
+  } catch {
+    return null;
+  }
+  const action = segments[0].toLowerCase();
   const q = new URLSearchParams(m[2] ?? '');
   const vault = q.get('vault') || undefined;
+  if (action === 'vault') {
+    // Shorthand: obsidian://vault/<vault name>/<path inside the vault>
+    const [, name, ...rest] = segments;
+    const path = rest.join('/');
+    if (!name || !isSafeVaultPath(path)) return null;
+    return { action: 'open', vault: name, path };
+  }
+  if (segments.length > 1) return null;
   switch (action) {
     case 'open': {
-      const file = q.get('file') || undefined;
-      const path = q.get('path') || undefined;
+      let file = safeParam(q.get('file'));
+      const path = safeParam(q.get('path'));
+      if (file === null || path === null) return null;
+      if (file && m[3] && !file.includes('#')) file = `${file}#${decodeFragment(m[3])}`;
       return file || path ? { action: 'open', vault, file, path } : null;
     }
     case 'new': {
-      const name = q.get('name') ?? q.get('file') ?? '';
-      if (!name.trim() && !q.get('content')) return null;
-      return { action: 'new', vault, name: name.trim(), content: q.get('content') ?? '', append: truthy(q.get('append')) };
+      const raw = q.get('file') ?? q.get('name') ?? '';
+      const target = raw.trim().replace(/\/+$/, '');
+      if (target && !isSafeVaultPath(target)) return null;
+      const content = q.get('content') ?? '';
+      if (!target && !content) return null;
+      const slash = target.lastIndexOf('/');
+      const folder = q.has('file') && slash > 0 ? target.slice(0, slash) : undefined;
+      const name = q.has('file') ? target.slice(slash + 1) : target;
+      if (!q.has('file') && name.includes('/')) return null;
+      return {
+        action: 'new',
+        vault,
+        name,
+        ...(folder ? { folder } : {}),
+        content,
+        append: truthy(q.get('append')),
+        overwrite: truthy(q.get('overwrite')),
+        silent: truthy(q.get('silent')),
+      };
     }
     case 'search':
       return { action: 'search', vault, query: q.get('query') ?? '' };
@@ -32,6 +89,14 @@ export function parseTesseraUri(url: string): UriAction | null {
       return { action: 'daily', vault };
     default:
       return null;
+  }
+}
+
+function decodeFragment(f: string): string {
+  try {
+    return decodeURIComponent(f);
+  } catch {
+    return f;
   }
 }
 

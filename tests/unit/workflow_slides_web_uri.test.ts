@@ -52,7 +52,7 @@ describe('parseTesseraUri', () => {
     expect(parseTesseraUri('tessera://open?vault=v')).toBeNull();
   });
   it('parses new, search and daily', () => {
-    expect(parseTesseraUri('tessera://new?name=Idea&content=hello%20there&append=true')).toEqual({ action: 'new', vault: undefined, name: 'Idea', content: 'hello there', append: true });
+    expect(parseTesseraUri('tessera://new?name=Idea&content=hello%20there&append=true')).toEqual({ action: 'new', vault: undefined, name: 'Idea', content: 'hello there', append: true, overwrite: false, silent: false });
     expect(parseTesseraUri('tessera://new?name=x')).toMatchObject({ append: false });
     expect(parseTesseraUri('tessera://new')).toBeNull();
     expect(parseTesseraUri('tessera://search?query=a%20b')).toMatchObject({ action: 'search', query: 'a b' });

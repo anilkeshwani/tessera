@@ -8,8 +8,16 @@ export function isSafeExternalUrl(raw: string): boolean {
   }
 }
 
-/** Opens an http, https or mailto URL in a new browsing context. Returns false and does nothing for any other scheme. */
+/**
+ * Opens an http, https or mailto URL in a new browsing context, and hands `tessera://` and
+ * `obsidian://` links to the app. Returns false and does nothing for any other scheme.
+ */
 export function openExternalUrl(raw: string, win: Window = window): boolean {
+  if (/^(?:tessera|obsidian):\/\//i.test(raw.trim())) {
+    // App links stay in the app; the uri feature checks the vault and every parameter.
+    win.dispatchEvent(new CustomEvent('tessera:open-uri', { detail: { url: raw.trim() } }));
+    return true;
+  }
   const url = raw.trim().startsWith('//') ? `https:${raw.trim()}` : raw.trim();
   if (!isSafeExternalUrl(url)) return false;
   win.open(url, '_blank', 'noopener,noreferrer');
