@@ -15,7 +15,7 @@ export interface RichCopyOptions {
   vaultName?: string;
 }
 
-const DROP = 'script,style,iframe,object,embed,link,meta,form,button,textarea,select,.md-code-header,.md-callout-fold,.md-footnote-backref';
+const DROP = 'script,style,iframe,object,embed,link,meta,form,button,textarea,select,video,audio,source,.md-code-header,.md-callout-fold,.md-footnote-backref';
 const STYLES: Record<string, string> = {
   h1: 'font-size:2em;font-weight:bold;margin:0.67em 0',
   h2: 'font-size:1.5em;font-weight:bold;margin:0.75em 0',
@@ -73,6 +73,9 @@ export function toRichClipboardHtml(root: HTMLElement, opts: RichCopyOptions = {
       const n = attr.name.toLowerCase();
       if (n.startsWith('on') || n === 'contenteditable' || n === 'tabindex') el.removeAttribute(attr.name);
       else if ((n === 'href' || n === 'src') && /^\s*(javascript|vbscript):/i.test(attr.value)) el.removeAttribute(attr.name);
+      // Remote references here would load when the pasted text is opened.
+      else if (n === 'srcset' || (n === 'style' && /url\s*\(/i.test(attr.value))) el.removeAttribute(attr.name);
+      else if (n === 'xlink:href' && !attr.value.startsWith('#')) el.removeAttribute(attr.name);
     }
     const base = STYLES[el.tagName.toLowerCase()];
     if (base && !(el.tagName === 'CODE' && el.parentElement?.tagName === 'PRE')) el.setAttribute('style', `${base};${el.getAttribute('style') ?? ''}`);

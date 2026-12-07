@@ -92,3 +92,11 @@ describe('local image filter', () => {
     expect(isLocalBlobSrc('http://example.com/a.png')).toBe(false);
   });
 });
+
+describe('remote references', () => {
+  it('strips srcset, style urls, media and external svg links', () => {
+    const html = toRichClipboardHtml(host('<p style="background:url(https://t.example/x)">a</p><video src="https://t.example/v"></video><svg><use xlink:href="https://t.example/s#i"></use><use xlink:href="#local"></use></svg><img srcset="https://t.example/i 2x" src="data:image/png;base64,AA" alt="i">'));
+    expect(html).not.toContain('t.example');
+    expect(html).toContain('#local');
+  });
+});
