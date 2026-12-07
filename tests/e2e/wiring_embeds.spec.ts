@@ -29,7 +29,12 @@ function storedType(page: Page): Promise<string | null> {
   return page.evaluate(async () => {
     const fs = window.__tessera!.fs;
     if (!(await fs.stat('.tessera/types.json'))) return null;
-    return JSON.parse(await fs.readText('.tessera/types.json')).types?.wiringscore ?? null;
+    // The browser file system does not write atomically, so a read can land mid-write; the poll retries.
+    try {
+      return JSON.parse(await fs.readText('.tessera/types.json')).types?.wiringscore ?? null;
+    } catch {
+      return null;
+    }
   });
 }
 
