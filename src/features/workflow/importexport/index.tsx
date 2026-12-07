@@ -242,11 +242,13 @@ async function copyRich(app: App, source: boolean): Promise<void> {
     await inlineImages(host);
     addHeadingAnchors(host);
     const html = toRichClipboardHtml(host, { wikilinks: 'text' });
-    const plain = source ? html : toPlainText(host);
-    await navigator.clipboard.write([new ClipboardItem({
-      'text/html': new Blob([html], { type: 'text/html' }),
-      'text/plain': new Blob([plain], { type: 'text/plain' }),
-    })]);
+    // HTML source goes out as text only, so rich targets paste the markup itself.
+    await navigator.clipboard.write([new ClipboardItem(source
+      ? { 'text/plain': new Blob([html], { type: 'text/plain' }) }
+      : {
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([toPlainText(host)], { type: 'text/plain' }),
+        })]);
     app.ui.notice(source ? 'Copied as HTML source.' : 'Copied as rich text.');
   } catch (err) {
     reportError(app, 'Could not copy the note', err);
