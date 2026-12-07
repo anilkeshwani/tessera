@@ -3,6 +3,7 @@ import { EditorState } from '@codemirror/state';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { markdownSupport } from '@/editor/cm/language';
 import { LARGE_PARAGRAPH_CHARS } from '@/editor/syntax/large_paragraph';
+import { budgetMs } from '../timingBudget';
 
 function names(doc: string): string[] {
   const state = EditorState.create({ doc, extensions: [markdownSupport()] });
@@ -66,6 +67,6 @@ describe('large paragraph inline parsing', () => {
       times.push(performance.now() - t0);
     }
     times.sort((a, b) => a - b);
-    expect(times[times.length >> 1]).toBeLessThan(60);
+    expect(times[times.length >> 1]).toBeLessThan(budgetMs(60));
   });
 });

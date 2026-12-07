@@ -1,21 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { concordanceRow, concordanceRows } from '@/features/skin/panes/concordanceModel';
+import { calibratedBudgetMs } from '../timingBudget';
 
-let calibrationLines = 0;
-
-/**
- * 200 ms on a developer laptop, scaled up when one linear pass over the same text runs slow,
- * as it does on shared CI runners. A quadratic regression still exceeds the budget by orders of magnitude.
- */
-function budgetMs(text: string): number {
-  let best = Infinity;
-  for (let run = 0; run < 3; run++) {
-    const started = performance.now();
-    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) calibrationLines++;
-    best = Math.min(best, performance.now() - started);
-  }
-  return Math.max(200, best * 40);
-}
+// A newline scan of 5 MB takes about 20 ms on a developer laptop.
+const budget = (text: string) => calibratedBudgetMs(200, text, 20);
 
 describe('concordanceRow', () => {
   it('splits ASCII context and preserves the supplied line number', () => {
@@ -165,8 +153,8 @@ describe('concordanceRows', () => {
     const elapsed = performance.now() - started;
     expect(rows).toHaveLength(10_000);
     expect(rows.every((row, i) => row.match === 'hit' && row.line === i + 1 && row.left.length <= 60 && row.right.length <= 60)).toBe(true);
-    expect(elapsed).toBeLessThan(budgetMs(text));
-    console.info(`Concordance (budget ${budgetMs(text).toFixed(0)} ms, ${calibrationLines} lines scanned): ${text.length} bytes, ${rows.length} matches, ${elapsed.toFixed(1)} ms`);
+    expect(elapsed).toBeLessThan(budget(text));
+    console.info(`Concordance (budget ${budget(text).toFixed(0)} ms): ${text.length} bytes, ${rows.length} matches, ${elapsed.toFixed(1)} ms`);
   });
 
   it('processes 10,000 matches on one 5 MB line within a calibrated time budget', () => {
@@ -177,7 +165,7 @@ describe('concordanceRows', () => {
     const elapsed = performance.now() - started;
     expect(rows).toHaveLength(10_000);
     expect(rows.every((row) => row.match === 'abc' && row.line === 1)).toBe(true);
-    expect(elapsed).toBeLessThan(budgetMs(text));
+    expect(elapsed).toBeLessThan(budget(text));
     console.info(`Concordance single line: ${elapsed.toFixed(1)} ms`);
   });
 });

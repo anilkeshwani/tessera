@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExplorerOrder, placeNames, sortManual, stepNames } from '@/core/explorerOrder';
 import { MemoryFS } from '@/core/fs/memory';
 import { EXPLORER_ORDER_FILE } from '@/core/settings';
+import { budgetMs } from '../timingBudget';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 const items = (...names: string[]) => names.map((name) => ({ name }));
@@ -28,7 +29,7 @@ describe('sortManual at scale', () => {
     const stored = many.slice(0, 5000).map((m) => m.name).reverse();
     const t = performance.now();
     const out = sortManual(many, stored, (a, b) => (a.name < b.name ? -1 : 1));
-    expect(performance.now() - t).toBeLessThan(150);
+    expect(performance.now() - t).toBeLessThan(budgetMs(150));
     expect(out[0].name).toBe(stored[0]);
     expect(out[5000].name).toBe('n05000.md');
   });

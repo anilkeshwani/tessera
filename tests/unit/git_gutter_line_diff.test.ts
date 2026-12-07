@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diffLines, hunkKind, splitLines, type LineHunk } from '@/features/git/gutter/lineDiff';
+import { budgetMs } from '../timingBudget';
 
 const L = (s: string) => s.split('');
 
@@ -72,7 +73,7 @@ describe('diffLines', () => {
     b.splice(9000, 3);
     const t = performance.now();
     const hunks = diffLines(a, b);
-    expect(performance.now() - t).toBeLessThan(100);
+    expect(performance.now() - t).toBeLessThan(budgetMs(100));
     expect(apply(a, b, hunks)).toEqual(b);
     expect(hunks).toHaveLength(3);
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildStickyModel, computeStickyStack, MAX_STICKY } from '@/features/core/stickyFolders';
+import { budgetMs } from '../timingBudget';
 
 const H = 26;
 const PAD = 4;
@@ -70,6 +71,6 @@ describe('computeStickyStack', () => {
     const m = buildStickyModel(depths);
     const t = performance.now();
     for (let i = 0; i < 20_000; i++) computeStickyStack(m, at((i * 7) % 10_000, (i % 10) / 10), H, PAD);
-    expect((performance.now() - t) / 20_000).toBeLessThan(0.05);
+    expect((performance.now() - t) / 20_000).toBeLessThan(budgetMs(0.05));
   });
 });
