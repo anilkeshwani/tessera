@@ -64,16 +64,52 @@ describe('writeChecked', () => {
     expect(fs.statSync(file).mode & 0o7777).toBe(0o751);
   });
 
-  it('writes in place when the file has other hard links', async () => {
+  it('breaks a hard link to a file outside the vault instead of writing through it', async () => {
+    const outsideDir = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'tessera-outside-')));
+    const outside = path.join(outsideDir, 'secret.txt');
+    fs.writeFileSync(outside, 'outside content');
+    fs.linkSync(outside, path.join(root, 'linked.md'));
+    try {
+      const st = await ops.writeAtomic(root, 'linked.md', 'vault content', { fsync: true });
+      expect(st.size).toBe(13);
+      expect(fs.readFileSync(outside, 'utf8')).toBe('outside content');
+      expect(fs.readFileSync(path.join(root, 'linked.md'), 'utf8')).toBe('vault content');
+      expect(fs.statSync(outside).nlink).toBe(1);
+      expect(fs.readdirSync(root)).toEqual(['linked.md']);
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('drops setuid, setgid and sticky bits when copying the mode', async () => {
+    const file = path.join(root, 'tool');
+    fs.writeFileSync(file, 'x');
+    fs.chmodSync(file, 0o6755);
+    // Some file systems refuse to set these bits for an unprivileged user; the check needs them set.
+    if ((fs.statSync(file).mode & 0o6000) === 0) fs.chmodSync(file, 0o2755);
+    await ops.writeAtomic(root, 'tool', 'y');
+    expect(fs.statSync(file).mode & 0o7777).toBe(0o755);
+  });
+
+  it('opens a file for an in-place write only while it is the same single-link regular file', async () => {
     const file = path.join(root, 'a.md');
-    fs.writeFileSync(file, 'original longer content');
-    fs.linkSync(file, path.join(root, 'twin.md'));
-    const ino = fs.statSync(file).ino;
-    const st = await ops.writeAtomic(root, 'a.md', 'new', { fsync: true });
-    expect(st.size).toBe(3);
-    expect(fs.statSync(file).ino).toBe(ino);
-    expect(fs.readFileSync(path.join(root, 'twin.md'), 'utf8')).toBe('new');
-    expect(fs.readdirSync(root).sort()).toEqual(['a.md', 'twin.md']);
+    fs.writeFileSync(file, 'a');
+    const st = fs.statSync(file);
+    const ok = await ops.openInPlace(file, st);
+    expect(ok).not.toBeNull();
+    await ok!.close();
+    // Replaced by another file: the inode no longer matches.
+    fs.renameSync(file, path.join(root, 'old.md'));
+    fs.writeFileSync(file, 'b');
+    expect(await ops.openInPlace(file, st)).toBeNull();
+    // A symlink swapped in at the path is not followed.
+    fs.rmSync(file);
+    fs.symlinkSync(path.join(root, 'old.md'), file);
+    expect(await ops.openInPlace(file, st)).toBeNull();
+    // A second hard link appeared.
+    fs.rmSync(file);
+    fs.linkSync(path.join(root, 'old.md'), path.join(root, 'twin.md'));
+    expect(await ops.openInPlace(path.join(root, 'old.md'), st)).toBeNull();
   });
 
   it('writes with fsync and streams an async iterable source', async () => {

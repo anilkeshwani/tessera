@@ -316,7 +316,8 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
         while (off < chunk.length) off += (await fh.write(chunk, off, chunk.length - off)).bytesWritten;
         size += chunk.length;
       }
-      if (cur) await fh.chmod(cur.mode & 0o7777);
+      // Setuid, setgid and sticky bits are never carried over to the new file.
+      if (cur) await fh.chmod(cur.mode & 0o777);
       if (opts.fsync) await fh.sync();
     } finally {
       await fh.close();
@@ -348,11 +349,17 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
       if (!now || !sameFile(now, expected)) throw new Error(`ECONFLICT: ${rel} changed while it was being written`);
     };
     const uid = process.getuid?.();
-    if (cur?.isFile() && (cur.nlink > 1 || (uid !== undefined && cur.uid !== uid))) {
-      // A rename would split the hard links or hand the file to this user, so the bytes go in place.
-      // This path is not atomic: a crash mid-copy leaves a partly written file.
-      await recheck();
-      await copyInPlace(tmp, abs, size, opts.fsync === true);
+    // A file owned by someone else would change owner on rename, so its bytes go in place. A hard-linked
+    // file never does: its other name may sit outside the vault, so a save breaks the link instead.
+    // The in-place path is not atomic: a crash mid-copy leaves a partly written file.
+    const target = cur?.isFile() && cur.nlink === 1 && uid !== undefined && cur.uid !== uid ? await openInPlace(abs, cur) : null;
+    if (target) {
+      try {
+        await recheck();
+        await copyInto(target, tmp, size, opts.fsync === true);
+      } finally {
+        await target.close();
+      }
     } else {
       await recheck();
       await fs.promises.rename(tmp, abs);
@@ -366,21 +373,33 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
   }
 }
 
-async function copyInPlace(from: string, to: string, size: number, sync: boolean): Promise<void> {
-  const fh = await fs.promises.open(to, 'r+');
+/**
+ * Opens `abs` for an in-place write only when it is still the single-link regular file `expected`
+ * describes: no symlink swapped in (O_NOFOLLOW), no new hard link, same dev and inode. Null otherwise.
+ */
+export async function openInPlace(abs: string, expected: { dev: number; ino: number }): Promise<fs.promises.FileHandle | null> {
+  let fh: fs.promises.FileHandle;
   try {
-    let pos = 0;
-    for await (const chunk of fs.createReadStream(from, { highWaterMark: HASH_SLICE })) {
-      const b = chunk as Buffer;
-      let off = 0;
-      while (off < b.length) off += (await fh.write(b, off, b.length - off, pos + off)).bytesWritten;
-      pos += b.length;
-    }
-    await fh.truncate(size);
-    if (sync) await fh.sync();
-  } finally {
-    await fh.close();
+    fh = await fs.promises.open(abs, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW);
+  } catch {
+    return null;
   }
+  const st = await fh.stat().catch(() => null);
+  if (st?.isFile() && st.nlink === 1 && st.dev === expected.dev && st.ino === expected.ino) return fh;
+  await fh.close();
+  return null;
+}
+
+async function copyInto(fh: fs.promises.FileHandle, from: string, size: number, sync: boolean): Promise<void> {
+  let pos = 0;
+  for await (const chunk of fs.createReadStream(from, { highWaterMark: HASH_SLICE })) {
+    const b = chunk as Buffer;
+    let off = 0;
+    while (off < b.length) off += (await fh.write(b, off, b.length - off, pos + off)).bytesWritten;
+    pos += b.length;
+  }
+  await fh.truncate(size);
+  if (sync) await fh.sync();
 }
 
 async function syncFolder(dir: string): Promise<void> {
