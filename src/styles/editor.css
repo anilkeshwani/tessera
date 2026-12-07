@@ -455,6 +455,8 @@
 .md-view .lp-embed-editor .cm-scroller { overflow: visible; }
 .md-view .lp-embed-editor .cm-content { padding: 0; max-width: none; margin: 0; }
 .md-view .lp-embed-editor .cm-content > .cm-line.lp-heading:first-child { padding-top: 0; }
+/* Embeds have no inset left of the content, so hanging marks would be clipped. */
+.md-view .lp-embed-editor .lp-heading-hang { position: static; transform: none; }
 .lp-embed-locked { cursor: default; }
 .lp-embed-image, .lp-embed-audio, .lp-embed-video { display: block; }
 .lp-image-line { text-align: center; }

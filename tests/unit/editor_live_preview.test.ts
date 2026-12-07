@@ -216,3 +216,11 @@ describe('inline HTML and escaped link URLs', () => {
     expect(out.some((x) => x.kind.startsWith('hide:<'))).toBe(false);
   });
 });
+
+describe('hanging heading marks CSS', () => {
+  it('keeps the marks in flow inside embedded editors, which have no inset', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/styles/editor.css', 'utf8');
+    expect(css).toMatch(/\.lp-embed-editor \.lp-heading-hang\s*\{[^}]*position:\s*static;[^}]*transform:\s*none;/);
+  });
+});
