@@ -303,7 +303,8 @@ test.describe('behavior in the real window', () => {
     const keys: [string, string, (p: Page) => Promise<boolean>][] = [
       ['Meta+n', 'app:new-note', async () => true],
       ['Meta+Shift+p', 'command-palette:open', async (p) => (await p.locator('.suggest').count()) > 0],
-      ['Meta+p', 'switcher:open', async (p) => (await p.locator('.suggest').count()) > 0],
+      ['Meta+o', 'switcher:open', async (p) => (await p.getByPlaceholder('Find or create a note...').count()) > 0],
+      ['Meta+p', 'switcher:open', async (p) => (await p.getByPlaceholder('Find or create a note...').count()) > 0],
       ['Meta+Shift+f', 'global-search:open', async (p) => (await p.locator('.suggest-input, input[type=search], .search-input, input').count()) > 0],
       ['Meta+,', 'app:open-settings', async (p) => (await p.locator('.modal-settings').count()) > 0],
       ['Meta+t', 'workspace:new-tab', async () => true],
@@ -383,7 +384,7 @@ test.describe('behavior in the real window', () => {
     });
     const expected: Record<string, string> = {
       'Settings...': 'app:open-settings', 'New Note': 'app:new-note', 'New Folder': 'file-explorer:new-folder', "Open Today's Daily Note": 'daily-notes:open-today',
-      'Quick Switcher...': 'switcher:open', 'Switch Vault...': 'app:switch-vault', 'Close Tab': 'workspace:close', 'Command Palette...': 'command-palette:open',
+      'Switch Vault...': 'app:switch-vault', 'Close Tab': 'workspace:close', 'Command Palette...': 'command-palette:open',
       'Search in Vault': 'global-search:open', 'Find in Note': 'editor:find', 'Toggle Reading View': 'editor:toggle-reading', 'Toggle Left Sidebar': 'app:toggle-left-sidebar',
       'Toggle Right Sidebar': 'app:toggle-right-sidebar', 'Toggle Ribbon': 'app:toggle-ribbon', 'Graph View': 'graph:open', 'Actual Size': 'window:reset-zoom', 'Zoom In': 'window:zoom-in', 'Zoom Out': 'window:zoom-out',
       'Keyboard Shortcuts': 'app:open-hotkeys', 'Go to File...': 'switcher:open', 'Find Next': 'editor:find-next', 'Zen Mode': 'app:toggle-zen-mode',

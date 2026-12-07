@@ -2,7 +2,7 @@
 
 Tables in live preview keep cell contents in Markdown. Click a cell to edit its source. Only the focused cell mounts a CodeMirror editor; other cells render HTML. This shares Markdown highlighting and completion with the editor while limiting the number of editor instances.
 
-Type `table` in the command palette and run **Insert table** to choose a row and column count. On macOS, Cmd+Shift+P opens commands with the default keymap; Cmd+P opens notes. The Obsidian keymap uses Cmd+P for commands. The palette's **Commands** tab also switches to commands. Insertion is available in live preview, visual editing and source mode, including notes without a table.
+Type `table` in the command palette and run **Insert table** to choose a row and column count. On macOS, Cmd+Shift+P opens commands with the default keymap. Cmd+O and Cmd+P open notes. The Obsidian keymap uses Cmd+P for commands. The palette's **Commands** tab also switches to commands. Insertion is available in live preview, visual editing and source mode, including notes without a table.
 
 Paste TSV, CSV or an HTML table into a note to create a table. Paste into a cell to fill a range and expand the table when needed. CSV accepts quoted commas, doubled quotes and multiline fields. HTML row and column spans become empty covered cells.
 

@@ -12,6 +12,8 @@ import { codeMirrorKeyToChord, toElectronAccelerator } from '@/core/keybindings/
 import { obsidianPresetRules } from '@/core/keybindings/presets';
 import { evaluateWhen, parseWhen } from '@/core/keybindings/when';
 import { createContext } from '@/core/keybindings/context';
+import { menuKeymap } from '@/platform/menuKeymap';
+import type { App } from '@/core/app';
 
 type Ev = { key: string; code: string; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; metaKey?: boolean; isComposing?: boolean; keyCode?: number };
 const ev = (e: Ev) => ({ ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...e });
@@ -263,6 +265,8 @@ describe('conflict detection', () => {
       expect(all.some((b) => b.chords.length > 1 && b.chords[0] === (os === 'mac' ? 'meta+k' : 'ctrl+k'))).toBe(false);
       const key = (id: string) => all.filter((b) => b.command === id).map((b) => b.key);
       expect(key('command-palette:open')).toEqual([os === 'mac' ? 'meta+p' : 'ctrl+p']);
+      expect(key('switcher:open')).toEqual([os === 'mac' ? 'meta+o' : 'ctrl+o']);
+      expect(key('app:switch-vault')).toEqual([]);
       expect(key('editor:insert-link')).toEqual([os === 'mac' ? 'meta+k' : 'ctrl+k']);
       expect(key('graph:open')).toEqual([os === 'mac' ? 'meta+g' : 'ctrl+g']);
     }
@@ -281,7 +285,8 @@ describe('the default table', () => {
     const mac = resolveRules([{ source: 'default', rules: DEFAULT_KEYBINDINGS }], 'mac').bindings;
     const key = (id: string) => mac.filter((b) => b.command === id).map((b) => b.key);
     expect(key('command-palette:open')).toEqual(['shift+meta+p', 'f1']);
-    expect(key('switcher:open')).toEqual(['meta+p']);
+    expect(key('switcher:open')).toEqual(['meta+o', 'meta+p']);
+    expect(key('app:switch-vault')).toEqual(['meta+k meta+o']);
     expect(key('app:open-hotkeys')).toEqual(['meta+k meta+s']);
     expect(key('app:toggle-left-sidebar')).toEqual(['meta+b', 'meta+k meta+b']);
     expect(key('workspace:next-tab')).toEqual(['ctrl+tab', 'alt+meta+right']);
@@ -444,6 +449,48 @@ describe('CommandRegistry keydown handling', () => {
     expect(ran).toEqual(['switcher']);
     expect(reg.handleKeydown(key({ key: 'o', code: 'KeyO', metaKey: true }))).toBe(false);
     expect(reg.keybindingsFor('switcher').map((b) => [b.key, b.source])).toEqual([['meta+p', 'user']]);
+  });
+  it('dispatches both note shortcuts and the vault chord from the default keymap', () => {
+    const { reg, ran } = setup([...DEFAULT_KEYBINDINGS]);
+    let visual = false;
+    reg.setContextProvider(() => (name) => name === 'visualEditorTextFocus' && visual);
+    const press = (letter: string) => reg.handleKeydown(key({ key: letter, code: `Key${letter.toUpperCase()}`, metaKey: true }));
+    expect(reg.keybindingsFor('switcher:open').map((b) => reg.label(b.key))).toEqual(['⌘O', '⌘P']);
+    expect(reg.keyLabel('app:switch-vault')).toBe('⌘K ⌘O');
+    press('o');
+    press('p');
+    press('k');
+    expect(reg.pendingChord()).toBe('meta+k');
+    press('o');
+    expect(reg.pendingChord()).toBeNull();
+    visual = true;
+    press('k');
+    expect(reg.pendingChord()).toBeNull();
+    press('o');
+    expect(ran).toEqual(['switcher:open', 'switcher:open', 'app:switch-vault', 'editor:insert-link', 'switcher:open']);
+  });
+  it('preserves saved user bindings and the scope of saved removals', () => {
+    const { reg, ran } = setup([...DEFAULT_KEYBINDINGS]);
+    const app = { commands: reg } as App;
+    expect(menuKeymap(app)).toMatchObject({ 'switcher:open': 'Cmd+O', 'app:switch-vault': null });
+    const saved = parseKeybindingsJson(`[
+      { "key": "mod+o", "command": "-app:switch-vault" },
+      { "key": "mod+o", "command": "app:switch-vault" },
+      { "command": "-switcher:open" },
+      { "key": "mod+j", "command": "switcher:open" }
+    ]`);
+    if (!saved.ok) throw new Error(saved.error);
+    reg.setUserRules(saved.rules);
+    expect(reg.keybindingsFor('app:switch-vault').map((b) => [b.key, b.source])).toEqual([
+      ['meta+k meta+o', 'default'],
+      ['meta+o', 'user'],
+    ]);
+    expect(reg.keybindingsFor('switcher:open').map((b) => [b.key, b.source])).toEqual([['meta+j', 'user']]);
+    expect(menuKeymap(app)).toMatchObject({ 'switcher:open': 'Cmd+J', 'app:switch-vault': 'Cmd+O' });
+    reg.setUserRules([{ key: 'mod+o', command: 'app:switch-vault' }, { key: 'mod+p', command: '-switcher:open' }]);
+    expect(reg.keybindingsFor('switcher:open').map((b) => b.key)).toEqual(['meta+o']);
+    expect(reg.handleKeydown(key({ key: 'o', code: 'KeyO', metaKey: true }))).toBe(true);
+    expect(ran).toEqual(['app:switch-vault']);
   });
   it('only runs bindings that mention modalOpen while a modal is open', () => {
     const reg = new CommandRegistry({ os: 'mac', defaults: [{ key: 'mod+p', command: 'a' }, { key: 'mod+j', command: 'b', when: 'modalOpen' }] });

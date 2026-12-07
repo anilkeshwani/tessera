@@ -31,7 +31,6 @@ const OBSIDIAN_KEYS: [string, string[], string?][] = [
 /** Defaults that would collide with a restored Obsidian key, removed by the preset. */
 const DROPPED: { command: string; mac?: string; win?: string }[] = [
   { command: 'file-explorer:open' },
-  { command: 'app:switch-vault' },
   { command: 'editor:select-line' },
   { command: 'editor:jump-to-bracket' },
   { command: 'workspace:move-tab-next-group' },

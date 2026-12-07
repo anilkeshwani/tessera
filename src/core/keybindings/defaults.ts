@@ -29,6 +29,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('sync:now', 'mod+k s'),
 
   // Navigation
+  r('switcher:open', 'mod+o'),
   r('switcher:open', 'mod+p'),
   r('editor:go-to-heading', 'mod+shift+o', MD),
   r('editor:go-to-line', 'ctrl+g', MD),
@@ -160,7 +161,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('window:zoom-in', 'mod+shift+='),
   r('window:zoom-out', 'mod+-'),
   r('window:reset-zoom', 'mod+0'),
-  r('app:switch-vault', 'mod+o'),
+  r('app:switch-vault', 'mod+k mod+o'),
   r('app:toggle-zen-mode', 'mod+k z'),
 ];
 

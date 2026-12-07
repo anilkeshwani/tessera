@@ -1131,8 +1131,9 @@ Common bindings on a Mac. Open the settings for the full list and to change them
 
 | Action | Keys |
 | --- | --- |
-| Command palette | ${'`Cmd+P`'} |
-| Quick switcher | ${'`Cmd+O`'} |
+| Command palette | ${'`Cmd+Shift+P`'} |
+| Quick switcher | ${'`Cmd+O` or `Cmd+P`'} |
+| Switch vault | ${'`Cmd+K Cmd+O`'} |
 | New note | ${'`Cmd+N`'} |
 | Search the vault | ${'`Cmd+Shift+F`'} |
 | Find in note | ${'`Cmd+F`'} |

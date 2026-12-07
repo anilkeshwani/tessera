@@ -232,9 +232,9 @@ Click and key counts for common actions in this build:
 
 | Action | Count |
 |---|---|
-| Open a note by name | Cmd+O, type, Enter |
-| Open today's daily note | 1 ribbon click, or Cmd+P, type, Enter (no hotkey) |
-| Move file | tab menu, Move file, pick folder, Enter; or Cmd+P, type, Enter, pick folder, Enter (no hotkey) |
+| Open a note by name | Cmd+O or Cmd+P, type, Enter |
+| Open today's daily note | Cmd+K D or one ribbon click when Daily notes is enabled |
+| Move file | Choose Move file to from the tab menu or Move current file to another folder from Cmd+Shift+P. Pick a folder and press Enter. |
 | Rename a heading and its links | not possible |
 | Search the vault | Cmd+Shift+F, type, wait about 0.55 s |
 

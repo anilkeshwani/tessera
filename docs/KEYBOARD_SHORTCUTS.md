@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Tessera's default shortcuts follow VS Code on macOS first, with the Windows and Linux column following VS Code's Windows keys. Developer shortcuts are the base: `Cmd+P` quick open, `Cmd+Shift+P` command palette, `Cmd+K` chords, `Cmd+\` split, `Cmd+Shift+E` explorer, `Cmd+Shift+F` search. Four rules settle the cases where VS Code and writing tools disagree. (1) Where a key means different things in different places, a `when` context decides: `Cmd+B` is bold while the editor has focus and toggles the left sidebar elsewhere, and `Cmd+K Cmd+B` toggles it outside visual text. (2) Universal writing conventions stay when VS Code has no equivalent: `Cmd+B` bold, `Cmd+I` italic, `Cmd+Shift+X` strikethrough, `Cmd+Shift+7`/`8`/`9` for numbered list, bullet list and checklist, `Cmd+Option+1` to `6` for headings. (3) Notes-app commands go under the `Cmd+K` chord prefix so they never take a single-key slot from VS Code (`Cmd+K D` daily note, `Cmd+K T` insert template, `Cmd+K G` local graph, `Cmd+K B` bookmark). (4) No default collides with a macOS system shortcut, an Electron menu role or a text-input basic, and no two defaults share a key in the same context (a unit test checks this on macOS, Windows and Linux). Every binding is user-editable in the shortcut editor (`Cmd+K Cmd+S`), and the "Obsidian" keymap preset restores Obsidian's keys.
+Tessera's default shortcuts follow VS Code on macOS first, with the Windows and Linux column following VS Code's Windows keys. Developer shortcuts are the base: `Cmd+O` and `Cmd+P` quick open, `Cmd+Shift+P` command palette, `Cmd+K` chords, `Cmd+\` split, `Cmd+Shift+E` explorer, `Cmd+Shift+F` search. Four rules settle the cases where VS Code and writing tools disagree. (1) Where a key means different things in different places, a `when` context decides: `Cmd+B` is bold while the editor has focus and toggles the left sidebar elsewhere, and `Cmd+K Cmd+B` toggles it outside visual text. (2) Universal writing conventions stay when VS Code has no equivalent: `Cmd+B` bold, `Cmd+I` italic, `Cmd+Shift+X` strikethrough, `Cmd+Shift+7`/`8`/`9` for numbered list, bullet list and checklist, `Cmd+Option+1` to `6` for headings. (3) Notes-app commands go under the `Cmd+K` chord prefix so they never take a single-key slot from VS Code (`Cmd+K D` daily note, `Cmd+K T` insert template, `Cmd+K G` local graph, `Cmd+K B` bookmark). (4) No default collides with a macOS system shortcut, an Electron menu role or a text-input basic, and no two defaults share a key in the same context (a unit test checks this on macOS, Windows and Linux). Every binding is user-editable in the shortcut editor (`Cmd+K Cmd+S`), and the "Obsidian" keymap preset restores Obsidian's keys.
 
 Sources (fetched 2026-12-03):
 
@@ -94,7 +94,7 @@ Conventions for all tables:
 
 | Command id | Command | macOS default | Windows/Linux default | When | VS Code equivalent |
 | --- | --- | --- | --- | --- | --- |
-| `switcher:open` | Open quick switcher | `Cmd+P` | `Ctrl+P` | - | Go to File (⌘P) |
+| `switcher:open` | Open quick switcher | `Cmd+O`, `Cmd+P` | `Ctrl+O`, `Ctrl+P` | - | Open File, Go to File |
 | `editor:go-to-heading` | Go to heading | `Cmd+Shift+O` | `Ctrl+Shift+O` | `activeViewType == 'markdown'` | Go to Symbol (⇧⌘O) |
 | `editor:go-to-line` | Go to line | `Ctrl+G` | `Ctrl+G` | `activeViewType == 'markdown'` | Go to Line (⌃G) |
 | `app:go-back` | Navigate back | `Ctrl+-` | `Alt+Left` | - | Go Back (⌃-) |
@@ -330,7 +330,9 @@ The canvas handles its editing keys in a private `keydown` handler in `CanvasVie
 | `window:zoom-in` | Zoom in | `Cmd+=`, `Cmd+Shift+=` | `Ctrl+=`, `Ctrl+Shift+=` | - | Zoom In (⌘=) |
 | `window:zoom-out` | Zoom out | `Cmd+-` | `Ctrl+-` | - | Zoom Out (⌘-) |
 | `window:reset-zoom` | Reset zoom | `Cmd+0` | `Ctrl+0` | - | Reset Zoom (⌘Numpad0) |
-| `app:switch-vault` | Switch vault | `Cmd+O` | `Ctrl+O` | - | Open Folder (⌘O) |
+| `app:switch-vault` | Switch vault | `Cmd+K Cmd+O` | `Ctrl+K Ctrl+O` | `!visualEditorTextFocus` | Open Folder |
+
+The title-page and console start screens use `Cmd+O` (`Ctrl+O` on Windows and Linux) for **Open folder** when the host can pick a folder. That shortcut applies while the vault picker is on screen.
 | `app:toggle-zen-mode` | Toggle zen mode | `Cmd+K Z` | `Ctrl+K Z` | - | Toggle Zen Mode (⌘K Z; leave with Escape Escape) |
 | (menu role) | Toggle full screen | `Ctrl+Cmd+F` | `F11` | - | Toggle Full Screen (⌃⌘F) |
 
@@ -443,7 +445,7 @@ The file holds the user's rules as a JSON array, evaluated after the defaults, t
 ```
 
 - `key`, `mac`, `win`, `linux`: as in section 1. `cmd`, `meta`, `ctrl`, `alt`, `option` and `shift` are accepted as modifiers; `cmd` and `meta` mean the Meta key on every platform, so portable files use `mod`. The app writes `mod` for whichever of Cmd or Ctrl is the platform's primary modifier.
-- `command`: a command id, `-id` to remove bindings, or `""` to disable the key.
+- `command`: a command id, `-id` to remove bindings, or `""` to disable the key. A removal with a key affects only that key. A removal without a key also covers shortcuts added to the command's defaults.
 - `when`: optional context expression.
 - `args`: optional value passed to the command's `run`.
 
@@ -455,7 +457,7 @@ The preset choice is stored as `settings.keymapPreset` (`"tessera"` or `"obsidia
 
 ## 6. Obsidian preset and import
 
-The Obsidian preset (`src/core/keybindings/presets.ts`) moves these commands back to Obsidian's keys: `Cmd+P` palette, `Cmd+O` switcher, `Cmd+G` graph, `Cmd+E` reading view, `Cmd+Shift+E` inline code, `Cmd+K` insert link, `Cmd+L` toggle checkbox, `Option+Enter` follow link, `Cmd+Shift+V` plain paste, `Cmd+Option+Left`/`Right` back and forward, `Cmd+Shift+[`/`]` sidebars, `Cmd+Shift+\` split down, `Ctrl+Tab` and `Cmd+PageDown`/`PageUp` tab cycling, `Cmd+1` to `Cmd+9` tab picking and `Cmd+Ctrl+Arrow` group focus. To leave no conflicts it removes every default chord that starts with `Cmd+K`, plus the defaults that would clash with the restored keys (for example `Cmd+O` switch vault, `Cmd+L` select line and `Cmd+1` to `Cmd+3` group focus). A unit test checks that the preset has no conflicts on macOS or Windows.
+The Obsidian preset (`src/core/keybindings/presets.ts`) moves these commands back to Obsidian's keys: `Cmd+P` palette, `Cmd+O` switcher, `Cmd+G` graph, `Cmd+E` reading view, `Cmd+Shift+E` inline code, `Cmd+K` insert link, `Cmd+L` toggle checkbox, `Option+Enter` follow link, `Cmd+Shift+V` plain paste, `Cmd+Option+Left`/`Right` back and forward, `Cmd+Shift+[`/`]` sidebars, `Cmd+Shift+\` split down, `Ctrl+Tab` and `Cmd+PageDown`/`PageUp` tab cycling, `Cmd+1` to `Cmd+9` tab picking and `Cmd+Ctrl+Arrow` group focus. To leave no conflicts it removes every default chord that starts with `Cmd+K`, plus the defaults that would clash with the restored keys (for example `Cmd+L` select line and `Cmd+1` to `Cmd+3` group focus). A unit test checks that the preset has no conflicts on macOS or Windows.
 
 "Import Obsidian hotkeys" (`app:import-obsidian-hotkeys`) reads `.obsidian/hotkeys.json` (shape `{ "<obsidian-id>": [{ "modifiers": ["Mod", "Shift"], "key": "P" }] }`), maps the ids through `HOTKEY_COMMAND_MAP` in `src/features/customize/obsidianImport/map.ts` and appends rules to `keybindings.json`: a `-command` rule for each mapped command, then one rule per Obsidian key. An Obsidian id with an empty list therefore leaves the command unbound. A notice reports the count and lists unmapped ids with the reason. The one-time Obsidian settings import uses the same rules.
 

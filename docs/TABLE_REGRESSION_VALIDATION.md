@@ -4,7 +4,7 @@ The table fixes preserve palette focus, fit tables with natural height before pa
 
 ## Causes and fixes
 
-The palette tabs and shortcuts are unchanged. Cmd+P opens Notes in the default keymap, Cmd+Shift+P opens Commands and the Obsidian preset uses Cmd+P for Commands. A note finishing its asynchronous load can schedule editor focus while the lazy palette is loading. That focus transfer cancels the palette. The editor checks modal state before focusing and cancels its queued focus when the document or mode changes. A regression test holds both the note read and palette module load to exercise this order.
+Cmd+O and Cmd+P open Notes in the default keymap. Cmd+Shift+P opens Commands and the Obsidian preset uses Cmd+P for Commands. A note finishing its asynchronous load can schedule editor focus while the lazy palette is loading. That focus transfer cancels the palette. The editor checks modal state before focusing and cancels its queued focus when the document or mode changes. A regression test holds both the note read and palette module load to exercise this order.
 
 The table height jump comes from fallback column widths followed by deferred content fitting. In the diagnostic fixture, the first two frames measure 640 by 1,268.53125 pixels with 180-pixel columns. The next frame measures 640 by 551.90625 pixels with 174-pixel and 466-pixel columns. The font is identical across those frames. Tables with up to 60 body rows finish fitting before paint. The editor measures its gutter before this fit so its text width also stays fixed. Larger tables retain their fixed viewport and four-millisecond fitting batches.
 

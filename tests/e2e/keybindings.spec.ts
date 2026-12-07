@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './harness';
-import { boot, mod, seed } from './qa_helpers';
+import { activeFile, boot, mod, seed } from './qa_helpers';
 
 // The keybinding engine end to end: chords, `when` contexts, the shortcut editor (record,
 // conflicts, reset, presets), keybindings.json persistence and plain typing.
@@ -27,6 +27,44 @@ const editorText = (page: Page) => page.evaluate(() => window.__tessera!.workspa
 
 test.describe('keybindings', () => {
   test.skip(({ isMobile }) => !!isMobile, 'desktop keyboard only');
+
+  test('Cmd+O and Cmd+P open notes and Cmd+K Cmd+O opens the vault picker', async ({ app: page }) => {
+    await boot(page);
+    const m = await mod(page);
+    await openNote(page, 'Birch.md', '# Birch');
+    await seed(page, { 'Juniper.md': '# Juniper' });
+    const query = page.getByPlaceholder('Find or create a note...');
+    await page.keyboard.press(`${m}+o`);
+    await expect(query).toBeFocused();
+    await query.fill('Juniper');
+    await expect(page.locator('.suggest-item').first()).toContainText('Juniper');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => activeFile(page)).toBe('Juniper.md');
+
+    await page.keyboard.press(`${m}+p`);
+    await expect(query).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    await page.evaluate(() => window.__tessera!.commands.execute('app:open-hotkeys'));
+    await page.locator('.kb-search-input').fill('Open quick switcher');
+    const keys = page.locator('.kb-row[data-command="switcher:open"] .kc-chord');
+    await expect(keys).toHaveCount(2);
+    await expect(keys.nth(0)).toContainText('O');
+    await expect(keys.nth(1)).toContainText('P');
+
+    await page.evaluate(() => window.__tessera!.commands.execute('app:print-keyboard-cheat-sheet'));
+    const cheat = page.locator('.kb-cheat-item');
+    await expect(cheat.filter({ hasText: 'Open quick switcher' }).locator('.kc-chord')).toContainText('O');
+    const vaultChord = cheat.filter({ hasText: 'Switch vault' }).locator('.kc-chord');
+    await expect(vaultChord).toHaveText([/K/, /O/]);
+
+    await focusChrome(page);
+    await page.keyboard.press(`${m}+k`);
+    await expect(page.locator('.kb-chord-status')).toBeVisible();
+    await page.keyboard.press(`${m}+o`);
+    await expect(page.locator('.start-vault').first()).toBeFocused();
+    await expect(query).toHaveCount(0);
+  });
 
   test('a two-step chord opens the shortcut editor and shows a status hint', async ({ app: page }) => {
     await boot(page);
@@ -209,7 +247,7 @@ test.describe('keybindings', () => {
     expect(await page.evaluate(() => window.__tessera!.fs.readText('.tessera/keybindings.backup.json'))).toContain('workspace:new-tab');
   });
 
-  test('the Obsidian preset restores Cmd+P, Cmd+O and Cmd+K for links', async ({ app: page }) => {
+  test('the Obsidian preset uses Cmd+P for commands, Cmd+O for notes and Cmd+K for links', async ({ app: page }) => {
     await boot(page);
     const m = await mod(page);
     await page.evaluate(() => window.__tessera!.commands.execute('app:open-hotkeys'));

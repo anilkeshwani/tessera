@@ -219,6 +219,13 @@ test('window.tesseraNative exposes no Node primitives', async () => {
 
 test('menu commands exist and each shortcut runs exactly once', async () => {
   const { page, app } = ctx;
+  await expect.poll(() => app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu()!.items.flatMap((item) => item.submenu?.items ?? []);
+    return [
+      items.find((item) => item.label === 'Go to File...')?.accelerator ?? null,
+      items.find((item) => item.label === 'Switch Vault...')?.accelerator ?? null,
+    ];
+  })).toEqual([expect.stringMatching(/^(Cmd|Command)\+O$/i), null]);
   const missing = await app.evaluate(async ({ Menu }) => {
     const out: string[] = [];
     const registered: string[] = [];
@@ -259,6 +266,7 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
   });
   const cases: [string, string][] = [
     ['Meta+n', 'app:new-note'],
+    ['Meta+o', 'switcher:open'],
     ['Meta+p', 'switcher:open'],
     ['Meta+Shift+p', 'command-palette:open'],
     ['Meta+t', 'workspace:new-tab'],
@@ -418,7 +426,10 @@ test.describe('vault lifecycle', () => {
     // Switch vault: leave the vault, pick another from the list.
     l = await launch({ userData });
     await waitForWorkspace(l.page);
-    await l.page.evaluate(() => window.__tessera!.commands.execute('app:switch-vault'));
+    await l.page.locator('.ws-status').click({ position: { x: 2, y: 2 } });
+    await l.page.keyboard.press('Meta+k');
+    await expect(l.page.locator('.kb-chord-status')).toBeVisible();
+    await l.page.keyboard.press('Meta+o');
     await l.page.waitForSelector('.start-panel');
     await l.page.locator('.start-vault', { hasText: 'Fresh vault' }).click();
     await waitForWorkspace(l.page);
