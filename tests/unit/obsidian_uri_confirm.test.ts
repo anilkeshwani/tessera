@@ -62,12 +62,15 @@ describe('URI write confirmation', () => {
     expect(app.files.append).toHaveBeenCalledWith('Idea.md', 'x');
   });
 
-  it('lets an OS link create a new note silently without confirmation', async () => {
-    const app = fakeApp(false);
-    await run(app, newAction({ silent: true }), 'os');
-    expect(app.ui.confirm).not.toHaveBeenCalled();
-    expect(app.files.createNote).toHaveBeenCalled();
-    expect(app.workspace.openFile).not.toHaveBeenCalled();
+  it('asks before an OS link creates a note even with silent', async () => {
+    const declined = fakeApp(false);
+    await run(declined, newAction({ silent: true }), 'os');
+    expect(declined.ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Create "Idea.md"?' }));
+    expect(declined.files.createNote).not.toHaveBeenCalled();
+    const accepted = fakeApp(true);
+    await run(accepted, newAction({ silent: true }), 'os');
+    expect(accepted.files.createNote).toHaveBeenCalled();
+    expect(accepted.workspace.openFile).not.toHaveBeenCalled();
   });
 
   it('refuses a note link for another vault', async () => {

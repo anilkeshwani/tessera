@@ -49,6 +49,9 @@ describe('obsidian:// parsing', () => {
     expect(parseTesseraUri('https://open?file=a')).toBeNull();
     expect(parseTesseraUri('obsidian://open?vault=v')).toBeNull();
     expect(parseTesseraUri('obsidian://new?vault=v')).toBeNull();
+    expect(parseTesseraUri('tessera://new?file=.obsidian/x&content=a&silent')).toBeNull();
+    expect(parseTesseraUri('tessera://new?file=Inbox/.git/x&content=a')).toBeNull();
+    expect(parseTesseraUri('tessera://new?name=.tessera&content=a')).toBeNull();
     expect(parseTesseraUri('obsidian://vault/')).toBeNull();
   });
 

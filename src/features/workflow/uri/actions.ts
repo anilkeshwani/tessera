@@ -18,7 +18,7 @@ function resolveTarget(app: App, action: Extract<UriAction, { action: 'open' }>)
   return null;
 }
 
-/** Where a link came from: a note is untrusted content, so changes it asks for need a confirmation. */
+/** Where a link came from. Neither origin is trusted: on mobile, any web page can send an OS link. */
 export type UriOrigin = 'note' | 'os';
 
 /** Asks before a link creates, appends to or overwrites a note. Returns false when declined. */
@@ -55,7 +55,7 @@ export async function handleUriAction(app: App, action: UriAction, origin: UriOr
         const path = folder ? `${folder}/${name}.md` : `${name}.md`;
         const existing = app.vault.get(path) && !app.vault.get(path)!.isFolder ? path : null;
         const op = existing && action.append ? 'append' : existing && action.overwrite ? 'overwrite' : 'create';
-        if ((origin === 'note' || op !== 'create') && !(await confirmWrite(app, op, op === 'create' ? path : existing!))) return;
+        if (!(await confirmWrite(app, op, op === 'create' ? path : existing!))) return;
         let target: string;
         if (op === 'append') {
           await app.files.append(existing!, action.content);

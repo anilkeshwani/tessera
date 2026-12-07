@@ -14,7 +14,7 @@ Tessera follows `obsidian://` links written in notes, so a vault moved from Obsi
 | `obsidian://new?vault=<name>&file=<folder>/<name>` | Creates the note at that vault path. |
 | `obsidian://new?...&append` | Appends `content` to the note when it exists. |
 | `obsidian://new?...&overwrite` | Replaces the note's content when it exists. |
-| `obsidian://new?...&silent` | Creates or updates the note without opening it. |
+| `obsidian://new?...&silent` | Creates or updates the note, after confirmation, without opening it. |
 | `obsidian://search?vault=<name>&query=<text>` | Opens the search pane with the query. |
 | `obsidian://daily?vault=<name>` | Opens today's daily note, creating it when missing. |
 
@@ -32,7 +32,7 @@ Links in a note are untrusted input. The parser rejects a link, and the app show
 - `file`, `path`, the shorthand path or the `new` target contains a `..` or `.` segment, starts with `/` or a drive letter, or contains a backslash or a control character;
 - percent encoding is malformed.
 
-A link clicked in a note runs `open`, `search` and `daily` directly. A `new` link from a note always asks for confirmation, naming the operation (create, append to or overwrite) and the note path, and it ignores `silent`. A link from the operating system asks the same way before it appends to or overwrites a note. Declining leaves the vault unchanged.
+A link clicked in a note runs `open`, `search` and `daily` directly. A `new` link from a note always asks for confirmation, naming the operation (create, append to or overwrite) and the note path, and it ignores `silent`. A link from the operating system asks the same way before it creates, appends to or overwrites a note, and `silent` only skips opening the note afterwards, because on mobile any web page can send such a link. A `new` link whose path has a segment starting with a dot (`.obsidian`, `.tessera`, `.git`) is refused. Declining leaves the vault unchanged.
 
 `obsidian://` and `tessera://` links in notes never reach the operating system. Clicking one in reading view, live preview or a table cell hands it to the app. Other schemes keep the existing rule: only `http`, `https` and `mailto` leave the app.
 

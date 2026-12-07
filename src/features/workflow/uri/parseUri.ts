@@ -65,7 +65,8 @@ export function parseTesseraUri(url: string): UriAction | null {
     case 'new': {
       const raw = q.get('file') ?? q.get('name') ?? '';
       const target = raw.trim().replace(/\/+$/, '');
-      if (target && !isSafeVaultPath(target)) return null;
+      // Hidden folders such as .obsidian or .git hold app and tool state, never notes.
+      if (target && (!isSafeVaultPath(target) || target.split('/').some((seg) => seg.startsWith('.')))) return null;
       const content = q.get('content') ?? '';
       if (!target && !content) return null;
       const slash = target.lastIndexOf('/');
