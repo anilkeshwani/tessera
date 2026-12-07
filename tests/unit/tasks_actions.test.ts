@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { App } from '../../src/core/app';
 import { locateTaskLine, rewriteTaskLine } from '../../src/features/panes/tasks/taskActions';
+import { setTaskDue, toggleTaskLine } from '../../src/features/panes/tasks/taskParser';
 
 describe('locateTaskLine', () => {
   const lines = ['# Todo', '- [ ] buy milk', '- [ ] pay rent'];
@@ -46,6 +47,12 @@ describe('rewriteTaskLine', () => {
     const { app, state } = fakeApp('# Todo\r\n- [ ] buy milk\r\n');
     expect(await rewriteTaskLine(app, 'a.md', 1, { status: ' ', text: 'buy milk' }, (l) => l.replace('[ ]', '[x]'))).toBe(true);
     expect(state.content).toBe('# Todo\r\n- [x] buy milk\r\n');
+  });
+
+  it('edits tasks inside block quotes and callouts', async () => {
+    const { app, state } = fakeApp('> [!todo]\n> - [ ] pay\n');
+    expect(await rewriteTaskLine(app, 'a.md', 1, { status: ' ', text: 'pay' }, (l) => toggleTaskLine(setTaskDue(l, '2026-12-08')))).toBe(true);
+    expect(state.content).toMatch(/^> \[!todo\]\n> - \[x\] pay .*2026-12-08\n$/);
   });
 
   it('leaves the file alone and shows a notice when the task is gone', async () => {

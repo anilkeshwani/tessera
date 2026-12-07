@@ -14,7 +14,7 @@ export interface TaskItem {
   dates: Partial<Record<TaskDateKind, string>>;
 }
 
-const TASK_RE = /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+\[(.)\][ \t]+(.*)$/;
+const TASK_RE = /^(?:[ \t]*>[ \t]?)*([ \t]*)(?:[-*+]|\d+[.)])[ \t]+\[(.)\][ \t]+(.*)$/;
 const FENCE_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
 const HEADING_RE = /^#{1,6}[ \t]+(.*?)[ \t#]*$/;
 const EMOJI_DATES: Array<[string, TaskDateKind]> = [
@@ -129,7 +129,7 @@ export function bucketTask(task: Pick<TaskItem, 'done' | 'dates'>, today: string
 
 /** Flip the task on this line; stamps or removes a done date when `doneDate` is given. */
 export function toggleTaskLine(lineText: string, doneDate?: string): string {
-  const m = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)(.)(\].*)$/.exec(lineText);
+  const m = /^((?:[ \t]*>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)(.)(\].*)$/.exec(lineText);
   if (!m) return lineText;
   const nowDone = !DONE_STATUSES.has(m[2]);
   let rest = m[3];
