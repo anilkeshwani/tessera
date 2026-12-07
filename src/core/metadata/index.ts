@@ -1036,6 +1036,14 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     return this.view(path);
   }
 
+  indexedNotes(): IterableIterator<string> {
+    return this.caches.keys();
+  }
+
+  noteCounts(): { notes: number; tags: number } {
+    return { notes: this.caches.size, tags: this.tagFiles.size };
+  }
+
   allTags(path: string): string[] {
     const cache = this.caches.get(path);
     if (!cache) return [];

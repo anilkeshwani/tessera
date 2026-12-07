@@ -21,6 +21,16 @@ const hasMarkdownFile = (app: App) => {
 };
 const never = () => false;
 
+export const homeLazyFeature = lazyFeature(
+  { id: 'home', name: 'Home', description: 'Open recent notes and bookmarks.', core: true },
+  () => import('./home').then((m) => m.homeFeature),
+  {
+    commands: [{ id: 'home:open', name: 'Open home', icon: 'house', run: (app) => { app.workspace.openView('home'); } }],
+    views: [{ type: 'home', icon: 'house', title: () => 'Home', afterPaint: true }],
+    ribbon: [{ id: 'home', title: 'Open home', icon: 'house' }],
+  },
+);
+
 export const attachmentsLazyFeature = lazyFeature(
   { id: 'attachments', name: 'Attachments', description: 'Find unused and missing attachments.' },
   () => import('./attachments').then((m) => m.attachmentsFeature),

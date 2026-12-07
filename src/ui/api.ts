@@ -196,6 +196,8 @@ export interface Workspace {
 
   /** Recently opened file paths, most recent first. Persisted with the layout. */
   readonly recentFiles: Accessor<string[]>;
+  /** Last open time, in milliseconds since the epoch. Older layouts may lack it. */
+  recentOpenedAt?(path: string): number | undefined;
   /**
    * Content for the phone toolbar that sits above the on-screen keyboard (the fixed
    * `#mobile-toolbar-slot`). Shown on the mobile layout while a Markdown editor is focused.

@@ -72,6 +72,7 @@ function record(feature: Feature, overrides: Record<string, unknown> = {}): Reco
 
 // The real features, loaded the way the stubs load them.
 const REAL: Record<string, () => Promise<Feature>> = {
+  home: async () => (await import('@/features/home')).homeFeature,
   attachments: async () => (await import('@/features/attachments')).attachmentsFeature,
   search: async () => (await import('@/features/panes/search')).searchFeature,
   bookmarks: async () => (await import('@/features/panes/bookmarks')).bookmarksFeature,

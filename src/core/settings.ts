@@ -57,6 +57,7 @@ export interface Settings {
     ribbonCustomization: RibbonCustomization;
     showStatusBar: boolean;
     showTabTitleBar: boolean;
+    emptyWorkspace?: 'home' | 'none';
   };
   editor: {
     defaultMode: 'live' | 'source' | 'reading' | 'visual';

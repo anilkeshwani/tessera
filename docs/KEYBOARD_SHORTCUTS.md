@@ -94,6 +94,7 @@ Conventions for all tables:
 
 | Command id | Command | macOS default | Windows/Linux default | When | VS Code equivalent |
 | --- | --- | --- | --- | --- | --- |
+| `home:open` | Open home | unbound | unbound | - | Tessera |
 | `switcher:open` | Open quick switcher | `Cmd+O`, `Cmd+P` | `Ctrl+O`, `Ctrl+P` | - | Open File, Go to File |
 | `editor:go-to-heading` | Go to heading | `Cmd+Shift+O` | `Ctrl+Shift+O` | `activeViewType == 'markdown'` | Go to Symbol (⇧⌘O) |
 | `editor:go-to-line` | Go to line | `Ctrl+G` | `Ctrl+G` | `activeViewType == 'markdown'` | Go to Line (⌃G) |

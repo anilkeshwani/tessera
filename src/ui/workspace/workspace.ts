@@ -37,6 +37,7 @@ export interface SavedWorkspace {
   left: SidebarState;
   right: SidebarState;
   recent: string[];
+  recentTimes?: Record<string, number>;
 }
 
 export class LeafImpl implements Leaf {
@@ -133,6 +134,7 @@ export class LeafImpl implements Leaf {
       this.setPeekSig(null);
       this.setVS(r.state);
     });
+    if (r.state.file) this.ws.noteRecent(r.state.file);
     this.ws.scheduleSave();
   }
 
@@ -187,6 +189,13 @@ export class WorkspaceImpl implements Workspace {
   private setSidebars: (...a: unknown[]) => void;
   readonly recentFiles: Accessor<string[]>;
   private setRecent: (fn: (r: string[]) => string[]) => void;
+  private recentTimes = new Map<string, number>();
+  private recentClock = createSignal(0);
+  recentOpenedAt(path: string): number | undefined {
+    this.recentFiles();
+    this.recentClock[0]();
+    return this.recentTimes.get(path);
+  }
   readonly isMobile: Accessor<boolean>;
   private setMobile: (v: boolean) => void;
   readonly leaves: Accessor<Leaf[]>;
@@ -210,6 +219,7 @@ export class WorkspaceImpl implements Workspace {
   onSwitchVault: (() => void) | null = null;
   /** Ask the file explorer to reveal and select a path. Set by the explorer pane. */
   revealInExplorer: ((path: string) => void) | null = null;
+  selectedInExplorer?: () => string | undefined;
   /** True while the drawer or sheet stack should treat the next navigation as closing drawers. */
   readonly mobileDrawer: Accessor<'left' | 'right' | null>;
   readonly setMobileDrawer: (v: 'left' | 'right' | null) => void;
@@ -410,23 +420,29 @@ export class WorkspaceImpl implements Workspace {
     const g = groupOfTab(this.layout.root, leaf.id);
     if (!g) return;
     const vs = leaf.viewState();
-    if (vs.type !== EMPTY_VIEW) {
+    if (vs.type !== EMPTY_VIEW && !(vs.type === 'home' && vs.state?.automaticHome)) {
       this.closed.push({ state: structuredClone(unwrap(vs)), group: g.id, index: g.tabs.indexOf(leaf.id) });
       if (this.closed.length > 30) this.closed.shift();
     }
     leaf.editor = null;
     this.leafMap.delete(leaf.id);
     batch(() => {
-      let root = removeTab(this.root(), leaf.id);
-      if (allTabs(root).length === 0) {
-        // Never leave the main area without a tab: show the new-tab page instead.
-        const repl = new LeafImpl(this, newId('t'), { type: EMPTY_VIEW });
-        this.leafMap.set(repl.id, repl);
-        root = addTab(root, groups(root)[0].id, repl.id);
-      }
-      this.setRoot(root);
+      this.setRoot(this.withHomeFallback(removeTab(this.root(), leaf.id)));
       this.bumpLeaves();
     });
+  }
+
+  private withHomeFallback(root: LayoutNode): LayoutNode {
+    if (allTabs(root).length || this.app.settings.store.appearance.emptyWorkspace === 'none' || !this.viewDef('home')) return root;
+    const home = new LeafImpl(this, newId('t'), { type: 'home', state: { automaticHome: true } });
+    this.leafMap.set(home.id, home);
+    return addTab(root, groups(root)[0].id, home.id);
+  }
+
+  syncEmptyWorkspace(): void {
+    const leaves = this.leaves();
+    if (!leaves.length) this.setRoot(this.withHomeFallback(this.root()));
+    else if (leaves.length === 1 && !leaves[0].pinned() && leaves[0].viewState().state?.automaticHome && this.app.settings.store.appearance.emptyWorkspace === 'none') this.closeLeaf(leaves[0]);
   }
 
   closeOthers(leaf: Leaf): void {
@@ -617,7 +633,18 @@ export class WorkspaceImpl implements Workspace {
   }
 
   noteRecent(path: string): void {
-    this.setRecent((r) => (r[0] === path ? r : [path, ...r.filter((p) => p !== path)].slice(0, 50)));
+    const now = Date.now();
+    const last = this.recentTimes.get(path);
+    this.recentTimes.set(path, now);
+    this.setRecent((r) => {
+      if (r[0] === path) {
+        if (!last || now - last >= 60_000) this.recentClock[1]((v) => v + 1);
+        return r;
+      }
+      const next = [path, ...r.filter((p) => p !== path)];
+      if (next.length > 50) this.recentTimes.delete(next.pop()!);
+      return next;
+    });
   }
 
   // Sidebars
@@ -682,7 +709,14 @@ export class WorkspaceImpl implements Workspace {
           const f = leaf.viewState().file;
           if (f && isInside(f, oldPath)) leaf.replaceQuietly({ ...leaf.viewState(), file: entry.path + f.slice(oldPath.length) });
         }
-        this.setRecent((r) => r.map((p) => (isInside(p, oldPath) ? entry.path + p.slice(oldPath.length) : p)));
+        this.setRecent((r) => r.map((p) => {
+          if (!isInside(p, oldPath)) return p;
+          const dest = entry.path + p.slice(oldPath.length);
+          const time = this.recentTimes.get(p);
+          this.recentTimes.delete(p);
+          if (time !== undefined) this.recentTimes.set(dest, time);
+          return dest;
+        }));
       }),
       v.on('delete', (entry, external) => {
         for (const leaf of [...this.leafMap.values()]) {
@@ -691,12 +725,20 @@ export class WorkspaceImpl implements Workspace {
           if (external && v.retainOnExternalDelete?.(f)) continue;
           this.closeLeaf(leaf);
         }
-        this.setRecent((r) => r.filter((p) => !isInside(p, entry.path)));
+        this.filterRecent((p) => !isInside(p, entry.path));
       }),
     );
   }
 
   // Persistence
+
+  private filterRecent(keep: (path: string) => boolean): void {
+    this.setRecent((r) => r.filter((p) => {
+      if (keep(p)) return true;
+      this.recentTimes.delete(p);
+      return false;
+    }));
+  }
 
   private layoutFile(): string {
     return joinPath('.tessera', this.isMobile() ? 'workspace-mobile.json' : 'workspace.json');
@@ -716,6 +758,7 @@ export class WorkspaceImpl implements Workspace {
       left: { ...unwrap(this.sidebars.left) },
       right: { ...unwrap(this.sidebars.right) },
       recent: this.recentFiles().slice(0, 50),
+      recentTimes: Object.fromEntries(this.recentTimes),
     };
   }
 
@@ -731,14 +774,10 @@ export class WorkspaceImpl implements Workspace {
     for (const [id, s] of Object.entries(saved.leaves ?? {})) {
       if (!s?.state || typeof s.state.type !== 'string') continue;
       if (s.state.file && !present(s.state.file)) continue;
+      if (!s.pinned && s.state.type === 'home' && s.state.state?.automaticHome && this.app.settings.store.appearance.emptyWorkspace === 'none') continue;
       this.leafMap.set(id, new LeafImpl(this, id, s.state, !!s.pinned));
     }
-    let root = pruneTabs(parsed, new Set(this.leafMap.keys()));
-    if (allTabs(root).length === 0) {
-      const l = new LeafImpl(this, newId('t'), { type: EMPTY_VIEW });
-      this.leafMap.set(l.id, l);
-      root = addTab(root, groups(root)[0].id, l.id);
-    }
+    const root = this.withHomeFallback(pruneTabs(parsed, new Set(this.leafMap.keys())));
     batch(() => {
       this.setRoot(root);
       this.setActiveGroupId(saved.activeGroup && findGroup(root, saved.activeGroup) ? saved.activeGroup : groups(root)[0].id);
@@ -752,7 +791,15 @@ export class WorkspaceImpl implements Workspace {
           });
         }
       }
-      if (Array.isArray(saved.recent)) this.setRecent(() => saved.recent.filter((p) => typeof p === 'string' && present(p)));
+      if (Array.isArray(saved.recent)) {
+        const recent = saved.recent.filter((p) => typeof p === 'string' && present(p)).slice(0, 50);
+        this.recentTimes.clear();
+        for (const path of recent) {
+          const time = saved.recentTimes?.[path];
+          if (typeof time === 'number' && time > 0 && time <= 8.64e15) this.recentTimes.set(path, time);
+        }
+        this.setRecent(() => recent);
+      }
       this.bumpLeaves();
     });
   }
@@ -764,7 +811,7 @@ export class WorkspaceImpl implements Workspace {
       const f = leaf.viewState().file;
       if (f && !v.exists(f) && !v.retainOnExternalDelete?.(f)) this.closeLeaf(leaf);
     }
-    this.setRecent((r) => r.filter((p) => v.exists(p)));
+    this.filterRecent((p) => v.exists(p));
     this.scheduleSave();
   }
 
@@ -784,10 +831,6 @@ export class WorkspaceImpl implements Workspace {
     if (saved && saved.version === 1) this.apply(saved, !!settled);
     else {
       this.apply({ version: 1, main: group(), leaves: {}, activeGroup: null, left: { open: !this.isMobile(), width: DEFAULT_SIDEBAR_W, active: null }, right: { open: false, width: DEFAULT_SIDEBAR_W, active: null }, recent: [] });
-      // A fresh vault opens its most recently changed note so the first screen is not empty.
-      const notes = this.app.vault.markdownFiles().sort((a, b) => b.stat.mtime - a.stat.mtime);
-      const first = notes.find((n) => /welcome|readme|start/i.test(n.stem)) ?? notes[0];
-      if (first) await this.openFile(first.path);
     }
     try {
       if (await fs.stat('.tessera/workspaces.json')) {

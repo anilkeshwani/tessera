@@ -15,12 +15,18 @@ export interface BookmarkStore {
   dispose(): void;
 }
 
-const stores = new WeakMap<App, BookmarkStore>();
+const stores = new WeakMap<App, ReturnType<typeof createSignal<BookmarkStore | undefined>>>();
 /** Store of the most recently set up feature, for `isBookmarked(path)` calls that have no App at hand. */
 let current: BookmarkStore | null = null;
 
 export function bookmarkStore(app: App): BookmarkStore | undefined {
-  return stores.get(app);
+  return slot(app)[0]();
+}
+
+function slot(app: App) {
+  let signal = stores.get(app);
+  if (!signal) stores.set(app, (signal = createSignal<BookmarkStore>()));
+  return signal;
 }
 
 /** Loads `.tessera/bookmarks.json` and saves changes after a short debounce. Unknown top-level keys survive. */
@@ -78,17 +84,17 @@ export function createBookmarkStore(app: App): BookmarkStore {
       offRename();
       void flush();
       if (current === store) current = null;
-      stores.delete(app);
+      slot(app)[1](undefined);
     },
   };
-  stores.set(app, store);
+  slot(app)[1](store);
   current = store;
   return store;
 }
 
 /** Adds a file bookmark, or removes it when the file is already bookmarked. Returns the new state. */
 export function toggleBookmark(app: App, path: string, subpath = ''): boolean {
-  const store = stores.get(app);
+  const store = bookmarkStore(app);
   if (!store) return false;
   const target = { type: 'file' as const, path, subpath };
   const existing = findByTarget(store.items(), target);
@@ -102,12 +108,12 @@ export function toggleBookmark(app: App, path: string, subpath = ''): boolean {
 
 /** True when a file bookmark for `path` exists. Reactive inside Solid computations. */
 export function isBookmarked(path: string, app?: App): boolean {
-  const store = (app && stores.get(app)) || current;
+  const store = (app && bookmarkStore(app)) || current;
   return !!store && !!findByTarget(store.items(), { type: 'file', path, subpath: '' });
 }
 
 export function bookmarkSearch(app: App, query: string): void {
-  const store = stores.get(app);
+  const store = bookmarkStore(app);
   const q = query.trim();
   if (!store || !q) return;
   if (findByTarget(store.items(), { type: 'search', query: q })) {

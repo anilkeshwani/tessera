@@ -178,6 +178,7 @@ const EXACT: Record<string, Category> = {
   'app:open-settings': 'General', 'app:open-hotkeys': 'General', 'app:open-hotkeys-json': 'General',
   'app:print-keyboard-cheat-sheet': 'General', 'app:import-obsidian-hotkeys': 'General', 'app:select-keymap-preset': 'General',
   'app:go-back': 'Navigation', 'app:go-forward': 'Navigation', 'editor:go-to-heading': 'Navigation', 'editor:go-to-line': 'Navigation',
+  'home:open': 'Navigation',
   'editor:follow-link': 'Navigation', 'editor:follow-link-new-tab': 'Navigation', 'editor:follow-link-split': 'Navigation',
   'app:toggle-left-sidebar': 'Sidebars and panes', 'app:toggle-right-sidebar': 'Sidebars and panes', 'app:toggle-ribbon': 'Sidebars and panes', 'bookmarks:show': 'Sidebars and panes',
   'editor:find': 'Search', 'editor:replace': 'Search', 'app:switch-vault': 'Window', 'app:toggle-zen-mode': 'Window',

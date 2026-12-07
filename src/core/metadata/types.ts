@@ -113,6 +113,10 @@ export interface MetadataCache {
   dispose(): void;
 
   getCache(path: string): FileCache | undefined;
+  /** Indexed Markdown paths without decoding their caches. */
+  indexedNotes?(): IterableIterator<string>;
+  /** Distinct indexed notes and tags without materializing either list. */
+  noteCounts?(): { notes: number; tags: number };
   /** Frontmatter tags plus inline tags, each with a leading "#", deduplicated. */
   allTags(path: string): string[];
   /** Frontmatter `aliases` as a string list. */

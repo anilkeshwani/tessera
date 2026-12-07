@@ -772,6 +772,7 @@ export const fileExplorerFeature: Feature = {
   setup(app) {
     const st = createExplorerState(app);
     const ws = wsOf(app);
+    ws.selectedInExplorer = () => st.selected().size === 1 ? st.selected().values().next().value : undefined;
     ws.revealInExplorer = (path) => {
       ws.revealPane('file-explorer');
       if (app.vault.get(path)?.isFolder) st.toggle(path, true);
@@ -800,6 +801,7 @@ export const fileExplorerFeature: Feature = {
       offs.forEach((o) => o());
       st.dispose();
       if (ws.revealInExplorer) ws.revealInExplorer = null;
+      ws.selectedInExplorer = undefined;
     };
   },
 };

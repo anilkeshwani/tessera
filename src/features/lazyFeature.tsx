@@ -1,4 +1,4 @@
-import { createComponent, createComputed, createResource, createRoot, createSignal, Show, type Accessor, type JSX } from 'solid-js';
+import { createComponent, createComputed, createResource, createRoot, createSignal, onCleanup, Show, type Accessor, type JSX } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { App, Feature } from '@/core/app';
 import type { Command } from '@/core/commands';
@@ -23,7 +23,7 @@ export type CommandSpec = Omit<Command, 'run' | 'check'> & {
   available?: (app: App) => boolean;
   conditional?: boolean;
 };
-export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon' | 'title'>;
+export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon' | 'title'> & { afterPaint?: boolean };
 export type PaneSpec = Omit<PaneDefinition, 'component'>;
 export type RibbonSpec = Omit<RibbonAction, 'onClick'> & { onClick?: RibbonAction['onClick'] };
 export type TabSpec = Omit<SettingsTab, 'component'>;
@@ -302,7 +302,15 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
         offs.push(
           ws.registerView({
             ...v,
-            component: (props) => createComponent(Loaded<ViewDefinition>, { host, what: `the ${v.type} view`, get: () => host.captured.views.get(v.type), children: (d) => <Dynamic component={d.component} leaf={props.leaf} /> }),
+            component: (props) => {
+              const load = (enabled?: Accessor<boolean>) => createComponent(Loaded<ViewDefinition>, { host, what: `the ${v.type} view`, enabled, get: () => host.captured.views.get(v.type), children: (d) => <Dynamic component={d.component} leaf={props.leaf} /> });
+              if (!v.afterPaint || host.started) return load();
+              const [ready, setReady] = createSignal(false);
+              let task: ReturnType<typeof setTimeout> | undefined;
+              const frame = requestAnimationFrame(() => { task = setTimeout(() => setReady(true), 0); });
+              onCleanup(() => { cancelAnimationFrame(frame); clearTimeout(task); });
+              return load(ready);
+            },
             menu: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.menu?.(leaf) ?? [] : []),
             actions: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.actions?.(leaf) ?? [] : []),
           }),
