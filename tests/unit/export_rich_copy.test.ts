@@ -72,6 +72,13 @@ describe('anchors and contents', () => {
     expect(root.querySelector('p a')!.getAttribute('href')).toBe('#setup-steps');
     expect(buildToc(hs)).toContain('<a href="#setup-steps">Setup steps</a>');
   });
+  it('renames a heading whose id collides with a footnote', () => {
+    const root = host('<h2 id="fn-1">fn 1</h2><ol><li id="fn-1">note</li></ol>');
+    const [h] = addHeadingAnchors(root);
+    expect(h.id).not.toBe('fn-1');
+    expect(root.querySelectorAll('[id="fn-1"]')).toHaveLength(1);
+    expect(root.querySelector('li')!.id).toBe('fn-1');
+  });
   it('builds an indented contents list', () => {
     const toc = buildToc([{ level: 1, text: 'A', id: 'a' }, { level: 2, text: 'B <x>', id: 'b' }]);
     expect(toc).toContain('<a href="#a">A</a>');

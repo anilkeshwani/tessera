@@ -88,10 +88,12 @@ export function addHeadingAnchors(root: HTMLElement): { level: number; text: str
   const used = new Set<string>([...root.querySelectorAll('[id]')].map((e) => e.id));
   const headings: { level: number; text: string; id: string }[] = [];
   const byText = new Map<string, string>();
+  // A heading such as "fn 1" can share an id with a footnote; the footnote keeps it.
+  const otherIds = new Set([...root.querySelectorAll(':not(h1,h2,h3,h4,h5,h6)[id]')].map((e) => e.id));
   for (const h of root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')) {
     const text = (h.textContent ?? '').trim();
     let id = h.id;
-    if (!id) {
+    if (!id || otherIds.has(id)) {
       const base = slugify(text) || 'section';
       id = base;
       for (let i = 1; used.has(id); i++) id = `${base}-${i}`;
