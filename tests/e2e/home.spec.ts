@@ -137,7 +137,8 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
   const editDate = await editedTime.evaluate((el: HTMLTimeElement) => new Date(el.dateTime).toLocaleDateString());
   await expect(editedTime).toHaveText(editDate);
   await page.clock.setSystemTime(currentTime);
-  await section(page, 'Getting started').getByRole('button', { name: 'Link two notes' }).click();
+  await expect(section(page, 'Getting started').locator('.home-step.is-done')).toHaveCount(2);
+  await section(page, 'Getting started').getByRole('button', { name: 'How linking works' }).click();
   await expect(page.getByRole('dialog', { name: 'Link two notes' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__tessera!.settings.set('periodicNotes', { daily: { enabled: false } }));
@@ -154,17 +155,14 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
     settings.set('features', 'bookmarks', true);
     settings.set('features', 'random-note', true);
   });
-  await expect(section(page, 'Bookmarks')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Random note', exact: true })).toBeVisible();
-
-  await row(page, 'Recently edited', FIELD).focus();
-  await section(page, 'Bookmarks').getByRole('button', { name: 'Add bookmark' }).click();
-  await page.getByText('Bookmark Basalt survey', { exact: true }).click();
-  await expect(row(page, 'Bookmarks', FIELD)).toBeVisible();
-
+  // Onboarding hides an empty Bookmarks section until something is bookmarked.
+  await expect(section(page, 'Bookmarks')).toHaveCount(0);
   await row(page, 'Recently edited', FIELD).click();
   await expect.poll(() => activeFile(page)).toBe(FIELD);
+  await page.evaluate(async () => { await window.__tessera!.commands.execute('bookmarks:bookmark-current-file'); });
   await closeActive(page);
+  await expect(row(page, 'Bookmarks', FIELD)).toBeVisible();
   const recent = row(page, 'Recent', FIELD);
   await expect(recent).toContainText('Basalt survey');
   await expect(recent.locator('time')).toBeVisible();
@@ -377,13 +375,26 @@ test('keeps onboarding in reach before and after the first note', async ({ app: 
   await bootHome(page, { settings: { appearance: { themeName: 'builtin:mosaic', theme: 'light' } } });
   const actions = page.getByRole('navigation', { name: 'Quick actions' });
   const onboarding = section(page, 'Getting started');
-  const linkNotes = onboarding.getByRole('button', { name: 'Link two notes' });
+  const linkNotes = onboarding.getByRole('button', { name: 'How linking works' });
+  const step = (id: string) => onboarding.locator(`.home-step[data-step="${id}"]`);
   await expect(onboarding).toBeVisible();
   await expect(section(page, 'Recent')).toHaveCount(0);
   await expect(section(page, 'Recently edited')).toHaveCount(0);
   await expect(actions.getByRole('button', { name: /^(Open|Random) note$/ })).toHaveCount(0);
   await expect(onboarding.getByRole('button', { name: 'Create a note' })).toHaveCount(0);
-  await expect(section(page, 'Bookmarks')).toContainText('Bookmark notes you return to. Right-click a note and choose Bookmark.');
+  await expect(section(page, 'Bookmarks')).toHaveCount(0);
+  await expect(onboarding.locator('.home-step')).toHaveCount(3);
+  await expect(onboarding.locator('.home-step.is-done')).toHaveCount(0);
+  const newNote = actions.getByRole('button', { name: 'New note', exact: true });
+  await expect(newNote).toHaveClass(/is-primary/);
+  const gridLeft = async (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().left);
+  const gridRight = async (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().right);
+  for (const width of [420, 900, 1440]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect.poll(() => gridLeft('.home-steps')).toBeCloseTo(0, -9);
+    expect(await gridLeft('.home-steps')).toBeCloseTo(await gridLeft('.home-header .home-actions'), 0);
+    expect(await gridRight('.home-steps')).toBeCloseTo(await gridRight('.home-header .home-actions'), 0);
+  }
 
   for (const phase of ['empty', 'first-note']) {
     if (phase === 'first-note') {
@@ -394,7 +405,11 @@ test('keeps onboarding in reach before and after the first note', async ({ app: 
       await expect(section(page, 'Recently edited')).toHaveCount(0);
       await expect(linkNotes).toBeVisible();
       await expect(actions.getByRole('button', { name: 'Open note', exact: true })).toBeVisible();
-      await expect(actions.getByRole('button', { name: 'Random note', exact: true })).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Random note', exact: true })).toHaveCount(0);
+      await expect(step('first-note')).toHaveClass(/is-done/);
+      await expect(step('second-note')).not.toHaveClass(/is-done/);
+      await expect(step('second-note')).toContainText('Rename "Untitled"');
+      await expect(section(page, 'Bookmarks')).toHaveCount(0);
       await linkNotes.click();
       await expect(page.getByRole('dialog', { name: 'Link two notes' })).toBeVisible();
       await page.keyboard.press('Escape');
