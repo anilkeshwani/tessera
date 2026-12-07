@@ -1,7 +1,8 @@
-// Bundles electron/main.ts and electron/preload.ts into dist-electron/ as CommonJS.
+// Bundles electron/main.ts and electron/preload.ts into dist-electron/ as CommonJS, and the remote
+// vault server (server/main.ts) as one ESM file for Node 20 that the app uploads over SSH.
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const common = {
@@ -19,3 +20,16 @@ const common = {
 await rm(`${root}/dist-electron`, { recursive: true, force: true });
 await build({ ...common, entryPoints: ['electron/main.ts'], outfile: 'dist-electron/main.cjs' });
 await build({ ...common, entryPoints: ['electron/preload.ts'], outfile: 'dist-electron/preload.cjs' });
+
+const pkg = JSON.parse(await readFile(`${root}/package.json`, 'utf8'));
+await build({
+  ...common,
+  entryPoints: ['server/main.ts'],
+  outfile: 'dist-electron/tessera-server.mjs',
+  format: 'esm',
+  target: 'node20',
+  external: [],
+  // No source map: the bundle is hashed and uploaded as one plain file.
+  sourcemap: false,
+  define: { __TESSERA_APP_VERSION__: JSON.stringify(pkg.version) },
+});
