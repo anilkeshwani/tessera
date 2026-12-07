@@ -1,6 +1,7 @@
 import type { App } from './app';
 import { encodeMarkdownLinkPath, linkPathSpan } from './links';
 import { metadataEventsApplied, metadataIdle } from './metadata';
+import { applyCanvasEdits, isCanvasFileRef } from './metadata/canvasRewrite';
 import type { LinkRef } from './metadata/types';
 import { basename, dirname, isInside, isMarkdown, joinPath, normalizePath, relativePath, stripExt } from './path';
 import { mapLimit } from '@/platform/concurrency';
@@ -194,8 +195,14 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
   await mapLimit([...work], REWRITE_CONCURRENCY, async ([oldSource, items]) => {
     const source = moved.get(oldSource) ?? oldSource;
     const edits: { ref: LinkRef; from: string; to: string }[] = [];
+    // Canvas links have no text positions; they are rewritten through the parsed JSON instead.
+    const canvas = source.toLowerCase().endsWith('.canvas');
     for (const { ref, target } of items) {
       const newTarget = moved.get(target) ?? target;
+      if (canvas && isCanvasFileRef(ref)) {
+        if (ref.path !== newTarget) edits.push({ ref, from: ref.path, to: newTarget });
+        continue;
+      }
       if (metadata.resolve(ref.path, source) === newTarget) continue;
       let lp = newLinkpath(ref, oldSource, target, source, newTarget, (l, s) => metadata.resolve(l, s));
       if (vault.get(newTarget)?.isFolder && metadata.resolve(lp, source) !== newTarget) {
@@ -208,7 +215,7 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
     if (!edits.length || !vault.get(source)) return;
     let changed = false;
     await process(source, (text) => {
-      const next = applyEdits(text, edits);
+      const next = canvas ? applyCanvasEdits(text, edits) : applyEdits(text, edits);
       changed = next !== text;
       return next;
     }).catch((error: unknown) => { failure ??= { error }; });

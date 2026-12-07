@@ -81,6 +81,12 @@ export function metadataEventsApplied(cache: MetadataCache): Promise<void> {
 
 // ---- parsing pool ----
 
+const isCanvas = (p: string) => p.toLowerCase().endsWith('.canvas');
+/** Markdown notes and canvases are parsed for links; other files are only indexed by path. */
+const isIndexed = (p: string) => isMarkdown(p) || isCanvas(p);
+/** Must match `CANVAS_MARKER` in canvasLinks.ts, which stays out of the startup bundle. */
+const forParse = (path: string, text: string) => (isCanvas(path) ? '\u0000tessera-canvas\u0000' + text : text);
+
 interface ParsePool {
   parse(texts: string[]): Promise<PackedCache[]>;
   /** Ends the worker once its queue is empty; the next parse starts a new one. */
@@ -103,8 +109,8 @@ const WORKER_IDLE_MS = 60_000;
 async function parseInThread(stats: IndexStats, texts: string[]): Promise<PackedCache[]> {
   stats.mainThreadParsed += texts.length;
   // The parser and its YAML library stay out of the startup bundle; workers parse normally.
-  const [{ parseMarkdown }, { pack }] = await Promise.all([import('./parse'), import('./packWrite')]);
-  return texts.map((t) => pack(parseMarkdown(t)));
+  const [{ parseSource }, { pack }] = await Promise.all([import('./canvasLinks'), import('./packWrite')]);
+  return texts.map((t) => pack(parseSource(t)));
 }
 
 function inThreadPool(stats: IndexStats): ParsePool {
@@ -425,7 +431,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       this.backlogPos = 0;
       const files = this.vault.files();
       for (const f of files) this.addFile(f.path, false);
-      const md = files.filter((f) => isMarkdown(f.path));
+      const md = files.filter((f) => isIndexed(f.path));
       const persisted = await this.loadPersisted();
       if (this.disposed) return;
       const toParse: VaultEntry[] = [];
@@ -456,8 +462,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
             okTexts.push(t);
           }
         });
-        this.deliverText(ok.map((f, k) => ({ path: f.path, text: okTexts[k] })));
-        const caches = await this.pool!.parse(okTexts);
+        this.deliverText(ok.map((f, k) => ({ path: f.path, text: okTexts[k] })).filter((t) => !isCanvas(t.path)));
+        const caches = await this.pool!.parse(ok.map((f, k) => forParse(f.path, okTexts[k])));
         if (this.disposed) return;
         ok.forEach((f, k) => {
           this.setCache(f.path, caches[k], true);
@@ -607,10 +613,10 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     switch (ev[0]) {
       case 'create':
         this.addFile(entry.path, true);
-        if (isMarkdown(entry.path)) this.queueParse(entry.path);
+        if (isIndexed(entry.path)) this.queueParse(entry.path);
         break;
       case 'modify':
-        if (isMarkdown(entry.path)) this.queueParse(entry.path);
+        if (isIndexed(entry.path)) this.queueParse(entry.path);
         break;
       case 'delete':
         this.removeFile(entry.path);
@@ -642,12 +648,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       this.dropCache(old);
       this.persistQueue.set(old, null);
       this.emit('deleted', old);
-      if (isMarkdown(path)) {
+      if (isIndexed(path) && isCanvas(path) === isCanvas(old)) {
         this.setCache(path, cache, true, view);
         this.persistQueue.set(path, { m: entry.stat.mtime, s: entry.stat.size, v: PARSER_VERSION, c: cache });
-      }
+      } else if (isIndexed(path)) this.queueParse(path);
       this.schedulePersist();
-    } else if (isMarkdown(path)) {
+    } else if (isIndexed(path)) {
       this.queueParse(path);
     }
   }
@@ -670,8 +676,8 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       const texts = await this.vault.fs.readTextMany(paths);
       const ok: number[] = [];
       for (let i = 0; i < paths.length; i++) if (texts[i] !== null) ok.push(i);
-      this.deliverText(ok.map((i) => ({ path: paths[i], text: texts[i]! })));
-      const caches = await this.pool!.parse(ok.map((i) => texts[i]!));
+      this.deliverText(ok.filter((i) => !isCanvas(paths[i])).map((i) => ({ path: paths[i], text: texts[i]! })));
+      const caches = await this.pool!.parse(ok.map((i) => forParse(paths[i], texts[i]!)));
       if (this.disposed) return;
       ok.forEach((i, k) => {
         const path = paths[i];
