@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
-import { handleUriAction } from '@/features/workflow/uri';
+import { handleUriAction } from '@/features/workflow/uri/actions';
 
 function fakeApp(confirmAnswer: boolean, files: string[] = []) {
   const app = {
