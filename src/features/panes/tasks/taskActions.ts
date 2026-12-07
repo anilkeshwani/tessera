@@ -1,5 +1,6 @@
 import { render } from 'solid-js/web';
 import { createComponent } from 'solid-js';
+import type { EditorView } from '@codemirror/view';
 import type { App } from '@/core/app';
 import { dayKey, parseTaskLine, setTaskDue, toggleTaskLine } from './taskParser';
 
@@ -80,10 +81,23 @@ export function toKey(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Writes the due date into the pinned line only if that line still holds the same text in the same editor. */
+export function writePickedDue(cm: EditorView, target: { number: number; text: string }, date: string | null): boolean {
+  if (!cm.dom.isConnected || target.number > cm.state.doc.lines) return false;
+  const line = cm.state.doc.line(target.number);
+  if (line.text !== target.text) return false;
+  const next = setTaskDue(line.text, date);
+  cm.dispatch({ changes: { from: line.from, to: line.to, insert: next } });
+  target.text = next;
+  return true;
+}
+
 /** Opens the app's date picker at the cursor and writes the chosen due date into the current task line. */
 function pickDueDate(app: App): void {
   const at = editorLine(app);
   if (!at) return;
+  // Pin the task the picker opened on: the user may switch notes or move the cursor before choosing.
+  const target = { number: at.line.number, text: at.line.text };
   const rect = at.cm.coordsAtPos(at.cm.state.selection.main.head);
   const host = document.createElement('div');
   document.body.append(host);
@@ -95,7 +109,11 @@ function pickDueDate(app: App): void {
       anchor: rect ? { x: rect.left, y: rect.bottom } : at.cm.dom,
       value: null,
       withTime: false,
-      onChange: (d: Date | null) => { replaceEditorLine(app, (l) => setTaskDue(l, d ? toKey(d) : null)); },
+      onChange: (d: Date | null) => {
+        if (!writePickedDue(at.cm, target, d ? toKey(d) : null)) {
+          app.ui.notice('The task line changed while the date picker was open.', { kind: 'error' });
+        }
+      },
       onClose: close,
     }), host);
   });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { App } from '../../src/core/app';
-import { locateTaskLine, rewriteTaskLine } from '../../src/features/panes/tasks/taskActions';
+import { Text } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
+import { locateTaskLine, rewriteTaskLine, writePickedDue } from '../../src/features/panes/tasks/taskActions';
 import { setTaskDue, toggleTaskLine } from '../../src/features/panes/tasks/taskParser';
 
 describe('locateTaskLine', () => {
@@ -68,5 +70,36 @@ describe('setTaskDue with round-bracket fields', () => {
     expect(setTaskDue('- [ ] pay (due:: 2026-01-01)', '2026-12-08')).toBe('- [ ] pay (due:: 2026-12-08)');
     expect(setTaskDue('- [ ] pay [due:: 2026-01-01]', '2026-12-08')).toBe('- [ ] pay [due:: 2026-12-08]');
     expect(setTaskDue('- [ ] pay (due:: 2026-01-01) next', null)).toBe('- [ ] pay next');
+  });
+});
+
+describe('writePickedDue', () => {
+  function fakeView(doc: string, connected = true) {
+    const view = {
+      dom: { isConnected: connected },
+      state: { doc: Text.of(doc.split('\n')) },
+      dispatch: (tr: { changes: { from: number; to: number; insert: string } }) => {
+        const { from, to, insert } = tr.changes;
+        view.state = { doc: view.state.doc.replace(from, to, Text.of([insert])) };
+      },
+    };
+    return view;
+  }
+
+  it('writes to the pinned line', () => {
+    const v = fakeView('# A\n- [ ] pay');
+    expect(writePickedDue(v as unknown as EditorView, { number: 2, text: '- [ ] pay' }, '2026-12-08')).toBe(true);
+    expect(v.state.doc.toString()).toContain('- [ ] pay \u{1F4C5} 2026-12-08');
+  });
+
+  it('refuses when the pinned line now holds other text', () => {
+    const v = fakeView('# A\n- [ ] other');
+    expect(writePickedDue(v as unknown as EditorView, { number: 2, text: '- [ ] pay' }, '2026-12-08')).toBe(false);
+    expect(v.state.doc.toString()).toBe('# A\n- [ ] other');
+  });
+
+  it('refuses when the editor is gone', () => {
+    const v = fakeView('- [ ] pay', false);
+    expect(writePickedDue(v as unknown as EditorView, { number: 1, text: '- [ ] pay' }, '2026-12-08')).toBe(false);
   });
 });
