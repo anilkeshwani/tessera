@@ -224,7 +224,8 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
     }
   };
   win.webContents.on('will-navigate', guardNavigation);
-  win.webContents.on('will-redirect', guardNavigation);
+  // Redirects inside an embedded page (a canvas link card, the web viewer) stay in their frame.
+  win.webContents.on('will-redirect', (e) => { if (e.isMainFrame) guardNavigation(e, e.url); });
   // Electron shows no native context menu on its own. Editable fields and selections get clipboard items,
   // and a misspelled word gets its suggestions. Pages that handle `contextmenu` themselves never reach this.
   win.webContents.on('context-menu', (_e, params) => {

@@ -319,6 +319,8 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
               const marker = task.getChild('TaskMarker');
               if (marker) {
                 const status = doc.sliceString(marker.from + 1, marker.to - 1);
+                // Keeps a completed task's strike-through off the indentation.
+                if (indent) add(Decoration.mark({ class: 'lp-task-indent' }).range(line.from, from));
                 const after = doc.sliceString(marker.to, marker.to + 1) === ' ' ? ' ' : '';
                 // The checkbox widget is 1.05em wide plus 0.4em of margin.
                 const h = hang(indent, after, 1.45);

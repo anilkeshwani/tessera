@@ -259,9 +259,15 @@
   transform: rotate(45deg);
 }
 .lp-task-checkbox:not([data-task=' ']):not([data-task='x']):not([data-task='X']):checked { background: var(--text-muted); border-color: var(--text-muted); }
+/* Status colors match reading view. */
+.is-live-preview .cm-line .lp-task-checkbox[data-task='-']:checked { background: var(--text-faint); border-color: var(--text-faint); }
+.is-live-preview .cm-line .lp-task-checkbox[data-task='!']:checked { background: var(--color-red); border-color: var(--color-red); }
+.is-live-preview .cm-line .lp-task-checkbox[data-task='?']:checked { background: var(--color-yellow); border-color: var(--color-yellow); }
+.is-live-preview .cm-line .lp-task-checkbox[data-task='/']:checked { background: var(--color-blue); border-color: var(--color-blue); }
 .is-live-preview .lp-task.is-checked { color: var(--text-muted); }
 .is-live-preview .lp-task[data-task='x'], .is-live-preview .lp-task[data-task='X'] { text-decoration: line-through; text-decoration-color: var(--text-faint); }
 .is-live-preview .lp-task .lp-task-checkbox { text-decoration: none; }
+.is-live-preview .lp-task .lp-task-indent { display: inline-block; }
 
 /* Quotes and raw callouts */
 .is-live-preview .lp-quote {

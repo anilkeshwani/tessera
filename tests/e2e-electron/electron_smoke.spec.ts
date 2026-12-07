@@ -190,6 +190,30 @@ test('web viewer https iframes are allowed by the policy', async () => {
   expect(blocked).toBeNull();
 });
 
+test('a redirect inside an embedded page stays in its frame and opens no browser', async () => {
+  const { page, app } = ctx;
+  await app.evaluate(({ shell, BrowserWindow }) => {
+    const seen = { opened: [] as string[], redirected: [] as string[] };
+    (globalThis as unknown as { __redirectProbe: typeof seen }).__redirectProbe = seen;
+    shell.openExternal = async (url: string) => { seen.opened.push(url); };
+    BrowserWindow.getAllWindows()[0].webContents.on('did-redirect-navigation', (_e, url) => { seen.redirected.push(url); });
+  });
+  await page.route('https://redirect.invalid/**', (route) => route.fulfill({ status: 302, headers: { location: 'https://landed.invalid/page?hidenav=true' } }));
+  await page.route('https://landed.invalid/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>landed</p>' }));
+  await page.evaluate(() => {
+    const f = document.createElement('iframe');
+    f.id = 'redirect-probe';
+    f.src = 'https://redirect.invalid/start';
+    document.body.appendChild(f);
+  });
+  const probe = () => app.evaluate(() => (globalThis as unknown as { __redirectProbe: { opened: string[]; redirected: string[] } }).__redirectProbe);
+  await expect.poll(async () => (await probe()).redirected).toEqual(['https://landed.invalid/page?hidenav=true']);
+  expect((await probe()).opened).toEqual([]);
+  await page.evaluate(() => document.getElementById('redirect-probe')!.remove());
+  await page.unroute('https://redirect.invalid/**');
+  await page.unroute('https://landed.invalid/**');
+});
+
 test('window.tesseraNative exposes no Node primitives', async () => {
   const { page } = ctx;
   const probe = await page.evaluate(() => {
