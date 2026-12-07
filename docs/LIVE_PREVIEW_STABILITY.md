@@ -25,7 +25,7 @@ No construct moves text vertically. The spec fails if any vertical shift exceeds
 
 ## Headings
 
-When the cursor is on a heading line, the leading `#` marks and the space after them hang in the left padding of the line (`lp-heading-hang` in `src/editor/live/inline.ts`). The heading text stays where it was. Headings indented with spaces and headings with no text yet keep their marks inline, so an empty heading line keeps its height. While the cursor is inside the marks, the caret sits in the margin. The spec checks that level 6 marks stay inside the scroller with readable line length off; in a pane with less left padding (a narrow pane, mobile or an embedded editor) the marks can be cut off, which is not verified.
+When the cursor is on a heading line, the leading `#` marks and the space after them hang in the left padding of the line (`lp-heading-hang` in `src/editor/live/inline.ts`). The heading text stays where it was. Headings with no text yet hang their marks too, and a line class (`lp-heading-empty`) gives the line its height, so the first typed letter does not move. Headings indented with spaces keep their marks inline. While the cursor is inside the marks, the caret sits in the margin. The spec checks that level 6 marks stay inside the scroller with readable line length off; embedded editors have no left inset, so they keep the marks inline. In a narrow pane or on mobile the marks can be cut off, which is not verified.
 
 ## Inline constructs
 

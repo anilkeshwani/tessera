@@ -125,9 +125,10 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
               // The revealed leading marks hang left of the text so the heading does not move.
               const c = node.firstChild;
               const end = c ? (doc.sliceString(c.to, c.to + 1) === ' ' ? c.to + 1 : c.to) : 0;
-              // A heading with no text keeps its marks in flow so the line keeps its height.
-              if (c && c.name === 'HeaderMark' && c.from === line.from && end < line.to) {
+              if (c && c.name === 'HeaderMark' && c.from === line.from) {
                 add(Decoration.mark({ class: 'lp-heading-hang' }).range(c.from, end), `hh${c.from}`);
+                // A heading with no text still needs a line box once its marks hang.
+                if (end >= line.to) lineClass(line.from, 'lp-heading-empty');
               }
             }
             return;
