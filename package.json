@@ -1,6 +1,6 @@
 {
   "name": "tessera",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "A fast, local-first Markdown knowledge base for macOS, iOS and Android",
   "license": "MIT",
