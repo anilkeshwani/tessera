@@ -13,14 +13,14 @@ Both commands render the note with the reading view renderer and then rewrite th
 - Task checkboxes become the characters ☑ and ☐.
 - Callouts become bordered blocks with a bold title. Fold controls and footnote back links are removed.
 - Math keeps the rendered KaTeX markup. Math that did not render is shown as monospace source.
-- Images are kept as data URLs up to about 1.5 MB. Larger or unreadable images are replaced by their alt text in brackets.
+- Vault images are kept as data URLs up to about 1.5 MB. Remote images are never downloaded; they, and larger or unreadable images, are replaced by their alt text in brackets.
 - Wikilinks become plain text.
 - Embeds appear as the reading view renders them.
 - Scripts, frames, form controls, event handler attributes and `javascript:` links are removed.
 
 ## HTML export
 
-**Export: Download this note as HTML** saves the rendered note as one HTML file with the theme colors inlined and images embedded as data URLs. **Export: Download this note as HTML with contents** adds a table of contents built from the headings at the top.
+**Export: Download this note as HTML** saves the rendered note as one HTML file with the theme colors inlined and vault images embedded as data URLs. Remote images keep their web address and are not downloaded. **Export: Download this note as HTML with contents** adds a table of contents built from the headings at the top.
 
 Every heading gets an `id` from its text (lowercase, spaces as hyphens, a number appended for duplicates). Links such as `[jump](#Setup steps)` are rewritten to point at that id, and footnote references link to their notes, so links within the page work in a browser and in a PDF printed from it.
 

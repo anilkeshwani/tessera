@@ -5,7 +5,7 @@ import { downloadBlob, reportError } from '../shared/vaultUtils';
 import { convertLinks, type ConvertDirection } from './convertLinks';
 import { buildHtmlDocument, codeSyntaxStyles } from './htmlDocument';
 import { planImport } from './importPlan';
-import { addHeadingAnchors, buildToc, toPlainText, toRichClipboardHtml } from './richCopy';
+import { addHeadingAnchors, buildToc, isLocalBlobSrc, MAX_INLINE_IMAGE_BYTES, toPlainText, toRichClipboardHtml } from './richCopy';
 import { zipStore, type ZipFile } from './zip';
 
 type RenderFn = (app: App, text: string, sourcePath: string, container: HTMLElement, opts?: { sync?: boolean; static?: boolean }) => RenderHandle;
@@ -168,9 +168,11 @@ function themeVariables(): Record<string, string> {
 async function inlineImages(container: HTMLElement): Promise<void> {
   for (const img of [...container.querySelectorAll('img')]) {
     const src = img.getAttribute('src') ?? '';
-    if (!/^(blob:|https?:)/i.test(src)) continue;
+    // Only vault files (blob: URLs) are read; remote images are never fetched.
+    if (!isLocalBlobSrc(src)) continue;
     try {
       const blob = await (await fetch(src)).blob();
+      if (blob.size > MAX_INLINE_IMAGE_BYTES) continue;
       img.setAttribute('src', await new Promise<string>((res, rej) => {
         const r = new FileReader();
         r.onload = () => res(String(r.result));
@@ -178,7 +180,7 @@ async function inlineImages(container: HTMLElement): Promise<void> {
         r.readAsDataURL(blob);
       }));
     } catch {
-      // A remote image that cannot be fetched keeps its original address.
+      // An image that cannot be read keeps its original address.
     }
   }
 }

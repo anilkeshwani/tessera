@@ -76,3 +76,12 @@ describe('anchors and contents', () => {
     expect(doc).toContain('@bottom-center{content:counter(page)');
   });
 });
+
+describe('local image filter', () => {
+  it('accepts only blob URLs so remote images are never fetched', async () => {
+    const { isLocalBlobSrc } = await import('@/features/workflow/importexport/richCopy');
+    expect(isLocalBlobSrc('blob:app://x/1')).toBe(true);
+    expect(isLocalBlobSrc('https://example.com/a.png')).toBe(false);
+    expect(isLocalBlobSrc('http://example.com/a.png')).toBe(false);
+  });
+});

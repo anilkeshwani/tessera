@@ -1,5 +1,12 @@
 import { slugify } from '@/editor/syntax/patterns';
 
+/** Base64 grows data by 4/3, so this keeps inlined images under the default 2,000,000-char cap. */
+export const MAX_INLINE_IMAGE_BYTES = 1_500_000;
+
+export function isLocalBlobSrc(src: string): boolean {
+  return /^blob:/i.test(src);
+}
+
 export interface RichCopyOptions {
   /** Images with a data URL longer than this many characters are replaced by their alt text. */
   maxImageChars?: number;
