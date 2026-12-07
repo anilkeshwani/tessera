@@ -19,7 +19,8 @@ At normal pane widths, toolbar labels collapse to icons as views fill the strip.
 | Layout | `type` in the file | What it shows |
 |---|---|---|
 | Table | `table` | One row per note and one column per property, with a calculations footer |
-| Board | `kanban` | One lane per value of the group property; drag a card to another lane to change that property |
+| Board | `kanban` | Cards in lanes, one lane per value of the group property |
+| Calendar | `calendar` | Notes on a month grid, week or day timeline, or agenda |
 | Gallery | `cards` | Cards with an optional cover image |
 | List | `list` | One line per note with its properties trailing on the right |
 
@@ -40,7 +41,7 @@ Rows and columns are virtualized: a table renders only the rows and columns in v
 
 ### Opening pages
 
-Every layout opens a page the same way: a click opens it in the side peek, Cmd-click (Ctrl-click on Windows and Linux) opens it in a new tab and Cmd-Option-click (Ctrl-Alt-click) opens it to the right. Right-click a row, card or list item, or press the context menu key or Shift-F10 on it, for a menu with all four actions: "Open in side peek", "Open as page", "Open in new tab" and "Open to the right". "Open as page" shows the note in the database's own tab; Back returns to the database.
+A click opens a page in the side peek. In a table, calendar, gallery or list, Cmd-click (Ctrl-click on Windows and Linux) opens the page in a new tab. On a board, that shortcut selects a card. Cmd-Option-click (Ctrl-Alt-click) opens the page to the right in every layout. Right-click an entry or press Shift-F10 for the page menu. "Open as page" shows the note in the database's own tab. Back returns to the database.
 
 ### Side peek
 
@@ -64,13 +65,37 @@ A card without an image has a short cover with a muted file icon. A gallery with
 
 A board needs a group property. Suggestions prefer select, tags and checkbox properties with shared values. A suggestion has at most 30 distinct values and no more than half as many distinct values as rows. Other properties are available in the Group menu.
 
-Lanes come from the values in the notes, plus empty lanes for values that have a stored color. The board renders lanes near the horizontal viewport. Focus the board and use Left, Right, Home or End to reach other groups. Dragging a card to another lane writes the lane's value to the note; for `file.folder` it moves the file. Formula, list and tag groups cannot be changed by dragging. Each lane shows 50 cards and loads more on request.
+Open the Board tab or change a view's layout to Board. Lanes come from the group values in the saved view, plus values added with **Add lane** or stored with a color. The **None** lane holds notes with no value. Lane headers show the card count and any calculations set for the view.
+
+- Drag a card above or below another card to place it there. On a touch screen, drag the handle in the card title. The lane scrolls at its top and bottom edges and the board scrolls at its side edges. Press Escape to cancel.
+- Cmd-click (Ctrl-click on Windows and Linux) selects individual cards. Shift-click selects a range. Drag a selected card to move the selection together in board order. On touch screens, use the selection buttons beside the titles.
+- Moving across lanes writes the target value to each note. A board grouped by folder moves the files. Formula, list and tag groups allow reordering within a lane in Manual mode.
+- **Board options** sets **Manual** order or **View sort**. Manual order starts with the view's sort. Cards added later appear after the saved order. View sort allows moves between lanes and puts the moved cards where the saved sort places them. The menu also sets the card size to comfortable or compact.
+- Drag the lane grip or use **Move lane left** and **Move lane right** in the lane menu. Click the lane title to collapse it to a strip that still accepts drops. Use the lane menu to hide a lane and **Board options** to show it again.
+- Use **Add lane** at the end of the board to add a text or select value. A lane's **New** button creates a note with the lane's value and applies the database template. **Rename lane** previews how many notes in the saved view change and applies the rename in one operation.
+- Set a **Work-in-progress limit** from the lane menu. The count shows when the lane exceeds the limit. The limit uses all cards in the lane, including cards hidden by a quick filter.
+- **Quick filter** matches words in the card title and text in up to two chosen properties. These temporary filters leave the saved view and its calculations intact. Clear them with the button beside **Quick filter**.
+- Cards use the configured display title and cover property. A card with an empty cover property uses the space for its title and fields. Use the edit button next to a field to open the table's property editor. Click the title to open the side peek.
+
+Press **Space** on a focused card to pick it up. Use **Up** and **Down** to choose a position in Manual mode, **Left** and **Right** to change lanes, **Enter** to drop and **Escape** to cancel. The board announces the target lane and position. **Shift-Space** extends the selection and **Cmd-Space** or **Ctrl-Space** toggles it when the operating system passes the shortcut to Tessera. With no card picked up, arrows move focus between cards. Focus the board and use **Left**, **Right**, **Home** or **End** to scroll to other lanes.
+
+The board renders lanes near the horizontal viewport and cards near each lane's scroll position. For a `.base` file, manual order lives under `tessera.board.cardOrder` in the view, so notes need no order property and Obsidian can read the shared view. Tessera stores only reordered lanes, up to 20,000 card paths and 1 MiB of serialized order data per view. An open database updates paths when files move, change names or disappear. Reopening a database tab follows renames recorded during the vault session and clears paths that no longer exist. Inline code blocks keep edits while the block stays open.
+
+### Calendar
+
+Add a Calendar view with the plus button beside the view tabs or choose Calendar in a view's Layout menu. Open **Calendar options** to set the date property, an optional end date, the properties shown on entries and the color property. You can use file creation and modification times or a formula that returns a date. Choose **New date property** when you need a property for an empty calendar. Week start and week numbers follow the sidebar calendar settings until you override them for the view. The options also let you hide weekends.
+
+**Month** shows bars across the days a note spans. The bar continues on the following row when the span crosses a week. **+N more** opens that day's entries. **Week** and **Day** show date-only entries above the time grid and put overlapping timed entries in separate columns. They open at 8 a.m. **Agenda** lists the month's entries by day. The header counts each note once for the visible period and the footer shows its calculations. Quick filter narrows entries by title and up to two properties.
+
+Use the arrows and **Today** to move through periods, or click the period title to pick a month and year. The view remembers its period and mode. When the calendar grid has focus, use arrow keys to move by day and Page Up or Page Down to change periods. T goes to today. M, W, D and A switch modes. Enter opens the focused entry, or the first entry on the focused day. Double-click a day or press N to create a note with the database's template and the selected date.
+
+Drag an entry to reschedule it, or drag either edge of a multi-day bar to resize the span. Entries in **No date** gain a date when you drop them on a day. On the Week or Day time grid, vertical moves and bottom-edge resizes snap to 15 minutes. A date-only value stays on its written day. A date and time shows in local time and retains its local clock time when you move it between days on the month grid. File times and formulas are read-only.
 
 ### Undo cell edits
 
-Cmd-Z (Ctrl-Z on Windows and Linux) undoes a saved property edit while focus is in the database or its side peek. Cmd-Shift-Z or Ctrl-Shift-Z redoes it. The menu beside New also offers both actions. A paste, range clear or bulk property edit is one undo step. While a text field has focus, its own text undo applies.
+Cmd-Z (Ctrl-Z on Windows and Linux) undoes a saved property edit while focus is in the database or its side peek. Cmd-Shift-Z or Ctrl-Shift-Z redoes it. The menu beside New also offers both actions. A paste, range clear, bulk property edit, board move, lane rename or calendar drag is one undo step. While a text field has focus, its own text undo applies.
 
-History belongs to the open database view session and retains up to 100 operations within an 8 MiB text budget. Undo restores the previous frontmatter spacing, comments and line endings. It refuses to overwrite a note that changed afterward or disappeared. Open notes retain their unsaved edits. File renames and moves are outside this property history.
+History belongs to the open database view session and retains up to 100 operations within an 8 MiB text budget. Undo restores the previous frontmatter spacing, comments and line endings. It refuses to overwrite a note that changed afterward or disappeared. Open notes retain their unsaved edits. The board records folder moves made by dropping cards. File operations elsewhere have their own behavior.
 
 ## Keyboard
 
@@ -152,6 +177,10 @@ Options that only Tessera reads live under a `tessera` key in each view:
 | `numberFormat` | map of column id to `plain`, `commas`, `decimal2`, `percent` or `currency` | Number display |
 | `optionColors` | map of column id to a map of value to color | Chip colors chosen by hand; written to every view |
 | `collapsed` | list of group labels | Groups shown collapsed |
+| `board` | map | Group property, sort mode, card size, card and lane order, hidden and collapsed lanes, added values and work-in-progress limits |
+| `calendar` | map | Date and end-date properties, entry fields, color property, week settings, mode and visible period |
+
+A Calendar view uses the custom `calendar` type. Tessera keeps other custom type identifiers and their settings when it saves the file. Keep a Table view in the same file to view and edit the notes in another app without a Calendar layout.
 
 Keys Tessera shares with Obsidian stay on the view itself: `order`, `sort`, `filters`, `groupBy`, `summaries`, `columnSize` (map of column id to width in pixels), `rowHeight`, `cardSize` (pixels), `image`, `imageFit` and `markers`.
 

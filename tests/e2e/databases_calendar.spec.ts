@@ -1,0 +1,272 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './harness';
+import { boot, openFile, read, seed, setTheme } from './databases_helpers';
+
+test.use({ timezoneId: 'America/New_York' });
+
+const path = 'Festival/Festival.base';
+const calendar = (page: Page) => page.locator('.db-cal');
+const mode = (page: Page, name: string) => calendar(page).getByRole('button', { name, exact: true });
+const entry = (page: Page, name: string) => calendar(page).getByRole('button', { name, exact: true });
+const cell = (page: Page, date: string) => calendar(page).locator(`[data-calendar-date="${date}"]`);
+const dateButton = (page: Page, date: string) => cell(page, date).getByRole('button').first();
+
+async function festival(page: Page) {
+  await page.clock.setFixedTime(new Date('2026-05-14T14:30:00Z'));
+  await boot(page);
+  const notes: Record<string, string> = {};
+  for (const [title, properties] of [
+    ['Garden exhibit', 'start: 2026-05-13\nend: 2026-05-18\nstatus: Confirmed\nseats: 20'],
+    ['Letterpress lesson', 'start: 2026-05-14T09:00\nend: 2026-05-14T10:30\nstatus: Workshop\nseats: 12'],
+    ['Book repair', 'start: 2026-05-14T09:15\nend: 2026-05-14T11:00\nstatus: Workshop\nseats: 10'],
+    ['Morning market', 'start: 2026-05-14\nstatus: Confirmed\nseats: 15'],
+    ['Open studio', 'start: 2026-05-14\nstatus: Confirmed\nseats: 9'],
+    ['Poster exchange', 'start: 2026-05-14\nstatus: Tentative\nseats: 10'],
+    ['Lantern workshop', 'start: 2026-05-15T14:00\nend: 2026-05-15T15:30\nstatus: Workshop\nseats: 10'],
+    ['Poetry reading', 'start: 2026-05-20\nstatus: Confirmed\nseats: 10'],
+    ['Closing picnic', 'start: 2026-05-29\nend: 2026-06-01\nstatus: Tentative\nseats: 25'],
+    ['Volunteer desk', 'status: Tentative\nseats: 5'],
+    ['Zine launch', 'start: 2026-05-18\nstatus: Workshop\nseats: 4'],
+    ['Street banners', 'start: 2026-05-04\nend: 2026-05-08\nstatus: Tentative\nseats: 2'],
+    ['Planning walk', 'start: 2026-05-09\nstatus: Confirmed\nseats: 4'],
+  ]) notes[`Festival/${title}.md`] = `---\n${properties}\n---\n# ${title}\n\nThe neighborhood spring festival.\n`;
+  await seed(page, {
+    ...notes,
+    'Templates/Festival entry.md': '---\nstart: 2020-01-01\nstatus: Tentative\n---\n# Festival entry template\n',
+    [path]: `# Neighborhood festival
+filters: { and: ['file.inFolder("Festival")', 'file.ext == "md"'] }
+views:
+  - type: calendar
+    name: Schedule
+    order: [file.name, status, seats]
+    summaries: { seats: Sum }
+    extensionField: preserve
+    tessera:
+      template: Templates/Festival entry.md
+      calendar:
+        date: note.start
+        end: note.end
+        color: note.status
+        day: 2026-05-14
+        weekdaysUnknown: preserve
+  - type: other-plugin
+    name: Archive
+    external: { keep: true }
+`,
+    'Layout picker.base': 'views: [{ type: table, name: Table }]\n',
+  });
+  await openFile(page, path);
+  await expect(calendar(page).locator('.db-cal-month')).toBeVisible();
+  await expect(calendar(page).getByText('12 entries')).toBeVisible();
+}
+
+async function drag(page: Page, from: Locator, to: Locator, destination?: { x: number; y: number }) {
+  const source = (await from.boundingBox())!;
+  const target = (await to.boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + (destination?.x ?? target.width / 2), target.y + (destination?.y ?? target.height / 2), { steps: 9 });
+  await page.mouse.up();
+}
+
+test('schedules entries in every layout and preserves calendar view options', async ({ app: page }) => {
+  test.setTimeout(90_000);
+  await festival(page);
+  await expect(dateButton(page, '2026-05-14')).toHaveAttribute('aria-current', 'date');
+  await expect(calendar(page).getByLabel('Calculations for this period')).toContainText('131');
+  await expect(entry(page, 'Garden exhibit')).toHaveCount(2);
+
+  await page.getByRole('button', { name: /more on Thursday, May 14/ }).click();
+  const more = page.getByRole('dialog', { name: 'Thursday, May 14, 2026' });
+  await expect(more.getByRole('button', { name: 'Poster exchange' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await dateButton(page, '2026-05-14').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(dateButton(page, '2026-05-15')).toBeFocused();
+  await page.keyboard.press('PageDown');
+  await expect(calendar(page).getByRole('button', { name: 'Choose month and year, June 2026' })).toBeVisible();
+  await page.keyboard.press('T');
+  await expect(dateButton(page, '2026-05-14')).toBeFocused();
+  await page.keyboard.press('W');
+  await expect(calendar(page).locator('.db-cal-hours')).toBeVisible();
+  await expect(calendar(page).locator('.db-cal-all-day').getByRole('button', { name: 'Garden exhibit', exact: true })).toBeVisible();
+  const timed = calendar(page).locator('.db-cal-entry.is-timed');
+  await expect(timed.filter({ has: page.getByRole('button', { name: 'Letterpress lesson', exact: true }) })).toBeVisible();
+  await expect(timed.filter({ has: page.getByRole('button', { name: 'Book repair', exact: true }) })).toBeVisible();
+  await expect(calendar(page).getByLabel('Current time')).toBeVisible();
+  await page.keyboard.press('D');
+  await expect(calendar(page).locator('.db-cal-time-day')).toHaveCount(1);
+  const lesson = timed.filter({ has: page.getByRole('button', { name: 'Letterpress lesson', exact: true }) });
+  const timeline = calendar(page).locator('.db-cal-time-day');
+  let timelineBox = (await timeline.boundingBox())!;
+  await drag(page, lesson.getByRole('button', { name: 'Edit end date for Letterpress lesson' }), timeline,
+    { x: timelineBox.width / 4, y: timelineBox.height * 10.75 / 24 });
+  await expect.poll(() => read(page, 'Festival/Letterpress lesson.md')).toContain('end: 2026-05-14T10:45');
+  await expect(entry(page, 'Letterpress lesson')).toHaveAttribute('title', /10:45/);
+  timelineBox = (await timeline.boundingBox())!;
+  const lessonBox = (await entry(page, 'Letterpress lesson').boundingBox())!;
+  await drag(page, entry(page, 'Letterpress lesson'), timeline, {
+    x: lessonBox.x + lessonBox.width / 2 - timelineBox.x,
+    y: lessonBox.y + lessonBox.height / 2 - timelineBox.y + timelineBox.height / 24 / 2,
+  });
+  await expect.poll(() => read(page, 'Festival/Letterpress lesson.md')).toContain('start: 2026-05-14T09:30');
+  await dateButton(page, '2026-05-14').focus();
+  await page.keyboard.press('A');
+  await expect(calendar(page).getByLabel('Agenda', { exact: true })).toBeVisible();
+  await dateButton(page, '2026-05-14').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: /Side peek/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await mode(page, 'Month').click();
+
+  const poetry = entry(page, 'Poetry reading');
+  await drag(page, poetry, cell(page, '2026-05-21'), { x: 36, y: 18 });
+  await expect.poll(() => read(page, 'Festival/Poetry reading.md')).toContain('start: 2026-05-21');
+  await dateButton(page, '2026-05-21').focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => read(page, 'Festival/Poetry reading.md')).toContain('start: 2026-05-20');
+  await poetry.hover();
+  await expect(page.locator('.md-hover-card')).toContainText('Poetry reading');
+  await poetry.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Open in side peek' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await poetry.click();
+  await expect(page.getByRole('region', { name: 'Side peek: Poetry reading' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await poetry.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+  await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Festival/Poetry reading.md');
+  await page.evaluate((p) => {
+    const workspace = window.__tessera!.workspace;
+    workspace.setActiveLeaf(workspace.leavesForFile(p)[0]);
+  }, path);
+
+  const end = calendar(page).getByRole('button', { name: 'Edit end date for Garden exhibit', exact: true });
+  await drag(page, end, cell(page, '2026-05-19'), { x: 35, y: 15 });
+  await expect.poll(() => read(page, 'Festival/Garden exhibit.md')).toContain('end: 2026-05-19');
+
+  await calendar(page).getByRole('button', { name: 'No date 1' }).click();
+  await drag(page, entry(page, 'Volunteer desk'), cell(page, '2026-05-20'), { x: 35, y: 16 });
+  await expect.poll(() => read(page, 'Festival/Volunteer desk.md')).toContain('start: 2026-05-20');
+  await expect(calendar(page).getByRole('button', { name: /No date/ })).toHaveCount(0);
+
+  await dateButton(page, '2026-05-19').dblclick();
+  await expect(page.getByRole('region', { name: 'Side peek: Untitled' })).toContainText('Festival entry template');
+  expect(await read(page, 'Festival/Untitled.md')).toContain('start: 2026-05-19');
+  await page.keyboard.press('Escape');
+  await dateButton(page, '2026-05-18').focus();
+  await page.keyboard.press('N');
+  await expect.poll(() => read(page, 'Festival/Untitled 1.md').catch(() => '')).toContain('start: 2026-05-18');
+  await page.keyboard.press('Escape');
+
+  await calendar(page).getByRole('button', { name: 'Quick filter', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Entry title' }).fill('Poetry');
+  await expect(calendar(page).getByText('1 entry', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await calendar(page).getByRole('button', { name: 'Clear quick filters' }).click();
+
+  await calendar(page).getByRole('button', { name: 'Calendar options', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Calendar options' });
+  await options.getByLabel('Week starts on').selectOption('sunday');
+  await options.getByLabel('Show weekends').uncheck();
+  await options.getByLabel('Show week numbers').check();
+  await options.getByLabel('seats', { exact: true }).check();
+  await page.keyboard.press('Escape');
+  await calendar(page).getByRole('button', { name: 'Choose month and year, May 2026' }).click();
+  const picker = page.getByRole('dialog', { name: 'Choose month and year' });
+  await picker.getByRole('spinbutton', { name: 'Year' }).fill('2027');
+  await picker.getByRole('button', { name: 'January' }).click();
+  await mode(page, 'Agenda').click();
+  await expect.poll(() => read(page, path)).toContain('mode: agenda');
+  const persisted = await read(page, path);
+  for (const text of ['# Neighborhood festival', 'type: calendar', 'type: other-plugin', 'keep: true', 'extensionField: preserve', 'weekdaysUnknown: preserve', 'weekStart: sunday', 'weekends: false', 'weekNumbers: true', 'file.name']) {
+    expect(persisted).toContain(text);
+  }
+  await page.reload();
+  await page.waitForFunction(() => !!window.__tessera);
+  await page.evaluate(() => window.__tessera!.metadata.ready);
+  await openFile(page, path);
+  await expect(mode(page, 'Agenda')).toHaveAttribute('aria-pressed', 'true');
+  await expect(calendar(page).getByRole('button', { name: 'Choose month and year, January 2027' })).toBeVisible();
+  await calendar(page).getByRole('button', { name: 'Calendar options', exact: true }).click();
+  await expect(options.getByLabel('Week starts on')).toHaveValue('sunday');
+  await expect(options.getByLabel('Show weekends')).not.toBeChecked();
+  await expect(options.getByLabel('Show week numbers')).toBeChecked();
+  await expect(options.getByLabel('seats', { exact: true })).toBeChecked();
+  await options.getByLabel('Show weekends').check();
+  await options.getByLabel('Date property', { exact: true }).selectOption('file.ctime');
+  await page.keyboard.press('Escape');
+  const created = await page.evaluate(() => {
+    const date = new Date(window.__tessera!.vault.get('Festival/Book repair.md')!.stat.ctime);
+    return { year: String(date.getFullYear()), month: date.toLocaleString('en', { month: 'long' }) };
+  });
+  await calendar(page).getByRole('button', { name: /Choose month and year/ }).click();
+  await picker.getByRole('spinbutton', { name: 'Year' }).fill(created.year);
+  await picker.getByRole('button', { name: created.month }).click();
+  await mode(page, 'Month').click();
+  const readonly = calendar(page).locator('.db-cal-entry.is-readonly').first().getByRole('button').first();
+  await expect(readonly).toBeVisible();
+  await expect(readonly).toHaveCSS('cursor', 'not-allowed');
+  await drag(page, readonly, calendar(page).locator('.db-cal-cell').nth(4));
+  await expect(page.getByText('“Created” is read-only.')).toBeVisible();
+
+  await openFile(page, 'Layout picker.base');
+  await page.getByRole('button', { name: 'More database actions' }).click();
+  await page.getByText('New calendar view', { exact: true }).click();
+  await expect(calendar(page).locator('.db-cal-month')).toBeVisible();
+  await expect.poll(() => read(page, 'Layout picker.base')).toContain('type: calendar');
+});
+
+test('reviews the calendar in the built-in themes', async ({ app: page }, info) => {
+  test.setTimeout(90_000);
+  await festival(page);
+  await page.evaluate(() => {
+    window.__tessera!.workspace.toggleSidebar('left', false);
+    window.__tessera!.workspace.toggleSidebar('right', false);
+  });
+  for (const skin of ['builtin:mosaic', '', 'builtin:editorial', 'builtin:instrument']) {
+    for (const scheme of ['light', 'dark'] as const) {
+      await setTheme(page, skin, scheme);
+      for (const [width, height] of [[1440, 900], [900, 700]]) {
+        await page.setViewportSize({ width, height });
+        await expect(calendar(page).locator('.db-cal-month')).toBeVisible();
+        await expect(calendar(page).locator('.db-cal-toolbar')).toBeInViewport();
+        expect(await calendar(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        const contrast = await calendar(page).evaluate((el) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+          const luminance = (color: string) => {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((channel) => {
+              const s = channel / 255;
+              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const pairs = [
+            [el.querySelector('[aria-current="date"]')!, el.querySelector('[aria-current="date"]')!],
+            [el.querySelector('.db-cal-entry-title')!, el.querySelector('.db-cal-entry')!],
+          ];
+          return Math.min(...pairs.map(([text, surface]) => {
+            const a = luminance(getComputedStyle(text).color);
+            const b = luminance(getComputedStyle(surface).backgroundColor);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          }));
+        });
+        expect(contrast, `${skin || 'plain'} ${scheme} at ${width}px`).toBeGreaterThanOrEqual(4.5);
+        if (skin === 'builtin:mosaic') await page.screenshot({ path: info.outputPath(`calendar-mosaic-${scheme}-${width}x${height}.png`) });
+      }
+    }
+  }
+  await setTheme(page, 'builtin:mosaic', 'dark');
+  for (const name of ['Week', 'Day', 'Agenda']) {
+    await mode(page, name).click();
+    await calendar(page).locator('.db-cal-stage > :first-child').evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    });
+    await page.screenshot({ path: info.outputPath(`calendar-mosaic-dark-${name.toLowerCase()}.png`) });
+  }
+});

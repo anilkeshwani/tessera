@@ -427,7 +427,9 @@ export function DatabaseHeader(props: HeaderProps) {
           <div class="db-toolbar" role="toolbar" aria-label="Database tools">
             <ToolButton id="filter-add" icon="filter" label="Filter" count={filterCount()} />
             <ToolButton id="sort" icon="arrow-up-down" label="Sort" count={sorts().length} />
-            <ToolButton id="group" icon="layers" label="Group" count={view()?.groupBy ? 1 : 0} />
+            <Show when={layoutOf(view()) !== 'calendar'}>
+              <ToolButton id="group" icon="layers" label="Group" count={view()?.groupBy ? 1 : 0} />
+            </Show>
             <ToolButton id="props" icon="sliders-horizontal" label="Properties" />
             <button ref={searchButton} type="button" class="db-tool" classList={{ 'is-active': !!props.search() }} aria-label="Search" title="Search" aria-haspopup="dialog" aria-expanded={panel()?.id === 'search'} onClick={(e) => toggle('search', e)}>
               <Icon name="search" size={15} />
@@ -470,7 +472,8 @@ export function DatabaseHeader(props: HeaderProps) {
                       ...([
                         ['filter-add', 'Filter', 'filter'], ['sort', 'Sort', 'arrow-up-down'],
                         ['group', 'Group', 'layers'], ['props', 'Properties', 'sliders-horizontal'],
-                      ] as const).map(([id, label, icon]) => ({ label, icon, onClick: () => setPanel({ id, el }) })),
+                      ] as const).filter(([id]) => id !== 'group' || layoutOf(view()) !== 'calendar')
+                        .map(([id, label, icon]) => ({ label, icon, onClick: () => setPanel({ id, el }) })),
                       { type: 'separator' },
                       { label: 'Undo cell edit', icon: 'undo-2', onClick: () => void ctl.history.undo() },
                       { label: 'Redo cell edit', icon: 'redo-2', onClick: () => void ctl.history.redo() },

@@ -1,6 +1,8 @@
 import type { App } from '@/core/app';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import { isNestedPath } from '@/core/metadata/propertyPath';
+import type { BoardOptions } from './boardOrder';
+import type { CalendarOptions } from './calendarEntries';
 import type { BaseDefinition, Column, ViewDef } from './engine';
 
 /**
@@ -22,6 +24,8 @@ export interface TesseraViewOptions {
   optionColors?: Record<string, Record<string, ChipColor>>;
   /** Groups shown collapsed, by group label. */
   collapsed?: string[];
+  board?: BoardOptions;
+  calendar?: CalendarOptions;
 }
 
 export type NumberFormat = 'plain' | 'commas' | 'percent' | 'decimal2' | 'currency';
@@ -245,6 +249,7 @@ export function setCalculation(def: BaseDefinition, view: ViewDef, columnId: str
 export const LAYOUTS = [
   { type: 'table', label: 'Table', icon: 'table-2' },
   { type: 'kanban', label: 'Board', icon: 'kanban' },
+  { type: 'calendar', label: 'Calendar', icon: 'calendar-days' },
   { type: 'cards', label: 'Gallery', icon: 'layout-grid' },
   { type: 'list', label: 'List', icon: 'layout-list' },
 ] as const;
@@ -252,8 +257,7 @@ export const LAYOUTS = [
 export type LayoutType = (typeof LAYOUTS)[number]['type'];
 
 export function layoutOf(view: ViewDef | undefined): LayoutType {
-  const t = view?.type;
-  return t === 'cards' || t === 'list' || t === 'kanban' ? t : 'table';
+  return LAYOUTS.find((entry) => entry.type === view?.type)?.type ?? 'table';
 }
 
 export const CARD_SIZES = [

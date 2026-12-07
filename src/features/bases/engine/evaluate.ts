@@ -26,6 +26,7 @@ export interface ResultRow {
   path: string;
   file: FileValue;
   cells: Value[];
+  cover?: Value;
 }
 
 export interface ResultGroup {
@@ -48,6 +49,9 @@ export interface EvalResult {
   /** Rows matching the filters before `limit`. */
   total: number;
   errors: string[];
+  formulaValue?: (row: ResultRow, name: string) => Value;
+  compareRows?: (a: ResultRow, b: ResultRow) => number;
+  rowChanges?: { previous: ResultRow[]; rows: ReadonlyMap<string, ResultRow | undefined> };
 }
 
 export function createRows(source: BaseDataSource): FileValue[] {
@@ -125,9 +129,33 @@ export function viewColumns(def: BaseDefinition, view: ViewDef): Column[] {
   });
 }
 
+export function sortRulesFor(view: ViewDef): NonNullable<ViewDef['sort']> {
+  return view.sort?.length ? view.sort : [{ property: 'file.name', direction: 'ASC' }];
+}
+
+export function compareSortKeys(rules: ReturnType<typeof sortRulesFor>, a: Value[], b: Value[]): number {
+  for (let i = 0; i < rules.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x == null || y == null) {
+      if (x == null && y == null) continue;
+      return x == null ? 1 : -1;
+    }
+    const cmp = compareValues(x, y);
+    if (cmp) return rules[i].direction === 'DESC' ? -cmp : cmp;
+  }
+  return 0;
+}
+
+export function compareGroupKeys(a: Value, b: Value, direction: NonNullable<ViewDef['groupBy']>['direction']): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  return (direction === 'DESC' ? -1 : 1) * compareValues(a, b);
+}
+
 /** Rows matching a base's filters, sorted, grouped and limited, with column values and summaries. */
 export function evaluateBase(def: BaseDefinition, viewName: string | number | null | undefined, rows: FileValue[], ctx: EvalContext): EvalResult {
   const view = pickView(def, viewName);
+  const grouped = view.type !== 'calendar' ? view.groupBy : undefined;
   const errors: string[] = [];
   const scope = new Scope(ctx.source, ctx.now);
   scope.thisPath = ctx.thisPath ?? null;
@@ -156,40 +184,33 @@ export function evaluateBase(def: BaseDefinition, viewName: string | number | nu
   const total = matched.length;
 
   // Sort keys are computed once per row so the comparator does no evaluation.
-  const sortRules = view.sort?.length ? view.sort : [{ property: 'file.name', direction: 'ASC' as const }];
+  const sortRules = sortRulesFor(view);
   const sortGetters = sortRules.map((r) => propertyGetter(r.property));
   const keyed = matched.map((m) => ({ m, keys: sortGetters.map((g) => g(m.env)) }));
-  keyed.sort((a, b) => {
-    for (let i = 0; i < sortRules.length; i++) {
-      const x = a.keys[i];
-      const y = b.keys[i];
-      const xe = x === null || x === undefined;
-      const ye = y === null || y === undefined;
-      if (xe || ye) {
-        if (xe && ye) continue;
-        return xe ? 1 : -1;
-      }
-      const c = compareValues(x, y);
-      if (c) return sortRules[i].direction === 'DESC' ? -c : c;
-    }
-    return 0;
-  });
+  keyed.sort((a, b) => compareSortKeys(sortRules, a.keys, b.keys));
 
   let ordered = keyed.map((k) => k.m);
-  if (view.limit !== undefined && !view.groupBy) ordered = ordered.slice(0, view.limit);
+  if (view.limit !== undefined && !grouped) ordered = ordered.slice(0, view.limit);
 
   let groups: ResultGroup[] | null = null;
   let groupEnvs: { env: Env; key: Value }[] = [];
-  if (view.groupBy) {
-    const g = propertyGetter(view.groupBy.property);
+  if (grouped) {
+    const g = propertyGetter(grouped.property);
     groupEnvs = ordered.map((m) => ({ env: m.env, key: g(m.env) }));
   }
 
-  const toRow = (env: Env): ResultRow => ({ path: env.row.rec.path, file: env.row, cells: getters.map((g) => g(env)) });
+  const rowFrom = (env: Env): ResultRow => ({ path: env.row.rec.path, file: env.row, cells: getters.map((g) => g(env)) });
+  const cover = (view.type === 'kanban' || view.type === 'cards') && typeof view.image === 'string' && view.image.startsWith('formula.')
+    ? propertyGetter(view.image) : undefined;
+  const toRow = cover ? (env: Env): ResultRow => {
+    const row = rowFrom(env);
+    row.cover = cover(env);
+    return row;
+  } : rowFrom;
 
   let resultRows: ResultRow[];
-  if (view.groupBy) {
-    const dir = view.groupBy.direction === 'DESC' ? -1 : 1;
+  if (grouped) {
+    const direction = grouped.direction;
     const buckets = new Map<string, { key: Value; envs: Env[] }>();
     for (const { env, key } of groupEnvs) {
       const id = isEmptyValue(key) ? '\u0000' : toStr(key);
@@ -198,10 +219,7 @@ export function evaluateBase(def: BaseDefinition, viewName: string | number | nu
       b.envs.push(env);
     }
     let list = [...buckets.values()];
-    list.sort((a, b) => {
-      if (a.key === null || b.key === null) return a.key === b.key ? 0 : a.key === null ? 1 : -1;
-      return dir * compareValues(a.key, b.key);
-    });
+    list.sort((a, b) => compareGroupKeys(a.key, b.key, direction));
     if (view.groupOrder) {
       const order = view.groupOrder;
       const pos = (b: { key: Value }) => order.findIndex((o) => (o === null ? b.key === null : b.key !== null && toStr(b.key) === o));
@@ -227,7 +245,16 @@ export function evaluateBase(def: BaseDefinition, viewName: string | number | nu
   if (groups) for (const g of groups) g.summaries = computeFor(g.rows);
 
   errors.push(...scope.errors);
-  return { view, columns, rows: resultRows, groups, summaries, summarizeRows: computeFor, total, errors };
+  const result: EvalResult = { view, columns, rows: resultRows, groups, summaries, summarizeRows: computeFor, total, errors };
+  if (view.type === 'calendar' && scope.formulas.size) {
+    const cache = new WeakMap<ResultRow, Env>();
+    result.formulaValue = (row, name) => {
+      let env = cache.get(row);
+      if (!env) cache.set(row, (env = new Env(row.file, scope)));
+      return env.formula(name);
+    };
+  }
+  return result;
 }
 
 export type { CompiledExpr };

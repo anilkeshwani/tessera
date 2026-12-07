@@ -5,6 +5,7 @@ import type { Leaf, ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/primitives';
 import './bases.css';
 import { BoardLayout } from './BoardLayout';
+import { CalendarLayout } from './CalendarLayout';
 import { CardsLayout } from './CardsLayout';
 import { createBaseController, type BaseController } from './controller';
 import { toStr, type EvalResult, type ResultRow } from './engine';
@@ -13,7 +14,7 @@ import type { LayoutProps } from './layout';
 import { ListLayout } from './ListLayout';
 import { Peek, type PeekPlacement } from './Peek';
 import { TableLayout } from './TableLayout';
-import { layoutOf } from './viewOptions';
+import { LAYOUTS, layoutOf } from './viewOptions';
 import { historyKey } from './editHistory';
 
 export interface BaseSurfaceProps {
@@ -27,8 +28,6 @@ export interface BaseSurfaceProps {
   /** The tab that shows this database as its file. Embeds find their host tab from the DOM. */
   leaf?: Leaf;
 }
-
-const SUPPORTED = ['table', 'cards', 'list', 'kanban'];
 
 /** Rows whose title or any shown value contains every word of `q`. Runs over the view's result only. */
 export function searchResult(r: EvalResult, q: string): EvalResult {
@@ -122,7 +121,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
   const layout = () => layoutOf(ctl.view());
   const unsupported = () => {
     const t = ctl.view()?.type;
-    return t && !SUPPORTED.includes(t) ? t : null;
+    return t && !LAYOUTS.some((entry) => entry.type === t) ? t : null;
   };
   const shown = createMemo(() => {
     const r = ctl.result();
@@ -130,8 +129,8 @@ export function BaseSurface(props: BaseSurfaceProps) {
   });
   const hasViewFilters = () => ctl.view()?.filters !== undefined;
 
-  const newPage = async (extra?: Record<string, unknown>, where: 'peek' | 'tab' = 'peek') => {
-    const path = await ctl.createNote(extra);
+  const newPage = async (extra?: Record<string, unknown>, where: 'peek' | 'tab' = 'peek', folder?: string) => {
+    const path = await ctl.createNote(extra, folder);
     if (!path) return;
     if (where === 'tab') void app.workspace.openFile(path, { target: 'tab' });
     else setPeek(path);
@@ -146,7 +145,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
     embed: props.embed,
     peek: (p) => setPeek(p),
     peeked: peek,
-    newPage: (extra) => void newPage(extra),
+    newPage: (extra, folder) => void newPage(extra, 'peek', folder),
     searching: !!query(),
     addFilter,
   });
@@ -257,6 +256,11 @@ export function BaseSurface(props: BaseSurfaceProps) {
                     <EmptyState />
                   </Show>
                 </Match>
+                <Match when={layout() === 'calendar'}>
+                  <Show when={ctl.viewIndex() + 1} keyed>
+                    {(_view) => <CalendarLayout {...layoutProps(result())} />}
+                  </Show>
+                </Match>
                 <Match when={result().rows.length === 0 && layout() !== 'kanban'}>
                   <EmptyState />
                 </Match>
@@ -267,7 +271,9 @@ export function BaseSurface(props: BaseSurfaceProps) {
                   <ListLayout {...layoutProps(result())} />
                 </Match>
                 <Match when={layout() === 'kanban'}>
-                  <BoardLayout {...layoutProps(result())} />
+                  <Show when={ctl.viewIndex() + 1} keyed>
+                    {(_view) => <BoardLayout {...layoutProps(result())} />}
+                  </Show>
                 </Match>
               </Switch>
               <Show when={result().errors.length > 0 || result().rows.length < result().total || query()}>
@@ -306,7 +312,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
 }
 
 /** The workspace view for `.base` files. Reads the path from the leaf, so a rename is followed. */
-export function BaseView(props: ViewProps & { app: App }) {
+export function BaseView(props: ViewProps & { app: App; resolveBoardPath?: (path: string) => string | null }) {
   const path = () => props.leaf.viewState().file ?? '';
   const initial = props.leaf.viewState().state?.view;
   const ctl = createBaseController({
@@ -314,6 +320,7 @@ export function BaseView(props: ViewProps & { app: App }) {
     path,
     thisPath: () => path(),
     initialView: typeof initial === 'string' ? initial : null,
+    resolveBoardPath: props.resolveBoardPath,
   });
   return <BaseSurface app={props.app} ctl={ctl} sourcePath={path()} leaf={props.leaf} onViewChange={(name) => props.leaf.patchState({ view: name })} />;
 }

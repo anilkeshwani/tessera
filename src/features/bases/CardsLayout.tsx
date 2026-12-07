@@ -14,22 +14,33 @@ export function coverValue(props: LayoutProps, row: ResultRow, imageProp: string
   if (imageProp) {
     const { kind, name } = parsePropertyId(imageProp);
     if (kind === 'file') return row.file.fileProp(name);
-    if (kind === 'formula') {
-      const i = props.result.columns.findIndex((c) => c.id === imageProp);
-      return i >= 0 ? row.cells[i] : null;
-    }
+    if (kind === 'formula') return row.cover ?? null;
     const v = row.file.note(name);
     return Array.isArray(v) ? (v[0] ?? null) : v;
   }
   return firstEmbeddedImage(props.app, row.path);
 }
 
-/** One card: cover, title and the view's properties. Shared by the gallery and the board. */
-export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[]; cover: boolean; imageProp: string; draggable?: boolean; onDragStart?: (e: DragEvent) => void }) {
-  const props = p.props;
-  const c = createMemo(() => (p.cover ? coverValue(props, p.row, p.imageProp) : null));
+export function CardCover(p: { props: LayoutProps; row: ResultRow; imageProp: string }) {
+  const c = createMemo(() => coverValue(p.props, p.row, p.imageProp));
   const kind = createMemo(() => coverKind(c()));
-  const fit = () => (props.ctl.view()?.imageFit === 'contain' ? 'contain' : 'cover');
+  const fit = () => p.props.ctl.view()?.imageFit === 'contain';
+  return (
+    <div class="db-card-cover" classList={{ 'is-contain': fit(), 'is-empty': !kind() }}>
+      <Show when={!kind()}><Icon name="file-text" class="db-card-cover-icon" /></Show>
+      <Show when={kind() === 'color'}>
+        <div class="db-card-color" style={{ background: toStr(c()) }} />
+      </Show>
+      <Show when={kind() === 'image'}>
+        <VaultImage app={p.props.app} value={c()} sourcePath={p.row.path} class="db-card-img" />
+      </Show>
+    </div>
+  );
+}
+
+/** One gallery card: cover, title and the view's properties. */
+export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[]; cover: boolean; imageProp: string }) {
+  const props = p.props;
   const fields = () => p.infos.filter((i) => i.index > 0 && i.col.id !== p.imageProp && !(p.row.cells[i.index] === null || toStr(p.row.cells[i.index]) === ''));
   const open = (e: MouseEvent | KeyboardEvent) => openRow(props.app, p.row.path, rowOpenTarget(e), props.peek);
   return (
@@ -39,8 +50,6 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
       tabIndex={0}
       role="button"
       aria-label={fileTitle(p.row.file)}
-      draggable={p.draggable}
-      onDragStart={p.onDragStart}
       onClick={open}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -57,17 +66,7 @@ export function Card(p: { props: LayoutProps; row: ResultRow; infos: ColumnInfo[
         }
       }}
     >
-      <Show when={p.cover}>
-        <div class="db-card-cover" classList={{ 'is-contain': fit() === 'contain', 'is-empty': !kind() }}>
-          <Show when={!kind()}><Icon name="file-text" class="db-card-cover-icon" /></Show>
-          <Show when={kind() === 'color'}>
-            <div class="db-card-color" style={{ background: toStr(c()) }} />
-          </Show>
-          <Show when={kind() === 'image'}>
-            <VaultImage app={props.app} value={c()} sourcePath={props.sourcePath} class="db-card-img" />
-          </Show>
-        </div>
-      </Show>
+      <Show when={p.cover}><CardCover props={props} row={p.row} imageProp={p.imageProp} /></Show>
       <div class="db-card-body">
         <div class="db-card-title">
           <Icon name="file-text" size={14} class="db-card-icon" />

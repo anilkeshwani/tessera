@@ -16,7 +16,7 @@ export interface LayoutProps {
   /** The note the side peek shows, so its row can show as current. */
   peeked?: () => string | null;
   /** Creates a page that fits the view, plus `props`, and shows it. */
-  newPage: (props?: Record<string, unknown>) => void;
+  newPage: (props?: Record<string, unknown>, folder?: string) => void;
   /** True while the search box filters the rows. */
   searching: boolean;
   /** Adds a filter condition on a property to the view and opens its editor. */

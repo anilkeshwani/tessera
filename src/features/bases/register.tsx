@@ -1,6 +1,7 @@
 import type { App } from '@/core/app';
 import { dirname } from '@/core/path';
 import { BaseView } from './BaseView';
+import { MAX_ORDER_PATHS } from './boardOrder';
 import { newBaseText } from './engine';
 import { registerBaseCodeBlock } from './codeblock';
 
@@ -9,12 +10,28 @@ export const INSERT_TEMPLATE = '```base\nfilters:\n  and:\n    - file.hasTag("ta
 /** Registers the "base" view, commands and the ```base block processor. Returns a teardown function. */
 export function setupBases(app: App, opts: { codeBlock?: boolean } = {}): () => void {
   const offs: (() => void)[] = [];
+  const renamed = new Map<string, string>();
+  const resolveBoardPath = (path: string): string | null => {
+    const seen = new Set<string>();
+    while (!app.vault.get(path)) {
+      const next = renamed.get(path);
+      if (!next || seen.has(path)) return null;
+      seen.add(path);
+      path = next;
+    }
+    return path;
+  };
+  offs.push(app.vault.on('rename', (entry, before) => {
+    if (entry.isFolder) return;
+    renamed.set(before, entry.path);
+    if (renamed.size > MAX_ORDER_PATHS) renamed.delete(renamed.keys().next().value!);
+  }));
   offs.push(
     app.workspace.registerView({
       type: 'base',
       extensions: ['base'],
       icon: 'table-2',
-      component: (props) => <BaseView leaf={props.leaf} app={app} />,
+      component: (props) => <BaseView leaf={props.leaf} app={app} resolveBoardPath={resolveBoardPath} />,
     }),
   );
 

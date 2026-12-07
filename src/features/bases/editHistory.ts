@@ -1,15 +1,19 @@
 import type { App } from '@/core/app';
-import type { JournalEntry } from '@/features/panes/shared/bulk/engine';
-import { setProp } from './values';
+import type { JournalEntry, Progress } from '@/features/panes/shared/bulk/engine';
+import { getProp, setProp } from './values';
 
-export type CellChange = { path: string; values: Record<string, unknown> };
+export type CellChange = { path: string; values: Record<string, unknown>; expected?: Record<string, unknown> };
+export type ViewHistoryChange = { undo(): void | Promise<void>; redo(): void | Promise<void>; bytes?: number };
+type HistoryEntry = { journal: JournalEntry[]; view?: ViewHistoryChange };
+type WriteOptions = { finish?: () => ViewHistoryChange | undefined; progress?: (progress: Progress) => void };
+
 
 const LIMIT = 100;
 const MAX_BYTES = 8 * 1024 * 1024;
 
 export function createEditHistory(app: App) {
-  const past: JournalEntry[][] = [];
-  const future: JournalEntry[][] = [];
+  const past: HistoryEntry[] = [];
+  const future: HistoryEntry[] = [];
   let queue = Promise.resolve();
   let disposed = false;
   const enqueue = (fn: () => Promise<void>) => {
@@ -17,52 +21,82 @@ export function createEditHistory(app: App) {
     queue = next.catch(() => {});
     return next;
   };
-  const retain = (journal: JournalEntry[]) => {
-    if (disposed || !journal.length) return;
+  const retain = (journal: JournalEntry[], view?: ViewHistoryChange) => {
+    if (disposed || (!journal.length && !view)) return;
     future.length = 0;
-    past.push(journal);
+    past.push({ journal, view });
     let bytes = 0;
     for (let i = past.length - 1; i >= 0; i--) {
-      bytes += past[i].reduce((n, e) => n + 2 * (e.before.length + e.after.length), 0);
+      bytes += (past[i].view?.bytes ?? 0) + past[i].journal.reduce((n, e) => n + 2 * (e.before.length + e.after.length), 0);
       if (bytes > MAX_BYTES || past.length - i > LIMIT) {
         past.splice(0, i + 1);
         break;
       }
     }
   };
-  const travel = (from: JournalEntry[][], to: JournalEntry[][], redo: boolean) => enqueue(async () => {
-    const journal = from.at(-1);
-    if (!journal) return;
+  const travel = (from: HistoryEntry[], to: HistoryEntry[], redo: boolean) => enqueue(async () => {
+    const operation = from.at(-1);
+    if (!operation) return;
+    const { journal, view } = operation;
+    if (!journal.length) {
+      await (redo ? view?.redo() : view?.undo());
+      if (!disposed) to.push(from.pop()!);
+      return;
+    }
+
     const { undo } = await import('@/features/panes/shared/bulk/engine');
     const entries = redo ? journal.map((e) => ({ ...e, before: e.after, after: e.before })) : journal;
     const result = await undo(app, entries);
     const refused = new Set(result.skipped);
     const restored = journal.filter((e) => !refused.has(e.path));
     if (disposed) return;
-    if (restored.length) {
-      from.pop();
-      if (refused.size) from.push(journal.filter((e) => refused.has(e.path)));
-      to.push(restored);
+    if (!refused.size) {
+      to.push(from.pop()!);
+      await (redo ? view?.redo() : view?.undo());
+    } else {
+      if (restored.length) {
+        from.pop();
+        from.push({ journal: journal.filter((e) => refused.has(e.path)) });
+        to.push({ journal: restored });
+      }
+      app.ui.notice(`Could not ${redo ? 'redo' : 'undo'}: ${refused.size} ${refused.size === 1 ? 'page has' : 'pages have'} changed since the edit`, { kind: 'error' });
     }
-    if (refused.size) app.ui.notice(`Could not ${redo ? 'redo' : 'undo'}: ${refused.size} ${refused.size === 1 ? 'page has' : 'pages have'} changed since the edit`, { kind: 'error' });
   });
   return {
-    write: (changes: CellChange[]) => disposed ? Promise.resolve() : enqueue(async () => {
-      const [{ apply }, { updateFrontmatter }] = await Promise.all([
+    perform: (run: () => ViewHistoryChange | undefined | Promise<ViewHistoryChange | undefined>) =>
+      disposed ? Promise.resolve() : enqueue(async () => { retain([], await run()); }),
+    write: (changes: CellChange[], opts?: WriteOptions) => disposed ? Promise.resolve() : enqueue(async () => {
+      if (!changes.length) {
+        retain([], opts?.finish?.());
+        return;
+      }
+      const [{ apply, BulkChanged }, { updateFrontmatter }] = await Promise.all([
         import('@/features/panes/shared/bulk/engine'), import('@/core/frontmatter'),
       ]);
       const values = new Map<string, Record<string, unknown>>();
-      for (const change of changes) values.set(change.path, { ...values.get(change.path), ...change.values });
+      const expected = new Map<string, Record<string, unknown>>();
+      for (const change of changes) {
+        values.set(change.path, { ...values.get(change.path), ...change.values });
+        if (change.expected) expected.set(change.path, change.expected);
+      }
       const paths = [...values.keys()];
       const result = await apply(app, {
         title: 'Edit properties', action: 'Edit', done: 'Edited', undoLabel: 'Undo edit', unit: ['property', 'properties'], paths,
         transform: (text, path) => ({ text: updateFrontmatter(text, (fm) => {
+          for (const [key, value] of Object.entries(expected.get(path) ?? {})) {
+            if (JSON.stringify(getProp(fm, key)) !== JSON.stringify(value)) throw new BulkChanged('A page changed before it could be edited');
+          }
           for (const [key, value] of Object.entries(values.get(path)!)) setProp(fm, key, value);
         }), count: 1 }),
       }, {
         items: paths.map((path) => ({ path, count: 1, before: '', after: '' })), total: paths.length, cache: new Map(), failed: [],
-      }, () => {}, { cancelled: false });
-      retain(result.journal);
+      }, opts?.progress ?? (() => {}), { cancelled: false });
+      let view: ViewHistoryChange | undefined;
+      try {
+        if (!result.errors.length) view = opts?.finish?.();
+      } finally {
+        retain(result.journal, view);
+      }
       if (result.errors.length) throw new Error(result.errors[0].error.message);
     }),
     undo: () => travel(past, future, false),

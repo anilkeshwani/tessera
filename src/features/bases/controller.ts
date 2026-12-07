@@ -9,8 +9,11 @@ import { newNoteDefaults } from './engine/filterModel';
 import { createVaultSource } from './vaultSource';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import { comparePaths, formatPath, parsePath } from '@/core/metadata/propertyPath';
-import { tesseraOptions } from './viewOptions';
+import { editTessera, tesseraOptions, type TesseraViewOptions } from './viewOptions';
 import { createEditHistory } from './editHistory';
+import { createBoardEvaluation } from './boardEvaluation';
+import { mapOrderPaths, orderFits } from './boardOrder';
+import { setProp } from './values';
 
 export interface BaseControllerOptions {
   app: App;
@@ -22,6 +25,7 @@ export interface BaseControllerOptions {
   thisPath: () => string | null;
   /** View to show first, by name. */
   initialView?: string | null;
+  resolveBoardPath?: (path: string) => string | null;
 }
 
 export interface BaseController {
@@ -40,13 +44,14 @@ export interface BaseController {
   edit(mutate: (def: BaseDefinition) => void): void;
   /** Applies a change to the active view only. */
   editView(mutate: (view: ViewDef) => void): void;
+  editOptions(index: number, mutate: (options: TesseraViewOptions) => void): void;
   refresh(): void;
   propertyType(name: string): string | undefined;
   /**
    * Creates a note that satisfies the view's simple filters where it can (folder, tags and equality
    * conditions), plus `props`. Returns its path, or null when creation failed.
    */
-  createNote(props?: Record<string, unknown>): Promise<string | null>;
+  createNote(props?: Record<string, unknown>, folder?: string): Promise<string | null>;
   /** Renames the `.base` file to `name` (without extension) in the same folder. */
   rename(name: string): Promise<void>;
   /** Current file path, or undefined for a code block. */
@@ -101,18 +106,44 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   // A tab can change its path before cleanup flushes this database's pending save.
   let writePath = pathOf();
 
-  const evaluate = () => {
+  let incremental: ReturnType<typeof createBoardEvaluation> = null;
+  let dirtyRows = new Set<string>();
+  const evaluate = (useIncremental = false) => {
     if (disposed) return;
     const d = def();
     const source = createVaultSource(app);
+    const ctx = { source, thisPath: opts.thisPath() };
+    const dirty = dirtyRows;
+    dirtyRows = new Set();
     try {
+      if (useIncremental && incremental) {
+        if (!dirty.size) return;
+        const updated = incremental(dirty, ctx);
+        if (updated) {
+          setResult(updated);
+          return;
+        }
+      }
+      incremental = null;
       const idx = Math.min(viewIndex(), Math.max(0, d.views.length - 1));
-      setResult(evaluateBase(d, idx, createRows(source), { source, thisPath: opts.thisPath() }));
+      const rows = createRows(source);
+      const next = evaluateBase(d, idx, rows, ctx);
+      incremental = createBoardEvaluation(d, idx, next, ctx, rows);
+      setResult(next);
     } catch (e) {
+      incremental = null;
       setError(`Could not evaluate the database: ${(e as Error).message}`);
     }
   };
-  const evalDebounced = debounce(evaluate, 200);
+  const evalDebounced = debounce(() => evaluate(true), 200);
+  const invalidate = () => {
+    incremental = null;
+    evalDebounced.run();
+  };
+  const rowChanged = (path: string) => {
+    if (incremental) dirtyRows.add(path);
+    evalDebounced.run();
+  };
 
   const write = debounce(() => {
     const path = writePath;
@@ -123,12 +154,56 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     app.vault.modify(path, text).catch((e: Error) => app.ui.notice(`Could not save the database: ${e.message}`, { kind: 'error' }));
   }, 400);
 
+  let pathChanges = new Map<string, string | null>();
+  const tidyOrders = (def: BaseDefinition, map: (path: string) => string | null): BaseDefinition => {
+    let changed = false;
+    const views = def.views.map((view) => {
+      const board = tesseraOptions(view).board;
+      if (!board?.cardOrder) return view;
+      const mapped = mapOrderPaths(board.cardOrder, map);
+      const cardOrder = orderFits(mapped) ? mapped : undefined;
+      if (cardOrder === board.cardOrder) return view;
+      changed = true;
+      const next = { ...view, tessera: { ...tesseraOptions(view) } };
+      editTessera(next, (t) => { t.board = { ...board, cardOrder }; });
+      return next;
+    });
+    return changed ? { ...def, views } : def;
+  };
+  const syncPaths = () => {
+    if (!pathChanges.size || disposed || !writable()) return;
+    const changes = pathChanges;
+    pathChanges = new Map();
+    const current = def();
+    const next = tidyOrders(current, (path) => {
+      const seen = new Set<string>();
+      while (changes.has(path) && !seen.has(path)) {
+        seen.add(path);
+        const replacement = changes.get(path);
+        if (!replacement) return null;
+        path = replacement;
+      }
+      return path;
+    });
+    if (next !== current) {
+      setDef(next);
+      write.run();
+    }
+  };
+  const trackPath = (path: string, replacement: string | null) => {
+    if (!def().views.some((view) => tesseraOptions(view).board?.cardOrder)) return;
+    if (!pathChanges.size) queueMicrotask(syncPaths);
+    pathChanges.set(path, replacement);
+  };
+
   const load = (text: string) => {
     lastText = text;
     const parsed = parseBase(text);
     const fatal = parsed.errors.find((e) => e.startsWith('Invalid YAML') || e.startsWith('A database file must be'));
     batch(() => {
-      setDef(parsed);
+      const cleaned = fatal ? parsed : tidyOrders(parsed, opts.resolveBoardPath ?? ((path) => app.vault.get(path)?.path ?? null));
+      setDef(cleaned);
+      if (cleaned !== parsed) write.run();
       setWritable(!fatal);
       setError(fatal ?? null);
       if (!viewChosen) {
@@ -161,18 +236,24 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   }
 
   const offs = [
-    app.metadata.on('changed', () => evalDebounced.run()),
-    app.metadata.on('deleted', () => evalDebounced.run()),
+    app.metadata.on('changed', rowChanged),
+    app.metadata.on('deleted', rowChanged),
     app.metadata.on('resolved', () => evalDebounced.run()),
-    app.vault.on('create', () => evalDebounced.run()),
-    app.vault.on('delete', () => evalDebounced.run()),
+    app.vault.on('create', invalidate),
+    app.vault.on('modify', (entry) => { if (incremental && entry.ext !== 'md' && entry.path !== pathOf()) rowChanged(entry.path); }),
+    app.vault.on('delete', (entry) => {
+      trackPath(entry.path, null);
+      invalidate();
+    }),
     app.vault.on('rename', (entry, oldPath) => {
       if (writePath === oldPath) writePath = entry.path;
-      evalDebounced.run();
+      trackPath(oldPath, entry.path);
+      invalidate();
     }),
-    propertyTypes(app).subscribe(() => evalDebounced.run()),
+    propertyTypes(app).subscribe(invalidate),
   ];
   onCleanup(() => {
+    syncPaths();
     disposed = true;
     offs.forEach((o) => o());
     evalDebounced.cancel();
@@ -214,6 +295,18 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
         if (d.views[i]) mutate(d.views[i]);
       });
     },
+    editOptions(index, mutate) {
+      if (!writable() || disposed) return;
+      syncPaths();
+      const current = def();
+      if (!current.views[index]) return;
+      const views = [...current.views];
+      const view = { ...views[index], tessera: { ...tesseraOptions(views[index]) } };
+      editTessera(view, mutate);
+      views[index] = view;
+      setDef({ ...current, views });
+      write.run();
+    },
     refresh: evaluate,
     propertyType: (name) => propertyTypes(app).get(name) ?? app.metadata.propertyNames().get(name)?.type ?? app.metadata.propertyPaths?.().get(name)?.type,
     availableProperties() {
@@ -237,12 +330,23 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       for (const n of Object.keys(def().formulas)) out.push({ id: `formula.${n}`, label: columnLabel(def(), `formula.${n}`), kind: 'formula' });
       return out;
     },
-    async createNote(extra) {
+    async createNote(extra, laneFolder) {
       const view = controller.view();
       const d = newNoteDefaults([def().filters, view?.filters]);
       const fm: Record<string, unknown> = { ...d.props, ...(extra ?? {}) };
+      if (view?.type === 'calendar' && extra) {
+        const nested = Object.keys(extra).filter((key) => key.includes('.'));
+        if (nested.length) {
+          const names = app.metadata.propertyNames();
+          for (const key of nested) {
+            if (names.has(key)) continue;
+            delete fm[key];
+            setProp(fm, key, extra[key]);
+          }
+        }
+      }
       if (d.tags.length) fm.tags = [...new Set([...(Array.isArray(fm.tags) ? (fm.tags as string[]) : []), ...d.tags])];
-      const folder = d.folder !== undefined ? joinPath(d.folder) : app.files.newNoteFolder(opts.thisPath());
+      const folder = laneFolder ?? (d.folder !== undefined ? joinPath(d.folder) : app.files.newNoteFolder(opts.thisPath()));
       try {
         const entry = await app.files.createNote({ folder, properties: fm, template: tesseraOptions(view).template, sourcePath: opts.thisPath() });
         evaluate();

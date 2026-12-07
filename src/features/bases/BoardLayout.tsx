@@ -1,276 +1,951 @@
 import { DateText } from '@/editor/properties/DateField';
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { basename, dirname, joinPath } from '@/core/path';
 import { Icon } from '@/ui/primitives';
-import { dirname, joinPath, basename } from '@/core/path';
-import { Card } from './CardsLayout';
+import type { MenuItem } from '@/ui/api';
+import { batch, createEffect, createMemo, createSelector, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { BoardCard, boardTitle } from './BoardCard';
+import { BoardFilter, createBoardFilter } from './BoardFilter';
+import { laneKey, mapOrderPaths, orderedCards, orderFits, placeCards, renameLane, type BoardOptions, type CardPlacement } from './boardOrder';
+import { trackBoardPointer } from './boardPointer';
+import { coverValue } from './CardsLayout';
 import { Chip } from './cell';
-import { isoDay } from './editors';
-import { LinkValue, parsePropertyId, toStr, type ResultGroup, type Value } from './engine';
-import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
-import { calcShortLabel, hashColor, sameProperty, tesseraOptions } from './viewOptions';
+import type { ViewHistoryChange } from './editHistory';
+import { rawValue } from './editors';
+import { isEmptyValue, LinkValue, parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
 import { suggestGroups } from './groupSuggestions';
+import { columnInfos, summaryText, type ColumnInfo, type LayoutProps } from './layout';
+import { calcShortLabel, columnType, hashColor, sameProperty, tesseraOptions, type TesseraViewOptions } from './viewOptions';
 
-const PAGE = 50;
+type Lane = { key: string; label: string; value: Value; group?: ResultGroup };
+type Drag = { kind: 'card'; lane: string; paths: Set<string>; rows: ResultRow[]; label: string; keyboard: boolean }
+  | { kind: 'lane'; lane: string; label: string; keyboard: false };
+type Drop = CardPlacement;
+type Point = { x: number; y: number };
+type CardGeometry = { top(index: number): number; at(offset: number): number; cover(index: number): boolean };
+type Metrics = { lane: number; closed: number; gap: number; inset: number; base: number; field: number; cover: number; cardGap: number };
+const NO_ROWS: ResultRow[] = [];
+const NO_OPTIONS: BoardOptions = {};
+const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+const sameDrop = (a: Drop | null, b: Drop | null) => a?.lane === b?.lane && a?.index === b?.index;
 
-type Lane = { key: string; label: string; value: Value; group: ResultGroup | null };
-
-/** The raw frontmatter value that puts a page in the lane with group key `v`. */
-function rawFor(v: Value): unknown {
-  if (v === null) return undefined;
-  if (v instanceof Date) return isoDay(v);
-  if (v instanceof LinkValue) return v.isUrl ? v.target : `[[${v.resolved?.replace(/\.md$/i, '') ?? v.target}]]`;
-  return typeof v === 'number' || typeof v === 'boolean' ? v : toStr(v);
+function noteLaneValue(lane: Lane, property: string): unknown {
+  const value = lane.value;
+  if (value === null) return undefined;
+  if (value instanceof LinkValue) {
+    if (value.isUrl) return value.target;
+    return `[[${value.resolved?.replace(/\.md$/i, '') ?? value.target}${value.subpath}${value.display ? `|${value.display}` : ''}]]`;
+  }
+  const representative = lane.group?.rows[0];
+  return representative ? rawValue(representative, property) : value;
 }
 
-/**
- * Board: one lane per value of the grouped property. Dragging a card to another lane rewrites that
- * property in the note (or moves the file when grouped by folder). Lanes with no cards collapse.
- */
-export function BoardLayout(props: LayoutProps) {
-  const [dragging, setDragging] = createSignal<string | null>(null);
-  const [over, setOver] = createSignal<string | null>(null);
-  const [limits, setLimits] = createSignal<Record<string, number>>({});
-  const [expanded, setExpanded] = createSignal<Set<string>>(new Set());
-  const view = () => props.ctl.view();
-  const infos = createMemo(() => columnInfos(props));
-  const groupId = () => view()?.groupBy?.property ?? '';
-  const groupInfo = (): ColumnInfo | undefined => infos().find((i) => sameProperty(i.col.id, groupId()));
-  const groupKind = () => parsePropertyId(groupId());
-  const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? 'select');
-  const imageProp = () => (typeof view()?.image === 'string' ? (view()!.image as string) : '');
-  const [suggestions, setSuggestions] = createSignal<ColumnInfo[]>([]);
-  createEffect(() => {
-    const columns = infos();
-    const rows = props.result.rows;
-    const grouped = groupId();
-    let cancelled = false;
-    setSuggestions([]);
-    if (!grouped) void suggestGroups(columns, rows, () => cancelled).then((result) => { if (!cancelled) setSuggestions(result); });
-    onCleanup(() => { cancelled = true; });
-  });
-
-  /** Lanes for every group in the result, plus empty lanes for options known from colors or the saved group order. */
-  const lanes = createMemo<Lane[]>(() => {
-    const out: Lane[] = (props.result.groups ?? []).map((g) => ({ key: g.key === null ? '\u0000' : g.label, label: g.label, value: g.key, group: g }));
-    const seen = new Set(out.map((l) => l.label));
-    const extra = [
-      ...Object.keys(tesseraOptions(view()).optionColors?.[groupId().replace(/^note\./, '')] ?? tesseraOptions(view()).optionColors?.[groupId()] ?? {}),
-      ...((view()?.groupOrder ?? []).filter((x): x is string => typeof x === 'string')),
-    ];
-    for (const label of extra) {
-      if (seen.has(label)) continue;
-      seen.add(label);
-      out.push({ key: label, label, value: label, group: null });
-    }
-    if (!out.some((l) => l.value === null) && props.result.groups) out.push({ key: '\u0000', label: 'None', value: null, group: null });
-    return out;
-  });
-
-  const canMove = () => {
-    const k = groupKind();
-    if (k.kind === 'file') return k.name === 'folder';
-    return k.kind === 'note' && groupInfo()?.type !== 'multiselect' && groupInfo()?.type !== 'tags';
-  };
-
-  const moveTo = async (path: string, lane: Lane) => {
-    const k = groupKind();
-    const from = props.result.rows.find((r) => r.path === path);
-    if (!from || !canMove()) {
-      props.app.ui.notice(k.kind === 'formula' ? 'Cards grouped by a formula cannot be moved' : 'Cards grouped by this property cannot be moved');
-      return;
-    }
-    try {
-      if (k.kind === 'file') {
-        const folder = lane.value === null ? '' : toStr(lane.value);
-        if (dirname(path) === folder) return;
-        await props.app.files.rename(path, joinPath(folder, basename(path)));
-      } else {
-        const v = rawFor(lane.value);
-        await props.ctl.history.write([{ path, values: { [k.name]: v } }]);
-      }
-    } catch (e) {
-      props.app.ui.notice(`Could not move the card: ${(e as Error).message}`, { kind: 'error' });
-    }
-  };
-
-  const LaneWindow = () => {
-    let board!: HTMLDivElement;
-    const [left, setLeft] = createSignal(0);
-    const [width, setWidth] = createSignal(1000);
-    const [sizes, setSizes] = createSignal({ open: 272, closed: 168, gap: 12 });
-    const offsets = createMemo(() => {
-      const s = sizes();
-      const open = expanded();
-      const target = over();
-      const out = [0];
-      for (const lane of lanes()) out.push(out[out.length - 1] + (lane.group?.rows.length || open.has(lane.key) || target === lane.key ? s.open : s.closed) + s.gap);
-      return out;
-    });
-    const range = createMemo(() => {
-      const offsets_ = offsets();
-      const count = lanes().length;
-      let lo = 0, hi = count;
+function cardGeometry(rows: ResultRow[], pitch: number, coverHeight: number, hasCover?: (row: ResultRow) => boolean): CardGeometry {
+  if (!hasCover) return { top: (i) => i * pitch, at: (y) => Math.floor(y / pitch), cover: () => false };
+  const ends = new Uint32Array(rows.length + 1);
+  for (let i = 0; i < rows.length; i++) ends[i + 1] = ends[i] + pitch + (hasCover(rows[i]) ? coverHeight : 0);
+  return {
+    top: (i) => ends[Math.max(0, Math.min(rows.length, i))],
+    cover: (i) => ends[i + 1] - ends[i] > pitch,
+    at: (y) => {
+      let lo = 0;
+      let hi = rows.length;
       while (lo < hi) {
         const mid = (lo + hi) >> 1;
-        if (offsets_[mid + 1] <= left()) lo = mid + 1;
+        if (ends[mid + 1] <= y) lo = mid + 1;
         else hi = mid;
       }
-      let end = lo;
-      while (end < count && offsets_[end] < left() + width()) end++;
-      return { start: Math.max(0, lo - 1), end: Math.min(count, end + 1) };
+      return lo;
+    },
+  };
+}
+
+function edgeStep(point: number, from: number, to: number): number {
+  if (point < from || point > to) return 0;
+  const margin = Math.min(48, (to - from) / 3);
+  if (point < from + margin) return -Math.ceil((from + margin - point) / 3);
+  if (point > to - margin) return Math.ceil((point - to + margin) / 3);
+  return 0;
+}
+
+export function BoardLayout(props: LayoutProps) {
+  const { app, ctl } = props;
+  const groupId = createMemo(() => ctl.view()?.groupBy?.property ?? '');
+  const kind = createMemo(() => parsePropertyId(groupId()));
+  const groupType = createMemo(() => {
+    const id = groupId();
+    const column = props.result.columns.find((c) => sameProperty(c.id, id));
+    return columnType(app, ctl.view(), column ?? { id, ...kind(), label: id });
+  });
+  const canCross = () => kind().kind === 'file' ? kind().name === 'folder'
+    : kind().kind === 'note' && !['multiselect', 'tags', 'links'].includes(groupType());
+  const canAdd = () => ctl.writable() && kind().kind === 'note' && ['select', 'text'].includes(groupType());
+  const options = createMemo(() => {
+    const board = tesseraOptions(ctl.view()).board;
+    return board && (!board.property || sameProperty(board.property, groupId())) ? board : NO_OPTIONS;
+  });
+  const manual = () => options().sort !== 'view';
+  const compact = () => options().size === 'compact';
+  const image = createMemo(() => typeof ctl.view()?.image === 'string' ? ctl.view()!.image as string : '');
+  const format = createMemo(() => {
+    const t = tesseraOptions(ctl.view());
+    return [t.columnTypes, t.numberFormat, t.optionColors];
+  }, undefined, { equals: sameList });
+  const columns = createMemo(() => props.result.columns);
+  const infos = createMemo(() => {
+    format();
+    columns();
+    return untrack(() => columnInfos(props));
+  });
+  const fields = createMemo(() => infos().filter((i) => i.type !== 'title' && !sameProperty(i.col.id, groupId()) && !sameProperty(i.col.id, image())));
+  const summaries = createMemo(() => infos().filter((i) => !!i.col.summary));
+  const [suggestions, setSuggestions] = createSignal<ColumnInfo[]>([]);
+  createEffect(() => {
+    if (groupId()) return;
+    const candidates = infos();
+    const rows = props.result.rows;
+    let stopped = false;
+    setSuggestions([]);
+    void suggestGroups(candidates, rows, () => stopped).then((result) => { if (!stopped) setSuggestions(result); });
+    onCleanup(() => { stopped = true; });
+  });
+
+  const filter = createBoardFilter(props);
+  const [selection, setSelection] = createSignal<Set<string>>(new Set());
+  const isSelected = createSelector(selection, (path: string, paths) => paths.has(path));
+  let anchor: { lane: string; path: string } | undefined;
+  const [drag, setDrag] = createSignal<Drag | null>(null);
+  const [drop, setDrop] = createSignal<Drop | null>(null, { equals: sameDrop });
+  const [announcement, announce] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
+  const [progress, setProgress] = createSignal('');
+  const [adding, setAdding] = createSignal(false);
+  const instructions = createUniqueId();
+
+  const emptyKey = laneKey(null);
+  const lanes = createMemo(() => {
+    const map = new Map<string, Lane>();
+    const group = groupId();
+    const colors = tesseraOptions(ctl.view()).optionColors;
+    for (const g of props.result.groups ?? []) {
+      const key = laneKey(g.key === null ? null : g.label);
+      map.set(key, { key, label: g.label, value: g.key, group: g });
+    }
+    const extra = new Set([
+      ...Object.keys(colors?.[group] ?? colors?.[kind().name] ?? {}),
+      ...(ctl.view()?.groupOrder ?? []).filter((v): v is string => typeof v === 'string'),
+      ...(Array.isArray(options().added) ? options().added! : []),
+    ]);
+    for (const label of extra) {
+      if (typeof label !== 'string') continue;
+      const key = laneKey(label);
+      if (!map.has(key)) map.set(key, { key, label, value: label });
+    }
+    if (!map.has(emptyKey)) map.set(emptyKey, { key: emptyKey, label: 'None', value: null });
+    return map;
+  });
+  const keys = createMemo(() => {
+    const remaining = new Set(lanes().keys());
+    const order = Array.isArray(options().laneOrder) ? options().laneOrder! : [];
+    return [...order.filter((key) => remaining.delete(key)), ...remaining];
+  }, undefined, { equals: sameList });
+  const hidden = createMemo(() => new Set(Array.isArray(options().hidden) ? options().hidden : []));
+  const collapsed = createMemo(() => new Set(Array.isArray(options().collapsed) ? options().collapsed : []));
+  const visibleKeys = createMemo(() => keys().filter((key) => !hidden().has(key)), undefined, { equals: sameList });
+  const laneParts = new Map<string, { body?: HTMLDivElement; head?: HTMLElement; cards(): ResultRow[]; geometry(): CardGeometry }>();
+  const fullRows = (key: string) => {
+    const rows = lanes().get(key)?.group?.rows ?? NO_ROWS;
+    const paths = options().cardOrder?.[key];
+    return manual() && Array.isArray(paths) ? orderedCards(rows, paths) : rows;
+  };
+  const matching = (rows: ResultRow[]) => {
+    const hits = filter.matches();
+    return hits ? rows.filter((row) => hits.has(row.path)) : rows;
+  };
+  const rowsIn = (key: string) => laneParts.get(key)?.cards() ?? matching(fullRows(key));
+
+  const editBoard = (mutate: (board: BoardOptions, t: TesseraViewOptions) => BoardOptions, name = ctl.view()?.name, property = groupId()) => {
+    const i = ctl.def().views.findIndex((v) => v.name === name && sameProperty(v.groupBy?.property, property));
+    if (i < 0 || !ctl.writable()) return;
+    ctl.editOptions(i, (t) => {
+      const old = t.board;
+      t.board = { ...mutate(old?.property && !sameProperty(old.property, property) ? NO_OPTIONS : old ?? NO_OPTIONS, t), property };
     });
-    const visible = createMemo(() => lanes().slice(range().start, range().end));
-    onMount(() => {
-      const measure = () => {
-        const css = getComputedStyle(board);
-        setWidth(board.clientWidth);
-        setSizes({ open: parseFloat(css.getPropertyValue('--db-lane-width')), closed: parseFloat(css.getPropertyValue('--db-lane-closed-width')), gap: parseFloat(css.columnGap) });
-      };
-      const observer = new ResizeObserver(measure);
-      observer.observe(board);
-      measure();
-      let frame = 0;
-      const scroll = () => {
-        if (!frame) frame = requestAnimationFrame(() => { frame = 0; setLeft(board.scrollLeft); });
-      };
-      board.addEventListener('scroll', scroll, { passive: true });
-      onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame); board.removeEventListener('scroll', scroll); });
-    });
-    return <div ref={board} class="db-board" classList={{ 'is-embed': props.embed }} tabIndex={0} role="region" aria-label="Board groups" title="Use the left and right arrow keys to scroll groups"
-      onKeyDown={(e) => {
-        if (e.target !== board || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-        e.preventDefault();
-        board.scrollLeft = e.key === 'Home' ? 0 : e.key === 'End' ? board.scrollWidth : board.scrollLeft + (e.key === 'ArrowLeft' ? -1 : 1) * board.clientWidth;
-      }} onDragEnd={() => { setDragging(null); setOver(null); }}>
-      <Show when={range().start > 0}><div aria-hidden="true" class="db-lane-spacer" style={{ width: `${offsets()[range().start] - sizes().gap}px` }} /></Show>
-      <For each={visible()}>{(lane) => <Lane lane={lane} />}</For>
-      <Show when={range().end < lanes().length}><div aria-hidden="true" class="db-lane-spacer" style={{ width: `${offsets()[lanes().length] - offsets()[range().end] - sizes().gap}px` }} /></Show>
-    </div>;
+  };
+  const updateList = (field: 'hidden' | 'collapsed', key: string) => editBoard((o) => {
+    const values = new Set(Array.isArray(o[field]) ? o[field] : []);
+    if (!values.delete(key)) values.add(key);
+    return { ...o, [field]: [...values] };
+  });
+
+  const apply = async (job: () => Promise<void>, success: string) => {
+    if (busy()) return;
+    setBusy(true);
+    try {
+      await job();
+      announce(success);
+    } catch (e) {
+      const message = (e as Error).message;
+      announce(message);
+      app.ui.notice(message, { kind: 'error' });
+    } finally {
+      setProgress('');
+      setBusy(false);
+    }
   };
 
-  const toggleLane = (key: string) =>
-    setExpanded((s) => {
-      const n = new Set(s);
-      if (n.has(key)) n.delete(key);
-      else n.add(key);
-      return n;
-    });
+  const orderHistory = (before: BoardOptions['cardOrder'], after: BoardOptions['cardOrder'], name: string | undefined, property: string): ViewHistoryChange => {
+    const save = (order: BoardOptions['cardOrder']) => editBoard((o) => ({
+      ...o, cardOrder: mapOrderPaths(order, (path) => app.vault.get(path)?.path ?? null),
+    }), name, property);
+    save(after);
+    return {
+      undo: () => save(before), redo: () => save(after),
+      bytes: 2 * (JSON.stringify(before ?? {}).length + JSON.stringify(after ?? {}).length),
+    };
+  };
 
-  const Lane = (p: { lane: Lane }) => {
-    const rows = () => p.lane.group?.rows ?? [];
-    const empty = () => rows().length === 0;
-    const isOpen = () => !empty() || expanded().has(p.lane.key) || over() === p.lane.key;
-    const limit = () => limits()[p.lane.key] ?? PAGE;
-    return (
-      <section
-        class="db-lane"
-        classList={{ 'is-collapsed': !isOpen(), 'is-over': over() === p.lane.key && !!dragging() }}
-        aria-label={`${p.lane.label}, ${rows().length} pages`}
-        onDragOver={(e) => {
-          if (!dragging()) return;
-          e.preventDefault();
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-          setOver(p.lane.key);
-        }}
-        onDragLeave={(e) => {
-          if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver((o) => (o === p.lane.key ? null : o));
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const path = dragging();
-          setDragging(null);
-          setOver(null);
-          if (path && !rows().some((r) => r.path === path)) void moveTo(path, p.lane);
-        }}
-      >
-        <header class="db-lane-head">
-          <button type="button" class="db-lane-toggle" aria-expanded={isOpen()} title={isOpen() ? undefined : 'Show this group'} onClick={() => empty() && toggleLane(p.lane.key)}>
-            <Show when={chipLike() && p.lane.value !== null} fallback={<span class="db-group-label"><Show when={p.lane.value instanceof Date} fallback={p.lane.label}><DateText app={props.app} value={p.lane.value} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
-              <Chip label={p.lane.label} color={groupInfo()?.color(p.lane.label) ?? hashColor(p.lane.label)} />
-            </Show>
-            <span class="db-group-count">{rows().length}</span>
-          </button>
-          <Show when={isOpen() && props.ctl.writable() && canMove()}>
-            <button
-              type="button"
-              class="db-icon-btn db-lane-add"
-              aria-label={`New page in ${p.lane.label}`}
-              onClick={() => {
-                const k = groupKind();
-                const v = rawFor(p.lane.value);
-                props.newPage(k.kind === 'note' && v !== undefined ? { [k.name]: v } : undefined);
-              }}
-            >
-              <Icon name="plus" size={14} />
-            </button>
+  const focusCard = (key: string, path: string) => {
+    revealLane(key);
+    const part = laneParts.get(key);
+    if (!part?.body) { part?.head?.focus({ preventScroll: true }); return; }
+    const index = part.cards().findIndex((r) => r.path === path);
+    if (index < 0) return;
+    revealSlot(key, index);
+    part.body.querySelector<HTMLElement>(`[data-board-card="${CSS.escape(path)}"]`)?.focus({ preventScroll: true });
+  };
+
+  const moveCards = (moving: Extract<Drag, { kind: 'card' }>, target: Drop) => {
+    const lane = lanes().get(target.lane);
+    if (!lane || !ctl.writable()) return;
+    const allRows = fullRows(target.lane);
+    const targetPaths = new Set(allRows.map((r) => r.path));
+    const cross = moving.rows.filter((r) => !targetPaths.has(r.path));
+    if (cross.length && !canCross()) return;
+    if (!cross.length && !manual()) return;
+    const group = kind();
+    if (group.kind === 'note' && cross.some((r) => r.file.rec.ext !== 'md')) {
+      app.ui.notice('Only notes can change this property', { kind: 'error' });
+      return;
+    }
+    const visible = rowsIn(target.lane);
+    const paths = allRows.map((r) => r.path);
+    const after = visible[target.index];
+    const before = visible[target.index - 1];
+    const index = collapsed().has(target.lane) || !manual() ? paths.length
+      : after ? paths.indexOf(after.path) : before ? paths.indexOf(before.path) + 1 : paths.length;
+    const dest = { lane: target.lane, index };
+    const order = options().cardOrder;
+    const lifted = [...moving.paths];
+    const folderMoves = group.kind === 'file' ? new Map(cross.map((r) => [r.path, joinPath(lane.value === null ? '' : toStr(lane.value), basename(r.path))])) : new Map<string, string>();
+    const next = manual() ? placeCards(order, paths, lifted, dest, folderMoves) : order;
+    if (!orderFits(next)) {
+      app.ui.notice('Manual order has reached its storage limit. Switch to View sort to move cards between lanes.', { kind: 'error' });
+      return;
+    }
+    if (!cross.length && sameList(next?.[target.lane] ?? [], paths)) {
+      announce('Card position unchanged');
+      return;
+    }
+    const name = ctl.view()?.name;
+    const property = groupId();
+    const restoreOrder = () => next === order ? undefined : orderHistory(order, next, name, property);
+    void apply(async () => {
+      if (folderMoves.size) {
+        const transfer = async (pairs: [string, string][]) => {
+          const destinations = new Set(pairs.map(([, to]) => to));
+          if (pairs.length !== destinations.size || pairs.some(([from, to]) => !app.vault.get(from) || app.vault.get(to))) {
+            throw new Error('Could not move the cards because a file is missing or the destination already exists');
+          }
+          const done: [string, string][] = [];
+          try {
+            for (const [from, to] of pairs) {
+              await app.files.rename(from, to);
+              done.push([from, to]);
+            }
+          } catch (e) {
+            for (const [from, to] of done.reverse()) await app.files.rename(to, from);
+            throw e;
+          }
+        };
+        const forward = [...folderMoves];
+        const backward = forward.map(([from, to]): [string, string] => [to, from]);
+        await ctl.history.perform(async () => {
+          await transfer(forward);
+          const history = restoreOrder();
+          return {
+            bytes: history?.bytes,
+            undo: async () => { await transfer(backward); await history?.undo(); },
+            redo: async () => { await transfer(forward); await history?.redo(); },
+          };
+        });
+      } else {
+        await ctl.history.write(cross.map((r) => ({
+          path: r.path, values: { [group.name]: noteLaneValue(lane, group.name) },
+          expected: { [group.name]: rawValue(r, group.name) },
+        })), { finish: restoreOrder });
+      }
+      if (moving.keyboard) {
+        const first = moving.rows[0].path;
+        setPendingFocus({ lane: target.lane, path: folderMoves.get(first) ?? first });
+      }
+    }, `Moved ${moving.rows.length === 1 ? moving.label : `${moving.rows.length} cards`} to ${lane.label}`);
+  };
+
+  const reorderLane = (from: string, to: string, after: boolean) => {
+    const current = keys();
+    if (from === to || !current.includes(from) || !current.includes(to)) return;
+    const result = current.filter((key) => key !== from);
+    result.splice(result.indexOf(to) + Number(after), 0, from);
+    if (sameList(current, result)) return;
+    const name = ctl.view()?.name;
+    const property = groupId();
+    const previous = options().laneOrder;
+    const save = (laneOrder: string[] | undefined) => editBoard((o) => ({ ...o, laneOrder }), name, property);
+    void apply(() => ctl.history.perform(() => {
+      save(result);
+      return { undo: () => save(previous), redo: () => save(result) };
+    }), `Moved ${lanes().get(from)?.label}`);
+  };
+
+  const newIn = (lane: Lane) => {
+    const k = kind();
+    if (k.kind === 'file') props.newPage(undefined, lane.value === null ? '' : toStr(lane.value));
+    else props.newPage({ [k.name]: noteLaneValue(lane, k.name) });
+  };
+  const addLane = (label: string) => {
+    const clean = label.trim();
+    if (!clean) return;
+    const key = laneKey(clean);
+    if (lanes().has(key)) {
+      app.ui.notice('A lane with that name already exists', { kind: 'error' });
+      return;
+    }
+    editBoard((o) => ({
+      ...o, added: [...(o.added ?? []), clean],
+      laneOrder: [...keys(), key],
+    }));
+    setAdding(false);
+    revealLane(key);
+    laneParts.get(key)?.head?.focus({ preventScroll: true });
+  };
+
+  const rename = async (lane: Lane) => {
+    const input = await app.ui.prompt({ title: `Rename ${lane.label}`, value: lane.label, confirmLabel: 'Preview rename' });
+    const label = input?.trim();
+    if (!label || label === lane.label) return;
+    const to = laneKey(label);
+    if (lanes().has(to)) {
+      app.ui.notice('A lane with that name already exists', { kind: 'error' });
+      return;
+    }
+    const property = groupId();
+    const name = ctl.view()?.name;
+    const k = kind();
+    const rows = (ctl.result()?.groups?.find((g) => g.key !== null && laneKey(g.label) === lane.key)?.rows ?? NO_ROWS)
+      .filter((r) => r.file.rec.ext === 'md');
+    const changes = rows.map((r) => ({ path: r.path, values: { [k.name]: label }, expected: { [k.name]: rawValue(r, k.name) } }));
+    const count = rows.length;
+    if (!await app.ui.confirm({
+      title: `Rename ${lane.label} to ${label}?`,
+      message: count ? `The ${k.name} property changes in ${count} ${count === 1 ? 'note' : 'notes'} in this view.` : 'This empty lane has no notes to update.',
+      confirmLabel: 'Rename lane',
+    })) return;
+    const previous = options();
+    const next = renameLane(previous, lane.key, to, lane.label, label);
+    next.laneOrder = keys().map((key) => key === lane.key ? to : key);
+    const colorId = tesseraOptions(ctl.view()).optionColors?.[property] ? property : k.name;
+    const prevColors = tesseraOptions(ctl.view()).optionColors?.[colorId];
+    const nextColors = prevColors && { ...prevColors };
+    if (nextColors?.[lane.label]) {
+      nextColors[label] = nextColors[lane.label];
+      delete nextColors[lane.label];
+    }
+    const save = (state: BoardOptions, colors?: typeof prevColors) => editBoard((o, t) => {
+      if (colors) t.optionColors = { ...t.optionColors, [colorId]: colors };
+      return { ...o, ...state, added: state.added, laneOrder: state.laneOrder };
+    }, name, property);
+    void apply(() => ctl.history.write(changes, {
+      progress: (p) => setProgress(`Renaming lane · ${Math.floor(p.done / p.total * 100)}%`),
+      finish: () => {
+        save(next, nextColors);
+        return {
+          undo: () => save(previous, prevColors), redo: () => save(next, nextColors),
+          bytes: 2 * (JSON.stringify(previous).length + JSON.stringify(next).length),
+        };
+      },
+    }), `Renamed ${lane.label} to ${label}`);
+  };
+
+  const setLimit = async (lane: Lane) => {
+    const value = await app.ui.prompt({ title: `Work-in-progress limit for ${lane.label}`, value: String(options().limits?.[lane.key] ?? ''),
+      placeholder: 'Leave empty for no limit', confirmLabel: 'Save limit' });
+    if (value === null) return;
+    const limit = Number(value);
+    if (value.trim() && (!Number.isSafeInteger(limit) || limit < 1)) {
+      app.ui.notice('Enter a whole number greater than zero', { kind: 'error' });
+      return;
+    }
+    editBoard((o) => {
+      const limits = { ...o.limits };
+      if (limit) limits[lane.key] = limit;
+      else delete limits[lane.key];
+      return { ...o, limits };
+    });
+  };
+
+  const menuAt = (el: HTMLElement, items: MenuItem[]) => {
+    const r = el.getBoundingClientRect();
+    app.ui.menu(items, { x: r.left, y: r.bottom });
+  };
+  const laneMenu = (el: HTMLElement, lane: Lane) => {
+    const index = visibleKeys().indexOf(lane.key);
+    const previous = visibleKeys()[index - 1];
+    const next = visibleKeys()[index + 1];
+    menuAt(el, [
+      { label: collapsed().has(lane.key) ? 'Expand lane' : 'Collapse lane', icon: 'panel-left', onClick: () => updateList('collapsed', lane.key) },
+      { label: 'Hide lane', icon: 'eye-off', onClick: () => { updateList('hidden', lane.key); board.focus(); } },
+      { type: 'separator' },
+      { label: 'Move lane left', icon: 'arrow-left', disabled: !previous, onClick: () => reorderLane(lane.key, previous, false) },
+      { label: 'Move lane right', icon: 'arrow-right', disabled: !next, onClick: () => reorderLane(lane.key, next, true) },
+      { type: 'separator' },
+      { label: 'Rename lane…', icon: 'pencil', disabled: !canAdd() || lane.value === null, onClick: () => void rename(lane) },
+      { label: 'Work-in-progress limit…', icon: 'hash', onClick: () => void setLimit(lane) },
+    ]);
+  };
+
+  let board!: HTMLDivElement;
+  let shell!: HTMLDivElement;
+  let ghost: HTMLDivElement | undefined;
+  let preview: HTMLElement | undefined;
+  let previewOffset = { x: 0, y: 0 };
+  let stopPointer: (() => void) | undefined;
+  let focusFrame = 0;
+  const [pendingFocus, setPendingFocus] = createSignal<{ lane: string; path: string } | null>(null);
+  const [scrollX, setScrollX] = createSignal(0);
+  const [viewport, setViewport] = createSignal({ width: 0, height: 0 }, { equals: (a, b) => a.width === b.width && a.height === b.height });
+  const [metrics, setMetrics] = createSignal<Metrics>({ lane: 272, closed: 48, gap: 12, inset: 24, base: 48, field: 24, cover: 108, cardGap: 8 });
+  const pitch = createMemo(() => {
+    const m = metrics();
+    return m.base + fields().length * m.field + m.cardGap;
+  });
+  const offsets = createMemo(() => {
+    const m = metrics();
+    const closed = collapsed();
+    const left = [m.inset];
+    for (const key of visibleKeys()) left.push(left.at(-1)! + (closed.has(key) ? m.closed : m.lane) + m.gap);
+    return left;
+  });
+  const positions = createMemo(() => new Map(visibleKeys().map((key, i) => [key, i])));
+  const laneAt = (x: number) => {
+    const points = offsets();
+    let lo = 0;
+    let hi = points.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid + 1] <= x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const visible = createMemo(() => {
+    const from = Math.max(0, laneAt(scrollX()) - 1);
+    const to = Math.min(visibleKeys().length, laneAt(scrollX() + viewport().width) + 2);
+    return visibleKeys().slice(from, to);
+  }, undefined, { equals: sameList });
+  const revealLane = (key: string) => {
+    const i = positions().get(key);
+    if (i === undefined || !board) return;
+    const start = offsets()[i] - metrics().inset;
+    const end = offsets()[i + 1] - metrics().gap + metrics().inset;
+    if (start < board.scrollLeft) board.scrollLeft = start;
+    else if (end > board.scrollLeft + board.clientWidth) board.scrollLeft = end - board.clientWidth;
+    setScrollX(board.scrollLeft);
+  };
+  const revealSlot = (key: string, index: number) => {
+    const part = laneParts.get(key);
+    const body = part?.body;
+    if (!part || !body) return;
+    const geometry = part.geometry();
+    const top = geometry.top(index);
+    const end = geometry.top(Math.min(index + 1, part.cards().length));
+    if (top < body.scrollTop) body.scrollTop = top;
+    else if (end > body.scrollTop + body.clientHeight) body.scrollTop = end - body.clientHeight;
+    body.dispatchEvent(new Event('scroll'));
+  };
+  const measure = () => {
+    if (!board) return;
+    const css = getComputedStyle(board);
+    const read = (key: string) => parseFloat(css.getPropertyValue(key));
+    setMetrics({
+      lane: read('--db-lane-width'), closed: read('--db-lane-closed-width'), gap: read('--space-3'),
+      inset: read('--space-4'), base: read('--db-board-card-base'), field: read('--db-board-field-height'),
+      cover: read('--db-board-cover-height'), cardGap: read('--space-2'),
+    });
+    setViewport({ width: board.clientWidth, height: board.clientHeight });
+  };
+  createEffect(on(compact, () => { if (board) measure(); }, { defer: true }));
+  createEffect(on(groupId, () => {
+    stopPointer?.();
+    setDrag(null);
+    setDrop(null);
+    setSelection(new Set<string>());
+    anchor = undefined;
+  }, { defer: true }));
+  createEffect(() => {
+    const pending = pendingFocus();
+    if (!pending || !lanes().get(pending.lane)?.group?.rows.some((r) => r.path === pending.path)) return;
+    setPendingFocus(null);
+    cancelAnimationFrame(focusFrame);
+    focusFrame = requestAnimationFrame(() => focusCard(pending.lane, pending.path));
+  });
+  onCleanup(() => {
+    stopPointer?.();
+    cancelAnimationFrame(focusFrame);
+  });
+
+  const selectCard = (lane: string, row: ResultRow, extend: boolean) => {
+    const next = new Set(selection());
+    if (extend && anchor) {
+      const columns = visibleKeys();
+      const a = columns.indexOf(anchor.lane);
+      const b = columns.indexOf(lane);
+      if (a >= 0 && b >= 0) {
+        const first = a <= b ? anchor.path : row.path;
+        const last = a <= b ? row.path : anchor.path;
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+          const rows = rowsIn(columns[i]);
+          const start = i === Math.min(a, b) ? rows.findIndex((r) => r.path === first) : 0;
+          const end = i === Math.max(a, b) ? rows.findIndex((r) => r.path === last) : rows.length - 1;
+          if (start < 0 || end < 0) continue;
+          for (let j = Math.min(start, end); j <= Math.max(start, end); j++) next.add(rows[j].path);
+        }
+      }
+      next.add(row.path);
+    } else {
+      if (!next.delete(row.path)) next.add(row.path);
+      anchor = { lane, path: row.path };
+    }
+    setSelection(next);
+  };
+  const toLift = (lane: string, row: ResultRow, keyboard: boolean): Extract<Drag, { kind: 'card' }> => {
+    const selected = selection();
+    const rows = selected.has(row.path) ? visibleKeys().flatMap((key) => rowsIn(key).filter((r) => selected.has(r.path))) : [row];
+    return { kind: 'card', lane, rows, paths: new Set(rows.map((r) => r.path)), keyboard, label: boardTitle(props, row) };
+  };
+  const describe = (target: Drop) => {
+    const lane = lanes().get(target.lane);
+    const number = Math.min(rowsIn(target.lane).length + 1, target.index + 1);
+    announce(manual() && !collapsed().has(target.lane) ? `${lane?.label}, position ${number}` : lane?.label ?? '');
+  };
+  const finish = (moving: Drag, target: Drop | null) => {
+    batch(() => { setDrag(null); setDrop(null); });
+    preview = undefined;
+    ghost = undefined;
+    if (!target) {
+      announce('Move canceled');
+      return;
+    }
+    if (moving.kind === 'lane') reorderLane(moving.lane, target.lane, target.index > 0);
+    else moveCards(moving, target);
+  };
+  const resolvePointer = (p: Point, moving: Drag, scroll: boolean) => {
+    const rect = board.getBoundingClientRect();
+    if (p.x < rect.left || p.x > rect.right || p.y < rect.top || p.y > rect.bottom) return { target: null, scrolling: false };
+    const x = p.x - rect.left + board.scrollLeft;
+    const i = laneAt(x);
+    const key = visibleKeys()[i];
+    const side = scroll ? edgeStep(p.x, rect.left, rect.right) : 0;
+    let vertical: HTMLDivElement | undefined;
+    let step = 0;
+    let target: Drop | null = null;
+    if (key) {
+      const closed = collapsed().has(key);
+      if (moving.kind === 'lane') {
+        target = { lane: key, index: Number(x > offsets()[i] + (closed ? metrics().closed : metrics().lane) / 2) };
+      } else if (key === moving.lane ? manual() : canCross()) {
+        const part = laneParts.get(key);
+        vertical = part?.body;
+        const region = vertical?.getBoundingClientRect();
+        const cards = part?.cards() ?? NO_ROWS;
+        if (part && region && vertical && p.y >= region.top) {
+          const y = p.y - region.top + vertical.scrollTop - metrics().cardGap;
+          const geometry = part.geometry();
+          const slot = Math.max(0, Math.min(cards.length, geometry.at(y)));
+          const index = slot < cards.length && y > (geometry.top(slot) + geometry.top(slot + 1)) / 2 ? slot + 1 : slot;
+          target = { lane: key, index };
+          step = scroll ? edgeStep(p.y, region.top, region.bottom) : 0;
+        } else target = { lane: key, index: closed ? cards.length : 0 };
+      }
+    }
+    const prevLeft = board.scrollLeft;
+    const prevTop = vertical?.scrollTop ?? 0;
+    if (side) {
+      board.scrollLeft += side;
+      setScrollX(board.scrollLeft);
+    }
+    if (step && vertical) vertical.scrollTop += step;
+    return { target, scrolling: prevLeft !== board.scrollLeft || prevTop !== (vertical?.scrollTop ?? 0) };
+  };
+  const startPointer = (event: PointerEvent, lift: () => Drag) => {
+    if (!ctl.writable() || busy() || drag() || stopPointer || event.button !== 0 || !event.isPrimary) return;
+    let moving: Drag | undefined;
+    const card = (event.target as HTMLElement).closest<HTMLElement>('.db-board-card-content');
+    const placeGhost = (p: Point) => {
+      if (ghost) ghost.style.transform = `translate3d(${p.x - previewOffset.x}px, ${p.y - previewOffset.y}px, 0)`;
+    };
+    stopPointer = trackBoardPointer(event, {
+      start: (origin) => {
+        moving = lift();
+        if (card) {
+          const rect = card.getBoundingClientRect();
+          preview = card.cloneNode(true) as HTMLElement;
+          preview.removeAttribute('data-board-card');
+          preview.removeAttribute('tabindex');
+          preview.style.width = `${rect.width}px`;
+          preview.style.height = `${rect.height}px`;
+          previewOffset = { x: origin.x - rect.left, y: origin.y - rect.top };
+        } else previewOffset = { x: 0, y: 0 };
+        setDrag(moving);
+        placeGhost(origin);
+        announce(`Picked up ${moving.label}`);
+      },
+      move: (p) => {
+        if (!moving) return false;
+        const result = resolvePointer(p, moving, true);
+        placeGhost(p);
+        setDrop(result.target);
+        return result.scrolling;
+      },
+      drop: (p) => {
+        stopPointer = undefined;
+        if (moving) finish(moving, resolvePointer(p, moving, false).target);
+      },
+      cancel: () => {
+        stopPointer = undefined;
+        if (moving) finish(moving, null);
+      },
+    });
+  };
+
+  const navigate = (e: KeyboardEvent, lane: string, row: ResultRow) => {
+    if (e.defaultPrevented) return false;
+    if (e.key === ' ' && !drag() && !busy() && ctl.writable() && (manual() || canCross())) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        selectCard(lane, row, e.shiftKey);
+        return true;
+      }
+      const moving = toLift(lane, row, true);
+      const index = rowsIn(lane).indexOf(row);
+      batch(() => { setDrag(moving); setDrop({ lane, index }); });
+      board.focus({ preventScroll: true });
+      announce(`Picked up ${moving.rows.length === 1 ? moving.label : `${moving.rows.length} cards`}. Use the arrow keys to move, Enter to drop or Escape to cancel.`);
+      return true;
+    }
+    const moving = drag();
+    const directional = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key);
+    if (moving?.kind === 'card' && moving.keyboard && directional) {
+      e.preventDefault();
+      e.stopPropagation();
+      const position = drop();
+      if (!position) return true;
+      const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      const delta = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+      if (!horizontal && !manual()) return true;
+      if (horizontal && !canCross()) {
+        announce('Cards cannot change this group property');
+        return true;
+      }
+      const next = horizontal ? visibleKeys()[(positions().get(position.lane) ?? 0) + delta] ?? position.lane : position.lane;
+      const rows = rowsIn(next);
+      let slot = Math.max(0, Math.min(rows.length, position.index + (horizontal ? 0 : delta)));
+      if (!horizontal) {
+        while (slot > 0 && slot < rows.length && moving.paths.has(rows[delta > 0 ? slot - 1 : slot]?.path)) slot += delta;
+      }
+      const target = { lane: next, index: collapsed().has(next) ? rows.length : slot };
+      revealLane(next);
+      revealSlot(next, target.index);
+      setDrop(target);
+      describe(target);
+      return true;
+    }
+    if (directional && !moving) {
+      e.preventDefault();
+      const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+      const delta = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+      const rows = rowsIn(lane);
+      const index = rows.indexOf(row);
+      const to = vertical ? lane : visibleKeys()[(positions().get(lane) ?? 0) + delta] ?? lane;
+      const target = rowsIn(to);
+      const r = target[Math.max(0, Math.min(target.length - 1, index + (vertical ? delta : 0)))];
+      if (r && !collapsed().has(to)) focusCard(to, r.path);
+      else {
+        revealLane(to);
+        laneParts.get(to)?.head?.focus({ preventScroll: true });
+      }
+      return true;
+    }
+    return false;
+  };
+  const keyboardDrop = (e: KeyboardEvent) => {
+    const moving = drag();
+    if (moving?.kind !== 'card' || !moving.keyboard) return;
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(moving, e.key === 'Enter' ? drop() : null);
+      if (e.key === 'Escape') focusCard(moving.lane, moving.rows[0].path);
+    } else if (e.target === board && e.key.startsWith('Arrow')) {
+      navigate(e, moving.lane, moving.rows[0]);
+    }
+  };
+
+  const Lane = (p: { id: string }) => {
+    const lane = () => lanes().get(p.id)!;
+    const closed = createMemo(() => collapsed().has(p.id));
+    const position = () => positions().get(p.id) ?? 0;
+    const group = createMemo(() => lane()?.group);
+    const order = createMemo(() => manual() ? options().cardOrder?.[p.id] : undefined);
+    const rows = createMemo(() => {
+      const source = group()?.rows ?? NO_ROWS;
+      return Array.isArray(order()) ? orderedCards(source, order()) : source;
+    });
+    const cards = createMemo(() => matching(rows()));
+    const geometry = createMemo(() => {
+      const property = image();
+      return cardGeometry(cards(), pitch(), metrics().cover, property ? (row) => !isEmptyValue(coverValue(props, row, property)) : undefined);
+    });
+    const count = () => rows().length;
+    const limit = () => {
+      const n = options().limits?.[p.id];
+      return Number.isSafeInteger(n) && n! > 0 ? n : undefined;
+    };
+    const over = createMemo(() => drop()?.lane === p.id ? drop() : null);
+    const insertion = () => drag()?.kind === 'card' && manual() ? over()?.index : undefined;
+    const [top, setTop] = createSignal(0);
+    const [height, setHeight] = createSignal(0);
+    const first = createMemo(() => Math.max(0, Math.min(cards().length, geometry().at(top()) - 2)));
+    const windowed = createMemo(() => {
+      const end = Math.min(cards().length, geometry().at(top() + height()) + 3);
+      return cards().slice(first(), end).map((row) => row.path);
+    }, undefined, { equals: sameList });
+    const part: NonNullable<ReturnType<typeof laneParts.get>> = { cards, geometry };
+    laneParts.set(p.id, part);
+    onCleanup(() => laneParts.delete(p.id));
+    const LaneBody = () => {
+      let body!: HTMLDivElement;
+      let frame = 0;
+      onMount(() => {
+        part.body = body;
+        const observer = new ResizeObserver(() => setHeight(body.clientHeight));
+        observer.observe(body);
+        setHeight(body.clientHeight);
+        onCleanup(() => {
+          part.body = undefined;
+          observer.disconnect();
+          cancelAnimationFrame(frame);
+        });
+      });
+      return (
+        <div ref={body} class="db-lane-body" onScroll={(e) => {
+          if (document.activeElement instanceof HTMLElement && body.contains(document.activeElement) && drag()?.keyboard) {
+            board.focus({ preventScroll: true });
+          }
+          if (!e.isTrusted) { setTop(body.scrollTop); return; }
+          if (!frame) frame = requestAnimationFrame(() => { frame = 0; setTop(body.scrollTop); });
+        }}>
+          <Show when={cards().length} fallback={<div class="db-lane-empty">{rows().length ? 'No matching cards' : 'No cards yet'}</div>}>
+            <div class="db-lane-track" style={{ height: `${geometry().top(cards().length)}px` }}>
+              <For each={windowed()}>{(path, i) => {
+                const index = () => first() + i();
+                const row = createMemo(() => cards()[index()]);
+                return (
+                  <div class="db-lane-card" classList={{
+                    'is-dragging': drag()?.kind === 'card' && (drag() as Extract<Drag, { kind: 'card' }>).paths.has(path),
+                    'is-shifted': insertion() !== undefined && index() >= insertion()!,
+                  }} style={{ top: `${geometry().top(index())}px`, height: `${geometry().top(index() + 1) - geometry().top(index()) - metrics().cardGap}px` }}>
+                    <BoardCard layout={props} row={row()} infos={fields()} image={geometry().cover(index()) ? image() : ''} instructions={instructions} selected={isSelected(path)}
+                      canLift={ctl.writable() && (manual() || canCross())} onSelect={(extend) => selectCard(p.id, row(), extend)}
+                      onPointer={(e) => startPointer(e, () => toLift(p.id, row(), false))} onKey={(e) => navigate(e, p.id, row())} />
+                  </div>
+                );
+              }}</For>
+              <Show when={insertion() !== undefined}>
+                <div class="db-lane-insertion" style={{ top: `${geometry().top(insertion()!)}px` }} aria-hidden="true" />
+              </Show>
+            </div>
           </Show>
-        </header>
-        <Show when={isOpen()}>
-          <div class="db-lane-body">
-            <For each={rows().slice(0, limit())}>
-              {(row) => (
-                <div class="db-lane-card" classList={{ 'is-dragging': dragging() === row.path }}>
-                  <Card
-                    props={props}
-                    row={row}
-                    infos={infos().filter((i) => !sameProperty(i.col.id, groupId()))}
-                    cover={!!imageProp()}
-                    imageProp={imageProp()}
-                    draggable={props.ctl.writable() && canMove()}
-                    onDragStart={(e) => {
-                      setDragging(row.path);
-                      if (e.dataTransfer) {
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', row.path);
-                      }
-                    }}
-                  />
-                </div>
-              )}
-            </For>
-            <Show when={rows().length > limit()}>
-              <button type="button" class="db-btn is-ghost db-lane-more" onClick={() => setLimits((l) => ({ ...l, [p.lane.key]: limit() + PAGE }))}>
-                Show {Math.min(PAGE, rows().length - limit())} more
+          <Show when={!cards().length && insertion() !== undefined}><div class="db-lane-insertion is-empty" aria-hidden="true" /></Show>
+        </div>
+      );
+    };
+
+    const Count = () => (
+      <span class="db-lane-count" classList={{ 'is-exceeded': limit() !== undefined && count() > limit()! }}
+        aria-label={`${count()} ${count() === 1 ? 'card' : 'cards'}${limit() ? ` of ${limit()} allowed${count() > limit()! ? ', limit exceeded' : ''}` : ''}`}>
+        <Show when={filter.matches() && !closed()}>{cards().length} / </Show>{count()}<Show when={limit() && !closed()}><span class="db-lane-limit"> / {limit()}</span></Show>
+      </span>
+    );
+    const label = () => lane()?.label ?? '';
+    return (
+      <section class="db-lane" data-lane={p.id} classList={{
+        'is-collapsed': closed(), 'is-over': !!over() && drag()?.kind === 'card',
+        'is-lane-before': drag()?.kind === 'lane' && over()?.index === 0 && drag()?.lane !== p.id,
+        'is-lane-after': drag()?.kind === 'lane' && over()?.index === 1 && drag()?.lane !== p.id,
+      }} style={{ left: `${offsets()[position()]}px` }} aria-label={label()}>
+        <header class="db-lane-head" onPointerDown={(e) => {
+          if (!(e.target as HTMLElement).closest('button') || (e.target as HTMLElement).closest('.db-lane-grip')) {
+            startPointer(e, () => ({ kind: 'lane', lane: p.id, label: label(), keyboard: false }));
+          }
+        }}>
+          <div class="db-lane-heading">
+            <Show when={!closed() && ctl.writable()}>
+              <span class="db-lane-grip" title="Drag lane to reorder" aria-hidden="true"><Icon name="grip-vertical" size={14} /></span>
+            </Show>
+            <button ref={(el) => { part.head = el; }} type="button" class="db-lane-toggle" aria-expanded={!closed()}
+              aria-label={`${closed() ? 'Expand' : 'Collapse'} ${label()}`} onClick={() => updateList('collapsed', p.id)}>
+              <Show when={['select', 'multiselect', 'tags'].includes(groupType()) && lane()?.value !== null && !closed()}
+                fallback={<span class="db-group-label" title={label()}><Show when={lane()?.value instanceof Date} fallback={label()}>
+                  <DateText app={app} value={lane()?.value} withTime={groupType() === 'datetime'} />
+                </Show></span>}>
+                <Chip label={label()} color={tesseraOptions(ctl.view()).optionColors?.[groupId()]?.[label()] ?? tesseraOptions(ctl.view()).optionColors?.[kind().name]?.[label()] ?? hashColor(label())} />
+              </Show>
+            </button>
+            <Count />
+            <Show when={ctl.writable()}>
+              <button type="button" class="db-icon-btn db-lane-menu" aria-label={`Options for ${label()}`} aria-haspopup="menu" onClick={(e) => laneMenu(e.currentTarget, lane())}>
+                <Icon name="ellipsis" size={16} />
               </button>
             </Show>
-            <For each={infos()}>
-              {(info) => (
-                <Show when={p.lane.group?.summaries[info.index]}>
-                  <div class="db-lane-calc">
-                    <span class="db-calc-label">{info.col.label} {calcShortLabel(p.lane.group!.summaries[info.index]!.name)}</span>
-                    <span class="db-calc-value">{summaryText(p.lane.group!.summaries[info.index], info, props.app)}</span>
-                  </div>
-                </Show>
-              )}
-            </For>
           </div>
+          <Show when={!closed()}>
+            <For each={summaries()}>{(info) => (
+              <Show when={group()?.summaries[info.index]}>{(summary) => (
+                <div class="db-lane-calc">
+                  <span class="db-calc-label">{info.col.label} {calcShortLabel(summary().name)}</span>
+                  <span class="db-calc-value">{summaryText(summary(), info, app)}</span>
+                </div>
+              )}</Show>
+            )}</For>
+          </Show>
+        </header>
+        <Show when={!closed()}>
+          <LaneBody />
+          <Show when={canCross() && ctl.writable()}>
+            <button type="button" class="db-btn is-ghost db-lane-add" aria-label={`New page in ${label()}`} onClick={() => newIn(lane())}>
+              <Icon name="plus" size={14} /> New
+            </button>
+          </Show>
         </Show>
       </section>
     );
   };
 
-  return (
-    <Show
-      when={groupId()}
-      fallback={
-        <div class="db-state">
-          <Icon name="kanban" size={28} class="db-state-icon" />
-          <div class="db-state-title">Choose how to group the board</div>
-          <div class="db-state-text">A board has a column for each value of one property, such as Status.</div>
-          <div class="db-state-actions">
-            <For each={suggestions()}>
-              {(i) => (
-                <button type="button" class="db-btn" onClick={() => props.ctl.editView((v) => (v.groupBy = { property: i.col.id, direction: 'ASC' }))}>
-                  Group by {i.col.label}
-                </button>
-              )}
-            </For>
-          </div>
-          <Show when={!suggestions().length}><div class="db-state-text">Choose a property with a few shared values from the Group menu.</div></Show>
+  const BoardWindow = () => {
+    let frame = 0;
+    onMount(() => {
+      const observer = new ResizeObserver(measure);
+      observer.observe(board);
+      measure();
+      onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame); });
+    });
+    const limit = () => offsets().at(-1) ?? metrics().inset;
+    const showAdd = () => canAdd() && scrollX() + viewport().width + metrics().lane >= limit();
+    return (
+      <div ref={board} class="db-board" classList={{ 'is-embed': props.embed }}
+        tabIndex={0} role="region" aria-label="Board groups" aria-describedby={instructions}
+        onScroll={() => {
+          if (!frame) frame = requestAnimationFrame(() => { frame = 0; setScrollX(board.scrollLeft); });
+        }}
+        onKeyDown={(e) => {
+          keyboardDrop(e);
+          if (e.defaultPrevented || e.target !== board || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+          e.preventDefault();
+          board.scrollLeft = e.key === 'Home' ? 0 : e.key === 'End' ? board.scrollWidth
+            : board.scrollLeft + (e.key === 'ArrowLeft' ? -1 : 1) * board.clientWidth;
+        }}>
+        <div class="db-board-track" style={{ width: `${limit() + (canAdd() ? metrics().lane : 0) + metrics().inset}px` }}>
+          <For each={visible()}>{(key) => <Lane id={key} />}</For>
+          <Show when={showAdd()}>
+            <div class="db-board-add-lane" style={{ left: `${limit()}px` }}>
+              <Show when={adding()} fallback={
+                <button type="button" class="db-btn is-ghost" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add lane</button>
+              }>
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+                  addLane((e.currentTarget.elements.namedItem('lane') as HTMLInputElement).value);
+                }} onKeyDown={(e) => {
+                  if (e.key !== 'Escape') return;
+                  e.stopPropagation();
+                  setAdding(false);
+                  queueMicrotask(() => shell.querySelector<HTMLButtonElement>('.db-board-add-lane button')?.focus());
+                }}>
+                  <input ref={(el) => queueMicrotask(() => el.focus())} class="db-input" name="lane" aria-label="Lane name" placeholder="Lane name" required />
+                  <button type="submit" class="db-btn">Add</button>
+                </form>
+              </Show>
+            </div>
+          </Show>
+          <Show when={!visibleKeys().length}><div class="db-board-all-hidden">All lanes are hidden. Use Board options to show them.</div></Show>
         </div>
-      }
-    >
-      <LaneWindow />
+      </div>
+    );
+  };
+
+  return (
+    <Show when={groupId()} fallback={
+      <div class="db-state">
+        <Icon name="kanban" size={28} class="db-state-icon" />
+        <div class="db-state-title">Choose how to group the board</div>
+        <div class="db-state-text">Each value of the group property gets a lane.</div>
+        <div class="db-state-actions">
+          <For each={suggestions()}>{(i) => (
+            <button type="button" class="db-btn" onClick={() => ctl.editView((v) => (v.groupBy = { property: i.col.id, direction: 'ASC' }))}>
+              Group by {i.col.label}
+            </button>
+          )}</For>
+        </div>
+        <Show when={!suggestions().length}><div class="db-state-text">Choose a property from the Group menu.</div></Show>
+      </div>
+    }>
+      <div ref={shell} class="db-board-shell" classList={{ 'is-compact': compact(), 'is-moving': !!drag() }}>
+        <div id={instructions} class="db-board-sr">Press Space to pick up a card. Use the arrow keys to move it, Enter to drop or Escape to cancel.</div>
+        <div class="db-board-sr" role="status" aria-live="polite" aria-atomic="true">{announcement()}</div>
+        <div class="db-board-tools" aria-label="Board tools">
+          <button type="button" class="db-btn is-ghost db-board-options" aria-haspopup="menu" onClick={(e) => menuAt(e.currentTarget, [
+            { label: 'Manual', checked: manual(), disabled: !ctl.writable(), onClick: () => editBoard((o) => ({ ...o, sort: 'manual' })) },
+            { label: 'View sort', checked: !manual(), disabled: !ctl.writable(), onClick: () => editBoard((o) => ({ ...o, sort: 'view' })) },
+            { type: 'separator' },
+            { label: 'Comfortable cards', checked: !compact(), disabled: !ctl.writable(), onClick: () => editBoard((o) => ({ ...o, size: 'comfortable' })) },
+            { label: 'Compact cards', checked: compact(), disabled: !ctl.writable(), onClick: () => editBoard((o) => ({ ...o, size: 'compact' })) },
+            { type: 'separator' },
+            {
+              label: 'Show hidden lanes', icon: 'eye', disabled: !hidden().size || !ctl.writable(),
+              submenu: keys().filter((key) => hidden().has(key)).map((key) => ({ label: lanes().get(key)!.label, onClick: () => updateList('hidden', key) })),
+            },
+          ])} aria-label="Board options">
+            <Icon name="sliders-horizontal" size={14} /> Board options <Icon name="chevron-down" size={12} />
+          </button>
+          <BoardFilter layout={props} filter={filter} />
+          <Show when={selection().size}>
+            <button type="button" class="db-btn is-ghost db-board-selection" title="Clear card selection" onClick={() => { setSelection(new Set<string>()); anchor = undefined; }}>
+              {selection().size} selected <Icon name="x" size={12} />
+            </button>
+          </Show>
+          <Show when={progress() || filter.working()}><span class="db-board-progress" role="status">{progress() || 'Filtering cards…'}</span></Show>
+        </div>
+        <BoardWindow />
+        <Show when={drag() && !drag()?.keyboard}>
+          <div ref={(el) => { ghost = el; if (preview) el.prepend(preview); }} inert class="db-board-ghost"
+            classList={{ 'has-preview': !!preview }} aria-hidden="true">
+            <Show when={!preview}><Icon name="kanban" size={16} /><span>{drag()?.label}</span></Show>
+            <Show when={drag()?.kind === 'card' && (drag() as Extract<Drag, { kind: 'card' }>).paths.size > 1}>
+              <span class="db-board-ghost-count">{(drag() as Extract<Drag, { kind: 'card' }>).paths.size}</span>
+            </Show>
+          </div>
+        </Show>
+      </div>
     </Show>
   );
 }
