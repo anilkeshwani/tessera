@@ -4,7 +4,7 @@ import type { App } from '@/core/app';
 import { createFileManager } from '@/core/fileManager';
 import { MemoryFS } from '@/core/fs/memory';
 import { createMetadataCache } from '@/core/metadata';
-import { CANVAS_MARKER, MAX_CANVAS_BYTES, parseCanvas, parseSource } from '@/core/metadata/canvasLinks';
+import { CANVAS_MARKER, MAX_CANVAS_CHARS, parseCanvas, parseSource } from '@/core/metadata/canvasLinks';
 import { applyCanvasEdits } from '@/core/metadata/canvasRewrite';
 import type { MetadataCache } from '@/core/metadata/types';
 import { SettingsStore } from '@/core/settings';
@@ -43,7 +43,7 @@ describe('canvas link parsing', () => {
     for (const text of ['', '{', 'null', '[]', '{"nodes": 3}', '{"nodes": [null, 1, {"type": "text", "text": 5}]}']) {
       expect(parseCanvas(text).links).toEqual([]);
     }
-    const big = canvas([{ id: 'a', type: 'text', text: '[[Alpha]]' + ' '.repeat(MAX_CANVAS_BYTES) }]);
+    const big = canvas([{ id: 'a', type: 'text', text: '[[Alpha]]' + ' '.repeat(MAX_CANVAS_CHARS) }]);
     expect(parseCanvas(big).links).toEqual([]);
   });
 

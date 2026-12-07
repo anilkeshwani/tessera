@@ -3,8 +3,8 @@ import type { FileCache, LinkRef } from './types';
 
 /** Marks a text sent to the parser as canvas JSON, so the worker protocol stays a plain string list. */
 export const CANVAS_MARKER = '\u0000tessera-canvas\u0000';
-/** Canvases larger than this are indexed as having no links. */
-export const MAX_CANVAS_BYTES = 4 * 1024 * 1024;
+/** Canvases longer than this many UTF-16 units are indexed as having no links. */
+export const MAX_CANVAS_CHARS = 4 * 1024 * 1024;
 const MAX_CANVAS_NODES = 20_000;
 
 export function isCanvasPath(path: string): boolean {
@@ -22,7 +22,7 @@ function emptyCache(): FileCache {
  */
 export function parseCanvas(text: string): FileCache {
   const out = emptyCache();
-  if (text.length > MAX_CANVAS_BYTES) return out;
+  if (text.length > MAX_CANVAS_CHARS) return out;
   let data: unknown;
   try {
     data = JSON.parse(text);
