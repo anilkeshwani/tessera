@@ -70,16 +70,20 @@ Open the Board tab or change a view's layout to Board. Lanes come from the group
 - Drag a card above or below another card to place it there. On a touch screen, drag the handle in the card title. The lane scrolls at its top and bottom edges and the board scrolls at its side edges. Press Escape to cancel.
 - Cmd-click (Ctrl-click on Windows and Linux) selects individual cards. Shift-click selects a range. Drag a selected card to move the selection together in board order. On touch screens, use the selection buttons beside the titles.
 - Moving across lanes writes the target value to each note. A board grouped by folder moves the files. Formula, list and tag groups allow reordering within a lane in Manual mode.
-- **Board options** sets **Manual** order or **View sort**. Manual order starts with the view's sort. Cards added later appear after the saved order. View sort allows moves between lanes and puts the moved cards where the saved sort places them. The menu also sets the card size to comfortable or compact.
+- **Board options** sets **Manual** order or **View sort**. Manual order starts with the view's sort. Cards follow the view sort where no move sets their position. View sort allows moves between lanes and puts the moved cards where the saved sort places them. The menu also sets the card size to comfortable or compact.
 - Drag the lane grip or use **Move lane left** and **Move lane right** in the lane menu. Click the lane title to collapse it to a strip that still accepts drops. Use the lane menu to hide a lane and **Board options** to show it again.
 - Use **Add lane** at the end of the board to add a text or select value. A lane's **New** button creates a note with the lane's value and applies the database template. **Rename lane** previews how many notes in the saved view change and applies the rename in one operation.
-- Set a **Work-in-progress limit** from the lane menu. The count shows when the lane exceeds the limit. The limit uses all cards in the lane, including cards hidden by a quick filter.
+- Set a **Work-in-progress limit** from the lane menu. The lane header marks an exceeded limit. The limit includes cards hidden by a quick filter.
 - **Quick filter** matches words in the card title and text in up to two chosen properties. These temporary filters leave the saved view and its calculations intact. Clear them with the button beside **Quick filter**.
 - Cards use the configured display title and cover property. A card with an empty cover property uses the space for its title and fields. Use the edit button next to a field to open the table's property editor. Click the title to open the side peek.
 
+The board groups cards into one set of lanes. Swimlanes are not available.
+
 Press **Space** on a focused card to pick it up. Use **Up** and **Down** to choose a position in Manual mode, **Left** and **Right** to change lanes, **Enter** to drop and **Escape** to cancel. The board announces the target lane and position. **Shift-Space** extends the selection and **Cmd-Space** or **Ctrl-Space** toggles it when the operating system passes the shortcut to Tessera. With no card picked up, arrows move focus between cards. Focus the board and use **Left**, **Right**, **Home** or **End** to scroll to other lanes.
 
-The board renders lanes near the horizontal viewport and cards near each lane's scroll position. For a `.base` file, manual order lives under `tessera.board.cardOrder` in the view, so notes need no order property and Obsidian can read the shared view. Tessera stores only reordered lanes, up to 20,000 card paths and 1 MiB of serialized order data per view. An open database updates paths when files move, change names or disappear. Reopening a database tab follows renames recorded during the vault session and clears paths that no longer exist. Inline code blocks keep edits while the block stays open.
+The board renders lanes near the horizontal viewport and cards near each lane's scroll position. In a `.base` file, `tessera.board.cardOrder` stores moved cards and their neighbors. Each view can record up to 512 path references or 64 KiB of move data. Existing full lane orders remain readable. Tabs and file embeds follow path changes during the vault session and save order cleanup on the next view edit. Opening a board leaves the database file untouched.
+
+For an inline `base` code block, edit Board options in the source YAML. Cards and their note properties remain editable. Use a `.base` file or embed a `.base` file to reorder cards, move them across lanes or change lane settings from the board.
 
 ### Calendar
 
@@ -89,7 +93,7 @@ Add a Calendar view with the plus button beside the view tabs or choose Calendar
 
 Use the arrows and **Today** to move through periods, or click the period title to pick a month and year. The view remembers its period and mode. When the calendar grid has focus, use arrow keys to move by day and Page Up or Page Down to change periods. T goes to today. M, W, D and A switch modes. Enter opens the focused entry, or the first entry on the focused day. Double-click a day or press N to create a note with the database's template and the selected date.
 
-Drag an entry to reschedule it, or drag either edge of a multi-day bar to resize the span. Entries in **No date** gain a date when you drop them on a day. On the Week or Day time grid, vertical moves and bottom-edge resizes snap to 15 minutes. A date-only value stays on its written day. A date and time shows in local time and retains its local clock time when you move it between days on the month grid. File times and formulas are read-only.
+Drag an entry to reschedule it, or drag either edge of a multi-day bar to resize the span. Entries in **No date** gain a date when you drop them on a day. On the Week or Day time grid, vertical moves and bottom-edge resizes snap to 15 minutes. Resizing preserves date-only values and the format of timestamps. Moving a span shifts both ends by the same number of local days and minutes. A drop that would cross the other edge or land at a time skipped by a clock change leaves the dates unchanged. File times, formulas and lists of dates are read-only when dragging.
 
 ### Undo cell edits
 

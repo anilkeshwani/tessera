@@ -94,8 +94,51 @@ describe('database calendar entries', () => {
       start: { key: 'from', raw: '2026-03-08T09:00', timed: true },
       end: { key: 'to', raw: undefined, timed: false, writable: true },
     })).toEqual({ to: '2026-03-08T09:45' });
-    expect(moveDate(null, { day: next, minute: 150 }, true)).toBe('2026-03-08T03:30');
+    expect(() => moveDate(null, { day: next, minute: 150 }, true)).toThrow(/does not exist/);
     expect(dayKey(dayFromDate(new Date(2026, 2, 8, 12)))).toBe('2026-03-08');
+  });
+
+  it('checks both month resize grips using the exact seconds and format that get written', () => {
+    vi.stubEnv('TZ', 'UTC');
+    const start = { key: 'from', raw: '2026-05-05 14:00:00.12345Z', timed: true };
+    const end = { key: 'to', raw: '2026-05-07T10:00:02.34Z', timed: true, writable: true };
+    const entry = calendarEntry('Garden tour', 0, start.raw, end.raw);
+    const finish = (action: 'start' | 'end', day: number) => editCalendarEntry(entry, action, { day, minute: undefined }, { start, end });
+    expect(finish('end', entry.start!.day)).toEqual({});
+    expect(finish('start', entry.end!.day)).toEqual({});
+    expect(finish('start', entry.start!.day + 1)).toEqual({ from: '2026-05-06 14:00:00.12345Z' });
+    expect(finish('end', entry.end!.day - 1)).toEqual({ to: '2026-05-06T10:00:02.34Z' });
+
+    const sameMinute = calendarEntry('Garden tour', 0, start.raw, '2026-05-07T14:00:00.890Z');
+    expect(editCalendarEntry(sameMinute, 'end', { day: sameMinute.start!.day, minute: undefined }, {
+      start, end: { ...end, raw: '2026-05-07T14:00:00.890Z' },
+    })).toEqual({ to: '2026-05-05T14:00:00.890Z' });
+  });
+
+  it('shifts a timed span by the same wall time across the spring clock change', () => {
+    vi.stubEnv('TZ', 'Europe/Berlin');
+    const start = { key: 'from', raw: '2026-03-21T22:00', timed: true };
+    const end = { key: 'to', raw: '2026-03-22T06:00', timed: true, writable: true };
+    const entry = calendarEntry('Overnight shift', 0, start.raw, end.raw);
+    expect(editCalendarEntry(entry, 'move', { day: dayOf(2026, 2, 28), minute: 22 * 60 }, { start, end }))
+      .toEqual({ from: '2026-03-28T22:00', to: '2026-03-29T06:00' });
+    expect(editCalendarEntry(entry, 'move', { day: dayOf(2026, 2, 28), minute: 23 * 60 }, { start, end }))
+      .toEqual({ from: '2026-03-28T23:00', to: '2026-03-29T07:00' });
+    expect(() => editCalendarEntry(entry, 'move', { day: dayOf(2026, 2, 29), minute: 150 }, { start, end }))
+      .toThrow(/does not exist/);
+  });
+
+  it('keeps a date-only end and refuses to replace a list or move a read-only span', () => {
+    const start = { key: 'from', raw: '2026-05-05T14:00', timed: true };
+    const end = { key: 'to', raw: '2026-05-07', timed: false, writable: true };
+    const entry = calendarEntry('Garden tour', 0, start.raw, end.raw);
+    const target = { day: entry.end!.day + 1, minute: 9 * 60 };
+    expect(editCalendarEntry(entry, 'end', target, { start, end })).toEqual({ to: '2026-05-08' });
+    expect(editCalendarEntry(entry, 'move', target, { start, end: { ...end, writable: false } })).toEqual({});
+    const list = [start.raw, '2026-05-06T14:00'];
+    expect(moveDate(null, { day: target.day, minute: 9 * 60 }, true, '2026-05-07T09:00.1Z')).toBe('2026-05-08T09:00');
+    expect(calendarEntry('Garden tour', 0, list, null).start).toBeNull();
+    expect(editCalendarEntry(entry, 'move', target, { start: { ...start, raw: list }, end })).toEqual({});
   });
 
   it('round trips calendar options, other custom layouts and unknown keys', () => {

@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
+import { parseIsoDate } from '@/editor/properties/dateFormat';
 import { Icon } from '@/ui/primitives';
 import { CardCover } from './CardsLayout';
 import { CellValue, fileTitle } from './cell';
@@ -15,6 +16,8 @@ export function BoardCardValue(p: { layout: LayoutProps; row: ResultRow; info: C
   return <CellValue value={p.value} app={p.layout.app} sourcePath={p.layout.sourcePath} rowPath={p.row.path}
     peek={p.layout.peek} type={p.info.type} numberFormat={p.info.numberFormat} color={p.info.color} />;
 }
+
+const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 
 export function BoardCard(p: {
   layout: LayoutProps;
@@ -36,6 +39,8 @@ export function BoardCard(p: {
   const Field = (f: { info: ColumnInfo }) => {
     let anchor!: HTMLButtonElement;
     const { col, type, index } = f.info;
+    const value = () => p.row.cells[index];
+    const short = () => type === 'date' ? parseIsoDate(value()) : null;
     const editable = () => ctl.writable() && isEditable(col, p.row, type);
     const start = () => {
       if (type !== 'checkbox') {
@@ -46,12 +51,14 @@ export function BoardCard(p: {
         .catch((e: Error) => app.ui.notice(`Could not save "${col.label}": ${e.message}`, { kind: 'error' }));
     };
     return (
-      <div class="db-board-field">
-        <span class="db-board-field-label" title={col.label}>{col.label}</span>
+      <div class="db-board-field" title={col.label}>
+        <Show when={type === 'checkbox' || type === 'number'}><span class="db-board-field-prefix">{col.label}</span></Show>
         <div class="db-board-field-value" classList={{ 'is-editing': editing() === col.id }}>
           <Show when={editing() === col.id} fallback={
             <Show when={p.row.cells[index] !== null && p.row.cells[index] !== undefined && p.row.cells[index] !== ''} fallback={<span class="db-board-field-empty">Empty</span>}>
-              <BoardCardValue layout={p.layout} row={p.row} info={f.info} value={p.row.cells[index]} />
+              <Show when={short()} fallback={<BoardCardValue layout={p.layout} row={p.row} info={f.info} value={value()} />}>
+                {(date) => <span class="db-board-field-date">{shortDate.format(date())}</span>}
+              </Show>
             </Show>
           }>
             <CellEditor app={app} ctl={ctl} row={p.row} column={col} type={type} anchor={anchor} onDone={() => {
@@ -70,7 +77,7 @@ export function BoardCard(p: {
   };
   return (
     <article class="db-card db-board-card-content" classList={{ 'is-peeked': p.layout.peeked?.() === p.row.path, 'is-selected': p.selected }}
-      tabIndex={0} aria-label={title()} aria-describedby={p.instructions} aria-keyshortcuts={p.canLift ? 'Space' : undefined} data-board-card={p.row.path}
+      tabIndex={0} aria-label={title()} aria-describedby={p.canLift ? p.instructions : undefined} aria-keyshortcuts={p.canLift ? 'Space' : undefined} data-board-card={p.row.path}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('button:not(.db-board-grip), a, input')) return;
         if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.db-board-grip')) return;
@@ -115,7 +122,7 @@ export function BoardCard(p: {
             </button>
           </Show>
         </div>
-        <For each={p.infos}>{(info) => <Field info={info} />}</For>
+        <Show when={p.infos.length}><div class="db-board-fields"><For each={p.infos}>{(info) => <Field info={info} />}</For></div></Show>
       </div>
     </article>
   );

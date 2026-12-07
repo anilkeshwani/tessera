@@ -60,14 +60,22 @@ test('follows ordered paths across rename, move and deletion', async ({ app: pag
   await drag(page, card(page, 'Bike repair day').locator('.db-card-title'), card(page, 'Mural'), { x: 0.5, y: 0.9 });
   await expect(laneCards(page, 'Done')).toHaveText(['Mural', 'Bike repair day']);
   await expect.poll(() => read(page, path)).toContain('cardOrder:');
+  const original = await read(page, path);
   await openFile(page, 'Tracker/Seed swap.md');
   await page.evaluate(() => window.__tessera!.files.rename('Tracker/Mural.md', 'Tracker/Archive/Zine.md'));
   await openFile(page, path);
   await page.locator('.db-tab').filter({ hasText: 'Board' }).click();
   await expect(laneCards(page, 'Done')).toHaveText(['Zine', 'Bike repair day']);
+  await page.waitForTimeout(450);
+  expect(await read(page, path)).toBe(original);
+  await lane(page, 'Done').getByRole('button', { name: 'Collapse Done' }).click();
   await expect.poll(() => read(page, path)).toContain('Tracker/Archive/Zine.md');
+  await lane(page, 'Done').getByRole('button', { name: 'Expand Done' }).click();
+  await expect.poll(() => read(page, path)).toContain('collapsed: []');
   await page.evaluate(() => window.__tessera!.vault.delete('Tracker/Archive/Zine.md', 'permanent'));
   await expect(laneCards(page, 'Done')).toHaveText(['Bike repair day']);
+  await expect.poll(() => read(page, path)).toContain('Tracker/Archive/Zine.md');
+  await lane(page, 'Done').getByRole('button', { name: 'Collapse Done' }).click();
   await expect.poll(() => read(page, path)).not.toContain('Tracker/Archive/Zine.md');
 });
 
@@ -177,10 +185,16 @@ test('persists a work-in-progress limit and previews a lane rename', async ({ ap
   await menu(page, 'Work-in-progress limit').click();
   await page.getByRole('dialog').getByRole('textbox').fill('1');
   await page.getByRole('button', { name: 'Save limit' }).click();
-  await expect(lane(page, 'Done').locator('.db-lane-count')).toHaveClass(/is-exceeded/);
+  await expect(lane(page, 'Done').locator('.db-lane-limit')).toHaveClass(/is-exceeded/);
   await expect.poll(() => read(page, path)).toContain('limits:');
   await reloadBoard(page);
-  await expect(lane(page, 'Done').locator('.db-lane-count')).toHaveText('2 / 1');
+  await expect(lane(page, 'Done').locator('.db-lane-counts')).toHaveAttribute('title', '2 cards, limit 1, limit exceeded');
+  await page.getByRole('button', { name: 'Quick filter' }).click();
+  await page.getByRole('textbox', { name: 'Card title' }).fill('Mural');
+  await expect(lane(page, 'Done').locator('.db-lane-count')).toContainText('1 of 2');
+  await expect(lane(page, 'Done').locator('.db-lane-limit')).toContainText('Limit 1');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Clear quick filters' }).click();
   await laneOptions(page, 'Done').click();
   await menu(page, 'Rename lane').click();
   await page.getByRole('dialog').getByRole('textbox').fill('Shipped');
@@ -188,7 +202,7 @@ test('persists a work-in-progress limit and previews a lane rename', async ({ ap
   await expect(page.getByRole('dialog')).toContainText('changes in 2 notes');
   await page.getByRole('button', { name: 'Rename lane' }).click();
   await expect(laneCards(page, 'Shipped')).toHaveText(['Bike repair day', 'Mural']);
-  await expect(lane(page, 'Shipped').locator('.db-lane-count')).toHaveClass(/is-exceeded/);
+  await expect(lane(page, 'Shipped').locator('.db-lane-limit')).toHaveClass(/is-exceeded/);
   expect(await read(page, 'Tracker/Mural.md')).toContain('status: Shipped');
 });
 
@@ -211,12 +225,139 @@ test('edits properties on a card and creates a card from the view template', asy
   expect(await read(page, 'Tracker/Untitled.md')).toContain('status: Blocked');
 });
 
+test('drops into None and refuses a note changed after pickup', async ({ app: page }) => {
+  await board(page);
+  await page.evaluate(() => window.__tessera!.workspace.toggleSidebar('left', false));
+  const mural = 'Tracker/Mural.md';
+  await drag(page, card(page, 'Mural').locator('.db-card-title'), lane(page, 'None'), { x: 0.5, y: 0.4 });
+  await expect(laneCards(page, 'None')).toHaveText(['Mural']);
+  expect(await read(page, mural)).not.toContain('status:');
+  await card(page, 'Mural').focus();
+  await page.keyboard.press('Control+z');
+  await expect(laneCards(page, 'Done')).toHaveText(['Bike repair day', 'Mural']);
+  await drag(page, card(page, 'Mural').locator('.db-card-title'), lane(page, 'Blocked'), { x: 0.5, y: 0.6 }, async () => {
+    const changed = (await read(page, mural)).replace('status: Done', 'status: In progress');
+    await page.evaluate(([path, text]) => window.__tessera!.vault.modify(path, text), [mural, changed]);
+  });
+  await expect(page.getByText('A page changed before it could be edited', { exact: true }).first()).toBeVisible();
+  expect(await read(page, mural)).toContain('status: In progress');
+});
+
+test('cancels pointer and keyboard pickup when the window or board loses focus', async ({ app: page }) => {
+  await board(page);
+  const original = await read(page, path);
+  const moving = page.locator('.db-board-shell');
+  const pickup = () => drag(page, card(page, 'Mural').locator('.db-card-title'), lane(page, 'Blocked'), { x: 0.5, y: 0.6 }, async () => {
+    await expect(moving).toHaveClass(/is-moving/);
+    await expect(lane(page, 'Blocked').locator('.db-lane-insertion')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(moving).not.toHaveClass(/is-moving/);
+  });
+  await pickup();
+  await drag(page, card(page, 'Mural').locator('.db-card-title'), lane(page, 'Blocked'), { x: 0.5, y: 0.6 }, async () => {
+    await expect(moving).toHaveClass(/is-moving/);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(moving).not.toHaveClass(/is-moving/);
+  });
+  await card(page, 'Mural').focus();
+  await page.keyboard.press('Space');
+  await expect(moving).toHaveClass(/is-moving/);
+  await page.getByRole('button', { name: 'Quick filter', exact: true }).focus();
+  await expect(moving).not.toHaveClass(/is-moving/);
+  await card(page, 'Mural').focus();
+  await page.keyboard.press('Space');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(moving).not.toHaveClass(/is-moving/);
+  await expect(laneCards(page, 'Done')).toHaveText(['Bike repair day', 'Mural']);
+  expect(await read(page, path)).toBe(original);
+});
+
+test('checks folder move collisions and undoes a folder drop', async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page);
+  await seed(page, {
+    'Folders/Incoming/Sample.md': '# Incoming design',
+    'Folders/Review/Sample.md': '# Existing design',
+    'Folders/Review/Review.md': '# Review',
+    'Folders.base': `filters: { and: ['file.inFolder("Folders")', 'file.ext == "md"'] }
+views: [{ type: kanban, name: Folders, groupBy: { property: file.folder }, order: [file.name] }]
+`,
+  });
+  await openFile(page, 'Folders.base');
+  const source = page.locator('[data-board-card="Folders/Incoming/Sample.md"] .db-card-title');
+  const destination = lane(page, 'Folders/Review');
+  await expect(source).toBeVisible();
+  await drag(page, source, destination, { x: 0.5, y: 0.55 });
+  await expect(page.getByText(/destination already exists/).first()).toBeVisible();
+  expect(await read(page, 'Folders/Review/Sample.md')).toBe('# Existing design');
+  expect(await read(page, 'Folders/Incoming/Sample.md')).toBe('# Incoming design');
+  await page.evaluate(() => window.__tessera!.vault.delete('Folders/Review/Sample.md', 'permanent'));
+  await expect(destination.locator('[data-board-card="Folders/Review/Sample.md"]')).toHaveCount(0);
+  await drag(page, source, destination, { x: 0.5, y: 0.55 });
+  await expect.poll(() => read(page, 'Folders/Review/Sample.md').catch(() => '')).toBe('# Incoming design');
+  await page.locator('.db-board').focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => read(page, 'Folders/Incoming/Sample.md').catch(() => '')).toBe('# Incoming design');
+  await expect(destination.locator('[data-board-card="Folders/Review/Sample.md"]')).toHaveCount(0);
+});
+
+test('shares renamed order with a file embed and disables saved board edits in a code block', async ({ app: page }) => {
+  await board(page);
+  const embedded = 'Tracker/Embedded.md';
+  const block = `# Embedded boards
+
+![[Tracker.base#Board]]
+
+\`\`\`base
+filters: { and: ['file.inFolder("Tracker")', 'file.ext == "md"'] }
+views: [{ type: kanban, name: Inline, groupBy: { property: note.status }, order: [file.name] }]
+\`\`\`
+`;
+  await seed(page, { [embedded]: block });
+  await card(page, 'Mural').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => read(page, path)).toContain('cardOrder:');
+  await page.evaluate(() => window.__tessera!.files.rename('Tracker/Mural.md', 'Tracker/Zine.md'));
+  await expect(laneCards(page, 'Done')).toHaveText(['Zine', 'Bike repair day']);
+  await page.locator('.db-board').focus();
+  await page.keyboard.press('Control+z');
+  await expect(laneCards(page, 'Done')).toHaveText(['Bike repair day', 'Zine']);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(laneCards(page, 'Done')).toHaveText(['Zine', 'Bike repair day']);
+  await page.evaluate((path) => window.__tessera!.workspace.openFile(path, { state: { mode: 'reading' } }), embedded);
+  const file = page.locator('.md-embed-base > .db-root:visible').first();
+  const inline = page.locator('.bs-codeblock > .db-root:visible').first();
+  await expect(file.locator('[data-lane="value:Done"] .bs-filename')).toHaveText(['Zine', 'Bike repair day']);
+  await expect(inline.getByRole('button', { name: 'Board options' })).toBeDisabled();
+  await expect(inline.getByRole('button', { name: 'Collapse Done' })).toBeDisabled();
+  await expect(inline.getByRole('button', { name: 'Move Zine' })).toHaveCount(0);
+  await file.getByRole('button', { name: 'Collapse Done' }).click();
+  await expect.poll(() => read(page, path)).toContain('collapsed:');
+  expect(await read(page, embedded)).toBe(block);
+});
+
 test('reviews Mosaic and the other built-in themes in light and dark', async ({ app: page }, info) => {
   await board(page);
   await addImage(page, 'Tracker/garden.png');
+  const tasks = Object.fromEntries(Array.from({ length: 30 }, (_, i) => {
+    const titles = [
+      'Rewrite the onboarding checklist for weekend volunteers', 'Send the planting guide',
+      'Book the library meeting room', 'Confirm bike workshop dates', 'Put up signs at the tool library',
+      'Review the accessibility checklist', 'Ask printers for estimates', 'Finish the summer newsletter',
+    ];
+    const label = i < 14 ? 'Done' : i < 20 ? 'Blocked' : i < 25 ? 'In progress' : 'Planned';
+    const name = `${titles[i % titles.length]}${i >= titles.length ? ` ${i + 1}` : ''}`;
+    return [`Tracker/${name}.md`, `---\nstatus: ${label}\ndue: 2026-12-0${i % 5 + 1}\ntags: [studio]\nowner: "[[Ada]]"\n---\n# ${name}\n`];
+  }));
   await seed(page, {
+    ...tasks,
     'Tracker/Rooftop garden.md': (await read(page, 'Tracker/Rooftop garden.md')).replace('status: In progress', 'status: In progress\ncover: "[[garden.png]]"'),
-    [path]: (await read(page, path)).replace('      - owner\n  - type: cards', '      - owner\n    image: cover\n    summaries:\n      impact: Filled\n  - type: cards'),
+    [path]: (await read(page, path)).replace(
+      '      - impact\n      - due\n      - owner\n  - type: cards',
+      '      - tags\n      - due\n      - owner\n    image: cover\n    tessera:\n      board:\n        laneOrder: ["value:Done", "value:In progress", "value:Blocked", "value:Planned", "empty"]\n        limits: { "value:Done": 3 }\n  - type: cards',
+    ),
   });
   await expect(card(page, 'Rooftop garden').locator('img')).toBeVisible();
   for (const skin of ['builtin:mosaic', '', 'builtin:editorial', 'builtin:instrument']) {
@@ -225,10 +366,28 @@ test('reviews Mosaic and the other built-in themes in light and dark', async ({ 
       for (const [width, height] of [[1440, 900], [900, 700]]) {
         await page.setViewportSize({ width, height });
         await expect(page.locator('.db-board')).toBeVisible();
+        if (width === 1440) {
+          const complete = await lane(page, 'Done').locator('.db-lane-body').evaluate((el) => {
+            const bottom = el.getBoundingClientRect().bottom;
+            return Array.from(el.querySelectorAll('.db-card')).filter((card) => card.getBoundingClientRect().bottom <= bottom).length;
+          });
+          expect(complete).toBeGreaterThanOrEqual(7);
+        }
         const clipped = await page.locator('.db-card:visible').evaluateAll((cards) => cards.some((el) => el.scrollHeight > el.clientHeight + 2));
         expect(clipped, `${skin || 'plain'} ${mode} ${width}`).toBe(false);
-        if (skin === 'builtin:mosaic') await page.screenshot({ path: info.outputPath(`board-mosaic-${mode}-${width}x${height}.png`) });
+        if (skin === 'builtin:mosaic') await page.screenshot({ path: info.outputPath(`board-mosaic-${mode}-${width}x${height}.png`), animations: 'disabled' });
       }
     }
   }
+  const scroller = page.getByRole('region', { name: 'Board groups' });
+  await setTheme(page, 'builtin:mosaic', 'light');
+  await expect(scroller.locator('..')).toHaveClass(/has-right-overflow/);
+  await lane(page, 'Done').getByRole('button', { name: 'Collapse Done' }).click();
+  expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(0);
+  await page.getByRole('button', { name: 'Quick filter' }).click();
+  await page.getByRole('textbox', { name: 'Card title' }).fill('garden');
+  await expect(lane(page, 'Done').locator('.db-lane-count')).toContainText('0 of 16');
+  expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.screenshot({ path: info.outputPath('board-mosaic-light-filtered-collapsed.png'), animations: 'disabled' });
 });

@@ -34,6 +34,7 @@ export interface HeaderProps {
   newPage: (where: 'peek' | 'tab') => void;
   /** Request from a column menu to filter by a property; the header adds the rule and opens its editor. */
   filterRequest: () => { id: string; n: number } | null;
+  boardToolbar: (element: HTMLElement) => void;
 }
 
 /** Title, view tabs, toolbar and the row of filter and sort pills. */
@@ -455,6 +456,7 @@ export function DatabaseHeader(props: HeaderProps) {
               </label>
               </Popover>
             </Show>
+            <Show when={layoutOf(view()) === 'kanban'}><div class="db-board-toolbar" ref={props.boardToolbar} /></Show>
             <div class="db-new-split">
               <button type="button" class="db-new-main" aria-label="New page" onClick={() => props.newPage('peek')}>
                 <Icon name="plus" size={14} strokeWidth={2.25} />

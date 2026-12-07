@@ -99,7 +99,7 @@ function More(p: { view: CalendarViewProps; day: number; count: number }) {
   );
 }
 
-function CalendarBars(p: { view: CalendarViewProps; days: number[]; lists: Entry[][]; firstTrack: number; lanes: number; month?: boolean }) {
+function CalendarBars(p: { view: CalendarViewProps; days: number[]; lists: Entry[][]; firstTrack: number; lanes: number; month?: boolean; cellWidth?: number; unit?: number }) {
   const positions = createMemo(() => weekBars(p.days, p.lists, p.lanes, p.view.compare));
   return (
     <>
@@ -107,7 +107,7 @@ function CalendarBars(p: { view: CalendarViewProps; days: number[]; lists: Entry
         const continued = entry.start!.day < p.days[first];
         const endsLater = entry.last > p.days[last];
         return <CalendarEntry actions={p.view.actions} entry={entry} day={p.days[first]}
-          time={p.month} continued={continued} endsLater={endsLater}
+          month={p.month} time={p.month && (p.cellWidth ?? 0) * (last - first + 1) >= (p.unit ?? 8) * 15} continued={continued} endsLater={endsLater}
           startEdge={!continued && entry.last > entry.start!.day} endEdge={!endsLater && entry.last > entry.start!.day}
           style={{ 'grid-column': `${p.firstTrack + first} / ${p.firstTrack + last + 1}`, 'grid-row': p.month ? lane + 2 : lane + 1 }} />;
       }}</For>
@@ -133,6 +133,7 @@ export function CalendarMonth(v: CalendarViewProps) {
     return weeks().slice(Math.max(0, start - 1), Math.max(1, end + 1));
   });
   const headings = createMemo(() => weeks()[0].days.filter(({ day }) => v.included(day)));
+  const cellWidth = createMemo(() => (viewport.box().width - (v.weekNumbers ? viewport.unit() * 3 : 0)) / headings().length);
   useDayFocus(v.focusRequest, viewport.el, (day) => {
     const i = Math.floor((day - weeks()[0].start) / 7);
     if (i >= 0 && i < weeks().length) viewport.reveal(i * rowHeight(), rowHeight());
@@ -168,7 +169,7 @@ export function CalendarMonth(v: CalendarViewProps) {
                     <DayButton view={v} day={day} />
                   </div>
                 )}</For>
-                <CalendarBars view={v} days={days()} lists={lists()} firstTrack={v.weekNumbers ? 2 : 1} lanes={lanes()} month />
+                <CalendarBars view={v} days={days()} lists={lists()} firstTrack={v.weekNumbers ? 2 : 1} lanes={lanes()} month cellWidth={cellWidth()} unit={viewport.unit()} />
               </section>
             );
           }}</For>
@@ -199,20 +200,21 @@ export function CalendarHours(v: CalendarViewProps) {
 
   return (
     <div ref={root} class="db-cal-hours" style={{ '--cal-days': days().length, '--cal-timeline-height': `${height()}px` }}>
-      <div class="db-cal-time-head db-cal-time-grid">
+      <Show when={v.mode === 'week'}><div class="db-cal-time-head db-cal-time-grid">
         <div class="db-cal-time-label">
           <Show when={v.weekNumbers}><span title="Week number">Wk {v.names.number(weekNumber(v.anchor, v.weekSystem).week)}</span></Show>
         </div>
         <For each={days()}>{(day) => (
           <div class="db-cal-time-heading" classList={{ 'is-today': day === v.today, 'is-focused': day === v.focused() }}
             data-calendar-drop={day} data-calendar-date={dayKey(day)} onDblClick={(e) => { if (e.target === e.currentTarget) v.create(day); }}>
-            <DayButton view={v} day={day} label={v.mode === 'day' ? v.names.dayHeading(day) :
-              `${v.names.weekdays[(weekday(day) - v.weekSystem.firstDay + 7) % 7].short} ${v.names.dayNumber(day)}`} />
+            <DayButton view={v} day={day} label={`${v.names.weekdays[(weekday(day) - v.weekSystem.firstDay + 7) % 7].short} ${v.names.dayNumber(day)}`} />
           </div>
         )}</For>
-      </div>
+      </div></Show>
       <div class="db-cal-all-day db-cal-time-grid" style={{ '--cal-all-day-lanes': allDayLanes() }}>
-        <div class="db-cal-time-label" style={{ 'grid-row': '1 / -1' }}>All day</div>
+        <div class="db-cal-time-label" style={{ 'grid-row': '1 / -1' }} data-calendar-date={v.mode === 'day' ? dayKey(v.anchor) : undefined}>
+          <Show when={v.mode === 'day'} fallback="All day"><DayButton view={v} day={v.anchor} label="All day" /></Show>
+        </div>
         <For each={days()}>{(day, i) => (
           <div class="db-cal-all-day-cell" style={{ 'grid-column': i() + 2, 'grid-row': '1 / -1' }}
             data-calendar-drop={day} onClick={() => v.actions.focusDay(day)} onDblClick={() => v.create(day)} />
@@ -223,7 +225,7 @@ export function CalendarHours(v: CalendarViewProps) {
         <div class="db-cal-timeline db-cal-time-grid">
           <div class="db-cal-hour-labels">
             <For each={shownHours()}>{(hour) => (
-              <span style={{ top: `${hour * hours()}px` }}>{v.actions.time(hour * 60)}</span>
+              <span style={{ top: `${hour * hours()}px` }}>{v.actions.hour(hour)}</span>
             )}</For>
           </div>
           <For each={days()}>{(day) => {
@@ -249,7 +251,7 @@ export function CalendarHours(v: CalendarViewProps) {
                 <For each={shownHours()}>{(hour) => <div class="db-cal-hour-line" style={{ top: `${hour * hours()}px` }} />}</For>
                 <For each={shown()}>{(block) => {
                   const n = () => Math.min(block.columns, columns());
-                  return <CalendarEntry actions={v.actions} entry={block.entry} day={day} time vertical
+                  return <CalendarEntry actions={v.actions} entry={block.entry} day={day} time vertical overlap={block.columns > 1}
                     endEdge={block.entry.last === day} continued={block.entry.start!.day < day} endsLater={block.entry.last > day}
                     style={{
                       top: `${block.start / 60 * hours()}px`,
@@ -276,11 +278,11 @@ export function CalendarHours(v: CalendarViewProps) {
 type VirtualRows = { count: number; render: (index: number) => JSX.Element };
 
 function CalendarRows(p: {
-  rows: VirtualRows; class?: string; label: string;
+  rows: VirtualRows; class?: string; label: string; dense?: boolean;
   focusRequest?: CalendarViewProps['focusRequest']; dayIndex?: (day: number) => number;
 }) {
   const viewport = createViewport();
-  const rowHeight = () => viewport.unit() * 5;
+  const rowHeight = () => viewport.unit() * (p.dense ? 4 : 5);
   const visible = createMemo(() => {
     const from = Math.max(0, Math.min(p.rows.count - 1, Math.floor(viewport.box().top / rowHeight()) - 2));
     const to = Math.min(p.rows.count, Math.ceil((viewport.box().top + viewport.box().height) / rowHeight()) + 2);
@@ -347,17 +349,17 @@ export function CalendarAgenda(p: CalendarViewProps & { days: number[] }) {
     render: (i: number) => {
       const row = createMemo(() => rowFor(i));
       return <Show when={row()}>{(r) => (
-        <Show when={r().entry} keyed fallback={
+        <Show when={r().entry} fallback={
           <div class="db-cal-agenda-heading" data-calendar-drop={r().day} data-calendar-date={dayKey(r().day)}
             data-today={r().day === p.today} onDblClick={(e) => { if (e.target === e.currentTarget) p.create(r().day); }}>
             <DayButton view={p} day={r().day} label={p.names.dayHeading(r().day)} />
           </div>
         }>
-          {(entry) => <CalendarEntry actions={p.actions} entry={entry} day={r().day} time />}
+          {(entry) => <CalendarEntry actions={p.actions} entry={entry()} day={r().day} time agenda /> }
         </Show>
       )}</Show>;
     },
   };
-  return <CalendarRows rows={rows} class="db-cal-agenda" label="Agenda" focusRequest={p.focusRequest}
+  return <CalendarRows rows={rows} class="db-cal-agenda" label="Agenda" dense focusRequest={p.focusRequest}
     dayIndex={(day) => groups().days.find((g) => g.day === day)?.start ?? -1} />;
 }

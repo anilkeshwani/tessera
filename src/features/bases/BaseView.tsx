@@ -101,6 +101,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
     const leaf = placement().leaf;
     if (props.embed && leaf && leaf.peekFile() === peek()) leaf.setPeekFile(null);
   });
+  const [boardToolbar, setBoardToolbar] = createSignal<HTMLElement>();
   const [search, setSearchRaw] = createSignal('');
   const [query, setQuery] = createSignal('');
   const [filterRequest, setFilterRequest] = createSignal<{ id: string; n: number } | null>(null);
@@ -128,6 +129,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
     return r ? searchResult(r, query()) : null;
   });
   const hasViewFilters = () => ctl.view()?.filters !== undefined;
+  const hasFilters = () => hasViewFilters() || ctl.def().filters !== undefined;
 
   const newPage = async (extra?: Record<string, unknown>, where: 'peek' | 'tab' = 'peek', folder?: string) => {
     const path = await ctl.createNote(extra, folder);
@@ -165,9 +167,9 @@ export function BaseSurface(props: BaseSurfaceProps) {
         }
       >
         <Icon name="database" size={26} class="db-state-icon" />
-        <div class="db-state-title">{hasViewFilters() ? 'No pages match the filters of this view' : 'No pages yet'}</div>
+        <div class="db-state-title">{hasFilters() ? 'No pages match the filters of this view' : 'No pages yet'}</div>
         <div class="db-state-text">
-          {hasViewFilters() ? 'Change a filter, or add a page that fits them.' : 'Pages are notes whose properties fill the columns. Add one, or narrow which notes appear with a filter.'}
+          {hasFilters() ? 'Change a filter or add a page that matches.' : 'Pages are notes whose properties fill the columns. Add one, or narrow which notes appear with a filter.'}
         </div>
         <Show when={ctl.writable()}>
           <div class="db-state-actions">
@@ -221,6 +223,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
           setSearch={setSearch}
           newPage={(where) => void newPage(undefined, where)}
           filterRequest={filterRequest}
+          boardToolbar={setBoardToolbar}
         />
         <Show when={ctl.def().errors.length > 0}>
           <div class="db-banner" role="status" title={ctl.def().errors.join('\n')}>
@@ -258,7 +261,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
                 </Match>
                 <Match when={layout() === 'calendar'}>
                   <Show when={ctl.viewIndex() + 1} keyed>
-                    {(_view) => <CalendarLayout {...layoutProps(result())} />}
+                    {(_view) => <CalendarLayout {...layoutProps(result())} emptyState={EmptyState} />}
                   </Show>
                 </Match>
                 <Match when={result().rows.length === 0 && layout() !== 'kanban'}>
@@ -272,7 +275,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
                 </Match>
                 <Match when={layout() === 'kanban'}>
                   <Show when={ctl.viewIndex() + 1} keyed>
-                    {(_view) => <BoardLayout {...layoutProps(result())} />}
+                    {(_view) => <BoardLayout {...layoutProps(result())} toolbar={boardToolbar} emptyState={EmptyState} />}
                   </Show>
                 </Match>
               </Switch>
@@ -312,7 +315,7 @@ export function BaseSurface(props: BaseSurfaceProps) {
 }
 
 /** The workspace view for `.base` files. Reads the path from the leaf, so a rename is followed. */
-export function BaseView(props: ViewProps & { app: App; resolveBoardPath?: (path: string) => string | null }) {
+export function BaseView(props: ViewProps & { app: App }) {
   const path = () => props.leaf.viewState().file ?? '';
   const initial = props.leaf.viewState().state?.view;
   const ctl = createBaseController({
@@ -320,7 +323,6 @@ export function BaseView(props: ViewProps & { app: App; resolveBoardPath?: (path
     path,
     thisPath: () => path(),
     initialView: typeof initial === 'string' ? initial : null,
-    resolveBoardPath: props.resolveBoardPath,
   });
   return <BaseSurface app={props.app} ctl={ctl} sourcePath={path()} leaf={props.leaf} onViewChange={(name) => props.leaf.patchState({ view: name })} />;
 }

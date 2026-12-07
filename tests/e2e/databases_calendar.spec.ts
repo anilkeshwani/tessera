@@ -217,11 +217,138 @@ test('schedules entries in every layout and preserves calendar view options', as
   await expect.poll(() => read(page, 'Layout picker.base')).toContain('type: calendar');
 });
 
+test('refuses crossed month grips and restores both endpoints in one undo', async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-05-06T12:00:00Z'));
+  await boot(page);
+  const session = 'Tour.md';
+  const before = '---\nstart: "2026-05-05T14:00:00.123"\nend: "2026-05-07T10:00:00.45"\n---\n# Tour\n';
+  await seed(page, {
+    [session]: before,
+    'Tours.base': `filters: 'file.name == "Tour.md"'
+views:
+  - type: calendar
+    name: Tours
+    order: [file.name]
+    tessera:
+      calendar: { date: note.start, end: note.end, day: 2026-05-06 }
+`,
+  });
+  await openFile(page, 'Tours.base');
+  const month = calendar(page).locator('.db-cal-month');
+  const start = month.getByRole('button', { name: 'Edit start date for Tour' });
+  const finish = month.getByRole('button', { name: 'Edit end date for Tour' });
+  await expect(start).toBeVisible();
+  await drag(page, finish, cell(page, '2026-05-05'), { x: 34, y: 20 });
+  await expect(page.getByText('The end date must follow the start date.').first()).toBeVisible();
+  expect(await read(page, session)).toBe(before);
+  await drag(page, start, cell(page, '2026-05-07'), { x: 34, y: 20 });
+  expect(await read(page, session)).toBe(before);
+  await drag(page, month.getByRole('button', { name: 'Tour', exact: true }), cell(page, '2026-05-12'), { x: 36, y: 18 });
+  await expect.poll(() => read(page, session)).toContain('2026-05-12T14:00:00.123');
+  expect(await read(page, session)).toContain('2026-05-14T10:00:00.45');
+  await dateButton(page, '2026-05-12').focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => read(page, session)).toBe(before);
+});
+
+test('refuses to reschedule spans with formula and file-time ends or a list of dates', async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-05-06T12:00:00Z'));
+  await boot(page);
+  const before = '---\nstart: 2026-05-05\n---\n# Tour\n';
+  const list = '---\nstart: [2026-05-05, 2026-05-08]\n---\n# Choice\n';
+  await seed(page, {
+    'Tours/Tour.md': before,
+    'Tours/Choice.md': list,
+    'Read-only.base': `filters: { and: ['file.inFolder("Tours")', 'file.ext == "md"'] }
+formulas:
+  finish: 'date("2026-05-07")'
+views:
+  - type: calendar
+    name: Formula finish
+    order: [file.name]
+    tessera:
+      calendar: { date: note.start, end: formula.finish, day: 2026-05-06 }
+  - type: calendar
+    name: File finish
+    order: [file.name]
+    tessera:
+      calendar: { date: note.start, end: file.mtime, day: 2026-05-06 }
+`,
+  });
+  await openFile(page, 'Read-only.base');
+  for (const name of ['Formula finish', 'File finish']) {
+    await page.getByRole('tab', { name }).click();
+    const tour = calendar(page).locator('.db-cal-entry.is-readonly').getByRole('button', { name: 'Tour', exact: true }).first();
+    await expect(tour).toBeVisible();
+    await expect(calendar(page).getByRole('button', { name: 'Edit end date for Tour' })).toHaveCount(0);
+    await drag(page, tour, cell(page, '2026-05-12'), { x: 35, y: 18 });
+    await expect(page.getByText('The end date is read-only.').first()).toBeVisible();
+    expect(await read(page, 'Tours/Tour.md')).toBe(before);
+  }
+  await calendar(page).getByRole('button', { name: 'No date 1' }).click();
+  await expect(entry(page, 'Choice')).toBeVisible();
+  await drag(page, entry(page, 'Choice'), cell(page, '2026-05-12'), { x: 35, y: 18 });
+  await expect(page.getByText('Calendar edits require a single date per property.').first()).toBeVisible();
+  expect(await read(page, 'Tours/Choice.md')).toBe(list);
+});
+
+test('creates a note by clicking a time for a nested datetime property', async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-05-06T12:00:00Z'));
+  await boot(page);
+  await seed(page, {
+    'Sessions/Existing.md': '---\nschedule:\n  starts: 2026-05-06T10:30\n---\n# Existing\n',
+    'Sessions.base': `filters: { and: ['file.inFolder("Sessions")', 'file.ext == "md"'] }
+views:
+  - type: calendar
+    name: Sessions
+    order: [file.name]
+    tessera:
+      calendar: { date: note.schedule.starts, day: 2026-05-06, mode: day }
+`,
+  });
+  await openFile(page, 'Sessions.base');
+  await expect(entry(page, 'Existing')).toBeVisible();
+  const grid = calendar(page).locator('.db-cal-time-day');
+  const box = (await grid.boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height * 9.5 / 24);
+  await expect.poll(() => read(page, 'Sessions/Untitled.md').catch(() => '')).toMatch(/schedule:\n +starts: 2026-05-06T09:30/);
+});
+
+test('offers the same empty-view actions in Board and Calendar', async ({ app: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page);
+  await seed(page, {
+    'Empty views.base': `filters: 'file.inFolder("Unscheduled sessions")'
+views:
+  - type: kanban
+    name: Board
+    groupBy: { property: note.status }
+    order: [file.name]
+  - type: calendar
+    name: Calendar
+    order: [file.name]
+    tessera:
+      calendar: { date: note.start }
+`,
+  });
+  await openFile(page, 'Empty views.base');
+  for (const name of ['Board', 'Calendar']) {
+    await page.getByRole('tab', { name, exact: true }).click();
+    const empty = page.locator('.db-content .db-state');
+    await expect(empty).toContainText('No pages match the filters of this view');
+    await expect(empty.getByRole('button', { name: 'New page' })).toBeVisible();
+    await expect(empty.getByRole('button', { name: 'Add a filter' })).toBeVisible();
+  }
+});
+
 test('reviews the calendar in the built-in themes', async ({ app: page }, info) => {
   test.setTimeout(90_000);
   await festival(page);
+  await page.mouse.move(24, 400);
   await page.evaluate(() => {
-    window.__tessera!.workspace.toggleSidebar('left', false);
     window.__tessera!.workspace.toggleSidebar('right', false);
   });
   for (const skin of ['builtin:mosaic', '', 'builtin:editorial', 'builtin:instrument']) {
@@ -246,9 +373,10 @@ test('reviews the calendar in the built-in themes', async ({ app: page }, info) 
             });
             return 0.2126 * r + 0.7152 * g + 0.0722 * b;
           };
+          const today = el.querySelector('[aria-current="date"]')!;
           const pairs = [
-            [el.querySelector('[aria-current="date"]')!, el.querySelector('[aria-current="date"]')!],
-            [el.querySelector('.db-cal-entry-title')!, el.querySelector('.db-cal-entry')!],
+            [today, today],
+            ...Array.from(el.querySelectorAll('.db-cal-entry-title, .db-cal-entry-time'), (text) => [text, text.closest('.db-cal-entry')!]),
           ];
           return Math.min(...pairs.map(([text, surface]) => {
             const a = luminance(getComputedStyle(text).color);
@@ -257,16 +385,27 @@ test('reviews the calendar in the built-in themes', async ({ app: page }, info) 
           }));
         });
         expect(contrast, `${skin || 'plain'} ${scheme} at ${width}px`).toBeGreaterThanOrEqual(4.5);
-        if (skin === 'builtin:mosaic') await page.screenshot({ path: info.outputPath(`calendar-mosaic-${scheme}-${width}x${height}.png`) });
+        if (width === 900) {
+          const narrow = calendar(page).locator('.db-cal-entry.is-narrow-month').filter({ hasText: 'Lantern workshop' });
+          await expect(narrow.locator('.db-cal-entry-name')).toBeVisible();
+          await expect(narrow.locator('.db-cal-entry-time')).toHaveCount(0);
+        }
+        if (skin === 'builtin:mosaic') await page.screenshot({ path: info.outputPath(`calendar-mosaic-${scheme}-month-${width}x${height}.png`), animations: 'disabled' });
       }
     }
   }
-  await setTheme(page, 'builtin:mosaic', 'dark');
-  for (const name of ['Week', 'Day', 'Agenda']) {
-    await mode(page, name).click();
-    await calendar(page).locator('.db-cal-stage > :first-child').evaluate(async (el) => {
-      await Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => {})));
-    });
-    await page.screenshot({ path: info.outputPath(`calendar-mosaic-dark-${name.toLowerCase()}.png`) });
+  for (const scheme of ['light', 'dark'] as const) {
+    await setTheme(page, 'builtin:mosaic', scheme);
+    for (const [width, height] of [[1440, 900], [900, 700]]) {
+      await page.setViewportSize({ width, height });
+      await mode(page, 'Month').click();
+      await expect(calendar(page).locator('.db-cal-month')).toBeVisible();
+      for (const name of ['Week', 'Day', 'Agenda']) {
+        await mode(page, name).click();
+        await page.mouse.move(24, 400);
+        await expect(calendar(page).locator('.db-cal-stage')).toHaveAttribute('data-calendar-mode', name.toLowerCase());
+        await page.screenshot({ path: info.outputPath(`calendar-mosaic-${scheme}-${name.toLowerCase()}-${width}x${height}.png`), animations: 'disabled' });
+      }
+    }
   }
 });

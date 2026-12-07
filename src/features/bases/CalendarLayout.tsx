@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { yieldTask } from '@/core/yieldTask';
 import { installHoverPreview } from '@/editor/render/hover';
 import { firstOfMonth, localeNames, monthOf } from '@/features/panes/calendar/calendarModel';
@@ -35,7 +35,7 @@ const emptyOptions: CalendarOptions = {};
 const noFields: string[] = [];
 const noEntries: Entry[] = [];
 
-export function CalendarLayout(props: LayoutProps) {
+export function CalendarLayout(props: LayoutProps & { emptyState: () => JSX.Element }) {
   const { app, ctl } = props;
   const viewIndex = ctl.viewIndex();
   const options = () => tesseraOptions(ctl.view()).calendar ?? emptyOptions;
@@ -56,6 +56,7 @@ export function CalendarLayout(props: LayoutProps) {
   const prefs = createMemo(() => calendarPrefs(app));
   const [locale] = createSignal(appLocale());
   const systemTime = new Intl.DateTimeFormat(locale(), { hour: 'numeric', minute: '2-digit' });
+  const systemHour = new Intl.DateTimeFormat(locale(), { hour: 'numeric' });
   const number = new Intl.NumberFormat(locale());
   const ws = createMemo(() => weekSystemFor(options().weekStart ?? prefs().weekStart, locale()),
     undefined, { equals: (a, b) => a.firstDay === b.firstDay && a.minDays === b.minDays });
@@ -257,16 +258,22 @@ export function CalendarLayout(props: LayoutProps) {
       app.ui.notice(start ? `“${start.col.label}” is read-only. Choose a note property to create dated entries.` : 'Choose a date property in Calendar options first.');
       return;
     }
-    props.newPage({ [start.col.name]: moveDate(null, { day, minute }, start.type === 'datetime') });
+    try {
+      props.newPage({ [start.col.name]: moveDate(null, { day, minute }, start.type === 'datetime') });
+    } catch (err) {
+      app.ui.notice((err as Error).message, { kind: 'error' });
+    }
   };
 
   const readOnly = (entry: Entry, action: DateEdit) => {
     const start = dateField();
     const end = endField();
     if (!ctl.writable() || entry.row.file.rec.ext !== 'md') return 'Only Markdown notes can be rescheduled.';
-    if (action === 'end') return end?.col.kind === 'note' ? '' : 'The end date is read-only.';
+    if ([start, end].some((field) => field?.col.kind === 'note' && Array.isArray(entry.row.file.raw(field.col.name)))) {
+      return 'Calendar edits require a single date per property.';
+    }
     if (start?.col.kind !== 'note') return `“${start?.col.label ?? 'Date'}” is read-only.`;
-    if (action === 'move' && entry.end && end?.col.kind !== 'note') return 'The end date is read-only.';
+    if ((action === 'end' || entry.end) && end?.col.kind !== 'note') return 'The end date is read-only.';
     return '';
   };
   const pointer: CalendarEntryActions['pointer'] = (event, element, entry, action, entryDay) => {
@@ -370,15 +377,25 @@ export function CalendarLayout(props: LayoutProps) {
         if (!target || !start || startId !== dateId() || finishId !== endId() || readOnly(entry, action)) return;
         const rawStart = entry.row.file.raw(start.col.name);
         const rawEnd = end?.col.kind === 'note' ? entry.row.file.raw(end.col.name) : undefined;
-        const values = editCalendarEntry(entry, action, target, {
-          start: { key: start.col.name, raw: rawStart, timed: start.type === 'datetime' },
-          end: end ? { key: end.col.name, raw: rawEnd, timed: end.type === 'datetime', writable: end.col.kind === 'note' } : undefined,
-        });
+        let values: Record<string, string>;
+        try {
+          values = editCalendarEntry(entry, action, target, {
+            start: { key: start.col.name, raw: rawStart, timed: start.type === 'datetime' },
+            end: end ? { key: end.col.name, raw: rawEnd, timed: end.type === 'datetime', writable: end.col.kind === 'note' } : undefined,
+          });
+        } catch (err) {
+          app.ui.notice((err as Error).message, { kind: 'error' });
+          return;
+        }
+        if (!Object.keys(values).length) {
+          app.ui.notice('The end date must follow the start date.');
+          return;
+        }
         const expected: Record<string, unknown> = {};
+        if (start.col.kind === 'note') expected[start.col.name] = rawStart;
+        if (end?.col.kind === 'note') expected[end.col.name] = rawEnd;
         for (const [key, value] of Object.entries(values)) {
-          const raw = key === start.col.name ? rawStart : rawEnd;
-          if (value === raw) delete values[key];
-          else expected[key] = raw;
+          if (value === expected[key]) delete values[key];
         }
         if (!Object.keys(values).length) return;
         setFocused(target.day);
@@ -419,6 +436,11 @@ export function CalendarLayout(props: LayoutProps) {
 
   const actions: CalendarEntryActions = {
     layout: props, fields, color, time: formatTime,
+    hour: (hour) => {
+      const date = new Date(2000, 0, 15, hour);
+      const pattern = timePattern();
+      return pattern ? dayjs(date).format(pattern.replace(/[^A-Za-z]*m{1,2}/, '')) : systemHour.format(date);
+    },
     dateLabel: ({ day, time }) => {
       if (time) return formatDate(time, true, app);
       const pattern = app.settings.store.editor.dateFormat;
@@ -520,11 +542,21 @@ export function CalendarLayout(props: LayoutProps) {
         }>
           <Show when={!indexError()} fallback={<div class="db-cal-state" role="alert">{indexError()}</div>}>
             <Show when={indexState()} fallback={<div class="db-cal-state" role="status" aria-busy="true">Loading calendar…</div>}>
-              <Show when={mode() === 'month'}><CalendarMonth {...shared} /></Show>
-              <Show when={mode() === 'week' || mode() === 'day'}><CalendarHours {...shared} /></Show>
-              <Show when={mode() === 'agenda'}><CalendarAgenda {...shared} days={period().days} /></Show>
-              <Show when={!periodEntries().size && mode() === 'agenda'}>
-                <div class="db-cal-status">No entries in this period</div>
+              <Show when={props.result.rows.length} fallback={<props.emptyState />}>
+                <Show when={filter.matches()?.size !== 0} fallback={
+                  <div class="db-cal-state">
+                    <Icon name="search" size={24} />
+                    <strong>No entries match the quick filter</strong>
+                    <button type="button" class="db-btn" onClick={filter.clear}>Clear quick filter</button>
+                  </div>
+                }>
+                  <Show when={mode() === 'month'}><CalendarMonth {...shared} /></Show>
+                  <Show when={mode() === 'week' || mode() === 'day'}><CalendarHours {...shared} /></Show>
+                  <Show when={mode() === 'agenda'}><CalendarAgenda {...shared} days={period().days} /></Show>
+                  <Show when={!periodEntries().size && mode() === 'agenda'}>
+                    <div class="db-cal-status">No entries in this period</div>
+                  </Show>
+                </Show>
               </Show>
             </Show>
           </Show>

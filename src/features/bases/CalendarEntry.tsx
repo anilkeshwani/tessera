@@ -14,6 +14,7 @@ export interface CalendarEntryActions {
   fields: () => CalendarField[];
   color: (row: ResultRow) => { chip?: string; glaze?: number };
   time: (date: Date | number) => string;
+  hour: (hour: number) => string;
   dateLabel: (date: CalendarDate) => string;
   dateColumn: (edge: 'start' | 'end') => CalendarField | undefined;
   allowed: (entry: Entry<ResultRow>, action: DateEdit) => boolean;
@@ -26,6 +27,9 @@ export function CalendarEntry(p: {
   entry: Entry<ResultRow>;
   day?: number;
   time?: boolean;
+  month?: boolean;
+  agenda?: boolean;
+  overlap?: boolean;
   startEdge?: boolean;
   endEdge?: boolean;
   vertical?: boolean;
@@ -39,6 +43,8 @@ export function CalendarEntry(p: {
   const name = () => boardTitle(a.layout, row());
   const color = createMemo(() => a.color(row()));
   const time = () => p.time && p.entry.start?.time && (p.day === undefined || p.entry.start.day === p.day) ? a.time(p.entry.start.time) : '';
+  const span = () => p.agenda && p.entry.start && p.day !== undefined && p.entry.last > p.entry.start.day
+    ? `Day ${p.day - p.entry.start.day + 1} of ${p.entry.last - p.entry.start.day + 1}` : '';
   const description = () => {
     const { start, end } = p.entry;
     if (!start) return name();
@@ -64,6 +70,10 @@ export function CalendarEntry(p: {
         'is-peeked': a.layout.peeked?.() === row().path,
         'is-readonly': !a.allowed(p.entry, 'move'),
         'is-timed': p.vertical,
+        'is-month': p.month,
+        'is-narrow-month': p.month && !p.time,
+        'is-agenda': p.agenda,
+        'is-overlapping': p.overlap,
         'is-continued': p.continued,
         'ends-later': p.endsLater,
         'has-start': p.startEdge && a.allowed(p.entry, 'start'),
@@ -93,8 +103,17 @@ export function CalendarEntry(p: {
             open(e);
           }
         }}>
-        <Show when={time()}><span class="db-cal-entry-time">{time()}</span></Show>
-        <span class="db-cal-entry-name">{name()}</span>
+        <Show when={p.agenda} fallback={
+          <>
+            <Show when={time()}><span class="db-cal-entry-time">{time()}</span></Show>
+            <span class="db-cal-entry-name">{name()}</span>
+          </>
+        }>
+          <span class="db-cal-agenda-time">{p.entry.start?.time ? time() || 'Continues' : 'All day'}</span>
+          <span class="db-cal-agenda-dot" aria-hidden="true" />
+          <span class="db-cal-entry-name">{name()}</span>
+          <Show when={span()}><span class="db-cal-agenda-span">{span()}</span></Show>
+        </Show>
       </button>
       <Show when={a.fields().length}>
         <div class="db-cal-entry-fields">

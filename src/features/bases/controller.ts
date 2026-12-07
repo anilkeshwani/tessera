@@ -12,7 +12,8 @@ import { comparePaths, formatPath, parsePath } from '@/core/metadata/propertyPat
 import { editTessera, tesseraOptions, type TesseraViewOptions } from './viewOptions';
 import { createEditHistory } from './editHistory';
 import { createBoardEvaluation } from './boardEvaluation';
-import { mapOrderPaths, orderFits } from './boardOrder';
+import { mapOrderPaths } from './boardOrder';
+import { resolveBoardPath } from './boardPaths';
 import { setProp } from './values';
 
 export interface BaseControllerOptions {
@@ -25,7 +26,6 @@ export interface BaseControllerOptions {
   thisPath: () => string | null;
   /** View to show first, by name. */
   initialView?: string | null;
-  resolveBoardPath?: (path: string) => string | null;
 }
 
 export interface BaseController {
@@ -88,6 +88,8 @@ function debounce(fn: () => void, ms: number): { run(): void; flush(): void; can
   };
 }
 
+const activeWrites = new WeakMap<App, Map<string, Promise<void>>>();
+
 /** Loads a base, keeps its result live against the metadata cache and writes view edits back. Call inside a component. */
 export function createBaseController(opts: BaseControllerOptions): BaseController {
   const { app } = opts;
@@ -108,10 +110,11 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
 
   let incremental: ReturnType<typeof createBoardEvaluation> = null;
   let dirtyRows = new Set<string>();
+  let readsResolved = false;
   const evaluate = (useIncremental = false) => {
     if (disposed) return;
     const d = def();
-    const source = createVaultSource(app);
+    const source = createVaultSource(app, () => { readsResolved = true; });
     const ctx = { source, thisPath: opts.thisPath() };
     const dirty = dirtyRows;
     dirtyRows = new Set();
@@ -125,6 +128,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
         }
       }
       incremental = null;
+      readsResolved = false;
       const idx = Math.min(viewIndex(), Math.max(0, d.views.length - 1));
       const rows = createRows(source);
       const next = evaluateBase(d, idx, rows, ctx);
@@ -145,13 +149,52 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     evalDebounced.run();
   };
 
+  let optionEdits: ((definition: BaseDefinition) => void)[] = [];
+  let fullEdit = false;
+  let saving = 0;
+  let committedText: string | undefined;
   const write = debounce(() => {
     const path = writePath;
     if (!path || !writable()) return;
-    const text = serializeBase(def(), lastText);
-    if (text === lastText) return;
-    lastText = text;
-    app.vault.modify(path, text).catch((e: Error) => app.ui.notice(`Could not save the database: ${e.message}`, { kind: 'error' }));
+    const changes = optionEdits;
+    const replace = fullEdit;
+    optionEdits = [];
+    fullEdit = false;
+    const snapshot = def();
+    const initial = lastText;
+    const writes = activeWrites.get(app) ?? new Map<string, Promise<void>>();
+    activeWrites.set(app, writes);
+    saving++;
+    const pending = (writes.get(path) ?? Promise.resolve()).then(async () => {
+      const target = resolveBoardPath(app, path);
+      const entry = target ? app.vault.get(target) : undefined;
+      if (!target || !entry) throw new Error('The database was moved or deleted.');
+      const current = await app.vault.read(target);
+      const rebasing = current !== initial;
+      let definition = snapshot;
+      if (rebasing && current !== committedText) {
+        if (replace) throw new Error('The database changed before it could be saved.');
+        definition = readDefinition(current);
+        if (fatalError(definition)) throw new Error('The database contains invalid YAML.');
+        for (const change of changes) change(definition);
+      }
+      const text = serializeBase(definition, current);
+      if (text !== current) {
+        if (app.vault.get(target) !== entry) throw new Error('The database was moved or deleted.');
+        await app.vault.modify(target, text);
+        committedText = text;
+      }
+      lastText = text;
+      if (definition !== snapshot && !optionEdits.length && !fullEdit && def() === snapshot) load(text);
+    }).catch(async (e: Error) => {
+      app.ui.notice(`Could not save the database: ${e.message}`, { kind: 'error' });
+      if (disposed || saving !== 1 || optionEdits.length || fullEdit) return;
+      const target = resolveBoardPath(app, path);
+      const actual = target ? await app.vault.read(target).catch(() => undefined) : undefined;
+      if (actual !== undefined && !optionEdits.length && !fullEdit) load(actual);
+    }).finally(() => { saving--; });
+    writes.set(path, pending);
+    void pending.then(() => { if (writes.get(path) === pending) writes.delete(path); });
   }, 400);
 
   let pathChanges = new Map<string, string | null>();
@@ -160,8 +203,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     const views = def.views.map((view) => {
       const board = tesseraOptions(view).board;
       if (!board?.cardOrder) return view;
-      const mapped = mapOrderPaths(board.cardOrder, map);
-      const cardOrder = orderFits(mapped) ? mapped : undefined;
+      const cardOrder = mapOrderPaths(board.cardOrder, map);
       if (cardOrder === board.cardOrder) return view;
       changed = true;
       const next = { ...view, tessera: { ...tesseraOptions(view) } };
@@ -185,10 +227,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       }
       return path;
     });
-    if (next !== current) {
-      setDef(next);
-      write.run();
-    }
+    if (next !== current) setDef(next);
   };
   const trackPath = (path: string, replacement: string | null) => {
     if (!def().views.some((view) => tesseraOptions(view).board?.cardOrder)) return;
@@ -196,14 +235,18 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     pathChanges.set(path, replacement);
   };
 
-  const load = (text: string) => {
-    lastText = text;
+  const fatalError = (parsed: BaseDefinition) => parsed.errors.find((e) => e.startsWith('Invalid YAML') || e.startsWith('A database file must be'));
+  const readDefinition = (text: string) => {
     const parsed = parseBase(text);
-    const fatal = parsed.errors.find((e) => e.startsWith('Invalid YAML') || e.startsWith('A database file must be'));
+    return fatalError(parsed) ? parsed : tidyOrders(parsed, (path) => resolveBoardPath(app, path));
+  };
+  const load = (text: string) => {
+    if (disposed) return;
+    lastText = text;
+    const parsed = readDefinition(text);
+    const fatal = fatalError(parsed);
     batch(() => {
-      const cleaned = fatal ? parsed : tidyOrders(parsed, opts.resolveBoardPath ?? ((path) => app.vault.get(path)?.path ?? null));
-      setDef(cleaned);
-      if (cleaned !== parsed) write.run();
+      setDef(parsed);
       setWritable(!fatal);
       setError(fatal ?? null);
       if (!viewChosen) {
@@ -229,7 +272,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     const off = app.vault.on('modify', (entry) => {
       if (entry.path !== pathOf()) return;
       app.vault.read(entry.path).then((t) => {
-        if (t !== lastText && !disposed) load(t);
+        if (t !== lastText && !disposed && !optionEdits.length && !fullEdit && !saving) load(t);
       });
     });
     onCleanup(off);
@@ -238,7 +281,9 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   const offs = [
     app.metadata.on('changed', rowChanged),
     app.metadata.on('deleted', rowChanged),
-    app.metadata.on('resolved', () => evalDebounced.run()),
+    app.metadata.on('resolved', () => {
+      if (!incremental || readsResolved) invalidate();
+    }),
     app.vault.on('create', invalidate),
     app.vault.on('modify', (entry) => { if (incremental && entry.ext !== 'md' && entry.path !== pathOf()) rowChanged(entry.path); }),
     app.vault.on('delete', (entry) => {
@@ -265,6 +310,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
     writePath = pathOf();
     const next = structuredClone(def());
     mutate(next);
+    fullEdit = true;
     setDef(next);
     evaluate();
     write.run();
@@ -300,11 +346,19 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       syncPaths();
       const current = def();
       if (!current.views[index]) return;
-      const views = [...current.views];
-      const view = { ...views[index], tessera: { ...tesseraOptions(views[index]) } };
-      editTessera(view, mutate);
-      views[index] = view;
-      setDef({ ...current, views });
+      const { name, type } = current.views[index];
+      const change = (definition: BaseDefinition) => {
+        const position = definition.views.findIndex((view) => view.name === name && view.type === type);
+        if (position < 0) throw new Error('The edited view no longer exists.');
+        const old = definition.views[position];
+        const view = { ...old, tessera: { ...tesseraOptions(old) } };
+        editTessera(view, mutate);
+        definition.views[position] = view;
+      };
+      const next = { ...current, views: [...current.views] };
+      change(next);
+      if (pathOf()) optionEdits.push(change);
+      setDef(next);
       write.run();
     },
     refresh: evaluate,
@@ -368,6 +422,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       }
       write.flush();
       try {
+        await activeWrites.get(app)?.get(path);
         await app.files.rename(path, next);
       } catch (e) {
         app.ui.notice(`Could not rename the database: ${(e as Error).message}`, { kind: 'error' });

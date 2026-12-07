@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import { trackBoardPaths } from './boardPaths';
 
 type CodeBlockModule = {
   registerCodeBlockProcessor?: (lang: string, fn: (source: string, el: HTMLElement, ctx: { app: App; sourcePath: string; addCleanup(fn: () => void): void }) => void | Promise<void>) => () => void;
@@ -30,6 +31,7 @@ async function register(app: App): Promise<(() => void) | null> {
 
 /** Registers the ```base block processor. The returned function removes it, even when the editor loads late. */
 export function registerBaseCodeBlock(app: App): () => void {
+  const stopTracking = trackBoardPaths(app);
   let disposed = false;
   let off: (() => void) | null = null;
   void register(app).then((o) => {
@@ -39,6 +41,7 @@ export function registerBaseCodeBlock(app: App): () => void {
   });
   return () => {
     disposed = true;
+    stopTracking();
     off?.();
     off = null;
   };

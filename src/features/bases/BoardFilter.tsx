@@ -66,14 +66,14 @@ export function createBoardFilter(props: LayoutProps) {
   return { draft, update, clear: () => update(blank()), count, matches, working };
 }
 
-export function BoardFilter(p: { layout: LayoutProps; filter: ReturnType<typeof createBoardFilter>; calendar?: boolean }) {
+export function BoardFilter(p: { layout: LayoutProps; filter: ReturnType<typeof createBoardFilter>; calendar?: boolean; compact?: boolean }) {
   const [anchor, setAnchor] = createSignal<HTMLButtonElement>();
   const properties = createMemo(() => p.layout.ctl.availableProperties().filter((c) => c.kind !== 'formula' || p.layout.result.columns.some((col) => col.id === c.id)));
   return (
     <>
       <button type="button" class="db-btn is-ghost db-board-filter-btn" classList={{ 'is-active': p.filter.count() > 0 }}
-        aria-haspopup="dialog" aria-expanded={!!anchor()} onClick={(e) => setAnchor(anchor() ? undefined : e.currentTarget)}>
-        <Icon name="filter" size={14} /> Quick filter
+        aria-label="Quick filter" title="Quick filter" aria-haspopup="dialog" aria-expanded={!!anchor()} onClick={(e) => setAnchor(anchor() ? undefined : e.currentTarget)}>
+        <Icon name={p.compact ? "list-checks" : "filter"} size={14} /><Show when={!p.compact}>Quick filter</Show>
         <Show when={p.filter.count()}><span class="db-board-filter-count">{p.filter.count()}</span></Show>
       </button>
       <Show when={p.filter.count()}>

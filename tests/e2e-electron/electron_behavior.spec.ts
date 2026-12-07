@@ -81,6 +81,21 @@ test.describe('behavior in the real window', () => {
 
   test('browsing without editing leaves every file byte-identical and adds nothing outside .tessera', async () => {
     const vault = makeQaVault(60);
+    writeFileSync(join(vault, 'Review.base'), `filters: 'file.path == "Alpha.md"'
+views:
+  - type: kanban
+    name: Board
+    groupBy: { property: note.status }
+    order: [file.name]
+    tessera:
+      board:
+        cardOrder: { empty: ['Moved while closed.md', 'Alpha.md'] }
+  - type: calendar
+    name: Calendar
+    order: [file.name]
+    tessera:
+      calendar: { date: file.mtime }
+`);
     const before = hashVault(vault);
     const settingsBefore = readFileSync(join(vault, '.tessera/settings.json'), 'utf8');
     const l = await launch({ vault });
@@ -90,6 +105,12 @@ test.describe('behavior in the real window', () => {
       await open(page, f);
       await page.waitForTimeout(500);
     }
+    await page.evaluate(() => window.__tessera!.workspace.toggleSidebar('left', false));
+    await open(page, 'Review.base');
+    await expect(page.getByRole('region', { name: 'Board groups' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Calendar', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Calendar view' })).toBeVisible();
+    await page.evaluate(() => window.__tessera!.workspace.toggleSidebar('left', true));
     for (const mode of ['source', 'reading', 'live']) {
       await open(page, 'Long note.md', mode);
       await page.waitForTimeout(500);

@@ -1,42 +1,45 @@
 import { dateFromDay, dayFromDate, dayKey } from '@/features/workflow/periodic/periodDates';
-import { minutesOf, type CalendarDate, type CalendarEntry } from './calendarEntries';
+import { calendarEntry, minutesOf, type CalendarDate, type CalendarEntry } from './calendarEntries';
 import { p2 } from './values';
 
 export type DateEdit = 'move' | 'start' | 'end';
 export type CalendarTarget = { day: number; minute?: number };
 
-export function dateAt(day: number, minute: number): Date {
-  const date = dateFromDay(day);
-  const whole = Math.floor(minute);
-  date.setHours(0, whole, 0, Math.round((minute - whole) * 60_000));
+function normalize(day: number, minute: number): Required<CalendarTarget> {
+  return { day: day + Math.floor(minute / 1440), minute: (minute % 1440 + 1440) % 1440 };
+}
+
+function dateAt(target: Required<CalendarTarget>): Date {
+  const date = dateFromDay(target.day);
+  const ms = Math.round(target.minute * 60_000);
+  date.setHours(0, 0, 0, ms);
+  if (dayFromDate(date) !== target.day || Math.round(minutesOf(date) * 60_000) !== ms) {
+    throw new RangeError('This time does not exist on that day in your time zone.');
+  }
   return date;
 }
 
 export function moveDate(value: CalendarDate | null, target: CalendarTarget, timed: boolean, raw?: unknown): string {
   if (!timed) return dayKey(target.day);
   const original = value?.time;
-  const clock = dateAt(target.day, target.minute ?? (original ? original.getHours() * 60 + original.getMinutes() : 9 * 60));
-  const source = typeof raw === 'string' ? raw.trim() : '';
-  if (target.minute === undefined && original) clock.setSeconds(original.getSeconds(), original.getMilliseconds());
-  if (/Z$/i.test(source)) {
-    const precision = /\.\d+Z$/i.test(source) ? 24 : /:\d{2}:\d{2}Z$/i.test(source) ? 19 : 16;
-    const iso = clock.toISOString();
-    return precision === 24 ? iso : iso.slice(0, precision) + 'Z';
-  }
-  const offset = /([+-])(\d{2}):?(\d{2})$/.exec(source.slice(10));
-  const tail = (date: Date, utc: boolean) => {
-    const hour = utc ? date.getUTCHours() : date.getHours();
-    const minute = utc ? date.getUTCMinutes() : date.getMinutes();
-    const second = utc ? date.getUTCSeconds() : date.getSeconds();
-    const fraction = utc ? date.getUTCMilliseconds() : date.getMilliseconds();
-    const match = /:\d{2}:\d{2}(\.\d+)?/.exec(source);
-    return `T${p2(hour)}:${p2(minute)}${match ? ':' + p2(second) : ''}${match?.[1] ? '.' + String(fraction).padStart(3, '0').slice(0, match[1].length - 1) : ''}`;
-  };
-  if (offset) {
-    const shifted = new Date(clock.getTime() + (offset[1] === '-' ? -1 : 1) * (+offset[2] * 60 + +offset[3]) * 60_000);
-    return shifted.toISOString().slice(0, 10) + tail(shifted, true) + offset[0];
-  }
-  return dayKey(dayFromDate(clock)) + tail(clock, false);
+  const minute = target.minute ?? (original ? minutesOf(original) : 9 * 60);
+  const clock = original && target.day === value?.day && minute === minutesOf(original)
+    ? original : dateAt(normalize(target.day, minute));
+  const format = original && typeof raw === 'string'
+    ? /^\d{4}-\d{2}-\d{2}([T ])\d{2}:\d{2}(?:(:\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(raw.trim())
+    : null;
+  const zone = format?.[4] ?? '';
+  const offset = zone && zone !== 'Z' ? (zone[0] === '-' ? -1 : 1) * (+zone.slice(1, 3) * 60 + +zone.slice(-2)) : 0;
+  const zoned = zone ? new Date(clock.getTime() + offset * 60_000) : clock;
+  const iso = zone ? zoned.toISOString() : null;
+  const day = iso ? iso.slice(0, 10) : dayKey(dayFromDate(zoned));
+  const hhmm = iso ? iso.slice(11, 16) : `${p2(zoned.getHours())}:${p2(zoned.getMinutes())}`;
+  const seconds = format?.[2] ? ':' + (iso ? iso.slice(17, 19) : p2(zoned.getSeconds())) : '';
+  const originalFraction = format?.[3];
+  const ms = iso ? iso.slice(20, 23) : String(zoned.getMilliseconds()).padStart(3, '0');
+  const rest = original && original.getMilliseconds() === clock.getMilliseconds() ? originalFraction?.slice(3) : '';
+  const fraction = originalFraction ? '.' + (ms + (rest ?? '')).padEnd(originalFraction.length, '0').slice(0, originalFraction.length) : '';
+  return day + (format?.[1] ?? 'T') + hhmm + seconds + fraction + zone;
 }
 
 export function editCalendarEntry<Row>(entry: CalendarEntry<Row>, action: DateEdit, target: CalendarTarget, options: {
@@ -44,39 +47,30 @@ export function editCalendarEntry<Row>(entry: CalendarEntry<Row>, action: DateEd
   end?: { key: string; raw: unknown; timed: boolean; writable: boolean };
 }): Record<string, string> {
   const { start, end } = entry;
+  const first = options.start;
+  const last = options.end;
+  if (Array.isArray(first.raw) || Array.isArray(last?.raw) || (end && !last?.writable)) return {};
   const output: Record<string, string> = {};
-  const startTimed = start ? !!start.time : options.start.timed;
-  const timeResize = startTimed && action === 'end' && target.minute !== undefined;
-  const endTimed = timeResize || (end ? !!end.time : !!options.end?.timed);
-  const valid = (from: CalendarTarget, to: CalendarTarget) =>
-    from.day < to.day || (from.day === to.day && (!startTimed || !endTimed || (from.minute ?? 0) < (to.minute ?? 1440)));
-  const existing = (value: CalendarDate): CalendarTarget => ({
-    day: value.day,
-    minute: value.time ? value.time.getHours() * 60 + value.time.getMinutes() : undefined,
-  });
-  const offsetTarget = (day: number, minute: number): CalendarTarget => ({
-    day: day + Math.floor(minute / 1440), minute: (minute % 1440 + 1440) % 1440,
-  });
-  if (action === 'move') {
-    if (end && start) {
-      if (!options.end?.writable) return output;
-      const nextEnd = { day: end.day + target.day - start.day } as CalendarTarget;
-      if (end.time && start.time && target.minute !== undefined) {
-        const duration = end.time.getTime() - start.time.getTime();
-        const shifted = new Date(dateAt(target.day, target.minute).getTime() + duration);
-        nextEnd.day = dayFromDate(shifted);
-        nextEnd.minute = minutesOf(shifted);
-      }
-      output[options.end.key] = moveDate(end, nextEnd, endTimed, options.end.raw);
+  const startTimed = start ? !!start.time : first.timed;
+  const endTimed = end ? !!end.time : !!last?.timed || (startTimed && target.minute !== undefined);
+  if (action === 'move' || (action === 'start' && start && end)) {
+    output[first.key] = moveDate(start, target, startTimed, first.raw);
+  }
+  if (action === 'move' && start && end) {
+    if (!last) return {};
+    const nextEnd: CalendarTarget = { day: end.day + target.day - start.day };
+    if (end.time && start.time && target.minute !== undefined) {
+      nextEnd.minute = minutesOf(end.time) + target.minute - minutesOf(start.time);
     }
-    output[options.start.key] = moveDate(start, target, startTimed, options.start.raw);
-  } else if (action === 'start' && start && end) {
-    const from = { ...existing(start), ...target };
-    if (valid(from, existing(end))) output[options.start.key] = moveDate(start, target, startTimed, options.start.raw);
-  } else if (action === 'end' && start && options.end?.writable) {
-    const to = { ...(end ? existing(end) : { day: target.day, minute: undefined }), ...target };
-    const adjusted = to.minute === undefined ? to : offsetTarget(to.day, to.minute);
-    if (valid(existing(start), adjusted)) output[options.end.key] = moveDate(end, target, endTimed, options.end.raw);
+    output[last.key] = moveDate(end, nextEnd, endTimed, last.raw);
+  } else if (action === 'end' && start && last?.writable) {
+    output[last.key] = moveDate(end, target, endTimed, last.raw);
+  }
+  // Check the serialized values because a property's precision and zone affect its actual endpoint.
+  if (last && (end || output[last.key])) {
+    const from = output[first.key] ?? start?.time ?? (start && dayKey(start.day));
+    const to = output[last.key] ?? end?.time ?? (end && dayKey(end.day));
+    if (!calendarEntry(entry.row, entry.rank, from, to).end) return {};
   }
   return output;
 }

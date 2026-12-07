@@ -1,6 +1,7 @@
 import type { App } from '@/core/app';
 import type { JournalEntry, Progress } from '@/features/panes/shared/bulk/engine';
 import { getProp, setProp } from './values';
+import { resolveBoardPath } from './boardPaths';
 
 export type CellChange = { path: string; values: Record<string, unknown>; expected?: Record<string, unknown> };
 export type ViewHistoryChange = { undo(): void | Promise<void>; redo(): void | Promise<void>; bytes?: number };
@@ -45,9 +46,11 @@ export function createEditHistory(app: App) {
     }
 
     const { undo } = await import('@/features/panes/shared/bulk/engine');
-    const entries = redo ? journal.map((e) => ({ ...e, before: e.after, after: e.before })) : journal;
+    const paths = new Map(journal.map((e) => [e.path, resolveBoardPath(app, e.path) ?? e.path]));
+    const entries = journal.map((e) => ({ ...e, path: paths.get(e.path)!, before: redo ? e.after : e.before, after: redo ? e.before : e.after }));
     const result = await undo(app, entries);
-    const refused = new Set(result.skipped);
+    const skipped = new Set(result.skipped);
+    const refused = new Set(journal.filter((e) => skipped.has(paths.get(e.path)!)).map((e) => e.path));
     const restored = journal.filter((e) => !refused.has(e.path));
     if (disposed) return;
     if (!refused.size) {

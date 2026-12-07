@@ -7,7 +7,7 @@ import type { BaseDataSource, FileRecord, RawLink } from './engine';
 const toRaw = (l: LinkRef): RawLink => ({ path: l.path, subpath: l.subpath, display: l.display });
 
 /** Adapter over `app.vault` and `app.metadata`. Hidden folders (".trash", ".tessera") are left out. */
-export function createVaultSource(app: App): BaseDataSource {
+export function createVaultSource(app: App, readsResolved?: () => void): BaseDataSource {
   const { vault, metadata } = app;
   let types: Map<string, { type: string }> | null = null;
   let paths: Map<string, { type: string }> | null = null;
@@ -34,11 +34,11 @@ export function createVaultSource(app: App): BaseDataSource {
     },
     frontmatter: (p) => metadata.getCache(p)?.frontmatter,
     tags: (p) => (metadata.getCache(p) ? metadata.allTags(p) : []),
-    links: (p) => (metadata.getCache(p)?.links ?? []).map(toRaw),
-    embeds: (p) => (metadata.getCache(p)?.embeds ?? []).map(toRaw),
-    linkTargets: (p) => metadata.resolvedLinks.get(p)?.keys() ?? [],
-    backlinks: (p) => metadata.backlinks(p).map((b) => b.source),
-    resolve: (text, from) => metadata.resolve(text, from),
+    links: (p) => { readsResolved?.(); return (metadata.getCache(p)?.links ?? []).map(toRaw); },
+    embeds: (p) => { readsResolved?.(); return (metadata.getCache(p)?.embeds ?? []).map(toRaw); },
+    linkTargets: (p) => { readsResolved?.(); return metadata.resolvedLinks.get(p)?.keys() ?? []; },
+    backlinks: (p) => { readsResolved?.(); return metadata.backlinks(p).map((b) => b.source); },
+    resolve: (text, from) => { readsResolved?.(); return metadata.resolve(text, from); },
     // A type assigned in the properties editor wins over the one inferred from values.
     propertyType: (name) => assigned.get(name) ?? (types ??= metadata.propertyNames()).get(name)?.type ?? (paths ??= metadata.propertyPaths?.() ?? new Map()).get(name)?.type,
   };
