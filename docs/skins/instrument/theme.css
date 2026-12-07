@@ -224,6 +224,13 @@
 
 
   /* settings */
+  --settings-field-border-width: 0;
+  --settings-field-underline-width: 0;
+  --settings-field-bg: var(--bg-tertiary);
+  --settings-field-focus-outline: var(--focus-ring-width) solid var(--accent);
+  --settings-count-font: var(--font-mono);
+  --settings-count-bg: var(--bg-tertiary);
+  --settings-count-min-width: 20px;
   --settings-close-align: flex-start;
   --settings-head-rule: 0 solid transparent;
   --settings-title-size: 22px;

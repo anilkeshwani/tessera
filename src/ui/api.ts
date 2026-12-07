@@ -120,6 +120,8 @@ export interface SettingsTab {
   /** "options" for built-in groups, "features" for feature settings. */
   section?: 'options' | 'features';
   order?: number;
+  /** A count shown beside the nav item, with its spoken unit ("installed"); undefined shows nothing. */
+  count?: () => { n: number; unit: string } | undefined;
   component: () => JSX.Element;
 }
 

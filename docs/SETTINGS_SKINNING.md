@@ -20,12 +20,22 @@ A theme restyles the settings window through tokens, with no selectors. Every to
 | `--settings-nav-mark`, `-mark-size`, `-mark-radius` | `transparent`, `7px`, `1px` | A square before the open section |
 | `--settings-value-font` | `inherit` | Figures in controls, such as slider values |
 | `--settings-field-font`, `--settings-field-height` | `inherit`, `var(--control-height)` | Selects and text fields |
+| `--settings-field-border-width`, `-underline-width` | `var(--border-width)`, `var(--border-width)` | Box border and bottom border of selects and text fields; `0` and `1px` give an underline, `0` and `0` a plain fill |
+| `--settings-field-radius`, `-bg` | `var(--radius-row)`, `var(--bg-primary)` | Field corners and fill |
+| `--settings-field-focus-outline` | `none` | An outline on keyboard focus, for fields without a box to recolor |
+| `--settings-count-font`, `-size`, `-color`, `-bg`, `-radius`, `-pad`, `-min-width` | `inherit`, `var(--font-size-ui-xs)`, `var(--text-muted)`, `transparent`, `var(--radius-pill)`, `var(--space-1)`, `0px` | The count beside a section |
 | `--settings-seg-bg`, `-border`, `-radius`, `-active-bg`, `-active-text` | `var(--bg-tertiary)`, `0 solid transparent`, `var(--radius-m)`, `var(--bg-primary)`, `var(--text-normal)` | Segmented controls such as the color scheme |
 | `--settings-preview-display` | `block` | `none` hides the sample page in Appearance |
 | `--swatch-size`, `-radius`, `-gap` | `22px`, `var(--radius-pill)`, `var(--space-2)` | Accent swatches |
 | `--swatch-label-display`, `-font`, `-size` | `none`, `inherit`, `var(--font-size-ui-xs)` | `block` shows each accent's name under its swatch |
 
 Switches use the existing `--toggle-*` tokens and field focus uses `--field-focus-*`.
+
+Editorial draws fields as an underline on the page and Instrument as a tinted fill without a border; Mosaic and the stock theme keep the boxed field.
+
+## Counts beside sections
+
+A settings tab can pass `count`, a reactive function that returns a number and its spoken unit, or nothing. The section list then shows the number beside the item and names the item "CSS snippets, 2 installed" for screen readers. A count of zero shows nothing. CSS snippets and plugins count what is installed; other tabs show no count.
 
 ## Named accents
 

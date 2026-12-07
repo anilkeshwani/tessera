@@ -167,11 +167,15 @@ export function SettingsWindow(props: { tabs: Accessor<SettingsTab[]>; initial?:
       aria-current={!searching() && current() === p.t.id ? 'page' : undefined}
       onClick={() => choose(p.t.id)}
       data-tab={p.t.id}
+      aria-label={p.t.count?.() ? `${p.t.title}, ${p.t.count!()!.n} ${p.t.count!()!.unit}` : undefined}
     >
       <Show when={p.t.icon}>
         <Icon name={p.t.icon!} size={16} class="settings-nav-icon" />
       </Show>
       <span class="settings-nav-title">{p.t.title}</span>
+      <Show when={p.t.count?.()}>
+        {(c) => <span class="settings-nav-count" aria-hidden="true">{c().n}</span>}
+      </Show>
       <Show when={props.mobile}>
         <Icon name="chevron-right" size={16} class="settings-nav-more" />
       </Show>

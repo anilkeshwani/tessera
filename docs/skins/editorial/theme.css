@@ -192,6 +192,13 @@
   --settings-nav-label-style: italic;
   --settings-nav-mark: var(--accent);
   --settings-field-font: var(--font-text-default);
+  --settings-field-border-width: 0;
+  --settings-field-underline-width: var(--border-width);
+  --settings-field-radius: 0;
+  --settings-field-bg: transparent;
+  --settings-field-focus-outline: var(--focus-ring-width) solid var(--accent);
+  --settings-count-font: var(--font-text-default);
+  --settings-count-size: 13px;
   --settings-seg-bg: transparent;
   --settings-seg-border: var(--border-width) solid var(--border-strong);
   --settings-seg-radius: var(--radius-s);

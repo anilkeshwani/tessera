@@ -180,6 +180,20 @@
   white-space: nowrap;
 }
 
+.settings-nav-item .settings-nav-count {
+  flex: none;
+  min-width: var(--settings-count-min-width);
+  padding: 0 var(--settings-count-pad);
+  border-radius: var(--settings-count-radius);
+  background: var(--settings-count-bg);
+  color: var(--settings-count-color);
+  font-family: var(--settings-count-font);
+  font-size: var(--settings-count-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  text-align: center;
+}
+
 .settings-nav-more {
   color: var(--text-faint);
 }
@@ -281,6 +295,16 @@
 .settings-tab .text-input {
   height: var(--settings-field-height);
   font-family: var(--settings-field-font);
+  border-width: var(--settings-field-border-width);
+  border-bottom-width: var(--settings-field-underline-width);
+  border-radius: var(--settings-field-radius);
+  background-color: var(--settings-field-bg);
+}
+
+.settings-tab .select:focus-visible,
+.settings-tab .text-input:focus-visible {
+  outline: var(--settings-field-focus-outline);
+  outline-offset: 1px;
 }
 
 .settings-tab .btn,

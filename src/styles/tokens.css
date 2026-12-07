@@ -228,6 +228,18 @@ body {
   --settings-value-font: inherit;
   --settings-field-font: inherit;
   --settings-field-height: var(--control-height);
+  --settings-field-border-width: var(--border-width);
+  --settings-field-underline-width: var(--border-width);
+  --settings-field-radius: var(--radius-row);
+  --settings-field-bg: var(--bg-primary);
+  --settings-field-focus-outline: none;
+  --settings-count-font: inherit;
+  --settings-count-size: var(--font-size-ui-xs);
+  --settings-count-color: var(--text-muted);
+  --settings-count-bg: transparent;
+  --settings-count-radius: var(--radius-pill);
+  --settings-count-pad: var(--space-1);
+  --settings-count-min-width: 0px;
   --settings-seg-radius: var(--radius-m);
   --settings-seg-bg: var(--bg-tertiary);
   --settings-seg-active-bg: var(--bg-primary);

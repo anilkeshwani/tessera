@@ -11,7 +11,7 @@ export const snippetsFeature: Feature = {
   setup(app: App) {
     const controller = createSnippetController(app, ensureStyleRoot());
     const offs = [
-      app.workspace.registerSettingsTab({ id: 'snippets', title: 'CSS snippets', icon: 'code', order: 32, section: 'options', component: lazyTab(app, () => import('./SnippetsTab')) }),
+      app.workspace.registerSettingsTab({ id: 'snippets', title: 'CSS snippets', icon: 'code', order: 32, section: 'options', count: () => controller.snippets().length ? { n: controller.snippets().length, unit: 'installed' } : undefined, component: lazyTab(app, () => import('./SnippetsTab')) }),
       app.commands.register({ id: 'snippets:reload', name: 'CSS snippets: reload snippets', icon: 'refresh-cw', run: () => controller.reload().then(() => app.ui.notice('Snippets reloaded')) }),
       app.commands.register({
         id: 'snippets:new', name: 'CSS snippets: new snippet', icon: 'plus',
