@@ -170,7 +170,12 @@ describe('fault injection', () => {
     const target = path.join(vault, 'doc.bin');
     const oldData = crypto.randomBytes(1024 * 1024);
     const newData = crypto.randomBytes(3 * 1024 * 1024);
-    for (const killAt of [4096, 1024 * 1024, 2 * 1024 * 1024 + 7, 3 * 1024 * 1024 + 2000]) {
+    // Measure the bytes one upload takes, so the last kill point lands when the server has it all.
+    fs.writeFileSync(target, oldData);
+    const before = last().up;
+    await c.write('doc.bin', newData);
+    const uploadBytes = last().up - before;
+    for (const killAt of [4096, uploadBytes >> 1, uploadBytes - 100, uploadBytes]) {
       fs.writeFileSync(target, oldData);
       await until(() => c.state === 'connected', 5000, 'connected');
       const p = last();
@@ -221,6 +226,7 @@ function fakeServer(hello: object, after?: (write: (b: Buffer) => void) => void)
     const dec = new FrameDecoder();
     child.stdin.on('data', (b: Buffer) => {
       for (const f of dec.push(b)) {
+        if (f.type === FrameType.Request) child.stdout.write(encodeFrame(FrameType.Response, f.id, {}));
         if (f.type !== FrameType.Ping || !(f.header as { hello?: unknown })?.hello) continue;
         child.stdout.write(encodeFrame(FrameType.Ping, 0, { hello }));
         after?.((x) => child.stdout.write(x));

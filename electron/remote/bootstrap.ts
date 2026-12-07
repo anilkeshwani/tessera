@@ -1,11 +1,6 @@
-/**
- * Starting the server on the remote: the `ssh` argument list, the POSIX `sh` bootstrap that finds
- * Node, installs the bundle by hash and execs it, and the client side of its line protocol.
- *
- * Every line the bootstrap prints for the client is `TESSERA-<WORD> ...` on a line of its own
- * (printed with a leading newline, so text from shell startup files without a trailing newline
- * cannot join it). The client ignores every other line until `TESSERA-EXEC`; frames follow it.
- */
+// The ssh arguments, the sh bootstrap that installs and starts the server, and the client side of
+// its lines. Bootstrap lines are `TESSERA-<WORD> ...`, printed after a newline so startup-file text
+// cannot join them; the client ignores all else until `TESSERA-EXEC`, after which frames follow.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

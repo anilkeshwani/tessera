@@ -1,14 +1,6 @@
-/**
- * Frame layout (all integers big-endian):
- *
- *   u32 length of everything after this field
- *   u8  type (FrameType)
- *   u8  flags (bit 0: payload is raw-deflate compressed)
- *   u32 request or stream id
- *   u32 header length
- *   ... header, UTF-8 JSON (may be empty, read as null)
- *   ... payload, the rest of the frame
- */
+// Frame: u32 length of the rest, u8 type, u8 flags (bit 0 = deflated payload), u32 id,
+// u32 header length, UTF-8 JSON header (empty reads as null), payload. Integers are big-endian;
+// docs/REMOTE_VAULTS.md has the table.
 import zlib from 'node:zlib';
 import { COMPRESS_MIN, FLAG_DEFLATE, FRAME_FIXED, FrameType, MAX_FRAME } from './protocol';
 
@@ -55,9 +47,8 @@ export function encodeFrame(type: FrameType, id: number, header?: unknown, paylo
 }
 
 /**
- * Incremental decoder: feed it bytes in any split, get whole frames back. Throws `FrameError` on a
- * length over `MAX_FRAME`, an unknown type, bad header JSON or a payload that inflates past the
- * limit; the caller must then drop the connection, since the stream position is lost.
+ * Takes bytes in any split and returns whole frames. Throws `FrameError` on an oversize length, an
+ * unknown type, bad header JSON or a payload that inflates past the limit; then drop the connection.
  */
 export class FrameDecoder {
   private chunks: Buffer[] = [];

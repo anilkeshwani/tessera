@@ -135,6 +135,8 @@ export class Session {
   private monitor: VaultMonitor | null = null;
   private monitorStarting: Promise<unknown> | null = null;
   private gitStop: (() => void) | null = null;
+  /** A client asked for Git events; the watch starts once a repository exists. */
+  private gitWanted = false;
   private git: GitService | null = null;
   private calls = new AsyncLocalStorage<AbortSignal>();
   private reconcileMs = RECONCILE_MS;
@@ -227,13 +229,11 @@ export class Session {
       case Method.GitCall:
         return { value: await this.gitCall(a, req.signal) };
       case Method.GitWatch:
-        if (!this.gitStop) {
-          const stop = await this.gitService().watch(VAULT_ID, () => this.d.emit({ git: 'changed' }));
-          if (this.gitStop) stop();
-          else this.gitStop = stop;
-        }
+        this.gitWanted = true;
+        await this.startGitWatch();
         return {};
       case Method.GitUnwatch:
+        this.gitWanted = false;
         this.gitStop?.();
         this.gitStop = null;
         return {};
@@ -308,6 +308,18 @@ export class Session {
     }
   }
 
+  /** A vault without a repository yet is not an error: the watch is retried after later Git calls. */
+  private async startGitWatch(): Promise<void> {
+    if (this.gitStop) return;
+    try {
+      const stop = await this.gitService().watch(VAULT_ID, () => this.d.emit({ git: 'changed' }));
+      if (this.gitStop || !this.gitWanted) stop();
+      else this.gitStop = stop;
+    } catch (e) {
+      if (!(e instanceof GitError && (e.code === 'NO_REPO' || e.code === 'NO_GIT'))) this.d.log(`git watch failed: ${(e as Error).message}`);
+    }
+  }
+
   private gitService(): GitService {
     return (this.git ??= new GitService({
       vaultPath: (id) => {
@@ -338,7 +350,10 @@ export class Session {
     const svc = this.gitService();
     const fn = (svc[o.method] as (...xs: unknown[]) => Promise<unknown>).bind(svc);
     try {
-      return await this.calls.run(signal, () => fn(VAULT_ID, ...args));
+      const result = await this.calls.run(signal, () => fn(VAULT_ID, ...args));
+      // As electron/git.ts does on every status: a repository made by init or a terminal gets its watch now.
+      if (this.gitWanted && !this.gitStop) void this.startGitWatch();
+      return result;
     } catch (err) {
       if (signal.aborted) throw new RemoteError(ErrorCode.ECANCELED, `git ${o.method} canceled`);
       // Same conversion as electron/git.ts, so the client rebuilds the GitErrorInfo a local vault gives.

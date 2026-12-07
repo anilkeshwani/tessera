@@ -226,10 +226,8 @@ export async function sha256File(abs: string): Promise<string> {
 
 export interface WriteOptions {
   /**
-   * What the write expects to replace. Equal mtime and size pass; otherwise the current bytes are
-   * hashed and pass when they hash to `hash` (the file was only touched). When they already equal
-   * `data` the write succeeds without writing. Anything else, or a missing file, fails with an error
-   * whose message starts with `ECONFLICT`. `undefined` and `null` both mean no check.
+   * Equal mtime and size pass, else current bytes hashing to `hash` pass, else bytes equal to `data`
+   * succeed without a write; anything else or a missing file throws `ECONFLICT: ...`. Null means no check.
    */
   ifMatch?: { mtime: number; size: number; hash?: string } | null;
   /** Fsync the data before the rename and the folder after it. */
@@ -291,9 +289,8 @@ async function* sourceChunks(data: WriteData): AsyncGenerator<Uint8Array> {
 const tempName = (abs: string) => path.join(path.dirname(abs), `.${path.basename(abs)}.tessera-tmp-${crypto.randomBytes(4).toString('hex')}`);
 
 /**
- * The new bytes go to a temporary file first, hashed on the way, so a streamed upload is never held
- * in memory and every check can compare hashes. Then the temporary file replaces the target, or is
- * copied into it in place, or is discarded when the target already holds the same bytes.
+ * Bytes go to a temporary file first, hashed on the way, so an upload is never held in memory and
+ * checks compare hashes; then the file replaces the target, is copied in place or is discarded.
  */
 async function writeNow(root: string, rel: string, data: WriteData, opts: WriteOptions): Promise<WriteOutcome> {
   if (resolveInside(root, rel) === path.resolve(root)) throw new Error('EISDIR: vault root');

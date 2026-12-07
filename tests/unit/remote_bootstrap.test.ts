@@ -205,6 +205,17 @@ describe('start-up failures', () => {
     expect(classifyStartFailure(missing, '', null).kind).toBe('ssh-missing');
   });
 
+  it('classifies from stderr that arrives just before ssh exits', async () => {
+    const spawnFn = () => spawn('sh', ['-c', 'echo "alice@bigbox: Permission denied (publickey)." >&2; exit 255'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    for (let i = 0; i < 30; i++) {
+      const c = new RemoteConnection({ host: 'bigbox', root: null, bundlePath, appVersion: 't', spawn: spawnFn, connectTimeoutMs: 5000 });
+      const err = await c.open().catch((e) => e);
+      expect(err.kind, `run ${i}`).toBe('auth');
+      expect(err.exitCode).toBe(255);
+      expect(c.stderrLines().join('\n')).toContain('Permission denied');
+    }
+  });
+
   it('reports a spawn failure of the ssh binary', async () => {
     const home = makeHome();
     const c = new RemoteConnection({ host: 'h', root: null, bundlePath, appVersion: 't', sshPath: path.join(home.home, 'no-such-ssh'), connectTimeoutMs: 5000 });

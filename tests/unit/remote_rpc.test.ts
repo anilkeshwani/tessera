@@ -311,4 +311,26 @@ describe('remote rpc peer', () => {
     expect((await cli.request('other', null, { payload: Buffer.alloc(1024) })).value).toEqual({ collected: 1024 });
     expect(cli.closed).toBe(false);
   });
+
+  it('frees an unread upload when the handler fails, and passes the handler error through', async () => {
+    const { cli, srv } = await pair(
+      async (r) => {
+        await sleep(5);
+        if (r.method === 'conflict') throw new Error('ECONFLICT: changed since it was read');
+        let n = 0;
+        for await (const c of r.body!) {
+          n += c.length;
+          if (n > 1024 * 1024) throw new Error('ENOSPC: no space left on device');
+        }
+        return {};
+      },
+      {},
+      { streamUploads: () => true },
+    );
+    const body = Buffer.alloc(3 * 1024 * 1024, 6);
+    for (let i = 0; i < 12; i++) await expect(cli.request('conflict', null, { payload: body })).rejects.toMatchObject({ code: 'ECONFLICT' });
+    await expect(cli.request('disk', null, { payload: body })).rejects.toMatchObject({ code: 'ENOSPC' });
+    await until(() => srv.stats().inBuffered === 0 && srv.stats().inStreams === 0 && cli.stats().inflight === 0);
+    expect(srv.closed).toBe(false);
+  });
 });

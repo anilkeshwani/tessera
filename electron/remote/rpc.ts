@@ -1,13 +1,6 @@
-/**
- * One end of a remote vault connection over a pair of byte streams. The client and the server both
- * use this class; the client sends requests and pings, the server answers and sends events.
- *
- * Bodies: a request carries args (`a`) and a response or event carries a value (`v`) as header JSON.
- * A JSON value over `JSON_INLINE_MAX` moves into the payload (`j: 1`) so it is compressed and can
- * stream. A payload over `INLINE_MAX`, or a reply that hands over an async iterable, travels as a
- * stream (`s` = byte count, or -1 when unknown): chunk frames with the request id, ended by an
- * empty chunk. Streams are credit controlled in both directions.
- */
+// One end of a connection, used by both client and server. Large JSON moves into the payload
+// (`j: 1`); large payloads and iterable replies travel as credit-controlled streams (`s`), chunk
+// frames with the request id ended by an empty chunk. See docs/REMOTE_VAULTS.md.
 import type { Readable, Writable } from 'node:stream';
 import { encodeFrame, FrameDecoder, type Frame } from './framing';
 import {
@@ -167,6 +160,15 @@ export class IncomingStream implements AsyncIterable<Buffer> {
 
   get finished(): boolean {
     return this.ended && this.queue.length === 0;
+  }
+
+  /** Drops queued data and forgets the stream without telling the sender. */
+  discard(): void {
+    this.queue = [];
+    this.peer.consumed(this.buffered);
+    this.buffered = 0;
+    this.fail(new RemoteError(ErrorCode.ECANCELED, 'stream discarded'));
+    this.peer.dropIncoming(this);
   }
 
   /** Stops the sender and drops queued data. */
@@ -497,7 +499,8 @@ export class Peer {
     if (this.closeError) return;
     // A client refuses cancel frames from the server, so a server stops an upload with an error.
     if (this.o.side === 'client') this.send(FrameType.Cancel, s.id);
-    else this.sendError(s.id, new RemoteError(ErrorCode.ECANCELED, 'upload refused'));
+    // While the request is served, its own response or error tells the client to stop sending.
+    else if (!this.served.has(s.id)) this.sendError(s.id, new RemoteError(ErrorCode.ECANCELED, 'upload refused'));
   }
 
   // ---- internals -----------------------------------------------------------------------------
@@ -740,7 +743,7 @@ export class Peer {
           reply = await this.o.onRequest(req);
         } finally {
           // A handler that stopped early leaves upload chunks in flight; they are dropped on arrival.
-          if (upload && !upload.finished) this.dropIncoming(upload);
+          if (upload && !upload.finished) upload.discard();
         }
         if (entry.done || this.closeError) {
           void reply.stream?.[Symbol.asyncIterator]().return?.();

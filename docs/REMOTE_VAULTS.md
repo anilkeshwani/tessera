@@ -157,7 +157,7 @@ Constructor options: `host`, `root` (null for browse mode), `bundlePath`, `appVe
 | `serverInfo`, `listDirs`, `listAll`, `list`, `stat`, `readText`, `readTextMany`, `readBinary`, `readStream`, `write`, `mkdir`, `rename`, `remove`, `rescan` | typed helpers |
 | `git(method, args, { signal })` | one `NativeGit` method without the vault id |
 
-Calls made while not connected reject at once with `EDISCONNECTED`. After a lost connection the client stays `offline` and retries after 1, 2, 4, 8 and then every 15 s until `close()`. A successful retry restarts the file and Git watches and fires `onReconnected`; the caller lists the vault again and replays pending writes with `ifMatch`. A server whose protocol range does not overlap the client's makes the client reinstall the bundle once and then fail with kind `protocol`.
+Calls made while not connected reject at once with `EDISCONNECTED`. After a lost connection the client stays `offline` and retries after 1, 2, 4, 8 and then every 15 s until `close()`. Subscriptions made before `open()` start when it connects. A successful retry restarts the file and Git watches, waits until the server has seeded its snapshot, then fires `onReconnected`; the caller lists the vault again and replays pending writes with `ifMatch`. A Git subscription on a folder without a repository starts its watch after a later `init` or other Git call finds one. A server whose protocol range does not overlap the client's makes the client reinstall the bundle once and then fail with kind `protocol`.
 
 Start errors have a `kind`: `auth`, `host-key`, `dns`, `timeout`, `refused`, `ssh-missing`, `node-missing`, `node-too-old`, `install`, `protocol`, `vault` or `unknown`, with ssh's stderr kept verbatim in `stderr`.
 

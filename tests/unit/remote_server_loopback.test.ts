@@ -192,6 +192,22 @@ describe('remote server over loopback', () => {
     expect(['ok', 'degraded']).toContain(statuses[statuses.length - 1].state);
   });
 
+  it('starts watches that were subscribed before open', async () => {
+    home = makeHome();
+    vault = tempDir('tessera-vault-');
+    const { RemoteConnection } = await import('../../electron/remote/connection');
+    const { localSpawn, nodePath } = await import('./remote_testkit');
+    const c = new RemoteConnection({ host: 'loopback', root: vault, bundlePath: await buildServerBundle(), appVersion: 'test', nodePath, spawn: localSpawn({ env: home.env }), session: { reconcileMs: 60_000, watcher: false } });
+    open.push(c);
+    const events: FsEvent[] = [];
+    c.onFsEvents((evs) => events.push(...evs));
+    await c.open();
+    expect((await c.serverInfo()).watch.state).toBe('degraded');
+    fs.writeFileSync(path.join(vault, 'early.md'), 'x');
+    await c.rescan();
+    expect(events.map((e) => e.path)).toEqual(['early.md']);
+  });
+
   it('delivers changes through reconcile scans with the watcher disabled', async () => {
     const c = await vaultConn({ session: { reconcileMs: 60_000, watcher: false } });
     const events: FsEvent[] = [];
@@ -211,6 +227,24 @@ describe('remote server over loopback', () => {
     expect(events[1]).toEqual({ type: 'delete', path: 'polled.md' });
   });
 });
+
+/** The macOS sandbox some runs use blocks FSEvents; tests that need real watch events check first. */
+async function watchWorks(): Promise<boolean> {
+  const dir = tempDir('tessera-probe-');
+  let seen = false;
+  try {
+    const w = fs.watch(dir, { recursive: true }, () => (seen = true));
+    w.on('error', () => {});
+    await sleep(50);
+    fs.writeFileSync(path.join(dir, 'x'), 'x');
+    await sleep(300);
+    w.close();
+  } catch {
+    return false;
+  }
+  return seen;
+}
+const canWatch = await watchWorks();
 
 const git = await findGit();
 const gitHome = git ? tempDir('tessera-gitcfg-') : '';
@@ -244,7 +278,12 @@ describe.skipIf(!git)('remote git over loopback', () => {
     await expect(c.call(Method.GitCall, { method: 'onChange', args: [] })).rejects.toMatchObject({ code: 'EINVAL' });
     await expect(c.call(Method.GitCall, { method: 'constructor', args: [] })).rejects.toMatchObject({ code: 'EINVAL' });
     expect(execFileSync(git!.bin, ['log', '--format=%s'], { cwd: vault, encoding: 'utf8' }).trim()).toBe('first');
-    void changes;
+    // Subscribed before init: the server starts the watch once the repository exists.
+    if (canWatch) {
+      const before = changes;
+      execFileSync(git!.bin, ['commit', '-q', '--allow-empty', '-m', 'from a terminal'], { cwd: vault, env: { ...process.env, ...gitEnv() } });
+      await until(() => changes > before, 5000, 'git change event');
+    }
   });
 
   it('cancels a hanging fetch', async () => {
@@ -255,17 +294,32 @@ describe.skipIf(!git)('remote git over loopback', () => {
     execFileSync(git!.bin, ['init', '-q', '--bare', upstream], { env });
     execFileSync(git!.bin, ['init', '-q', vault], { env });
     execFileSync(git!.bin, ['remote', 'add', 'origin', upstream], { cwd: vault, env });
-    // The upload pack never answers, so the fetch hangs until it is killed.
-    execFileSync(git!.bin, ['config', 'remote.origin.uploadpack', 'sleep 30; git-upload-pack'], { cwd: vault, env });
+    // The upload pack never answers, so the fetch hangs until it is killed. It records the pid of
+    // the git process that started it, and its own, so the test can check the first is gone.
+    const pids = path.join(upstream, 'pids');
+    execFileSync(git!.bin, ['config', 'remote.origin.uploadpack', `echo $PPID $$ > ${pids}; sleep 30; git-upload-pack`], { cwd: vault, env });
     const c = await connect(vault, home);
     open.push(c);
     const ac = new AbortController();
     const started = Date.now();
     const p = c.git('fetch', [{ remote: 'origin' }], { signal: ac.signal });
-    await sleep(300);
+    await until(() => fs.existsSync(pids) && fs.readFileSync(pids, 'utf8').trim().split(' ').length === 2, 5000, 'upload pack started');
+    const [gitPid, shellPid] = fs.readFileSync(pids, 'utf8').trim().split(' ').map(Number);
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive(gitPid)).toBe(true);
     ac.abort();
     await expect(p).rejects.toMatchObject({ code: 'ECANCELED' });
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Date.now() - started).toBeLessThan(5000);
+    await until(() => !alive(gitPid), 3000, 'git child terminated by the server');
     expect((await c.serverInfo()).mode).toBe('vault');
+    // The orphaned upload-pack shell is the test's own leftover.
+    if (alive(shellPid)) process.kill(shellPid, 'SIGKILL');
   });
 });

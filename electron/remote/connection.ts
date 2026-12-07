@@ -164,6 +164,7 @@ export class RemoteConnection {
     try {
       await this.attempt();
       this.setState('connected');
+      await this.startWatches();
     } catch (e) {
       this.lastError = e as RemoteStartError;
       this.setState('failed');
@@ -356,6 +357,10 @@ export class RemoteConnection {
     }
   }
 
+  private async startWatches(): Promise<void> {
+    await Promise.all([this.fsSubs.size ? this.quiet(Method.WatchStart) : null, this.gitSubs.size ? this.quiet(Method.GitWatch) : null]);
+  }
+
   private killChild(): void {
     const c = this.child;
     this.child = null;
@@ -397,22 +402,33 @@ export class RemoteConnection {
     let exitCode: number | null = null;
     let spawnError: Error | null = null;
     let exited!: () => void;
+    let errored!: (e: Error) => void;
+    let stderrDone!: () => void;
     const exitedP = new Promise<void>((r) => (exited = r));
+    const spawnFailed = new Promise<never>((_, reject) => (errored = reject));
+    spawnFailed.catch(() => {});
+    const stderrEnded = new Promise<void>((r) => (stderrDone = r));
     const child = this.spawnFn(this.o.sshPath ?? 'ssh', buildSshArgs(this.o.host, command));
     this.child = child;
     child.on('error', (e) => {
       spawnError = e;
       exited();
+      stderrDone();
+      errored(e);
     });
     child.on('exit', (code) => {
       exitCode = code;
       exited();
     });
-    child.stderr?.on('data', (b: Buffer) => this.pushStderr(b.toString('utf8')));
+    if (child.stderr) {
+      child.stderr.on('data', (b: Buffer) => this.pushStderr(b.toString('utf8')));
+      child.stderr.on('end', () => stderrDone());
+      child.stderr.on('close', () => stderrDone());
+    } else stderrDone();
     child.stdin?.on('error', () => {});
     const fail = async (e: unknown): Promise<never> => {
-      // A moment for ssh to exit, so its code and last stderr lines inform the classification.
-      await Promise.race([exitedP, new Promise((r) => setTimeout(r, 1000).unref())]);
+      // `exit` can come before the last stderr bytes, so both are awaited before classifying.
+      await Promise.race([Promise.all([exitedP, stderrEnded]), new Promise((r) => setTimeout(r, 1000).unref())]);
       if (this.child === child) this.killChild();
       throw classifyStartFailure(spawnError ?? e, this.stderr.join('\n').trim(), exitCode);
     };
@@ -424,11 +440,8 @@ export class RemoteConnection {
     });
     try {
       if (!child.stdout || !child.stdin) throw new Error('spawned process has no pipes');
-      const failed = exitedP.then(() => {
-        throw spawnError ?? new BootstrapError('exited');
-      });
-      failed.catch(() => {});
-      const rest = await Promise.race([readPreamble(child.stdout, child.stdin, bundle), timeout, failed]);
+      // An exit shows up as the end of stdout in readPreamble, after any error line ssh printed.
+      const rest = await Promise.race([readPreamble(child.stdout, child.stdin, bundle), timeout, spawnFailed]);
       if (this.closed) throw new RemoteError(ErrorCode.EDISCONNECTED, 'closed during start-up');
       const peer = new Peer({
         side: 'client',
@@ -475,6 +488,8 @@ export class RemoteConnection {
         peer.close();
         throw new RemoteError(ErrorCode.EDISCONNECTED, 'closed during start-up');
       }
+      // A bad frame right behind the hello closes the peer before this point; `lost` ignored it then.
+      if (peer.closed) throw new RemoteError(ErrorCode.EDISCONNECTED, 'the server closed the connection after its hello');
       this.serverHello = reply;
       this.peer = peer;
       this.lastError = null;
@@ -517,9 +532,10 @@ export class RemoteConnection {
           if (this.closed) return;
           this.attempts = 0;
           this.setState('connected');
-          if (this.fsSubs.size) void this.quiet(Method.WatchStart);
-          if (this.gitSubs.size) void this.quiet(Method.GitWatch);
-          for (const cb of [...this.reconnectSubs]) cb();
+          // Watches are seeded first, so the caller's relist on `reconnected` misses no change.
+          return this.startWatches().then(() => {
+            if (!this.closed) for (const cb of [...this.reconnectSubs]) cb();
+          });
         },
         (e: RemoteStartError) => {
           this.attempting = null;
