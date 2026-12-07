@@ -18,10 +18,13 @@ export function isSafeVaultPath(p: string): boolean {
   return !p.split('/').some((s) => s === '..' || s === '.');
 }
 
-/** Returns the parameter when it is a safe vault path (fragments after `#` are not checked), otherwise null. */
-function safeParam(v: string | null): string | null | undefined {
+/**
+ * Returns the parameter when it is a safe vault path, otherwise null. With `fragment`, the part
+ * after `#` is not checked and a bare `#heading` is allowed.
+ */
+function safeParam(v: string | null, fragment = false): string | null | undefined {
   if (!v) return undefined;
-  const hash = v.indexOf('#');
+  const hash = fragment ? v.indexOf('#') : -1;
   return isSafeVaultPath(hash < 0 ? v : v.slice(0, hash)) || (hash === 0 && v.length > 1) ? v : null;
 }
 
@@ -56,7 +59,7 @@ export function parseTesseraUri(url: string): UriAction | null {
   if (segments.length > 1) return null;
   switch (action) {
     case 'open': {
-      let file = safeParam(q.get('file'));
+      let file = safeParam(q.get('file'), true);
       const path = safeParam(q.get('path'));
       if (file === null || path === null) return null;
       if (file && m[3] && !file.includes('#')) file = `${file}#${decodeFragment(m[3])}`;
