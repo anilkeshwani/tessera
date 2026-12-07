@@ -39,6 +39,8 @@ export const OPERATOR_HINTS: OperatorHint[] = [
   { token: 'task:', description: 'Search in tasks', insert: 'task:()' },
   { token: 'task-todo:', description: 'Search in open tasks', insert: 'task-todo:()' },
   { token: 'task-done:', description: 'Search in completed tasks', insert: 'task-done:()' },
+  { token: 'linktype:', description: 'Notes with links of a type, or * for any' },
+  { token: 'backlinktype:', description: 'Notes linked to with a type' },
   { token: '[property]', description: 'Match a property', insert: '[]' },
 ];
 

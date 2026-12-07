@@ -500,6 +500,8 @@ Search is case-insensitive by default. The toggle "Match case" enables case sens
 | `task:` | Terms in a task block. |
 | `task-todo:` | Terms in an uncompleted task. |
 | `task-done:` | Terms in a completed task. |
+| `linktype:` | Notes with at least one link of a type (see `docs/TYPED_LINKS.md`). `linktype:supports`, `linktype:"built on"`, `linktype:*` for any typed link. Add a target to narrow to links pointing at a note: `linktype:supports:[[Claim]]` or `linktype:supports:"Claim"`. Types and targets ignore case and accents. |
+| `backlinktype:` | Notes that are the target of a link of a type. `backlinktype:refutes`, `backlinktype:*`. |
 
 Operators accept a nested term in parentheses: `task:(call OR email)`.
 

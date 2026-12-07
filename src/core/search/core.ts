@@ -42,9 +42,17 @@ interface StructEntry {
   mtime: number;
   frontmatter: Record<string, unknown> | null;
   data: Int32Array;
+  /** [type, folded target name] pairs for typed links, or null. */
+  typed: string[] | null;
 }
 
-const NO_STRUCTURE: StructEntry = { mtime: 0, frontmatter: null, data: new Int32Array(HEAD + 1) };
+const NO_STRUCTURE: StructEntry = { mtime: 0, frontmatter: null, data: new Int32Array(HEAD + 1), typed: null };
+
+/** Case- and accent-folded note name of a link target or note path: "Folder/Café.md" gives "cafe". */
+function linkName(target: string): string {
+  const base = target.slice(target.lastIndexOf('/') + 1).replace(/\.(md|markdown)$/i, '');
+  return lowerFold(foldBase(base).text);
+}
 
 export interface DocInput {
   path: string;
@@ -380,6 +388,8 @@ export class SearchCore {
   // Kept across clear(): entries are checked against each doc's text mtime, and the metadata cache
   // sends them only once per file version.
   private structs = new Map<string, StructEntry>();
+  /** Folded target name to link type to count of typed links pointing there, kept with `structs`, for `backlinktype:`. */
+  private backTypes = new Map<string, Map<string, number>>();
   /** Folded lowercase tag names without "#"; structures refer to them by index. */
   private tagNames: string[] = [];
   private tagIds = new Map<string, number>();
@@ -768,7 +778,7 @@ export class SearchCore {
       if (!d) continue;
       this.retire(d);
       this.docs.delete(p);
-      this.structs.delete(p);
+      this.setStruct(p, null);
       this.changed++;
     }
   }
@@ -931,7 +941,7 @@ export class SearchCore {
 
   /** Takes note structures from the metadata cache, so structured queries need not parse notes here. */
   setStructure(items: StructureInput[]): void {
-    for (const it of items) this.structs.set(it.path, this.pack(it.mtime, it.structure));
+    for (const it of items) this.setStruct(it.path, this.pack(it.mtime, it.structure));
   }
 
   private tagId(raw: string): number {
@@ -958,7 +968,50 @@ export class SearchCore {
     data.set(ids, HEAD + 1);
     data.set(src.subarray(HEAD), HEAD + 1 + nTags);
     data.set([...all], HEAD + 1 + nTags + src.length - HEAD);
-    return { mtime, frontmatter: st.frontmatter, data };
+    let typed: string[] | null = null;
+    if (st.typedLinks?.length) {
+      typed = [];
+      for (let i = 0; i + 1 < st.typedLinks.length; i += 2) typed.push(st.typedLinks[i].toLowerCase(), linkName(st.typedLinks[i + 1]));
+    }
+    return { mtime, frontmatter: st.frontmatter, data, typed };
+  }
+
+  private setStruct(path: string, e: StructEntry | null): void {
+    const old = this.structs.get(path);
+    if (old?.typed) this.countBack(old.typed, -1);
+    if (e) {
+      this.structs.set(path, e);
+      if (e.typed) this.countBack(e.typed, 1);
+    } else this.structs.delete(path);
+  }
+
+  private countBack(typed: string[], delta: number): void {
+    for (let i = 0; i < typed.length; i += 2) {
+      let m = this.backTypes.get(typed[i + 1]);
+      if (!m) this.backTypes.set(typed[i + 1], (m = new Map()));
+      const n = (m.get(typed[i]) ?? 0) + delta;
+      if (n > 0) m.set(typed[i], n);
+      else m.delete(typed[i]);
+      if (!m.size) this.backTypes.delete(typed[i + 1]);
+    }
+  }
+
+  /** `linktype:` and `backlinktype:` read only the metadata structures, never the text. */
+  private linkTypeMatch(n: Extract<QueryNode, { type: 'linktype' }>, doc: Doc): boolean {
+    const want = n.linkType === '*' ? null : lowerFold(foldBase(n.linkType).text);
+    const typeOk = (t: string) => want === null || lowerFold(foldBase(t).text) === want;
+    if (n.back) {
+      if (n.target !== null && linkName(n.target) !== linkName(doc.path)) return false;
+      const m = this.backTypes.get(linkName(doc.path));
+      if (!m) return false;
+      for (const t of m.keys()) if (typeOk(t)) return true;
+      return false;
+    }
+    const typed = this.struct(doc)?.typed;
+    if (!typed) return false;
+    const target = n.target === null ? null : linkName(n.target);
+    for (let i = 0; i < typed.length; i += 2) if (typeOk(typed[i]) && (target === null || typed[i + 1] === target)) return true;
+    return false;
   }
 
   rename(from: string, to: string): void {
@@ -1221,7 +1274,7 @@ export class SearchCore {
     let e = this.structs.get(d.path);
     if (e && e.mtime === d.textMtime && this.fits(e, d)) return e;
     e = this.pack(d.textMtime, toStructure(parseMarkdown(this.original(d))));
-    this.structs.set(d.path, e);
+    this.setStruct(d.path, e);
     return e;
   }
 
@@ -1322,6 +1375,8 @@ export class SearchCore {
         return this.term(n, n.source, ctx);
       case 'prop':
         return this.prop(n, ctx);
+      case 'linktype':
+        return this.linkTypeMatch(n, ctx.doc);
       case 'op':
         switch (n.op) {
           case 'file':

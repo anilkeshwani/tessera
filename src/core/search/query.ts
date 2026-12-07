@@ -18,7 +18,12 @@ export type QueryNode =
   | { type: 'regex'; source: string }
   | { type: 'op'; op: Operator; child: QueryNode }
   /** `[name]`, `[name:null]`, `[name:>5]` or `[name:value query]`. */
-  | { type: 'prop'; name: string; value: PropValue | null };
+  | { type: 'prop'; name: string; value: PropValue | null }
+  /**
+   * `linktype:supports`, `linktype:*` or `linktype:supports:[[Target]]`: notes with an outgoing link of that type.
+   * `backlinktype:` matches the targets of such links instead. `linkType` is lowercased; `target` is as written.
+   */
+  | { type: 'linktype'; back: boolean; linkType: string; target: string | null };
 
 export class QuerySyntaxError extends Error {
   constructor(message: string, readonly offset: number) {
@@ -117,6 +122,12 @@ class Parser {
     }
     if (c === '[') return this.property();
     RE_OPERATOR.lastIndex = this.i;
+    const lt = RE_OPERATOR.exec(s);
+    if (lt && (lt[1] === 'linktype' || lt[1] === 'backlinktype')) {
+      this.i = RE_OPERATOR.lastIndex;
+      return this.linkType(lt[1] === 'backlinktype', start);
+    }
+    RE_OPERATOR.lastIndex = this.i;
     const m = RE_OPERATOR.exec(s);
     if (m && OPERATORS.has(m[1] as Operator)) {
       this.i = RE_OPERATOR.lastIndex;
@@ -145,6 +156,45 @@ class Parser {
       } else out += ch;
     }
     throw new QuerySyntaxError('Unclosed quote', start);
+  }
+
+  /** The value of `linktype:`: a type (quoted when it has spaces) or "*", then an optional ":" and target. */
+  private linkType(back: boolean, start: number): QueryNode {
+    const s = this.s;
+    const op = back ? 'backlinktype' : 'linktype';
+    let linkType: string;
+    if (s[this.i] === '"') {
+      const t = this.phrase();
+      linkType = t.type === 'term' ? t.value : '';
+    } else {
+      let j = this.i;
+      while (j < s.length && !isWs(s[j]) && s[j] !== ':' && s[j] !== '(' && s[j] !== ')') j++;
+      linkType = s.slice(this.i, j);
+      this.i = j;
+    }
+    linkType = linkType.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!linkType) throw new QuerySyntaxError(`"${op}:" needs a link type`, start);
+    let target: string | null = null;
+    if (s[this.i] === ':') {
+      this.i++;
+      if (s.startsWith('[[', this.i)) {
+        const end = s.indexOf(']]', this.i + 2);
+        if (end < 0) throw new QuerySyntaxError('Missing "]]"', this.i);
+        target = s.slice(this.i + 2, end);
+        this.i = end + 2;
+      } else if (s[this.i] === '"') {
+        const t = this.phrase();
+        target = t.type === 'term' ? t.value : '';
+      } else {
+        let j = this.i;
+        while (j < s.length && !isWs(s[j]) && s[j] !== '(' && s[j] !== ')') j++;
+        target = s.slice(this.i, j);
+        this.i = j;
+      }
+      target = target.split('|')[0].split('#')[0].trim();
+      if (!target) throw new QuerySyntaxError(`"${op}:${linkType}:" needs a target`, start);
+    }
+    return { type: 'linktype', back, linkType, target };
   }
 
   /** `/regex/`. Null when there is no closing slash, so "/path" reads as a word. */

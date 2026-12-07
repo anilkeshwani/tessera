@@ -45,6 +45,8 @@ In the backlinks and outgoing links panes, each typed link has a chip with its t
 
 The graph draws typed links in their type's color. The Link types section of the graph settings pane lists each type with its link count and a switch that hides its links. Hiding a type changes only what is drawn, so the layout stays put.
 
+In search, `linktype:supports` finds notes with a `supports` link, `linktype:supports:[[Note]]` narrows to links pointing at Note, `linktype:*` finds notes with any typed link and `backlinktype:supports` finds the notes such links point at. See section 5 of `docs/VAULT_FORMAT_REFERENCE.md`.
+
 In the editor, live preview shows the `key::` of a typed link as a muted label in the type's color. The text stays editable.
 
 Renaming a note rewrites only the link text, so the field key and the type are kept.
