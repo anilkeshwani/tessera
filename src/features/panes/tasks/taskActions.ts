@@ -13,14 +13,45 @@ export function doneStamp(app: App): string | undefined {
   return taskSettings(app).stampDone ? dayKey(new Date()) : undefined;
 }
 
-/** Rewrites one line of a file through the vault, leaving it alone if it is no longer a task. */
-export async function rewriteTaskLine(app: App, path: string, line: number, fn: (l: string) => string): Promise<void> {
+export interface ExpectedTask { status: string; text: string }
+
+const SEARCH_RADIUS = 50;
+
+/**
+ * Finds the line holding the expected task: the indexed line if it still matches, else the unique
+ * matching task within SEARCH_RADIUS lines. Returns -1 when none or several match, since the index can lag the file.
+ */
+export function locateTaskLine(lines: string[], line: number, expected: ExpectedTask): number {
+  // The index drops a trailing block ID from task text, so compare without it.
+  const norm = (t: string) => t.replace(/\s\^[\w-]+\s*$/, '').trim();
+  const want = norm(expected.text);
+  const matches = (i: number) => {
+    const t = parseTaskLine(lines[i]);
+    return !!t && t.status === expected.status && norm(t.text) === want;
+  };
+  if (line < lines.length && matches(line)) return line;
+  let found = -1;
+  for (let i = Math.max(0, line - SEARCH_RADIUS); i < Math.min(lines.length, line + SEARCH_RADIUS + 1); i++) {
+    if (!matches(i)) continue;
+    if (found !== -1) return -1;
+    found = i;
+  }
+  return found;
+}
+
+/** Rewrites the expected task's line through the vault; refuses with a notice when it cannot be found unambiguously. */
+export async function rewriteTaskLine(app: App, path: string, line: number, expected: ExpectedTask, fn: (l: string) => string): Promise<boolean> {
+  let ok = false;
   await app.vault.process(path, (text) => {
     const lines = text.split('\n');
-    if (line >= lines.length || !parseTaskLine(lines[line])) return text;
-    lines[line] = fn(lines[line]);
+    const at = locateTaskLine(lines, line, expected);
+    if (at === -1) return text;
+    ok = true;
+    lines[at] = fn(lines[at]);
     return lines.join('\n');
   });
+  if (!ok) app.ui.notice('The task changed in the file. Try again after the list updates.', { kind: 'error' });
+  return ok;
 }
 
 function editorLine(app: App) {

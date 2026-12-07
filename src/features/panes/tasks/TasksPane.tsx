@@ -116,12 +116,12 @@ function TaskRow(props: { app: App; row: Row; onOpen: (r: Row) => void }) {
   return (
     <div class="tasks-row" classList={{ 'is-done': r.done }} data-path={r.path} data-line={r.line}>
       <input type="checkbox" class="tasks-check" checked={r.done} aria-label={r.done ? 'Mark not done' : 'Mark done'}
-        onChange={() => void rewriteTaskLine(props.app, r.path, r.line, (l) => toggleTaskLine(l, doneStamp(props.app)))} />
+        onChange={() => void rewriteTaskLine(props.app, r.path, r.line, r, (l) => toggleTaskLine(l, doneStamp(props.app)))} />
       <button type="button" class="tasks-text" onClick={() => props.onOpen(r)}>{r.text}</button>
       <input type="date" class="tasks-due" aria-label="Due date" value={r.dates.due ?? ''}
         onChange={(e) => {
           const value = e.currentTarget.value || null;
-          void rewriteTaskLine(props.app, r.path, r.line, (l) => setTaskDue(l, value));
+          void rewriteTaskLine(props.app, r.path, r.line, r, (l) => setTaskDue(l, value));
         }} />
     </div>
   );
