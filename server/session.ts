@@ -141,6 +141,7 @@ export class Session {
   private calls = new AsyncLocalStorage<AbortSignal>();
   private reconcileMs = RECONCILE_MS;
   private useWatcher = true;
+  private tempsCleaned = false;
 
   constructor(private d: SessionDeps) {}
 
@@ -172,6 +173,15 @@ export class Session {
     this.root = await fs.promises.realpath(h.root);
     this.mode = 'vault';
     await ops.cleanStaleConfigTemps(this.root).catch((e) => this.d.log(`cleanStaleConfigTemps: ${(e as Error).message}`));
+    // At most once per session; a reconnect starts a new session on a new server process.
+    if (!this.tempsCleaned) {
+      this.tempsCleaned = true;
+      const root = this.root;
+      void ops.cleanStaleUploadTemps(root).then(
+        (n) => n && this.d.log(`removed ${n} stale upload temporaries`),
+        (e) => this.d.log(`cleanStaleUploadTemps: ${(e as Error).message}`),
+      );
+    }
     this.d.log(`vault mode at ${this.root}`);
     return { ...mine, mode: 'vault', root: this.root };
   }
@@ -291,10 +301,9 @@ export class Session {
 
   private async readStream(args: Record<string, unknown>): Promise<Reply> {
     const p = rel(args.path);
-    const fh = await fs.promises.open(await ops.resolveReal(this.vault(), p), 'r');
+    const fh = await ops.openRegular(await ops.resolveReal(this.vault(), p), p);
     try {
       const st = await fh.stat();
-      if (st.isDirectory()) throw new RemoteError(ErrorCode.EISDIR, `${p} is a folder`);
       const size = st.size;
       const start = int(args.start, 'start') ?? 0;
       const end = Math.min(int(args.end, 'end') ?? size - 1, size - 1);

@@ -9,12 +9,46 @@ const READ_CONCURRENCY = 32;
 const PROCESS_STARTED = Date.now() - process.uptime() * 1000;
 const writes = new Map<string, Promise<unknown>>();
 
+/** Names `tempName` produces: a dot, the target's name (or a short stand-in), then this suffix. */
+export const TEMP_NAME_PATTERN = /^\..+\.tessera-tmp-[a-f0-9]{8}$/;
+const TEMP_MAX_AGE_MS = 3600 * 1000;
+
+/**
+ * Removes upload temporaries that a server killed mid-write left behind. Walks the non-hidden folders
+ * (the same ones the snapshot scan lists) without following symlinks and unlinks only regular files
+ * that match `TEMP_NAME_PATTERN` and are older than `maxAgeMs`. Returns the number removed.
+ */
+export async function cleanStaleUploadTemps(root: string, maxAgeMs = TEMP_MAX_AGE_MS, now = Date.now()): Promise<number> {
+  let removed = 0;
+  const walk = async (dir: string): Promise<void> => {
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!e.name.startsWith('.')) await walk(full);
+      } else if (e.isFile() && TEMP_NAME_PATTERN.test(e.name)) {
+        const st = await fs.promises.lstat(full).catch(() => null);
+        if (st?.isFile() && now - st.mtimeMs > maxAgeMs) {
+          await fs.promises.unlink(full).then(() => removed++, () => {});
+        }
+      }
+    }
+  };
+  await walk(path.resolve(root));
+  return removed;
+}
+
 export async function cleanStaleConfigTemps(root: string, before = PROCESS_STARTED): Promise<void> {
   const folder = resolveInside(root, '.tessera');
   const stat = await fs.promises.lstat(folder).catch(() => null);
   if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
   for (const entry of await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isFile() || !/^\..+\.tessera-tmp-[a-f0-9]{8}$/.test(entry.name)) continue;
+    if (!entry.isFile() || !TEMP_NAME_PATTERN.test(entry.name)) continue;
     const file = path.join(folder, entry.name);
     const current = await fs.promises.lstat(file).catch(() => null);
     if (current?.isFile() && current.mtimeMs < before && current.ctimeMs < before) await fs.promises.unlink(file).catch(() => {});
@@ -114,6 +148,8 @@ export async function listAll(root: string): Promise<DirEntry[]> {
             await acquire();
             try {
               const s = await fs.promises.stat(childAbs);
+              // FIFOs, sockets and devices would hang a read, so they are not listed.
+              if (!s.isDirectory() && !s.isFile()) return;
               out.push({ path: nfc, stat: toFileStat(s) });
               if (s.isDirectory() && !d.isSymbolicLink()) pending.push(walk(childAbs, childRel));
             } catch {
@@ -148,7 +184,9 @@ export async function list(root: string, folder: string): Promise<DirEntry[]> {
   const base = folder ? norm(folder) : '';
   const res = await mapLimit(names, STAT_CONCURRENCY, async (n) => {
     try {
-      return { path: (base ? `${base}/${n}` : n).normalize('NFC'), stat: toFileStat(await fs.promises.stat(path.join(abs, n))) };
+      const s = await fs.promises.stat(path.join(abs, n));
+      if (!s.isDirectory() && !s.isFile()) return null;
+      return { path: (base ? `${base}/${n}` : n).normalize('NFC'), stat: toFileStat(s) };
     } catch {
       return null;
     }
@@ -166,12 +204,42 @@ export async function stat(root: string, rel: string): Promise<FileStat | null> 
   }
 }
 
+/**
+ * Opens `abs` for reading only when it is a regular file. A FIFO is refused before the open, which
+ * would block on it, and the handle is checked again in case the path was swapped in between.
+ */
+export async function openRegular(abs: string, label = abs): Promise<fs.promises.FileHandle> {
+  const before = await fs.promises.stat(abs);
+  if (before.isDirectory()) throw new Error(`EISDIR: ${label}`);
+  if (!before.isFile()) throw new Error(`EINVAL: ${label} is not a regular file`);
+  const fh = await fs.promises.open(abs, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const st = await fh.stat();
+    if (st.isDirectory()) throw new Error(`EISDIR: ${label}`);
+    if (!st.isFile()) throw new Error(`EINVAL: ${label} is not a regular file`);
+    return fh;
+  } catch (e) {
+    await fh.close().catch(() => {});
+    throw e;
+  }
+}
+
 export async function readBinary(root: string, rel: string): Promise<Uint8Array> {
-  return new Uint8Array(await fs.promises.readFile(await resolveReal(root, rel)));
+  const fh = await openRegular(await resolveReal(root, rel), rel);
+  try {
+    return new Uint8Array(await fh.readFile());
+  } finally {
+    await fh.close();
+  }
 }
 
 export async function readText(root: string, rel: string): Promise<string> {
-  return fs.promises.readFile(await resolveReal(root, rel), 'utf8');
+  const fh = await openRegular(await resolveReal(root, rel), rel);
+  try {
+    return await fh.readFile('utf8');
+  } finally {
+    await fh.close();
+  }
 }
 
 export async function readTextMany(root: string, rels: string[]): Promise<(string | null)[]> {
@@ -186,10 +254,9 @@ export async function readTextMany(root: string, rels: string[]): Promise<(strin
 
 /** A text read with the stat of the same open handle, taken before the read so a cache keyed on it errs toward refetching. */
 export async function readTextWithStat(root: string, rel: string): Promise<{ text: string; stat: FileStat }> {
-  const fh = await fs.promises.open(await resolveReal(root, rel), 'r');
+  const fh = await openRegular(await resolveReal(root, rel), rel);
   try {
     const st = await fh.stat();
-    if (st.isDirectory()) throw new Error(`EISDIR: ${rel}`);
     return { stat: toFileStat(st), text: await fh.readFile('utf8') };
   } finally {
     await fh.close();
@@ -286,7 +353,12 @@ async function* sourceChunks(data: WriteData): AsyncGenerator<Uint8Array> {
   yield* data;
 }
 
-const tempName = (abs: string) => path.join(path.dirname(abs), `.${path.basename(abs)}.tessera-tmp-${crypto.randomBytes(4).toString('hex')}`);
+/** A name over 255 bytes fails with ENAMETOOLONG, so a long target gets a short stand-in; both match `TEMP_NAME_PATTERN`. */
+export function tempName(abs: string): string {
+  const suffix = `.tessera-tmp-${crypto.randomBytes(4).toString('hex')}`;
+  const own = `.${path.basename(abs)}${suffix}`;
+  return path.join(path.dirname(abs), Buffer.byteLength(own) > 255 ? `.t${suffix}` : own);
+}
 
 /**
  * Bytes go to a temporary file first, hashed on the way, so an upload is never held in memory and
@@ -300,12 +372,22 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
   const cur = await statOrNull(abs);
   if (ifMatch && (!cur || !cur.isFile())) throw new Error(`ECONFLICT: ${rel} no longer exists`);
   await fs.promises.mkdir(path.dirname(abs), { recursive: true });
-  const tmp = tempName(abs);
-  let tmpExists = true;
+  let tmp = tempName(abs);
+  let tmpExists = false;
   try {
     const h = crypto.createHash('sha256');
     let size = 0;
-    const fh = await fs.promises.open(tmp, 'w');
+    // 'wx' never writes through a path that already exists, such as a planted symlink.
+    let fh: fs.promises.FileHandle | undefined;
+    for (let attempt = 0; !fh; attempt++) {
+      try {
+        fh = await fs.promises.open(tmp, 'wx');
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || attempt >= 5) throw e;
+        tmp = tempName(abs);
+      }
+    }
+    tmpExists = true;
     try {
       for await (const chunk of sourceChunks(data)) {
         h.update(chunk);
@@ -415,15 +497,22 @@ export async function mkdir(root: string, rel: string): Promise<void> {
   await fs.promises.mkdir(await resolveReal(root, rel), { recursive: true });
 }
 
+/**
+ * A rename may land on an existing name only when that name is the source itself under another
+ * spelling (a case-only rename on a case-insensitive volume): same device and inode.
+ */
+export function renameMayReplace(source: Pick<fs.Stats, 'dev' | 'ino'>, target: Pick<fs.Stats, 'dev' | 'ino'> | null): boolean {
+  return !target || (source.dev === target.dev && source.ino === target.ino);
+}
+
 export async function rename(root: string, from: string, to: string): Promise<void> {
   if (resolveInside(root, from) === path.resolve(root) || resolveInside(root, to) === path.resolve(root)) throw new Error('EINVAL: cannot move the vault root');
   const a = await resolveReal(root, from, 'entry');
   const b = await resolveReal(root, to, 'entry');
   if (b.startsWith(a + path.sep)) throw new Error(`EINVAL: cannot move ${from} into itself`);
-  await fs.promises.lstat(a);
-  const exists = await fs.promises.lstat(b).then(() => true, () => false);
-  // Case-only renames on case-insensitive volumes resolve to the same inode, so allow them.
-  if (exists && a.toLowerCase() !== b.toLowerCase()) throw new Error(`EEXIST: ${to}`);
+  const source = await fs.promises.lstat(a);
+  const target = await fs.promises.lstat(b).catch(() => null);
+  if (!renameMayReplace(source, target)) throw new Error(`EEXIST: ${to}`);
   await fs.promises.mkdir(path.dirname(b), { recursive: true });
   await fs.promises.rename(a, b);
 }
