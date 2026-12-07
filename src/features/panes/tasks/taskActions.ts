@@ -43,12 +43,13 @@ export function locateTaskLine(lines: string[], line: number, expected: Expected
 export async function rewriteTaskLine(app: App, path: string, line: number, expected: ExpectedTask, fn: (l: string) => string): Promise<boolean> {
   let ok = false;
   await app.vault.process(path, (text) => {
-    const lines = text.split('\n');
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = text.split(/\r?\n/);
     const at = locateTaskLine(lines, line, expected);
     if (at === -1) return text;
     ok = true;
     lines[at] = fn(lines[at]);
-    return lines.join('\n');
+    return lines.join(eol);
   });
   if (!ok) app.ui.notice('The task changed in the file. Try again after the list updates.', { kind: 'error' });
   return ok;

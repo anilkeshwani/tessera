@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { locateTaskLine } from '../../src/features/panes/tasks/taskActions';
+import type { App } from '../../src/core/app';
+import { locateTaskLine, rewriteTaskLine } from '../../src/features/panes/tasks/taskActions';
 
 describe('locateTaskLine', () => {
   const lines = ['# Todo', '- [ ] buy milk', '- [ ] pay rent'];
@@ -28,5 +29,29 @@ describe('locateTaskLine', () => {
   it('refuses when several lines match', () => {
     const dup = ['- [ ] other', '- [ ] buy milk', '- [ ] buy milk'];
     expect(locateTaskLine(dup, 0, { status: ' ', text: 'buy milk' })).toBe(-1);
+  });
+});
+
+describe('rewriteTaskLine', () => {
+  function fakeApp(content: string) {
+    const state = { content, notices: 0 };
+    const app = {
+      vault: { process: async (_p: string, fn: (t: string) => string) => { state.content = fn(state.content); } },
+      ui: { notice: () => { state.notices++; } },
+    } as unknown as App;
+    return { app, state };
+  }
+
+  it('edits CRLF files and keeps their line endings', async () => {
+    const { app, state } = fakeApp('# Todo\r\n- [ ] buy milk\r\n');
+    expect(await rewriteTaskLine(app, 'a.md', 1, { status: ' ', text: 'buy milk' }, (l) => l.replace('[ ]', '[x]'))).toBe(true);
+    expect(state.content).toBe('# Todo\r\n- [x] buy milk\r\n');
+  });
+
+  it('leaves the file alone and shows a notice when the task is gone', async () => {
+    const { app, state } = fakeApp('- [ ] other\n');
+    expect(await rewriteTaskLine(app, 'a.md', 0, { status: ' ', text: 'buy milk' }, (l) => l.replace('[ ]', '[x]'))).toBe(false);
+    expect(state.content).toBe('- [ ] other\n');
+    expect(state.notices).toBe(1);
   });
 });
