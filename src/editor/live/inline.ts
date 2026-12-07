@@ -121,6 +121,13 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
                   hide(start, c.to);
                 }
               }
+            } else {
+              // The revealed leading marks hang left of the text so the heading does not move.
+              const c = node.firstChild;
+              if (c && c.name === 'HeaderMark' && c.from === line.from) {
+                const end = doc.sliceString(c.to, c.to + 1) === ' ' ? c.to + 1 : c.to;
+                add(Decoration.mark({ class: 'lp-heading-hang' }).range(c.from, end), `hh${c.from}`);
+              }
             }
             return;
           }

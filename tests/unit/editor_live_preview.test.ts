@@ -62,6 +62,12 @@ describe('live preview inline decorations', () => {
     expect(kinds(inline(d, d.length))).toContain('hide:## ');
     expect(kinds(inline(d, 4))).not.toContain('hide:## ');
   });
+  it('hangs revealed heading marks left of the text', () => {
+    const d = '## Title\n\nbody';
+    expect(inline(d, 4)).toContainEqual({ from: 0, to: 3, kind: 'mark:lp-heading-hang' });
+    expect(kinds(inline(d, d.length))).not.toContain('mark:lp-heading-hang');
+    expect(kinds(inline('  ## Title\n\nbody', 5))).not.toContain('mark:lp-heading-hang');
+  });
   it('shows wikilink alias and marks unresolved links', () => {
     const d = 'See [[Missing|the alias]] here\n\nx';
     const xs = inline(d, d.length);

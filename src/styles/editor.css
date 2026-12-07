@@ -167,6 +167,7 @@
 .is-live-preview .lp-h3 { padding-top: calc(var(--h3-space) * 1em); }
 .is-live-preview :is(.lp-h4, .lp-h5, .lp-h6) { padding-top: calc(var(--h4-space) * 1em); }
 .is-live-preview .lp-heading .cmt-formatting { font-size: 0.7em; vertical-align: middle; }
+.is-live-preview .lp-heading-hang { position: absolute; transform: translateX(-100%); white-space: pre; }
 .is-live-preview .lp-setext-underline { line-height: 0.6; }
 
 /* Live preview: inline */
