@@ -5,26 +5,26 @@ import { parseQuery, validateQuery } from '@/core/search/query';
 import { toStructure } from '@/core/search/structure';
 
 describe('linktype: parsing', () => {
-  it('reads a type, a wildcard and targets in both quoting forms', () => {
-    expect(parseQuery('linktype:supports')).toEqual({ type: 'linktype', back: false, linkType: 'supports', target: null });
-    expect(parseQuery('linktype:*')).toEqual({ type: 'linktype', back: false, linkType: '*', target: null });
-    expect(parseQuery('linktype:Supports:[[Folder/My Note|alias]]')).toEqual({ type: 'linktype', back: false, linkType: 'supports', target: 'Folder/My Note' });
-    expect(parseQuery('linktype:supports:"My Note"')).toEqual({ type: 'linktype', back: false, linkType: 'supports', target: 'My Note' });
-    expect(parseQuery('linktype:"Built On"')).toEqual({ type: 'linktype', back: false, linkType: 'built on', target: null });
-    expect(parseQuery('backlinktype:refutes')).toEqual({ type: 'linktype', back: true, linkType: 'refutes', target: null });
+  it('keeps the value whole, with quoted parts and wikilinks', () => {
+    expect(parseQuery('linktype:supports')).toEqual({ type: 'linktype', back: false, value: 'supports' });
+    expect(parseQuery('linktype:Supports:[[Folder/My Note|alias]] x')).toEqual({
+      type: 'and',
+      children: [{ type: 'linktype', back: false, value: 'Supports:[[Folder/My Note|alias]]' }, { type: 'term', value: 'x', phrase: false }],
+    });
+    expect(parseQuery('linktype:"Built On":"My Note"')).toEqual({ type: 'linktype', back: false, value: '"Built On":"My Note"' });
+    expect(parseQuery('backlinktype:refutes')).toEqual({ type: 'linktype', back: true, value: 'refutes' });
   });
 
   it('negates and combines like other operators', () => {
     expect(parseQuery('-linktype:supports flour')).toEqual({
       type: 'and',
-      children: [{ type: 'not', child: { type: 'linktype', back: false, linkType: 'supports', target: null } }, { type: 'term', value: 'flour', phrase: false }],
+      children: [{ type: 'not', child: { type: 'linktype', back: false, value: 'supports' } }, { type: 'term', value: 'flour', phrase: false }],
     });
   });
 
   it('reports missing values', () => {
     expect(validateQuery('linktype:')).toMatch(/needs a link type/);
-    expect(validateQuery('linktype:supports:')).toMatch(/needs a target/);
-    expect(validateQuery('linktype:supports:[[Open')).toMatch(/Missing "]]"/);
+    expect(validateQuery('backlinktype:')).toMatch(/needs a link type/);
   });
 });
 
@@ -61,6 +61,8 @@ describe('linktype: evaluation', () => {
     expect(paths(c, 'linktype:supports:"cafe"')).toEqual(['Claim.md']);
     expect(paths(c, 'linktype:supports:[[Other]]')).toEqual([]);
     expect(paths(c, 'linktype:*:[[café]]')).toEqual(['Claim.md', 'Other.md']);
+    expect(paths(c, 'linktype:SUPPORTS:[[Folder/Café|alias]]')).toEqual(['Claim.md']);
+    expect(paths(c, 'linktype:supports:')).toEqual([]);
   });
 
   it('matches link targets with backlinktype: and follows deletes', () => {

@@ -1009,10 +1009,10 @@ export class SearchCore {
 
   /** `linktype:` and `backlinktype:` read only the metadata structures, never the text. */
   private linkTypeMatch(n: Extract<QueryNode, { type: 'linktype' }>, doc: Doc): boolean {
-    const want = n.linkType === '*' ? null : lowerFold(foldBase(n.linkType).text);
+    const { want, target } = linkTypeParts(n);
     const typeOk = (t: string) => want === null || lowerFold(foldBase(t).text) === want;
     if (n.back) {
-      if (n.target !== null && linkName(n.target) !== linkName(doc.path)) return false;
+      if (target !== null && target !== linkName(doc.path)) return false;
       const m = this.backTypes.get(linkName(doc.path));
       if (!m) return false;
       for (const t of m.keys()) if (typeOk(t)) return true;
@@ -1020,7 +1020,6 @@ export class SearchCore {
     }
     const typed = this.struct(doc)?.typed;
     if (!typed) return false;
-    const target = n.target === null ? null : linkName(n.target);
     for (let i = 0; i < typed.length; i += 2) if (typeOk(typed[i]) && (target === null || typed[i + 1] === target)) return true;
     return false;
   }
@@ -1688,4 +1687,25 @@ function hasBack(n: QueryNode): boolean {
     default:
       return false;
   }
+}
+
+const LINK_TYPE_PARTS = new WeakMap<QueryNode, { want: string | null; target: string | null }>();
+
+/** Splits `type`, `"two words"` or `type:[[Target|alias]]` once per query; an empty type or target matches nothing. */
+function linkTypeParts(n: Extract<QueryNode, { type: 'linktype' }>): { want: string | null; target: string | null } {
+  let p = LINK_TYPE_PARTS.get(n);
+  if (p) return p;
+  const v = n.value;
+  const q = v[0] === '"' ? v.indexOf('"', 1) : -1;
+  const c = v.indexOf(':', q < 0 ? 0 : q);
+  let type = q > 0 ? v.slice(1, q) : c < 0 ? v : v.slice(0, c);
+  type = type.trim().toLowerCase().replace(/\s+/g, ' ');
+  let target: string | null = null;
+  if (c >= 0) {
+    const t = v.slice(c + 1).replace(/^\[\[(.*?)(\]\])?$/, '$1').replace(/^"([^"]*)"?$/, '$1');
+    target = linkName(t.split('|')[0].split('#')[0].trim()) || '\0';
+  }
+  p = { want: type === '*' ? null : lowerFold(foldBase(type).text) || '\0', target };
+  LINK_TYPE_PARTS.set(n, p);
+  return p;
 }
