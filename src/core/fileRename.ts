@@ -192,6 +192,11 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
   let count = 0;
   let failure: { error: unknown } | undefined;
   // Each source file is rewritten once, so the writes can overlap.
+  if (typeof window !== 'undefined' && [...work.keys()].some((s) => s.toLowerCase().endsWith('.canvas'))) {
+    const pending: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
+    await Promise.all(pending);
+  }
   await mapLimit([...work], REWRITE_CONCURRENCY, async ([oldSource, items]) => {
     const source = moved.get(oldSource) ?? oldSource;
     const edits: { ref: LinkRef; from: string; to: string }[] = [];

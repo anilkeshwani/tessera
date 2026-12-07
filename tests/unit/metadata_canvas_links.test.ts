@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { App } from '@/core/app';
 import { createFileManager } from '@/core/fileManager';
@@ -110,6 +111,31 @@ describe('canvas links on rename', () => {
       { id: 'a', type: 'text', text: 'Read [[Beta#Intro|first]] and "[[Other]]"', x: 0, y: 0, width: 10, height: 10 },
       { id: 'b', type: 'file', file: 'notes/Beta.md', x: 20, y: 0, width: 10, height: 10 },
     ]) + '\n');
+  });
+
+  it('saves pending canvas edits before rewriting so the rewrite is not reverted', async () => {
+    const fs = new MemoryFS('canvas-flush', {
+      'Alpha.md': '',
+      'Board.canvas': canvas([{ id: 'a', type: 'text', text: 'Old [[Alpha]]', x: 0, y: 0, width: 10, height: 10 }]),
+    });
+    const vault = new Vault(fs);
+    await vault.load();
+    const settings = new SettingsStore(fs);
+    const metadata = createMetadataCache(vault, settings);
+    open.push(metadata);
+    await metadata.start();
+    const edited = canvas([{ id: 'a', type: 'text', text: 'Edited [[Alpha]]', x: 0, y: 0, width: 10, height: 10 }]);
+    // Stands in for an open canvas editor with an unsaved edit.
+    const onFlush = (e: Event) => (e as CustomEvent<Promise<unknown>[]>).detail.push(vault.modify('Board.canvas', edited));
+    window.addEventListener('tessera:flush', onFlush);
+    try {
+      const ui = { confirm: async () => true } as unknown as App['ui'];
+      const files = createFileManager({ vault, metadata, settings, ui });
+      expect(await files.rename('Alpha.md', 'Beta.md')).toBe(1);
+    } finally {
+      window.removeEventListener('tessera:flush', onFlush);
+    }
+    expect(JSON.parse(await vault.read('Board.canvas')).nodes[0].text).toBe('Edited [[Beta]]');
   });
 
   it('keeps compact canvases compact and leaves malformed ones alone', () => {

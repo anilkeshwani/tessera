@@ -171,6 +171,10 @@ export class CanvasController {
       app.vault.on('create', (entry) => this.referencesFile(entry.path) && this.bumpFile(entry.path)),
       app.vault.on('delete', (entry) => this.referencesFile(entry.path) && this.bumpFile(entry.path)),
     );
+    // A rename rewrites links on disk; pending edits must land first or the next save reverts it.
+    const onFlushRequest = (e: Event) => (e as CustomEvent<Promise<unknown>[]>).detail.push(this.flush());
+    window.addEventListener('tessera:flush', onFlushRequest);
+    this.disposers.push(() => window.removeEventListener('tessera:flush', onFlushRequest));
   }
 
   dispose(): void {
