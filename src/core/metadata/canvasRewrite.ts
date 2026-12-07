@@ -21,16 +21,17 @@ function detectIndent(text: string): string | number {
 
 /**
  * Applies link edits to canvas JSON: file card paths are replaced whole and card text links are
- * replaced by their source text. Returns the input unchanged when it is not a readable canvas.
+ * replaced by their source text. Throws when the text is not a readable canvas.
  */
 export function applyCanvasEdits(text: string, edits: CanvasEdit[]): string {
   let data: { nodes?: unknown };
   try {
     data = JSON.parse(text);
   } catch {
-    return text;
+    data = {};
   }
-  if (!data || typeof data !== 'object' || !Array.isArray(data.nodes)) return text;
+  // Throwing lets the rename report the canvas whose links it could not update.
+  if (!data || typeof data !== 'object' || !Array.isArray(data.nodes)) throw new Error('Could not update links in a canvas that is not valid JSON Canvas.');
   const files = new Map<string, string>();
   const texts = new Map<string, string>();
   for (const e of edits) (isCanvasFileRef(e.ref) ? files : texts).set(e.from, e.to);

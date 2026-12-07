@@ -148,10 +148,10 @@ describe('canvas links on rename', () => {
     expect(JSON.parse(out).nodes[0].text).toBe('[[b/x]] `[[a/x]]` [[c/x]]');
   });
 
-  it('keeps compact canvases compact and leaves malformed ones alone', () => {
+  it('keeps compact canvases compact and rejects malformed ones', () => {
     const ref = { path: 'A.md', subpath: '', original: 'A.md', embed: true, markdown: false, pos: { start: 0, end: 0, line: 0 } };
     const compact = JSON.stringify({ nodes: [{ id: 'a', type: 'file', file: 'A.md' }], edges: [] });
     expect(applyCanvasEdits(compact, [{ ref, from: 'A.md', to: 'B.md' }])).toBe(compact.replace('A.md', 'B.md'));
-    expect(applyCanvasEdits('{ nope', [{ ref, from: 'A.md', to: 'B.md' }])).toBe('{ nope');
+    expect(() => applyCanvasEdits('{ nope', [{ ref, from: 'A.md', to: 'B.md' }])).toThrow(/not valid JSON Canvas/);
   });
 });
