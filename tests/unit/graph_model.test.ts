@@ -96,3 +96,17 @@ describe('degreeRanks', () => {
     expect([...degreeRanks(Uint32Array.from([3]))]).toEqual([0]);
   });
 });
+
+describe('graph: canvases', () => {
+  const src = (): GraphSource => ({
+    files: [{ path: 'A.md', ext: 'md', ctime: 1 }, { path: 'Board.canvas', ext: 'canvas', ctime: 2 }],
+    resolvedLinks: new Map([['Board.canvas', new Map([['A.md', 1]])]]),
+    unresolvedLinks: new Map(),
+  });
+  const off = { showTags: false, showAttachments: false, existingOnly: true, showOrphans: true };
+
+  it('shows canvases with their card links unless the canvas filter is off', () => {
+    expect(edges(buildGraph(src(), off))).toEqual(['Board.canvas->A.md']);
+    expect(buildGraph(src(), { ...off, showCanvases: false }).ids).toEqual(['A.md']);
+  });
+});

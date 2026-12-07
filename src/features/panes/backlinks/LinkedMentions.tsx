@@ -180,15 +180,17 @@ export function LinkedMentions(props: {
 
   const RefRow = (p: { b: Backlink; r: LinkRef; last: boolean }) => {
     const { b, r } = p;
+    // Canvas links have no text position, so they show the link itself.
+    const bare = r.frontmatterKey !== undefined || b.source.toLowerCase().endsWith('.canvas');
     return (
       <div class="bl-ref-row" classList={{ 'is-last': p.last }}>
         <button
           type="button"
           class="bl-ref"
-          onClick={(e) => openFileFor(props.app, b.source, e, r.frontmatterKey ? {} : { state: { select: { from: r.pos.start, to: r.pos.end } } })}
+          onClick={(e) => openFileFor(props.app, b.source, e, bare ? {} : { state: { select: { from: r.pos.start, to: r.pos.end } } })}
         >
           <Show when={r.type}>{(t) => <TypeChip type={t()} />}</Show>
-          <Show when={r.frontmatterKey} fallback={<ContextLine app={props.app} texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} typed={!!r.type} />}>
+          <Show when={bare} fallback={<ContextLine app={props.app} texts={props.texts} path={b.source} start={r.pos.start} end={r.pos.end} line={r.pos.line} fallback={r.original} more={props.more} typed={!!r.type} />}>
             <span class="bl-context"><span class="bl-context-line"><mark class="bl-hit">{plainText(refLabel(r), (path, subpath, alias) => {
               props.app.titles?.get()?.version();
               return displayLinkTitle(props.app, { path, subpath, alias, linktext: path + subpath }, b.source);

@@ -101,6 +101,7 @@ function Settings(props: { app: App; hub: GraphSettingsHub; s: GraphSurfaceHandl
         </Show>
         <Switch label="Tags" value={o().showTags} onChange={(v) => set('showTags', v)} />
         <Switch label="Attachments" value={o().showAttachments} onChange={(v) => set('showAttachments', v)} />
+        <Switch label="Canvases" value={o().showCanvases !== false} onChange={(v) => set('showCanvases', v)} />
         <Switch label="Existing files only" value={o().existingOnly} onChange={(v) => set('existingOnly', v)} />
         <Show when={!local()}>
           <Switch label="Orphans" value={o().showOrphans} onChange={(v) => set('showOrphans', v)} hint="Notes with no links" />

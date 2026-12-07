@@ -28,6 +28,8 @@ export interface GraphSource {
 export interface GraphFilter {
   showTags: boolean;
   showAttachments: boolean;
+  /** Canvases appear with their card links; absent means shown. */
+  showCanvases?: boolean;
   existingOnly: boolean;
   showOrphans: boolean;
   /** Path prefixes to leave out (settings.files.excluded). */
@@ -137,6 +139,7 @@ export function buildGraph(src: GraphSource, filter: GraphFilter): GraphModel {
     fileInfo.set(f.path, f);
     if (isNoteExt(f.ext)) {
       if (match && !match(f.path)) continue;
+      if (f.ext === 'canvas' && filter.showCanvases === false) continue;
       b.add(f.path, src.displayTitle?.(f.path) ?? labelOf(f.path), NodeKind.Note, f.ctime);
     } else if (filter.showAttachments) {
       attachments.push(f);

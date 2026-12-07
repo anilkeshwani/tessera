@@ -11,6 +11,8 @@ export interface GraphOptions {
   search: string;
   showTags: boolean;
   showAttachments: boolean;
+  /** Absent means shown, so stored options and presets from before the toggle keep canvases. */
+  showCanvases?: boolean;
   existingOnly: boolean;
   showOrphans: boolean;
   groups: GraphGroup[];

@@ -205,10 +205,10 @@ export function GraphSurface(props: GraphSurfaceProps) {
     setSearchError(error);
     const match = q && !error ? await runner.matcher(q) : null;
     if (token !== buildToken) return;
-    const filter = { showTags: o.showTags, showAttachments: o.showAttachments, existingOnly: o.existingOnly, showOrphans: local ? true : o.showOrphans, excluded: app.settings.store.files.excluded, match };
+    const filter = { showTags: o.showTags, showAttachments: o.showAttachments, showCanvases: o.showCanvases !== false, existingOnly: o.existingOnly, showOrphans: local ? true : o.showOrphans, excluded: app.settings.store.files.excluded, match };
     let next: GraphModel;
     if (local) {
-      const key = JSON.stringify([filter.showTags, filter.showAttachments, filter.existingOnly, q, filter.excluded]);
+      const key = JSON.stringify([filter.showTags, filter.showAttachments, filter.showCanvases, filter.existingOnly, q, filter.excluded]);
       if (!full || full.key !== key) full = { key, model: buildGraph(sourceFromApp(app), filter) };
       const center = graphCenter();
       next = (center && localGraph(full.model, center, { depth: o.depth, incoming: o.incoming, outgoing: o.outgoing, neighborLinks: o.neighborLinks })) || emptyModel(center, app);
@@ -225,7 +225,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   // Data-affecting options rebuild the model; display and force options do not.
   createEffect(
     on(
-      () => [opts.search, opts.showTags, opts.showAttachments, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), graphCenter(), initialized()],
+      () => [opts.search, opts.showTags, opts.showAttachments, opts.showCanvases, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), graphCenter(), initialized()],
       () => { if (initialized()) scheduleRebuild(ready() ? 30 : 0); },
     ),
   );

@@ -55,10 +55,11 @@ function list(value: unknown, max: number): unknown[] {
   return value;
 }
 
-const optionSchema: { [K in keyof LocalGraphOptions]: (value: unknown) => LocalGraphOptions[K] } = {
+const optionSchema: { [K in keyof LocalGraphOptions]-?: (value: unknown) => LocalGraphOptions[K] } = {
   search: (v) => text(v, 4096),
   showTags: bool,
   showAttachments: bool,
+  showCanvases: bool,
   existingOnly: bool,
   showOrphans: bool,
   groups: (v) => list(v, MAX_GRAPH_GROUPS).map((raw) => {
