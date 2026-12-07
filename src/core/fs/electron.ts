@@ -82,8 +82,10 @@ export class ElectronFS implements VaultFS {
   }
 
   absolutePath(path: string): string {
+    const root = this.vault.path;
+    if (root === undefined) throw new Error('ENOTSUP: a remote vault has no local path');
     const p = normalizePath(path);
-    return p ? `${this.vault.path}/${p}` : this.vault.path;
+    return p ? `${root}/${p}` : root;
   }
 
   /** Reveals a file in Finder. */

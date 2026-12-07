@@ -3,7 +3,9 @@ import type { NativeVault } from '../tesseraNative';
 import type { VaultHost, VaultInfo } from '../vaults';
 import { DEMO_VAULT_NAME, writeDemoVault } from './common';
 
-const info = (v: NativeVault): VaultInfo => ({ id: v.id, name: v.name, location: v.path, locationIsPath: true, lastOpened: v.lastOpened });
+const info = (v: NativeVault): VaultInfo => v.remote
+  ? { id: v.id, name: v.name, location: `${v.remote.host}:${v.remote.path}`, locationIsPath: false, lastOpened: v.lastOpened }
+  : { id: v.id, name: v.name, location: v.path, locationIsPath: true, lastOpened: v.lastOpened };
 
 /** Desktop host: vaults are real folders; the registry lives in the main process (userData/vaults.json). */
 export function createElectronHost(): VaultHost {

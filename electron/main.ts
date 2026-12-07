@@ -288,6 +288,13 @@ function vaultOf(id: unknown): NativeVault {
   return v;
 }
 
+/** The folder of a local vault; remote vaults have none. */
+function localRoot(id: unknown): string {
+  const v = vaultOf(id);
+  if (v.remote) throw new Error('ENOTSUP: not available for a remote vault');
+  return v.path;
+}
+
 function registerIpc(): void {
   handle('window:set-appearance', (e, theme: string, scheme: WindowAppearance['scheme'], remember: boolean) => {
     if (typeof theme !== 'string' || typeof remember !== 'boolean' || !['light', 'dark', 'system'].includes(scheme)) throw new TypeError('Invalid window appearance');
@@ -347,8 +354,9 @@ function registerIpc(): void {
 
   handle('vaults:remove', async (_e, id: string, deleteFiles: boolean) => {
     const v = vaultOf(id);
+    if (v.remote && deleteFiles === true) throw new Error('ENOTSUP: Tessera never deletes the files of a remote vault');
     registry.remove(v.id);
-    if (deleteFiles === true) await shell.trashItem(v.path);
+    if (!v.remote && deleteFiles === true) await shell.trashItem(v.path);
   });
 
   handle('vaults:open-in-new-window', (_e, id: string) => {
@@ -356,7 +364,7 @@ function registerIpc(): void {
   });
 
   handle('fs:list-all', async (_e, id: string) => {
-    const root = vaultOf(id).path;
+    const root = localRoot(id);
     await ops.cleanStaleConfigTemps(root);
     const entries = await ops.listAll(root);
     const listing = { at: Date.now(), paths: entries.map((e) => e.path) };
@@ -364,34 +372,35 @@ function registerIpc(): void {
     setTimeout(() => recentListings.get(root) === listing && recentListings.delete(root), LISTING_REUSE_MS).unref();
     return entries;
   });
-  handle('fs:list', (_e, id: string, folder: string) => ops.list(vaultOf(id).path, str(folder, 'folder')));
-  handle('fs:stat', (_e, id: string, p: string) => ops.stat(vaultOf(id).path, str(p, 'path')));
-  handle('fs:read-text', (_e, id: string, p: string) => ops.readText(vaultOf(id).path, str(p, 'path')));
+  handle('fs:list', (_e, id: string, folder: string) => ops.list(localRoot(id), str(folder, 'folder')));
+  handle('fs:stat', (_e, id: string, p: string) => ops.stat(localRoot(id), str(p, 'path')));
+  handle('fs:read-text', (_e, id: string, p: string) => ops.readText(localRoot(id), str(p, 'path')));
   handle('fs:read-text-many', (_e, id: string, ps: string[]) => {
     if (!Array.isArray(ps)) throw new TypeError('paths must be an array');
-    return ops.readTextMany(vaultOf(id).path, ps.map((p) => str(p, 'path')));
+    return ops.readTextMany(localRoot(id), ps.map((p) => str(p, 'path')));
   });
-  handle('fs:read-binary', (_e, id: string, p: string) => ops.readBinary(vaultOf(id).path, str(p, 'path')));
-  handle('fs:write-text', (e, id: string, p: string, d: string) => trackWrite(e.sender.id, ops.writeAtomic(vaultOf(id).path, str(p, 'path'), str(d, 'data'))));
+  handle('fs:read-binary', (_e, id: string, p: string) => ops.readBinary(localRoot(id), str(p, 'path')));
+  handle('fs:write-text', (e, id: string, p: string, d: string) => trackWrite(e.sender.id, ops.writeAtomic(localRoot(id), str(p, 'path'), str(d, 'data'))));
   handle('fs:write-binary', (_e, id: string, p: string, d: Uint8Array) => {
     if (!(d instanceof Uint8Array)) throw new TypeError('data must be a Uint8Array');
-    return trackWrite(_e.sender.id, ops.writeAtomic(vaultOf(id).path, str(p, 'path'), d));
+    return trackWrite(_e.sender.id, ops.writeAtomic(localRoot(id), str(p, 'path'), d));
   });
-  handle('fs:mkdir', (_e, id: string, p: string) => ops.mkdir(vaultOf(id).path, str(p, 'path')));
-  handle('fs:rename', (_e, id: string, a: string, b: string) => ops.rename(vaultOf(id).path, str(a, 'from'), str(b, 'to')));
-  handle('fs:remove', (_e, id: string, p: string) => ops.remove(vaultOf(id).path, str(p, 'path')));
+  handle('fs:mkdir', (_e, id: string, p: string) => ops.mkdir(localRoot(id), str(p, 'path')));
+  handle('fs:rename', (_e, id: string, a: string, b: string) => ops.rename(localRoot(id), str(a, 'from'), str(b, 'to')));
+  handle('fs:remove', (_e, id: string, p: string) => ops.remove(localRoot(id), str(p, 'path')));
   handle('fs:trash', async (_e, id: string, p: string) => {
-    const root = vaultOf(id).path;
+    const root = localRoot(id);
     if (resolveInside(root, str(p, 'path')) === path.resolve(root)) throw new Error('EINVAL: cannot trash the vault root');
     const abs = await ops.resolveReal(root, str(p, 'path'), 'entry');
     await shell.trashItem(abs);
   });
   handle('fs:reveal', async (_e, id: string, p: string) => {
-    shell.showItemInFolder(await ops.resolveReal(vaultOf(id).path, str(p, 'path'), 'entry'));
+    shell.showItemInFolder(await ops.resolveReal(localRoot(id), str(p, 'path'), 'entry'));
   });
 
   handle('fs:watch-start', (e, id: string) => {
     const v = vaultOf(id);
+    if (v.remote) throw new Error('ENOTSUP: not available for a remote vault');
     const key = `${e.sender.id}:${v.id}`;
     if (watchers.has(key)) return;
     const sender = e.sender;
@@ -453,7 +462,7 @@ function registerProtocols(): void {
   protocol.handle('vault', async (req) => {
     const parsed = parseVaultUrl(req.url);
     const vault = parsed && registry.get(parsed.id);
-    if (!parsed || !vault) return new Response('not found', { status: 404 });
+    if (!parsed || !vault || vault.remote) return new Response('not found', { status: 404 });
     let abs: string;
     try {
       abs = await ops.resolveReal(vault.path, parsed.rel);
@@ -576,7 +585,7 @@ void app.whenReady().then(async () => {
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData); // sync: git HTTP channel and credentials, see electron/net.ts
-  registerGitIpc({ handle, vaultPath: (id) => vaultOf(id).path, chooseFolder, watchers });
+  registerGitIpc({ handle, vaultPath: (id) => localRoot(id), chooseFolder, watchers });
   const menuActions = {
     openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
     // Falls back to any window so menu commands still land when the app is not frontmost (automation, Dock menu).
@@ -613,7 +622,7 @@ void app.whenReady().then(async () => {
   const testVault = process.env[TEST_VAULT_ENV];
   const startupVault = testVault ? registry.add(testVault) : registry.get(registry.lastOpenedId() ?? '');
   let fallbackAppearance = defaultAppearance;
-  if (startupVault && !windowStates.appearance) {
+  if (startupVault && !startupVault.remote && !windowStates.appearance) {
     // Profiles that predate the native cache still have their appearance in vault settings.
     try {
       const { appearance } = JSON.parse(await ops.readText(startupVault.path, '.tessera/settings.json'));
