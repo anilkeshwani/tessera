@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup } from 'solid-js';
 import type { SettingsStore } from '@/core/settings';
+import { syncThemeColor } from '@/core/skin/mosaic';
 import type { Platform } from '@/platform/platform';
 import { fontStack, loadBundledFont } from './fonts';
 
@@ -37,6 +38,7 @@ export function applySystemTheme(): () => void {
     const dark = darkQuery().matches;
     html.classList.toggle('theme-dark', dark);
     html.classList.toggle('theme-light', !dark);
+    syncThemeColor();
   };
   set();
   const mq = darkQuery();
@@ -163,7 +165,7 @@ export function applyAppearance(settings: SettingsStore): void {
     setDark(isDark);
     html.classList.toggle('theme-dark', isDark);
     html.classList.toggle('theme-light', !isDark);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#17181b' : '#f4f4f2');
+    syncThemeColor();
   });
 
   createEffect(() => {

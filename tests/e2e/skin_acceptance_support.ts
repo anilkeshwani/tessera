@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, ORIGIN } from './harness';
+import { expect, ORIGIN, waitForTheme } from './harness';
 
 /** Shared setup for the skin acceptance, contrast and typing latency specs: a synthetic vault, skin picking, collectors. */
 
@@ -11,7 +11,7 @@ export type Scheme = 'light' | 'dark';
 
 export interface Manifest {
   name: string;
-  tessera: { fonts: string[]; layout: Record<string, string> };
+  tessera: { fonts?: string[]; layout: Record<string, string> };
 }
 
 export function readManifest(id: SkinId): Manifest {
@@ -164,7 +164,7 @@ export async function pickTheme(page: Page, key: '' | `builtin:${SkinId}`): Prom
   await expect(page.locator(`.cz-item[data-theme-key="${key}"]`)).toHaveClass(/is-active|is-selected|active/, { timeout: 5000 }).catch(() => undefined);
   const expected = key ? readManifest(key.slice(8) as SkinId).tessera.layout : {};
   await expect.poll(() => layoutAttrs(page), { timeout: 10_000 }).toEqual(Object.fromEntries(Object.entries(expected).map(([k, v]) => [kebab(k), v])));
-  await page.waitForFunction((k) => ((document.getElementById('tessera-theme')?.textContent ?? '').length > 100) === !!k, key);
+  await waitForTheme(page, key);
   await closeOverlays(page);
   await settle(page);
 }

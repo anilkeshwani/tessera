@@ -1,8 +1,12 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
+import { Icon } from './Icon';
 import { Button, IconButton } from './primitives/controls';
 import type { UiImpl } from './primitives/ui';
 import { TesseraMark } from './shell/Mark';
+import '@/features/skin/shell/startTitlePage.css';
+import '@/features/skin/shell/startMosaic.css';
+import '@/features/skin/shell/startConsole.css';
 
 /** Page time of the first start screen, for the readout of the console layout (see `startScreenSkin.ts`). */
 let launchAt: number | undefined;
@@ -71,9 +75,11 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     window.addEventListener('tessera:layout-change', loadSkin);
     // The built-in theme of the last session, so colors and fonts match the layout. Loads after first paint.
     let cancelTheme: (() => void) | undefined;
-    void import('@/features/customize/themes/startTheme')
-      .then((m) => { if (!disposed) cancelTheme = m.applyStartScreenTheme(); })
-      .catch((err) => console.error('start screen theme failed to load', err));
+    if (!document.documentElement.hasAttribute('data-theme-mosaic')) {
+      void import('@/features/customize/themes/startTheme')
+        .then((m) => { if (!disposed) cancelTheme = m.applyStartScreenTheme(); })
+        .catch((err) => console.error('start screen theme failed to load', err));
+    }
     onCleanup(() => {
       disposed = true;
       window.removeEventListener('tessera:layout-change', loadSkin);
@@ -196,7 +202,15 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
           </div>
         </section>
 
-        <Show when={vaults()?.length}>
+        <Show when={vaults()?.length} fallback={
+          <Show when={!vaults.loading}>
+            <section class="start-empty" aria-labelledby="start-empty-title">
+              <span class="start-empty-mark"><Icon name="vault" /></span>
+              <h2 id="start-empty-title" class="start-recent-title">Your vaults</h2>
+              <p>Vaults you open appear here for quick access.</p>
+            </section>
+          </Show>
+        }>
           <section class="start-recent" aria-labelledby="start-recent-title">
             <div class="start-recent-head">
               <h2 class="start-recent-title" id="start-recent-title"><span class="start-recent-prefix">Recent </span>vaults</h2>

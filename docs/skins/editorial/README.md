@@ -1,6 +1,6 @@
 # Editorial skin
 
-Editorial sets notes in Newsreader on warm paper, with ultramarine links and a margin for annotations. It includes light and dark palettes.
+Editorial is a built-in alternative to Mosaic. It sets notes in Newsreader on warm paper, with ultramarine links and a margin for annotations. It includes light and dark palettes.
 
 Copy this folder to `<vault>/.tessera/themes/Editorial/`, keeping `theme.css` and `manifest.json` together. Select Editorial in the appearance settings. The manifest requests Newsreader and enables the editorial layout options.
 

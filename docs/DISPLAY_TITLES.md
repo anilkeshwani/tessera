@@ -24,6 +24,6 @@ The Notes provider reuses prepared titles and narrows matching candidates as a q
 
 ## Verification
 
-`tests/unit/display_titles.test.ts` covers resolution, fallback, Markdown stripping, invalidation, sorting, matching and edits. `tests/e2e/display_titles.spec.ts` exercises the note surfaces, settings, file rename, title edits and visible updates. Its skin check captures the default theme and the three built-in skins in light and dark.
+`tests/unit/display_titles.test.ts` covers resolution, fallback, Markdown stripping, invalidation, sorting, matching and edits. `tests/e2e/display_titles.spec.ts` exercises the note surfaces, settings, file rename, title edits and visible updates. Its skin check captures Vanilla, Editorial, Instrument and Mosaic in light and dark.
 
 `tests/e2e/display_titles_perf.spec.ts` seeds 10,000 invented notes and records startup marks, explorer scroll frames, switcher input and autocomplete input with titles off and on. Keystroke measurements include dispatch and synchronous layout. The autocomplete suggestion measurement includes its 50 ms typing delay. Startup measurements verify that all 10,000 metadata records come from the persisted cache. The benchmark uses local request interception and blocks external requests.

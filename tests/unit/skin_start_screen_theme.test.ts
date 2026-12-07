@@ -15,14 +15,14 @@ afterEach(() => {
 describe('last built-in theme memory', () => {
   const known = (id: string) => id === 'editorial';
 
-  it('stores the id of a built-in theme only', () => {
+  it('stores the built-in id and remembers Vanilla for other choices', () => {
     cacheLastTheme('builtin:editorial');
     expect(localStorage.getItem(LAST_THEME_KEY)).toBe('"editorial"');
     expect(readLastBuiltinTheme(known)).toBe('editorial');
     cacheLastTheme('My vault theme');
-    expect(localStorage.getItem(LAST_THEME_KEY)).toBeNull();
+    expect(localStorage.getItem(LAST_THEME_KEY)).toBe('"vanilla"');
     cacheLastTheme('obsidian:Minimal');
-    expect(localStorage.getItem(LAST_THEME_KEY)).toBeNull();
+    expect(localStorage.getItem(LAST_THEME_KEY)).toBe('"vanilla"');
   });
 
   it('rejects ids the catalog does not know and malformed values', () => {

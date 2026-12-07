@@ -200,7 +200,9 @@ export function mapAppearanceJson(raw: unknown, ctx: ImportContext, c: Collector
     if (v?.trim()) c.set('appearance', to, v.trim(), label);
   }
   const theme = read(c, raw, f, 'cssTheme', isStr);
-  if (theme) {
+  if (theme === '') {
+    c.set('appearance', 'themeName', '', 'Vanilla theme');
+  } else if (theme) {
     if (ctx.themes.includes(theme)) c.set('appearance', 'themeName', `obsidian:${theme}`, `Theme "${theme}" (read from .obsidian/themes)`);
     else c.skip(`${f}: theme "${theme}"`, 'not found in .obsidian/themes');
   }

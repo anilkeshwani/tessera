@@ -1,9 +1,10 @@
-import { readLastBuiltinTheme } from '@/core/skin/bootCache';
+import { readLastBuiltinTheme, START_THEME_ID } from '@/core/skin/bootCache';
+import { MOSAIC_ID } from '@/core/skin/mosaic';
 import { loadBundledFont } from '@/ui/fonts';
 import { BUILTIN_THEME_META } from '@/ui/themeCatalog';
 import { BUILTIN_THEMES } from './builtin';
 
-export const START_THEME_ID = 'tessera-start-theme';
+export { START_THEME_ID };
 
 /**
  * Dresses the start screen in the last active built-in theme's colors and fonts. Only the theme's id
@@ -14,6 +15,7 @@ export const START_THEME_ID = 'tessera-start-theme';
 export function applyStartScreenTheme(): () => void {
   let cancelled = false;
   const id = readLastBuiltinTheme((candidate) => BUILTIN_THEME_META.some((m) => m.id === candidate));
+  if (id === MOSAIC_ID) return () => {};
   const theme = id ? BUILTIN_THEMES.find((t) => t.id === id) : undefined;
   if (!theme) return () => {};
   void (async () => {

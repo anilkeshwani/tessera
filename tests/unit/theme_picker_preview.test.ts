@@ -6,7 +6,9 @@ import type { App } from '@/core/app';
 import { ThemePicker } from '@/features/customize/themes/ThemesTab';
 
 const { preview } = vi.hoisted(() => ({ preview: vi.fn() }));
-vi.mock('@/features/customize/themes/index', () => ({ themeControllerReady: async () => ({ themes: () => [], active: () => '', preview }) }));
+vi.mock('@/features/customize/themes/index', () => ({
+  themeControllerReady: async () => ({ themes: () => [{ key: 'builtin:mosaic', name: 'Mosaic' }], active: () => '', preview }),
+}));
 vi.mock('@/features/customize/themes/cardPreview', () => ({ loadCardLooks: async () => ({}) }));
 
 let dispose: (() => void) | undefined;
@@ -17,8 +19,9 @@ async function mount() {
   const host = document.createElement('div');
   document.body.append(host);
   dispose = render(() => createComponent(ThemePicker, { app: { fs: {}, platform: {} } as App }), host);
-  await vi.waitFor(() => expect(host.querySelector('.cz-card')).not.toBeNull());
-  return { card: host.querySelector('.cz-card')!, heading: host.querySelector('.cz-family-title')!, picker: host.querySelector('.cz-picker')! };
+  const vanilla = '[data-theme-key=""] .cz-card';
+  await vi.waitFor(() => expect(host.querySelector(vanilla)).not.toBeNull());
+  return { card: host.querySelector(vanilla)!, heading: host.querySelector('.cz-family-title')!, picker: host.querySelector('.cz-picker')! };
 }
 
 it('ends the preview on real movement onto a heading or blank picker space', async () => {

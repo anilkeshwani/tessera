@@ -52,7 +52,7 @@ export function anyLayoutOn(root: HTMLElement = document.documentElement): boole
  * free: each module watches its own options through `watchLayout`.
  */
 export function ensureSkinModules(app: App): void {
-  if (installed.has(app) || !anyLayoutOn()) return;
+  if (installed.has(app) || (!document.documentElement.hasAttribute('data-theme-mosaic') && !anyLayoutOn())) return;
   installed.set(app, installAll(app));
 }
 

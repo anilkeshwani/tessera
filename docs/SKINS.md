@@ -4,16 +4,20 @@ A skin combines a `theme.css` stylesheet with a Tessera-only manifest block for 
 
 ## The four appearances
 
-Settings > Appearance > Theme offers the default appearance and three skins. Each has light and dark schemes. The same editor modes, pane icons, recent-commit tiles and graph Web/Mosaic toggle work in all four.
+Mosaic is the default theme. To choose Vanilla, Editorial or Instrument, open Settings > Appearance > Theme. All four have light and dark schemes and share the same editor modes, pane icons, recent-commit tiles and graph Web/Mosaic toggle.
 
 | Appearance | Type and surfaces | Default layout |
 | --- | --- | --- |
-| Default | System sans-serif text, system monospace code and softly rounded workspace tiles | Inline properties and footnotes, snippet search, list palette, standard status bar and circular graph nodes |
+| Mosaic (default) | Local sans-serif and monospace fonts, cobalt accents and colored tiles separated by gaps | Folder colors across panes and tabs, square graph nodes, diff cards and a start screen with vault thumbnails |
+| Vanilla | System sans-serif text, system monospace code and softly rounded workspace tiles | Inline properties and footnotes, snippet search, list palette, standard status bar and circular graph nodes |
 | Editorial | Newsreader text and navigation, JetBrains Mono code and a paper-like sheet | Margin properties and footnotes in wide panes, aligned search matches, fading chrome while typing, index palette, ring graph nodes and a title-page start screen |
 | Instrument | Instrument Sans interface, Commit Mono figures, fine borders and an amber signal accent | Focus squares, cursor and latency readouts, shortcut legends while Command is held, heading and character rulers, square graph nodes, local range rings and a console start screen |
-| Mosaic | Figtree text, Bricolage Grotesque headings, JetBrains Mono code and colored tiles separated by gaps | Folder colors across panes and tabs, square graph nodes, diff cards and a start screen with vault thumbnails |
 
-Layout overrides apply to every theme. Graph mosaic groups notes into patches by folder; the Mosaic skin also colors those patches by folder. Recent-commit tiles run from newest on the left to oldest on the right, with matching date captions. The default theme, Editorial and Instrument shade tiles by file count; Mosaic uses the dominant folder color.
+Layout overrides apply to every theme. Graph mosaic groups notes into patches by folder. The Mosaic skin also colors those patches by folder. Recent-commit tiles run from newest on the left to oldest on the right, with matching date captions. Vanilla, Editorial and Instrument shade tiles by file count. Mosaic uses the dominant folder color.
+
+The vault picker follows the system scheme and starts in Mosaic on first launch. Tessera uses Mosaic when a vault has no saved `appearance.themeName`. A stored empty string selects Vanilla, and `builtin:mosaic` selects Mosaic. Earlier versions wrote the full settings object on any settings change, so an older file can contain an empty theme key even when the user changed an unrelated setting.
+
+The demo vault uses Mosaic. Importing Obsidian appearance settings selects Vanilla when Obsidian explicitly saves its plain theme. If Obsidian leaves the theme key absent, Tessera keeps the vault's current selection.
 
 The web app caches optional palettes and fonts when first used. A palette must be loaded once online before it is available offline. The macOS app includes those assets locally.
 
@@ -86,7 +90,7 @@ The options and value order below match `LAYOUT_OPTIONS` in `src/core/skin/layou
 | `startScreen` | `standard`, `title-page`, `mosaic`, `console` | Selects the default screen, a book-like title page, vault thumbnails or a gridded brand panel with a readout and a vault/action column | Editorial: `title-page`; Mosaic: `mosaic`; Instrument: `console` |
 | `vibrancy` | `off`, `sidebar` | Requests a translucent sidebar over the desktop in the macOS app; unverified | None |
 
-Every option works with every theme, including the default theme and Obsidian themes.
+Every option works with every theme, including Vanilla and Obsidian themes.
 
 The ribbon is not a layout option. It follows the user's item order and visibility at the same size in every theme and skin; a skin can only recolor it (see [Ribbon](#ribbon)). A saved `ribbon` value from an earlier version is ignored, in the manifest, the user's overrides and the cached launch layout. The user can still hide it with the "Show ribbon" setting.
 
@@ -549,7 +553,7 @@ Every theme shows up to 30 recent commits at the bottom of native Git source con
 
 Without `folderColor`, each square is shaded by commit size: one changed path, 2 to 3, 4 to 8 and 9 or more give levels 1 to 4 (`data-level`), from faint to full strength of `--commit-tile-color`. The caption reads "by files changed". Every square carries a 1px edge in `--commit-tile-edge` so the faintest level stays visible. With `folderColor: on`, each square uses the color of the top-level folder with the most changed paths in that commit and the caption reads "by folder touched".
 
-The default theme uses the accent color with softly rounded squares. Editorial uses ink (`--text-normal`) with square corners and an italic caption. Instrument uses `--signal` with square corners and an uppercase mono caption, like a bank of indicators.
+Vanilla uses the accent color with softly rounded squares. Editorial uses ink (`--text-normal`) with square corners and an italic caption. Instrument uses `--signal` with square corners and an uppercase mono caption, like a bank of indicators.
 
 | Token | Default | What it does |
 | --- | --- | --- |

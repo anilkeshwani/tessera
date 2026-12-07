@@ -42,9 +42,10 @@ describe('vault mosaic review regressions', () => {
     vi.useFakeTimers();
     seed('A', 2);
     const original = localStorage.getItem('tessera:vault-mosaic:A');
+    const notes = [{ path: 'B.md', ext: 'md', stat: { mtime: Date.now() } }];
     const app = {
       fs: { kind: 'electron', vault: { id: 'B' } },
-      vault: { files: () => [{ path: 'B.md', ext: 'md', stat: { mtime: Date.now() } }], childrenOf: () => [] },
+      vault: { files: () => notes, all: () => notes.values(), childrenOf: () => [], on: () => () => {} },
       settings: { data: () => ({}) },
     } as unknown as App;
     mosaic();
@@ -68,7 +69,7 @@ describe('vault mosaic review regressions', () => {
     const original = localStorage.getItem('tessera:vault-mosaic:A');
     const files = vi.fn(() => []);
     mosaic();
-    disposers.push(installShellSkin({ fs: { kind: 'electron' }, vault: { files, childrenOf: () => [] }, settings: { data: () => ({}) } } as unknown as App));
+    disposers.push(installShellSkin({ fs: { kind: 'electron' }, vault: { files, all: () => [].values(), childrenOf: () => [], on: () => () => {} }, settings: { data: () => ({}) } } as unknown as App));
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(5000);
     expect(files).not.toHaveBeenCalled();

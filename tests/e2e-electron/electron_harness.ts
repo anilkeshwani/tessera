@@ -1,6 +1,6 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -110,14 +110,26 @@ export interface Launched {
   logs: string[];
 }
 
-export async function launch(opts: { vault?: string; userData?: string; env?: Record<string, string> } = {}): Promise<Launched> {
+export async function launch(opts: { vault?: string; userData?: string; env?: Record<string, string>; themeSeed?: string | null } = {}): Promise<Launched> {
   const userData = opts.userData ?? tempDir('userdata');
   const env: Record<string, string> = { ...(process.env as Record<string, string>), ...opts.env };
-  if (opts.vault) env.TESSERA_TEST_VAULT = opts.vault;
-  else delete env.TESSERA_TEST_VAULT;
+  if (opts.vault) {
+    env.TESSERA_TEST_VAULT = opts.vault;
+    if (opts.themeSeed !== null) {
+      const dir = join(opts.vault, '.tessera');
+      const path = join(dir, 'settings.json');
+      const settings = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+      if (settings.appearance?.themeName === undefined) {
+        mkdirSync(dir, { recursive: true });
+        settings.appearance = { ...settings.appearance, themeName: opts.themeSeed ?? '' };
+        writeFileSync(path, JSON.stringify(settings, null, 2));
+      }
+    }
+  } else delete env.TESSERA_TEST_VAULT;
   // TESSERA_APP_BINARY points at a packaged Tessera.app/Contents/MacOS/Tessera to test the build instead of the source tree.
   const binary = process.env.TESSERA_APP_BINARY;
-  const app = await electron.launch({ ...(binary ? { executablePath: binary, args: [`--user-data-dir=${userData}`] } : { args: [ROOT, `--user-data-dir=${userData}`] }), env, timeout: 60_000 });
+  const entry = process.env.TESSERA_ELECTRON_ENTRY ?? ROOT;
+  const app = await electron.launch({ ...(binary ? { executablePath: binary, args: [`--user-data-dir=${userData}`] } : { args: [entry, `--user-data-dir=${userData}`] }), env, timeout: 60_000 });
   const page = await app.firstWindow();
   const logs: string[] = [];
   page.on('console', (m) => {

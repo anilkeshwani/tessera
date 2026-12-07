@@ -55,7 +55,8 @@ const layoutAttrs = (page: Page) =>
 async function applySkin(page: Page, skin: Skin): Promise<void> {
   await page.evaluate((s) => window.__tessera!.settings.set('appearance', 'themeName', `builtin:${s}`), skin);
   await expect.poll(() => layoutAttrs(page), { timeout: 15_000 }).toEqual(expectedAttrs(skin));
-  await page.waitForFunction(() => (document.getElementById('tessera-theme')?.textContent ?? '').length > 100);
+  if (skin === 'mosaic') await expect(page.locator('html')).toHaveAttribute('data-theme-mosaic', '');
+  else await page.waitForFunction(() => (document.getElementById('tessera-theme')?.textContent ?? '').length > 100);
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
@@ -171,7 +172,8 @@ for (const skin of SKINS) {
       await page.waitForSelector('.start-vault[data-vault]', { timeout: 15_000 });
       const variant = manifest(skin).tessera.layout.startScreen;
       await expect(page.locator('html')).toHaveAttribute('data-layout-start-screen', variant);
-      await expect.poll(() => page.evaluate(() => !!document.getElementById('tessera-start-theme')), { timeout: 10_000 }).toBe(true);
+      if (skin === 'mosaic') await expect(page.locator('html')).toHaveAttribute('data-theme-mosaic', '');
+      else await expect(page.locator('#tessera-start-theme')).toBeAttached();
       await page.waitForTimeout(600);
       const probe = await page.evaluate(() => {
         const rgb = (v: string) => {

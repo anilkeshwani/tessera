@@ -16,7 +16,7 @@ The custom glyphs use the shared `Icon` component, a 24 px grid and a 2 px strok
 
 ## Visual checks
 
-`tests/e2e/pane_icons.spec.ts` renders candidates in the actual sidebar strips at 16, 18 and 24 px. It compares the custom heading and property glyphs with Lucide's `table-of-contents`, `file-sliders` and `info`. Screenshots cover the default theme, Editorial, Instrument and Mosaic in light and dark modes.
+`tests/e2e/pane_icons.spec.ts` renders candidates in the actual sidebar strips at 16, 18 and 24 px. It compares the custom heading and property glyphs with Lucide's `table-of-contents`, `file-sliders` and `info`. Screenshots cover Vanilla, Editorial, Instrument and Mosaic in light and dark modes.
 
 The web fixture supplies the source-control pane registration so ribbon comparisons include the desktop branch icon.
 

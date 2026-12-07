@@ -1,0 +1,117 @@
+import type { Page } from '@playwright/test';
+import { expect, ORIGIN, test } from './harness';
+
+test.use({ themeSeed: null });
+
+const mosaic = 'builtin:mosaic';
+const root = (page: Page) => page.locator('html');
+const chrome = (page: Page) => page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
+const activeTheme = (page: Page) => page.evaluate(() => window.__tessera!.settings.store.appearance.themeName);
+
+for (const [colorScheme, background] of [['light', 'rgb(223, 228, 223)'], ['dark', 'rgb(15, 20, 22)']] as const) {
+  test(`the picker and a fresh vault paint Mosaic in ${colorScheme} before the theme controller loads`, async ({ app: page }) => {
+    await page.emulateMedia({ colorScheme });
+    let release!: () => void;
+    const controller = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(/\/assets\/controller-[^/]+\.js$/, async (route) => {
+      await controller;
+      await route.fallback();
+    });
+    try {
+      await page.goto(ORIGIN);
+      await expect(page.locator('.start-panel[data-skin-ready]')).toBeVisible();
+      await expect(root(page)).toHaveAttribute('data-layout-start-screen', 'mosaic');
+      await expect(root(page)).toHaveClass(`theme-${colorScheme}`);
+      expect(await chrome(page)).toBe(background);
+      await expect(page.locator('.start-panel')).toHaveCSS('display', 'grid');
+
+      await page.getByRole('button', { name: 'Create new vault' }).click();
+      await page.getByPlaceholder('Vault name').fill('Lantern Cove');
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(page.locator('.ws-root')).toBeVisible();
+      await expect(root(page)).toHaveAttribute('data-layout-folder-color', 'on');
+      expect(await chrome(page)).toBe(background);
+      expect(await activeTheme(page)).toBe(mosaic);
+      const position = () => page.locator('.ws-sidebar.is-left .ws-sidebar-body').evaluate((el) => el.getBoundingClientRect().top);
+      const initialTop = await position();
+      await expect(page.locator('#tessera-compat')).toHaveText('');
+      release();
+      await expect(page.locator('.skin-vault-meta')).toHaveText('0 notes');
+      expect(await position()).toBe(initialTop);
+      expect(await chrome(page)).toBe(background);
+      expect(await page.evaluate(() => performance.getEntriesByType('resource').some((entry) => /\.woff2(?:$|\?)/.test(entry.name)))).toBe(false);
+    } finally {
+      release();
+    }
+  });
+}
+
+test('the theme cards show Mosaic first and Vanilla persists through reload', async ({ app: page }) => {
+  await page.goto(ORIGIN);
+  await page.getByTestId('create-demo').click();
+  await page.waitForFunction(() => !!window.__tessera);
+  await page.evaluate(() => window.__tessera!.ui.openSettings('themes'));
+  const cards = page.locator('.cz-family[aria-label="Tessera"] .cz-card');
+  await expect(cards.nth(0)).toHaveAccessibleName('Use theme Mosaic');
+  await expect(cards.nth(0).getByText('Default', { exact: true })).toBeVisible();
+  await expect(cards.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards.nth(1)).toHaveAccessibleName('Use theme Vanilla');
+  await cards.nth(1).click();
+  await expect(cards.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => window.__tessera!.settings.flush());
+  await page.reload();
+  await page.waitForFunction(() => !!window.__tessera);
+  expect(await activeTheme(page)).toBe('');
+  await expect(root(page)).not.toHaveAttribute('data-theme-mosaic');
+  await expect(root(page)).not.toHaveAttribute('data-layout-folder-color');
+});
+
+test('appearance resets to the Mosaic accent and folder colors', async ({ app: page }) => {
+  await page.goto(ORIGIN);
+  await page.getByTestId('create-demo').click();
+  await page.waitForFunction(() => !!window.__tessera);
+  await page.evaluate(() => window.__tessera!.ui.openSettings('appearance'));
+  await expect(page.getByLabel('Custom accent color')).toHaveValue('#2d4fa3');
+  await page.getByRole('button', { name: 'Accent Oxblood', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset accent color to default' }).click();
+  await expect(page.getByRole('button', { name: 'Accent from theme' })).toHaveAttribute('aria-pressed', 'true');
+  const folderColors = page.getByRole('combobox', { name: 'Folder colors' });
+  await expect(folderColors.locator('option').first()).toHaveText('Default (on)');
+  await folderColors.selectOption('off');
+  await expect(root(page)).not.toHaveAttribute('data-layout-folder-color');
+  await page.getByRole('button', { name: 'Reset folder colors to default', exact: false }).click();
+  await expect(root(page)).toHaveAttribute('data-layout-folder-color', 'on');
+});
+
+test('upgrade uses Mosaic for missing theme keys and keeps stored Vanilla and Mosaic choices', async ({ app: page }) => {
+  await page.goto(ORIGIN);
+  await page.evaluate(async () => {
+    const cases = [undefined, 'other settings', '', 'builtin:mosaic'];
+    const vaults = await (await navigator.storage.getDirectory()).getDirectoryHandle('vaults', { create: true });
+    const entries = [];
+    for (const [i, theme] of cases.entries()) {
+      const id = `upgrade-${i}`;
+      const dir = await vaults.getDirectoryHandle(id, { create: true });
+      if (theme !== undefined) {
+        const config = await dir.getDirectoryHandle('.tessera', { create: true });
+        const writer = await (await config.getFileHandle('settings.json', { create: true })).createWritable();
+        const appearance = theme === 'other settings' ? { fontSize: 18 } : { themeName: theme };
+        await writer.write(JSON.stringify({ appearance }));
+        await writer.close();
+      }
+      entries.push({ id, name: `Lantern Cove ${i}`, lastOpened: 0 });
+    }
+    localStorage.setItem('tessera:vaults', JSON.stringify({ vaults: entries, lastOpenedId: null }));
+    localStorage.setItem('tessera:layout:last', '{}');
+    localStorage.removeItem('tessera:last-theme');
+  });
+  await page.reload();
+  for (const [i, wanted] of [mosaic, mosaic, '', mosaic].entries()) {
+    await page.getByRole('button', { name: `Open Lantern Cove ${i}`, exact: true }).click();
+    await page.waitForFunction(() => !!window.__tessera);
+    expect(await activeTheme(page)).toBe(wanted);
+    expect(await root(page).getAttribute('data-theme-mosaic')).toBe(wanted ? '' : null);
+    await page.evaluate(() => window.__tessera!.commands.execute('app:switch-vault'));
+    await page.waitForFunction(() => !window.__tessera);
+  }
+});

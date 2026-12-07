@@ -14,6 +14,7 @@ import type { MetadataCache } from '@/core/metadata/types';
 import { createSearchEngine } from '@/core/search';
 import type { SearchEngine } from '@/core/search/types';
 import { SettingsStore } from '@/core/settings';
+import { MOSAIC_THEME } from '@/core/skin/mosaic';
 import { Vault } from '@/core/vault';
 import { FEATURES } from '@/features';
 import { themeControllerReady } from '@/features/customize/themes';
@@ -84,7 +85,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   await settings.load();
   mark('settings');
   const themeName = settings.store.appearance.themeName;
-  if (themeName) void import('@/features/customize/themes/controller').then((m) => m.preloadTheme(themeName)).catch(() => {});
+  if (themeName && themeName !== MOSAIC_THEME) void import('@/features/customize/themes/controller').then((m) => m.preloadTheme(themeName)).catch(() => {});
   const vault = new Vault(fs);
   const commands = new CommandRegistry();
   const ui = opts.ui ?? new UiImpl();
@@ -194,7 +195,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   window.addEventListener('keydown', onKeydown, true);
   if (platform.shell === 'electron') disposers.push((await import('@/platform/electronBridge')).installElectronBridge(app));
 
-  if (settings.store.appearance.themeName) await (await themeControllerReady(app))?.ready;
+  if (themeName && themeName !== MOSAIC_THEME) await (await themeControllerReady(app))?.ready;
   await workspace.restore();
   mark('restored');
 

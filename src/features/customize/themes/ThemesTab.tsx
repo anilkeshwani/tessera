@@ -1,5 +1,6 @@
 import { createMemo, createResource, For, onCleanup, Show, type JSX } from 'solid-js';
 import { parseLayout } from '@/core/skin/layout';
+import { MOSAIC_THEME, VANILLA_NAME } from '@/core/skin/mosaic';
 import type { App } from '@/core/app';
 import { Button } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/Icon';
@@ -14,10 +15,11 @@ import { SOURCE_LABEL, type ThemeInfo } from './themes';
 
 type Row = Pick<ThemeInfo, 'key' | 'name'> & Partial<ThemeInfo>;
 
-const DEFAULT_SWATCH: Partial<Record<ThemeMode, Swatch>> = {
+const VANILLA_SWATCH: Partial<Record<ThemeMode, Swatch>> = {
   light: ['#eeeeeb', '#ffffff', '#1f2024', '#6c5ce7'],
   dark: ['#121315', '#1b1c1f', '#dcdde1', '#a78bfa'],
 };
+const VANILLA: Row = { key: '', name: VANILLA_NAME, description: 'Simple panels and a violet accent.' };
 
 const FAMILY_PREFIXES: [string, string][] = [['flexoki', 'Flexoki'], ['github', 'GitHub'], ['catppuccin', 'Catppuccin'], ['bearded', 'Bearded Arc']];
 const FAMILY_ORDER = ['Tessera', 'Flexoki', 'GitHub', 'Catppuccin', 'Bearded Arc', 'Your themes', 'From Obsidian config'];
@@ -30,7 +32,7 @@ function familyOf(t: Row): string {
 }
 
 function swatchesOf(key: string): Partial<Record<ThemeMode, Swatch>> | undefined {
-  if (!key) return DEFAULT_SWATCH;
+  if (!key) return VANILLA_SWATCH;
   return key.startsWith('builtin:') ? builtinThemeMeta(key.slice(8))?.swatch : undefined;
 }
 
@@ -134,7 +136,7 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
   const c = props.c;
   // The preview is app-wide, so it must end with this view however the dialog closes.
   onCleanup(() => c.preview(null));
-  const rows = createMemo<Row[]>(() => [{ key: '', name: 'Default', description: 'The standard Tessera look.' }, ...c.themes()]);
+  const rows = createMemo<Row[]>(() => c.themes().flatMap((t) => t.key === MOSAIC_THEME ? [t, VANILLA] : [t]));
   const groups = createMemo(() => {
     const by = new Map<string, Row[]>();
     for (const t of rows()) {
@@ -195,6 +197,9 @@ function ThemePickerView(props: { app: App; c: ThemeController }) {
                         </Show>
                       </span>
                       <span class="cz-card-meta">
+                        <Show when={t.key === MOSAIC_THEME}>
+                          <span class="cz-badge">Default</span>
+                        </Show>
                         <Show when={t.source && t.source !== 'builtin'}>
                           <span class="cz-badge">{SOURCE_LABEL[t.source!]}</span>
                         </Show>

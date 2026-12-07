@@ -1,5 +1,6 @@
 import type { VaultFS } from '@/core/fs/VaultFS';
 import { parseLayout, type SkinLayout } from '@/core/skin/layout';
+import { VANILLA_NAME } from '@/core/skin/mosaic';
 import { BUNDLED_FONTS } from '@/ui/fonts';
 import type { ThemeMode } from '@/ui/themeCatalog';
 import { OBSIDIAN_DIR, THEMES_DIR, baseName, isSafeName, listEntries, readOptional, titleCase } from '../shared';
@@ -209,7 +210,7 @@ export async function discoverThemes(fs: VaultFS): Promise<ThemeInfo[]> {
 
 /** Display name for a stored theme key, also when the theme is missing. */
 export function themeLabel(key: string, themes: ThemeInfo[]): string {
-  if (!key) return 'Default';
+  if (!key) return VANILLA_NAME;
   return themes.find((t) => t.key === key)?.name ?? titleCase(key.replace(/^[a-z]+:/, ''));
 }
 

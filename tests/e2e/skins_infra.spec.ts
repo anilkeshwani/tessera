@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, ORIGIN, test } from './harness';
 
 // Skins: built-in skins picked in the theme picker, layout overrides and reset, an Obsidian-style
@@ -32,7 +34,7 @@ const SKINS = [
   {
     id: 'mosaic',
     layout: { 'folder-color': 'on', 'graph-nodes': 'square', 'diff-hunks': 'cards', 'start-screen': 'mosaic' },
-    font: 'Figtree',
+    font: '-apple-system',
   },
 ] as const;
 
@@ -49,7 +51,7 @@ test.describe('skins', () => {
       expect(fonts).toContain(skin.font);
       for (const scheme of ['light', 'dark'] as const) {
         await setScheme(page, scheme);
-        const css = await page.locator('style#tessera-theme').textContent();
+        const css = skin.id === 'mosaic' ? readFileSync(join(process.cwd(), 'docs/skins/mosaic/theme.css'), 'utf8') : await page.locator('style#tessera-theme').textContent();
         const block = new RegExp(`(?:^|\\})\\s*\\.theme-${scheme}\\s*\\{([^}]*)\\}`).exec(css ?? '')?.[1] ?? '';
         const declared = /--bg-primary:\s*([^;]+);/.exec(block)?.[1].trim();
         expect(declared, `${skin.id} ${scheme} declares --bg-primary`).toBeTruthy();

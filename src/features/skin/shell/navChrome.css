@@ -162,5 +162,6 @@ html:not(.hide-ribbon, .is-fullscreen) .is-electron-mac:not(.is-fullscreen) .ski
   color: var(--vault-meta-color);
   font-family: var(--font-interface);
   font-size: var(--font-size-ui-small);
+  min-height: 1lh;
   font-variant-numeric: tabular-nums;
 }

@@ -8,22 +8,22 @@ const SCHEMES: CardScheme[] = ['light', 'dark'];
 
 let baseTokens: Promise<Record<CardScheme, TokenMap>> | undefined;
 
-/** The stock tokens for each scheme, read once from the app's own `tokens.css` so the default card cannot drift from it. */
+/** Reads the stock tokens from `tokens.css` so the Vanilla card follows the app. */
 function stock(): Promise<Record<CardScheme, TokenMap>> {
   baseTokens ??= import('@/styles/tokens.css?raw').then((m) => ({ light: collectTokens(m.default, 'light'), dark: collectTokens(m.default, 'dark') }));
   return baseTokens;
 }
 
 const cache = new WeakMap<object, Promise<CardLooks>>();
-const DEFAULT_KEY = {};
+const VANILLA_CARD = {};
 
 /**
- * Card looks for a theme, one per scheme it defines. `null` is the default theme. A theme that
+ * Card looks for a theme, one per scheme it defines. `null` is Vanilla. A theme that
  * fails to load shows the stock look. Results are cached per `ThemeInfo`, which the controller
  * replaces on reload, so edited themes refresh.
  */
 export function loadCardLooks(theme: Pick<ThemeInfo, 'modes' | 'load'> | null): Promise<CardLooks> {
-  const key = theme ?? DEFAULT_KEY;
+  const key = theme ?? VANILLA_CARD;
   let hit = cache.get(key);
   if (!hit) {
     hit = (async () => {

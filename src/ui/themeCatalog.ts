@@ -3,12 +3,13 @@
  * read which color scheme a theme needs without loading any CSS.
  */
 import { parseLayout, type SkinLayout } from '@/core/skin/layout';
+import { MOSAIC_ID, MOSAIC_CHROME } from '@/core/skin/mosaic';
 import editorial from '../../docs/skins/editorial/manifest.json';
 import instrument from '../../docs/skins/instrument/manifest.json';
 import mosaic from '../../docs/skins/mosaic/manifest.json';
 
 /** Layout and fonts of a skin, read from its example manifest in docs/skins. */
-const skin = (m: { tessera: { layout: unknown; fonts: string[] } }) => ({ layout: parseLayout(m.tessera.layout), fonts: m.tessera.fonts });
+const skin = (m: { tessera: { layout: unknown; fonts?: string[] } }) => ({ layout: parseLayout(m.tessera.layout), fonts: m.tessera.fonts });
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -29,6 +30,14 @@ export interface BuiltinThemeMeta {
 }
 
 export const BUILTIN_THEME_META: BuiltinThemeMeta[] = [
+  {
+    id: MOSAIC_ID,
+    name: 'Mosaic',
+    description: 'Rounded tiles on grout with folder colors that follow notes into tabs, lists and the graph.',
+    modes: ['light', 'dark'],
+    swatch: { light: [MOSAIC_CHROME.light, '#fcfcfa', '#1b2325', '#2d4fa3'], dark: [MOSAIC_CHROME.dark, '#192023', '#e4e8e3', '#8ca6f0'] },
+    ...skin(mosaic),
+  },
   {
     id: 'paper',
     name: 'Warm paper',
@@ -150,14 +159,6 @@ export const BUILTIN_THEME_META: BuiltinThemeMeta[] = [
     modes: ['light', 'dark'],
     swatch: { light: ['#e4e5e7', '#fcfcfb', '#17181b', '#ffb000'], dark: ['#101113', '#1b1c1f', '#ececea', '#ffb81f'] },
     ...skin(instrument),
-  },
-  {
-    id: 'mosaic',
-    name: 'Mosaic',
-    description: 'Rounded tiles on grout with folder colors that follow notes into tabs, lists and the graph.',
-    modes: ['light', 'dark'],
-    swatch: { light: ['#dfe4df', '#fcfcfa', '#1b2325', '#2d4fa3'], dark: ['#0f1416', '#192023', '#e4e8e3', '#8ca6f0'] },
-    ...skin(mosaic),
   },
 ];
 

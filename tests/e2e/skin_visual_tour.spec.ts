@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, ORIGIN, test } from './harness';
+import { expect, ORIGIN, test, waitForTheme } from './harness';
 
 const SHOTS = process.env.TESSERA_SKIN_SHOTS;
 const THEMES = ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic'] as const;
@@ -187,10 +187,7 @@ for (const theme of THEMES) {
           settings.set('appearance', 'theme', scheme);
         }, { theme, scheme });
         await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${scheme}`));
-        await page.waitForFunction((key) => {
-          const css = document.getElementById('tessera-theme')?.textContent ?? '';
-          return key ? css.length > 100 : css.length === 0;
-        }, theme);
+        await waitForTheme(page, theme);
         await settle(page);
 
         const shot = async (screen: string, prepare: () => Promise<boolean | void>) => {

@@ -181,6 +181,12 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
       aria-hidden={!state().open}
     >
       <div ref={inner} class="ws-sidebar-inner" style={{ '--sb-w': `${state().width}px` }}>
+        <Show when={props.side === 'left'}>
+          <div class="skin-vault-title">
+            <div class="skin-vault-name">{props.app.vault.name}</div>
+            <div class="skin-vault-meta" />
+          </div>
+        </Show>
         <div class="ws-sidebar-head">
           {/* The ribbon switches the left views, so its head names the view; with the ribbon hidden the tabs return (shell.css). */}
           <Show when={props.side === 'left'}>

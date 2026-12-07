@@ -119,14 +119,18 @@ describe('theme controller layout', () => {
 
   it('previews layout on hover and restores it on leave without caching the preview', async () => {
     const t = await withController();
+    const cached = localStorage.getItem(LAYOUT_LAST_KEY);
+    expect(t.c.active()).toBe('builtin:mosaic');
+    expect(attr('folder-color')).toBe('on');
     t.c.preview('Skin');
     await settle();
     expect(attr('margin')).toBe('notes');
     expect(t.settings.themePreviewMode()).toBe('dark');
-    expect(JSON.parse(localStorage.getItem(LAYOUT_LAST_KEY) ?? '{}')).toEqual({});
+    expect(localStorage.getItem(LAYOUT_LAST_KEY)).toBe(cached);
     t.c.preview(null);
     await settle();
     expect(attr('margin')).toBeNull();
+    expect(attr('folder-color')).toBe('on');
     expect(t.settings.themePreview()).toBeNull();
     t.done();
   });
@@ -208,10 +212,11 @@ describe('layout settings round trip', () => {
     expect(again.store.appearance.forcedMode).toBe('dark');
   });
 
-  it('does not rewrite an untouched settings file for the default theme', async () => {
+  it('retains a stored Vanilla choice without rewriting its settings file', async () => {
     const t = await withController({ '.tessera/settings.json': JSON.stringify({ appearance: { themeName: '' } }) });
     await settle();
     await t.settings.flush();
+    expect(t.c.active()).toBe('');
     expect(await t.app.fs.readText('.tessera/settings.json')).toBe(JSON.stringify({ appearance: { themeName: '' } }));
     t.done();
   });

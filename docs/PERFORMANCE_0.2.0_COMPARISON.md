@@ -153,7 +153,7 @@ Search, scrolling and rename differences change direction between series. These 
 
 ## Search results
 
-The incoming checkout already reports skipped regex-search notes through `SearchOptions.onSkipped` and the search pane's accessible status message. The added browser test verifies the count with Replace closed, expands the skipped-note list with the keyboard and checks that a literal search clears the warning and returns both notes. The existing skipped-note test verifies virtualization, keyboard access and contrast across the default theme and all three skins in light and dark modes.
+The incoming checkout already reports skipped regex-search notes through `SearchOptions.onSkipped` and the search pane's accessible status message. The added browser test verifies the count with Replace closed, expands the skipped-note list with the keyboard and checks that a literal search clears the warning and returns both notes. The existing skipped-note test verifies virtualization, keyboard access and contrast in Vanilla, Editorial, Instrument and Mosaic in light and dark modes.
 
 ## Verification
 

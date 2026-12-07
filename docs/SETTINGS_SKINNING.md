@@ -1,6 +1,6 @@
 # Skinning the settings window
 
-A theme restyles the settings window through tokens, with no selectors. Every token below has a default that reproduces the stock look, so a theme sets only what it wants to change. The three built-in skins set them under a `/* settings */` comment in `docs/skins/*/theme.css`.
+A theme restyles the settings window through tokens, with no selectors. The base token values below reproduce Vanilla. Mosaic, the default theme, overrides them alongside Editorial and Instrument under `/* settings */` in `docs/skins/*/theme.css`.
 
 ## Tokens
 

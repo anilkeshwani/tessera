@@ -116,8 +116,9 @@
 }
 
 [data-layout-folder-color='on'] .ws-leaf[data-glaze] {
-  border-top: var(--glaze-edge-height) solid transparent;
-  border-image: repeating-linear-gradient(90deg, var(--glaze) 0 var(--glaze-edge-dash), transparent var(--glaze-edge-dash) calc(var(--glaze-edge-dash) + var(--glaze-edge-gap))) 1 0 0 0;
+  background-image: repeating-linear-gradient(90deg, var(--glaze) 0 var(--glaze-edge-dash), transparent var(--glaze-edge-dash) calc(var(--glaze-edge-dash) + var(--glaze-edge-gap)));
+  background-size: 100% var(--glaze-edge-height);
+  background-repeat: no-repeat;
 }
 
 /* Squares before file names in search, backlinks, outgoing links, bookmarks and Git changes. */

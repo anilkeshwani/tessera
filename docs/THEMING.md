@@ -16,7 +16,7 @@ The theme and snippet elements sit in a container at the end of `<body>`, so the
 
 ## Themes
 
-Choose a theme under Settings, Themes. Hovering a theme previews it, and "Use" keeps it. The choice is stored in `settings.appearance.themeName`.
+Choose a theme under Settings > Appearance > Theme. Hover over a theme to preview it and click to keep it. Mosaic is the default. The choice is stored in `appearance.themeName`, where an empty string selects Vanilla.
 
 | Source | Location | Stored name | Label in the picker |
 | --- | --- | --- | --- |

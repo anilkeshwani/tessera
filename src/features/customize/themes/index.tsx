@@ -1,9 +1,10 @@
 import { createEffect, getOwner, runWithOwner } from 'solid-js';
 import type { App, Feature } from '@/core/app';
-import { applyCachedLayout, vaultCacheId } from '@/core/skin/bootCache';
+import { applyCachedLayout, START_THEME_ID, vaultCacheId } from '@/core/skin/bootCache';
+import { applyLayout, mergeLayout } from '@/core/skin/layout';
+import { MOSAIC_LAYOUT, MOSAIC_THEME, setMosaicPalette } from '@/core/skin/mosaic';
 import { canOpenFolder, ensureStyleRoot, openFolder, removeFromStyleRoot, THEMES_DIR } from '../shared';
 import { lazyTab } from '../lazyTab';
-import { COMPAT_CSS } from './compat';
 import type { ThemeController } from './controller';
 
 const pending = new WeakMap<App, Promise<ThemeController | undefined>>();
@@ -55,13 +56,18 @@ export const themesFeature: Feature = {
   setup(app: App) {
     const root = ensureStyleRoot();
     const theme = root.querySelector<HTMLStyleElement>('#tessera-theme')!;
-    root.querySelector<HTMLStyleElement>('#tessera-compat')!.textContent = COMPAT_CSS;
-    // Paint with the vault's last layout while the controller chunk loads; it then applies the real one.
-    applyCachedLayout(vaultCacheId(app.fs));
+    const compat = root.querySelector<HTMLStyleElement>('#tessera-compat')!;
+    const { themeName, layout } = app.settings.store.appearance;
+    const mosaic = themeName === MOSAIC_THEME;
+    const wasMosaic = document.documentElement.hasAttribute('data-theme-mosaic');
+    setMosaicPalette(mosaic);
+    if (mosaic || !themeName || wasMosaic) applyLayout(mergeLayout(mosaic ? MOSAIC_LAYOUT : null, layout));
+    if (themeName && !mosaic) applyCachedLayout(vaultCacheId(app.fs));
+    if (mosaic || !themeName) document.getElementById(START_THEME_ID)?.remove();
     let disposed = false;
     const owner = getOwner();
     const ready = import('./controller').then(
-      (m) => (disposed ? undefined : runWithOwner(owner, () => m.createThemeController(app, { theme }))),
+      (m) => (disposed ? undefined : runWithOwner(owner, () => m.createThemeController(app, { theme, compat }))),
       (err) => {
         console.error('theme controller failed to load', err);
         return undefined;

@@ -1,6 +1,6 @@
 # Instrument skin
 
-Instrument pairs graphite and aluminum surfaces with amber focus markers, square panes and a dark readout band. Instrument Sans carries interface and note text; Commit Mono carries code and measurements. Both light and dark modes are included.
+Instrument is a built-in alternative to Mosaic. It pairs graphite and aluminum surfaces with amber focus markers, square panes and a dark readout band. Instrument Sans carries interface and note text. Commit Mono carries code and measurements. It includes light and dark modes.
 
 Copy this folder to `<vault>/.tessera/themes/instrument/`, keeping `theme.css` and `manifest.json` together. Select instrument in Tessera's theme settings.
 

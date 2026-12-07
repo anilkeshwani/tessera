@@ -1,8 +1,5 @@
 @import './focusTile.css';
 @import './paletteIndex.css';
-@import './startTitlePage.css';
-@import './startMosaic.css';
-@import './startConsole.css';
 
 /*
  * Shell layout options (see src/core/skin/layout.ts). Every rule below sits under a

@@ -1,21 +1,29 @@
 <!doctype html>
-<html lang="en" class="theme-light">
+<html lang="en" class="theme-light" data-theme-mosaic data-layout-start-screen="mosaic">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#f4f4f2" />
+    <meta name="theme-color" content="#dfe4df" />
     <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Tessera</title>
     <script>
       // Pick the theme before first paint so a dark system never flashes white.
-      if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.className = 'theme-dark';
+      var root = document.documentElement;
+      var dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      if (dark) root.className = 'theme-dark';
       // Reapply the last skin layout (src/core/skin/bootCache.ts) so the start screen and the shell paint with it.
       try {
-        var l = JSON.parse(localStorage.getItem('tessera:layout:last') || '{}');
-        for (var k in l) if (Object.prototype.hasOwnProperty.call(l, k) && /^(?!ribbon$)[a-z][a-zA-Z]{1,30}$/.test(k) && /^[a-z][a-z-]{0,30}$/.test(l[k])) document.documentElement.dataset['layout' + k[0].toUpperCase() + k.slice(1)] = l[k];
+        var lastLayout = localStorage.getItem('tessera:layout:last');
+        var lastTheme = localStorage.getItem('tessera:last-theme');
+        if (lastTheme ? lastTheme !== '"mosaic"' : lastLayout !== null) root.removeAttribute('data-theme-mosaic');
+        if (lastLayout !== null || !root.hasAttribute('data-theme-mosaic')) delete root.dataset.layoutStartScreen;
+        var l = JSON.parse(lastLayout || '{}');
+        for (var k in l) if (Object.prototype.hasOwnProperty.call(l, k) && /^(?!ribbon$)[a-z][a-zA-Z]{1,30}$/.test(k) && /^[a-z][a-z-]{0,30}$/.test(l[k])) root.dataset['layout' + k[0].toUpperCase() + k.slice(1)] = l[k];
       } catch (e) {}
+      document.querySelector('meta[name="theme-color"]').content = root.hasAttribute('data-theme-mosaic')
+        ? (dark ? '#0f1416' : '#dfe4df') : (dark ? '#17181b' : '#f4f4f2');
     </script>
   </head>
   <body>

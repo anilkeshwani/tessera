@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import type { FsEvent } from '../src/core/fs/VaultFS';
+import { MOSAIC_CHROME } from '../src/core/skin/mosaic';
 import { mimeOf } from '../src/core/fs/memory';
 import type { NativeVault } from '../src/platform/tesseraNative';
 import * as ops from './fsOps';
@@ -154,7 +155,7 @@ function createWindow(vaultId: string | null): BrowserWindow {
     // The header band spans y 7 to 45 (6 px grout, 1 px border, 38 px row). A 16 px button frame at
     // y 18 centers the lights on y 26, level with the pane tabs and the first tab.
     trafficLightPosition: { x: 16, y: 18 },
-    backgroundColor: '#1e1e1e',
+    backgroundColor: MOSAIC_CHROME[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
     ...(process.platform === 'darwin' && windowStates.vibrancy ? {
       vibrancy: 'sidebar' as const,
       visualEffectState: 'followWindow' as const,

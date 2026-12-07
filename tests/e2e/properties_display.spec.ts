@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './harness';
+import { test, expect, waitForTheme } from './harness';
 import { boot, seed, reveal } from './panes_harness';
 
 const NOTE = `---
@@ -208,7 +208,7 @@ for (const skin of ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosa
       window.__tessera!.settings.set('appearance', 'themeName', skin);
       window.__tessera!.settings.set('appearance', 'theme', scheme as 'light' | 'dark');
     }, { skin, scheme });
-    await page.waitForFunction((key) => ((document.getElementById('tessera-theme')?.textContent ?? '').length > 100) === !!key, skin);
+    await waitForTheme(page, skin);
     await page.setViewportSize({ width: 800, height: 700 });
     await open(page);
     await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');

@@ -1,13 +1,14 @@
 import { createEffect, createMemo, createSignal, on, untrack, type Accessor } from 'solid-js';
 import { reconcile } from 'solid-js/store';
 import type { App } from '@/core/app';
-import { cacheLastTheme, cacheLayout, vaultCacheId } from '@/core/skin/bootCache';
+import { cacheLastTheme, cacheLayout, START_THEME_ID, vaultCacheId } from '@/core/skin/bootCache';
 import { applyLayout, LAYOUT_KEYS, LAYOUT_OPTIONS, mergeLayout, parseLayout, type LayoutKey, type SkinLayout } from '@/core/skin/layout';
+import { MOSAIC_THEME, setMosaicPalette } from '@/core/skin/mosaic';
 import { disposeSkinModules, ensureSkinModules } from '@/features/skin';
 import { loadBundledFont } from '@/ui/fonts';
 import { prepareCss } from './css';
-import { START_THEME_ID } from './startTheme';
 import { BUILTIN_THEMES } from './builtin';
+import { COMPAT_CSS } from './compat';
 import { LAYOUT_LABELS } from './layoutLabels';
 import { discoverThemes, forcedModeOf, type ThemeInfo } from './themes';
 
@@ -21,7 +22,7 @@ export interface ThemeController {
   apply(key: string): void;
   /** Shows a theme without saving it. `null` restores the applied one. */
   preview(key: string | null): void;
-  /** The layout a theme asks for. Empty for the default theme and for themes from the Obsidian config. */
+  /** The layout a theme asks for. Empty for Vanilla and for themes from the Obsidian config. */
   themeLayout(key: string): Partial<SkinLayout>;
   /** The user's overrides, validated. */
   overrides: Accessor<Partial<SkinLayout>>;
@@ -57,7 +58,8 @@ export function themeController(app: App): ThemeController | undefined {
 }
 
 /** Must run inside the feature's reactive root: it creates effects on the settings. */
-export function createThemeController(app: App, el: { theme: HTMLStyleElement }): ThemeController {
+export function createThemeController(app: App, el: { theme: HTMLStyleElement; compat?: HTMLStyleElement }): ThemeController {
+  if (el.compat) el.compat.textContent = COMPAT_CSS;
   const [themes, setThemes] = createSignal<ThemeInfo[]>([]);
   const cache = new Map<string, string>();
   const warned = new Set<string>();
@@ -80,7 +82,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
   const effectiveLayout = createMemo(() => mergeLayout(themeLayout(active()), overrides()));
 
   async function cssFor(key: string): Promise<string> {
-    if (!key) return '';
+    if (!key || key === MOSAIC_THEME) return '';
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
     const t = info(key);
@@ -126,6 +128,7 @@ export function createThemeController(app: App, el: { theme: HTMLStyleElement })
     await loadFonts(info(key)?.fonts ?? []);
     if (disposed || t !== token) return;
     if (el.theme.textContent !== css) el.theme.textContent = css;
+    setMosaicPalette(key === MOSAIC_THEME);
     // The start screen's borrowed theme has done its job once the open vault's own is in place.
     document.getElementById(START_THEME_ID)?.remove();
     // CSS and layout change together, and a stale preview cannot win: both sit behind the token check.

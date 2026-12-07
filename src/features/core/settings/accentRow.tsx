@@ -1,6 +1,8 @@
 import { createMemo, createResource, For } from 'solid-js';
 import type { App } from '@/core/app';
+import { MOSAIC_ID, MOSAIC_THEME } from '@/core/skin/mosaic';
 import { appliedAccent, explicitAccent } from '@/ui/appearance';
+import { builtinThemeMeta } from '@/ui/themeCatalog';
 import { PrefRow } from './prefRows';
 
 /** One named accent. `color` is a `#rrggbb` string. */
@@ -55,6 +57,7 @@ export function AccentRow(props: { app: App }) {
   const { choices, label } = useThemeAccents(props.app);
   const explicit = () => explicitAccent(value()) !== null;
   const picked = (c: AccentChoice) => explicit() && value().trim().toLowerCase() === c.color;
+  const customStart = () => s.store.appearance.themeName === MOSAIC_THEME ? builtinThemeMeta(MOSAIC_ID)?.swatch.light?.[3] : undefined;
   return (
     <PrefRow
       name={label()}
@@ -78,7 +81,7 @@ export function AccentRow(props: { app: App }) {
         </For>
         <label class="swatch-item swatch-custom-item" title="Custom color">
           <span class="swatch swatch-custom">
-            <input type="color" value={value() || '#6d5de8'} onInput={(e) => s.set('appearance', 'accent', e.currentTarget.value)} aria-label="Custom accent color" />
+            <input type="color" value={value() || customStart() || '#6d5de8'} onInput={(e) => s.set('appearance', 'accent', e.currentTarget.value)} aria-label="Custom accent color" />
           </span>
           <span class="swatch-name" aria-hidden="true">Custom</span>
         </label>

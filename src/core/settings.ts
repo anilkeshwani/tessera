@@ -2,6 +2,7 @@ import { createSignal, type Accessor } from 'solid-js';
 import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/store';
 import type { VaultFS } from './fs/VaultFS';
 import type { SkinLayout } from './skin/layout';
+import { MOSAIC_THEME } from './skin/mosaic';
 import type { TrashMode } from './vault';
 
 export type OpenIn = 'current' | 'tab' | 'tab-background';
@@ -159,7 +160,7 @@ export interface DefaultTemplateRule {
 export const DEFAULT_SETTINGS: Settings = {
   appearance: {
     theme: 'system', accent: '', fontSize: 16, interfaceFont: '', textFont: '', monoFont: '', monoLigatures: true,
-    themeName: '', snippets: [], readableLineLength: true, showInlineTitle: true, showRibbon: true,
+    themeName: MOSAIC_THEME, snippets: [], readableLineLength: true, showInlineTitle: true, showRibbon: true,
     showStatusBar: true, showTabTitleBar: true,
     ribbonCustomization: { order: [], hidden: [], showSidebarToggle: false },
   },

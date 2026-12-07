@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, ORIGIN, test } from './harness';
+import { expect, ORIGIN, test, waitForTheme } from './harness';
 
 // The settings window follows the active theme: named accents, a live page preview, theme cards
 // drawn from each theme's own tokens, skinned headings and colors by folder.
@@ -20,7 +20,7 @@ const open = async (page: Page, tab = 'appearance') => {
 
 const useTheme = async (page: Page, key: string, waitForCss = true) => {
   await page.evaluate((k) => window.__tessera!.settings.set('appearance', 'themeName', k), key);
-  if (waitForCss) await page.waitForFunction((k) => ((document.getElementById('tessera-theme')?.textContent ?? '').length > 100) === !!k, key);
+  if (waitForCss) await waitForTheme(page, key);
 };
 
 const accentOf = (page: Page) => page.evaluate(() => window.__tessera!.settings.store.appearance.accent);
@@ -169,7 +169,7 @@ test.describe('theme cards', () => {
     const half = (key: string, mode = 'light') => page.locator(`[data-theme-key="${key}"] .cz-swatch-half[data-mode="${mode}"]`);
     const v = (key: string, name: string, mode = 'light') => half(key, mode).evaluate((el, n) => (el as HTMLElement).style.getPropertyValue(n), name);
     await expect.poll(() => v('builtin:editorial', '--sw-font')).toContain('Newsreader');
-    await expect.poll(() => v('builtin:mosaic', '--sw-font')).toContain('Bricolage Grotesque');
+    await expect.poll(() => v('builtin:mosaic', '--sw-font')).toContain('-apple-system');
     expect(await v('builtin:paper', '--sw-font')).toMatch(/serif/);
     expect(await v('', '--sw-font')).not.toContain('Newsreader');
     // Colors come from the theme's tokens: the default and Warm paper differ, light and dark differ.
@@ -184,7 +184,7 @@ test.describe('theme cards', () => {
     expect(await flags('')).toEqual([]);
     await expect(page.locator('[data-theme-key="builtin:mosaic"] .cz-swatch-half[data-tiles]').first()).toBeVisible();
     await expect(page.locator('[data-theme-key="builtin:instrument"] .cz-swatch-half[data-tiles]')).toHaveCount(0);
-    // The active theme's card is the default's while no theme is chosen.
+    // The fixture opens in Vanilla.
     await expect(page.locator('[data-theme-key=""]')).toHaveClass(/is-active/);
   });
 

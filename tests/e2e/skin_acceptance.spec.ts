@@ -1,4 +1,6 @@
-import { expect, test } from './harness';
+import { expect, test, waitForTheme } from './harness';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
   boot, closeOverlays, command, FOLDERS, kebab, layoutAttrs, MAIN_NOTE, openGraph, openMainNote, pickTheme, readManifest, SECOND_NOTE, settle,
@@ -14,6 +16,7 @@ import {
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 test.skip(({ isMobile }) => !!isMobile, 'desktop layouts');
+const mosaicCss = readFileSync(join(process.cwd(), 'docs/skins/mosaic/theme.css'), 'utf8');
 
 type Check = (page: Page, ctx: Ctx) => Promise<void>;
 interface Ctx {
@@ -369,7 +372,7 @@ async function fontChecks(page: Page, { manifest }: Ctx): Promise<void> {
   });
   await page.waitForTimeout(300);
   await settle(page);
-  for (const family of manifest.tessera.fonts) {
+  for (const family of manifest.tessera.fonts ?? []) {
     const r = await page.evaluate(async (name) => {
       const first = (v: string) => v.split(',')[0].trim().replace(/^["']|["']$/g, '');
       const faces = [...document.fonts].filter((f) => f.family.replace(/^["']|["']$/g, '') === name);
@@ -385,9 +388,9 @@ async function fontChecks(page: Page, { manifest }: Ctx): Promise<void> {
   }
 }
 
-async function accentCheck(page: Page, { scheme }: Ctx): Promise<void> {
+async function accentCheck(page: Page, { scheme, skin }: Ctx): Promise<void> {
   await openMainNote(page, 'reading');
-  const css = (await page.locator('style#tessera-theme').textContent()) ?? '';
+  const css = skin === 'mosaic' ? mosaicCss : (await page.locator('style#tessera-theme').textContent()) ?? '';
   const block = new RegExp(`(?:^|\\})\\s*\\.theme-${scheme}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
   const declared = new Map([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()] as const));
   // The theme's :root rules hold the derived tokens (for example --accent from --accent-h); resolve through both.
@@ -424,10 +427,11 @@ const tokenSnapshot = (page: Page) =>
     return out;
   });
 
-const SKIN_DOM = '[class*="skin-"], [data-glaze], [data-glaze-pos], [data-glaze-top], [data-margin-wide], [data-focus-within], [data-item^="readout:"], .sr.is-concordance, .sr-snip-num, .start-mosaic, [data-layout-option-applied]';
+const SKIN_DOM = '[class*="skin-"]:not(.skin-vault-title, .skin-vault-title *), [data-glaze], [data-glaze-pos], [data-glaze-top], [data-margin-wide], [data-focus-within], [data-item^="readout:"], .sr.is-concordance, .sr-snip-num, .start-mosaic, [data-layout-option-applied]';
 
 async function expectNoSkinTraces(page: Page, defaults: Record<string, string>, label: string): Promise<void> {
   expect(await layoutAttrs(page), `${label}: no data-layout-* attributes`).toEqual({});
+  await expect(page.locator('.skin-vault-title')).toBeHidden();
   const dom = await page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => `${e.tagName.toLowerCase()}.${e.className}`), SKIN_DOM);
   expect(dom, `${label}: no skin DOM`).toEqual([]);
   expect(await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^(skin-|has-vibrancy)/.test(c))), `${label}: no skin classes on <html>`).toEqual([]);
@@ -451,7 +455,8 @@ async function startScreenChecks(page: Page, ctx: Ctx, defaults: Record<string, 
   await page.locator('.start-vault[data-vault]').waitFor({ state: 'visible', timeout: 10_000 });
   await expect(page.locator('html')).toHaveAttribute('data-layout-start-screen', variant);
   await settle(page);
-  await expect.poll(() => page.evaluate(() => !!document.getElementById('tessera-start-theme')), 'start screen theme').toBe(true);
+  if (variant === 'mosaic') await expect(page.locator('html')).toHaveAttribute('data-theme-mosaic', '');
+  else await expect(page.locator('#tessera-start-theme')).toBeAttached();
   // Colors: the skin's own tokens reach the start screen.
   const colors = await page.evaluate(() => {
     const rgb = (v: string) => {
@@ -472,7 +477,7 @@ async function startScreenChecks(page: Page, ctx: Ctx, defaults: Record<string, 
     const surfaces = ['--bg-primary', '--bg-secondary', '--bg-tertiary', '--sidebar-bg', '--tile-bg'].map((n) => rgb(start.getPropertyValue(n).trim() || 'transparent'));
     return { bg, surfaces, token: rgb(start.getPropertyValue('--bg-primary').trim() || 'transparent') };
   });
-  const css = (await page.locator('style#tessera-start-theme').textContent()) ?? '';
+  const css = variant === 'mosaic' ? mosaicCss : (await page.locator('style#tessera-start-theme').textContent()) ?? '';
   const block = new RegExp(`(?:^|\\})\\s*\\.theme-${scheme}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
   const declared = /--bg-primary:\s*([^;]+);/.exec(block)?.[1].trim();
   expect(declared, 'start theme declares --bg-primary').toBeTruthy();
@@ -490,7 +495,7 @@ async function startScreenChecks(page: Page, ctx: Ctx, defaults: Record<string, 
 
   if (variant === 'title-page') {
     const title = await page.locator('.start-title').evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), family: getComputedStyle(el).fontFamily }));
-    expect(title.family, 'title set in the skin text font').toContain(manifest.tessera.fonts[0]);
+    expect(title.family, 'title set in the skin text font').toContain(manifest.tessera.fonts![0]);
     expect(title.size, 'title page title is large').toBeGreaterThan(36);
     expect(keysVisible, 'shortcuts are printed on the title page').toBe(true);
     await expect(page.locator('.start-key').first()).toBeVisible();
@@ -632,7 +637,7 @@ for (const skin of SKIN_IDS) {
         await settle(page);
         expect(await layoutAttrs(page)).toEqual(Object.fromEntries(Object.entries(manifest.tessera.layout).map(([k, v]) => [kebab(k), v])));
         expect(await page.evaluate(() => window.__tessera!.settings.store.appearance.themeName)).toBe(`builtin:${skin}`);
-        await expect.poll(() => page.evaluate(() => (document.getElementById('tessera-theme')?.textContent ?? '').length)).toBeGreaterThan(100);
+        await waitForTheme(page, `builtin:${skin}`);
         await accentCheck(page, ctx);
       });
 

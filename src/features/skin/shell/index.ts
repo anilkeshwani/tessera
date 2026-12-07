@@ -32,12 +32,11 @@ export function installShellSkin(app: App): () => void {
   markVaultOpened();
   const offs: (() => void)[] = [];
   for (const key of Object.keys(MODULES) as LayoutKey[]) offs.push(watchModule(app, key, MODULES[key]!));
-  // The vault title is shown by a theme token, not a layout option, so it mounts while any option is on.
   let disposed = false;
   let stopTitle: (() => void) | null = null;
   let titleGen = 0;
   const syncTitle = () => {
-    const on = LAYOUT_KEYS.some((k) => layoutValue(k) !== LAYOUT_OPTIONS[k][0]);
+    const on = document.documentElement.hasAttribute('data-theme-mosaic') || LAYOUT_KEYS.some((k) => layoutValue(k) !== LAYOUT_OPTIONS[k][0]);
     if (on === (stopTitle !== null)) return;
     const gen = ++titleGen;
     if (!on) {
@@ -51,7 +50,7 @@ export function installShellSkin(app: App): () => void {
         if (disposed || gen !== titleGen) return;
         stopTitle = m.installVaultTitle(app);
       })
-      .catch((err) => console.error('vault title failed to mount', err));
+      .catch((err) => console.error('vault count could not load', err));
   };
   syncTitle();
   window.addEventListener(LAYOUT_CHANGE_EVENT, syncTitle);

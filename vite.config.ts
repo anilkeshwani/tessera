@@ -55,6 +55,19 @@ export default defineConfig(({ mode }) => {
       // Mermaid ships its own KaTeX; one copy is enough.
       dedupe: ['katex'],
     },
+    css: {
+      postcss: {
+        plugins: [{
+          postcssPlugin: 'tessera-mosaic-scope',
+          Rule(rule) {
+            if (!rule.source?.input.file?.replaceAll('\\', '/').endsWith('/docs/skins/mosaic/theme.css')) return;
+            // The bundled palette is switchable. The copyable stylesheet keeps its original selectors.
+            const mosaic = ':where([data-theme-mosaic], [data-theme-mosaic] > body)';
+            if (!rule.selector.startsWith(mosaic)) rule.selectors = rule.selectors.map((selector) => mosaic + selector);
+          },
+        }],
+      },
+    },
     define: { __SHELL__: JSON.stringify(shell ? mode : 'web'), __APP_VERSION__: JSON.stringify(APP_VERSION) },
     worker: { format: 'es' },
     build: {

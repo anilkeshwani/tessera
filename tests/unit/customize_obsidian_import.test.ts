@@ -89,6 +89,10 @@ describe('Obsidian import: defensive parsing', () => {
 
 describe('Obsidian import: appearance.json', () => {
   const APPEARANCE = { theme: 'obsidian', cssTheme: 'Minimal', enabledCssSnippets: ['wide', 'ghost'], accentColor: '#d0463c', baseFontSize: 18, textFontFamily: ' Georgia ', interfaceFontFamily: '' };
+  it('maps an explicit stock Obsidian theme to Vanilla and leaves an absent theme alone', () => {
+    expect(mapObsidianConfig({ appearance: { cssTheme: '' } }, ctx()).patch.appearance?.themeName).toBe('');
+    expect(mapObsidianConfig({ appearance: { theme: 'moonstone' } }, ctx()).patch.appearance?.themeName).toBeUndefined();
+  });
   const r = mapObsidianConfig({ appearance: APPEARANCE }, ctx());
 
   it('maps scheme, accent, size, fonts and the read-only theme', () => {

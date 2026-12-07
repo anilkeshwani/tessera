@@ -13,6 +13,7 @@ const OLD_THEME_PREFIX = 'tessera:theme:';
 const MAX_VAULTS = 20;
 /** Id of the last active built-in theme, so the start screen can wear its colors and fonts. */
 export const LAST_THEME_KEY = 'tessera:last-theme';
+export const START_THEME_ID = 'tessera-start-theme';
 
 // The same patterns as the inline script: nothing else can reach a `data-` attribute from here.
 // `ribbon` was a layout option before the ribbon became the same in every skin; caches from then still hold it.
@@ -103,11 +104,11 @@ function forgetOldEntries(): void {
 
 /**
  * Remembers which built-in theme was active, by id only. A theme from a vault or the Obsidian
- * config is untrusted, so it clears the entry and the start screen shows no colors for it.
+ * config uses the same picker palette as Vanilla.
  */
 export function cacheLastTheme(themeKey: string): void {
   const id = themeKey.startsWith('builtin:') ? themeKey.slice('builtin:'.length) : null;
-  write(LAST_THEME_KEY, id && /^[a-z0-9-]{1,40}$/.test(id) ? id : null);
+  write(LAST_THEME_KEY, id && /^[a-z0-9-]{1,40}$/.test(id) ? id : 'vanilla');
 }
 
 /** The remembered built-in theme id, or null when none is stored or the catalog does not know it. */

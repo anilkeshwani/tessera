@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { mergeLayout } from '@/core/skin/layout';
+import { MOSAIC_CHROME } from '@/core/skin/mosaic';
 import { discoverThemes } from '@/features/customize/themes/themes';
 
 const SKINS = ['editorial', 'instrument', 'mosaic'];
@@ -20,6 +21,15 @@ function tokens(css: string): Record<string, Record<string, string>> {
 }
 
 describe('docs/skins example folders', () => {
+  it('uses the Mosaic chrome colors for the native window and the initial document', () => {
+    const css = tokens(read('mosaic', 'theme.css'));
+    const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
+    for (const scheme of ['light', 'dark'] as const) {
+      expect(css[`.theme-${scheme}`]['--chrome-bg']).toBe(MOSAIC_CHROME[scheme]);
+      expect(html).toContain(MOSAIC_CHROME[scheme]);
+    }
+  });
+
   for (const skin of SKINS) {
     it(`${skin}: loading the folder as a vault theme matches the built-in`, async () => {
       const fs = new MemoryFS('v', {
