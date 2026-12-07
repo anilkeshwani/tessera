@@ -5,6 +5,8 @@ const CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
   ADD_ATTR: ['target', 'allow', 'allowfullscreen', 'frameborder', 'loading', 'controls', 'open'],
   FORBID_TAGS: ['script', 'style', 'form', 'object', 'embed', 'base', 'meta', 'link'],
   ALLOW_DATA_ATTR: true,
+  // DOMPurify's default list plus obsidian: and tessera:, which the app handles itself (core/urls.ts).
+  ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|obsidian|tessera):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   RETURN_DOM_FRAGMENT: true,
 };
 
