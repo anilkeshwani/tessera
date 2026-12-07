@@ -8,7 +8,7 @@ Tessera exports a note as a self-contained HTML page and copies notes to the cli
 
 Both commands render the note with the reading view renderer and then rewrite the result for pasting:
 
-- Headings, tables, code blocks and quotes get inline styles, because pasted HTML cannot carry a stylesheet. Tables get cell borders.
+- Headings h1 to h3, tables, code blocks and quotes get inline styles, because pasted HTML cannot carry a stylesheet. Tables get cell borders.
 - Highlighted code keeps its token colors as inline `color` values.
 - Task checkboxes become the characters ☑ and ☐.
 - Callouts become bordered blocks with a bold title. Fold controls and footnote back links are removed.
