@@ -9,6 +9,7 @@ import '@/styles/base.css';
 import '@/styles/primitives.css';
 import type { App } from '@/core/app';
 import { CommandRegistry } from '@/core/commands';
+import { DEFAULT_KEYBINDINGS } from '@/core/keybindings/defaults';
 import { MemoryFS } from '@/core/fs/memory';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
@@ -134,15 +135,17 @@ async function main() {
     metadata: fallbackMetadata(vault),
     search: fallbackSearch(vault),
     files: fallbackFileManager(vault, settings, ui),
-    commands: new CommandRegistry(),
+    commands: new CommandRegistry({ defaults: DEFAULT_KEYBINDINGS }),
   } as App;
   canvasFeature.setup(app);
+  // Canvas keys are commands, so the fixture runs the app's keybinding dispatch.
+  window.addEventListener('keydown', (e) => app.commands.handleKeydown(e));
   const def = views.get('canvas')!;
   const host = document.getElementById('root')!;
   render(
     () => (
       <>
-        <div class="fixture-frame">
+        <div class="fixture-frame ws-leaf-content" data-type="canvas">
           <Dynamic component={def.component} leaf={leaf} />
         </div>
         <UiLayer ui={ui} />

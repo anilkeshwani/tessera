@@ -9,7 +9,7 @@ const ED = 'editorTextFocus';
 const OBSIDIAN_KEYS: [string, string[], string?][] = [
   ['command-palette:open', ['mod+p']],
   ['switcher:open', ['mod+o']],
-  ['graph:open', ['mod+g']],
+  ['graph:open', ['mod+g'], '!canvasFocus'],
   ['editor:toggle-reading', ['mod+e']],
   ['editor:toggle-code', ['mod+shift+e'], ED],
   ['editor:insert-link', ['mod+k'], ED],

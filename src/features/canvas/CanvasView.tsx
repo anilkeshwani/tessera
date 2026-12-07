@@ -586,22 +586,12 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
     const key = e.key.toLowerCase();
     let handled = true;
     if (e.key === ' ') setSpaceDown(true);
-    else if (e.key === 'Delete' || e.key === 'Backspace') c.deleteSelection();
-    else if (e.key === 'Escape') c.clearSelection();
     else if (e.key === 'Enter' && !mod) {
       const sel = c.selectedNodes();
       if (c.selectedEdge()) c.setEditing(`edge:${c.selectedEdge()}`);
       else if (sel.length === 1) activate(sel[0].id, { x: 0, y: 0 });
       else handled = false;
-    } else if (mod && key === 'z') e.shiftKey ? c.redo() : c.undo();
-    else if (mod && key === 'y') c.redo();
-    else if (mod && key === 'a') c.select(c.doc().nodes.map((n) => n.id));
-    else if (mod && key === 'd') c.duplicateSelection();
-    else if (mod && key === 'g') c.groupSelection();
-    else if (e.shiftKey && e.code === 'Digit1') c.zoomToFit();
-    else if (e.shiftKey && e.code === 'Digit2') c.zoomToSelection();
-    else if (!mod && (e.key === '=' || e.key === '+')) zoomBy(1.25);
-    else if (!mod && e.key === '-') zoomBy(0.8);
+    }
     else if (e.key.startsWith('Arrow') && c.selection().size) {
       const step = e.shiftKey ? GRID * 5 : c.snap() ? GRID : 1;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] ?? [0, 0];

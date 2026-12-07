@@ -1,9 +1,26 @@
 import { createComponent, lazy } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { CanvasContext } from './context';
+import type { CanvasController } from './controller';
 import { createMarkdownLoader } from './markdown';
 
 export { renderCanvasEmbed, type CanvasEmbedOptions } from './embed';
+
+const zoomBy = (c: CanvasController, f: number) => c.zoomAt(c.size.width / 2, c.size.height / 2, f);
+
+/** Canvas key actions; their default keys live in src/core/keybindings/defaults.ts under `canvasFocus`. */
+export const CANVAS_KEY_COMMANDS: [string, string, string, (c: CanvasController) => void][] = [
+  ['canvas:undo', 'Undo canvas change', 'undo-2', (c) => c.undo()],
+  ['canvas:redo', 'Redo canvas change', 'redo-2', (c) => c.redo()],
+  ['canvas:select-all', 'Select all canvas cards', 'box-select', (c) => c.select(c.doc().nodes.map((n) => n.id))],
+  ['canvas:duplicate', 'Duplicate canvas selection', 'copy', (c) => c.duplicateSelection()],
+  ['canvas:group', 'Group canvas selection', 'group', (c) => c.groupSelection()],
+  ['canvas:delete', 'Delete canvas selection', 'trash-2', (c) => c.deleteSelection()],
+  ['canvas:clear-selection', 'Clear canvas selection', 'x', (c) => c.clearSelection()],
+  ['canvas:zoom-to-selection', 'Zoom canvas to selection', 'scan', (c) => c.zoomToSelection()],
+  ['canvas:zoom-in', 'Zoom canvas in', 'zoom-in', (c) => zoomBy(c, 1.25)],
+  ['canvas:zoom-out', 'Zoom canvas out', 'zoom-out', (c) => zoomBy(c, 0.8)],
+];
 
 const NEW_CANVAS = '{\n\t"nodes":[],\n\t"edges":[]\n}';
 
@@ -66,6 +83,17 @@ export const canvasFeature: Feature = {
           return true;
         },
       }),
+      ...CANVAS_KEY_COMMANDS.map(([id, name, icon, act]) => app.commands.register({
+        id,
+        name,
+        icon,
+        check: (checking) => {
+          const c = active();
+          if (!c) return false;
+          if (!checking) act(c);
+          return true;
+        },
+      })),
     ];
     return () => {
       for (const f of off) f();

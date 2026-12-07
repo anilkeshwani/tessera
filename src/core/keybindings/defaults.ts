@@ -11,6 +11,7 @@ import type { KeybindingRule } from './engine';
 const ED = 'editorTextFocus';
 const MD = "activeViewType == 'markdown'";
 const PANEL = 'searchPanelFocus';
+const CV = 'canvasFocus';
 
 const r = (command: string, key: string | { mac?: string; win?: string; linux?: string; key?: string }, when?: string): KeybindingRule => {
   if (typeof key === 'string' && key.startsWith('mod+k ')) when = when ? `(${when}) && !visualEditorTextFocus` : '!visualEditorTextFocus';
@@ -150,6 +151,23 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('graph:open', 'ctrl+shift+g'),
   r('graph:open-local', 'mod+k g'),
   r('canvas:new', 'mod+k c'),
+
+  // Canvas view keys, active only while a canvas (not a card's text) has focus
+  r('canvas:undo', 'mod+z', CV),
+  r('canvas:redo', 'mod+shift+z', CV),
+  r('canvas:redo', 'mod+y', CV),
+  r('canvas:select-all', 'mod+a', CV),
+  r('canvas:duplicate', 'mod+d', CV),
+  // Spelled out so the conflict check sees it cannot overlap find-next's markdown clause.
+  r('canvas:group', 'mod+g', `${CV} && activeViewType != 'markdown'`),
+  r('canvas:delete', 'delete', CV),
+  r('canvas:delete', 'backspace', CV),
+  r('canvas:clear-selection', 'escape', CV),
+  r('canvas:zoom-to-fit', 'shift+1', CV),
+  r('canvas:zoom-to-selection', 'shift+2', CV),
+  r('canvas:zoom-in', '=', CV),
+  r('canvas:zoom-in', 'shift+=', CV),
+  r('canvas:zoom-out', '-', CV),
 
   // Notes workflow
   r('daily-notes:open-today', 'mod+k d'),

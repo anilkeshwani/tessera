@@ -272,13 +272,23 @@ Mouse gestures keep CodeMirror's defaults: `Option+drag` selects a rectangle and
 
 ### Canvas
 
-The canvas handles its editing keys in a private `keydown` handler in `CanvasView.tsx`: `Delete`, `Backspace`, `Escape`, `Enter`, `Cmd+Z`, `Cmd+Shift+Z`, `Cmd+Y`, `Cmd+A`, `Cmd+D`, `Cmd+G`, `Shift+1`, `Shift+2`, `+`, `-`, arrows and `Space`. They are not commands, so the shortcut editor does not list them and they cannot be rebound (section 7). No default binding applies in the canvas on those keys, so the registry leaves them to the canvas.
+The canvas editing keys are commands with `canvasFocus` rules, so the command palette and the shortcut editor list them and they can be rebound. `canvasFocus` is false while a card's text is being edited, so text keys keep their usual meaning there. The canvas still handles `Enter` (edit the selected card), the arrow keys (nudge) and `Space` (hold to pan) in its own `keydown` handler in `CanvasView.tsx`, because they depend on pointer and gesture state. In the Obsidian preset, `Cmd+G` opens the graph everywhere except in a canvas, where it groups the selection.
 
 | Command id | Command | macOS default | Windows/Linux default | When | VS Code equivalent |
 | --- | --- | --- | --- | --- | --- |
 | `canvas:new` | Create new canvas | `Cmd+K C` | `Ctrl+K C` | - | Tessera |
 | `canvas:convert-to-file` | Convert card to file | unbound | unbound | `canvasFocus` | Tessera |
-| `canvas:zoom-to-fit` | Zoom canvas to fit | unbound | unbound | - | Tessera (`Shift+1` in the canvas's own handler) |
+| `canvas:zoom-to-fit` | Zoom canvas to fit | `Shift+1` | `Shift+1` | `canvasFocus` | Tessera |
+| `canvas:zoom-to-selection` | Zoom canvas to selection | `Shift+2` | `Shift+2` | `canvasFocus` | Tessera |
+| `canvas:zoom-in` | Zoom canvas in | `=`, `Shift+=` | `=`, `Shift+=` | `canvasFocus` | Tessera |
+| `canvas:zoom-out` | Zoom canvas out | `-` | `-` | `canvasFocus` | Tessera |
+| `canvas:undo` | Undo canvas change | `Cmd+Z` | `Ctrl+Z` | `canvasFocus` | Tessera |
+| `canvas:redo` | Redo canvas change | `Cmd+Shift+Z`, `Cmd+Y` | `Ctrl+Shift+Z`, `Ctrl+Y` | `canvasFocus` | Tessera |
+| `canvas:select-all` | Select all canvas cards | `Cmd+A` | `Ctrl+A` | `canvasFocus` | Tessera |
+| `canvas:duplicate` | Duplicate canvas selection | `Cmd+D` | `Ctrl+D` | `canvasFocus` | Tessera |
+| `canvas:group` | Group canvas selection | `Cmd+G` | `Ctrl+G` | `canvasFocus && activeViewType != 'markdown'` | Tessera |
+| `canvas:delete` | Delete canvas selection | `Delete`, `Backspace` | `Delete`, `Backspace` | `canvasFocus` | Tessera |
+| `canvas:clear-selection` | Clear canvas selection | `Escape` | `Escape` | `canvasFocus` | Tessera |
 
 ### Bases
 
@@ -363,7 +373,7 @@ Checked against the system shortcuts and Electron menu roles that Tessera's menu
 | `Cmd+Ctrl+F` | `togglefullscreen` role | Stays a role. |
 | `Cmd+W`, `Cmd+Shift+W` | `close` role | Menu `Close Tab` owns `Cmd+W`; the `close` role's accelerator is already `Shift+CmdOrCtrl+W`. |
 | `Cmd+Shift+V`, `Cmd+Option+Shift+V` | `editMenu` role: `Cmd+Option+Shift+V` is "Paste and Match Style" | Reading view takes `Cmd+Shift+V`; plain paste takes the system `Cmd+Option+Shift+V`. |
-| `Cmd+Z`, `Cmd+Shift+Z`, `Cmd+X`, `Cmd+C`, `Cmd+V`, `Cmd+A` | `editMenu` role | Not bound by any default. The canvas handles `Cmd+A`, `Cmd+Z` and `Cmd+Shift+Z` in its own handler. |
+| `Cmd+Z`, `Cmd+Shift+Z`, `Cmd+X`, `Cmd+C`, `Cmd+V`, `Cmd+A` | `editMenu` role | Not bound by any default. The canvas binds `Cmd+A`, `Cmd+Z` and `Cmd+Shift+Z` under `canvasFocus`. |
 | `F1`, `F2`, `F3`, `F12` | Media keys on laptops that do not use F-keys as standard | `F1` has `Cmd+Shift+P` as the primary binding. `F2`, `F12` and `Option+F12` need `Fn` when the Mac uses media keys; the shortcut editor shows the bound key without that note. |
 | `Cmd+Enter`, `Cmd+Shift+Enter` | Text-input basics: none on macOS | Used for line insertion as in VS Code. |
 | Emacs-style `Ctrl+A`, `Ctrl+E`, `Ctrl+K`, `Ctrl+L`, `Ctrl+B`, `Ctrl+F`, `Ctrl+N`, `Ctrl+P`, `Ctrl+D`, `Ctrl+H`, `Ctrl+O`, `Ctrl+T`, `Ctrl+V`, `Ctrl+Y` | macOS text-input basics (CodeMirror's `emacsStyleKeymap` mirrors them) | No default binds a bare `Ctrl+letter` on macOS, except `Ctrl+G` (`editor:go-to-line`, which VS Code also binds; macOS text fields do not use `Ctrl+G`) and `Ctrl+Shift+G` (graph). |
@@ -375,14 +385,14 @@ Windows and Linux notes: `Alt+Left`/`Alt+Right` for Back and Forward shadows Cod
 | Key | Context A | Context B |
 | --- | --- | --- |
 | `Cmd+B` | `editorTextFocus`: bold | `!editorTextFocus`: toggle left sidebar |
-| `Cmd+D` | `editorTextFocus`: add selection to next match | canvas handler: duplicate selection |
-| `Cmd+G` | `editorFocus`: find next on macOS (Go to Line uses `Ctrl+G` on every platform) | canvas handler: group selection |
-| `Cmd+A`, `Cmd+Z`, `Cmd+Shift+Z` | text editing (system or CodeMirror) | canvas handler: select all and history |
+| `Cmd+D` | `editorTextFocus`: add selection to next match | `canvasFocus`: duplicate selection |
+| `Cmd+G` | `editorFocus`: find next on macOS (Go to Line uses `Ctrl+G` on every platform) | `canvasFocus`: group selection |
+| `Cmd+A`, `Cmd+Z`, `Cmd+Shift+Z` | text editing (system or CodeMirror) | `canvasFocus`: select all and history |
 | `Cmd+Backspace` | editor: delete to line start (CodeMirror) | file explorer handler: delete the selected rows |
 | `Cmd+Option+C`, `Cmd+Option+R`, `Cmd+Option+W` | `searchPanelFocus`: find toggles | no other owner |
 | `Option+Enter` | `searchPanelFocus`: select all matches | no other owner (follow link moved to `F12`) |
-| `Enter`, `Escape`, `Delete` | canvas handler | local keys in lists, menus and modals; no default binds them |
-| `Shift+1`, `Shift+2`, `=`, `-` | canvas handler | typing in editable fields (the registry ignores keys without `Cmd`, `Ctrl` or `Option` there) |
+| `Escape`, `Delete` | `canvasFocus`: clear or delete the selection | local keys in lists, menus and modals; no default binds them |
+| `Shift+1`, `Shift+2`, `=`, `-` | `canvasFocus`: zoom | typing in editable fields (the registry ignores keys without `Cmd`, `Ctrl` or `Option` there) |
 
 The focus contexts (`editorTextFocus`, `searchPanelFocus`, `inputFocus`, `explorerFocus`, `graphFocus`, `canvasFocus`, `basesFocus`) are mutually exclusive, and `editorFocus` is true for the first two. The conflict check enumerates every assignment of the context keys two `when` clauses mention and reports a conflict only when both clauses can hold at once.
 
@@ -468,7 +478,8 @@ Commands from the design that do not exist:
 
 - `editor:peek-link` (`Option+F12`): Tessera has no inline link preview to open.
 - `editor:shrink-selection`: CodeMirror keeps no history of expanded selections.
-- `graph:zoom-to-fit`, and the canvas commands for zoom, select all, duplicate, group, delete, undo, redo, edit card and clear selection: the canvas and graph keep their keys in their own handlers (section 2, Canvas), so these keys cannot be rebound or found in the shortcut editor.
+- `graph:zoom-to-fit`: the graph view has no keyboard handler of its own, so there is no key to move.
+- `canvas:edit-card`: `Enter` stays in the canvas's own handler (section 2, Canvas).
 - `app:open-vault-new-window` and `app:close-window`: the Electron menu items do these. The `close` role owns `Cmd+Shift+W` natively.
 - `workspace:recent-tabs` (most-recently-used order for `Ctrl+Tab`), `editor:cut-line` and `editor:copy-line`, `editor:toggle-line-wrap` and `app:toggle-bottom-panel`.
 
