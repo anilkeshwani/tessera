@@ -3,7 +3,7 @@ import type { VaultFS } from '@/core/fs/VaultFS';
 export interface VaultInfo {
   id: string;
   name: string;
-  /** Human-readable location: a folder path on desktop, "On this device" elsewhere. */
+  /** Human-readable location: a folder path on desktop, `host:path` for a remote vault, "On this device" elsewhere. */
   location: string;
   locationIsPath?: boolean;
   /** Milliseconds since epoch, 0 when never opened. */
@@ -21,6 +21,8 @@ export interface VaultHost {
   create(name: string): Promise<VaultInfo | null>;
   /** Registers an existing folder as a vault. Present only where the platform has a folder picker. */
   pickFolder?(): Promise<VaultInfo | null>;
+  /** Checks and registers a folder on an SSH host as a vault. Desktop only; rejects like `TesseraNative.remote.add`. */
+  addRemote?(host: string, path: string, name?: string, nodePath?: string): Promise<VaultInfo>;
   /** Creates a vault filled with sample notes that show the app's features. */
   createDemo(): Promise<VaultInfo>;
   /** Forgets a vault. `deleteFiles` also erases its contents, where the app owns the storage. */

@@ -8,13 +8,16 @@ export function nativeApi(): TesseraNative {
   return api;
 }
 
-/** VaultFS over a real folder, through the IPC API the Electron preload exposes. */
-export class ElectronFS implements VaultFS {
-  readonly kind = 'electron';
+/**
+ * VaultFS over the IPC API the Electron preload exposes; the main process maps the vault id to a
+ * local folder or a remote vault. `vault` stays readable because a few features key caches by its id.
+ */
+abstract class NativeFS implements VaultFS {
+  abstract readonly kind: string;
   readonly name: string;
-  private api = nativeApi();
+  protected api = nativeApi();
 
-  constructor(private vault: NativeVault) {
+  constructor(protected readonly vault: NativeVault) {
     this.name = vault.name;
   }
 
@@ -51,9 +54,6 @@ export class ElectronFS implements VaultFS {
   remove(path: string): Promise<void> {
     return this.api.fs.remove(this.vault.id, normalizePath(path));
   }
-  systemTrash(path: string): Promise<void> {
-    return this.api.fs.trash(this.vault.id, normalizePath(path));
-  }
 
   /** Served by the main process through the `vault://` scheme, with range support for audio and video. */
   async resourceUrl(path: string): Promise<string> {
@@ -80,6 +80,15 @@ export class ElectronFS implements VaultFS {
       if (--this.watchers === 0) void this.api.fs.watchStop(id);
     };
   }
+}
+
+/** A vault folder on this computer. */
+export class ElectronFS extends NativeFS {
+  readonly kind = 'electron';
+
+  systemTrash(path: string): Promise<void> {
+    return this.api.fs.trash(this.vault.id, normalizePath(path));
+  }
 
   absolutePath(path: string): string {
     const root = this.vault.path;
@@ -94,3 +103,7 @@ export class ElectronFS implements VaultFS {
   }
 }
 
+/** A vault on an SSH host: no local path, no system trash and nothing to reveal in Finder. */
+export class RemoteFS extends NativeFS {
+  readonly kind = 'remote';
+}

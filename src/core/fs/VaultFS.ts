@@ -21,7 +21,7 @@ export type FsEvent =
   | { type: 'delete'; path: string };
 
 export interface VaultFS {
-  /** Adapter kind: "memory", "opfs", "electron" or "capacitor". */
+  /** Adapter kind: "memory", "opfs", "electron", "remote" (a desktop vault on an SSH host) or "capacitor". */
   readonly kind: string;
   /** Display name of the vault, usually the folder name. */
   readonly name: string;

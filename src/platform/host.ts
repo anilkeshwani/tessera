@@ -17,6 +17,7 @@ function lazyHost(load: () => Promise<VaultHost>): VaultHost {
   };
   // Folder pickers exist on desktop and on Android only; the UI checks for the method.
   if (platform.shell === 'electron' || (platform.shell === 'capacitor' && platform.isAndroid)) host.pickFolder = async () => (await get()).pickFolder?.() ?? null;
+  if (platform.shell === 'electron') host.addRemote = async (...a) => (await get()).addRemote!(...a);
   return host;
 }
 

@@ -48,10 +48,10 @@ export function describeGitError(info: GitErrorInfo, label?: string): GitErrorTe
   }
 }
 
-/** The vault id the Electron file system serves. The id is not on `App`, so it comes from the fs adapter. */
+/** The vault id the Electron file system serves (local or remote). The id is not on `App`, so it comes from the fs adapter. */
 function nativeVaultId(app: App): string {
   const fs = app.fs as unknown as { kind?: string; vault?: { id?: string } };
-  return fs.kind === 'electron' ? fs.vault?.id ?? '' : '';
+  return fs.kind === 'electron' || fs.kind === 'remote' ? fs.vault?.id ?? '' : '';
 }
 
 /**
