@@ -13,6 +13,7 @@ import {
 import { colorCss, newId, PRESET_COLORS, safeHttpUrl, type CanvasData, type CanvasNode, type Side } from './model';
 import { NodeView, type NodeHooks } from './NodeView';
 import './canvas.css';
+import { typedZoomFactor } from './typedZoom';
 
 type Gesture =
   | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
@@ -597,10 +598,7 @@ export default function CanvasView(props: { app: App; ctx: CanvasContext; leaf: 
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] ?? [0, 0];
       c.nudge(d[0], d[1]);
     }
-    // The zoom commands bind US-layout codes; this follows the typed character on other layouts
-    // and the numpad. The window-level dispatcher runs first and prevents default when it zooms.
-    else if (!mod && !e.altKey && !e.defaultPrevented && (e.key === '+' || e.key === '=')) zoomBy(1.25);
-    else if (!mod && !e.altKey && !e.defaultPrevented && e.key === '-') zoomBy(0.8);
+    else if (typedZoomFactor(e)) zoomBy(typedZoomFactor(e)!);
     else handled = false;
     if (handled) {
       e.preventDefault();
