@@ -10,6 +10,20 @@ export const WATCH_DEBOUNCE_MS = 100;
 const KEYBINDINGS_PATH = '.tessera/keybindings.json';
 
 /**
+ * Health of a vault watcher. 'degraded' means some folders went unwatched, as when Linux runs out of
+ * inotify watches (ENOSPC); 'failed' means no events will arrive.
+ */
+export interface WatchStatus {
+  state: 'ok' | 'degraded' | 'failed';
+  reason?: string;
+}
+
+function describe(e: unknown): string {
+  const err = e as NodeJS.ErrnoException;
+  return err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? e);
+}
+
+/**
  * Recursive watcher over a vault folder. `fs.watch` events are hints: names can be missing and an
  * atomic save shows up as a rename. So the watcher collects paths, waits for 100 ms of quiet,
  * then re-stats each path and compares with the set of paths it has seen to classify the change.
@@ -19,6 +33,7 @@ export function watchVault(
   emit: (events: FsEvent[]) => void,
   debounceMs = WATCH_DEBOUNCE_MS,
   initialPaths?: Iterable<string>,
+  onStatus?: (status: WatchStatus) => void,
 ): () => void {
   const base = path.resolve(root);
   const dirty = new Set<string>();
@@ -66,9 +81,15 @@ export function watchVault(
       dirty.add(rel);
       schedule();
     });
-    watcher.on('error', () => {});
-  } catch {
+    watcher.on('error', (e: NodeJS.ErrnoException) => {
+      if (closed) return;
+      const limit = e?.code === 'ENOSPC' || e?.code === 'EMFILE';
+      onStatus?.({ state: limit ? 'degraded' : 'failed', reason: describe(e) });
+    });
+    onStatus?.({ state: 'ok' });
+  } catch (e) {
     // Folder vanished or the platform lacks recursive watching; the renderer still works without events.
+    onStatus?.({ state: 'failed', reason: describe(e) });
   }
 
   return () => {

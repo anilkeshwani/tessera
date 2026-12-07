@@ -21,7 +21,10 @@ import {
   INITIAL_CREDIT,
   INLINE_MAX,
   JSON_INLINE_MAX,
-  MAX_COLLECT,
+  COLLECT_BUDGET,
+  DEFAULT_RESPONSE_LIMIT,
+  REQUEST_BODY_LIMIT,
+  UPLOAD_LIMIT,
   PING_INTERVAL_MS,
   RemoteError,
 } from './protocol';
@@ -30,7 +33,11 @@ export interface IncomingRequest {
   id: number;
   method: string;
   args: unknown;
+  /** Empty when the body arrives as `body`. */
   payload: Buffer;
+  /** A streamed upload, for methods `streamUploads` names; at most `bodySize` bytes. */
+  body?: AsyncIterable<Buffer>;
+  bodySize?: number;
   /** Aborted when the requester cancels or the connection closes. */
   signal: AbortSignal;
 }
@@ -50,6 +57,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Resolve with the response stream instead of collecting it into `payload`. */
   stream?: boolean;
+  /** Largest response body this call accepts when collected; default `DEFAULT_RESPONSE_LIMIT`. */
+  maxBytes?: number;
   compress?: boolean;
 }
 
@@ -79,7 +88,14 @@ export interface PeerOptions {
   initialCredit?: number;
   inflightCap?: number;
   chunkSize?: number;
-  maxCollect?: number;
+  /** Client side: bytes held in collected responses at one time across requests. */
+  collectBudget?: number;
+  /** Server side: largest request body collected into memory. */
+  requestBodyLimit?: number;
+  /** Server side: methods whose large bodies reach the handler as a stream instead of a buffer. */
+  streamUploads?: (method: string) => boolean;
+  /** Server side: largest streamed upload. */
+  uploadLimit?: number;
 }
 
 const EMPTY = Buffer.alloc(0);
@@ -96,6 +112,7 @@ interface Pending {
   resolve(r: Response): void;
   reject(e: Error): void;
   wantStream: boolean;
+  maxBytes: number;
   /** Called once when the request settles or is abandoned. */
   cleanup(): void;
 }
@@ -177,10 +194,9 @@ export class IncomingStream implements AsyncIterable<Buffer> {
       if (c) {
         this.buffered -= c.length;
         this.peer.consumed(c.length);
-        if (!this.ended) {
-          this.granted += c.length;
-          this.peer.grant(this.id, c.length);
-        }
+        // Granted after the end chunk too: the sender counts these bytes against its in-flight cap until then.
+        this.granted += c.length;
+        this.peer.grant(this.id, c.length);
         if (this.ended && this.queue.length === 0 && !this.error) this.peer.dropIncoming(this);
         return { value: c, done: false };
       }
@@ -203,19 +219,43 @@ export class IncomingStream implements AsyncIterable<Buffer> {
     };
   }
 
-  /** Reads the whole stream into one buffer, failing past `limit` bytes. */
-  async collect(limit: number): Promise<Buffer> {
+  /**
+   * Reads the whole stream into one buffer. Past `limit` bytes, or when `reserve` refuses more
+   * memory, the stream is canceled and the call fails; the connection stays up.
+   */
+  async collect(limit: number, reserve: (n: number) => boolean = () => true, release: (n: number) => void = () => {}): Promise<Buffer> {
     const parts: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const c of this) {
+        if (size + c.length > limit) {
+          this.cancel();
+          throw new RemoteError('EFBIG', `body exceeds the ${limit} byte limit of this call`);
+        }
+        if (!reserve(c.length)) {
+          this.cancel();
+          throw new RemoteError('ENOBUFS', 'too many large responses are being received at once');
+        }
+        size += c.length;
+        parts.push(c);
+      }
+      return Buffer.concat(parts, size);
+    } finally {
+      release(size);
+    }
+  }
+
+  /** Iterates at most `limit` bytes, canceling the sender past it. */
+  async *limited(limit: number): AsyncGenerator<Buffer> {
     let size = 0;
     for await (const c of this) {
       size += c.length;
       if (size > limit) {
         this.cancel();
-        throw new RemoteError('EFBIG', `body exceeds ${limit} bytes`);
+        throw new RemoteError('EFBIG', `body exceeds the ${limit} byte limit`);
       }
-      parts.push(c);
+      yield c;
     }
-    return Buffer.concat(parts, size);
   }
 }
 
@@ -263,7 +303,16 @@ export class Peer {
   private readonly credit: number;
   private readonly cap: number;
   private readonly chunk: number;
-  private readonly maxCollect: number;
+  private readonly budget: number;
+  private collecting = 0;
+  private readonly reserve = (n: number): boolean => {
+    if (this.collecting + n > this.budget) return false;
+    this.collecting += n;
+    return true;
+  };
+  private readonly release = (n: number): void => {
+    this.collecting = Math.max(0, this.collecting - n);
+  };
   private readonly onData = (b: Buffer) => this.receive(b);
   private readonly onEnd = () => this.close(disconnected());
   private readonly onInputError = (e: Error) => this.close(disconnected(`input failed: ${e.message}`));
@@ -278,7 +327,7 @@ export class Peer {
     this.credit = o.initialCredit ?? INITIAL_CREDIT;
     this.cap = o.inflightCap ?? INFLIGHT_CAP;
     this.chunk = Math.min(o.chunkSize ?? CHUNK_SIZE, this.credit);
-    this.maxCollect = o.maxCollect ?? MAX_COLLECT;
+    this.budget = o.collectBudget ?? COLLECT_BUDGET;
     o.input.on('data', this.onData);
     o.input.on('end', this.onEnd);
     o.input.on('close', this.onEnd);
@@ -294,8 +343,9 @@ export class Peer {
   }
 
   /** Counters for tests and diagnostics. */
-  stats(): { inflight: number; inBuffered: number; outStreams: number; inStreams: number; pending: number; writableLength: number } {
+  stats(): { inflight: number; inBuffered: number; outStreams: number; inStreams: number; pending: number; writableLength: number; collecting: number } {
     return {
+      collecting: this.collecting,
       inflight: this.inflight,
       inBuffered: this.inBuffered,
       outStreams: this.outStreams.size,
@@ -357,7 +407,7 @@ export class Peer {
         else if (!this.closed) this.send(FrameType.Cancel, id);
         reject(e);
       };
-      this.pending.set(id, { resolve, reject, wantStream: opts.stream === true, cleanup });
+      this.pending.set(id, { resolve, reject, wantStream: opts.stream === true, maxBytes: opts.maxBytes ?? DEFAULT_RESPONSE_LIMIT, cleanup });
       opts.signal?.addEventListener('abort', onAbort, { once: true });
       if (opts.timeoutMs) {
         timer = setTimeout(() => abandon(new RemoteError(ErrorCode.ETIMEDOUT, `${method} timed out`)), opts.timeoutMs);
@@ -368,8 +418,9 @@ export class Peer {
         header.m = method;
         if (payload && payload.length > INLINE_MAX) {
           header.s = payload.length;
+          const st = this.openOut(id);
           this.send(FrameType.Request, id, header);
-          void this.pump(id, fromBuffer(payload), opts.compress !== false);
+          void this.pump(id, st, fromBuffer(payload), opts.compress !== false);
         } else this.send(FrameType.Request, id, header, payload, opts.compress);
       } catch (e) {
         this.pending.delete(id);
@@ -527,9 +578,14 @@ export class Peer {
   }
 
   /** Sends `source` as stream `id` under per-stream credit, the connection cap and output drain. */
-  private async pump(id: number, source: AsyncIterable<Uint8Array>, compress: boolean): Promise<void> {
+  /** Registered before the header that announces it goes out, so an immediate cancel finds it. */
+  private openOut(id: number): OutStream {
     const st: OutStream = { credit: this.credit, outstanding: 0, canceled: false, done: false };
     this.outStreams.set(id, st);
+    return st;
+  }
+
+  private async pump(id: number, st: OutStream, source: AsyncIterable<Uint8Array>, compress: boolean): Promise<void> {
     try {
       for await (const piece of source) {
         for (const c of slices(piece, this.chunk)) {
@@ -654,16 +710,19 @@ export class Peer {
     const entry: Served = { ac: new AbortController(), done: false };
     this.served.set(f.id, entry);
     let body: Promise<Buffer>;
+    let upload: IncomingStream | undefined;
+    const streamed = typeof h.s === 'number' && !h.j && this.o.streamUploads?.(method) === true;
+    const limit = streamed ? (this.o.uploadLimit ?? UPLOAD_LIMIT) : (this.o.requestBodyLimit ?? REQUEST_BODY_LIMIT);
     if (typeof h.s === 'number') {
-      if (h.s > this.maxCollect) {
+      if (h.s > limit) {
         entry.done = true;
         this.served.delete(f.id);
-        this.sendError(f.id, new RemoteError('EFBIG', `request body of ${h.s} bytes exceeds ${this.maxCollect}`));
+        this.sendError(f.id, new RemoteError('EFBIG', `request body of ${h.s} bytes exceeds the ${limit} byte limit`));
         return;
       }
-      const s = new IncomingStream(this, f.id, this.credit);
-      this.inStreams.set(f.id, s);
-      body = s.collect(this.maxCollect);
+      upload = new IncomingStream(this, f.id, this.credit);
+      this.inStreams.set(f.id, upload);
+      body = streamed ? Promise.resolve(EMPTY) : upload.collect(limit);
     } else body = Promise.resolve(f.payload);
     void (async () => {
       try {
@@ -671,20 +730,36 @@ export class Peer {
         const args = h.j ? parseJson(buf) : h.a;
         const payload = h.j ? EMPTY : buf;
         if (!this.o.onRequest) throw new RemoteError(ErrorCode.ENOSYS, 'this side takes no requests');
-        const reply = await this.o.onRequest({ id: f.id, method, args, payload, signal: entry.ac.signal });
-        if (entry.done || this.closeError) return;
+        const req: IncomingRequest = { id: f.id, method, args, payload, signal: entry.ac.signal };
+        if (streamed && upload) {
+          req.body = upload.limited(h.s as number);
+          req.bodySize = h.s as number;
+        }
+        let reply: Reply;
+        try {
+          reply = await this.o.onRequest(req);
+        } finally {
+          // A handler that stopped early leaves upload chunks in flight; they are dropped on arrival.
+          if (upload && !upload.finished) this.dropIncoming(upload);
+        }
+        if (entry.done || this.closeError) {
+          void reply.stream?.[Symbol.asyncIterator]().return?.();
+          return;
+        }
         entry.done = true;
         const compress = reply.compress !== false;
         if (reply.stream) {
           const packed = packJson('v', reply.value, undefined);
+          const st = this.openOut(f.id);
           this.send(FrameType.Response, f.id, { ...packed.header, s: -1 });
-          await this.pump(f.id, reply.stream, compress);
+          await this.pump(f.id, st, reply.stream, compress);
           return;
         }
         const packed = packJson('v', reply.value, reply.payload);
         if (packed.payload && packed.payload.length > INLINE_MAX) {
+          const st = this.openOut(f.id);
           this.send(FrameType.Response, f.id, { ...packed.header, s: packed.payload.length });
-          await this.pump(f.id, fromBuffer(packed.payload), compress);
+          await this.pump(f.id, st, fromBuffer(packed.payload), compress);
         } else this.send(FrameType.Response, f.id, packed.header, packed.payload, compress);
       } catch (e) {
         if (!entry.done && !this.closeError) {
@@ -704,6 +779,7 @@ export class Peer {
     if (typeof h.s !== 'number') {
       p.cleanup();
       try {
+        if (f.payload.length > p.maxBytes) throw new RemoteError('EFBIG', `response exceeds the ${p.maxBytes} byte limit of this call`);
         p.resolve(h.j ? { value: parseJson(f.payload), payload: EMPTY } : { value: h.v, payload: f.payload });
       } catch (e) {
         p.reject(e as Error);
@@ -717,9 +793,16 @@ export class Peer {
       p.resolve({ value: h.v, payload: EMPTY, stream: s });
       return;
     }
+    // The server is untrusted, so its announced size only decides early; the limit is enforced per chunk.
+    if (h.s > p.maxBytes) {
+      p.cleanup();
+      s.cancel();
+      p.reject(new RemoteError('EFBIG', `response of ${h.s} bytes exceeds the ${p.maxBytes} byte limit of this call`));
+      return;
+    }
     // Still abortable while collecting: the request's abort handler cancels the stream.
     this.pending.set(f.id, p);
-    s.collect(this.maxCollect).then(
+    s.collect(p.maxBytes, this.reserve, this.release).then(
       (buf) => {
         if (this.pending.get(f.id) !== p) return;
         this.pending.delete(f.id);

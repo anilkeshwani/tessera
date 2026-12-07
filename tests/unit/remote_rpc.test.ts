@@ -246,4 +246,69 @@ describe('remote rpc peer', () => {
     await until(() => closed !== null);
     expect(closed!.code).toBe('ETIMEDOUT');
   });
+
+  it('fails a response over its call limit without closing the connection', async () => {
+    const big = Buffer.alloc(3 * 1024 * 1024, 1);
+    const { cli, srv } = await pair(async (r) => (r.method === 'small' ? { payload: Buffer.alloc(600 * 1024, 2) } : { payload: big }));
+    await expect(cli.request('small', null, { maxBytes: 100 * 1024 })).rejects.toMatchObject({ code: 'EFBIG' });
+    await expect(cli.request('big', null, { maxBytes: 1024 * 1024 })).rejects.toMatchObject({ code: 'EFBIG' });
+    // The default limit applies when a call names none.
+    await expect(cli.request('big')).resolves.toBeDefined();
+    await expect(cli.request('big', null, { maxBytes: 2 * 1024 * 1024 })).rejects.toMatchObject({ code: 'EFBIG' });
+    await until(() => srv.stats().outStreams === 0 && srv.stats().inflight === 0);
+    expect(cli.closed).toBe(false);
+    expect((await cli.request('big', null, { maxBytes: 4 * 1024 * 1024 })).payload.length).toBe(big.length);
+  });
+
+  it('enforces the limit per chunk when the server lies about the size', async () => {
+    async function* endless() {
+      for (;;) yield Buffer.alloc(256 * 1024, 3);
+    }
+    const { cli, srv } = await pair(async () => ({ stream: endless() }));
+    await expect(cli.request('x', null, { maxBytes: 2 * 1024 * 1024 })).rejects.toMatchObject({ code: 'EFBIG' });
+    await until(() => srv.stats().outStreams === 0);
+    expect(cli.closed).toBe(false);
+    expect(cli.stats().collecting).toBe(0);
+  });
+
+  it('fails requests past the connection-wide collect budget and stays usable', async () => {
+    const body = Buffer.alloc(1536 * 1024, 4);
+    async function* slow() {
+      for (let i = 0; i < body.length; i += 256 * 1024) {
+        await sleep(2);
+        yield body.subarray(i, i + 256 * 1024);
+      }
+    }
+    // A slow source makes the three responses overlap, so their collected bytes add up.
+    const { cli } = await pair(async () => ({ stream: slow(), compress: false }), { collectBudget: 2 * 1024 * 1024 });
+    const results = await Promise.allSettled([1, 2, 3].map(() => cli.request('r', null, { maxBytes: 4 * 1024 * 1024 })));
+    const failed = results.filter((r) => r.status === 'rejected');
+    expect(failed.length).toBeGreaterThan(0);
+    for (const f of failed) expect((f as PromiseRejectedResult).reason).toMatchObject({ code: 'ENOBUFS' });
+    expect(cli.closed).toBe(false);
+    await until(() => cli.stats().collecting === 0);
+    expect((await cli.request('r', null, { maxBytes: 4 * 1024 * 1024 })).payload.length).toBe(body.length);
+  });
+
+  it('caps request bodies on the server and streams uploads to handlers that ask for it', async () => {
+    let streamedSize = 0;
+    const { cli } = await pair(
+      async (r) => {
+        if (r.body) {
+          for await (const c of r.body) streamedSize += c.length;
+          return { value: { streamed: true, declared: r.bodySize } };
+        }
+        return { value: { collected: r.payload.length } };
+      },
+      {},
+      { requestBodyLimit: 2 * 1024 * 1024, uploadLimit: 6 * 1024 * 1024, streamUploads: (m) => m === 'write' },
+    );
+    const four = Buffer.alloc(4 * 1024 * 1024, 5);
+    await expect(cli.request('other', null, { payload: four })).rejects.toMatchObject({ code: 'EFBIG' });
+    expect((await cli.request('write', null, { payload: four })).value).toEqual({ streamed: true, declared: four.length });
+    expect(streamedSize).toBe(four.length);
+    await expect(cli.request('write', null, { payload: Buffer.alloc(7 * 1024 * 1024) })).rejects.toMatchObject({ code: 'EFBIG' });
+    expect((await cli.request('other', null, { payload: Buffer.alloc(1024) })).value).toEqual({ collected: 1024 });
+    expect(cli.closed).toBe(false);
+  });
 });

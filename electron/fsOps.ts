@@ -7,7 +7,7 @@ import { relativeInside, resolveInside } from './pathGuards';
 const STAT_CONCURRENCY = 64;
 const READ_CONCURRENCY = 32;
 const PROCESS_STARTED = Date.now() - process.uptime() * 1000;
-const writes = new Map<string, Promise<FileStat>>();
+const writes = new Map<string, Promise<unknown>>();
 
 export async function cleanStaleConfigTemps(root: string, before = PROCESS_STARTED): Promise<void> {
   const folder = resolveInside(root, '.tessera');
@@ -184,31 +184,215 @@ export async function readTextMany(root: string, rels: string[]): Promise<(strin
   });
 }
 
+/** A text read with the stat of the same open handle, taken before the read so a cache keyed on it errs toward refetching. */
+export async function readTextWithStat(root: string, rel: string): Promise<{ text: string; stat: FileStat }> {
+  const fh = await fs.promises.open(await resolveReal(root, rel), 'r');
+  try {
+    const st = await fh.stat();
+    if (st.isDirectory()) throw new Error(`EISDIR: ${rel}`);
+    return { stat: toFileStat(st), text: await fh.readFile('utf8') };
+  } finally {
+    await fh.close();
+  }
+}
+
+export async function readTextManyWithStat(root: string, rels: string[]): Promise<({ text: string; stat: FileStat } | null)[]> {
+  return mapLimit(rels, READ_CONCURRENCY, async (r) => {
+    try {
+      return await readTextWithStat(root, r);
+    } catch {
+      return null;
+    }
+  });
+}
+
+const HASH_SLICE = 1024 * 1024;
+
+/** SHA-256 hex of a buffer, fed in slices with a yield between them so a large file never blocks the event loop for long. */
+export async function sha256Buffer(data: Uint8Array): Promise<string> {
+  const h = crypto.createHash('sha256');
+  for (let off = 0; off < data.length; off += HASH_SLICE) {
+    if (off) await new Promise((r) => setImmediate(r));
+    h.update(data.subarray(off, off + HASH_SLICE));
+  }
+  return h.digest('hex');
+}
+
+export async function sha256File(abs: string): Promise<string> {
+  const h = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(abs, { highWaterMark: HASH_SLICE })) h.update(chunk as Buffer);
+  return h.digest('hex');
+}
+
+export interface WriteOptions {
+  /**
+   * What the write expects to replace. Equal mtime and size pass; otherwise the current bytes are
+   * hashed and pass when they hash to `hash` (the file was only touched). When they already equal
+   * `data` the write succeeds without writing. Anything else, or a missing file, fails with an error
+   * whose message starts with `ECONFLICT`. `undefined` and `null` both mean no check.
+   */
+  ifMatch?: { mtime: number; size: number; hash?: string } | null;
+  /** Fsync the data before the rename and the folder after it. */
+  fsync?: boolean;
+  /** Succeed without writing when the bytes on disk already equal `data`. */
+  skipIfSame?: boolean;
+  /** Report the SHA-256 of the bytes on disk in the result. */
+  hash?: boolean;
+}
+
+export interface WriteOutcome {
+  stat: FileStat;
+  /** SHA-256 hex of the bytes on disk; null unless asked for or computed for a check. */
+  hash: string | null;
+  /** False when the bytes on disk already matched and nothing was written. */
+  written: boolean;
+}
+
 /** Writes via a dot-prefixed temp file in the same folder, then renames over the target. */
-export function writeAtomic(root: string, rel: string, data: string | Uint8Array): Promise<FileStat> {
+export function writeAtomic(root: string, rel: string, data: WriteData, opts: WriteOptions = {}): Promise<FileStat> {
+  return writeChecked(root, rel, data, opts).then((r) => r.stat);
+}
+
+/** `writeAtomic` with the full outcome. Writes to one path run in request order. */
+export function writeChecked(root: string, rel: string, data: WriteData, opts: WriteOptions = {}): Promise<WriteOutcome> {
   const key = path.resolve(root, rel);
   const previous = writes.get(key);
-  const next = previous ? previous.catch(() => {}).then(() => writeAtomicNow(root, rel, data)) : writeAtomicNow(root, rel, data);
+  const run = () => writeNow(root, rel, data, opts);
+  const next = previous ? previous.catch(() => {}).then(run) : run();
   writes.set(key, next);
   const done = () => { if (writes.get(key) === next) writes.delete(key); };
   void next.then(done, done);
   return next;
 }
 
-async function writeAtomicNow(root: string, rel: string, data: string | Uint8Array): Promise<FileStat> {
+async function statOrNull(abs: string): Promise<fs.Stats | null> {
+  try {
+    return await fs.promises.stat(abs);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw e;
+  }
+}
+
+const sameFile = (a: fs.Stats, b: fs.Stats) => a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
+
+export type WriteData = string | Uint8Array | AsyncIterable<Uint8Array>;
+
+async function* sourceChunks(data: WriteData): AsyncGenerator<Uint8Array> {
+  if (typeof data === 'string') data = Buffer.from(data, 'utf8');
+  if (data instanceof Uint8Array) {
+    for (let off = 0; off < data.length; off += HASH_SLICE) yield data.subarray(off, off + HASH_SLICE);
+    return;
+  }
+  yield* data;
+}
+
+const tempName = (abs: string) => path.join(path.dirname(abs), `.${path.basename(abs)}.tessera-tmp-${crypto.randomBytes(4).toString('hex')}`);
+
+/**
+ * The new bytes go to a temporary file first, hashed on the way, so a streamed upload is never held
+ * in memory and every check can compare hashes. Then the temporary file replaces the target, or is
+ * copied into it in place, or is discarded when the target already holds the same bytes.
+ */
+async function writeNow(root: string, rel: string, data: WriteData, opts: WriteOptions): Promise<WriteOutcome> {
   if (resolveInside(root, rel) === path.resolve(root)) throw new Error('EISDIR: vault root');
   // A symlinked note keeps its link: the write goes to the real file, which must be inside the vault.
   const abs = await resolveReal(root, rel);
+  const ifMatch = opts.ifMatch ?? null;
+  const cur = await statOrNull(abs);
+  if (ifMatch && (!cur || !cur.isFile())) throw new Error(`ECONFLICT: ${rel} no longer exists`);
   await fs.promises.mkdir(path.dirname(abs), { recursive: true });
-  const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.tessera-tmp-${crypto.randomBytes(4).toString('hex')}`);
+  const tmp = tempName(abs);
+  let tmpExists = true;
   try {
-    await fs.promises.writeFile(tmp, data);
-    await fs.promises.rename(tmp, abs);
-  } catch (e) {
-    await fs.promises.rm(tmp, { force: true }).catch(() => {});
-    throw e;
+    const h = crypto.createHash('sha256');
+    let size = 0;
+    const fh = await fs.promises.open(tmp, 'w');
+    try {
+      for await (const chunk of sourceChunks(data)) {
+        h.update(chunk);
+        let off = 0;
+        while (off < chunk.length) off += (await fh.write(chunk, off, chunk.length - off)).bytesWritten;
+        size += chunk.length;
+      }
+      if (cur) await fh.chmod(cur.mode & 0o7777);
+      if (opts.fsync) await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    const newHash = h.digest('hex');
+
+    /** The stat that must still hold just before the file is replaced. */
+    let expected: fs.Stats | null = null;
+    let unchanged = false;
+    if (ifMatch && cur) {
+      const now = toFileStat(cur);
+      if (now.mtime === ifMatch.mtime && now.size === ifMatch.size) expected = cur;
+      else {
+        const curHash = await sha256File(abs);
+        if (ifMatch.hash && curHash === ifMatch.hash) expected = cur;
+        else if (cur.size === size && curHash === newHash) unchanged = true;
+        else throw new Error(`ECONFLICT: ${rel} changed since it was read`);
+      }
+    } else if (opts.skipIfSame && cur?.isFile() && cur.size === size) {
+      unchanged = (await sha256File(abs)) === newHash;
+    }
+    if (unchanged) return { stat: toFileStat(cur!), hash: newHash, written: false };
+
+    // Checked again after the slow part so the gap to the replace is one stat call. Another process
+    // can still change the file inside that gap; no portable compare-and-rename exists to close it.
+    const recheck = async () => {
+      if (!expected) return;
+      const now = await statOrNull(abs);
+      if (!now || !sameFile(now, expected)) throw new Error(`ECONFLICT: ${rel} changed while it was being written`);
+    };
+    const uid = process.getuid?.();
+    if (cur?.isFile() && (cur.nlink > 1 || (uid !== undefined && cur.uid !== uid))) {
+      // A rename would split the hard links or hand the file to this user, so the bytes go in place.
+      // This path is not atomic: a crash mid-copy leaves a partly written file.
+      await recheck();
+      await copyInPlace(tmp, abs, size, opts.fsync === true);
+    } else {
+      await recheck();
+      await fs.promises.rename(tmp, abs);
+      tmpExists = false;
+      if (opts.fsync) await syncFolder(path.dirname(abs));
+    }
+    const stat = toFileStat(await fs.promises.stat(abs));
+    return { stat, hash: opts.hash || ifMatch || opts.skipIfSame ? newHash : null, written: true };
+  } finally {
+    if (tmpExists) await fs.promises.rm(tmp, { force: true }).catch(() => {});
   }
-  return toFileStat(await fs.promises.stat(abs));
+}
+
+async function copyInPlace(from: string, to: string, size: number, sync: boolean): Promise<void> {
+  const fh = await fs.promises.open(to, 'r+');
+  try {
+    let pos = 0;
+    for await (const chunk of fs.createReadStream(from, { highWaterMark: HASH_SLICE })) {
+      const b = chunk as Buffer;
+      let off = 0;
+      while (off < b.length) off += (await fh.write(b, off, b.length - off, pos + off)).bytesWritten;
+      pos += b.length;
+    }
+    await fh.truncate(size);
+    if (sync) await fh.sync();
+  } finally {
+    await fh.close();
+  }
+}
+
+async function syncFolder(dir: string): Promise<void> {
+  const fh = await fs.promises.open(dir, 'r');
+  try {
+    await fh.sync();
+  } catch (e) {
+    // Some file systems refuse fsync on a folder; the data itself is already synced.
+    if ((e as NodeJS.ErrnoException).code !== 'EINVAL' && (e as NodeJS.ErrnoException).code !== 'ENOTSUP') throw e;
+  } finally {
+    await fh.close();
+  }
 }
 
 export async function mkdir(root: string, rel: string): Promise<void> {

@@ -78,8 +78,19 @@ export const INFLIGHT_CAP = 8 * 1024 * 1024;
 export const INLINE_MAX = 1024 * 1024;
 /** JSON values above this size travel in the payload, where they are compressed and can stream. */
 export const JSON_INLINE_MAX = 32 * 1024;
-/** Largest body a peer collects into memory (file writes, auto-collected responses). */
-export const MAX_COLLECT = 512 * 1024 * 1024;
+/** Response limit for a call that names none: metadata answers are small. */
+export const DEFAULT_RESPONSE_LIMIT = 4 * 1024 * 1024;
+/** Response limits for the calls whose answers grow with the vault. */
+export const LIST_RESPONSE_LIMIT = 64 * 1024 * 1024;
+export const READ_TEXT_LIMIT = 64 * 1024 * 1024;
+/** `readBinary` collects a whole file; larger files go through `readStream`. */
+export const READ_BINARY_LIMIT = 256 * 1024 * 1024;
+/** Bytes the client holds in responses being collected at one time, across all requests. */
+export const COLLECT_BUDGET = 320 * 1024 * 1024;
+/** Request bodies the server collects into memory (JSON args, small writes). */
+export const REQUEST_BODY_LIMIT = 16 * 1024 * 1024;
+/** Largest file write; uploads are streamed to the temporary file, not held in memory. */
+export const UPLOAD_LIMIT = 256 * 1024 * 1024;
 
 // ---- timing ----------------------------------------------------------------------------------
 

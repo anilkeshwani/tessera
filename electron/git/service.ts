@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -41,6 +42,8 @@ export interface GitServiceDeps {
   /** Extra environment for every git run (tests isolate config with it). */
   env?: Record<string, string>;
   findGit?(): Promise<FoundGit | null>;
+  /** Called with every git child as it starts (the remote server stops them on cancel and exit). */
+  onSpawn?(child: ChildProcess, kind: RunKind): void;
 }
 
 interface Repo {
@@ -90,7 +93,7 @@ export class GitService {
   private runner(): Promise<GitRunner | null> {
     return (this.git ??= (this.deps.findGit ?? findGit)().then((f) => {
       this.found = f;
-      return f ? new GitRunner(f.bin, this.deps.env) : null;
+      return f ? new GitRunner(f.bin, this.deps.env, this.deps.onSpawn && ((c, k) => this.deps.onSpawn!(c, k))) : null;
     }));
   }
 
