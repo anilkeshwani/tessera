@@ -34,3 +34,28 @@ export function selectEdited(top: readonly EditedNote[], recent: readonly string
 export function showGettingStarted(notes: number | undefined, dismissed: boolean): boolean {
   return notes !== undefined && notes <= 5 && !dismissed;
 }
+
+export interface OnboardingStep {
+  id: 'first-note' | 'second-note' | 'link';
+  label: string;
+  help: string;
+  done: boolean;
+}
+
+/** `onlyTitle` is the display title when the vault has exactly one note. */
+export function onboardingSteps(notes: number, linked: boolean, onlyTitle?: string): OnboardingStep[] {
+  return [
+    { id: 'first-note', label: 'Create a note', help: 'Choose New note or press the shortcut shown on it.', done: notes >= 1 },
+    {
+      id: 'second-note', label: 'Create a second note',
+      help: notes === 1 && onlyTitle === 'Untitled' ? 'Rename "Untitled" first so you can find it again.' : 'Two notes are enough to try linking.',
+      done: notes >= 2,
+    },
+    { id: 'link', label: 'Link them by typing [[', help: 'In a note, type [[ and choose the other note.', done: linked },
+  ];
+}
+
+export function hasResolvedLink(links: ReadonlyMap<string, ReadonlyMap<string, number>>): boolean {
+  for (const targets of links.values()) if (targets.size) return true;
+  return false;
+}

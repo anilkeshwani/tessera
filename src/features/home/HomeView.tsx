@@ -12,7 +12,7 @@ import { bookmarkStore } from '@/features/panes/bookmarks/store';
 import { addItem, bookmarkTitle, findByTarget, removeItem, type BookmarkItem } from '@/features/panes/bookmarks/tree';
 import { glazeOf } from '@/features/skin/panes/folderColorState';
 import type { homeActivity } from './activity';
-import { EDITED_CANDIDATES, HOME_ROWS, selectEdited, selectRecent, showGettingStarted } from './data';
+import { EDITED_CANDIDATES, HOME_ROWS, hasResolvedLink, onboardingSteps, selectEdited, selectRecent, showGettingStarted } from './data';
 import './home.css';
 
 const ACTIONS = [
@@ -20,7 +20,7 @@ const ACTIONS = [
   { id: 'switcher:open', label: 'Open note', icon: 'file-search', needsNotes: true },
   { id: 'global-search:open', label: 'Search', icon: 'search', feature: 'search' },
   { id: 'daily-notes:open-today', label: 'Daily note', icon: 'calendar', feature: 'daily-notes' },
-  { id: 'random-note:open', label: 'Random note', icon: 'dices', feature: 'random-note', needsNotes: true },
+  { id: 'random-note:open', label: 'Random note', icon: 'dices', feature: 'random-note', needsNotes: true, minNotes: 3 },
 ];
 
 type Where = 'current' | 'tab' | 'split-right';
@@ -247,10 +247,18 @@ export function HomeView(props: { app: App; activity: ReturnType<typeof homeActi
   const pendingEdits = () => activity() === undefined;
   const reservedEditRows = () => Math.max(1, Math.min(HOME_ROWS, (noteCount() ?? EDITED_CANDIDATES) - recent().length));
   const gettingStarted = () => showGettingStarted(noteCount(), app.settings.data('home:gettingStartedDismissed', false));
+  const steps = createMemo(() => {
+    if (!gettingStarted()) return [];
+    activity();
+    const notes = noteCount() ?? 0;
+    const only = notes === 1 ? activity()?.edited[0]?.path ?? recent()[0] : undefined;
+    return onboardingSteps(notes, notes > 1 && hasResolvedLink(app.metadata.resolvedLinks), only && name(only));
+  });
   const actions = createMemo(() => ACTIONS.filter((action) =>
-    available(action.id, action.feature) && (!action.needsNotes || !!noteCount()) &&
+    available(action.id, action.feature) && (!action.needsNotes || !!noteCount()) && (noteCount() ?? 0) >= (action.minNotes ?? 0) &&
     (action.feature !== 'daily-notes' || app.settings.store.periodicNotes?.daily?.enabled !== false)));
 
+  const showBookmarks = () => available('bookmarks:show', 'bookmarks') && (!gettingStarted() || bookmarkRows().length > 0);
   const recentStop = () => recent().find((path) => path === focused().recent) ?? recent()[0];
   const editedStop = () => (edited().find(({ path }) => path === focused().edited) ?? edited()[0])?.path;
   const bookmarkRows = createMemo(() => bookmarks().slice(0, HOME_ROWS));
@@ -321,16 +329,18 @@ export function HomeView(props: { app: App; activity: ReturnType<typeof homeActi
     }
   };
 
-  const timestamp = (read: () => number | undefined) => {
+  const timestamp = (read: () => number | undefined, repeat: () => boolean) => {
     const stamp = createMemo(() => new Date(read() ?? NaN));
+    const text = () => relativeTime(relative, stamp().getTime(), now());
     return (
       <Show when={Number.isFinite(stamp().getTime())} fallback={<span class="home-row-time">Opened earlier</span>}>
-        <time class="home-row-time" dateTime={stamp().toJSON() ?? undefined} title={stamp().toLocaleString()}>{relativeTime(relative, stamp().getTime(), now())}</time>
+        <time class="home-row-time" dateTime={stamp().toJSON() ?? undefined} title={stamp().toLocaleString()}>{repeat() && text() === 'Just now' ? '' : text()}</time>
       </Show>
     );
   };
-  const noteRow = (section: 'recent' | 'edited', path: string, time: () => number | undefined) => (
-    <HomeRow path={path} label={name(path)} detail={dirname(path) || 'Vault root'} time={timestamp(time)} fontEpoch={fontEpoch}
+  const noteRow = (section: 'recent' | 'edited', path: string, time: () => number | undefined, previous: () => number | undefined) => (
+    <HomeRow path={path} label={name(path)} detail={dirname(path) || 'Vault root'} fontEpoch={fontEpoch}
+      time={timestamp(time, () => { const last = previous(); return last !== undefined && now() - last < 60_000 && last <= now(); })}
       tabStop={(section === 'recent' ? recentStop() : editedStop()) === path}
       select={() => select(section, path, path)} open={(where, focus) => openFile(path, where, focus)} menu={(at) => rowMenu(at, path)} />
   );
@@ -382,13 +392,24 @@ export function HomeView(props: { app: App; activity: ReturnType<typeof homeActi
               <h2>Getting started</h2>
               <button type="button" class="home-inline" onClick={() => app.settings.setData('home:gettingStartedDismissed', true)}>Dismiss</button>
             </div>
-            <div class="home-actions">
-              <button type="button" class="home-action" onClick={linkHelp}><Icon name="link-2" /> Link two notes</button>
-              <Show when={available('command-palette:open')}>
-                <button type="button" class="home-action" onClick={() => run('command-palette:open')}><Icon name="command" /> Open command palette</button>
-              </Show>
+            <ol class="home-actions home-steps">
+              <For each={steps()}>{(step, i) => (
+                <li class="home-step" classList={{ 'is-done': step.done }} data-step={step.id}>
+                  <span class="home-step-mark" aria-hidden="true">{step.done ? <Icon name="check" /> : i() + 1}</span>
+                  <span class="home-step-text">
+                    <span class="home-step-label">{step.label}<span class="home-row-accessible-name">{step.done ? ', done' : ', to do'}</span></span>
+                    <span class="home-step-help">{step.help}</span>
+                  </span>
+                </li>
+              )}</For>
+            </ol>
+            <div class="home-step-links">
+              <button type="button" class="home-inline" onClick={linkHelp}><Icon name="link-2" /> How linking works</button>
               <Show when={available('obsidian-import:run')}>
-                <button type="button" class="home-action" onClick={() => app.ui.openSettings('obsidian-import')}><Icon name="import" /> Import from Obsidian</button>
+                <button type="button" class="home-inline" onClick={() => app.ui.openSettings('obsidian-import')}><Icon name="import" /> Import from Obsidian</button>
+              </Show>
+              <Show when={available('command-palette:open')}>
+                <button type="button" class="home-inline" onClick={() => run('command-palette:open')}><Icon name="command" /> Open the command palette</button>
               </Show>
             </div>
           </section>
@@ -399,14 +420,15 @@ export function HomeView(props: { app: App; activity: ReturnType<typeof homeActi
               <div class="home-section-head"><h2>Recent</h2></div>
               <Show when={recent().length} fallback={<p class="home-empty">Notes you open appear here.</p>}>
                 <ul class="home-list" role="list">
-                  <For each={recent()}>{(path) => noteRow('recent', path, () => app.workspace.recentOpenedAt?.(path))}</For>
+                  <For each={recent()}>{(path, i) => noteRow('recent', path, () => app.workspace.recentOpenedAt?.(path),
+                    () => i() ? app.workspace.recentOpenedAt?.(recent()[i() - 1]) : undefined)}</For>
                 </ul>
               </Show>
             </section>
           </Show>
-          <Show when={available('bookmarks:show', 'bookmarks') || edited().length || !gettingStarted()}>
+          <Show when={showBookmarks() || edited().length || !gettingStarted()}>
             <div class="home-side">
-              <Show when={available('bookmarks:show', 'bookmarks')}>
+              <Show when={showBookmarks()}>
                 <section class="home-section" aria-label="Bookmarks">
                   <div class="home-section-head">
                     <h2>Bookmarks</h2>
@@ -442,7 +464,8 @@ export function HomeView(props: { app: App; activity: ReturnType<typeof homeActi
                     <p class="home-empty">{activity() === null ? 'Recent edits are unavailable.' : activity() ? 'Edits to other notes appear here.' : 'Finding recent edits…'}</p>
                   }>
                     <ul class="home-list" role="list">
-                      <For each={edited().map(({ path }) => path)}>{(path) => noteRow('edited', path, () => editedTimes().get(path))}</For>
+                      <For each={edited().map(({ path }) => path)}>{(path, i) => noteRow('edited', path, () => editedTimes().get(path),
+                        () => i() ? edited()[i() - 1]?.mtime : undefined)}</For>
                     </ul>
                   </Show>
                 </section>

@@ -99,12 +99,18 @@
   margin-inline-start: auto;
 }
 
-.home-action.is-primary { background-color: var(--row-selected); }
 .home-action:hover { background-color: var(--bg-active); }
-.home-action.is-primary:hover { background-color: var(--row-active); }
+.home-action.is-primary {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+.home-action.is-primary svg { color: var(--on-accent); }
+.home-action.is-primary:hover { background-color: var(--accent-hover); }
 .home-inline:hover,
 .home-row:hover { background-color: var(--row-hover, var(--bg-hover)); }
 
+.home-action.is-primary:focus-visible { outline-offset: var(--focus-ring-width); }
 .home-action:focus-visible,
 .home-inline:focus-visible,
 .home-row:focus-visible {
@@ -126,7 +132,7 @@
 }
 
 .home-section,
-.home-getting-started {
+.home-step {
   min-inline-size: 0;
   border: var(--border-width) solid var(--tile-border, var(--border));
   border-radius: var(--tile-radius, var(--radius-l));
@@ -252,8 +258,54 @@
 
 .home-all { margin: 0 var(--space-2) var(--space-2); }
 
-.home-getting-started { margin-block-end: var(--space-4); }
-.home-getting-started .home-actions { padding: 0 var(--space-4) var(--space-4); }
+/* Steps share the quick-action grid and edges, so each step is its own tile. */
+.home-getting-started { margin-block-end: var(--space-6); }
+.home-getting-started .home-section-head { padding-inline: 0; }
+.home-steps { margin: 0; padding: 0; list-style: none; }
+
+.home-step {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.home-step-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
+  border: var(--border-width) solid var(--border);
+  border-radius: 50%;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-step.is-done .home-step-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.home-step-mark svg { inline-size: var(--icon-size-s); block-size: var(--icon-size-s); }
+.home-step-text { display: grid; gap: var(--space-0-5); min-inline-size: 0; }
+.home-step-label { font-weight: var(--font-weight-medium); }
+.home-step.is-done .home-step-label { color: var(--text-muted); }
+.home-step-help { color: var(--text-muted); font-size: var(--font-size-ui-small); }
+
+.home-step-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+/* In one- and two-column layouts an odd last cell spans the row. */
+@container (width < 37rem) {
+  .home-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 
 .home-link-help {
   display: grid;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertEdited, selectEdited, selectRecent, showGettingStarted, type EditedNote } from '@/features/home/data';
+import { hasResolvedLink, insertEdited, onboardingSteps, selectEdited, selectRecent, showGettingStarted, type EditedNote } from '@/features/home/data';
 
 describe('Home note lists', () => {
   it('keeps the first occurrence of an existing note in recent order', () => {
@@ -32,5 +32,23 @@ describe('Home getting started', () => {
     expect(showGettingStarted(6, false)).toBe(false);
     expect(showGettingStarted(0, true)).toBe(false);
     expect(showGettingStarted(undefined, false)).toBe(false);
+  });
+});
+
+describe('Home onboarding checklist', () => {
+  it('ticks each step from live counts and links', () => {
+    expect(onboardingSteps(0, false).map((step) => step.done)).toEqual([false, false, false]);
+    expect(onboardingSteps(1, false).map((step) => step.done)).toEqual([true, false, false]);
+    expect(onboardingSteps(2, true).map((step) => step.done)).toEqual([true, true, true]);
+  });
+
+  it('suggests renaming the only note while it is still Untitled', () => {
+    expect(onboardingSteps(1, false, 'Untitled')[1].help).toMatch(/Rename "Untitled"/);
+    expect(onboardingSteps(1, false, 'Tide log')[1].help).not.toMatch(/Rename/);
+  });
+
+  it('detects a resolved outgoing link without scanning files', () => {
+    expect(hasResolvedLink(new Map([['A.md', new Map()]]))).toBe(false);
+    expect(hasResolvedLink(new Map([['A.md', new Map()], ['B.md', new Map([['A.md', 1]])]]))).toBe(true);
   });
 });
