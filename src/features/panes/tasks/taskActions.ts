@@ -2,6 +2,7 @@ import { render } from 'solid-js/web';
 import { createComponent } from 'solid-js';
 import type { EditorView } from '@codemirror/view';
 import type { App } from '@/core/app';
+import type { Anchor } from '@/features/bases/ui/Popover';
 import { dayKey, parseTaskLine, setTaskDue, toggleTaskLine } from './taskParser';
 
 export interface TaskSettings { stampDone: boolean }
@@ -92,30 +93,32 @@ export function writePickedDue(cm: EditorView, target: { number: number; text: s
   return true;
 }
 
-/** Opens the app's date picker at the cursor and writes the chosen due date into the current task line. */
+/** Opens the app's date picker at `anchor`; `onPick` gets YYYY-MM-DD, or null when cleared. */
+export function openDuePicker(app: App, anchor: Anchor, value: string | null, onPick: (date: string | null) => void, onClose?: () => void): void {
+  const host = document.createElement('div');
+  document.body.append(host);
+  let dispose = () => {};
+  const close = () => { dispose(); host.remove(); onClose?.(); };
+  void import('@/editor/properties/DatePicker').then(({ default: DatePicker }) => {
+    dispose = render(() => createComponent(DatePicker, {
+      app, anchor, value, withTime: false,
+      onChange: (d: Date | null) => onPick(d ? toKey(d) : null),
+      onClose: close,
+    }), host);
+  });
+}
+
+/** Opens the date picker at the cursor and writes the chosen due date into the current task line. */
 function pickDueDate(app: App): void {
   const at = editorLine(app);
   if (!at) return;
   // Pin the task the picker opened on: the user may switch notes or move the cursor before choosing.
   const target = { number: at.line.number, text: at.line.text };
   const rect = at.cm.coordsAtPos(at.cm.state.selection.main.head);
-  const host = document.createElement('div');
-  document.body.append(host);
-  let dispose = () => {};
-  const close = () => { dispose(); host.remove(); };
-  void import('@/editor/properties/DatePicker').then(({ default: DatePicker }) => {
-    dispose = render(() => createComponent(DatePicker, {
-      app,
-      anchor: rect ? { x: rect.left, y: rect.bottom } : at.cm.dom,
-      value: null,
-      withTime: false,
-      onChange: (d: Date | null) => {
-        if (!writePickedDue(at.cm, target, d ? toKey(d) : null)) {
-          app.ui.notice('The task line changed while the date picker was open.', { kind: 'error' });
-        }
-      },
-      onClose: close,
-    }), host);
+  openDuePicker(app, rect ? { x: rect.left, y: rect.bottom } : at.cm.dom, null, (date) => {
+    if (!writePickedDue(at.cm, target, date)) {
+      app.ui.notice('The task line changed while the date picker was open.', { kind: 'error' });
+    }
   });
 }
 

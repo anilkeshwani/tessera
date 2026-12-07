@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bucketTask, dayKey, displayTaskText, isValidDate, parseTasks, setTaskDue, toggleTaskLine,
+  bucketTask, dayKey, displayTaskText, isValidDate, relativeDueLabel, parseTasks, setTaskDue, toggleTaskLine,
 } from '../../src/features/panes/tasks/taskParser';
 
 describe('parseTasks', () => {
@@ -102,5 +102,18 @@ describe('displayTaskText', () => {
   it('is empty for blank and date-only tasks, which the pane skips', () => {
     expect(displayTaskText('')).toBe('');
     expect(displayTaskText('  \u{1F4C5} 2026-11-27 ')).toBe('');
+  });
+});
+
+describe('relativeDueLabel', () => {
+  it('labels dates relative to today', () => {
+    const today = '2026-12-07';
+    expect(relativeDueLabel('2026-12-07', today)).toBe('Today');
+    expect(relativeDueLabel('2026-12-08', today)).toBe('Tomorrow');
+    expect(relativeDueLabel('2026-12-06', today)).toBe('Yesterday');
+    expect(relativeDueLabel('2026-12-02', today)).toBe('5d ago');
+    expect(relativeDueLabel('2026-12-11', today)).toBe('Fri');
+    expect(relativeDueLabel('2026-12-25', today)).toBe('Dec 25');
+    expect(relativeDueLabel('2027-01-03', today)).toBe('Jan 3, 2027');
   });
 });

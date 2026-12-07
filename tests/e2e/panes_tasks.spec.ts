@@ -36,7 +36,9 @@ test.describe('tasks pane', () => {
     await expect.poll(() => text(page, 'Tasks/Errands.md')).toContain('- [x] Pay rent');
     await expect(pane.locator('.ps-section-head', { hasText: 'Done' })).toContainText('2', { timeout: 10_000 });
 
-    await pane.locator('.tasks-row', { hasText: 'Call home' }).locator('.tasks-due').fill(TODAY);
+    await pane.locator('.tasks-row', { hasText: 'Call home' }).locator('.tasks-due').click();
+    await page.locator('.pp-datepicker .pp-date-input').fill(TODAY);
+    await page.locator('.pp-datepicker .pp-date-input').press('Enter');
     await expect.poll(() => text(page, 'Tasks/Errands.md')).toContain(`- [ ] Call home \u{1F4C5} ${TODAY}`);
     await expect(pane.locator('.ps-section-head', { hasText: 'Today' })).toContainText('2', { timeout: 10_000 });
 

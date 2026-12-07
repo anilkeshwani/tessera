@@ -3,8 +3,9 @@ import type { App } from '@/core/app';
 import type { FileCache } from '@/core/metadata/types';
 import { EmptyState, FilterBox, PaneToolbar, SectionHeader, useMetadataVersion } from '../shared/common';
 import { VarList } from '../shared/VarList';
-import { bucketTask, dayKey, displayTaskText, parseTaskDates, toggleTaskLine, setTaskDue, type TaskBucket, type TaskDateKind } from './taskParser';
-import { doneStamp, rewriteTaskLine, taskSettings } from './taskActions';
+import { Icon } from '@/ui/Icon';
+import { bucketTask, dayKey, displayTaskText, parseTaskDates, relativeDueLabel, toggleTaskLine, setTaskDue, type TaskBucket, type TaskDateKind } from './taskParser';
+import { doneStamp, openDuePicker, rewriteTaskLine, taskSettings } from './taskActions';
 import './tasks.css';
 
 interface Row {
@@ -107,25 +108,30 @@ export function TasksPane(props: { app: App }) {
         <VarList items={items()} heightOf={(it) => (it.kind === 'head' ? 30 : 28)} class="tasks-list" aria-label="Tasks">
           {(it) => it.kind === 'head'
             ? <SectionHeader title={it.title} count={it.count} open={it.open} onToggle={() => toggleSection(it.id)} />
-            : <TaskRow app={app} row={it.row} onOpen={open} />}
+            : <TaskRow app={app} row={it.row} today={today()} onOpen={open} />}
         </VarList>
       </Show>
     </div>
   );
 }
 
-function TaskRow(props: { app: App; row: Row; onOpen: (r: Row) => void }) {
+function TaskRow(props: { app: App; row: Row; today: string; onOpen: (r: Row) => void }) {
   const r = props.row;
   return (
     <div class="tasks-row" classList={{ 'is-done': r.done }} data-path={r.path} data-line={r.line}>
       <input type="checkbox" class="tasks-check" checked={r.done} aria-label={r.done ? 'Mark not done' : 'Mark done'}
         onChange={() => void rewriteTaskLine(props.app, r.path, r.line, r, (l) => toggleTaskLine(l, doneStamp(props.app)))} />
       <button type="button" class="tasks-text" onClick={() => props.onOpen(r)}>{r.label}</button>
-      <input type="date" class="tasks-due" aria-label="Due date" value={r.dates.due ?? ''}
-        onChange={(e) => {
-          const value = e.currentTarget.value || null;
-          void rewriteTaskLine(props.app, r.path, r.line, r, (l) => setTaskDue(l, value));
-        }} />
+      <button type="button" class="tasks-due" classList={{ 'is-empty': !r.dates.due }}
+        aria-label={r.dates.due ? `Due ${r.dates.due}, change date` : 'Set due date'}
+        onClick={(e) => {
+          const btn = e.currentTarget;
+          openDuePicker(props.app, btn, r.dates.due ?? null,
+            (date) => void rewriteTaskLine(props.app, r.path, r.line, r, (l) => setTaskDue(l, date)),
+            () => { if (btn.isConnected) btn.focus(); });
+        }}>
+        {r.dates.due ? relativeDueLabel(r.dates.due, props.today) : <Icon name="calendar" />}
+      </button>
     </div>
   );
 }

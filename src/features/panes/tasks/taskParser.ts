@@ -123,6 +123,21 @@ function dayNumber(key: string): number {
   return Date.UTC(y, m - 1, d) / 86_400_000;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Short label for a due date relative to `today`: "Today", "Tomorrow", "3d ago", a weekday within a week, else "Nov 27". */
+export function relativeDueLabel(due: string, today: string): string {
+  const diff = dayNumber(due) - dayNumber(today);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  if (diff < 0) return `${-diff}d ago`;
+  if (diff < 7) return WEEKDAYS[new Date(dayNumber(due) * 86_400_000).getUTCDay()];
+  const [y, m, d] = due.split('-').map(Number);
+  const month = new Date(Date.UTC(y, m - 1, d)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  return y === +today.slice(0, 4) ? `${month} ${d}` : `${month} ${d}, ${y}`;
+}
+
 export type TaskBucket = 'overdue' | 'today' | 'upcoming' | 'later' | 'nodate' | 'done';
 
 /** Upcoming covers the next seven days after today. */
