@@ -148,6 +148,19 @@ export const outlineLazyFeature = lazyFeature(
   },
 );
 
+export const tasksLazyFeature = lazyFeature(
+  { id: 'tasks', name: 'Tasks', description: 'Lists the tasks in every note by due date, and toggles tasks or sets due dates in place.' },
+  () => import('./panes/tasks').then((m) => m.tasksFeature),
+  {
+    commands: [
+      reveal('tasks:open', 'Tasks: open pane', 'list-checks', 'tasks'),
+      { id: 'tasks:set-due', name: 'Tasks: set due date on current line', icon: 'calendar' },
+      { id: 'tasks:toggle-done', name: 'Tasks: toggle done', icon: 'check' },
+    ],
+    panes: [{ id: 'tasks', title: 'Tasks', icon: 'list-checks', side: 'right', order: 35 }],
+  },
+);
+
 export const propertiesLazyFeature = lazyFeature(
   { id: 'properties-view', name: 'Properties view', description: 'Edit the properties of the current note and manage property names and types across the vault.' },
   () => import('./panes/properties').then((m) => m.propertiesFeature),

@@ -1,0 +1,10 @@
+.tasks-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.tasks-list { flex: 1; min-height: 0; }
+.tasks-row { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); height: 100%; }
+.tasks-text {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start;
+  background: none; border: 0; color: var(--text-normal); font: inherit; cursor: pointer; padding: 0;
+}
+.tasks-row.is-done .tasks-text { color: var(--text-muted); text-decoration: line-through; }
+.tasks-due { font: inherit; font-size: var(--font-size-ui-small); color: var(--text-muted); background: none; border: 0; }
+.tasks-text:focus-visible, .tasks-due:focus-visible, .tasks-check:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); }
