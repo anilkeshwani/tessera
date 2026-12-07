@@ -22,7 +22,7 @@ Both commands render the note with the reading view renderer and then rewrite th
 
 **Export: Download this note as HTML** saves the rendered note as one HTML file with the theme colors inlined and vault images embedded as data URLs. Remote images keep their web address and are not downloaded. **Export: Download this note as HTML with contents** adds a table of contents built from the headings at the top.
 
-Every heading gets an `id` from its text (lowercase, spaces as hyphens, a number appended for duplicates). Links such as `[jump](#Setup steps)` are rewritten to point at that id, and footnote references link to their notes, so links within the page work in a browser and in a PDF printed from it.
+Every heading gets an `id` from its text (lowercase, spaces as hyphens, a number appended for duplicates). Links such as `[jump](#setup-steps)` or `[jump](<#Setup steps>)` are rewritten to point at that id, and footnote references link to their notes, so links within the page work in a browser and in a PDF printed from it.
 
 ## Printing to PDF
 

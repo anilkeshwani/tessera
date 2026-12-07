@@ -65,6 +65,13 @@ describe('anchors and contents', () => {
     expect(root.querySelector('p a')!.getAttribute('href')).toBe('#setup-steps');
     expect(() => addHeadingAnchors(host('<h1>A</h1><a href="#50%">x</a>'))).not.toThrow();
   });
+  it('keeps renderer-assigned heading ids and links to them', () => {
+    const root = host('<h1 id="intro">Intro</h1><h2 id="setup-steps">Setup steps</h2><p><a href="#Setup steps">go</a></p>');
+    const hs = addHeadingAnchors(root);
+    expect(hs.map((h) => h.id)).toEqual(['intro', 'setup-steps']);
+    expect(root.querySelector('p a')!.getAttribute('href')).toBe('#setup-steps');
+    expect(buildToc(hs)).toContain('<a href="#setup-steps">Setup steps</a>');
+  });
   it('builds an indented contents list', () => {
     const toc = buildToc([{ level: 1, text: 'A', id: 'a' }, { level: 2, text: 'B <x>', id: 'b' }]);
     expect(toc).toContain('<a href="#a">A</a>');
