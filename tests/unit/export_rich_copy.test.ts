@@ -63,6 +63,7 @@ describe('anchors and contents', () => {
     const hs = addHeadingAnchors(root);
     expect(hs.map((h) => h.id)).toEqual(['intro', 'setup-steps', 'intro-1']);
     expect(root.querySelector('p a')!.getAttribute('href')).toBe('#setup-steps');
+    expect(() => addHeadingAnchors(host('<h1>A</h1><a href="#50%">x</a>'))).not.toThrow();
   });
   it('builds an indented contents list', () => {
     const toc = buildToc([{ level: 1, text: 'A', id: 'a' }, { level: 2, text: 'B <x>', id: 'b' }]);

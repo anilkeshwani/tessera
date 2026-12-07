@@ -92,7 +92,9 @@ export function addHeadingAnchors(root: HTMLElement): { level: number; text: str
     if (!byText.has(text.toLowerCase())) byText.set(text.toLowerCase(), id);
   }
   for (const a of root.querySelectorAll('a[href^="#"]')) {
-    const frag = decodeURIComponent(a.getAttribute('href')!.slice(1));
+    const raw = a.getAttribute('href')!.slice(1);
+    let frag = raw;
+    try { frag = decodeURIComponent(raw); } catch { /* A literal % stays as written. */ }
     if (root.querySelector(`[id="${CSS.escape(frag)}"]`)) continue;
     const id = byText.get(frag.toLowerCase()) ?? byText.get(frag.replace(/-/g, ' ').toLowerCase());
     if (id) a.setAttribute('href', `#${id}`);
