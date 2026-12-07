@@ -151,7 +151,7 @@ test.describe('ribbon view switcher', () => {
     const ring = await item(page, 'view:search').evaluate((el) => getComputedStyle(el, '::before').boxShadow);
     expect(ring).not.toBe('none');
     await page.keyboard.press('Enter');
-    expect(await shownPane(page)).toBe('search');
+    await expect.poll(() => shownPane(page)).toBe('search');
     // The search pane takes focus; the ribbon's tab stop follows the shown view.
     await expect(page.locator('.ws-ribbon .ws-ribbon-btn[tabindex="0"]')).toHaveAttribute('data-ribbon-item', 'view:search');
     // Search loads lazily and focuses its input on mount; wait before moving focus back.
