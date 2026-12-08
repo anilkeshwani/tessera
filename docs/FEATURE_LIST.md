@@ -23,7 +23,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Display titles | Built | Show a note's `title` property or first heading in place of its file name in the explorer, tabs, window title, note headers, quick switcher, autocomplete, backlinks, bookmarks, search and graph. F2 still renames the file; "Edit title" edits the property or heading. Off by default. See [DISPLAY_TITLES.md](DISPLAY_TITLES.md) |
 | Import from an Obsidian vault's `.obsidian` (themes, snippets, hotkeys, settings) | Built | Asks once per vault |
 | Import and export (Markdown, HTML, PDF print) | Partial | PDF export goes through the system print dialog |
-| `tessera://open` URI action | Built | The macOS app opens a vault and file from `tessera://open?vault=<id>&file=<path>`. Links to `obsidian://` and `tessera://` addresses inside a note open in Tessera, and any link that writes asks first. macOS does not hand `obsidian://` links from other apps to Tessera |
+| `tessera://` and `obsidian://` URI actions | Built | Links open, create, append to, prepend to and search notes and open the daily note, from inside a note and from other apps on macOS. The setting "Open Obsidian links in Tessera" makes Tessera the system handler for `obsidian://`, so the Obsidian Web Clipper saves into Tessera. Any link that writes asks first. See `docs/OBSIDIAN_URI.md` |
 
 ### Editor
 
@@ -184,7 +184,7 @@ The owner added these on 2026-12-07. Each one finishes a feature that is built o
 | # | Item | What it adds | Source | Status |
 |---|---|---|---|---|
 | 33 | Pop-out windows | Move a tab or pane into its own window | Gap in tabs and splits | Planned |
-| 34 | `obsidian://` links | Open `obsidian://open` and related links in Tessera; only `tessera://open` works today | Gap in URI actions | Partial: links inside notes work; links from other apps do not |
+| 34 | `obsidian://` links | Open `obsidian://open` and related links in Tessera, from notes and from other apps | Gap in URI actions | Built. Not supported: the `heading`, `paneType` and `x-success` parameters and the `unique` action |
 | 35 | Canvas and graph keys as commands | Canvas and graph shortcuts in the shortcut editor, plus peek link and shrink selection | Gap in keyboard shortcuts | Partial: canvas commands and shrink selection are built; peek link is not |
 | 36 | Settings window polish | Counts beside the settings nav items and borderless fields in skinned settings | Gap in the skinned settings window | Built |
 | 37 | Obsidian plugin compatibility | Run Obsidian community plugins; Tessera has its own plugin API today | Gap in plugins | Planned |
