@@ -22,6 +22,7 @@ import { uniqueFolder, VaultRegistry } from './registry';
 import { watchVault } from './watcher';
 import { WindowStateStore, type WindowAppearance } from './windowState';
 import { WriteTracker } from './writeTracker';
+import { OnlinePoll } from './remote/onlinePoll';
 
 const APP_ORIGIN = 'app://tessera';
 const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
@@ -670,17 +671,12 @@ void app.whenReady().then(async () => {
     spawn: testLink?.spawn,
     log: (m) => console.warn(`[remote] ${m}`),
   });
+  const onlinePoll = new OnlinePoll(() => net.isOnline(), () => remotes.reconnectAll());
   remotes.onStatus((id, status) => {
+    onlinePoll.setActive(remotes.openCount > 0);
     for (const wc of remotes.windowsUsing(id)) sendTo(wc, 'tessera:remote-status', id, status);
   });
   powerMonitor.on('resume', () => remotes.reconnectAll());
-  // Main has no network-change event, so a cheap poll of net.isOnline() stands in for one.
-  let online = net.isOnline();
-  setInterval(() => {
-    const now = net.isOnline();
-    if (now && !online) remotes.reconnectAll();
-    online = now;
-  }, 5000).unref();
   windowStates = new WindowStateStore(path.join(userData, 'window-state.json'));
   nativeTheme.on('updated', () => {
     for (const win of windows.values()) {

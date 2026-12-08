@@ -399,6 +399,11 @@ export class RemoteVaults {
     return this.vaults.has(id);
   }
 
+  /** Vaults with a connection, connected or not. A status event follows every change. */
+  get openCount(): number {
+    return this.vaults.size;
+  }
+
   /** The windows that use a vault, for status messages. */
   windowsUsing(id: string): number[] {
     return [...(this.vaults.get(id)?.users ?? [])];
