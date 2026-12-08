@@ -30,7 +30,8 @@ let ctx: Launched;
 
 const onDisk = (rel: string) => readFileSync(join(vault, rel), 'utf8');
 const row = (page: Page, path: string) => page.locator(`.fx-row[data-path="${path}"]`);
-const editor = (page: Page) => page.locator('.cm-content').first();
+// Explorer clicks may open tabs; only the active tab's editor is visible.
+const editor = (page: Page) => page.locator('.cm-content:visible').first();
 const statusItem = (page: Page) => page.locator('.rv-status');
 
 async function eventually<T>(fn: () => T, ok: (v: T) => boolean, ms = 35_000): Promise<T> {
@@ -61,7 +62,8 @@ async function withPanel(page: Page, fn: (panel: ReturnType<Page['getByRole']>) 
   const panel = page.getByRole('dialog', { name: 'Remote vault' });
   await expect(panel).toBeVisible();
   await fn(panel);
-  await page.keyboard.press('Escape');
+  // Escape needs focus inside the panel, which a button that was disabled while focused has dropped.
+  await panel.getByRole('button', { name: 'Close' }).click();
   await expect(panel).toBeHidden();
 }
 
