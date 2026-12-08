@@ -69,6 +69,31 @@ const TRANSIENT_START: readonly string[] = ['timeout', 'dns', 'refused', 'unknow
 /** Runs the remote command with the local `sh -c` in place of `ssh`. Only for the unpackaged test seam in main. */
 export const localShellSpawn: SpawnFn = (_command, args) => nodeSpawn('sh', ['-c', args[args.length - 1]], { stdio: ['pipe', 'pipe', 'pipe'] });
 
+/** Host aliases the dialog suggests in the test seam, so a test never reads the real SSH config. */
+export const TEST_SSH_HOSTS: readonly string[] = ['tessera-test-host'];
+
+/**
+ * `localShellSpawn` with a switch that plays a dropped network for end-to-end tests: `setDown(true)`
+ * kills every running child and makes new ones fail as a refused `ssh` would, until `setDown(false)`.
+ */
+export function localShellTestLink(spawnFn: SpawnFn = localShellSpawn): { spawn: SpawnFn; setDown(down: boolean): void } {
+  const children = new Set<ReturnType<SpawnFn>>();
+  let down = false;
+  return {
+    spawn: (command, args) => {
+      if (down) return nodeSpawn('sh', ['-c', 'echo "ssh: connect to host tessera-test-host port 22: Connection refused" >&2; exit 255'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawnFn(command, args);
+      children.add(child);
+      child.on('exit', () => children.delete(child));
+      return child;
+    },
+    setDown(value) {
+      down = value;
+      if (value) for (const c of [...children]) c.kill('SIGKILL');
+    },
+  };
+}
+
 const isConfigPath = (p: string) => p.startsWith(CONFIG_PREFIX);
 /** Paths whose changes arrive as events, so their last known stat can vouch for a cache entry. */
 const isWatchedPath = (p: string) => !isHiddenPath(p) || p === KEYBINDINGS_PATH;

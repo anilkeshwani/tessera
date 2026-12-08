@@ -15,7 +15,7 @@ import { registerGitIpc } from './git';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
-import { describeRemoteError, localShellSpawn, readSshConfigHosts, RemoteVaults } from './remote/manager';
+import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaults, TEST_SSH_HOSTS } from './remote/manager';
 import { serveRemoteVaultFile } from './remote/vaultProtocol';
 import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
@@ -26,6 +26,8 @@ const APP_ORIGIN = 'app://tessera';
 const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
 const TEST_PICK_ENV = 'TESSERA_TEST_PICK_FOLDER';
 const REMOTE_TEST_LOCAL_ENV = 'TESSERA_REMOTE_TEST_LOCAL';
+/** The remote vault test seam: unpackaged builds only, so a packaged app never honors the variable. */
+const remoteTestLocal = () => process.env[REMOTE_TEST_LOCAL_ENV] === '1' && !app.isPackaged;
 const START_KEY = 'start';
 
 const cspFor = (scriptHashes: string[]): string => [
@@ -480,7 +482,7 @@ function registerIpc(): void {
   });
 
   // Remote vaults over SSH (electron/remote/manager.ts). Only host aliases leave the SSH config.
-  handle('remote:hosts', () => readSshConfigHosts(path.join(os.homedir(), '.ssh', 'config')));
+  handle('remote:hosts', () => (remoteTestLocal() ? [...TEST_SSH_HOSTS] : readSshConfigHosts(path.join(os.homedir(), '.ssh', 'config'))));
   handle('remote:browse', async (_e, host: string, folder: string, nodePath?: string) => {
     try {
       const a = remoteArgs(host, folder, nodePath);
@@ -649,6 +651,16 @@ app.on('will-quit', (e) => {
 
 void app.whenReady().then(async () => {
   const userData = app.getPath('userData');
+  const testLink = remoteTestLocal() ? localShellTestLink() : null;
+  if (testLink) {
+    // Reached by end-to-end tests through `electronApp.evaluate`, which runs in this process.
+    (globalThis as { __tesseraRemoteTestLink?: unknown }).__tesseraRemoteTestLink = {
+      setDown: (down: boolean) => {
+        testLink.setDown(down);
+        if (!down) remotes.reconnectAll();
+      },
+    };
+  }
   registry = new VaultRegistry(path.join(userData, 'vaults.json'));
   remotes = new RemoteVaults({
     cacheDir: path.join(userData, 'remote-cache'),
@@ -660,7 +672,7 @@ void app.whenReady().then(async () => {
     },
     send: sendTo,
     // End-to-end tests play the remote host on this machine. A packaged app never honors the variable.
-    spawn: process.env[REMOTE_TEST_LOCAL_ENV] === '1' && !app.isPackaged ? localShellSpawn : undefined,
+    spawn: testLink?.spawn,
     log: (m) => console.warn(`[remote] ${m}`),
   });
   remotes.onStatus((id, status) => {
