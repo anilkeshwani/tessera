@@ -27,8 +27,10 @@ export function watchCap(max = DEFAULT_MAX_WATCHES, limitFile = INOTIFY_LIMIT_FI
 
 export interface FolderWatcherOptions {
   root: string;
-  /** A vault-relative path that may have changed. */
+  /** A vault-relative path that may have changed, with the names as they are on disk. */
   onDirty(rel: string): void;
+  /** The on-disk spelling of a folder given by its NFC path; defaults to the path itself. */
+  toDisk?(rel: string): string;
   onStatus(status: FolderWatchStatus): void;
   maxWatches: number;
   watchFn?: WatchFn;
@@ -90,11 +92,12 @@ export class FolderWatcher {
   }
 
   private add(rel: string): void {
-    const abs = path.join(this.o.root, rel);
+    const disk = this.o.toDisk?.(rel) ?? rel;
+    const abs = path.join(this.o.root, disk);
     try {
       const w = this.watchFn(abs, { persistent: false }, (_type, filename) => {
         if (this.closed || !filename) return;
-        const child = rel ? `${rel}/${filename.toString()}` : filename.toString();
+        const child = disk ? `${disk}/${filename.toString()}` : filename.toString();
         if (isHiddenPath(child) && child !== KEYBINDINGS_PATH) return;
         this.o.onDirty(child);
       });
@@ -107,7 +110,7 @@ export class FolderWatcher {
         this.unwatched++;
         this.report();
         // The folder may have changed unseen; the caller checks it.
-        this.o.onDirty(rel);
+        this.o.onDirty(disk);
       });
       this.watchers.set(rel, w);
     } catch (e) {

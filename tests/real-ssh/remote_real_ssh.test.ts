@@ -566,13 +566,12 @@ describe('remote vault over a real ssh connection', () => {
     const names: { label: string; name: string }[] = [
       { label: 'spaces', name: 'with  two spaces.md' },
       { label: 'emoji', name: 'emoji \u{1F600} note.md' },
-      { label: 'NFC', name: 'café.md' },
+      { label: 'NFC', name: 'caf\u00e9.md' },
       { label: '200 bytes', name: `${'n'.repeat(197)}.md` },
       { label: '240 bytes', name: `${'m'.repeat(237)}.md` },
       { label: 'dash and quote', name: "-dash's note.md" },
     ];
-    if (isLinux()) names.push({ label: 'NFD', name: 'café.md' });
-    else note(`08: NFD and NFC names are not distinct on ${uname}; the NFD case ran only on Linux`);
+    if (!isLinux()) note(`08: NFD and NFC names are not distinct on ${uname}; the NFD cases ran only on Linux`);
     expect(Buffer.byteLength(names[3].name)).toBe(200);
     for (const { name } of names) {
       const rel = `${dir}/${name}`;
@@ -584,16 +583,39 @@ describe('remote vault over a real ssh connection', () => {
     for (const { name } of names) expect(onDisk, name).toContain(name);
     expect(onDisk.filter((n) => n.startsWith('.')), 'no temporary files remain').toEqual([]);
     const listed = await conn.list(dir);
-    // The server reports every path NFC-normalized (see the report): on Linux both spellings of the accent
-    // are separate files that list under the same NFC path.
     const nfcPaths = listed.map((e) => e.path);
     for (const { name } of names) expect(nfcPaths, name).toContain(`${dir}/${name}`.normalize('NFC'));
     const all = (await conn.listAll()).filter((e) => e.path.startsWith(`${dir}/`));
     expect(all.length).toBe(names.length);
+
     if (isLinux()) {
-      expect(nfcPaths.filter((p) => p === `${dir}/café.md`)).toHaveLength(2);
-      expect((await conn.readText(`${dir}/café.md`)).text).toBe('content of café.md');
-      expect((await conn.readText(`${dir}/café.md`)).text).toBe('content of café.md');
+      // An NFD-named file made on the server lists once under its NFC path and works through it.
+      const nfdOnly = 'r\u00e9sum\u00e9 nfd.md'.normalize('NFD');
+      const nfdPath = `${dir}/r\u00e9sum\u00e9 nfd.md`;
+      await ok(`printf %s original > ${q(`${P('names')}/${nfdOnly}`)}`);
+      expect((await conn.list(dir)).map((e) => e.path).filter((p) => p === nfdPath), 'listed once').toHaveLength(1);
+      expect((await conn.listAll()).map((e) => e.path).filter((p) => p === nfdPath), 'listed once by listAll').toHaveLength(1);
+      const read = await conn.readText(nfdPath);
+      expect(read.text).toBe('original');
+      expect(await conn.stat(nfdPath)).toEqual(read.stat);
+      await conn.write(nfdPath, 'updated', { ifMatch: { mtime: read.stat.mtime, size: read.stat.size } });
+      expect(await catOf(`${P('names')}/${nfdOnly}`)).toBe('updated');
+      expect(await exists(`${P('names')}/${'r\u00e9sum\u00e9 nfd.md'}`), 'no NFC twin is created').toBe(false);
+      await expectCode(conn.write(nfdPath, 'stale', { ifMatch: { mtime: 1, size: 1, hash: sha('nothing') } }), 'ECONFLICT');
+      await conn.rename(nfdPath, `${dir}/renamed nfd.md`);
+      expect(await exists(`${P('names')}/${nfdOnly}`)).toBe(false);
+      expect(await catOf(`${P('names')}/renamed nfd.md`)).toBe('updated');
+      await conn.remove(`${dir}/renamed nfd.md`);
+      expect(await exists(`${P('names')}/renamed nfd.md`)).toBe(false);
+
+      // With both spellings present the listing has one entry, and the NFC file is the one read.
+      const nfcPath = `${dir}/caf\u00e9.md`;
+      const nfdTwin = `${P('names')}/${'caf\u00e9.md'.normalize('NFD')}`;
+      await ok(`printf %s 'nfd copy' > ${q(nfdTwin)}`);
+      expect((await conn.list(dir)).map((e) => e.path).filter((p) => p === nfcPath), 'one entry for two spellings').toHaveLength(1);
+      expect((await conn.listAll()).filter((e) => e.path.startsWith(`${dir}/`))).toHaveLength(names.length);
+      expect((await conn.readText(nfcPath)).text).toBe('content of caf\u00e9.md');
+      await ok(`rm ${q(nfdTwin)}`);
     }
     for (const { name } of names) await conn.remove(`${dir}/${name}`);
     expect(await lsOf(P('names'))).toEqual([]);

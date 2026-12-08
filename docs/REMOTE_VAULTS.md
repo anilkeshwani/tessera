@@ -113,6 +113,21 @@ With the watcher disabled, or when `fs.watch` fails on `recursive`, the status i
 
 Git change events (`git.watch`) on the `folders` strategy do not watch `.git` recursively. `GitService` in `poll` mode watches the Git directory and `refs/heads` non-recursively and stats `HEAD`, `index`, `packed-refs`, `FETCH_HEAD` and `ORIG_HEAD` every 5 s (`options.gitPollMs`). The server also sends a debounced Git change after vault file events, since edits change `git status`.
 
+## File name normalization
+
+Every path on the wire is NFC, as the renderer normalizes it. macOS treats NFC and NFD spellings of a name as one file; Linux keeps them apart, so a file that came from an old Mac may be stored in NFD. `resolveReal` in `electron/fsOps.ts`, which every file operation uses, maps the NFC path to the name on disk:
+
+- A path that exists with the exact bytes resolves as before, with no extra folder read.
+- Otherwise the first missing segment, if it is not pure ASCII, triggers one read of its parent folder. Exactly one entry with the same NFC form supplies the real name. Two or more such entries fail with `ENOENT`. No match means the path is a create and keeps the requested NFC name.
+- The parent folder is real-pathed and checked against the vault root before it is read, and an adopted name passes through the same realpath and dangling-symlink checks as any other, so the fallback cannot leave the vault or pass through a link the guards refuse. An entry whose leading dot differs from the request's is never adopted.
+- Renaming an NFD file to its own NFC name is a no-op. Renaming it to a new name writes that name in NFC.
+
+Listings (`list`, `listAll`) report each entry under its NFC path. When a folder holds two entries with the same NFC path, only the byte-exact NFC entry is listed (none if neither spelling is NFC), because the other spelling cannot be written as an NFC path. The server logs one line per session naming the folder, not the file. Such a duplicate is unreachable from the app until one of the files is renamed on the server.
+
+The monitor keys its snapshot by NFC path and remembers the on-disk spelling where it differs, so watcher events, folder watches and scans agree: an unchanged NFD file produces no event on a scan, and a modify arrives once with the NFC path. Names that are pure ASCII skip the folder read, so a file named with a compatibility character that normalizes to ASCII (the Kelvin sign) is not found.
+
+Git is not mapped. `GitService` passes the paths it is given to Git as literal pathspecs, and Git on Linux reports the bytes on disk. Paths that come from Git output (the source control list) round-trip. Paths that come from the editor in NFC (the gutter diff, blame, file history and a stage from the editor) do not match an NFD-named file, so those calls report no change or an error for it.
+
 ## Security model
 
 The client treats the remote as untrusted.

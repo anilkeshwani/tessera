@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FsEvent } from '../src/core/fs/VaultFS';
-import { isHiddenPath, relativeInside } from './pathGuards';
+import { diskRelativeInside, isHiddenPath } from './pathGuards';
 import { listAll, toFileStat } from './fsOps';
 
 export const WATCH_DEBOUNCE_MS = 100;
@@ -36,7 +36,8 @@ export function watchVault(
   onStatus?: (status: WatchStatus) => void,
 ): () => void {
   const base = path.resolve(root);
-  const dirty = new Set<string>();
+  // NFC path (the wire form) to the name on disk, which differs for an NFD name on Linux.
+  const dirty = new Map<string, string>();
   let timer: NodeJS.Timeout | null = null;
   let closed = false;
   // The renderer lists the vault just before it starts watching; reusing that listing saves a second
@@ -55,9 +56,13 @@ export function watchVault(
     const paths = [...dirty];
     dirty.clear();
     const events: FsEvent[] = [];
-    for (const rel of paths) {
+    for (const [rel, disk] of paths) {
       try {
-        const st = toFileStat(await fs.promises.stat(path.join(base, rel)));
+        // The NFC spelling first: it is the entry the listing shows when both spellings exist.
+        const st = toFileStat(await fs.promises.stat(path.join(base, rel)).catch((e) => {
+          if (disk === rel) throw e;
+          return fs.promises.stat(path.join(base, disk));
+        }));
         events.push({ type: seen.has(rel) ? 'modify' : 'create', path: rel, stat: st });
         seen.add(rel);
       } catch {
@@ -76,9 +81,9 @@ export function watchVault(
   try {
     watcher = fs.watch(base, { recursive: true, persistent: false }, (_type, filename) => {
       if (closed || !filename) return;
-      const rel = relativeInside(base, path.join(base, filename.toString()));
-      if (!rel || (isHiddenPath(rel) && rel !== KEYBINDINGS_PATH)) return;
-      dirty.add(rel);
+      const disk = diskRelativeInside(base, path.join(base, filename.toString()));
+      if (!disk || (isHiddenPath(disk) && disk !== KEYBINDINGS_PATH)) return;
+      dirty.set(disk.normalize('NFC'), disk);
       schedule();
     });
     watcher.on('error', (e: NodeJS.ErrnoException) => {

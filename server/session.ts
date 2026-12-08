@@ -196,6 +196,7 @@ export class Session {
         (e) => this.d.log(`cleanStaleUploadTemps: ${(e as Error).message}`),
       );
     }
+    ops.setDuplicateLogger((m) => this.d.log(m));
     this.d.log(`vault mode at ${this.root}`);
     return { ...mine, mode: 'vault', root: this.root };
   }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileStat, FsEvent } from '../src/core/fs/VaultFS';
-import { listAll, toFileStat } from '../electron/fsOps';
+import { listAllDisk, toFileStat } from '../electron/fsOps';
 import { watchVault, type WatchStatus } from '../electron/watcher';
 import type { WatchStatusInfo } from '../electron/remote/protocol';
 import { FolderWatcher, watchCap, type WatchFn } from './folderWatcher';
@@ -64,6 +64,8 @@ export class VaultMonitor {
   private folderWatcher: FolderWatcher | null = null;
   private timer: NodeJS.Timeout | null = null;
   private dirty = new Set<string>();
+  /** NFC path to the on-disk path, kept only where they differ (NFD names on Linux). */
+  private disk = new Map<string, string>();
   private dirtyTimer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   private queued: Promise<void> | null = null;
@@ -80,7 +82,10 @@ export class VaultMonitor {
   }
 
   async start(): Promise<WatchStatusInfo> {
-    for (const e of await listAll(this.o.root)) this.snapshot.set(e.path, e.stat);
+    for (const e of await listAllDisk(this.o.root)) {
+      this.snapshot.set(e.path, e.stat);
+      if (e.disk !== e.path) this.disk.set(e.path, e.disk);
+    }
     const kb = await this.statRel(KEYBINDINGS_PATH);
     if (kb) this.snapshot.set(KEYBINDINGS_PATH, kb);
     if (this.stopped) return this.status;
@@ -89,6 +94,7 @@ export class VaultMonitor {
       this.folderWatcher = new FolderWatcher({
         root: this.o.root,
         onDirty: (rel) => this.markDirty(rel),
+        toDisk: (rel) => this.diskOf(rel),
         onStatus: (s) => this.watcherStatus(s),
         maxWatches: watchCap(this.o.maxWatches ?? MAX_WATCHES),
         watchFn: this.o.watchFn,
@@ -166,12 +172,21 @@ export class VaultMonitor {
     this.tick();
   }
 
+  private diskOf(rel: string): string {
+    return this.disk.get(rel) ?? rel;
+  }
+
+  /** Stats an NFC path; the exact name goes first, then the spelling on disk. */
   private async statRel(rel: string): Promise<FileStat | null> {
-    try {
-      return toFileStat(await fs.promises.stat(path.join(this.o.root, rel)));
-    } catch {
-      return null;
+    const disk = this.disk.get(rel);
+    for (const name of disk ? [rel, disk] : [rel]) {
+      try {
+        return toFileStat(await fs.promises.stat(path.join(this.o.root, name)));
+      } catch {
+        // Try the next spelling.
+      }
     }
+    return null;
   }
 
   /**
@@ -273,8 +288,10 @@ export class VaultMonitor {
 
   // ---- one watch per folder ------------------------------------------------------------------
 
-  private markDirty(rel: string): void {
+  private markDirty(onDisk: string): void {
     if (this.stopped) return;
+    const rel = onDisk.normalize('NFC');
+    if (rel !== onDisk) this.disk.set(rel, onDisk);
     this.dirty.add(rel);
     if (this.dirtyTimer) clearTimeout(this.dirtyTimer);
     this.dirtyTimer = setTimeout(() => {
@@ -303,7 +320,12 @@ export class VaultMonitor {
     if (this.stopped) return;
     const out: Change[] = [];
     const pending = new Map<string, FileStat | null>();
-    for (const e of await listAll(path.join(this.o.root, rel))) this.plan(`${rel}/${e.path}`, e.stat, pending, out);
+    const base = this.diskOf(rel);
+    for (const e of await listAllDisk(path.join(this.o.root, base))) {
+      const child = `${rel}/${e.path}`;
+      if (e.disk !== e.path || base !== rel) this.disk.set(child, `${base}/${e.disk}`);
+      this.plan(child, e.stat, pending, out);
+    }
     this.publish(out);
   }
 
@@ -325,7 +347,9 @@ export class VaultMonitor {
     try {
       const st = await fs.promises.stat(this.o.root);
       if (!st.isDirectory()) throw new Error(`ENOTDIR: ${this.o.root}`);
-      listing = new Map((await listAll(this.o.root)).map((e) => [e.path, e.stat]));
+      const entries = await listAllDisk(this.o.root);
+      listing = new Map(entries.map((e) => [e.path, e.stat]));
+      this.disk = new Map(entries.filter((e) => e.disk !== e.path).map((e) => [e.path, e.disk]));
     } catch (e) {
       this.setStatus({ state: 'failed', reason: `vault folder unreadable: ${(e as Error).message}` }, true);
       return;

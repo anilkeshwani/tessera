@@ -12,13 +12,18 @@ export function resolveInside(root: string, rel: string): string {
   return abs;
 }
 
-/** Vault-relative POSIX path of `abs` inside `root`, or null when outside. */
-export function relativeInside(root: string, abs: string): string | null {
+/** Vault-relative POSIX path of `abs` inside `root` with the names as given (not normalized), or null when outside. */
+export function diskRelativeInside(root: string, abs: string): string | null {
   const base = path.resolve(root);
   const target = path.resolve(abs);
   if (target === base) return '';
   if (!target.startsWith(base + path.sep)) return null;
-  return target.slice(base.length + 1).split(path.sep).join('/').normalize('NFC');
+  return target.slice(base.length + 1).split(path.sep).join('/');
+}
+
+/** Vault-relative POSIX path of `abs` inside `root` in NFC, or null when outside. */
+export function relativeInside(root: string, abs: string): string | null {
+  return diskRelativeInside(root, abs)?.normalize('NFC') ?? null;
 }
 
 export function isHiddenPath(rel: string): boolean {
