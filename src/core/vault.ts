@@ -3,6 +3,11 @@ import { Emitter } from './events';
 import { vaultCacheName } from './fs/cacheName';
 import type { FileStat, FsEvent, VaultFS, WriteTextOptions } from './fs/VaultFS';
 import { basename, dirname, extname, isInside, joinPath, normalizePath, stem } from './path';
+import { fsErrorCode } from './remote/fsErrorCode';
+import { writeExpect } from './remote/writeExpect';
+
+/** Times `process` on a remote vault reads, transforms and writes again after the server refused a write as changed. */
+export const MAX_PROCESS_RETRIES = 3;
 
 export interface VaultEntry {
   /** One-shot cursor offset for a note created from a template, consumed when opened. */
@@ -200,9 +205,11 @@ export class Vault extends Emitter<VaultEvents> {
     return this.fs.resourceUrl(path);
   }
 
+  /** On a remote vault a text create is exclusive unless `opts.expect` says otherwise: the local index can miss a server file. */
   async create(path: string, data: string | Uint8Array = '', opts?: WriteTextOptions): Promise<VaultEntry> {
     path = normalizePath(path);
     if (this.entries.has(path)) throw new Error(`"${path}" already exists`);
+    if (this.fs.kind === 'remote' && !opts?.expect) opts = { ...opts, expect: { absent: true } };
     const stat = typeof data === 'string' ? await this.fs.writeText(path, data, opts) : await this.fs.writeBinary(path, data);
     return this.applyWrite(path, stat);
   }
@@ -213,11 +220,27 @@ export class Vault extends Emitter<VaultEvents> {
     return this.applyWrite(path, stat);
   }
 
-  /** Atomic read-modify-write of a text file. */
+  /**
+   * Atomic read-modify-write of a text file. On a remote vault the write expects the text just read,
+   * and a server change in between runs `fn` again on the new text (at most `MAX_PROCESS_RETRIES`
+   * times), so `fn` must derive its result from its argument. It does not go through an open editor.
+   */
   async process(path: string, fn: (text: string) => string): Promise<string> {
-    const next = fn(await this.read(path));
-    await this.modify(path, next);
-    return next;
+    if (this.fs.kind !== 'remote') {
+      const next = fn(await this.read(path));
+      await this.modify(path, next);
+      return next;
+    }
+    for (let retry = 0; ; retry++) {
+      const text = await this.read(path);
+      const next = fn(text);
+      try {
+        await this.modify(path, next, { expect: await writeExpect(text) });
+        return next;
+      } catch (err) {
+        if (fsErrorCode(err) !== 'ECONFLICT' || retry >= MAX_PROCESS_RETRIES) throw err;
+      }
+    }
   }
 
   private applyWrite(path: string, stat: FileStat): VaultEntry {

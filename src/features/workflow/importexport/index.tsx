@@ -79,12 +79,12 @@ async function convertScope(app: App, direction: ConvertDirection, scope: 'file'
   try {
     const targets = scope === 'file' ? [active!] : app.vault.markdownFiles().map((f) => f.path);
     const ed = app.workspace.activeEditor();
-    const changes: { path: string; text: string; count: number }[] = [];
+    const changes: { path: string; before: string; text: string; count: number }[] = [];
     for (let i = 0; i < targets.length; i++) {
       const path = targets[i];
       const text = ed && ed.path === path ? ed.getValue() : await app.vault.read(path);
       const r = convertLinks(text, { direction, resolve: (lp) => app.metadata.resolve(lp, path) });
-      if (r.count) changes.push({ path, text: r.text, count: r.count });
+      if (r.count) changes.push({ path, before: text, text: r.text, count: r.count });
       if (i % 100 === 99) await tick();
     }
     const total = changes.reduce((n, c) => n + c.count, 0);
@@ -100,7 +100,8 @@ async function convertScope(app: App, direction: ConvertDirection, scope: 'file'
     if (!ok) return;
     for (const c of changes) {
       if (ed && ed.path === c.path) ed.setValue(c.text);
-      else await app.vault.modify(c.path, c.text);
+      // The confirm dialog gives the note time to change, so the conversion runs on what is there now.
+      else await app.vault.process(c.path, (cur) => (cur === c.before ? c.text : convertLinks(cur, { direction, resolve: (lp) => app.metadata.resolve(lp, c.path) }).text));
     }
     app.ui.notice(`Converted ${plural(total, 'link')} in ${plural(changes.length, 'note')}.`);
   } catch (err) {
