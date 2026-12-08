@@ -2,6 +2,7 @@ import { createEffect, createResource, createSignal, For, on, onCleanup, onMount
 import { readLastBuiltinTheme } from '@/core/skin/bootCache';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
 import { canOpenRemoteVault, openRemoteVaultDialog } from '@/features/remote/openRemoteVault';
+import { MENU_COMMANDS } from '@/platform/menuCommands';
 import { Button, IconButton } from './primitives/controls';
 import type { UiImpl } from './primitives/ui';
 import { TesseraMark } from './shell/Mark';
@@ -180,6 +181,13 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     if (disabled() || props.ui.hasModal()) return;
     openRemoteVaultDialog(props.ui, props.host, (v) => props.onOpen(v.id));
   };
+  // Menu commands reach a vault through its command bridge, which does not exist yet here.
+  onMount(() => {
+    const off = window.tesseraNative?.onCommand?.((id) => {
+      if (id === MENU_COMMANDS.openRemoteVault && canRemote()) openRemote();
+    });
+    if (off) onCleanup(off);
+  });
 
   return (
     <div class="start" aria-busy={!!props.busy}>
