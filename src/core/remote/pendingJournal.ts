@@ -5,10 +5,11 @@
  */
 import { createStore, del, set, values } from 'idb-keyval';
 import type { App } from '@/core/app';
-import type { FileStat, VaultFS } from '@/core/fs/VaultFS';
+import type { FileStat } from '@/core/fs/VaultFS';
 import { merge3 } from '@/core/sync/diff3';
 import { fsErrorCode, isOfflineCode } from './fsErrorCode';
 import { setPendingChanges } from './pendingCount';
+import { remoteVaultId } from './reconnect';
 
 export interface JournalRecord {
   path: string;
@@ -60,12 +61,6 @@ export function memoryJournalStore(initial: JournalRecord[] = []): JournalStore 
     put: async (rec) => void data.set(rec.path, { ...rec }),
     delete: async (path) => void data.delete(path),
   };
-}
-
-/** The registry id of a remote vault's file system, or null for any other kind. */
-export function remoteVaultId(fs: VaultFS): string | null {
-  const id = (fs as { vault?: { id?: unknown } }).vault?.id;
-  return fs.kind === 'remote' && typeof id === 'string' && id ? id : null;
 }
 
 const isRecord = (r: unknown): r is JournalRecord => {
