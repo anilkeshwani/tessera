@@ -20,6 +20,11 @@ export interface JournalRecord {
   baseText: string | null;
   /** The vault's stat of that server text, when known. */
   baseStat: FileStat | null;
+  /**
+   * The text of a write that was in flight when the record was made. It may have reached the
+   * server, so server text equal to it counts as the base.
+   */
+  sentText?: string;
   savedAt: number;
 }
 
@@ -66,7 +71,7 @@ export function memoryJournalStore(initial: JournalRecord[] = []): JournalStore 
 
 const isRecord = (r: unknown): r is JournalRecord => {
   const o = r as Partial<JournalRecord> | null;
-  return !!o && typeof o.path === 'string' && !!o.path && typeof o.text === 'string' && (o.baseText === null || typeof o.baseText === 'string') && typeof o.savedAt === 'number';
+  return !!o && typeof o.path === 'string' && !!o.path && typeof o.text === 'string' && (o.baseText === null || typeof o.baseText === 'string') && (o.sentText === undefined || typeof o.sentText === 'string') && typeof o.savedAt === 'number';
 };
 
 export class PendingJournal {
@@ -75,6 +80,7 @@ export class PendingJournal {
   private again = false;
   private offs: (() => void)[] = [];
   private disposed = false;
+  private state: string | undefined;
 
   constructor(
     private app: App,
@@ -96,19 +102,26 @@ export class PendingJournal {
     return this.records.get(path);
   }
 
+  /** The connection state last reported for the vault; undefined before the first report. */
+  get connection(): string | undefined {
+    return this.state;
+  }
+
   /**
    * Stores the latest text of `path`. A later save keeps the base of the record it replaces, so
    * replay still merges against the server text the first offline edit started from; `rebase`
    * is for an editor that has since merged newer server text into its buffer.
    */
-  async put(path: string, text: string, baseText: string | null, opts: { baseStat?: FileStat | null; rebase?: boolean } = {}): Promise<void> {
+  async put(path: string, text: string, baseText: string | null, opts: { baseStat?: FileStat | null; rebase?: boolean; sentText?: string } = {}): Promise<void> {
     const prev = this.records.get(path);
     const keep = prev && !opts.rebase;
+    const sentText = opts.sentText ?? (keep ? prev.sentText : undefined);
     const rec: JournalRecord = {
       path,
       text,
       baseText: keep ? prev.baseText : baseText,
       baseStat: keep ? prev.baseStat : (opts.baseStat ?? null),
+      ...(sentText !== undefined ? { sentText } : {}),
       savedAt: this.now(),
     };
     this.records.set(path, rec);
@@ -200,7 +213,9 @@ export class PendingJournal {
           await vault.modify(path, rec.text, { expect });
           if (rec.baseText !== null) this.app.ui.notice(`"${path}" was deleted or moved on the server while you were offline. Your offline edits re-created it.`, { timeout: 10000 });
         } else if (server !== rec.text) {
-          const merged = rec.baseText === null ? null : merge3(rec.baseText, rec.text, server);
+          // A write that was in flight when the record was made may have landed: its text is then the base.
+          const base = server === rec.sentText ? server : rec.baseText;
+          const merged = base === null ? null : merge3(base, rec.text, server);
           if (merged?.clean) await vault.modify(path, merged.text, { expect });
           else {
             const copy = this.hooks.conflictPath(path, new Date(this.now()), (p) => !!vault.findCaseInsensitive(p));
@@ -223,10 +238,9 @@ export class PendingJournal {
    */
   watch(vaultId: string): void {
     const native = typeof window === 'undefined' ? undefined : window.tesseraNative?.remote;
-    let state: string | undefined;
     const onState = (s: string) => {
-      const was = state;
-      state = s;
+      const was = this.state;
+      this.state = s;
       if (s === 'connected' && was !== 'connected' && !this.disposed) void this.replay();
     };
     if (native) {
