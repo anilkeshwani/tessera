@@ -298,6 +298,9 @@ async function handleAppUrl(raw: string): Promise<void> {
   const link = parseAppLink(raw);
   if (!link) return linkProblem('It is not a link that Tessera understands.');
   if (link.scheme === 'obsidian' && !obsidianLinksAllowed) {
+    // macOS can pick Tessera for the scheme on its own. Without the user's choice the links go back to
+    // the other app that declares it, so the next one reaches Obsidian again.
+    if (app.isPackaged && app.isDefaultProtocolClient('obsidian')) app.removeAsDefaultProtocolClient('obsidian');
     return linkProblem('Tessera follows obsidian:// links from other apps only when "Open Obsidian links in Tessera" is on. The setting is in Settings, under Files.');
   }
   // Read now: the clipboard can change while a window opens or a question waits for an answer.
