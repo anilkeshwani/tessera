@@ -123,6 +123,7 @@ const api: TesseraNative = {
     add: (host, p, name, nodePath) => invoke('remote:add', host, p, name, nodePath),
     status: (id) => invoke('remote:status', id),
     reconnect: (id) => invoke('remote:reconnect', id),
+    allowOfflineCopy: (id) => invoke('remote:allow-offline-copy', id),
     rescan: (id) => invoke('remote:rescan', id),
     onStatus: (cb) => subscribe('tessera:remote-status', cb),
   },

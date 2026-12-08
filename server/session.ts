@@ -151,6 +151,7 @@ export class Session {
   private tempsCleaned = false;
   private strategy: WatchStrategy = defaultStrategy();
   private maxWatches: number | undefined;
+  private rootCheckMs: number | undefined;
   private gitPollMs: number | undefined;
   private gitTimer: NodeJS.Timeout | null = null;
 
@@ -177,6 +178,7 @@ export class Session {
     if (opts.watcher === false) this.useWatcher = false;
     if (opts.watchStrategy === 'recursive' || opts.watchStrategy === 'folders') this.strategy = opts.watchStrategy;
     this.maxWatches = int(opts.maxWatches, 'options.maxWatches');
+    this.rootCheckMs = int(opts.rootCheckMs, 'options.rootCheckMs');
     this.gitPollMs = int(opts.gitPollMs, 'options.gitPollMs');
     if (h.root === null || h.root === undefined) return mine;
     if (typeof h.root !== 'string' || !path.isAbsolute(h.root) || h.root.includes('\0')) throw invalid('the vault root must be an absolute path');
@@ -201,7 +203,37 @@ export class Session {
     return { ...mine, mode: 'vault', root: this.root };
   }
 
+  /**
+   * A request that fails while the vault folder is gone fails with `ENOVAULT`, whatever the operation
+   * reported, so the client never reads the loss of the vault as the loss of one file.
+   */
   async handle(req: IncomingRequest): Promise<Reply> {
+    try {
+      return await this.dispatch(req);
+    } catch (e) {
+      if (this.mode !== 'vault' || !this.root || req.method === Method.ServerInfo || (e as RemoteError)?.code === ErrorCode.ENOVAULT) throw e;
+      if (!(await this.vaultAbsent())) throw e;
+      throw this.vaultGone();
+    }
+  }
+
+  /** True only on a definite answer that the vault folder is not there; a check that fails otherwise says nothing. */
+  private async vaultAbsent(): Promise<boolean> {
+    try {
+      return !(await fs.promises.stat(this.vault())).isDirectory();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return code === 'ENOENT' || code === 'ENOTDIR';
+    }
+  }
+
+  private vaultGone(): RemoteError {
+    // The client turns this error into a missing status of its own; the monitor then sends the real one.
+    void this.monitor?.announce();
+    return new RemoteError(ErrorCode.ENOVAULT, `The vault folder does not exist on the server: ${this.root}`);
+  }
+
+  private async dispatch(req: IncomingRequest): Promise<Reply> {
     if (this.mode === 'browse' && !BROWSE_METHODS.includes(req.method)) throw new RemoteError(ErrorCode.EACCES, `${req.method} needs a vault; this session is in browse mode`);
     const a = req.method === Method.GitCall ? req.args : obj(req.args);
     const args = a as Record<string, unknown>;
@@ -212,18 +244,19 @@ export class Session {
         if (this.mode === 'vault') throw new RemoteError(ErrorCode.EACCES, 'host.listDirs is only available before a vault is opened');
         return { value: await listDirs(args.path) };
       case Method.ListAll:
-        return { value: await ops.listAll(this.vault()) };
+        return { value: await this.withVault(() => ops.listAll(this.vault())) };
       case Method.List:
-        return { value: await ops.list(this.vault(), rel(args.path ?? '')) };
+        return { value: await this.withVault(() => ops.list(this.vault(), rel(args.path ?? ''))) };
       case Method.Stat:
-        return { value: await ops.stat(this.vault(), rel(args.path)) };
+        return { value: await this.withVault(() => ops.stat(this.vault(), rel(args.path))) };
       case Method.ReadText: {
         const r = await ops.readTextWithStat(this.vault(), rel(args.path));
         return { value: { stat: r.stat }, payload: Buffer.from(r.text, 'utf8') };
       }
       case Method.ReadTextMany: {
         if (!Array.isArray(args.paths)) throw invalid('paths must be an array');
-        return { value: await ops.readTextManyWithStat(this.vault(), args.paths.map((p) => rel(p))) };
+        const paths = args.paths.map((p) => rel(p));
+        return { value: await this.withVault(() => ops.readTextManyWithStat(this.vault(), paths)) };
       }
       case Method.ReadStream:
         return this.readStream(args);
@@ -303,6 +336,22 @@ export class Session {
     return this.root;
   }
 
+  /**
+   * Runs an operation that answers "nothing there" for a missing vault folder (an empty listing, a null
+   * stat, null texts) and checks the folder afterward, so the client never takes the loss of the vault
+   * for an empty vault or for deleted notes.
+   */
+  private async withVault<T>(fn: () => Promise<T>): Promise<T> {
+    const out = await fn();
+    await this.presentVault();
+    return out;
+  }
+
+  private async presentVault(): Promise<string> {
+    if (await this.vaultAbsent()) throw this.vaultGone();
+    return this.vault();
+  }
+
   private async info(): Promise<ServerInfo> {
     const git = await findGit().catch(() => null);
     return {
@@ -335,6 +384,7 @@ export class Session {
         watcher: this.useWatcher,
         strategy: this.strategy,
         maxWatches: this.maxWatches,
+        rootCheckMs: this.rootCheckMs,
         log: (msg) => this.d.log(msg),
       });
       this.monitor = m;

@@ -126,6 +126,10 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
     });
   };
 
+  // A dialog outside this screen removed a vault.
+  window.addEventListener('tessera:vaults-changed', refetch);
+  onCleanup(() => window.removeEventListener('tessera:vaults-changed', refetch));
+
   const remove = async (v: VaultInfo) => {
     await props.host.remove(v.id, false);
     await refetch();

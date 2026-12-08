@@ -34,6 +34,8 @@ export interface SessionOptions {
   watchStrategy?: 'recursive' | 'folders';
   /** Cap on folder watches for the `folders` strategy; default 8192. */
   maxWatches?: number;
+  /** Interval of the check that the vault folder itself still exists; default 2000 ms. */
+  rootCheckMs?: number;
   /** Seconds-level poll of the Git dir files that Git changes; default 5000 ms. */
   gitPollMs?: number;
 }
@@ -213,6 +215,8 @@ export type WatchState = 'ok' | 'degraded' | 'failed' | 'off';
 export interface WatchStatusInfo {
   state: WatchState;
   reason?: string;
+  /** The vault folder itself is not on the server: deleted, moved or on a disk that is not mounted. */
+  missing?: boolean;
 }
 
 export interface ServerInfo {
@@ -277,6 +281,8 @@ export const ErrorCode = {
   /** A Git failure; `data` is the `GitErrorInfo`. */
   EGIT: 'EGIT',
   EIO: 'EIO',
+  /** The vault folder itself is not on the server. The client reports it as a lost vault, never as a lost file. */
+  ENOVAULT: 'ENOVAULT',
 } as const;
 
 /** An error that crossed the wire, or a transport failure. `message` starts with the code. */

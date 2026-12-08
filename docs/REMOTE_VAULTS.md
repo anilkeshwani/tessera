@@ -86,7 +86,7 @@ The client pings every 10 s and treats any frame from the server as proof of lif
 
 Read results carry the stat of the open file handle, taken before the read, so a cache keyed on the stat errs toward refetching.
 
-Errors carry Node errno names (`ENOENT`, `EEXIST`, `EACCES`, `EINVAL`, `EISDIR`, `ENOTDIR`) and `ECONFLICT`, `ECANCELED`, `EDISCONNECTED`, `ETIMEDOUT`, `EPROTO`, `ENOSYS`, `EFBIG`, `ENOBUFS`, `ENOTSUP` and `EGIT`. An `EGIT` error's `data` is the `GitErrorInfo` the local Git path produces.
+Errors carry Node errno names (`ENOENT`, `EEXIST`, `EACCES`, `EINVAL`, `EISDIR`, `ENOTDIR`) and `ECONFLICT`, `ECANCELED`, `EDISCONNECTED`, `ETIMEDOUT`, `EPROTO`, `ENOSYS`, `EFBIG`, `ENOBUFS`, `ENOTSUP`, `EGIT` and `ENOVAULT`. An `EGIT` error's `data` is the `GitErrorInfo` the local Git path produces.
 
 ### Writes
 
@@ -109,9 +109,42 @@ The watcher strategy is chosen by `options.watchStrategy` in the hello and defau
 - `recursive` (macOS) is `watchVault` in `electron/watcher.ts`, one recursive `fs.watch`, unchanged from the local vault.
 - `folders` (Linux) never uses a recursive watch, because Node's recursive watch on Linux walks the tree synchronously, takes one inotify watch per file and hidden folder (`.git/objects`) and swallows `ENOSPC`. It opens one non-recursive `fs.watch` on the vault root and on every non-hidden folder found by the snapshot scan (plus `.tessera` for the keybindings file), adds watches for folders that appear (from events and from scans) and closes them when folders go away. A new folder's contents are read at once, because files made inside it before its watch existed raise no event. The cap is `options.maxWatches` (default 8,192) and at most half of `/proc/sys/fs/inotify/max_user_watches` when that file is readable. When the cap is reached, or a watch fails with `ENOSPC` or `EMFILE`, the status is `degraded` with the reason and the scans cover the unwatched folders; it returns to `ok` when every folder is watched again.
 
+On `recursive`, a folder moved into the vault arrives as one event, so the monitor reads its contents at once, as `folders` does for a new folder.
+
 With the watcher disabled, or when `fs.watch` fails on `recursive`, the status is `degraded` or `failed` with the reason and changes still arrive through the scans.
 
 Git change events (`git.watch`) on the `folders` strategy do not watch `.git` recursively. `GitService` in `poll` mode watches the Git directory and `refs/heads` non-recursively and stats `HEAD`, `index`, `packed-refs`, `FETCH_HEAD` and `ORIG_HEAD` every 5 s (`options.gitPollMs`). The server also sends a debounced Git change after vault file events, since edits change `git status`.
+
+## A missing vault folder
+
+The vault folder itself can go away while a vault is registered or open: someone deletes or moves it, or its disk is not mounted. The server then answers, so this is a definite state and never a connection failure. Tessera reports it as its own state, keeps the copy on the user's computer and never makes the folder again.
+
+### On the server
+
+A watch on a folder says little when that folder is deleted or moved: on Linux the event carries the folder's own name and the watch stays open on the moved inode. The monitor therefore checks the vault folder itself every 2 s (`options.rootCheckMs`) and around every round of work, by `stat` and by device and inode. A scan, a batch of watch events and the reading of a new folder each check the folder again after their listing and stats and before they send anything, because paths stop resolving the moment the folder leaves and would otherwise be reported as deleted. Only `ENOENT` and `ENOTDIR` count as missing; any other error of the check is logged and changes nothing.
+
+- When the folder is not there, the monitor closes its watches and sends the watch status `{ state: 'failed', missing: true, reason }`. It sends no delete events and keeps its snapshot.
+- When the folder is back, or another folder has taken its path, the monitor makes its watches again, sends the status `ok` and scans. The scan reports the differences from the snapshot, so a folder that returns unchanged sends nothing and a different folder sends deletes and creates.
+- Every request that fails while the folder is gone fails with `ENOVAULT`, whatever the operation reported. `fs.listAll`, `fs.list`, `fs.stat` and `fs.readTextMany` answer "nothing there" for a missing folder (an empty listing, a null), so the server checks the folder after each of them and fails the request the same way. After such a failure the monitor sends its status again, so the client's view follows the server's. No operation creates the vault folder: paths resolve through its `realpath`, which fails.
+
+### In the app
+
+`RemoteConnection.call` turns `ENOVAULT` into `EDISCONNECTED` and raises the `missing` watch status at once, so every caller takes its offline path: reads come from the cache, a cached note is never dropped for a read that failed, note saves go to the journal and settings writes queue. A start that fails because the folder is missing is a `RemoteStartError` of kind `vault` with `code` `ENOENT` or `ENOTDIR`, and it is not retried on a timer.
+
+`RemoteVaults` (`electron/remote/manager.ts`) treats both cases as one state. `status()` reports `state: 'failed'` with the error kind `vault-missing`. A window that holds no listing of the vault yet is opening it, and its `listAll` rejects with the JSON `{ kind: 'vault-missing', message, offlineCopy }` until `allowOfflineCopy(id)` was called for the vault. Windows that already show the vault keep their copy. The choice lasts until the folder is back, the vault is removed or the app quits. When the `missing` status clears, the manager sends queued settings writes and lists the vault again, as after a reconnect, and the renderer replays its journal because the state is `connected` again.
+
+The renderer (`src/features/remote/MissingFolderDialog.tsx`) shows this in two places:
+
+- Opening such a vault shows the dialog "Folder not found" with **Open offline copy**, **Remove from list** and **Cancel**. Removing asks first when there is an offline copy, because removal deletes it with any unsaved changes. Without an offline copy only removal is offered.
+- A vault that loses its folder while open gets the dialog at once, with **Keep working offline**, **Try again** and **Close vault**. The status bar item and its panel read "Folder missing". The dialog closes by itself when the folder is back, and a notice says so.
+
+**Reconnect** in the status panel and returning to the window (at most every 10 s) look for the folder again: a failed start is retried, and a live server is asked for a scan and then for its status.
+
+Known gaps:
+
+- A disk that is unmounted and leaves an empty mount point looks like an emptied vault, because the folder is still there. The server then reports every file as deleted.
+- `rm -rf` of the vault folder deletes the files before the folder, so files that went while the folder still existed are reported as deleted, which they are.
+- When a different folder takes the path, the changes that waited on the user's computer are saved into it: queued settings writes are sent, and journaled notes that are not in it are created there.
 
 ## File name normalization
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildApp, launch, tempDir, waitForWorkspace, type Launched } from './electron_harness';
 
@@ -197,4 +197,103 @@ test('after a restart the vault is listed as Remote and opens again', async () =
   await page.waitForSelector('.ws-root', { timeout: 60_000 });
   await expect(row(page, 'Alpha.md')).toBeVisible({ timeout: 30_000 });
   await openNote(page, 'Alpha.md', 'Typed in the remote vault.');
+});
+
+test('folders made, moved and deleted on the server show in the explorer at once', async () => {
+  const { page } = ctx;
+  mkdirSync(join(vault, 'Later/Deep'), { recursive: true });
+  writeFileSync(join(vault, 'Later/Deep/Inside.md'), '# Inside\n');
+  await expect(row(page, 'Later')).toBeVisible({ timeout: 15_000 });
+  await row(page, 'Later').click();
+  await expect(row(page, 'Later/Deep')).toBeVisible({ timeout: 15_000 });
+  await row(page, 'Later/Deep').click();
+  await expect(row(page, 'Later/Deep/Inside.md')).toBeVisible({ timeout: 15_000 });
+
+  // A folder moved with its contents: the old rows go and the new ones hold the same notes.
+  renameSync(join(vault, 'Later'), join(vault, 'Moved'));
+  await expect(row(page, 'Later')).toHaveCount(0, { timeout: 15_000 });
+  await expect(row(page, 'Moved')).toBeVisible({ timeout: 15_000 });
+  await row(page, 'Moved').click();
+  await expect(row(page, 'Moved/Deep')).toBeVisible({ timeout: 15_000 });
+  await row(page, 'Moved/Deep').click();
+  await expect(row(page, 'Moved/Deep/Inside.md')).toBeVisible({ timeout: 15_000 });
+
+  rmSync(join(vault, 'Moved'), { recursive: true });
+  await expect(row(page, 'Moved')).toHaveCount(0, { timeout: 15_000 });
+  await expect(row(page, 'Moved/Deep/Inside.md')).toHaveCount(0);
+  await expect(row(page, 'Alpha.md')).toBeVisible();
+});
+
+const away = () => `${vault}-away`;
+const inVaultDialog = (page: Page) => page.getByTestId('remote-missing-open-vault');
+const atOpenDialog = (page: Page) => page.getByTestId('remote-missing-open');
+
+test('says so at once when the vault folder goes missing, keeps an edit and saves it when the folder is back', async () => {
+  const { page } = ctx;
+  await openNote(page, 'Beta.md', 'Written while offline.');
+  renameSync(vault, away());
+  await expect(inVaultDialog(page)).toBeVisible({ timeout: 15_000 });
+  await expect(inVaultDialog(page)).toContainText(`The vault folder ${vault} is no longer on ${HOST}.`);
+  await page.getByTestId('remote-missing-keep').click();
+  await expect(inVaultDialog(page)).toBeHidden();
+  await expect(statusItem(page).locator('.rv-dot')).toHaveClass(/is-failed/);
+  await withPanel(page, async (panel) => {
+    await expect(panel).toContainText('Folder missing');
+    await expect(panel).toContainText(`The vault folder is not on ${HOST}`);
+  });
+  // The explorer keeps the copy, and an edit waits on this computer.
+  await expect(row(page, 'Alpha.md')).toBeVisible();
+  await typeAtEnd(page, 'Written while the folder was away.');
+  await expect(statusItem(page).locator('.rv-status-pending')).toHaveText(/^\d+ changes? waiting$/, { timeout: 15_000 });
+  await page.waitForTimeout(2500);
+  expect(existsSync(vault), 'a save never makes the folder again').toBe(false);
+
+  writeFileSync(join(away(), 'While away.md'), '# While away\n');
+  renameSync(away(), vault);
+  await expect(statusItem(page).locator('.rv-dot')).toHaveClass(/is-connected/, { timeout: 30_000 });
+  await expect(page.locator('body')).toContainText(`The vault folder on ${HOST} is available again.`);
+  await expect(row(page, 'While away.md')).toBeVisible({ timeout: 15_000 });
+  const text = await eventually(() => onDisk('Beta.md'), (t) => t.includes('Written while the folder was away.'));
+  expect(text).toContain('Written while the folder was away.');
+  await expect(statusItem(page).locator('.rv-status-pending')).toHaveCount(0, { timeout: 15_000 });
+});
+
+test('a vault whose folder is gone opens its offline copy only when asked', async () => {
+  await ctx.app.close();
+  renameSync(vault, away());
+  ctx = await launch({ userData, env });
+  const { page } = ctx;
+  // The app tries the last vault, the server says the folder is not there, and nothing opens.
+  await expect(atOpenDialog(page)).toBeVisible({ timeout: 60_000 });
+  await expect(atOpenDialog(page)).toContainText(`The folder of "${NAME}" is not at ${HOST}:${vault}.`);
+  await expect(page.locator('.ws-root')).toHaveCount(0);
+  expect(existsSync(vault)).toBe(false);
+
+  await page.getByTestId('remote-missing-open-copy').click();
+  await waitForWorkspace(page);
+  await expect(row(page, 'Alpha.md')).toBeVisible({ timeout: 30_000 });
+  await openNote(page, 'Alpha.md', 'Typed in the remote vault.');
+  await expect(inVaultDialog(page)).toHaveCount(0);
+  await withPanel(page, async (panel) => {
+    await expect(panel).toContainText('Folder missing');
+  });
+});
+
+test('a vault whose folder is gone can be removed from the list with its offline copy', async () => {
+  await ctx.app.close();
+  ctx = await launch({ userData, env });
+  const { page } = ctx;
+  await expect(atOpenDialog(page)).toBeVisible({ timeout: 60_000 });
+  expect(readdirSync(join(userData, 'remote-cache')).length).toBe(1);
+  await page.getByTestId('remote-missing-remove').click();
+  const confirm = page.getByRole('dialog', { name: `Remove "${NAME}" from the list?` });
+  await expect(confirm).toContainText('The offline copy on this computer is deleted');
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(atOpenDialog(page)).toBeHidden();
+  await expect(page.locator('.start')).toBeVisible();
+  await expect(page.locator('.start-vault', { hasText: NAME })).toHaveCount(0);
+  expect(readdirSync(join(userData, 'remote-cache'))).toEqual([]);
+  // Nothing on the server was touched.
+  expect(readFileSync(join(away(), 'Alpha.md'), 'utf8')).toContain('Typed in the remote vault.');
+  expect(existsSync(vault)).toBe(false);
 });

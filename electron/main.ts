@@ -502,6 +502,7 @@ function registerIpc(): void {
   });
   handle('remote:status', (_e, id: string) => remotes.status(remoteVaultOf(id)));
   handle('remote:reconnect', (_e, id: string) => remotes.reconnectNow(remoteVaultOf(id)));
+  handle('remote:allow-offline-copy', (_e, id: string) => remotes.allowOfflineCopy(remoteVaultOf(id)));
   handle('remote:rescan', (e, id: string) => remotes.rescan(e.sender.id, remoteVaultOf(id)));
 }
 
