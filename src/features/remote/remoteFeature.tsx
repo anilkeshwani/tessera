@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import { pendingChanges } from '@/core/remote/pendingCount';
 import type { TesseraNative } from '@/platform/tesseraNative';
 import { createFocusRescan } from './focusRescan';
 import { createRemoteStatusStore } from './remoteStatusStore';
@@ -23,7 +24,7 @@ export function setupRemoteVault(app: App, remote: NonNullable<TesseraNative['re
     app.ui.modal({
       title: 'Remote vault',
       class: 'rv-panel-modal',
-      content: () => <RemoteStatusPanel location={location} store={store} reconnect={() => remote.reconnect(vaultId)} rescan={() => remote.rescan(vaultId)} notify={(m) => app.ui.notice(m, { kind: 'error' })} />,
+      content: () => <RemoteStatusPanel location={location} store={store} notesPending={pendingChanges(app)} reconnect={() => remote.reconnect(vaultId)} rescan={() => remote.rescan(vaultId)} notify={(m) => app.ui.notice(m, { kind: 'error' })} />,
     });
   const offItem = app.workspace.registerStatusBarItem({ id: 'remote:status', order: 2, component: () => <RemoteStatusItem app={app} host={location.host} store={store} onOpen={showPanel} /> });
 

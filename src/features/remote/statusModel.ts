@@ -23,16 +23,26 @@ export function pendingLabel(n: number): string {
   return n > 0 ? `${n} ${n === 1 ? 'change' : 'changes'} waiting` : '';
 }
 
-/** `status` is null before the first answer; the item then reads as connecting. */
-export function statusView(host: string, status: RemoteVaultStatus | null): StatusView {
+/**
+ * `status` is null before the first answer; the item then reads as connecting. `notesPending` counts the
+ * renderer's offline journal; `status.pending` counts the settings writes main holds.
+ */
+export function statusView(host: string, status: RemoteVaultStatus | null, notesPending = 0): StatusView {
   const state = status?.state ?? 'connecting';
-  const waiting = pendingLabel(status?.pending ?? 0);
+  const waiting = pendingLabel((status?.pending ?? 0) + notesPending);
   return {
     state,
     stateLabel: STATE_LABEL[state],
     pendingLabel: waiting,
     summary: `${host}: ${STATE_LABEL[state].toLowerCase()}${waiting ? `, ${waiting}` : ''}`,
   };
+}
+
+/** The panel's breakdown of waiting changes: both counts when either is non-zero, else nothing. */
+export function pendingLines(status: RemoteVaultStatus | null, notesPending: number): string[] {
+  const settings = status?.pending ?? 0;
+  if (!settings && !notesPending) return [];
+  return [`Notes waiting to save: ${notesPending}`, `Settings waiting to save: ${settings}`];
 }
 
 /** The sentence for the panel when the connection has an error, else null. */

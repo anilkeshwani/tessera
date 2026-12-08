@@ -1,11 +1,11 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, For, Show, type Accessor } from 'solid-js';
 import type { RemoteLocationInfo } from './remoteFeature';
 import type { RemoteStatusStore } from './remoteStatusStore';
-import { serverVersions, statusErrorSentence, statusView, watchNote } from './statusModel';
+import { pendingLines, serverVersions, statusErrorSentence, statusView, watchNote } from './statusModel';
 import { Button } from '@/ui/primitives/controls';
 import './remote.css';
 
-export function RemoteStatusPanel(props: { location: RemoteLocationInfo; store: RemoteStatusStore; reconnect: () => Promise<void>; rescan: () => Promise<void>; notify: (message: string) => void }) {
+export function RemoteStatusPanel(props: { location: RemoteLocationInfo; store: RemoteStatusStore; notesPending: Accessor<number>; reconnect: () => Promise<void>; rescan: () => Promise<void>; notify: (message: string) => void }) {
   const status = props.store.status;
   const view = () => statusView(props.location.host, status());
   const [busy, setBusy] = createSignal<'reconnect' | 'rescan' | null>(null);
@@ -33,9 +33,7 @@ export function RemoteStatusPanel(props: { location: RemoteLocationInfo; store: 
             <span class={`rv-dot is-${view().state}`} aria-hidden="true" />
             {view().stateLabel}
           </span>
-          <Show when={view().pendingLabel}>
-            <span>{`, ${view().pendingLabel}`}</span>
-          </Show>
+          <For each={pendingLines(status(), props.notesPending())}>{(line) => <span class="rv-pending-line">{line}</span>}</For>
         </dd>
         <For each={serverVersions(status())}>
           {(v) => (

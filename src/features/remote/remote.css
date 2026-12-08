@@ -251,6 +251,10 @@
   align-items: center;
   gap: var(--space-1-5);
 }
+.rv-pending-line {
+  display: block;
+  color: var(--text-muted);
+}
 .rv-warn {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-m);

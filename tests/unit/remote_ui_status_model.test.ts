@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteVaultStatus } from '../../src/platform/tesseraNative';
-import { pendingLabel, serverVersions, statusErrorSentence, statusView, watchNote } from '../../src/features/remote/statusModel';
+import { pendingLabel, pendingLines, serverVersions, statusErrorSentence, statusView, watchNote } from '../../src/features/remote/statusModel';
 
 const base: RemoteVaultStatus = { state: 'connected', pending: 0, stderr: [] };
 
@@ -25,6 +25,19 @@ describe('remote status view', () => {
   it('puts the state and the waiting count in the summary', () => {
     expect(statusView('box', { ...base, state: 'offline', pending: 2 }).summary).toBe('box: offline, reconnecting, 2 changes waiting');
     expect(statusView('box', base).summary).toBe('box: connected');
+  });
+
+  it('adds the journaled notes to the settings writes in the item', () => {
+    expect(statusView('box', { ...base, pending: 1 }, 2).pendingLabel).toBe('3 changes waiting');
+    expect(statusView('box', base, 1)).toMatchObject({ pendingLabel: '1 change waiting', summary: 'box: connected, 1 change waiting' });
+    expect(statusView('box', null, 1).pendingLabel).toBe('1 change waiting');
+  });
+
+  it('lists notes and settings on separate lines when either waits', () => {
+    expect(pendingLines(base, 0)).toEqual([]);
+    expect(pendingLines(null, 0)).toEqual([]);
+    expect(pendingLines(base, 2)).toEqual(['Notes waiting to save: 2', 'Settings waiting to save: 0']);
+    expect(pendingLines({ ...base, pending: 1 }, 0)).toEqual(['Notes waiting to save: 0', 'Settings waiting to save: 1']);
   });
 });
 
