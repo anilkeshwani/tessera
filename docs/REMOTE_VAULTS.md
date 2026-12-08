@@ -10,22 +10,23 @@ This document covers the transport layer in `electron/remote/` and the server in
 - The host key already in `known_hosts`. Tessera never changes `StrictHostKeyChecking`.
 - Node 20 or newer, found in this order: the explicit path the user gave (`nodePath`), `$HOME/.local/share/mise/shims/node`, then `node` on the login shell's `PATH`. The first one whose major version is 20 or more wins.
 - A POSIX `sh`, `head -c`, `mkdir`, `mv` and either `sha256sum` or `shasum -a 256`. `head -c` is outside POSIX but present in GNU coreutils, BusyBox and the BSDs.
-- Git 2.31 or newer for Git features (`GitService` uses `rev-parse --path-format=absolute`). Without Git, file access still works and `repoInfo` reports `gitAvailable: false`.
+- Git 2.31 or newer for Git features (`GitService` uses `rev-parse --path-format=absolute`). `GitService` checks the version once, when it finds Git. Without Git, or with a Git older than 2.31, file access still works, `repoInfo` reports `gitAvailable: false` (with `gitVersion` set for an old Git) and Git calls fail with `NO_GIT` and a message that names the required version.
+- Any login shell: the bootstrap contains no `!`, so csh and tcsh pass it through (they expand history even inside single quotes), and it is one line because csh refuses newlines inside quotes.
 
 ## Installation and state
 
 The client never copies files with `scp`. Each connection runs one `ssh` command whose remote command is a one-line `sh` bootstrap (`buildBootstrapScript` in `electron/remote/bootstrap.ts`). The bootstrap:
 
-1. Resolves the state folder, `${XDG_STATE_HOME:-$HOME/.local/state}/tessera-server`, created with mode 0700.
+1. Resolves the state folder, `${XDG_STATE_HOME:-$HOME/.local/state}/tessera-server`.
 2. Finds Node as described above. If none qualifies it prints `TESSERA-ERR node-missing` or `TESSERA-ERR node-too-old v18.19.1` and exits with status 3.
-3. If `<state>/<sha256>/tessera-server.mjs` is missing, prints `TESSERA-NEED <sha256> <size>`, reads exactly `<size>` bytes from stdin into `<state>/.upload.<pid>`, checks the SHA-256 and renames the file into place. A wrong hash prints `TESSERA-ERR bad-hash <hash>`, deletes the temporary file and exits with status 4.
+3. If `<state>/<sha256>/tessera-server.mjs` is missing, runs the install in a subshell with `umask 077`: `mkdir -m 700 -p` and `chmod 700` make the state folder private (also when it already existed with a wider mode), then it prints `TESSERA-NEED <sha256> <size>`, reads exactly `<size>` bytes from stdin into `<state>/.upload.<pid>`, checks the SHA-256 and renames the file into place. A wrong hash prints `TESSERA-ERR bad-hash <hash>`, deletes the temporary file and exits with status 4. The client sends the bundle for the first `NEED` only; a second `NEED` fails the start. The subshell keeps `umask 077` away from the server, which runs with the login umask, so the notes it creates get the modes the user expects.
 4. Touches the version folder, prints `TESSERA-EXEC` and `exec`s Node on the bundle.
 
 Shell startup files can print text before any of this. Every bootstrap line starts with `TESSERA-` and is printed after a newline, and the client discards everything before the `TESSERA-EXEC` line. It sends nothing on stdin until it has read either `NEED` or `EXEC`.
 
 The bundle is `dist-electron/tessera-server.mjs`, built by `scripts/build_electron_main.mjs` with esbuild for `node20` as one ESM file (about 120 KB). `electron-builder.yml` lists it under `asarUnpack`, so in a packaged app it is a plain file at `app.asar.unpacked/dist-electron/tessera-server.mjs`; `defaultBundlePath(__dirname)` returns that path from Electron main. The client hashes the file at run time, so every build installs into its own folder and two app versions can share a host.
 
-The server keeps nothing else: a log at `<state>/server.log`, truncated when it would pass 1 MB, and the version folders. At start-up it deletes version folders (names of 64 hex characters) whose modification time is more than 30 days old, never its own.
+The server keeps nothing else: a log at `<state>/server.log` and the version folders. The log is opened for appending; when a line would take it past 1 MB the server reopens it for writing, which empties it, and appends from the start. At start-up it deletes version folders (names of 64 hex characters) whose modification time is more than 30 days old, never its own. In vault mode it also removes upload temporaries (`.<name>.tessera-tmp-<8 hex>`) older than one hour that a killed server left in non-hidden vault folders, once per session, never following symlinks and never touching other files.
 
 The server is a child of the SSH session. It exits when stdin closes, on SIGHUP or SIGTERM, and after 120 s without any frame from the client. On exit it sends SIGTERM to running `git` children and SIGKILL after 5 s. There is no detached daemon, listening socket or port forward: the server holds no warm state worth keeping, because indexes live in the app, and detached servers are what leaves orphaned server processes behind in other remote-editing tools.
 
@@ -50,7 +51,7 @@ A reader that sees a length above the limit, an unknown type, bad header JSON or
 | 1 | request | client | `{ m, a? , j?, s? }` method, args, args-in-payload flag, streamed body size |
 | 2 | response | server | `{ v?, j?, s? }` value, value-in-payload flag, stream follows |
 | 3 | error | either | `{ code, message, data? }` |
-| 4 | event | server | `{ v }`: `{ events }`, `{ git: "changed" }` or `{ watch }` |
+| 4 | event | server | `{ v }`: `{ events }`, `{ git: "changed" }`, `{ watch }` or `{ resync: true }` (an event was dropped; the client lists the vault again, as after a reconnect) |
 | 5 | stream chunk | either | none; an empty payload ends the stream |
 | 6 | cancel | client | none |
 | 7 | credit | either | `{ n }` bytes consumed |
@@ -59,9 +60,9 @@ A reader that sees a length above the limit, an unknown type, bad header JSON or
 
 The first frame each way is a ping carrying a hello: `{ protocol, minProtocol, appVersion, bundleHash, features }`, plus `root` and `options` from the client and `mode`, the real `root` and `node` from the server. Versions are compatible when the ranges `minProtocol..protocol` overlap. A server that cannot open the root answers with an error frame and exits.
 
-JSON values over 32 KiB travel in the payload. Payloads over 1 MiB, and replies a handler gives as an async iterable, travel as streams of chunks of at most 256 KiB. Each stream starts with 1 MiB of credit and the receiver grants more as its consumer takes chunks. A sender keeps at most 8 MiB uncredited across all its streams, and data chunks also wait for the output pipe to drain, so control frames such as pings, credits and cancels never queue behind more than one chunk.
+JSON values over 32 KiB travel in the payload. Request bodies over 1 MiB, response payloads over 1 MiB and replies a handler gives as an async iterable travel as streams of chunks of at most 256 KiB (the response header carries `s`). Events never stream: an event payload over 1 MiB is refused by `Peer.event()` with `EFBIG`, which the server logs, and the file monitor batches `events` messages by encoded size (256 KiB) as well as by count, so a normal batch stays far below the limit. Each stream starts with 1 MiB of credit and the receiver grants more as its consumer takes chunks. A sender keeps at most 8 MiB uncredited across all its streams, and data chunks also wait for the output pipe to drain, so control frames such as pings, credits and cancels never queue behind more than one chunk.
 
-The client pings every 10 s and treats any frame from the server as proof of life; after 30 s of silence it closes the connection.
+The client pings every 10 s and treats any frame from the server as proof of life; after 30 s of silence it closes the connection. A response, error or chunk the client did not ask for (a second response for one request, a chunk after the stream's end chunk, a response for an unknown id) is a protocol error and closes the connection; one late answer to a call the client itself gave up on is expected and ignored.
 
 ### Methods
 
@@ -80,12 +81,12 @@ The client pings every 10 s and treats any frame from the server as proof of lif
 | `fs.rename` | `{ from, to }` | |
 | `fs.rescan` | | resolves after a full scan's events were sent |
 | `watch.start`, `watch.stop` | | watch status |
-| `git.call` | `{ method, args }` | the `NativeGit` method's result |
+| `git.call` | `{ method, args }` | the `NativeGit` method's result; `worktreeAdd`, `worktreeRemove`, `worktreePrune` and `worktreeRepair` fail with `ENOTSUP` |
 | `git.watch`, `git.unwatch` | | |
 
 Read results carry the stat of the open file handle, taken before the read, so a cache keyed on the stat errs toward refetching.
 
-Errors carry Node errno names (`ENOENT`, `EEXIST`, `EACCES`, `EINVAL`, `EISDIR`, `ENOTDIR`) and `ECONFLICT`, `ECANCELED`, `EDISCONNECTED`, `ETIMEDOUT`, `EPROTO`, `ENOSYS`, `EFBIG`, `ENOBUFS` and `EGIT`. An `EGIT` error's `data` is the `GitErrorInfo` the local Git path produces.
+Errors carry Node errno names (`ENOENT`, `EEXIST`, `EACCES`, `EINVAL`, `EISDIR`, `ENOTDIR`) and `ECONFLICT`, `ECANCELED`, `EDISCONNECTED`, `ETIMEDOUT`, `EPROTO`, `ENOSYS`, `EFBIG`, `ENOBUFS`, `ENOTSUP` and `EGIT`. An `EGIT` error's `data` is the `GitErrorInfo` the local Git path produces.
 
 ### Writes
 
@@ -101,14 +102,24 @@ A write keeps the target's permission bits, without setuid, setgid or sticky. A 
 
 ### Watching
 
-`watch.start` starts a `VaultMonitor` (`server/monitor.ts`): a snapshot of every path's type, mtime and size, seeded from `listAll`. `watchVault` is the fast path. A full scan every 30 s (`options.reconcileMs` in the hello), once whenever the watcher reports an error, and on each `fs.rescan` catches what the watcher dropped. Both sources compare against the snapshot before emitting, so one change gives one event. When `fs.watch` cannot start or fails, as with `ENOSPC` at the Linux inotify limit, the status is `degraded` with the reason and changes still arrive through the scans.
+`watch.start` starts a `VaultMonitor` (`server/monitor.ts`): a snapshot of every path's type, mtime and size, seeded from `listAll`. A watcher is the fast path; a full scan every 30 s (`options.reconcileMs` in the hello), once whenever the watcher reports a problem, and on each `fs.rescan` catches what it dropped or could not watch. Both sources compare against the snapshot before emitting, so one change gives one event. A change enters the snapshot only after its event was sent, so a failed send is reported again by the next scan. At most one scan runs and one waits; a timer tick skips while a scan runs.
+
+The watcher strategy is chosen by `options.watchStrategy` in the hello and defaults by platform:
+
+- `recursive` (macOS) is `watchVault` in `electron/watcher.ts`, one recursive `fs.watch`, unchanged from the local vault.
+- `folders` (Linux) never uses a recursive watch, because Node's recursive watch on Linux walks the tree synchronously, takes one inotify watch per file and hidden folder (`.git/objects`) and swallows `ENOSPC`. It opens one non-recursive `fs.watch` on the vault root and on every non-hidden folder found by the snapshot scan (plus `.tessera` for the keybindings file), adds watches for folders that appear (from events and from scans) and closes them when folders go away. A new folder's contents are read at once, because files made inside it before its watch existed raise no event. The cap is `options.maxWatches` (default 8,192) and at most half of `/proc/sys/fs/inotify/max_user_watches` when that file is readable. When the cap is reached, or a watch fails with `ENOSPC` or `EMFILE`, the status is `degraded` with the reason and the scans cover the unwatched folders; it returns to `ok` when every folder is watched again.
+
+With the watcher disabled, or when `fs.watch` fails on `recursive`, the status is `degraded` or `failed` with the reason and changes still arrive through the scans.
+
+Git change events (`git.watch`) on the `folders` strategy do not watch `.git` recursively. `GitService` in `poll` mode watches the Git directory and `refs/heads` non-recursively and stats `HEAD`, `index`, `packed-refs`, `FETCH_HEAD` and `ORIG_HEAD` every 5 s (`options.gitPollMs`). The server also sends a debounced Git change after vault file events, since edits change `git status`.
 
 ## Security model
 
 The client treats the remote as untrusted.
 
 - The server may only send responses, errors, stream chunks, credits, pongs and events. A request, cancel or ping frame from the server closes the connection, and the client ignores and logs events of unknown kinds. No message makes the client run a command, open a URL or touch a local path.
-- Every collected response has a size limit chosen by the call: 4 MiB by default, 64 MiB for `fs.listAll`, `fs.list`, `fs.readText` and `fs.readTextMany`, 64 MiB for Git and 256 MiB for `readBinary`. The client holds at most 320 MiB in responses being collected at once. Going over either limit fails that one request with `EFBIG` or `ENOBUFS` and cancels its stream; the connection stays up. `readStream` is never collected. Files over 256 MiB are read with `readStream`, as the `vault://` handler does.
+- Every collected response has a size limit chosen by the call: 4 MiB by default, 64 MiB for `fs.listAll`, `fs.list`, `fs.readText` and `fs.readTextMany`, 64 MiB for Git and 256 MiB for `readBinary`. The client holds at most 320 MiB in responses being collected at once, and releases what a collect holds when the connection closes. Going over either limit fails that one request with `EFBIG` or `ENOBUFS` and cancels its stream; the connection stays up. `readStream` is never collected. Files over 256 MiB are read with `readStream`, as the `vault://` handler does.
+- A received stream that its consumer takes no chunk from for 60 s (`streamIdleMs`) is canceled and its iterator throws `ETIMEDOUT`, so an abandoned stream cannot hold its share of the 8 MiB in-flight cap. A call that streams its response has no call timeout; any other call fails with `ETIMEDOUT` after 120 s (`requestTimeoutMs`, or `timeoutMs` per call), and the client sends a cancel. Network Git calls (`fetch`, `pull`, `push`) wait 150 s, `fs.write` and `readBinary` 600 s, and `rescan` 120 s.
 - The frame limit and inflate cap bound a single frame, and a peer that sends more than its credit or more than 8 MiB uncredited is disconnected.
 
 The server confines the client to the vault root.
@@ -116,7 +127,8 @@ The server confines the client to the vault root.
 - Paths are relative to the root fixed in the hello. Absolute paths are refused, `resolveInside` rejects `..` escapes and NUL bytes, and `resolveReal` refuses symlinks that lead outside the root.
 - `host.listDirs` works only in browse mode, before a root is set, and returns folder names only.
 - Request bodies collected into memory are capped at 16 MiB and writes at 256 MiB; a write body streams to the temporary file.
-- `git.call` accepts only the `NativeGit` method names. `worktreeAdd` and `worktreeRemove` take absolute paths by contract and validate them in `GitService`.
+- `git.call` accepts only `NativeGit` method names (not `onChange`). The worktree write methods (`worktreeAdd`, `worktreeRemove`, `worktreePrune`, `worktreeRepair`) are refused with `ENOTSUP`, because a path argument would create or delete a checkout anywhere the SSH user can write; the read-only `worktrees` list works.
+- The server lists and opens only regular files and folders. A FIFO, socket or device in the vault is not listed, and a read refuses it with `EINVAL` before opening it, which would block. Temporary files for writes are created with the `wx` flag; a target name that would make the temporary name pass 255 bytes gets a short `.t.tessera-tmp-<8 hex>` name instead. A rename onto an existing name succeeds only when source and destination are the same file (same `dev` and `ino`, as in a case-only rename on a case-insensitive volume); otherwise it fails with `EEXIST`.
 
 The server runs as the SSH user, so confinement guards against client bugs and hostile vault content, such as a symlink to `~/.ssh`, not against the user. The `ssh` command puts `--` before the host, the host must match `[A-Za-z0-9._@:[\]-]` and must not start with `-`, the node path must be absolute and match `[A-Za-z0-9._/+-]`, the hash must be 64 hex characters, and the vault root travels only in the hello, never in the command line.
 
@@ -143,21 +155,22 @@ await conn.write('Inbox.md', text + '\n- new item', { ifMatch: { ...stat, hash: 
 const status = await conn.git('status');
 ```
 
-Constructor options: `host`, `root` (null for browse mode), `bundlePath`, `appVersion`, and optionally `nodePath`, `sshPath`, `spawn` (replaces `ssh` in tests), `pingIntervalMs`, `deadAfterMs`, `backoffMs`, `connectTimeoutMs`, `session` (`{ reconcileMs, watcher }`) and `log`.
+Constructor options: `host`, `root` (null for browse mode), `bundlePath`, `appVersion`, and optionally `nodePath`, `sshPath`, `spawn` (replaces `ssh` in tests), `pingIntervalMs`, `deadAfterMs`, `backoffMs`, `connectTimeoutMs`, `stableAfterMs`, `requestTimeoutMs`, `streamIdleMs`, `session` (`{ reconcileMs, watcher, watchStrategy, maxWatches, gitPollMs }`) and `log`.
 
 | Member | Purpose |
 | --- | --- |
 | `state` | `connecting`, `connected`, `offline` or `failed` |
-| `lastError`, `serverHello`, `stderrLines()` | the last start error, the server's hello and the last 50 stderr lines |
-| `open()` | first connection; on failure the state is `failed` and the promise rejects with `RemoteStartError` |
-| `reconnectNow()` | retries at once when down, pings at once when up; call it on wake and network changes |
-| `close()` | ends the session for good |
+| `lastError`, `serverHello`, `stderrLines()` | the last start error, the server's hello and the last 50 stderr lines (each cut at 4 KiB, 32 KiB in total) |
+| `open()` | first connection; on failure the state is `failed`, the promise rejects with `RemoteStartError` and nothing retries on its own; a second call while connecting joins the first |
+| `reconnectNow()` | retries at once when down, pings at once when up, does nothing while an attempt is running; call it on wake and network changes |
+| `ping()` | milliseconds one ping took |
+| `close()` | ends the session for good and ends every `ssh` it started, including one still connecting |
 | `onState`, `onReconnected`, `onFsEvents`, `onGitChange`, `onWatchStatus` | subscriptions; each returns an unsubscribe function |
 | `call(method, args, { payload, signal, timeoutMs, stream, maxBytes })` | any method |
 | `serverInfo`, `listDirs`, `listAll`, `list`, `stat`, `readText`, `readTextMany`, `readBinary`, `readStream`, `write`, `mkdir`, `rename`, `remove`, `rescan` | typed helpers |
 | `git(method, args, { signal })` | one `NativeGit` method without the vault id |
 
-Calls made while not connected reject at once with `EDISCONNECTED`. After a lost connection the client stays `offline` and retries after 1, 2, 4, 8 and then every 15 s until `close()`. Subscriptions made before `open()` start when it connects. A successful retry restarts the file and Git watches, waits until the server has seeded its snapshot, then fires `onReconnected`; the caller lists the vault again and replays pending writes with `ifMatch`. A Git subscription on a folder without a repository starts its watch after a later `init` or other Git call finds one. A server whose protocol range does not overlap the client's makes the client reinstall the bundle once and then fail with kind `protocol`.
+Calls made while not connected reject at once with `EDISCONNECTED`. After a lost connection the client stays `offline` and retries after 1, 2, 4, 8 and then every 15 s until `close()`. The backoff starts over only after a connection has stayed up for 30 s (`stableAfterMs`), so a server that dies right after its hello keeps backing off. `onReconnected` fires after a reconnect that follows a connection that had been up, never for the first `open()`, and also when the server reports `{ resync: true }`. Subscriptions made before `open()` start when it connects. A successful retry restarts the file and Git watches, waits until the server has seeded its snapshot, then fires `onReconnected`; the caller lists the vault again and replays pending writes with `ifMatch`. A Git subscription on a folder without a repository starts its watch after a later `init` or other Git call finds one. A server whose protocol range does not overlap the client's makes the client reinstall the bundle once and then fail with kind `protocol`.
 
 Start errors have a `kind`: `auth`, `host-key`, `dns`, `timeout`, `refused`, `ssh-missing`, `node-missing`, `node-too-old`, `install`, `protocol`, `vault` or `unknown`, with ssh's stderr kept verbatim in `stderr`.
 
