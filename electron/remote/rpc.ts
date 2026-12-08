@@ -373,6 +373,7 @@ export class Peer {
   private silenceTimer: NodeJS.Timeout | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
   private pingSeq = 0;
+  private pingWaiters = new Map<number, { resolve(ms: number): void; reject(e: Error): void; start: number; timer: NodeJS.Timeout }>();
   private closeError: RemoteError | null = null;
   private readonly credit: number;
   private readonly cap: number;
@@ -528,9 +529,30 @@ export class Peer {
     this.send(FrameType.Ping, 0, { t: ++this.pingSeq });
   }
 
+  /** Client side: milliseconds one ping and its pong took. Rejects on close or after `timeoutMs`. */
+  ping(timeoutMs = 10_000): Promise<number> {
+    if (this.closeError) return Promise.reject(disconnected(this.closeError.message));
+    if (!this.ready || this.o.side !== 'client') return Promise.reject(new RemoteError(ErrorCode.EPROTO, 'handshake not complete'));
+    return new Promise((resolve, reject) => {
+      const seq = ++this.pingSeq;
+      const timer = setTimeout(() => {
+        this.pingWaiters.delete(seq);
+        reject(new RemoteError(ErrorCode.ETIMEDOUT, `no pong within ${timeoutMs} ms`));
+      }, timeoutMs);
+      timer.unref?.();
+      this.pingWaiters.set(seq, { resolve, reject, start: performance.now(), timer });
+      this.send(FrameType.Ping, 0, { t: seq });
+    });
+  }
+
   close(err: RemoteError = disconnected('closed locally')): void {
     if (this.closeError) return;
     this.closeError = err;
+    for (const w of this.pingWaiters.values()) {
+      clearTimeout(w.timer);
+      w.reject(disconnected(err.message));
+    }
+    this.pingWaiters.clear();
     for (const t of [this.pingTimer, this.silenceTimer, this.idleTimer]) if (t) clearTimeout(t);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.o.input.off('data', this.onData);
@@ -763,8 +785,15 @@ export class Peer {
     switch (f.type) {
       case FrameType.Ping:
         return this.send(FrameType.Pong, 0, { t: h.t });
-      case FrameType.Pong:
+      case FrameType.Pong: {
+        const w = typeof h.t === 'number' ? this.pingWaiters.get(h.t) : undefined;
+        if (w) {
+          this.pingWaiters.delete(h.t as number);
+          clearTimeout(w.timer);
+          w.resolve(performance.now() - w.start);
+        }
         return;
+      }
       case FrameType.Request:
         return this.onRequestFrame(f, h);
       case FrameType.Response:

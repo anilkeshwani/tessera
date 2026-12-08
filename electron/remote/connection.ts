@@ -140,6 +140,11 @@ export function classifyStartFailure(e: unknown, stderr: string, exitCode: numbe
   return mk('unknown', `Could not start the Tessera server${exitCode !== null ? ` (ssh exited with ${exitCode})` : ''}: ${(e as Error)?.message ?? String(e)}`);
 }
 
+/**
+ * One connection to a remote vault host. A failed first `open()` leaves the state `failed` and does
+ * not retry by itself; the caller decides whether to call `open()` again. `onReconnected` fires only
+ * after a reconnect that follows a connection that had been up, never for the first `open()`.
+ */
 export class RemoteConnection {
   state: ConnectionState = 'offline';
   /** The reason for the last failed start or reconnect attempt. */
@@ -221,6 +226,13 @@ export class RemoteConnection {
     p?.close();
     for (const ent of [...this.live]) this.dispose(ent);
     this.setState('offline');
+  }
+
+  /** Milliseconds one ping to the server took; rejects with `EDISCONNECTED` unless connected. */
+  ping(): Promise<number> {
+    const p = this.peer;
+    if (!p || this.state !== 'connected') return Promise.reject(new RemoteError(ErrorCode.EDISCONNECTED, `not connected to ${this.o.host}`));
+    return p.ping();
   }
 
   /** The last lines ssh and the bootstrap wrote to stderr. */
@@ -316,8 +328,26 @@ export class RemoteConnection {
       const payload = r.payload;
       return { ...header, chunks: (async function* () { if (payload.length) yield payload; })(), cancel: () => {} };
     }
-    range.signal?.addEventListener('abort', () => s.cancel(), { once: true });
-    return { ...header, chunks: s, cancel: () => s.cancel() };
+    // The listener goes when the stream ends, fails or is canceled, so a long-lived signal collects none.
+    const signal = range.signal;
+    const onAbort = () => s.cancel();
+    const off = () => signal?.removeEventListener('abort', onAbort);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const chunks = (async function* () {
+      try {
+        yield* s;
+      } finally {
+        off();
+      }
+    })();
+    return {
+      ...header,
+      chunks,
+      cancel: () => {
+        off();
+        s.cancel();
+      },
+    };
   }
 
   /**

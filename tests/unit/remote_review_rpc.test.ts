@@ -206,3 +206,18 @@ describe('timeouts', () => {
     expect(got.join('')).toBe('01234');
   });
 });
+
+describe('ping', () => {
+  it('resolves with the round trip, times out without a pong and rejects on close', async () => {
+    const r = await rawClient();
+    const p = r.cli.ping();
+    await until(() => r.seen.some((f) => f.type === FrameType.Ping && (f.header as { t?: number }).t !== undefined));
+    const t = r.seen.find((f) => f.type === FrameType.Ping && (f.header as { t?: number }).t !== undefined)!.header as { t: number };
+    r.send(FrameType.Pong, 0, { t: t.t });
+    expect(await p).toBeGreaterThanOrEqual(0);
+    await expect(r.cli.ping(20)).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    const last = r.cli.ping();
+    r.cli.close();
+    await expect(last).rejects.toMatchObject({ code: 'EDISCONNECTED' });
+  });
+});

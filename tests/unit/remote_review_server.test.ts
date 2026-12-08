@@ -98,3 +98,40 @@ describe('the server log', () => {
     expect(data.toString()).toMatch(/truncated/);
   });
 });
+
+describe('readStream and the caller signal', () => {
+  function counted(): { signal: AbortSignal; live: () => number } {
+    const ac = new AbortController();
+    let live = 0;
+    const add = ac.signal.addEventListener.bind(ac.signal);
+    const remove = ac.signal.removeEventListener.bind(ac.signal);
+    ac.signal.addEventListener = ((t: string, l: never, o: never) => (live++, add(t, l, o))) as never;
+    ac.signal.removeEventListener = ((t: string, l: never, o: never) => (live--, remove(t, l, o))) as never;
+    return { signal: ac.signal, live: () => live };
+  }
+
+  it('removes its abort listener when the stream ends or is canceled', async () => {
+    const root = tempDir('tessera-review-rs-');
+    fs.writeFileSync(path.join(root, 'a.bin'), Buffer.alloc(3 * 1024 * 1024, 1));
+    const c = await connect(root, makeHome());
+    conns.push(c);
+    const a = counted();
+    const r = await c.readStream('a.bin', { signal: a.signal });
+    expect(a.live()).toBe(1);
+    let n = 0;
+    for await (const chunk of r.chunks) n += chunk.length;
+    expect(n).toBe(3 * 1024 * 1024);
+    expect(a.live()).toBe(0);
+    const b = counted();
+    const r2 = await c.readStream('a.bin', { signal: b.signal });
+    r2.cancel();
+    expect(b.live()).toBe(0);
+    const d = counted();
+    const r3 = await c.readStream('a.bin', { signal: d.signal });
+    for await (const chunk of r3.chunks) {
+      void chunk;
+      break;
+    }
+    expect(d.live()).toBe(0);
+  });
+});

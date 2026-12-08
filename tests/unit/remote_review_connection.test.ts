@@ -191,3 +191,31 @@ describe('reconnect backoff', () => {
     expect(second).toBeLessThan(300);
   });
 });
+
+describe('round trip and stream listeners', () => {
+  it('measures one ping in milliseconds, and rejects when not connected', async () => {
+    const c = make(() => true);
+    await expect(c.ping()).rejects.toMatchObject({ code: 'EDISCONNECTED' });
+    await c.open();
+    const ms = await c.ping();
+    expect(ms).toBeGreaterThanOrEqual(0);
+    expect(ms).toBeLessThan(2000);
+  });
+
+  it('does not fire onReconnected for the first open', async () => {
+    const c = make(() => true);
+    let n = 0;
+    c.onReconnected(() => n++);
+    await c.open();
+    await sleep(30);
+    expect(n).toBe(0);
+  });
+
+  it('leaves a failed first open failed, with no retry', async () => {
+    const c = make(() => false, { connectTimeoutMs: 50 });
+    await expect(c.open()).rejects.toBeDefined();
+    await sleep(200);
+    expect(c.state).toBe('failed');
+    expect(fakes).toHaveLength(1);
+  });
+});
