@@ -4,6 +4,10 @@ import { DEFAULT_SETTINGS } from '@/core/settings';
 import { handleUri, handleUriAction } from '@/features/workflow/uri/actions';
 import { parseTesseraUri } from '@/features/workflow/uri/parseUri';
 
+// The periodic index needs a whole app. Here it knows no note, or the one a test sets.
+const indexed = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock('@/features/workflow/periodic/periodicIndex', () => ({ withIndex: () => indexed.path }));
+
 function fakeApp(confirmAnswer: boolean, initial: Record<string, string> = {}) {
   const files = new Map(Object.entries(initial));
   const app = {
@@ -65,7 +69,8 @@ describe('links from another app that write', () => {
     await follow(app, CLIP, 'os', { clipboard: NOTE });
     expect(app.ui.confirm).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Create "Clippings/An article.md"?',
-      message: `A link asks to create the note "Clippings/An article.md" with ${NOTE.length} characters from the clipboard.`,
+      message: `A link asks to create the note "Clippings/An article.md" in the vault "v" with ${NOTE.length} characters from the clipboard.`,
+      cancelFocused: true,
     }));
     expect(files.get('Clippings/An article.md')).toBe(NOTE);
     expect(app.workspace.openFile).toHaveBeenCalledWith('Clippings/An article.md');
@@ -114,6 +119,51 @@ describe('links from another app that write', () => {
     expect(files.get('C.md')).toBe('---\nonly: props\n---\nclip');
   });
 
+  it('keeps CRLF line endings and a byte order mark when it prepends', async () => {
+    const { app, files } = fakeApp(true, { 'A.md': '---\r\na: 1\r\n---\r\nbody\r\n', 'B.md': '\ufeffbody', 'E.md': '' });
+    await follow(app, 'obsidian://new?file=A&prepend=true&content=x%0Ay', 'os');
+    await follow(app, 'obsidian://new?file=B&prepend=true&content=x', 'os');
+    await follow(app, 'obsidian://new?file=E&prepend=true&content=x', 'os');
+    expect(files.get('A.md')).toBe('---\r\na: 1\r\n---\r\nx\r\ny\r\nbody\r\n');
+    expect(files.get('B.md')).toBe('\ufeffx\nbody');
+    expect(files.get('E.md')).toBe('x');
+  });
+
+  it('appends when a link sets several of append, prepend and overwrite', async () => {
+    const { app, files } = fakeApp(true, { 'A.md': 'old' });
+    await follow(app, 'obsidian://new?file=A&append&prepend&overwrite&content=x', 'os');
+    expect(app.ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Append to "A.md"?' }));
+    await follow(app, 'obsidian://new?file=A&prepend&overwrite&content=y', 'os');
+    expect(files.get('A.md')).toBe('y\nold\nx');
+  });
+
+  it('refuses a name that turns into a hidden file once it is cleaned', async () => {
+    const { app, files } = fakeApp(true);
+    await follow(app, 'obsidian://new?name=%3A.obsidian&content=x', 'os');
+    expect(parseTesseraUri('obsidian://new?name=%20.git&content=x')).toBeNull();
+    expect(app.ui.confirm).not.toHaveBeenCalled();
+    expect(files.size).toBe(0);
+  });
+
+  it('follows one link at a time and leaves the focus on Cancel only for links from other apps', async () => {
+    const { app, files } = fakeApp(true);
+    let release!: (v: boolean) => void;
+    app.ui.confirm.mockImplementationOnce(() => new Promise<boolean>((r) => (release = r)));
+    const first = follow(app, 'obsidian://new?file=One&content=1', 'os');
+    await vi.waitFor(() => expect(app.ui.confirm).toHaveBeenCalledTimes(1));
+    await follow(app, 'obsidian://new?file=Two&content=2', 'os');
+    expect(app.ui.confirm).toHaveBeenCalledTimes(1);
+    expect(app.ui.notice).toHaveBeenCalledWith('Another link is waiting for your answer. This one was not followed.', { kind: 'error' });
+    release(true);
+    await first;
+    expect([...files.keys()]).toEqual(['One.md']);
+    await follow(app, 'obsidian://new?file=Three&content=3', 'os');
+    await follow(app, 'obsidian://new?file=Four&content=4', 'note');
+    expect(app.ui.confirm.mock.calls[1][0]).toMatchObject({ cancelFocused: true });
+    expect(app.ui.confirm.mock.calls[2][0]).not.toHaveProperty('cancelFocused');
+    expect(app.ui.confirm.mock.calls[2][0].message).toBe('A link asks to create the note "Four.md" with 1 character.');
+  });
+
   it('creates the note when append or prepend names a note that does not exist', async () => {
     const { app, files } = fakeApp(true);
     await follow(app, 'obsidian://new?file=New&append=true&content=a', 'os');
@@ -150,6 +200,18 @@ describe('daily links that write', () => {
     expect(app.workspace.openFile).toHaveBeenCalledWith(today(files));
   });
 
+  it('adds to the note of today when it sits at an older path', async () => {
+    const { app, files } = fakeApp(true, { 'Old place/today.md': 'first' });
+    indexed.path = 'Old place/today.md';
+    try {
+      await follow(app, 'obsidian://daily?content=more', 'os');
+    } finally {
+      indexed.path = null;
+    }
+    expect(app.ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Append to "Old place/today.md"?' }));
+    expect([...files]).toEqual([['Old place/today.md', 'first\nmore']]);
+  });
+
   it('appends by default, prepends and overwrites only when asked', async () => {
     const seed = fakeApp(true);
     await follow(seed.app, 'obsidian://daily?content=first', 'os');
@@ -159,6 +221,7 @@ describe('daily links that write', () => {
       ['append=true&content=more', 'Append to', 'first\nmore'],
       ['prepend=true&content=more', 'Prepend to', 'more\nfirst'],
       ['overwrite=true&content=more', 'Overwrite', 'more'],
+      ['append=true&overwrite=true&content=more', 'Append to', 'first\nmore'],
     ]) {
       const { app, files } = fakeApp(true, { [path]: 'first' });
       await follow(app, `obsidian://daily?${query}`, 'os');

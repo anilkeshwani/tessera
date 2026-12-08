@@ -50,6 +50,7 @@ const api: TesseraNative = {
   onCommand: (cb) => subscribe('tessera:command', cb),
   onOpenUrl: (cb) => subscribe('tessera:open-url', cb),
   pendingUrls: () => invoke('links:take-pending'),
+  stopUrls: () => invoke('links:stop'),
   obsidianLinks: (on) => invoke('links:obsidian-handler', on),
   openExternal: (url) => invoke('shell:open-external', url),
   setMenuKeymap: (keymap) => ipcRenderer.send('tessera:menu-keymap', keymap),

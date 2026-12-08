@@ -117,6 +117,8 @@ export interface TesseraNative {
   onOpenUrl(cb: (req: OpenUrlRequest) => void): () => void;
   /** Links that arrived before this window listened. The first call also starts live delivery through `onOpenUrl`. */
   pendingUrls?(): Promise<OpenUrlRequest[]>;
+  /** Says this window stopped listening, so later links wait for the next `pendingUrls` call. */
+  stopUrls?(): Promise<void>;
   /** Reads, or with `on` changes, whether Tessera is the system's handler for `obsidian://` links. */
   obsidianLinks?(on?: boolean): Promise<ObsidianLinksState>;
   openExternal(url: string): Promise<void>;

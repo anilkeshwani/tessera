@@ -146,7 +146,8 @@ export interface UiApi {
   notice(message: string, opts?: { timeout?: number; kind?: 'info' | 'error' }): void;
   /** Opens a context menu at a pointer event or screen position. */
   menu(items: MenuItem[], at: MouseEvent | { x: number; y: number }): void;
-  confirm(opts: { title: string; message?: string; confirmLabel?: string; danger?: boolean }): Promise<boolean>;
+  /** `cancelFocused` puts the keyboard focus on Cancel, for a question the user did not start, so a stray Enter declines. */
+  confirm(opts: { title: string; message?: string; confirmLabel?: string; danger?: boolean; cancelFocused?: boolean }): Promise<boolean>;
   prompt(opts: { title: string; value?: string; placeholder?: string; confirmLabel?: string }): Promise<string | null>;
   /** Fuzzy picker dialog in the style of a command palette. */
   suggest<T>(opts: SuggestOptions<T>): ModalHandle;

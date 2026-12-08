@@ -37,27 +37,58 @@ function textOf(write: { content?: string; clipboard?: boolean }, origin: UriOri
   return { text: fromClipboard ? ctx.clipboard! : write.content ?? '', fromClipboard };
 }
 
-/** Asks before a link creates, appends to, prepends to or overwrites a note. Returns false when declined. */
-async function confirmWrite(app: App, op: WriteOp, path: string, written?: { text: string; fromClipboard: boolean }): Promise<boolean> {
+/** Links from other apps that are waiting for an answer. One at a time, so a burst of links cannot stack questions. */
+let asking = false;
+
+/**
+ * Asks before a link creates, appends to, prepends to or overwrites a note. Returns false when declined.
+ * A link from another app was not started here, so its question names the vault, leaves the focus on
+ * Cancel and is refused while another one is open.
+ */
+async function confirmWrite(app: App, op: WriteOp, path: string, origin: UriOrigin, written?: { text: string; fromClipboard: boolean }): Promise<boolean> {
   const verb = VERB[op];
   const n = written?.text.length ?? 0;
   const size = n ? ` with ${n.toLocaleString('en-US')} ${n === 1 ? 'character' : 'characters'}${written!.fromClipboard ? ' from the clipboard' : ''}` : '';
-  return app.ui.confirm({
-    title: `${verb} "${path}"?`,
-    message: `A link asks to ${verb.toLowerCase()} the note "${path}"${size}.`,
-    confirmLabel: verb,
-    danger: op === 'overwrite',
-  });
+  const ask = (fromOs: boolean) =>
+    app.ui.confirm({
+      title: `${verb} "${path}"?`,
+      message: `A link asks to ${verb.toLowerCase()} the note "${path}"${fromOs ? ` in the vault "${app.vault.name}"` : ''}${size}.`,
+      confirmLabel: verb,
+      danger: op === 'overwrite',
+      ...(fromOs ? { cancelFocused: true } : {}),
+    });
+  if (origin !== 'os') return ask(false);
+  if (asking) {
+    app.ui.notice('Another link is waiting for your answer. This one was not followed.', { kind: 'error' });
+    return false;
+  }
+  asking = true;
+  try {
+    return await ask(true);
+  } finally {
+    asking = false;
+  }
 }
+
+/** Append wins over prepend, and prepend over overwrite, so a link with several flags does the least damage. */
+const flagOp = (w: { append?: boolean; prepend?: boolean; overwrite?: boolean }): Exclude<WriteOp, 'create'> | null =>
+  w.append ? 'append' : w.prepend ? 'prepend' : w.overwrite ? 'overwrite' : null;
 
 /** Changes an existing note. Prepended text goes below the properties, so they stay at the top of the file. */
 async function writeExisting(app: App, op: Exclude<WriteOp, 'create'>, path: string, text: string): Promise<void> {
   if (op === 'append') return app.files.append(path, text);
   if (op === 'overwrite') return void (await app.vault.modify(path, text));
   await app.vault.process(path, (old) => {
-    const at = splitFrontmatter(old).bodyStart;
-    const head = at > 0 && !old.slice(0, at).endsWith('\n') ? `${old.slice(0, at)}\n` : old.slice(0, at);
-    return head + (text.endsWith('\n') || at >= old.length ? text : `${text}\n`) + old.slice(at);
+    const split = splitFrontmatter(old);
+    // Without properties the text goes after a byte order mark, which has to stay first.
+    const at = split.yaml === null && old.charCodeAt(0) === 0xfeff ? 1 : split.bodyStart;
+    const eol = old.includes('\r\n') ? '\r\n' : '\n';
+    const head = old.slice(0, at);
+    const block = eol === '\n' ? text : text.replace(/\r?\n/g, eol);
+    const tail = old.slice(at);
+    // Properties that end the file have no line break after their closing fence.
+    const gap = split.yaml !== null && !/\n$/.test(head) ? eol : '';
+    return head + gap + (/\n$/.test(block) || !tail ? block : block + eol) + tail;
   });
 }
 
@@ -85,11 +116,16 @@ export async function handleUriAction(app: App, action: UriAction, origin: UriOr
           return;
         }
         const name = sanitizeFileName(action.name.replace(/\.md$/i, '')) || 'Untitled';
+        // Checked after cleaning: a name such as ":.git" turns into a hidden file only then.
+        if (name.startsWith('.')) {
+          app.ui.notice('This link is not supported.', { kind: 'error' });
+          return;
+        }
         const folder = action.folder ? normalizePath(action.folder) : '';
         const path = folder ? `${folder}/${name}.md` : `${name}.md`;
         const existing = app.vault.get(path) && !app.vault.get(path)!.isFolder ? path : null;
-        const op: WriteOp = !existing ? 'create' : action.append ? 'append' : action.prepend ? 'prepend' : action.overwrite ? 'overwrite' : 'create';
-        if (!(await confirmWrite(app, op, op === 'create' ? path : existing!, written))) return;
+        const op: WriteOp = (existing && flagOp(action)) || 'create';
+        if (!(await confirmWrite(app, op, op === 'create' ? path : existing!, origin, written))) return;
         let target: string;
         if (op === 'create') target = (await app.files.createNote({ name, content: written.text, ...(folder ? { folder } : {}) })).path;
         else {
@@ -108,19 +144,20 @@ export async function handleUriAction(app: App, action: UriAction, origin: UriOr
         const periods = await import('../periodic/periodNotes');
         if (!periods.ensureEnabled(app, 'day')) return;
         const start = periods.currentStart(app, 'day');
-        const path = periods.notePathFor(app, 'day', start);
+        // The note of today can sit at an older path; a link must add to it, not make a second one.
+        const path = periods.periodNotePathNow(app, 'day', start);
         const exists = app.vault.exists(path);
         const written = textOf(action, origin, ctx);
         if (!written.text) {
-          if (!exists && !(await confirmWrite(app, 'create', path))) return;
+          if (!exists && !(await confirmWrite(app, 'create', path, origin))) return;
           await (await import('../daily')).openDailyNote(app);
           return;
         }
-        // Without a flag the text is appended: a link never replaces today's note unless it says overwrite.
-        const op: WriteOp = !exists ? 'create' : action.overwrite ? 'overwrite' : action.prepend ? 'prepend' : 'append';
-        if (!(await confirmWrite(app, op, path, written))) return;
+        // Without a flag the text is appended: a link never replaces today's note unless it says only overwrite.
+        const how = flagOp(action) ?? 'append';
+        if (!(await confirmWrite(app, exists ? how : 'create', path, origin, written))) return;
         if (!exists) await createNoteAt(app, path, await periods.periodNoteContent(app, 'day', start, path));
-        await writeExisting(app, op === 'create' ? (action.prepend ? 'prepend' : 'append') : op, path, written.text);
+        await writeExisting(app, exists || how === 'prepend' ? how : 'append', path, written.text);
         if (!action.silent || origin === 'note') await app.workspace.openFile(path);
         return;
       }

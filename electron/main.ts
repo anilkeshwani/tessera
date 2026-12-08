@@ -128,11 +128,19 @@ const watchers = new Map<string, () => void>();
 /** Paths of the last full listing per vault folder, handed to the next watcher that starts on it and then dropped. */
 const recentListings = new Map<string, { at: number; paths: string[] }>();
 const LISTING_REUSE_MS = 10_000;
-let pendingUrl: string | null = null;
+/** Links that arrived before the app was ready, in order. */
+const pendingUrls: string[] = [];
 const isAppUrl = (a: string) => /^(?:tessera|obsidian):\/\//i.test(a);
 /** Windows whose page has asked for its links. A link for any other window waits in `queuedLinks`, so none is lost while a vault loads. */
 const linkReady = new Set<number>();
-const queuedLinks = new Map<number, OpenUrlRequest[]>();
+const queuedLinks = new Map<number, { vaultId: string; at: number; req: OpenUrlRequest }[]>();
+/** A waiting link can carry clipboard text, so the queue is short and its entries expire. */
+const QUEUE_MAX = 20;
+const QUEUE_MAX_AGE_MS = 10 * 60_000;
+/** True once the user turned on "Open Obsidian links in Tessera". Without it an `obsidian://` link is not followed, even when macOS sends it here. */
+let obsidianLinksAllowed = false;
+const linkSettingsFile = () => path.join(app.getPath('userData'), 'link-settings.json');
+const vaultOfWindow = (win: BrowserWindow): string | null => [...windows].find(([k, w]) => w === win && k !== START_KEY)?.[0] ?? null;
 /** Vault of the window that had focus last. Another app is in front when a link arrives, so no window is focused then. */
 let lastFocusedVault: string | null = null;
 
@@ -220,8 +228,11 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
 
   const wcId = win.webContents.id;
   // A page that loads again has to ask for its links again.
-  win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) linkReady.delete(wcId); });
-  win.on('focus', () => { if (vaultId) lastFocusedVault = vaultId; });
+  // Only a navigation that happened: one the guard below cancels leaves the page, and its listener, in place.
+  win.webContents.on('did-navigate', () => linkReady.delete(wcId));
+  win.webContents.on('render-process-gone', () => linkReady.delete(wcId));
+  // A window can switch vaults in place, so the vault is looked up when the window gets focus.
+  win.on('focus', () => { lastFocusedVault = vaultOfWindow(win) ?? lastFocusedVault; });
   win.on('closed', () => {
     linkReady.delete(wcId);
     queuedLinks.delete(wcId);
@@ -273,10 +284,10 @@ function linkProblem(detail: string): void {
   void dialog.showMessageBox({ type: 'warning', message: 'Tessera could not follow the link', detail, buttons: ['OK'] });
 }
 
-function deliverLink(win: BrowserWindow, req: OpenUrlRequest): void {
+function deliverLink(win: BrowserWindow, vaultId: string, req: OpenUrlRequest): void {
   const id = win.webContents.id;
   if (linkReady.has(id)) win.webContents.send('tessera:open-url', req);
-  else queuedLinks.set(id, [...(queuedLinks.get(id) ?? []), req]);
+  else queuedLinks.set(id, [...(queuedLinks.get(id) ?? []), { vaultId, at: Date.now(), req }].slice(-QUEUE_MAX));
 }
 
 /**
@@ -286,10 +297,13 @@ function deliverLink(win: BrowserWindow, req: OpenUrlRequest): void {
 async function handleAppUrl(raw: string): Promise<void> {
   const link = parseAppLink(raw);
   if (!link) return linkProblem('It is not a link that Tessera understands.');
+  if (link.scheme === 'obsidian' && !obsidianLinksAllowed) {
+    return linkProblem('Tessera follows obsidian:// links from other apps only when "Open Obsidian links in Tessera" is on. The setting is in Settings, under Files.');
+  }
   // Read now: the clipboard can change while a window opens or a question waits for an answer.
   const clip = link.clipboard ? await Promise.resolve(clipboard.readText()).catch(() => '') : '';
   const hasWindow = (id: string | null) => !!id && !!windows.get(id) && !windows.get(id)!.isDestroyed();
-  const choice = chooseVault(link, registry.list(), hasWindow(lastFocusedVault) ? lastFocusedVault : registry.lastOpenedId());
+  const choice = chooseVault(link, registry.list(), hasWindow(lastFocusedVault) ? lastFocusedVault : registry.lastOpenedId(), process.platform === 'darwin');
   if ('error' in choice) return linkProblem(choice.error);
   const { vault } = choice;
   if (!hasWindow(vault.id) && vault.remote) {
@@ -309,7 +323,7 @@ async function handleAppUrl(raw: string): Promise<void> {
   win.focus();
   if (link.vaultOnly) return;
   // The renderer compares `vault` with the vault's name, so a link that named the id still matches.
-  deliverLink(win, choice.file !== null ? { vault: vault.name, file: choice.file } : { vault: vault.name, file: null, url: raw, ...(clip ? { clipboard: clip } : {}) });
+  deliverLink(win, vault.id, choice.file !== null ? { vault: vault.name, file: choice.file } : { vault: vault.name, file: null, url: raw, ...(clip ? { clipboard: clip } : {}) });
 }
 
 function trusted(e: IpcMainInvokeEvent): boolean {
@@ -386,16 +400,27 @@ function registerIpc(): void {
     linkReady.add(id);
     const queued = queuedLinks.get(id) ?? [];
     queuedLinks.delete(id);
-    return queued;
+    // A link waits for one vault: it is dropped when the window shows another one by now, or when it is old.
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const shown = win ? vaultOfWindow(win) : null;
+    return queued.filter((q) => q.vaultId === shown && Date.now() - q.at < QUEUE_MAX_AGE_MS).map((q) => q.req);
   });
+  handle('links:stop', (e) => void linkReady.delete(e.sender.id));
   handle('links:obsidian-handler', (_e, on?: boolean) => {
     // Only a packaged app has a bundle the system can register; a development run would register bare Electron.
     const available = process.platform === 'darwin' && app.isPackaged;
     if (available && typeof on === 'boolean') {
+      obsidianLinksAllowed = on;
+      try {
+        fs.writeFileSync(linkSettingsFile(), JSON.stringify({ obsidianLinks: on }));
+      } catch (err) {
+        console.error('could not save the link setting', err);
+      }
       if (on) app.setAsDefaultProtocolClient('obsidian');
       else app.removeAsDefaultProtocolClient('obsidian');
     }
-    return { available, on: available && app.isDefaultProtocolClient('obsidian') };
+    // Both must hold: the user's choice, and macOS still sending the links here.
+    return { available, on: available && obsidianLinksAllowed && app.isDefaultProtocolClient('obsidian') };
   });
   handle('window:set-vibrancy', (e, on: boolean) => {
     if (typeof on !== 'boolean') throw new TypeError('vibrancy must be a boolean');
@@ -418,6 +443,7 @@ function registerIpc(): void {
     if (!win || !registry.get(id)) return;
     for (const [k, w] of windows) if (w === win) windows.delete(k);
     windows.set(id, win);
+    if (win.isFocused()) lastFocusedVault = id;
     remotes.release(e.sender.id, id);
   });
 
@@ -665,7 +691,7 @@ app.on('second-instance', (_e, argv) => {
 app.on('open-url', (e, url) => {
   e.preventDefault();
   if (app.isReady() && registry) void handleAppUrl(url);
-  else pendingUrl = url;
+  else pendingUrls.push(url);
 });
 
 app.on('window-all-closed', () => {
@@ -742,6 +768,13 @@ void app.whenReady().then(async () => {
   });
 
   app.setAsDefaultProtocolClient('tessera');
+  try {
+    obsidianLinksAllowed = JSON.parse(fs.readFileSync(linkSettingsFile(), 'utf8')).obsidianLinks === true;
+  } catch {
+    // No choice saved yet: Obsidian links stay off.
+  }
+  // Tests have no packaged app to register, so they turn the choice on through the environment.
+  if (!app.isPackaged && process.env.TESSERA_TEST_OBSIDIAN_LINKS === '1') obsidianLinksAllowed = true;
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'));
   registerProtocols();
   registerIpc();
@@ -789,7 +822,7 @@ void app.whenReady().then(async () => {
   });
   showMenuFor(null);
 
-  const launchUrl = pendingUrl ?? process.argv.find(isAppUrl) ?? null;
+  const launchUrls = pendingUrls.length ? pendingUrls.splice(0) : process.argv.filter(isAppUrl).slice(0, 1);
   const testVault = process.env[TEST_VAULT_ENV];
   const startupVault = testVault ? registry.add(testVault) : registry.get(registry.lastOpenedId() ?? '');
   let fallbackAppearance = defaultAppearance;
@@ -808,6 +841,7 @@ void app.whenReady().then(async () => {
       // A missing settings file uses the same defaults as the renderer.
     }
   }
-  createWindow(startupVault?.id ?? null, fallbackAppearance);
-  if (launchUrl) void handleAppUrl(launchUrl);
+  // A launch by a link must not connect to a remote vault on its own: the link's own question decides that.
+  createWindow(launchUrls.length && startupVault?.remote ? null : startupVault?.id ?? null, fallbackAppearance);
+  for (const url of launchUrls) await handleAppUrl(url);
 });

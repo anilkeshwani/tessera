@@ -26,6 +26,9 @@ const boxes = (app: ElectronApplication) => app.evaluate(() => (globalThis as un
 const confirmDialog = (page: Page) => page.locator('.dialog-body');
 const answer = (page: Page, label: string) => confirmDialog(page).getByRole('button', { name: label, exact: true }).click();
 
+/** Stands in for the setting, which only the packaged app can turn on. */
+const ALLOWED = { TESSERA_TEST_OBSIDIAN_LINKS: '1' };
+
 function vault(prefix: string): string {
   const dir = join(tempDir(prefix), 'Clip vault');
   mkdirSync(dir, { recursive: true });
@@ -39,7 +42,7 @@ test.describe('obsidian:// links from other apps', () => {
 
   test.beforeEach(async () => {
     dir = vault('os-links');
-    l = await launch({ vault: dir });
+    l = await launch({ vault: dir, env: ALLOWED });
     await waitForWorkspace(l.page);
   });
   test.afterEach(async () => {
@@ -49,7 +52,9 @@ test.describe('obsidian:// links from other apps', () => {
   test('a Web Clipper link creates the note from the clipboard after one question', async () => {
     await setClipboard(l.app, NOTE);
     await openLink(l.app, `obsidian://new?file=${encodeURIComponent('Clippings/An article')}&vault=${encodeURIComponent(basename(dir))}&clipboard&content=${encodeURIComponent('Could not read the clipboard')}`);
-    await expect(confirmDialog(l.page)).toContainText(`with ${NOTE.length} characters from the clipboard`);
+    await expect(confirmDialog(l.page)).toContainText(`in the vault "Clip vault" with ${NOTE.length} characters from the clipboard`);
+    // Enter must decline: the question was not started by the user.
+    await expect(confirmDialog(l.page).getByRole('button', { name: 'Cancel' })).toBeFocused();
     expect(existsSync(join(dir, 'Clippings/An article.md'))).toBe(false);
     await answer(l.page, 'Create');
     await expect.poll(() => existsSync(join(dir, 'Clippings/An article.md')) && readFileSync(join(dir, 'Clippings/An article.md'), 'utf8')).toBe(NOTE);
@@ -116,9 +121,41 @@ test.describe('obsidian:// links from other apps', () => {
     await expect.poll(() => existsSync(join(dir, 'Later.md'))).toBe(true);
   });
 
-  test('the unpackaged app cannot claim the links', async () => {
-    expect(await l.page.evaluate(() => window.tesseraNative!.obsidianLinks!(true))).toEqual({ available: false, on: false });
+  test('a second link is refused while the first waits for its answer', async () => {
+    await openLink(l.app, 'obsidian://new?file=One&content=1');
+    await expect(confirmDialog(l.page)).toContainText('"One.md"');
+    await openLink(l.app, 'obsidian://new?file=Two&content=2');
+    await expect(l.page.getByText('Another link is waiting for your answer.')).toBeVisible();
+    await expect(confirmDialog(l.page)).toHaveCount(1);
+    await l.page.keyboard.press('Enter');
+    await expect(confirmDialog(l.page)).toHaveCount(0);
+    await l.page.waitForTimeout(300);
+    expect(existsSync(join(dir, 'One.md'))).toBe(false);
+    expect(existsSync(join(dir, 'Two.md'))).toBe(false);
   });
+});
+
+test('without the setting an obsidian:// link is not followed, and tessera:// links still are', async () => {
+  const dir = vault('os-links-off');
+  const l = await launch({ vault: dir });
+  try {
+    await waitForWorkspace(l.page);
+    expect(await l.page.evaluate(() => window.tesseraNative!.obsidianLinks!(true))).toEqual({ available: false, on: false });
+    await stubMessageBox(l.app, 0);
+    await openLink(l.app, 'obsidian://new?file=Blocked&content=x');
+    await openLink(l.app, 'obsidian://open?file=Home');
+    await expect.poll(async () => (await boxes(l.app)).length).toBe(2);
+    expect((await boxes(l.app))[0].detail).toContain('"Open Obsidian links in Tessera"');
+    await l.page.waitForTimeout(300);
+    await expect(confirmDialog(l.page)).toHaveCount(0);
+    expect(await l.page.evaluate(() => window.__tessera!.workspace.activeFile())).not.toBe('Home.md');
+    await openLink(l.app, 'tessera://new?file=Allowed&content=x');
+    await answer(l.page, 'Create');
+    await expect.poll(() => existsSync(join(dir, 'Allowed.md'))).toBe(true);
+    expect(existsSync(join(dir, 'Blocked.md'))).toBe(false);
+  } finally {
+    await l.app.close();
+  }
 });
 
 test('a link for a vault with no window opens the vault and then asks', async () => {
@@ -127,7 +164,7 @@ test('a link for a vault with no window opens the vault and then asks', async ()
   mkdirSync(second, { recursive: true });
   const userData = tempDir('userdata');
   writeFileSync(join(userData, 'vaults.json'), JSON.stringify({ vaults: [{ id: 'second-id', name: 'Second', path: second, lastOpened: 1 }], lastOpenedId: null }));
-  const l = await launch({ vault: first, userData });
+  const l = await launch({ vault: first, userData, env: ALLOWED });
   try {
     await waitForWorkspace(l.page);
     const opened = l.app.waitForEvent('window');

@@ -5,8 +5,8 @@ import { SettingHeading, SettingRow, Toggle } from '@/ui/primitives/controls';
 const NAME = 'Open Obsidian links in Tessera';
 
 /**
- * Whether macOS hands `obsidian://` links from other apps to Tessera. The system holds the answer, so
- * the toggle reads it each time: another app can take the links back.
+ * Whether Tessera follows `obsidian://` links from other apps. The main process keeps the user's choice
+ * and asks macOS who the handler is each time, because another app can take the links back.
  */
 export default function ObsidianLinksRow(props: { app: App }) {
   const native = window.tesseraNative;

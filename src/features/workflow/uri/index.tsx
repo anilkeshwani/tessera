@@ -33,6 +33,8 @@ export const uriFeature: Feature = {
         else if (req.file) handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
       };
       offs.push(native.onOpenUrl(follow));
+      // A vault switch in the same window disposes this feature; links sent meanwhile wait for the next setup.
+      offs.push(() => void native.stopUrls?.().catch(() => {}));
       // Links that arrived while the vault was loading wait in the main process until this call.
       void native.pendingUrls?.().then((reqs) => { if (!disposed) reqs.forEach(follow); }).catch((err) => console.warn('uri: could not read the waiting links', err));
     }

@@ -53,6 +53,11 @@ export interface OpenResult {
   created: string | null;
 }
 
+/** The period's existing note, which can sit at an older path, or else the path a new one gets. */
+export function periodNotePathNow(app: App, kind: PeriodKind, start: number): string {
+  return withIndex(app, (idx) => (idx.settle(), idx.noteFor(kind, start))) ?? notePathFor(app, kind, start);
+}
+
 /**
  * Opens a period's note, creating it from its template when it does not exist. Every way in (pane,
  * commands, ribbon, startup, URI) goes through here, so a period that is off never opens or creates.
@@ -61,7 +66,7 @@ export async function openPeriodNote(app: App, kind: PeriodKind, start: number, 
   const label = PERIOD_LABEL[kind].adjective.toLowerCase();
   if (!ensureEnabled(app, kind)) return null;
   try {
-    const path = withIndex(app, (idx) => (idx.settle(), idx.noteFor(kind, start))) ?? notePathFor(app, kind, start);
+    const path = periodNotePathNow(app, kind, start);
     let created: string | null = null;
     if (!app.vault.exists(path)) {
       created = await periodNoteContent(app, kind, start, path);
