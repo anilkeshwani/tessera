@@ -421,10 +421,10 @@ function registerIpc(): void {
     return byKind(id, (vid) => remotes.readTextMany(e.sender.id, vid, paths), (root) => ops.readTextMany(root, paths));
   });
   handle('fs:read-binary', (e, id: string, p: string) => byKind(id, (vid) => remotes.readBinary(e.sender.id, vid, str(p, 'path')), (root) => ops.readBinary(root, str(p, 'path'))));
-  handle('fs:write-text', (e, id: string, p: string, d: string) => {
+  handle('fs:write-text', (e, id: string, p: string, d: string, o?: unknown) => {
     const rel = str(p, 'path');
     const data = str(d, 'data');
-    return trackWrite(e.sender.id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data), (root) => ops.writeAtomic(root, rel, data)));
+    return trackWrite(e.sender.id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data, o), (root) => ops.writeAtomic(root, rel, data)));
   });
   handle('fs:write-binary', (e, id: string, p: string, d: Uint8Array) => {
     if (!(d instanceof Uint8Array)) throw new TypeError('data must be a Uint8Array');

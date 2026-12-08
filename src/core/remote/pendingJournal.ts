@@ -10,6 +10,7 @@ import { merge3 } from '@/core/sync/diff3';
 import { fsErrorCode, isOfflineCode } from './fsErrorCode';
 import { setPendingChanges } from './pendingCount';
 import { remoteVaultId } from './reconnect';
+import { writeExpect } from './writeExpect';
 
 export interface JournalRecord {
   path: string;
@@ -192,13 +193,15 @@ export class PendingJournal {
       }
       // An editor that opened the note meanwhile adopted the record and saves it itself.
       if (this.records.get(path) !== rec || this.hooks.open(path)?.dirty) return;
+      // Every write expects the server text just read, so a change made since then is merged on the next attempt.
+      const expect = await writeExpect(server);
       try {
         if (server === null) {
-          await vault.modify(path, rec.text);
+          await vault.modify(path, rec.text, { expect });
           if (rec.baseText !== null) this.app.ui.notice(`"${path}" was deleted or moved on the server while you were offline. Your offline edits re-created it.`, { timeout: 10000 });
         } else if (server !== rec.text) {
           const merged = rec.baseText === null ? null : merge3(rec.baseText, rec.text, server);
-          if (merged?.clean) await vault.modify(path, merged.text);
+          if (merged?.clean) await vault.modify(path, merged.text, { expect });
           else {
             const copy = this.hooks.conflictPath(path, new Date(this.now()), (p) => !!vault.findCaseInsensitive(p));
             await vault.create(copy, rec.text);

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { MemoryFS } from '@/core/fs/memory';
-import type { DirEntry, FileStat, VaultFS } from '@/core/fs/VaultFS';
+import { createHash } from 'node:crypto';
+import type { DirEntry, FileStat, VaultFS, WriteExpect, WriteTextOptions } from '@/core/fs/VaultFS';
 import { Vault } from '@/core/vault';
 import type { App } from '@/core/app';
 import { idbJournalStore, type JournalRecord } from '@/core/remote/pendingJournal';
@@ -11,9 +12,12 @@ export const ipcError = (code: string, msg: string) => new Error(`Error invoking
 
 const CONFLICTED = Symbol('conflicted');
 
+const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+
 /**
- * A remote vault as the renderer sees it, over a MemoryFS that plays the server. Writes carry an
- * implicit `ifMatch` like `RemoteVaults.writeText`: the text this window last read or wrote.
+ * A remote vault as the renderer sees it, over a MemoryFS that plays the server. Like
+ * `RemoteVaults.writeText`, a write with `expect` is checked against it, and one without carries an
+ * implicit `ifMatch`: the text this window last read (by any reader) or wrote.
  */
 export class FakeRemoteFS implements VaultFS {
   readonly kind = 'remote';
@@ -25,6 +29,8 @@ export class FakeRemoteFS implements VaultFS {
   /** The main process's text cache, which answers reads while offline. */
   cache = new Map<string, string>();
   writeAttempts: string[] = [];
+  /** The `expect` of each write attempt, in order. */
+  expects: (WriteExpect | undefined)[] = [];
   beforeWrite?: (path: string, data: string) => void | Promise<void>;
 
   constructor(id: string, files: Record<string, string>) {
@@ -44,8 +50,14 @@ export class FakeRemoteFS implements VaultFS {
   readBinary(path: string): Promise<Uint8Array> {
     return this.mem.readBinary(path);
   }
-  readTextMany(paths: string[]): Promise<(string | null)[]> {
-    return this.mem.readTextMany(paths);
+  async readTextMany(paths: string[]): Promise<(string | null)[]> {
+    const out = await this.mem.readTextMany(paths);
+    paths.forEach((p, i) => {
+      const t = out[i];
+      if (t === null) this.seen.delete(p);
+      else this.seen.set(p, t);
+    });
+    return out;
   }
   async readText(path: string): Promise<string> {
     if (this.offline) {
@@ -65,12 +77,21 @@ export class FakeRemoteFS implements VaultFS {
       throw ipcError('ENOENT', `no such file: ${path}`);
     }
   }
-  async writeText(path: string, data: string): Promise<FileStat> {
+  async writeText(path: string, data: string, opts?: WriteTextOptions): Promise<FileStat> {
     this.writeAttempts.push(path);
+    this.expects.push(opts?.expect);
     await this.beforeWrite?.(path, data);
     if (this.offline) throw ipcError('EDISCONNECTED', 'alice@box is offline; the change was not saved');
     const seen = this.seen.get(path);
-    if (seen !== undefined) {
+    const expect = opts?.expect;
+    if (expect) {
+      const cur = (await this.mem.stat(path)) ? await this.mem.readText(path) : null;
+      const ok = cur === data || ('absent' in expect ? cur === null : cur !== null && sha(cur) === expect.hash);
+      if (!ok) {
+        this.seen.set(path, CONFLICTED);
+        throw ipcError('ECONFLICT', `${path} changed on the server since this window read it`);
+      }
+    } else if (seen !== undefined) {
       const cur = (await this.mem.stat(path)) ? await this.mem.readText(path) : null;
       if (cur === null || (cur !== seen && cur !== data)) {
         this.seen.set(path, CONFLICTED);

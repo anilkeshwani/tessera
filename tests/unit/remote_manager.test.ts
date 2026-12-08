@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -252,6 +253,40 @@ describe('RemoteVaults conflict records', () => {
     await expect(r.m.readText(A, ID, 'n.md')).rejects.toThrow(/ENOENT/);
     await r.m.writeText(A, ID, 'n.md', 'still editing');
     expect(fs.readFileSync(path.join(r.vault, 'n.md'), 'utf8')).toBe('still editing');
+  }, 30_000);
+});
+
+describe('RemoteVaults writes with an explicit expectation', () => {
+  const sha = (s: string) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+
+  it('refuses a write over text a later read in the same window moved the record to', async () => {
+    const r = await rig();
+    write(r, 'n.md', 'A from the editor read');
+    await r.m.listAll(A, ID);
+    const editorBase = await r.m.readText(A, ID, 'n.md');
+    write(r, 'n.md', 'B from another client, longer');
+    // An indexer in the same window reads B, which moves the implicit record forward.
+    expect(await r.m.readTextMany(A, ID, ['n.md'])).toEqual(['B from another client, longer']);
+    await expect(r.m.writeText(A, ID, 'n.md', 'editor text', { expect: { hash: sha(editorBase) } })).rejects.toThrow(/^ECONFLICT/);
+    expect(fs.readFileSync(path.join(r.vault, 'n.md'), 'utf8')).toBe('B from another client, longer');
+    // With what it now believes, the writer gets through; equal bytes are a no-op success.
+    await r.m.writeText(A, ID, 'n.md', 'merged', { expect: { hash: sha('B from another client, longer') } });
+    await r.m.writeText(A, ID, 'n.md', 'merged', { expect: { hash: sha('stale') } });
+    expect(fs.readFileSync(path.join(r.vault, 'n.md'), 'utf8')).toBe('merged');
+  }, 30_000);
+
+  it('creates only when absent is still true and rejects malformed expectations', async () => {
+    const r = await rig();
+    write(r, 'taken.md', 'someone else made this');
+    await r.m.listAll(A, ID);
+    await expect(r.m.writeText(A, ID, 'taken.md', 'mine', { expect: { absent: true } })).rejects.toThrow(/^ECONFLICT/);
+    expect(fs.readFileSync(path.join(r.vault, 'taken.md'), 'utf8')).toBe('someone else made this');
+    await r.m.writeText(A, ID, 'new/fresh.md', 'fresh', { expect: { absent: true } });
+    expect(fs.readFileSync(path.join(r.vault, 'new/fresh.md'), 'utf8')).toBe('fresh');
+    for (const bad of [{ expect: { hash: 'nothex' } }, { expect: { absent: false } }, { expect: { hash: sha('x'), absent: true } }, { expect: 'x' }, 'x']) {
+      await expect(r.m.writeText(A, ID, 'taken.md', 'mine', bad)).rejects.toThrow(/^EINVAL/);
+    }
+    expect(fs.readFileSync(path.join(r.vault, 'taken.md'), 'utf8')).toBe('someone else made this');
   }, 30_000);
 });
 

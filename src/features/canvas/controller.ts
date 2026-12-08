@@ -8,6 +8,7 @@ import { History } from './history';
 import { editorConflictPath } from '@/editor/doc/registry';
 import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import { whenRemoteConnects } from '@/core/remote/reconnect';
+import { writeExpect } from '@/core/remote/writeExpect';
 import {
   emptyFormat, newId, parseCanvas, patchObject, serializeCanvas, without,
   type CanvasData, type CanvasEdge, type CanvasFormat, type CanvasNode,
@@ -276,7 +277,7 @@ export class CanvasController {
           this.app.ui.notice(`"${path}" changed on the server while you were editing. Your version is saved; the server's version was kept as "${copy}".`, { timeout: 10000 });
           base = disk;
         }
-        await vault.modify(path, text);
+        await vault.modify(path, text, { expect: await writeExpect(disk) });
         return;
       } catch (err) {
         const code = fsErrorCode(err);

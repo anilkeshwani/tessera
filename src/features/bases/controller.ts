@@ -17,6 +17,7 @@ import { resolveBoardPath } from './boardPaths';
 import { setProp } from './values';
 import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import { whenRemoteConnects } from '@/core/remote/reconnect';
+import { writeExpect } from '@/core/remote/writeExpect';
 
 export interface BaseControllerOptions {
   app: App;
@@ -185,7 +186,7 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       const text = serializeBase(definition, current);
       if (text !== current) {
         if (app.vault.get(target) !== entry) throw new Error('The database was moved or deleted.');
-        await app.vault.modify(target, text);
+        await app.vault.modify(target, text, app.vault.fs.kind === 'remote' ? { expect: await writeExpect(current) } : undefined);
         committedText = text;
       }
       lastText = text;

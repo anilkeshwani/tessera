@@ -275,6 +275,14 @@ export async function readTextManyWithStat(root: string, rels: string[]): Promis
 
 const HASH_SLICE = 1024 * 1024;
 
+/**
+ * SHA-256 of the file's text as `readText` returns it, encoded back to UTF-8. It differs from the
+ * file's own hash only when the file is not valid UTF-8, which the decode replaces with U+FFFD.
+ */
+async function sha256DecodedFile(abs: string): Promise<string> {
+  return sha256Buffer(Buffer.from((await fs.promises.readFile(abs)).toString('utf8'), 'utf8'));
+}
+
 /** SHA-256 hex of a buffer, fed in slices with a yield between them so a large file never blocks the event loop for long. */
 export async function sha256Buffer(data: Uint8Array): Promise<string> {
   const h = crypto.createHash('sha256');
@@ -291,12 +299,16 @@ export async function sha256File(abs: string): Promise<string> {
   return h.digest('hex');
 }
 
+/**
+ * What a checked write expects to replace. `{ mtime, size, hash? }`: equal mtime and size pass, else
+ * current bytes hashing to `hash`. `{ hash }`: the current file always hashes to it. `{ absent: true }`:
+ * no file exists. Bytes already equal to the new data pass in every case, without a write.
+ */
+export type WriteMatch = { mtime: number; size: number; hash?: string } | { hash: string } | { absent: true };
+
 export interface WriteOptions {
-  /**
-   * Equal mtime and size pass, else current bytes hashing to `hash` pass, else bytes equal to `data`
-   * succeed without a write; anything else or a missing file throws `ECONFLICT: ...`. Null means no check.
-   */
-  ifMatch?: { mtime: number; size: number; hash?: string } | null;
+  /** Anything that fails the check, including a missing file where one is expected, throws `ECONFLICT: ...`. Null means no check. */
+  ifMatch?: WriteMatch | null;
   /** Fsync the data before the rename and the folder after it. */
   fsync?: boolean;
   /** Succeed without writing when the bytes on disk already equal `data`. */
@@ -369,8 +381,10 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
   // A symlinked note keeps its link: the write goes to the real file, which must be inside the vault.
   const abs = await resolveReal(root, rel);
   const ifMatch = opts.ifMatch ?? null;
+  const absent = !!ifMatch && 'absent' in ifMatch;
   const cur = await statOrNull(abs);
-  if (ifMatch && (!cur || !cur.isFile())) throw new Error(`ECONFLICT: ${rel} no longer exists`);
+  if (ifMatch && !absent && (!cur || !cur.isFile())) throw new Error(`ECONFLICT: ${rel} no longer exists`);
+  if (absent && cur && !cur.isFile()) throw new Error(`ECONFLICT: ${rel} already exists`);
   await fs.promises.mkdir(path.dirname(abs), { recursive: true });
   let tmp = tempName(abs);
   let tmpExists = false;
@@ -406,13 +420,20 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
     /** The stat that must still hold just before the file is replaced. */
     let expected: fs.Stats | null = null;
     let unchanged = false;
-    if (ifMatch && cur) {
+    if (ifMatch && 'absent' in ifMatch) {
+      if (cur) {
+        if (cur.size === size && (await sha256File(abs)) === newHash) unchanged = true;
+        else throw new Error(`ECONFLICT: ${rel} already exists`);
+      }
+    } else if (ifMatch && cur) {
       const now = toFileStat(cur);
-      if (now.mtime === ifMatch.mtime && now.size === ifMatch.size) expected = cur;
+      if ('mtime' in ifMatch && now.mtime === ifMatch.mtime && now.size === ifMatch.size) expected = cur;
       else {
         const curHash = await sha256File(abs);
         if (ifMatch.hash && curHash === ifMatch.hash) expected = cur;
         else if (cur.size === size && curHash === newHash) unchanged = true;
+        // A writer that hashed the decoded text of a file that is not valid UTF-8 matches this one.
+        else if (!('mtime' in ifMatch) && (await sha256DecodedFile(abs)) === ifMatch.hash) expected = cur;
         else throw new Error(`ECONFLICT: ${rel} changed since it was read`);
       }
     } else if (opts.skipIfSame && cur?.isFile() && cur.size === size) {
@@ -439,6 +460,10 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
       } finally {
         await target.close();
       }
+    } else if (absent) {
+      await createExclusive(tmp, abs, rel);
+      tmpExists = false;
+      if (opts.fsync) await syncFolder(path.dirname(abs));
     } else {
       await recheck();
       await fs.promises.rename(tmp, abs);
@@ -450,6 +475,25 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
   } finally {
     if (tmpExists) await fs.promises.rm(tmp, { force: true }).catch(() => {});
   }
+}
+
+/**
+ * Moves `tmp` to `abs` only if nothing exists at `abs`. A hard link fails with EEXIST atomically; where
+ * the file system has no hard links a stat and a rename stand in, which leaves a small race.
+ */
+async function createExclusive(tmp: string, abs: string, rel: string): Promise<void> {
+  try {
+    await fs.promises.link(tmp, abs);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') throw new Error(`ECONFLICT: ${rel} already exists`);
+    if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'EXDEV' && code !== 'EMLINK') throw e;
+    if (await statOrNull(abs)) throw new Error(`ECONFLICT: ${rel} already exists`);
+    await fs.promises.rename(tmp, abs);
+    return;
+  }
+  // The note is in place; a temporary left behind is removed by the stale upload cleanup.
+  await fs.promises.unlink(tmp).catch(() => {});
 }
 
 /**

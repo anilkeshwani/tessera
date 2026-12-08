@@ -133,6 +133,59 @@ describe('remote server over loopback', () => {
     expect(plain.stat.mtime).toBe(Math.round(st.mtimeMs));
   });
 
+  it('checks a hash-only expectation whatever the stat, and absent as an exclusive create', async () => {
+    const c = await vaultConn();
+    const file = path.join(vault, 'n.md');
+    fs.writeFileSync(file, 'base text');
+    // Same size and the same mtime as the base, different bytes: a stat check would pass, the hash does not.
+    const st = fs.statSync(file);
+    fs.writeFileSync(file, 'BASE TEXT');
+    fs.utimesSync(file, st.atime, st.mtime);
+    await expect(c.write('n.md', 'mine', { ifMatch: { hash: sha('base text') } })).rejects.toMatchObject({ code: 'ECONFLICT' });
+    expect(fs.readFileSync(file, 'utf8')).toBe('BASE TEXT');
+    await c.write('n.md', 'mine', { ifMatch: { hash: sha('BASE TEXT') } });
+    expect(fs.readFileSync(file, 'utf8')).toBe('mine');
+    // Bytes the file already holds pass whatever the expectation, so a retry after a lost reply is safe.
+    const ino = fs.statSync(file).ino;
+    await c.write('n.md', 'mine', { ifMatch: { hash: sha('long gone') } });
+    expect(fs.statSync(file).ino).toBe(ino);
+    await expect(c.write('missing.md', 'x', { ifMatch: { hash: sha('') } })).rejects.toMatchObject({ code: 'ECONFLICT' });
+    expect(fs.existsSync(path.join(vault, 'missing.md'))).toBe(false);
+
+    await expect(c.write('n.md', 'other', { ifMatch: { absent: true } })).rejects.toMatchObject({ code: 'ECONFLICT' });
+    expect(fs.readFileSync(file, 'utf8')).toBe('mine');
+    await c.write('n.md', 'mine', { ifMatch: { absent: true } });
+    const created = await c.write('sub/new.md', 'created', { ifMatch: { absent: true } });
+    expect(created.hash).toBe(sha('created'));
+    expect(fs.readFileSync(path.join(vault, 'sub/new.md'), 'utf8')).toBe('created');
+    expect(fs.readdirSync(path.join(vault, 'sub'))).toEqual(['new.md']);
+    await expect(c.write('sub', 'x', { ifMatch: { absent: true } })).rejects.toMatchObject({ code: 'ECONFLICT' });
+    await expect(c.call(Method.Write, { path: 'n.md', ifMatch: { absent: false } }, { payload: Buffer.from('x') })).rejects.toMatchObject({ code: 'EINVAL' });
+    await expect(c.call(Method.Write, { path: 'n.md', ifMatch: { hash: 'zz' } }, { payload: Buffer.from('x') })).rejects.toMatchObject({ code: 'EINVAL' });
+  });
+
+  it('matches the hash of the text a read returned for BOM, CRLF and invalid UTF-8 files', async () => {
+    const c = await vaultConn();
+    const files: Record<string, Buffer> = {
+      'bom.md': Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# Title\n\nBody\n')]),
+      'crlf.md': Buffer.from('# Title\r\n\r\nBody\r\n'),
+      'bad.md': Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from(' au lait\n')]),
+    };
+    for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(vault, name), bytes);
+    for (const [name, bytes] of Object.entries(files)) {
+      const { text } = await c.readText(name);
+      // The renderer hashes the UTF-8 encoding of the string it got; for valid files that is the file.
+      if (name !== 'bad.md') expect(sha(Buffer.from(text, 'utf8'))).toBe(sha(bytes));
+      await c.write(name, `${text}edited\n`, { ifMatch: { hash: sha(Buffer.from(text, 'utf8')) } });
+      expect(fs.readFileSync(path.join(vault, name), 'utf8')).toBe(`${text}edited\n`);
+    }
+    // The decoded-text match still refuses a real change.
+    fs.writeFileSync(path.join(vault, 'bad2.md'), Buffer.from([0x61, 0xff, 0x62]));
+    const { text } = await c.readText('bad2.md');
+    fs.writeFileSync(path.join(vault, 'bad2.md'), Buffer.from([0x61, 0xfe, 0x63]));
+    await expect(c.write('bad2.md', 'x', { ifMatch: { hash: sha(Buffer.from(text, 'utf8')) } })).rejects.toMatchObject({ code: 'ECONFLICT' });
+  });
+
   it('confines every path to the vault', async () => {
     const c = await vaultConn();
     const outside = tempDir('tessera-outside-');

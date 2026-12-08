@@ -1,4 +1,4 @@
-import type { DirEntry, FileStat, FsEvent } from '@/core/fs/VaultFS';
+import type { DirEntry, FileStat, FsEvent, WriteTextOptions } from '@/core/fs/VaultFS';
 import type { NativeGit } from './gitNative';
 
 /** A vault folder on this computer; `path` is absolute. */
@@ -82,7 +82,8 @@ export interface TesseraNative {
     readText(id: string, path: string): Promise<string>;
     readTextMany(id: string, paths: string[]): Promise<(string | null)[]>;
     readBinary(id: string, path: string): Promise<Uint8Array>;
-    writeText(id: string, path: string, data: string): Promise<FileStat>;
+    /** `opts.expect` is honored for remote vaults only (see `WriteTextOptions`). */
+    writeText(id: string, path: string, data: string, opts?: WriteTextOptions): Promise<FileStat>;
     writeBinary(id: string, path: string, data: Uint8Array): Promise<FileStat>;
     mkdir(id: string, path: string): Promise<void>;
     rename(id: string, from: string, to: string): Promise<void>;

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
 import type { App } from '@/core/app';
@@ -131,6 +132,73 @@ describe('remote save conflicts', () => {
   });
 });
 
+describe('remote saves expect what the editor read', () => {
+  const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
+
+  it('merges a server change that an unrelated read in the window saw first, instead of overwriting it', async () => {
+    const { m, fs, notices } = await open({ 'n.md': BASE });
+    edit(m, 'First paragraph.', 'First paragraph, local.');
+    const remote = BASE.replace('Second paragraph.', 'Second paragraph, remote.');
+    // After the editor's pre-write read: the server changes and an indexer's batch read moves the window's record to it.
+    fs.beforeWrite = async () => {
+      fs.beforeWrite = undefined;
+      await fs.server('n.md', remote);
+      expect(await fs.readTextMany(['n.md'])).toEqual([remote]);
+    };
+    await m.flush();
+    expect(fs.expects[0]).toEqual({ hash: sha(BASE) });
+    const merged = '# Title\n\nFirst paragraph, local.\n\nSecond paragraph, remote.\n';
+    expect(await fs.serverText('n.md')).toBe(merged);
+    expect(m.dirty).toBe(false);
+    expect(notices).toEqual([]);
+  });
+
+  it('keeps an overlapping server change as a conflict copy in the same race', async () => {
+    const { m, fs, vault } = await open({ 'n.md': BASE });
+    edit(m, 'First paragraph.', 'First paragraph, local.');
+    const remote = BASE.replace('First paragraph.', 'First paragraph, remote.');
+    fs.beforeWrite = async () => {
+      fs.beforeWrite = undefined;
+      await fs.server('n.md', remote);
+      await fs.readTextMany(['n.md']);
+    };
+    await m.flush();
+    const copies = vault.files().filter((f) => f.path.includes('(conflict '));
+    expect(copies).toHaveLength(1);
+    expect(await fs.serverText(copies[0].path)).toBe(remote);
+    expect(await fs.serverText('n.md')).toBe(m.text());
+  });
+
+  it('expects the exact bytes read for a CRLF note, not the normalized buffer', async () => {
+    const crlf = BASE.replace(/\n/g, '\r\n');
+    const { m, fs } = await open({ 'n.md': crlf });
+    // Buffer offsets count LF line breaks.
+    const at = m.doc.toString().indexOf('First paragraph.');
+    m.replace(at, at + 'First paragraph.'.length, 'First paragraph, local.');
+    await m.flush();
+    expect(fs.expects).toEqual([{ hash: sha(crlf) }]);
+    expect(await fs.serverText('n.md')).toBe(crlf.replace('First paragraph.', 'First paragraph, local.'));
+  });
+
+  it('expects absence for a note gone from the server and keeps a file created there meanwhile', async () => {
+    const { m, fs, vault } = await open({ 'n.md': BASE });
+    edit(m, 'First paragraph.', 'First paragraph, local.');
+    await fs.mem.remove('n.md');
+    const created = 'Created on the server meanwhile.\n';
+    fs.beforeWrite = async () => {
+      fs.beforeWrite = undefined;
+      await fs.server('n.md', created);
+      await fs.readTextMany(['n.md']);
+    };
+    await m.flush();
+    await m.flush();
+    expect(fs.expects[0]).toEqual({ absent: true });
+    const texts = await Promise.all(vault.files().map((f) => fs.serverText(f.path)));
+    expect(texts.some((t) => t.includes('Created on the server meanwhile.'))).toBe(true);
+    expect(texts.some((t) => t.includes('First paragraph, local.'))).toBe(true);
+  });
+});
+
 describe('local vaults', () => {
   it('report a failed save as before and load no journal', async () => {
     const vault = new Vault(new MemoryFS('t', { 'n.md': BASE }));
@@ -150,5 +218,22 @@ describe('local vaults', () => {
     expect((docs as unknown as { journal?: unknown }).journal).toBeUndefined();
     spy.mockRestore();
     err.mockRestore();
+  });
+
+  it('save without an expectation', async () => {
+    const mem = new MemoryFS('t', { 'n.md': BASE });
+    const vault = new Vault(mem);
+    await vault.load();
+    const app = { vault, ui: { notice: () => {} } } as unknown as App;
+    const docs = new DocRegistry(app);
+    cleanups.push(() => docs.dispose());
+    const m = docs.acquire('n.md');
+    await m.loaded;
+    const write = vi.spyOn(mem, 'writeText');
+    edit(m, 'First paragraph.', 'Changed.');
+    await m.flush();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]).toEqual(['n.md', m.text(), undefined]);
+    expect(await mem.readText('n.md')).toBe(m.text());
   });
 });

@@ -190,6 +190,12 @@ export interface StatMatch {
   hash?: string;
 }
 
+/**
+ * `fs.write`'s `ifMatch`: a `StatMatch`, `{ hash }` (the current bytes must hash to it, whatever their
+ * stat) or `{ absent: true }` (no file may exist). Bytes equal to the new data always pass.
+ */
+export type WriteMatch = StatMatch | { hash: string } | { absent: true };
+
 export interface WriteResult {
   stat: import('../../src/core/fs/VaultFS').FileStat;
   /** SHA-256 hex of the bytes now on disk. */

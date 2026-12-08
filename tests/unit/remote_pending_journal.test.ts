@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { DocRegistry } from '@/editor/doc/registry';
 import { pendingChanges } from '@/core/remote/pendingCount';
 import { idbJournalStore, type PendingJournal } from '@/core/remote/pendingJournal';
@@ -118,6 +119,23 @@ describe('offline journal', () => {
     expect(copy).toBeDefined();
     expect(await env.fs.serverText(copy!.path)).toBe(BASE.replace('First paragraph.', 'First, offline.'));
     expect(env.notices.some((n) => n.message.includes('offline version was saved as'))).toBe(true);
+    expect(await journalRecords(env.id)).toEqual([]);
+  });
+
+  it('merges a server change made between the replay read and its write, even after another read saw it', async () => {
+    const env = await setup({ 'n.md': BASE });
+    env.disconnect();
+    await editClosed(env, 'n.md', 'First paragraph.', 'First, offline.');
+    const remote = BASE.replace('Second paragraph.', 'Second, remote.');
+    env.fs.beforeWrite = async () => {
+      env.fs.beforeWrite = undefined;
+      await env.fs.server('n.md', remote);
+      await env.fs.readTextMany(['n.md']);
+    };
+    env.fs.expects.length = 0;
+    await env.reconnect();
+    expect(env.fs.expects[0]).toEqual({ hash: createHash('sha256').update(BASE).digest('hex') });
+    expect(await env.fs.serverText('n.md')).toBe('# Title\n\nFirst, offline.\n\nSecond, remote.\n');
     expect(await journalRecords(env.id)).toEqual([]);
   });
 

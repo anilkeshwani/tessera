@@ -5,6 +5,7 @@ import { basename, dirname, joinPath } from '@/core/path';
 import { diffLines, merge3, splitLines } from '@/core/sync/diff3';
 import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import type { PendingJournal } from '@/core/remote/pendingJournal';
+import { writeExpect } from '@/core/remote/writeExpect';
 
 /** A consumer of a shared document: an editor view or a reading view. */
 export interface DocPeer {
@@ -221,10 +222,15 @@ export class DocModel {
   }
 
   private async readDisk(): Promise<string | null> {
+    return (await this.readForSave()).text;
+  }
+
+  /** The disk text, or null with `gone` set when the file does not exist (as opposed to being unreadable). */
+  private async readForSave(): Promise<{ text: string | null; gone: boolean }> {
     try {
-      return await this.app.vault.read(this.path);
-    } catch {
-      return null;
+      return { text: await this.app.vault.read(this.path), gone: false };
+    } catch (err) {
+      return { text: null, gone: fsErrorCode(err) === 'ENOENT' };
     }
   }
 
@@ -234,7 +240,7 @@ export class DocModel {
     try {
       // The watcher reports external writes late (and a sync only after its whole run), so the
       // disk is compared with the merge base right before overwriting it.
-      let disk = await this.readDisk();
+      let { text: disk, gone } = await this.readForSave();
       for (let retry = 0; ; retry++) {
         if (disk !== null && disk === this.lostWrite) this.diskText = disk;
         this.lostWrite = null;
@@ -251,12 +257,19 @@ export class DocModel {
         const version = this.version;
         const text = this.text();
         try {
-          await this.app.vault.modify(this.path, text);
+          if (!this.journal) await this.app.vault.modify(this.path, text);
+          else {
+            // The server checks the write against the text this save just read and merged, never
+            // against a newer read by another part of the window.
+            const base = disk !== null ? disk : gone || this.missingOnDisk ? null : this.diskText;
+            await this.app.vault.modify(this.path, text, { expect: await writeExpect(base) });
+          }
         } catch (err) {
           if (!this.journal) throw err;
           const next = await this.afterRemoteFailure(err, text, retry);
           if (next === undefined) return;
           disk = next;
+          gone = next === null;
           continue;
         }
         this.diskText = text;
@@ -287,7 +300,7 @@ export class DocModel {
     if (code === 'ETIMEDOUT') this.lostWrite = text;
     if (code === 'ECONFLICT' && retry < MAX_CONFLICT_RETRIES) {
       try {
-        // Reading also refreshes the main process's record of what this window has seen.
+        // The retry merges this text and expects it on the server.
         return await this.app.vault.read(this.path);
       } catch (e) {
         if (fsErrorCode(e) === 'ENOENT') {

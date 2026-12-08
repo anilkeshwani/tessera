@@ -27,7 +27,7 @@ import {
   type ServerEvent,
   type ServerHello,
   type ServerInfo,
-  type StatMatch,
+  type WriteMatch,
   type WriteResult,
 } from '../electron/remote/protocol';
 import type { IncomingRequest, Reply } from '../electron/remote/rpc';
@@ -69,13 +69,18 @@ function int(v: unknown, name: string): number | undefined {
   return v;
 }
 
-function statMatch(v: unknown): StatMatch | null {
+function statMatch(v: unknown): WriteMatch | null {
   if (v === undefined || v === null) return null;
   const o = obj(v);
+  if (o.absent !== undefined) {
+    if (o.absent !== true || Object.keys(o).length !== 1) throw invalid('ifMatch.absent must be true and alone');
+    return { absent: true };
+  }
+  if (o.hash !== undefined && (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash))) throw invalid('ifMatch.hash must be SHA-256 hex');
   const mtime = int(o.mtime, 'ifMatch.mtime');
   const size = int(o.size, 'ifMatch.size');
-  if (mtime === undefined || size === undefined) throw invalid('ifMatch needs mtime and size');
-  if (o.hash !== undefined && (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash))) throw invalid('ifMatch.hash must be SHA-256 hex');
+  if (mtime === undefined && size === undefined && typeof o.hash === 'string') return { hash: o.hash };
+  if (mtime === undefined || size === undefined) throw invalid('ifMatch needs mtime and size, or a hash');
   return { mtime, size, hash: o.hash as string | undefined };
 }
 

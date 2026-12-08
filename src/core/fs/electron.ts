@@ -1,4 +1,4 @@
-import type { DirEntry, FileStat, FsEvent, VaultFS } from './VaultFS';
+import type { DirEntry, FileStat, FsEvent, VaultFS, WriteTextOptions } from './VaultFS';
 import { normalizePath } from '../path';
 import type { NativeVault, TesseraNative } from '@/platform/tesseraNative';
 
@@ -39,8 +39,9 @@ abstract class NativeFS implements VaultFS {
   readBinary(path: string): Promise<Uint8Array> {
     return this.api.fs.readBinary(this.vault.id, normalizePath(path));
   }
-  writeText(path: string, data: string): Promise<FileStat> {
-    return this.api.fs.writeText(this.vault.id, normalizePath(path), data);
+  writeText(path: string, data: string, opts?: WriteTextOptions): Promise<FileStat> {
+    const p = normalizePath(path);
+    return opts?.expect && this.kind === 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { expect: opts.expect }) : this.api.fs.writeText(this.vault.id, p, data);
   }
   writeBinary(path: string, data: Uint8Array): Promise<FileStat> {
     return this.api.fs.writeBinary(this.vault.id, normalizePath(path), data);

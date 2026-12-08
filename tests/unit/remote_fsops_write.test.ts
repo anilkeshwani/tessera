@@ -56,6 +56,17 @@ describe('writeChecked', () => {
     expect(fs.readdirSync(root)).toEqual(['a.md']);
   });
 
+  it('creates exclusively for absent, also where the file system has no hard links', async () => {
+    expect(await ops.writeChecked(root, 'a.md', 'one', { ifMatch: { absent: true } })).toMatchObject({ written: true, hash: sha('one') });
+    await expect(ops.writeChecked(root, 'a.md', 'two', { ifMatch: { absent: true } })).rejects.toThrow(/^ECONFLICT/);
+    expect(await ops.writeChecked(root, 'a.md', 'one', { ifMatch: { absent: true } })).toMatchObject({ written: false });
+    vi.spyOn(fs.promises, 'link').mockRejectedValue(Object.assign(new Error('EPERM: no links'), { code: 'EPERM' }));
+    await ops.writeChecked(root, 'b.md', 'bee', { ifMatch: { absent: true } });
+    await expect(ops.writeChecked(root, 'b.md', 'two', { ifMatch: { absent: true } })).rejects.toThrow(/^ECONFLICT/);
+    expect(fs.readFileSync(path.join(root, 'b.md'), 'utf8')).toBe('bee');
+    expect(fs.readdirSync(root).sort()).toEqual(['a.md', 'b.md']);
+  });
+
   it('keeps the mode bits of the file it replaces', async () => {
     const file = path.join(root, 'script.sh');
     fs.writeFileSync(file, '#!/bin/sh\n');

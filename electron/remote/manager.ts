@@ -13,7 +13,7 @@ import { GitError } from '../git/errors';
 import { isHiddenPath } from '../pathGuards';
 import { RemoteConnection, RemoteStartError, type RemoteConnectionOptions, type SpawnFn } from './connection';
 import { sshConfigHosts } from './sshConfig';
-import { ErrorCode, errorCode, isGitMethod, RemoteError, type StatMatch, type WatchStatusInfo } from './protocol';
+import { ErrorCode, errorCode, isGitMethod, RemoteError, type StatMatch, type WatchStatusInfo, type WriteMatch } from './protocol';
 import { isDirEntry, isFileStat, isSafeVaultPath, sha256, TextCache, writeFileAtomic } from './textCache';
 
 /** The parts of `RemoteConnection` the manager uses; tests can hand in a fake. */
@@ -120,6 +120,23 @@ export function describeRemoteError(e: unknown): string {
   if (e instanceof RemoteStartError) return JSON.stringify({ kind: e.kind, message: e.message, stderr: e.stderr });
   const err = e as Error;
   return JSON.stringify({ kind: errorCode(e) === ErrorCode.EIO ? 'unknown' : errorCode(e), message: err?.message ?? String(e), stderr: '' });
+}
+
+/**
+ * The `expect` of a renderer write (`WriteTextOptions`), checked because it comes over IPC. Undefined
+ * when absent; anything malformed throws, so a caller bug never falls back to the implicit record.
+ */
+export function writeExpectation(opts: unknown): WriteMatch | undefined {
+  if (opts === undefined || opts === null) return undefined;
+  if (typeof opts !== 'object') throw new Error('EINVAL: write options must be an object');
+  const e = (opts as { expect?: unknown }).expect;
+  if (e === undefined) return undefined;
+  const o = e as { hash?: unknown; absent?: unknown } | null;
+  if (o && typeof o === 'object' && Object.keys(o).length === 1) {
+    if (o.absent === true) return { absent: true };
+    if (typeof o.hash === 'string' && /^[0-9a-f]{64}$/.test(o.hash)) return { hash: o.hash };
+  }
+  throw new Error('EINVAL: expect must be { hash: <SHA-256 hex> } or { absent: true }');
 }
 
 /** Stands in for a record after a conflict: it matches no file, so the window must read again before it writes. */
@@ -683,14 +700,20 @@ export class RemoteVaults {
 
   // ---- writes ----------------------------------------------------------------------------------
 
-  async writeText(win: number, id: string, rel: unknown, data: unknown): Promise<FileStat> {
+  /**
+   * With `opts.expect` the server checks the write against what the writer itself believes is there;
+   * the window's record is moved forward by every read in the window (indexers included), so it can
+   * vouch for text the writer never merged. Without it the record applies, for plugins and the like.
+   */
+  async writeText(win: number, id: string, rel: unknown, data: unknown, opts?: unknown): Promise<FileStat> {
     if (typeof data !== 'string') throw new TypeError('data must be a string');
+    const expect = writeExpectation(opts);
     const v = this.use(win, id);
     const p = normalizeVaultPath(rel);
     if (!p) throw new Error('EISDIR: vault root');
     if (isConfigPath(p)) return this.writeConfig(v, p, data);
     if (!(await this.ready(v))) throw offlineError(`${v.spec.host} is offline; the change was not saved`);
-    const ifMatch = v.records.get(win)?.get(p);
+    const ifMatch: WriteMatch | undefined = expect ?? v.records.get(win)?.get(p);
     try {
       const r = await v.conn.write(p, data, { ifMatch });
       this.delivered(v, win, p, data, r.stat);

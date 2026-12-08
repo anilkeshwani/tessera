@@ -1,7 +1,7 @@
 import { batch } from 'solid-js';
 import { Emitter } from './events';
 import { vaultCacheName } from './fs/cacheName';
-import type { FileStat, FsEvent, VaultFS } from './fs/VaultFS';
+import type { FileStat, FsEvent, VaultFS, WriteTextOptions } from './fs/VaultFS';
 import { basename, dirname, extname, isInside, joinPath, normalizePath, stem } from './path';
 
 export interface VaultEntry {
@@ -200,16 +200,16 @@ export class Vault extends Emitter<VaultEvents> {
     return this.fs.resourceUrl(path);
   }
 
-  async create(path: string, data: string | Uint8Array = ''): Promise<VaultEntry> {
+  async create(path: string, data: string | Uint8Array = '', opts?: WriteTextOptions): Promise<VaultEntry> {
     path = normalizePath(path);
     if (this.entries.has(path)) throw new Error(`"${path}" already exists`);
-    const stat = typeof data === 'string' ? await this.fs.writeText(path, data) : await this.fs.writeBinary(path, data);
+    const stat = typeof data === 'string' ? await this.fs.writeText(path, data, opts) : await this.fs.writeBinary(path, data);
     return this.applyWrite(path, stat);
   }
 
-  /** Overwrites a file, creating it when missing. */
-  async modify(path: string, data: string | Uint8Array): Promise<VaultEntry> {
-    const stat = typeof data === 'string' ? await this.fs.writeText(path, data) : await this.fs.writeBinary(path, data);
+  /** Overwrites a file, creating it when missing. `opts` applies to text only. */
+  async modify(path: string, data: string | Uint8Array, opts?: WriteTextOptions): Promise<VaultEntry> {
+    const stat = typeof data === 'string' ? await this.fs.writeText(path, data, opts) : await this.fs.writeBinary(path, data);
     return this.applyWrite(path, stat);
   }
 

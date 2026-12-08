@@ -35,7 +35,7 @@ import {
   type ServerHello,
   type ServerInfo,
   type SessionOptions,
-  type StatMatch,
+  type WriteMatch,
   type TextRead,
   type WatchStatusInfo,
   type WriteResult,
@@ -354,7 +354,7 @@ export class RemoteConnection {
    * Atomic write. With `ifMatch` the server refuses (`ECONFLICT`) when the file changed since it was
    * read; writing bytes the file already holds succeeds without a write, so a retry is safe.
    */
-  async write(path: string, data: string | Uint8Array, opts: { ifMatch?: StatMatch | null; signal?: AbortSignal } = {}): Promise<WriteResult> {
+  async write(path: string, data: string | Uint8Array, opts: { ifMatch?: WriteMatch | null; signal?: AbortSignal } = {}): Promise<WriteResult> {
     const payload = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
     const r = await this.call(Method.Write, { path, ifMatch: opts.ifMatch ?? undefined }, { payload, signal: opts.signal, compress: !isIncompressible(path), timeoutMs: TRANSFER_TIMEOUT_MS });
     return r.value as WriteResult;
