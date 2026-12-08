@@ -1,12 +1,10 @@
 import type { App, Feature } from '@/core/app';
 import { copyText } from '@/ui/shell/leafMenu';
-import type { OpenUrlRequest } from '@/platform/tesseraNative';
-import type { UriAction } from './actions';
+import type { UriOrigin } from './actions';
 
 // The parser and handlers load on first use to keep them out of the startup bundle.
 const actions = () => import('./actions');
-const handleUri = (...args: Parameters<typeof import('./actions').handleUri>) => void actions().then((m) => m.handleUri(...args));
-const handleUriAction = (app: App, a: UriAction) => void actions().then((m) => m.handleUriAction(app, a));
+const handleUri = (app: App, url: string, origin?: UriOrigin) => void actions().then((m) => m.handleUri(app, url, origin));
 
 export const uriFeature: Feature = {
   id: 'uri',
@@ -26,18 +24,8 @@ export const uriFeature: Feature = {
     offs.push(() => window.removeEventListener('tessera:open-uri', onNoteUri));
 
     const native = window.tesseraNative;
-    if (native?.onOpenUrl) {
-      const follow = (req: OpenUrlRequest) => {
-        if (req.vault && req.vault !== app.vault.name) return;
-        if (req.url) handleUri(app, req.url, 'os', { vault: req.vault || undefined, clipboard: req.clipboard });
-        else if (req.file) handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
-      };
-      offs.push(native.onOpenUrl(follow));
-      // A vault switch in the same window disposes this feature; links sent meanwhile wait for the next setup.
-      offs.push(() => void native.stopUrls?.().catch(() => {}));
-      // Links that arrived while the vault was loading wait in the main process until this call.
-      void native.pendingUrls?.().then((reqs) => { if (!disposed) reqs.forEach(follow); }).catch((err) => console.warn('uri: could not read the waiting links', err));
-    }
+    // Links from other apps wait in the main process until this listener asks for them, so it can load late.
+    if (native?.onOpenUrl) void actions().then((m) => (disposed ? undefined : offs.push(m.listenForOsLinks(app, native))));
     if (app.platform.shell === 'capacitor') {
       void import('@capacitor/app')
         .then(async ({ App: CapApp }) => {

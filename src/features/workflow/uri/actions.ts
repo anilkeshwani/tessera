@@ -1,6 +1,7 @@
 import type { App } from '@/core/app';
 import { splitFrontmatter } from '@/core/frontmatterSplit';
 import { normalizePath, sanitizeFileName } from '@/core/path';
+import type { OpenUrlRequest, TesseraNative } from '@/platform/tesseraNative';
 import { createNoteAt, reportError } from '../shared/vaultUtils';
 import { parseTesseraUri, type UriAction } from './parseUri';
 
@@ -176,4 +177,25 @@ export function handleUri(app: App, url: string, origin: UriOrigin = 'os', ctx: 
   }
   // The main process already matched the link to this vault, by id or by name.
   void handleUriAction(app, ctx.vault ? { ...action, vault: ctx.vault } : action, origin, ctx);
+}
+
+/**
+ * Follows links the main process hands to this window, starting with those that arrived while the
+ * vault was loading. The returned function stops it, so links sent during a vault switch wait for the
+ * next vault's listener.
+ */
+export function listenForOsLinks(app: App, native: TesseraNative): () => void {
+  let stopped = false;
+  const follow = (req: OpenUrlRequest) => {
+    if (stopped || (req.vault && req.vault !== app.vault.name)) return;
+    if (req.url) handleUri(app, req.url, 'os', { vault: req.vault || undefined, clipboard: req.clipboard });
+    else if (req.file) void handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
+  };
+  const off = native.onOpenUrl(follow);
+  void native.pendingUrls?.().then((reqs) => reqs.forEach(follow)).catch((err) => console.warn('uri: could not read the waiting links', err));
+  return () => {
+    stopped = true;
+    off();
+    void native.stopUrls?.().catch(() => {});
+  };
 }
