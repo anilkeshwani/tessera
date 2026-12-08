@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, session, shell, webContents, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, session, shell, webContents, type IpcMainInvokeEvent } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,8 +8,9 @@ import { pathToFileURL } from 'node:url';
 import type { FsEvent } from '../src/core/fs/VaultFS';
 import { MOSAIC_ID } from '../src/core/skin/mosaic';
 import { mimeOf } from '../src/core/fs/memory';
-import type { NativeVault } from '../src/platform/tesseraNative';
+import type { NativeVault, OpenUrlRequest } from '../src/platform/tesseraNative';
 import { builtinThemeMeta, forcedMode } from '../src/ui/themeCatalog';
+import { chooseVault, parseAppLink } from './appLinks';
 import * as ops from './fsOps';
 import { registerGitIpc } from './git';
 import { buildMenu, type MenuKeymap } from './menu';
@@ -17,7 +18,7 @@ import { registerSyncIpc } from './net'; // sync
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
 import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaults, TEST_SSH_HOSTS } from './remote/manager';
 import { serveRemoteVaultFile } from './remote/vaultProtocol';
-import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
+import { isSafeExternalUrl, parseRange, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
 import { watchVault } from './watcher';
 import { WindowStateStore, type WindowAppearance } from './windowState';
@@ -128,6 +129,12 @@ const watchers = new Map<string, () => void>();
 const recentListings = new Map<string, { at: number; paths: string[] }>();
 const LISTING_REUSE_MS = 10_000;
 let pendingUrl: string | null = null;
+const isAppUrl = (a: string) => /^(?:tessera|obsidian):\/\//i.test(a);
+/** Windows whose page has asked for its links. A link for any other window waits in `queuedLinks`, so none is lost while a vault loads. */
+const linkReady = new Set<number>();
+const queuedLinks = new Map<number, OpenUrlRequest[]>();
+/** Vault of the window that had focus last. Another app is in front when a link arrives, so no window is focused then. */
+let lastFocusedVault: string | null = null;
 
 /**
  * Folder chooser used by every "pick a folder" flow. `TESSERA_TEST_PICK_FOLDER` stands in for the native
@@ -212,7 +219,12 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
   });
 
   const wcId = win.webContents.id;
+  // A page that loads again has to ask for its links again.
+  win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) linkReady.delete(wcId); });
+  win.on('focus', () => { if (vaultId) lastFocusedVault = vaultId; });
   win.on('closed', () => {
+    linkReady.delete(wcId);
+    queuedLinks.delete(wcId);
     for (const [k, w] of windows) if (w === win) windows.delete(k);
     for (const [k, stop] of watchers) {
       if (k.startsWith(`${wcId}:`)) {
@@ -257,19 +269,47 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
   return win;
 }
 
-function handleTesseraUrl(raw: string): void {
-  const parsed = parseTesseraUrl(raw);
-  // Links built by the web app name the vault; links built elsewhere may carry the registry id.
-  const vault = parsed && (registry.get(parsed.vault) ?? registry.list().find((v) => v.name === parsed.vault));
-  if (!parsed || !vault) return;
-  // The renderer's URI feature compares `vault` with the vault's name.
-  const req = { vault: vault.name, file: parsed.file };
-  const existing = windows.get(vault.id);
-  const win = existing && !existing.isDestroyed() ? existing : createWindow(vault.id);
+function linkProblem(detail: string): void {
+  void dialog.showMessageBox({ type: 'warning', message: 'Tessera could not follow the link', detail, buttons: ['OK'] });
+}
+
+function deliverLink(win: BrowserWindow, req: OpenUrlRequest): void {
+  const id = win.webContents.id;
+  if (linkReady.has(id)) win.webContents.send('tessera:open-url', req);
+  else queuedLinks.set(id, [...(queuedLinks.get(id) ?? []), req]);
+}
+
+/**
+ * Routes a `tessera://` or `obsidian://` link from the operating system to the window of its vault.
+ * This only picks the vault; the renderer parses the link, checks it and asks before any write.
+ */
+async function handleAppUrl(raw: string): Promise<void> {
+  const link = parseAppLink(raw);
+  if (!link) return linkProblem('It is not a link that Tessera understands.');
+  // Read now: the clipboard can change while a window opens or a question waits for an answer.
+  const clip = link.clipboard ? await Promise.resolve(clipboard.readText()).catch(() => '') : '';
+  const hasWindow = (id: string | null) => !!id && !!windows.get(id) && !windows.get(id)!.isDestroyed();
+  const choice = chooseVault(link, registry.list(), hasWindow(lastFocusedVault) ? lastFocusedVault : registry.lastOpenedId());
+  if ('error' in choice) return linkProblem(choice.error);
+  const { vault } = choice;
+  if (!hasWindow(vault.id) && vault.remote) {
+    // Opening a remote vault connects to its server, which a link must not start on its own.
+    const r = await dialog.showMessageBox({
+      type: 'question',
+      message: `Open the remote vault "${vault.name}"?`,
+      detail: 'A link asks for this vault. Opening it connects to its server.',
+      buttons: ['Open', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (r.response !== 0) return;
+  }
+  const win = hasWindow(vault.id) ? windows.get(vault.id)! : createWindow(vault.id);
+  if (win.isMinimized()) win.restore();
   win.focus();
-  const send = () => win.webContents.send('tessera:open-url', req);
-  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
-  else send();
+  if (link.vaultOnly) return;
+  // The renderer compares `vault` with the vault's name, so a link that named the id still matches.
+  deliverLink(win, choice.file !== null ? { vault: vault.name, file: choice.file } : { vault: vault.name, file: null, url: raw, ...(clip ? { clipboard: clip } : {}) });
 }
 
 function trusted(e: IpcMainInvokeEvent): boolean {
@@ -340,6 +380,22 @@ function registerIpc(): void {
     windowAppearance.set(win, appearance);
     if (remember) windowStates.setAppearance(appearance);
     if (!vibrantWindows.has(win)) syncWindowBackground(win);
+  });
+  handle('links:take-pending', (e) => {
+    const id = e.sender.id;
+    linkReady.add(id);
+    const queued = queuedLinks.get(id) ?? [];
+    queuedLinks.delete(id);
+    return queued;
+  });
+  handle('links:obsidian-handler', (_e, on?: boolean) => {
+    // Only a packaged app has a bundle the system can register; a development run would register bare Electron.
+    const available = process.platform === 'darwin' && app.isPackaged;
+    if (available && typeof on === 'boolean') {
+      if (on) app.setAsDefaultProtocolClient('obsidian');
+      else app.removeAsDefaultProtocolClient('obsidian');
+    }
+    return { available, on: available && app.isDefaultProtocolClient('obsidian') };
   });
   handle('window:set-vibrancy', (e, on: boolean) => {
     if (typeof on !== 'boolean') throw new TypeError('vibrancy must be a boolean');
@@ -595,8 +651,8 @@ async function openVaultInNewWindowDialog(): Promise<void> {
 }
 
 app.on('second-instance', (_e, argv) => {
-  const url = argv.find((a) => a.startsWith('tessera://'));
-  if (url) handleTesseraUrl(url);
+  const url = argv.find(isAppUrl);
+  if (url) void handleAppUrl(url);
   else {
     const win = BrowserWindow.getAllWindows()[0];
     if (win) {
@@ -608,7 +664,7 @@ app.on('second-instance', (_e, argv) => {
 
 app.on('open-url', (e, url) => {
   e.preventDefault();
-  if (app.isReady() && registry) handleTesseraUrl(url);
+  if (app.isReady() && registry) void handleAppUrl(url);
   else pendingUrl = url;
 });
 
@@ -733,7 +789,7 @@ void app.whenReady().then(async () => {
   });
   showMenuFor(null);
 
-  const launchUrl = pendingUrl ?? process.argv.find((a) => a.startsWith('tessera://')) ?? null;
+  const launchUrl = pendingUrl ?? process.argv.find(isAppUrl) ?? null;
   const testVault = process.env[TEST_VAULT_ENV];
   const startupVault = testVault ? registry.add(testVault) : registry.get(registry.lastOpenedId() ?? '');
   let fallbackAppearance = defaultAppearance;
@@ -753,5 +809,5 @@ void app.whenReady().then(async () => {
     }
   }
   createWindow(startupVault?.id ?? null, fallbackAppearance);
-  if (launchUrl) handleTesseraUrl(launchUrl);
+  if (launchUrl) void handleAppUrl(launchUrl);
 });

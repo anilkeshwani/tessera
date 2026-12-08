@@ -53,8 +53,21 @@ export interface RemoteDirListing {
 }
 
 export interface OpenUrlRequest {
+  /** Name of the vault the main process picked for the link. */
   vault: string;
+  /** Vault-relative file to open, for a link that named an absolute path. */
   file: string | null;
+  /** The link as it arrived, for the window to parse and check. */
+  url?: string;
+  /** Clipboard text, read when a link with the `clipboard` parameter arrived. */
+  clipboard?: string;
+}
+
+/** Whether macOS sends `obsidian://` links from other apps to Tessera. */
+export interface ObsidianLinksState {
+  /** False outside the packaged macOS app, where the scheme cannot be registered. */
+  available: boolean;
+  on: boolean;
 }
 
 /**
@@ -100,8 +113,12 @@ export interface TesseraNative {
   };
   /** Native menu items arrive as command ids; see `MENU_COMMANDS` in electron/menu.ts. */
   onCommand(cb: (commandId: string) => void): () => void;
-  /** `tessera://open?vault=&file=` links, delivered to the window that shows the vault. */
+  /** `tessera://` and `obsidian://` links from other apps, delivered to the window that shows the vault. */
   onOpenUrl(cb: (req: OpenUrlRequest) => void): () => void;
+  /** Links that arrived before this window listened. The first call also starts live delivery through `onOpenUrl`. */
+  pendingUrls?(): Promise<OpenUrlRequest[]>;
+  /** Reads, or with `on` changes, whether Tessera is the system's handler for `obsidian://` links. */
+  obsidianLinks?(on?: boolean): Promise<ObsidianLinksState>;
   openExternal(url: string): Promise<void>;
   /** Registers work to finish before the window closes or the app quits (pending saves). The main process waits up to a few seconds. */
   onFlushRequest?(cb: () => Promise<void>): () => void;

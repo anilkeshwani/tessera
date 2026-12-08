@@ -71,19 +71,6 @@ export function parseRange(header: string | null | undefined, size: number): Byt
   return { start, end };
 }
 
-/** Parses `tessera://open?vault=<id>&file=<path>`. Returns null for anything else. */
-export function parseTesseraUrl(raw: string): { vault: string; file: string | null } | null {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== 'tessera:' || u.hostname !== 'open') return null;
-    const vault = u.searchParams.get('vault');
-    if (!vault) return null;
-    return { vault, file: u.searchParams.get('file') };
-  } catch {
-    return null;
-  }
-}
-
 /** Parses `vault://<id>/<path>` into an id and decoded relative path. */
 export function parseVaultUrl(raw: string): { id: string; rel: string } | null {
   try {

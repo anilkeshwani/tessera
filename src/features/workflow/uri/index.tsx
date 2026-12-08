@@ -1,10 +1,11 @@
 import type { App, Feature } from '@/core/app';
 import { copyText } from '@/ui/shell/leafMenu';
-import type { UriAction, UriOrigin } from './actions';
+import type { OpenUrlRequest } from '@/platform/tesseraNative';
+import type { UriAction } from './actions';
 
 // The parser and handlers load on first use to keep them out of the startup bundle.
 const actions = () => import('./actions');
-const handleUri = (app: App, url: string, origin?: UriOrigin) => void actions().then((m) => m.handleUri(app, url, origin));
+const handleUri = (...args: Parameters<typeof import('./actions').handleUri>) => void actions().then((m) => m.handleUri(...args));
 const handleUriAction = (app: App, a: UriAction) => void actions().then((m) => m.handleUriAction(app, a));
 
 export const uriFeature: Feature = {
@@ -26,10 +27,14 @@ export const uriFeature: Feature = {
 
     const native = window.tesseraNative;
     if (native?.onOpenUrl) {
-      offs.push(native.onOpenUrl((req) => {
+      const follow = (req: OpenUrlRequest) => {
         if (req.vault && req.vault !== app.vault.name) return;
-        if (req.file) handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
-      }));
+        if (req.url) handleUri(app, req.url, 'os', { vault: req.vault || undefined, clipboard: req.clipboard });
+        else if (req.file) handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
+      };
+      offs.push(native.onOpenUrl(follow));
+      // Links that arrived while the vault was loading wait in the main process until this call.
+      void native.pendingUrls?.().then((reqs) => { if (!disposed) reqs.forEach(follow); }).catch((err) => console.warn('uri: could not read the waiting links', err));
     }
     if (app.platform.shell === 'capacitor') {
       void import('@capacitor/app')
