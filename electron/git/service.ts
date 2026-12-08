@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -20,6 +21,7 @@ import type {
   GitTag,
   GitWorktree,
 } from '../../src/platform/gitNative';
+import { MIN_GIT_VERSION } from '../../src/platform/gitNative';
 import { GitError, invalid } from './errors';
 import { BRANCH_FORMAT, LOG_FILES_FORMAT, LOG_FORMAT, parseBlame, parseBranches, parseLog, parseLogFiles, parseNameStatus, parseStashes, parseStatusV2, parseTags, parseWorktrees, STASH_FORMAT, TAG_FORMAT } from './parse';
 import { findGit, GitRunner, type FoundGit, type RunKind, type RunOptions, type RunResult } from './runner';
@@ -41,6 +43,26 @@ export interface GitServiceDeps {
   /** Extra environment for every git run (tests isolate config with it). */
   env?: Record<string, string>;
   findGit?(): Promise<FoundGit | null>;
+  /** Called with every git child as it starts (the remote server stops them on cancel and exit). */
+  onSpawn?(child: ChildProcess, kind: RunKind): void;
+  /**
+   * How `watch` observes the git dir. `recursive` (default) is one recursive `fs.watch`. `poll` is for
+   * Linux servers: non-recursive watches on the git dir and `refs/heads` plus a stat poll of the files
+   * Git rewrites, because a recursive watch there takes one inotify watch per object folder.
+   */
+  watchMode?: 'recursive' | 'poll';
+  /** Interval of the `poll` mode's stat poll; default 5000 ms. */
+  pollMs?: number;
+}
+
+export { MIN_GIT_VERSION };
+
+/** True when `version` (as `git --version` prints it, e.g. `2.43.0` or `2.39.3.windows.1`) is older than `min`. */
+export function gitVersionOlderThan(version: string, min = MIN_GIT_VERSION): boolean {
+  const parse = (v: string) => v.split('.').slice(0, 2).map((n) => Number.parseInt(n, 10) || 0);
+  const [a1 = 0, a2 = 0] = parse(version);
+  const [b1 = 0, b2 = 0] = parse(min);
+  return a1 < b1 || (a1 === b1 && a2 < b2);
 }
 
 interface Repo {
@@ -58,6 +80,7 @@ interface Watch {
 }
 
 /** Files in the git dir whose change means status or history may differ. */
+const POLLED = ['HEAD', 'index', 'packed-refs', 'FETCH_HEAD', 'ORIG_HEAD'] as const;
 const WATCHED_TOP = new Set(['HEAD', 'index', 'FETCH_HEAD', 'ORIG_HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'packed-refs']);
 
 function watchedName(rel: string): boolean {
@@ -73,6 +96,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class GitService {
   private git: Promise<GitRunner | null> | null = null;
+  private tooOld: string | null = null;
   private found: FoundGit | null = null;
   private repos = new Map<string, Promise<Repo | null>>();
   private queues = new Map<string, Promise<unknown>>();
@@ -90,13 +114,21 @@ export class GitService {
   private runner(): Promise<GitRunner | null> {
     return (this.git ??= (this.deps.findGit ?? findGit)().then((f) => {
       this.found = f;
-      return f ? new GitRunner(f.bin, this.deps.env) : null;
+      // Checked once, here, so every caller sees an old Git as no Git, with the version named in the message.
+      if (f && gitVersionOlderThan(f.version)) {
+        this.tooOld = f.version;
+        return null;
+      }
+      return f ? new GitRunner(f.bin, this.deps.env, this.deps.onSpawn && ((c, k) => this.deps.onSpawn!(c, k))) : null;
     }));
   }
 
   private async need(): Promise<GitRunner> {
     const r = await this.runner();
-    if (!r) throw new GitError('NO_GIT', 'Git is not installed. Install the Xcode command line tools or Git from git-scm.com.');
+    if (!r) {
+      if (this.tooOld) throw new GitError('NO_GIT', `Git ${this.tooOld} is too old. Tessera needs Git ${MIN_GIT_VERSION} or newer.`);
+      throw new GitError('NO_GIT', 'Git is not installed. Install the Xcode command line tools or Git from git-scm.com.');
+    }
     return r;
   }
 
@@ -267,6 +299,15 @@ export class GitService {
     if (split) await this.w(r, ['update-index', '--no-split-index']);
   }
 
+  /** Drops cached status state after a change the service did not see, such as an edit of a tracked file. */
+  async markChanged(id: string): Promise<void> {
+    try {
+      this.bump(await this.repo(id));
+    } catch {
+      // No repository or no Git: nothing is cached.
+    }
+  }
+
   private bump(r: Repo): void {
     this.generation.set(r.commonDir, (this.generation.get(r.commonDir) ?? 0) + 1);
     this.describeCache.delete(r.gitDir);
@@ -277,7 +318,7 @@ export class GitService {
   async repoInfo(id: string): Promise<GitRepoInfo> {
     const dir = this.vaultDir(id);
     const git = await this.runner();
-    if (!git) return { gitAvailable: false, gitVersion: null, root: null, prefix: '' };
+    if (!git) return { gitAvailable: false, gitVersion: this.tooOld, root: null, prefix: '' };
     const r = await this.discover(dir);
     return { gitAvailable: true, gitVersion: this.found?.version ?? null, root: r?.root ?? null, prefix: r?.prefix ?? '' };
   }
@@ -976,19 +1017,63 @@ export class GitService {
       };
       const watchers: fs.FSWatcher[] = [];
       const dirs = r.commonDir === r.gitDir ? [r.gitDir] : [r.gitDir, r.commonDir];
+      const poll = this.deps.watchMode === 'poll';
+      const kick = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(fire, CHANGE_DEBOUNCE_MS);
+      };
+      const targets: { dir: string; recursive: boolean; listener: ReturnType<typeof onEvent> | (() => void) }[] = [];
       for (const dir of dirs) {
+        if (!poll) targets.push({ dir, recursive: true, listener: onEvent(dir) });
+        else targets.push({ dir, recursive: false, listener: onEvent(dir) }, { dir: path.join(dir, 'refs', 'heads'), recursive: false, listener: kick });
+      }
+      for (const t of targets) {
         try {
-          const fw = fs.watch(dir, { recursive: true, persistent: false }, onEvent(dir));
+          const fw = fs.watch(t.dir, { recursive: t.recursive, persistent: false }, t.listener);
           fw.on('error', () => {});
           watchers.push(fw);
         } catch {
           // No events then; the renderer still refreshes after its own actions and on focus.
         }
       }
+      // Watches miss changes that a rename over a watched name hides on some file systems; polling the
+      // few files Git rewrites costs five stats per interval.
+      const stamps = new Map<string, string>();
+      const sample = (): boolean => {
+        let changed = false;
+        const polled: [string, readonly string[]][] = [[r.gitDir, POLLED]];
+        if (r.commonDir !== r.gitDir) polled.push([r.commonDir, ['packed-refs']]);
+        for (const [dir, names] of polled) {
+          for (const n of names) {
+            const f = path.join(dir, n);
+            let stamp = '';
+            try {
+              const st = fs.statSync(f);
+              stamp = `${st.mtimeMs}:${st.size}`;
+            } catch {
+              // Absent files have an empty stamp.
+            }
+            if (stamps.get(f) !== stamp) {
+              if (stamps.has(f)) changed = true;
+              stamps.set(f, stamp);
+            }
+          }
+        }
+        return changed;
+      };
+      let poller: NodeJS.Timeout | null = null;
+      if (poll) {
+        sample();
+        poller = setInterval(() => {
+          if (sample()) kick();
+        }, this.deps.pollMs ?? 5000);
+        poller.unref?.();
+      }
       w = {
         subscribers,
         stop: () => {
           if (timer) clearTimeout(timer);
+          if (poller) clearInterval(poller);
           for (const fw of watchers) fw.close();
         },
       };

@@ -3,6 +3,8 @@ import type { App } from '@/core/app';
 import { openDocs } from '@/editor/doc/openDocs';
 import { lineChanges, type DocModel } from '@/editor/doc/registry';
 import { diffLines } from '@/core/sync/diff3';
+import { fsErrorCode } from '@/core/remote/fsErrorCode';
+import { remoteExpect } from '@/core/remote/writeExpect';
 import { yieldTask } from '@/core/yieldTask';
 
 /**
@@ -253,11 +255,12 @@ async function writeClosed(app: App, job: BulkJob, plan: Plan, path: string): Pr
       if (again === null) return app.vault.get(path) === entry ? new Error(`could not read ${path}`) : missing(path);
       if (again !== text) return new BulkChanged(`${path} changed while it was being replaced`);
     }
+    const opts = await remoteExpect(app.vault.fs, text);
     if (app.vault.get(path) !== entry) return missing(path);
-    await app.vault.modify(path, after);
+    await app.vault.modify(path, after, opts);
     return { path, before: text, after, viaDoc: false };
   } catch (err) {
-    return toError(err);
+    return fsErrorCode(err) === 'ECONFLICT' ? new BulkChanged(`${path} changed while it was being replaced`) : toError(err);
   }
 }
 
@@ -358,6 +361,8 @@ export async function undo(app: App, journal: JournalEntry[], job?: BulkJob): Pr
       } else if (app.vault.get(e.path)) {
         const entry = app.vault.get(e.path);
         const cur = await app.vault.read(e.path);
+        // On a remote vault the server also refuses the write when the note changed after this read.
+        const opts = await remoteExpect(app.vault.fs, cur);
         // Compare and write with no await between them, and never recreate a note renamed meanwhile.
         if (app.vault.get(e.path) !== entry || (e.viaDoc ? lf(cur) !== e.after : cur !== e.after)) {
           skipped.push(e.path);
@@ -365,7 +370,7 @@ export async function undo(app: App, journal: JournalEntry[], job?: BulkJob): Pr
         }
         const eol = e.viaDoc ? (e.eol ?? (cur.includes('\r\n') ? '\r\n' : '\n')) : null;
         const before = eol === '\r\n' ? e.before.replace(/\r?\n/g, '\r\n') : e.before;
-        await app.vault.modify(e.path, before);
+        await app.vault.modify(e.path, before, opts);
         restored++;
       } else skipped.push(e.path);
     } catch (err) {

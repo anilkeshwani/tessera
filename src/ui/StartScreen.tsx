@@ -1,6 +1,8 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { readLastBuiltinTheme } from '@/core/skin/bootCache';
 import type { VaultHost, VaultInfo } from '@/platform/vaults';
+import { canOpenRemoteVault, openRemoteVaultDialog } from '@/features/remote/openRemoteVault';
+import { MENU_COMMANDS } from '@/platform/menuCommands';
 import { Button, IconButton } from './primitives/controls';
 import type { UiImpl } from './primitives/ui';
 import { TesseraMark } from './shell/Mark';
@@ -136,17 +138,20 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
         { label: 'Open', icon: 'folder-open', onClick: () => props.onOpen(v.id) },
         { type: 'separator' },
         { label: 'Remove from list', icon: 'x', onClick: () => void remove(v) },
-        {
-          label: 'Delete vault...',
-          icon: 'trash-2',
-          danger: true,
-          onClick: async () => {
-            const ok = await props.ui.confirm({ title: `Delete "${v.name}"?`, message: 'Every note in this vault will be erased. This cannot be undone.', confirmLabel: 'Delete vault', danger: true });
-            if (!ok) return;
-            await props.host.remove(v.id, true);
-            await refetch();
-          },
-        },
+        // The files of a remote vault stay on the server; Tessera never deletes them.
+        ...(v.remote
+          ? []
+          : [{
+              label: 'Delete vault...',
+              icon: 'trash-2',
+              danger: true,
+              onClick: async () => {
+                const ok = await props.ui.confirm({ title: `Delete "${v.name}"?`, message: 'Every note in this vault will be erased. This cannot be undone.', confirmLabel: 'Delete vault', danger: true });
+                if (!ok) return;
+                await props.host.remove(v.id, true);
+                await refetch();
+              },
+            }]),
       ],
       e,
     );
@@ -171,6 +176,18 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
   const canPick = () => !!props.host.pickFolder;
   const openFolder = () => void run(() => props.host.pickFolder!());
   const demo = () => void run(() => props.host.createDemo());
+  const canRemote = () => canOpenRemoteVault(props.host);
+  const openRemote = () => {
+    if (disabled() || props.ui.hasModal()) return;
+    openRemoteVaultDialog(props.ui, props.host, (v) => props.onOpen(v.id));
+  };
+  // Menu commands reach a vault through its command bridge, which does not exist yet here.
+  onMount(() => {
+    const off = window.tesseraNative?.onCommand?.((id) => {
+      if (id === MENU_COMMANDS.openRemoteVault && canRemote()) openRemote();
+    });
+    if (off) onCleanup(off);
+  });
 
   return (
     <div class="start" aria-busy={!!props.busy}>
@@ -198,6 +215,11 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
             <Show when={canPick()}>
               <Button class="start-secondary-btn" icon="plus" disabled={disabled()} onClick={() => void create()} data-start-key="N">
                 <span class="start-action-label">Create new vault</span>
+              </Button>
+            </Show>
+            <Show when={canRemote()}>
+              <Button class="start-secondary-btn" icon="globe" disabled={disabled()} onClick={openRemote} data-testid="open-remote-vault">
+                <span class="start-action-label">Open remote vault...</span>
               </Button>
             </Show>
             <Button class="start-secondary-btn" icon="sparkles" disabled={disabled()} onClick={demo} data-testid="create-demo">
@@ -240,7 +262,10 @@ export function StartScreen(props: { host: VaultHost; ui: UiImpl; onOpen: (id: s
                     <span class="start-vault-tile">{v.name.slice(0, 1).toUpperCase()}</span>
                     <span class="start-vault-text">
                       <span class="start-vault-name">{v.name}</span>
-                      <span class="start-vault-meta" classList={{ 'is-path': v.locationIsPath }} title={v.location}>{v.location}</span>
+                      <span class="start-vault-meta" classList={{ 'is-path': v.locationIsPath }} title={v.location}>
+                        <Show when={v.remote}><span class="start-vault-remote">Remote</span></Show>
+                        {v.location}
+                      </span>
                     </span>
                     <Show when={props.busy === v.id} fallback={<span class="start-vault-when">{ago(v.lastOpened)}</span>}>
                       <span class="start-vault-when is-opening" role="status">Opening…</span>

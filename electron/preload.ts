@@ -36,7 +36,7 @@ const api: TesseraNative = {
     readText: (id, p) => invoke('fs:read-text', id, p),
     readTextMany: (id, ps) => invoke('fs:read-text-many', id, ps),
     readBinary: (id, p) => invoke('fs:read-binary', id, p),
-    writeText: (id, p, d) => invoke('fs:write-text', id, p, d),
+    writeText: (id, p, d, o) => (o ? invoke('fs:write-text', id, p, d, o) : invoke('fs:write-text', id, p, d)),
     writeBinary: (id, p, d) => invoke('fs:write-binary', id, p, d),
     mkdir: (id, p) => invoke('fs:mkdir', id, p),
     rename: (id, a, b) => invoke('fs:rename', id, a, b),
@@ -116,6 +116,15 @@ const api: TesseraNative = {
     worktreePrune: (id) => invoke('git:worktree-prune', id),
     worktreeRepair: (id) => invoke('git:worktree-repair', id),
     onChange: (cb) => subscribe('tessera:git-change', cb),
+  },
+  remote: {
+    hosts: () => invoke('remote:hosts'),
+    browse: (host, p, nodePath) => invoke('remote:browse', host, p, nodePath),
+    add: (host, p, name, nodePath) => invoke('remote:add', host, p, name, nodePath),
+    status: (id) => invoke('remote:status', id),
+    reconnect: (id) => invoke('remote:reconnect', id),
+    rescan: (id) => invoke('remote:rescan', id),
+    onStatus: (cb) => subscribe('tessera:remote-status', cb),
   },
 };
 

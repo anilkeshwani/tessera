@@ -1,4 +1,4 @@
-import type { DirEntry, FileStat, FsEvent, VaultFS } from './VaultFS';
+import type { DirEntry, FileStat, FsEvent, VaultFS, WriteTextOptions } from './VaultFS';
 import { normalizePath } from '../path';
 import type { NativeVault, TesseraNative } from '@/platform/tesseraNative';
 
@@ -8,13 +8,16 @@ export function nativeApi(): TesseraNative {
   return api;
 }
 
-/** VaultFS over a real folder, through the IPC API the Electron preload exposes. */
-export class ElectronFS implements VaultFS {
-  readonly kind = 'electron';
+/**
+ * VaultFS over the IPC API the Electron preload exposes; the main process maps the vault id to a
+ * local folder or a remote vault. `vault` stays readable because a few features key caches by its id.
+ */
+abstract class NativeFS implements VaultFS {
+  abstract readonly kind: string;
   readonly name: string;
-  private api = nativeApi();
+  protected api = nativeApi();
 
-  constructor(private vault: NativeVault) {
+  constructor(protected readonly vault: NativeVault) {
     this.name = vault.name;
   }
 
@@ -36,8 +39,9 @@ export class ElectronFS implements VaultFS {
   readBinary(path: string): Promise<Uint8Array> {
     return this.api.fs.readBinary(this.vault.id, normalizePath(path));
   }
-  writeText(path: string, data: string): Promise<FileStat> {
-    return this.api.fs.writeText(this.vault.id, normalizePath(path), data);
+  writeText(path: string, data: string, opts?: WriteTextOptions): Promise<FileStat> {
+    const p = normalizePath(path);
+    return opts?.expect && this.kind === 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { expect: opts.expect }) : this.api.fs.writeText(this.vault.id, p, data);
   }
   writeBinary(path: string, data: Uint8Array): Promise<FileStat> {
     return this.api.fs.writeBinary(this.vault.id, normalizePath(path), data);
@@ -50,9 +54,6 @@ export class ElectronFS implements VaultFS {
   }
   remove(path: string): Promise<void> {
     return this.api.fs.remove(this.vault.id, normalizePath(path));
-  }
-  systemTrash(path: string): Promise<void> {
-    return this.api.fs.trash(this.vault.id, normalizePath(path));
   }
 
   /** Served by the main process through the `vault://` scheme, with range support for audio and video. */
@@ -80,10 +81,21 @@ export class ElectronFS implements VaultFS {
       if (--this.watchers === 0) void this.api.fs.watchStop(id);
     };
   }
+}
+
+/** A vault folder on this computer. */
+export class ElectronFS extends NativeFS {
+  readonly kind = 'electron';
+
+  systemTrash(path: string): Promise<void> {
+    return this.api.fs.trash(this.vault.id, normalizePath(path));
+  }
 
   absolutePath(path: string): string {
+    const root = this.vault.path;
+    if (root === undefined) throw new Error('ENOTSUP: a remote vault has no local path');
     const p = normalizePath(path);
-    return p ? `${this.vault.path}/${p}` : this.vault.path;
+    return p ? `${root}/${p}` : root;
   }
 
   /** Reveals a file in Finder. */
@@ -92,3 +104,7 @@ export class ElectronFS implements VaultFS {
   }
 }
 
+/** A vault on an SSH host: no local path, no system trash and nothing to reveal in Finder. */
+export class RemoteFS extends NativeFS {
+  readonly kind = 'remote';
+}

@@ -1,12 +1,52 @@
-import type { DirEntry, FileStat, FsEvent } from '@/core/fs/VaultFS';
+import type { DirEntry, FileStat, FsEvent, WriteTextOptions } from '@/core/fs/VaultFS';
 import type { NativeGit } from './gitNative';
 
-/** Vault record kept by the Electron main process. `path` is the absolute folder. */
-export interface NativeVault {
+/** A vault folder on this computer; `path` is absolute. */
+export interface NativeLocalVault {
   id: string;
   name: string;
   path: string;
+  remote?: undefined;
   lastOpened: number;
+}
+
+/** Where a remote vault lives: an SSH host, an absolute folder on it and optionally the node to run there. */
+export interface NativeRemoteLocation {
+  host: string;
+  path: string;
+  nodePath?: string;
+}
+
+/** A vault folder on another machine, opened over SSH. It has no local path. */
+export interface NativeRemoteVault {
+  id: string;
+  name: string;
+  path?: undefined;
+  remote: NativeRemoteLocation;
+  lastOpened: number;
+}
+
+/** Vault record kept by the Electron main process. */
+export type NativeVault = NativeLocalVault | NativeRemoteVault;
+
+export type RemoteConnectionState = 'connecting' | 'connected' | 'offline' | 'failed';
+
+/** What the status dot and panel of a remote vault show. `pending` counts config writes waiting for the connection. */
+export interface RemoteVaultStatus {
+  state: RemoteConnectionState;
+  pending: number;
+  error?: { kind: string; message: string };
+  watch?: { state: string; reason?: string };
+  server?: { node: string; git: string | null; version: string };
+  roundTripMs?: number;
+  stderr: string[];
+}
+
+/** One folder of the remote folder browser. */
+export interface RemoteDirListing {
+  path: string;
+  parent: string | null;
+  dirs: string[];
 }
 
 export interface OpenUrlRequest {
@@ -42,7 +82,8 @@ export interface TesseraNative {
     readText(id: string, path: string): Promise<string>;
     readTextMany(id: string, paths: string[]): Promise<(string | null)[]>;
     readBinary(id: string, path: string): Promise<Uint8Array>;
-    writeText(id: string, path: string, data: string): Promise<FileStat>;
+    /** `opts.expect` is honored for remote vaults only (see `WriteTextOptions`). */
+    writeText(id: string, path: string, data: string, opts?: WriteTextOptions): Promise<FileStat>;
     writeBinary(id: string, path: string, data: Uint8Array): Promise<FileStat>;
     mkdir(id: string, path: string): Promise<void>;
     rename(id: string, from: string, to: string): Promise<void>;
@@ -87,6 +128,25 @@ export interface TesseraNative {
   // --- end sync ---
   /** The system git binary, run by the main process; see electron/git.ts. */
   git?: NativeGit;
+  /** Remote vaults over SSH; see docs/REMOTE_VAULTS.md and electron/remote/manager.ts. */
+  remote?: {
+    /** `Host` aliases from `~/.ssh/config`; empty when the file is missing or unreadable. */
+    hosts(): Promise<string[]>;
+    /**
+     * Folders in an absolute folder on the host, or in its home folder for ''. A failed start rejects
+     * with an `Error` whose message holds the JSON `{ kind, message, stderr }`.
+     */
+    browse(host: string, path: string, nodePath?: string): Promise<RemoteDirListing>;
+    /** Checks that the folder opens as a vault, then registers it. Rejects like `browse`. */
+    add(host: string, path: string, name?: string, nodePath?: string): Promise<NativeRemoteVault>;
+    status(id: string): Promise<RemoteVaultStatus>;
+    /** Retries at once when down; pings at once when up. */
+    reconnect(id: string): Promise<void>;
+    /** Asks the server for a full scan, whose changes arrive as ordinary file events. */
+    rescan(id: string): Promise<void>;
+    /** Status changes of the remote vaults this window uses. Returns an unsubscribe function. */
+    onStatus(cb: (vaultId: string, status: RemoteVaultStatus) => void): () => void;
+  };
 }
 
 export interface NativeSyncRequest {

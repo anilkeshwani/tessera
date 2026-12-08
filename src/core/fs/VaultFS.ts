@@ -20,8 +20,22 @@ export type FsEvent =
   | { type: 'create' | 'modify'; path: string; stat: FileStat }
   | { type: 'delete'; path: string };
 
+/**
+ * What a writer believes is on the server: `hash` is the SHA-256 hex of the UTF-8 encoding of the text
+ * it last read or wrote there, `absent` that no file exists. See `src/core/remote/writeExpect.ts`.
+ */
+export type WriteExpect = { hash: string } | { absent: true };
+
+export interface WriteTextOptions {
+  /**
+   * Remote vaults only: the write fails with `ECONFLICT` unless the server still holds what the writer
+   * expects (or already holds `data`). Other adapters ignore it.
+   */
+  expect?: WriteExpect;
+}
+
 export interface VaultFS {
-  /** Adapter kind: "memory", "opfs", "electron" or "capacitor". */
+  /** Adapter kind: "memory", "opfs", "electron", "remote" (a desktop vault on an SSH host) or "capacitor". */
   readonly kind: string;
   /** Display name of the vault, usually the folder name. */
   readonly name: string;
@@ -38,7 +52,7 @@ export interface VaultFS {
   readTextMany(paths: string[]): Promise<(string | null)[]>;
   readBinary(path: string): Promise<Uint8Array>;
   /** Writes create missing parent folders. */
-  writeText(path: string, data: string): Promise<FileStat>;
+  writeText(path: string, data: string, opts?: WriteTextOptions): Promise<FileStat>;
   writeBinary(path: string, data: Uint8Array): Promise<FileStat>;
   /** Recursive; succeeds when the folder already exists. */
   mkdir(path: string): Promise<void>;

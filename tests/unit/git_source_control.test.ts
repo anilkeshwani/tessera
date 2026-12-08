@@ -3,7 +3,7 @@ import type { App } from '@/core/app';
 import type { GitFileChange, GitStatus, NativeGit } from '@/platform/gitNative';
 import { datedMessage, dateLikeShell, groupChanges, primaryAction } from '@/features/git/commitState';
 import { alignSplit, intraLine, pairLines } from '@/features/git/diff/model';
-import { describeGitError, GitStoreImpl } from '@/features/git/store';
+import { describeGitError, GitStoreImpl, noGitText } from '@/features/git/store';
 import { paneRows } from '@/features/git/pane/tree';
 
 const file = (path: string, over: Partial<GitFileChange> = {}): GitFileChange => ({ path, index: '.', worktree: 'M', untracked: false, conflicted: false, ...over });
@@ -61,6 +61,17 @@ describe('git store', () => {
     expect(describeGitError({ code: 'NON_FAST_FORWARD', message: '', detail: '' }).offer).toBe('pull');
     expect(describeGitError({ code: 'AUTH', message: '', detail: '' }).hint).toMatch(/SSH agent/);
     expect(describeGitError({ code: 'NO_GIT', message: '', detail: '' }).hint).toMatch(/xcode-select/);
+  });
+
+  test('a missing or too old Git is described for the machine that runs it', () => {
+    const tooOld = { code: 'NO_GIT' as const, message: 'Git 2.25.1 is too old. Tessera needs Git 2.31 or newer.', detail: '' };
+    const missing = { code: 'NO_GIT' as const, message: 'Git is not installed. Install the Xcode command line tools or Git from git-scm.com.', detail: '' };
+    expect(describeGitError(missing)).toMatchObject({ message: 'Git is not installed' });
+    expect(describeGitError(missing, undefined, true)).toEqual({ message: 'Git is not installed on the server', hint: 'Install Git 2.31 or newer on the server, then reopen the vault.' });
+    expect(describeGitError(tooOld)).toMatchObject({ message: 'Git is too old', hint: expect.stringContaining('found Git 2.25.1 and needs Git 2.31 or newer') });
+    expect(describeGitError(tooOld, undefined, true)).toEqual({ message: 'Git on the server is too old', hint: 'Tessera found Git 2.25.1 on the server and needs Git 2.31 or newer. Update Git there, then reopen the vault.' });
+    expect(noGitText({ remote: true, found: '2.20.0' }).message).toBe('Git on the server is too old');
+    expect(noGitText({ remote: false, found: null }).message).toBe('Git is not installed');
   });
 });
 

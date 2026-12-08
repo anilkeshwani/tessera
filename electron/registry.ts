@@ -1,12 +1,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { NativeVault } from '../src/platform/tesseraNative';
+import type { NativeRemoteVault, NativeVault } from '../src/platform/tesseraNative';
 
 interface RegistryFile {
   vaults: NativeVault[];
   lastOpenedId: string | null;
 }
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+
+/** A well-formed local or remote record, copied without unknown fields; null for anything else. */
+export function parseVaultRecord(raw: unknown): NativeVault | null {
+  const v = raw as Record<string, unknown> | null;
+  if (!v || typeof v !== 'object' || !isStr(v.id) || !v.id) return null;
+  const name = isStr(v.name) ? v.name : '';
+  const lastOpened = typeof v.lastOpened === 'number' && Number.isFinite(v.lastOpened) ? v.lastOpened : 0;
+  if (v.remote === undefined) return isStr(v.path) ? { id: v.id, name, path: v.path, lastOpened } : null;
+  const r = v.remote as Record<string, unknown> | null;
+  // A record with both shapes is ambiguous, so it is dropped like any other malformed one.
+  if (v.path !== undefined || !r || typeof r !== 'object' || !isStr(r.host) || !r.host || !isStr(r.path) || !r.path.startsWith('/')) return null;
+  if (r.nodePath !== undefined && !isStr(r.nodePath)) return null;
+  const remote: NativeRemoteVault['remote'] = { host: r.host, path: r.path };
+  if (isStr(r.nodePath)) remote.nodePath = r.nodePath;
+  return { id: v.id, name, remote, lastOpened };
+}
+
+/** Last segment of a POSIX path, ignoring trailing slashes; '/' for the root. */
+export function remoteBaseName(p: string): string {
+  return p.split('/').filter(Boolean).pop() ?? '/';
+}
+
+const copy = (v: NativeVault): NativeVault => (v.remote ? { ...v, remote: { ...v.remote } } : { ...v });
 
 /** Vault list persisted as JSON in the userData folder. Writes are atomic and synchronous (the file is tiny). */
 export class VaultRegistry {
@@ -15,8 +40,9 @@ export class VaultRegistry {
   constructor(private file: string) {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<RegistryFile>;
-      this.data.vaults = (parsed.vaults ?? []).filter((v) => v && typeof v.id === 'string' && typeof v.path === 'string');
-      this.data.lastOpenedId = parsed.lastOpenedId ?? null;
+      const raw: unknown[] = Array.isArray(parsed.vaults) ? parsed.vaults : [];
+      this.data.vaults = raw.map(parseVaultRecord).filter((v): v is NativeVault => v !== null);
+      this.data.lastOpenedId = isStr(parsed.lastOpenedId) ? parsed.lastOpenedId : null;
     } catch {
       // First launch or unreadable file: start empty.
     }
@@ -30,22 +56,39 @@ export class VaultRegistry {
   }
 
   list(): NativeVault[] {
-    return this.data.vaults.map((v) => ({ ...v }));
+    return this.data.vaults.map(copy);
   }
 
   get(id: string): NativeVault | null {
-    return this.data.vaults.find((v) => v.id === id) ?? null;
+    const v = this.data.vaults.find((x) => x.id === id);
+    return v ? copy(v) : null;
   }
 
   /** Registers a folder, or returns the existing record when the folder is already a vault. */
   add(folder: string, name = path.basename(folder)): NativeVault {
     const abs = path.resolve(folder);
-    const existing = this.data.vaults.find((v) => v.path === abs);
-    if (existing) return { ...existing };
+    const existing = this.data.vaults.find((v) => !v.remote && v.path === abs);
+    if (existing) return copy(existing);
     const vault: NativeVault = { id: crypto.randomUUID(), name, path: abs, lastOpened: 0 };
     this.data.vaults.push(vault);
     this.save();
-    return { ...vault };
+    return copy(vault);
+  }
+
+  /**
+   * Registers a folder on an SSH host, or returns the existing record for the same host and path.
+   * The caller validates the host and path; this only normalizes trailing slashes.
+   */
+  addRemote(host: string, folder: string, name?: string, nodePath?: string): NativeRemoteVault {
+    const clean = folder.length > 1 ? folder.replace(/\/+$/, '') : folder;
+    const existing = this.data.vaults.find((v): v is NativeRemoteVault => !!v.remote && v.remote.host === host && v.remote.path === clean);
+    if (existing) return copy(existing) as NativeRemoteVault;
+    const remote: NativeRemoteVault['remote'] = { host, path: clean };
+    if (nodePath) remote.nodePath = nodePath;
+    const vault: NativeRemoteVault = { id: crypto.randomUUID(), name: name?.trim() || remoteBaseName(clean), remote, lastOpened: 0 };
+    this.data.vaults.push(vault);
+    this.save();
+    return copy(vault) as NativeRemoteVault;
   }
 
   remove(id: string): void {
@@ -55,9 +98,8 @@ export class VaultRegistry {
   }
 
   markOpened(id: string): void {
-    const v = this.get(id);
-    if (!v) return;
-    const rec = this.data.vaults.find((x) => x.id === id)!;
+    const rec = this.data.vaults.find((x) => x.id === id);
+    if (!rec) return;
     rec.lastOpened = Date.now();
     this.data.lastOpenedId = id;
     this.save();

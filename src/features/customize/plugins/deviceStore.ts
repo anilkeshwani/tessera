@@ -36,11 +36,12 @@ export function memoryDeviceStore(): DeviceStore {
   return { available: true, get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, v), remove: (k) => void m.delete(k) };
 }
 
-/** Identity of this vault on this device: adapter kind, name and (on desktop) absolute path. */
+/** Identity of this vault on this device: adapter kind, name and (on desktop) absolute path, or `host:path` for a remote vault. */
 export function vaultIdentity(app: App): string {
   let abs = '';
   try {
-    abs = app.fs.absolutePath?.('') ?? '';
+    const remote = (app.fs as { vault?: { remote?: { host: string; path: string } } }).vault?.remote;
+    abs = app.fs.absolutePath?.('') ?? (remote ? `${remote.host}:${remote.path}` : '');
   } catch {
     abs = '';
   }

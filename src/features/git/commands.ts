@@ -13,6 +13,8 @@ export function gitCommands(app: App, store: GitStore, deps: { openDiff: OpenDif
   const flows = createGitFlows(app, store, deps);
   const inRepo = () => !!store.repo()?.root;
   const commit = () => inRepo() && !!store.status()?.head;
+  // Worktree changes pick a local folder and delete or move folders on the host, which a remote vault cannot do safely.
+  const local = () => inRepo() && app.fs.kind !== 'remote';
 
   const cmd = (id: string, name: string, icon: string, run: () => unknown, when: () => boolean = inRepo): Command => ({
     id,
@@ -75,10 +77,10 @@ export function gitCommands(app: App, store: GitStore, deps: { openDiff: OpenDif
     cmd('git:revert-commit', 'Git: Revert commit...', 'undo-2', () => flows.revertCommit(), commit),
 
     cmd('git:worktrees', 'Git: Worktrees...', 'folder-tree', () => flows.worktreeList()),
-    cmd('git:worktree-add', 'Git: Add worktree...', 'folder-plus', () => flows.addWorktree(), commit),
-    cmd('git:worktree-remove', 'Git: Remove worktree...', 'trash-2', () => flows.removeWorktree()),
-    cmd('git:worktree-prune', 'Git: Prune worktrees', 'scissors', () => flows.pruneWorktrees()),
-    cmd('git:worktree-repair', 'Git: Repair worktrees', 'wrench', () => flows.repairWorktrees()),
+    cmd('git:worktree-add', 'Git: Add worktree...', 'folder-plus', () => flows.addWorktree(), () => local() && commit()),
+    cmd('git:worktree-remove', 'Git: Remove worktree...', 'trash-2', () => flows.removeWorktree(), local),
+    cmd('git:worktree-prune', 'Git: Prune worktrees', 'scissors', () => flows.pruneWorktrees(), local),
+    cmd('git:worktree-repair', 'Git: Repair worktrees', 'wrench', () => flows.repairWorktrees(), local),
 
     cmd('git:toggle-blame', 'Git: Toggle blame for current note', 'info', () => setGitSetting(app, 'blame', !gitSettings(app).blame), () => inRepo() && !!app.workspace.activeEditor()),
     cmd('git:toggle-gutter', 'Git: Toggle change markers in the editor', 'align-left', () => setGitSetting(app, 'gutter', !gitSettings(app).gutter), inRepo),

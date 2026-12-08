@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { classify, GitError } from './errors';
@@ -99,6 +99,8 @@ export class GitRunner {
     readonly bin: string,
     /** Extra variables for every run (tests isolate config with them). */
     private extraEnv: Record<string, string> = {},
+    /** Sees every git child as it starts, so a host process can stop them on cancel or exit. */
+    private onSpawn?: (child: ChildProcess, kind: RunKind) => void,
   ) {}
 
   env(kind: RunKind): NodeJS.ProcessEnv {
@@ -138,6 +140,7 @@ export class GitRunner {
       let errSize = 0;
       let truncated = false;
       const child = spawn(this.bin, argv, { cwd: o.cwd, env: this.env(o.kind), stdio: ['pipe', 'pipe', 'pipe'] });
+      this.onSpawn?.(child, o.kind);
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;

@@ -115,7 +115,7 @@ class SearchEngineImpl implements SearchEngine {
       this.stats.backend = 'thread';
       for (const w of this.restoring.values()) w([]);
       this.restoring.clear();
-      this.backend.send({ type: 'open', vault: vault.name });
+      this.backend.send({ type: 'open', vault: vault.cacheName });
       this.cancel();
       this.withText.clear();
       this.loading = null;
@@ -123,7 +123,7 @@ class SearchEngineImpl implements SearchEngine {
       void this.ensureLoaded();
     });
     this.stats.backend = this.backend.kind;
-    this.send({ type: 'open', vault: vault.name });
+    this.send({ type: 'open', vault: vault.cacheName });
     const unsubText = subscribeIndexedText(metadata, (items) => {
       const out: DocInput[] = [];
       for (const it of items) {

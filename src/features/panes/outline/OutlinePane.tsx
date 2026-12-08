@@ -138,7 +138,11 @@ export function OutlinePane(props: { app: App }) {
       if (next === null) return;
       const ed = liveEditor();
       if (ed) ed.setValue(next);
-      else await app.vault.process(p, () => next);
+      // The section offsets belong to `text`; a note changed since then is left alone.
+      else await app.vault.process(p, (cur) => {
+        if (cur !== text) throw new Error(`"${p}" changed while moving the section`);
+        return next;
+      });
     } catch (err) {
       console.error('moving section failed', err);
       app.ui.notice('Could not move the section', { kind: 'error' });

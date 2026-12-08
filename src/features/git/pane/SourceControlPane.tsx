@@ -12,7 +12,7 @@ import { badgeOf, groupChanges, primaryAction, type GroupId } from '../commitSta
 import { diffTitle } from '../diff/labels';
 import { openDiff } from '../diff/open';
 import { openHistory } from '../history/open';
-import type { GitStoreImpl } from '../store';
+import { noGitText, type GitStoreImpl } from '../store';
 import { paneRows, type PaneRow } from './tree';
 import { glazeOf } from '@/features/skin/panes/folderColorState';
 
@@ -421,7 +421,7 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
     <div class="gs" classList={{ 'is-busy': !!store.busy() }} style={{ '--gs-list-h': `${rows().length * ROW_H + 4}px` }}>
       <div class="gs-progress" aria-hidden="true" />
       <Show when={store.loaded()} fallback={<Skeleton rows={6} />}>
-        <Show when={repo()?.gitAvailable !== false} fallback={<NoGit />}>
+        <Show when={repo()?.gitAvailable !== false} fallback={<NoGit remote={props.app.fs.kind === 'remote'} found={repo()?.gitVersion ?? null} />}>
           <Show when={repo()?.root} fallback={<NotARepo app={app} store={store} error={store.readError()?.code === 'NO_REPO' ? null : store.readError()?.message ?? null} />}>
             <div class="ps-toolbar gs-toolbar">
               <span class="gs-branch" title={status()?.upstream ? `${branchLabel()} tracks ${status()!.upstream}` : branchLabel()}>
@@ -496,10 +496,13 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
 
 const BADGE_TITLE: Record<string, string> = { M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', U: 'Untracked', C: 'Conflict', T: 'Type changed' };
 
-function NoGit() {
+function NoGit(props: { remote: boolean; found: string | null }) {
+  const text = () => noGitText(props);
   return (
-    <EmptyState icon="triangle-alert" title="Git is not installed">
-      Tessera uses the git on your Mac. Install the Xcode command line tools with <code>xcode-select --install</code> in Terminal, or Homebrew git with <code>brew install git</code>, then reopen the vault.
+    <EmptyState icon="triangle-alert" title={text().message}>
+      <Show when={props.remote || props.found} fallback={<>Tessera uses the git on your Mac. Install the Xcode command line tools with <code>xcode-select --install</code> in Terminal, or Homebrew git with <code>brew install git</code>, then reopen the vault.</>}>
+        {text().hint}
+      </Show>
     </EmptyState>
   );
 }

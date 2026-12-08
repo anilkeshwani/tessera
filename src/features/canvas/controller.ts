@@ -5,6 +5,11 @@ import {
   align, bounds, distribute, nodesInGroup, SpatialIndex, type AlignMode, type Point, type Rect,
 } from './geometry';
 import { History } from './history';
+import { editorConflictPath } from '@/editor/doc/registry';
+import { createConflictCopy } from '@/core/remote/conflictCopy';
+import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
+import { whenRemoteConnects } from '@/core/remote/reconnect';
+import { writeExpect } from '@/core/remote/writeExpect';
 import {
   emptyFormat, newId, parseCanvas, patchObject, serializeCanvas, without,
   type CanvasData, type CanvasEdge, type CanvasFormat, type CanvasNode,
@@ -107,6 +112,7 @@ export class CanvasController {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private saving: Promise<void> = Promise.resolve();
   private disposers: (() => void)[] = [];
+  private stopRetry: (() => void) | null = null;
 
   constructor(readonly app: App, public path: string) {
     [this.doc, this.setDocSignal] = createSignal<CanvasData>(EMPTY);
@@ -243,15 +249,51 @@ export class CanvasController {
     this.saveTimer = undefined;
     const text = serializeCanvas(this.doc(), this.format);
     if (text === this.lastSaved) return this.saving;
+    const base = this.lastSaved;
     this.lastSaved = text;
     const path = this.path;
+    const remote = this.app.vault.fs.kind === 'remote';
     this.saving = this.saving
-      .then(() => this.app.vault.modify(path, text))
+      .then((): Promise<unknown> => (remote ? this.writeRemote(path, text, base) : this.app.vault.modify(path, text)))
       .then(
         () => undefined,
         (err) => this.app.ui.notice(`Could not save the canvas: ${(err as Error).message}`, { kind: 'error' }),
       );
     return this.saving;
+  }
+
+  /**
+   * A remote vault's server may have changed the canvas since it was loaded; JSON is not merged, so
+   * the server's version is kept as a conflict copy before this one replaces it. A save that cannot
+   * reach the server stays pending and runs again when the connection returns.
+   */
+  private async writeRemote(path: string, text: string, base: string | null): Promise<void> {
+    const { vault } = this.app;
+    for (let retry = 0; ; retry++) {
+      try {
+        const disk = await vault.read(path).catch((e) => (fsErrorCode(e) === 'ENOENT' ? null : Promise.reject(e)));
+        if (disk !== null && disk !== base && disk !== text) {
+          const when = new Date();
+          const copy = await createConflictCopy(vault, (exists) => editorConflictPath(path, when, exists), disk);
+          this.app.ui.notice(`"${path}" changed on the server while you were editing. Your version is saved; the server's version was kept as "${copy}".`, { timeout: 10000 });
+          base = disk;
+        }
+        await vault.modify(path, text, { expect: await writeExpect(disk) });
+        return;
+      } catch (err) {
+        const code = fsErrorCode(err);
+        if (code === 'ECONFLICT' && retry < 3) continue;
+        if (code !== 'ECONFLICT' && !isOfflineCode(code)) throw err;
+        if (this.lastSaved === text) this.lastSaved = base;
+        // A long timer marks the canvas dirty, so external reloads leave it alone, and retries in any case.
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => void this.flush(), 30_000);
+        this.stopRetry?.();
+        this.stopRetry = whenRemoteConnects(this.app, () => void this.flush());
+        if (code === 'ECONFLICT') this.app.ui.notice(`"${path}" keeps changing on the server and could not be saved. Your changes stay open and are saved again shortly.`, { kind: 'error' });
+        return;
+      }
+    }
   }
 
   // ---------------------------------------------------------------- document changes

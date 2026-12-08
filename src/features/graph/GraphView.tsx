@@ -175,7 +175,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   const showModel = (next: GraphModel, groups: GroupColoring | null) => {
     model = next;
     if (local) controller.setFocus(graphCenter());
-    controller.setModel(next, groups, { cacheKey: local ? undefined : app.vault.name + ':global', layout: pendingLayout });
+    controller.setModel(next, groups, { cacheKey: local ? undefined : app.vault.cacheName + ':global', layout: pendingLayout });
     pendingLayout = undefined;
     setCounts({ nodes: next.ids.length, links: next.linkCount });
     const typeCounts = linkTypeCounts(next);

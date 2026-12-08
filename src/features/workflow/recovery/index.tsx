@@ -183,7 +183,7 @@ export const fileRecoveryFeature: Feature = {
     const lastAttempt = new Map<string, number>();
     let pruneTimer: ReturnType<typeof setInterval> | undefined;
 
-    const storeReady = idbKv(app.vault.name)
+    const storeReady = idbKv(app.vault.cacheName)
       .then((kv) => {
         if (disposed) return null;
         store = new SnapshotStore(kv);

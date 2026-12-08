@@ -1,6 +1,6 @@
 import { createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
-import type { GitErrorInfo, GitRepoInfo, GitStatus, NativeGit } from '@/platform/gitNative';
+import { MIN_GIT_VERSION, type GitErrorInfo, type GitRepoInfo, type GitStatus, type NativeGit } from '@/platform/gitNative';
 import { gitError, type GitStore } from './api';
 
 /** How long vault file events settle before status is read again. */
@@ -15,12 +15,25 @@ export interface GitErrorText {
   offer?: 'publish' | 'pull';
 }
 
-/** Turns a native error into text that says what happened and what to do next. */
-export function describeGitError(info: GitErrorInfo, label?: string): GitErrorText {
+/**
+ * Why Git is unavailable, for the computer that runs it: this Mac, or the server of a remote vault.
+ * `found` is the version of a Git that is too old; without it no Git was found.
+ */
+export function noGitText(where: { remote: boolean; found?: string | null }): GitErrorText {
+  const { remote, found } = where;
+  if (found && remote) return { message: 'Git on the server is too old', hint: `Tessera found Git ${found} on the server and needs Git ${MIN_GIT_VERSION} or newer. Update Git there, then reopen the vault.` };
+  if (found) return { message: 'Git is too old', hint: `Tessera found Git ${found} and needs Git ${MIN_GIT_VERSION} or newer. Install the Xcode command line tools (xcode-select --install) or Homebrew git, then reopen the vault.` };
+  if (remote) return { message: 'Git is not installed on the server', hint: `Install Git ${MIN_GIT_VERSION} or newer on the server, then reopen the vault.` };
+  return { message: 'Git is not installed', hint: 'Install the Xcode command line tools (xcode-select --install) or Homebrew git, then reopen the vault.' };
+}
+
+/** Turns a native error into text that says what happened and what to do next. `remote` is true for a remote vault. */
+export function describeGitError(info: GitErrorInfo, label?: string, remote = false): GitErrorText {
   const what = label ? label.replace(/\.\.\.$/, '').toLowerCase() : 'the git command';
   switch (info.code) {
     case 'NO_GIT':
-      return { message: 'Git is not installed', hint: 'Install the Xcode command line tools (xcode-select --install) or Homebrew git, then reopen the vault.' };
+      // GitService names the version of a Git that is too old in its message.
+      return noGitText({ remote, found: /\bGit (\S+) is too old\b/.exec(info.message ?? '')?.[1] ?? null });
     case 'NO_REPO':
       return { message: 'This vault is not in a Git repository', hint: 'Open Source control and choose "Initialize repository".' };
     case 'AUTH':
@@ -48,10 +61,10 @@ export function describeGitError(info: GitErrorInfo, label?: string): GitErrorTe
   }
 }
 
-/** The vault id the Electron file system serves. The id is not on `App`, so it comes from the fs adapter. */
+/** The vault id the Electron file system serves (local or remote). The id is not on `App`, so it comes from the fs adapter. */
 function nativeVaultId(app: App): string {
   const fs = app.fs as unknown as { kind?: string; vault?: { id?: string } };
-  return fs.kind === 'electron' ? fs.vault?.id ?? '' : '';
+  return fs.kind === 'electron' || fs.kind === 'remote' ? fs.vault?.id ?? '' : '';
 }
 
 /**
@@ -218,7 +231,7 @@ export class GitStoreImpl implements GitStore {
   /** Shows a failure as a notice with its next step, and offers publish or pull where that helps. */
   report(e: unknown, label?: string): void {
     const info = gitError(e);
-    const text = describeGitError(info, label);
+    const text = describeGitError(info, label, this.app.fs?.kind === 'remote');
     if (text.offer && this.onOffer) {
       this.onOffer(text.offer);
       return;

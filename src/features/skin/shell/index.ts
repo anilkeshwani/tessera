@@ -20,7 +20,7 @@ const MODULES: Partial<Record<LayoutKey, (app: App) => Promise<Installer>>> = {
     const m = await import('./vaultMosaic');
     // Electron's startup URL can still name a vault that this window has closed.
     const native = app.fs as typeof app.fs & { vault?: { id?: unknown } };
-    const id = app.fs.kind === 'electron'
+    const id = app.fs.kind === 'electron' || app.fs.kind === 'remote'
       ? (typeof native.vault?.id === 'string' ? native.vault.id : null)
       : await getVaultHost().lastOpenedId().catch(() => null);
     return (app, value) => m.installVaultSummaryWriter(app, value, id);

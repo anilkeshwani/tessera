@@ -15,6 +15,9 @@ import { createBoardEvaluation } from './boardEvaluation';
 import { mapOrderPaths } from './boardOrder';
 import { resolveBoardPath } from './boardPaths';
 import { setProp } from './values';
+import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
+import { whenRemoteConnects } from '@/core/remote/reconnect';
+import { writeExpect } from '@/core/remote/writeExpect';
 
 export interface BaseControllerOptions {
   app: App;
@@ -153,6 +156,8 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
   let fullEdit = false;
   let saving = 0;
   let committedText: string | undefined;
+  let conflictRetries = 0;
+  let stopRetry: (() => void) | null = null;
   const write = debounce(() => {
     const path = writePath;
     if (!path || !writable()) return;
@@ -181,12 +186,27 @@ export function createBaseController(opts: BaseControllerOptions): BaseControlle
       const text = serializeBase(definition, current);
       if (text !== current) {
         if (app.vault.get(target) !== entry) throw new Error('The database was moved or deleted.');
-        await app.vault.modify(target, text);
+        await app.vault.modify(target, text, app.vault.fs.kind === 'remote' ? { expect: await writeExpect(current) } : undefined);
         committedText = text;
       }
       lastText = text;
+      conflictRetries = 0;
       if (definition !== snapshot && !optionEdits.length && !fullEdit && def() === snapshot) load(text);
     }).catch(async (e: Error) => {
+      // On a remote vault the edits stay queued: a conflict re-reads and rebases them at once, a lost connection when it returns.
+      const code = app.vault.fs.kind === 'remote' ? fsErrorCode(e) : null;
+      if (isOfflineCode(code) || (code === 'ECONFLICT' && conflictRetries < 3)) {
+        optionEdits = [...changes, ...optionEdits];
+        fullEdit ||= replace;
+        if (code === 'ECONFLICT') {
+          conflictRetries++;
+          write.run();
+        } else {
+          stopRetry?.();
+          stopRetry = whenRemoteConnects(app, () => write.run());
+        }
+        return;
+      }
       app.ui.notice(`Could not save the database: ${e.message}`, { kind: 'error' });
       if (disposed || saving !== 1 || optionEdits.length || fullEdit) return;
       const target = resolveBoardPath(app, path);

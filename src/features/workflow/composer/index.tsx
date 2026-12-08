@@ -72,11 +72,14 @@ async function mergeInto(app: App, source: string, target: string): Promise<void
       if (!app.vault.get(b.source)) continue;
       const refs = b.refs;
       const pf = pathFor(b.source);
+      // `process` can run the transform again on a remote vault, so the count comes from the last run.
+      let count = 0;
       await app.vault.process(b.source, (t) => {
         const r = redirectLinks(t, refs, pf);
-        rewritten += r.count;
+        count = r.count;
         return r.text;
       });
+      rewritten += count;
     }
     await app.vault.delete(source, app.settings.store.files.trash);
     await app.workspace.openFile(target);

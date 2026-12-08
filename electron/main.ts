@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, session, shell, webContents, type IpcMainInvokeEvent } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
@@ -13,14 +14,22 @@ import * as ops from './fsOps';
 import { registerGitIpc } from './git';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
+import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
+import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaults, TEST_SSH_HOSTS } from './remote/manager';
+import { serveRemoteVaultFile } from './remote/vaultProtocol';
 import { isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
 import { watchVault } from './watcher';
 import { WindowStateStore, type WindowAppearance } from './windowState';
+import { WriteTracker } from './writeTracker';
+import { OnlinePoll } from './remote/onlinePoll';
 
 const APP_ORIGIN = 'app://tessera';
 const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
 const TEST_PICK_ENV = 'TESSERA_TEST_PICK_FOLDER';
+const REMOTE_TEST_LOCAL_ENV = 'TESSERA_REMOTE_TEST_LOCAL';
+/** The remote vault test seam: unpackaged builds only, so a packaged app never honors the variable. */
+const remoteTestLocal = () => process.env[REMOTE_TEST_LOCAL_ENV] === '1' && !app.isPackaged;
 const START_KEY = 'start';
 
 const cspFor = (scriptHashes: string[]): string => [
@@ -57,13 +66,15 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let registry: VaultRegistry;
+let remotes: RemoteVaults;
 let windowStates: WindowStateStore;
 const windows = new Map<string, BrowserWindow>();
 const windowAppearance = new WeakMap<BrowserWindow, WindowAppearance>();
 const vibrantWindows = new WeakSet<BrowserWindow>();
 const flushedWindows = new WeakSet<BrowserWindow>();
 const flushingWindows = new WeakMap<BrowserWindow, Promise<void>>();
-const pendingWrites = new Map<number, Set<Promise<unknown>>>();
+/** Exported for tests, which cannot reach the IPC handlers that track writes. */
+export const pendingWrites = new WriteTracker();
 let quitting: Promise<void> | undefined;
 let exitDrain: Promise<void> | undefined;
 let quitFlushed = false;
@@ -95,7 +106,7 @@ function flushWindow(win: BrowserWindow): Promise<void> {
       ipcMain.removeListener('tessera:flush-done', onAck);
       contents.removeListener('destroyed', drain);
       contents.removeListener('render-process-gone', drain);
-      while (pendingWrites.get(sender)?.size) await Promise.allSettled([...pendingWrites.get(sender)!]);
+      await pendingWrites.settle(sender);
       done();
     };
     const onAck = (e: Electron.IpcMainEvent, t: string) => e.sender.id === sender && t === token && void drain();
@@ -109,13 +120,8 @@ function flushWindow(win: BrowserWindow): Promise<void> {
   return flushing;
 }
 
-function trackWrite<T>(sender: number, write: Promise<T>): Promise<T> {
-  const pending = pendingWrites.get(sender) ?? new Set<Promise<unknown>>();
-  pendingWrites.set(sender, pending);
-  pending.add(write);
-  const done = () => { pending.delete(write); if (!pending.size) pendingWrites.delete(sender); };
-  void write.then(done, done);
-  return write;
+function trackWrite<T>(sender: number, id: unknown, write: Promise<T>): Promise<T> {
+  return pendingWrites.track(sender, write, !!vaultOf(id).remote);
 }
 const watchers = new Map<string, () => void>();
 /** Paths of the last full listing per vault folder, handed to the next watcher that starts on it and then dropped. */
@@ -214,6 +220,7 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
         watchers.delete(k);
       }
     }
+    remotes.release(wcId);
   });
 
   // Navigation stays inside the app; links to the outside open in the default browser.
@@ -288,6 +295,42 @@ function vaultOf(id: unknown): NativeVault {
   return v;
 }
 
+/** The folder of a local vault; remote vaults have none. */
+function localRoot(id: unknown): string {
+  const v = vaultOf(id);
+  if (v.remote) throw new Error('ENOTSUP: not available for a remote vault');
+  return v.path;
+}
+
+/** Runs `remote` with the id of a remote vault, or `local` with the folder of a local one. */
+function byKind<R>(id: unknown, remote: (vaultId: string) => R, local: (root: string) => R): R {
+  const v = vaultOf(id);
+  return v.remote ? remote(v.id) : local(v.path);
+}
+
+function remoteVaultOf(id: unknown): string {
+  const v = vaultOf(id);
+  if (!v.remote) throw new Error('EINVAL: not a remote vault');
+  return v.id;
+}
+
+const optionalStr = (v: unknown, what: string): string | undefined => (v === undefined || v === null || v === '' ? undefined : str(v, what));
+
+/** Checks the arguments of the add dialog; the remote folder must be absolute. */
+function remoteArgs(host: unknown, folder: unknown, nodePath: unknown): { host: string; folder: string; nodePath?: string } {
+  const h = validateHost(str(host, 'host'));
+  const f = str(folder, 'path');
+  if (f.includes('\0')) throw new Error('EINVAL: bad path');
+  const n = optionalStr(nodePath, 'node path');
+  if (n !== undefined) validateNodePath(n);
+  return { host: h, folder: f, nodePath: n };
+}
+
+function sendTo(webContentsId: number, channel: string, ...args: unknown[]): void {
+  const wc = webContents.fromId(webContentsId);
+  if (wc && !wc.isDestroyed()) wc.send(channel, ...args);
+}
+
 function registerIpc(): void {
   handle('window:set-appearance', (e, theme: string, scheme: WindowAppearance['scheme'], remember: boolean) => {
     if (typeof theme !== 'string' || typeof remember !== 'boolean' || !['light', 'dark', 'system'].includes(scheme)) throw new TypeError('Invalid window appearance');
@@ -319,6 +362,7 @@ function registerIpc(): void {
     if (!win || !registry.get(id)) return;
     for (const [k, w] of windows) if (w === win) windows.delete(k);
     windows.set(id, win);
+    remotes.release(e.sender.id, id);
   });
 
   handle('vaults:pick', async (e) => {
@@ -347,16 +391,20 @@ function registerIpc(): void {
 
   handle('vaults:remove', async (_e, id: string, deleteFiles: boolean) => {
     const v = vaultOf(id);
+    if (v.remote && deleteFiles === true) throw new Error('ENOTSUP: Tessera never deletes the files of a remote vault');
     registry.remove(v.id);
-    if (deleteFiles === true) await shell.trashItem(v.path);
+    if (v.remote) remotes.removeVault(v.id);
+    else if (deleteFiles === true) await shell.trashItem(v.path);
   });
 
   handle('vaults:open-in-new-window', (_e, id: string) => {
     createWindow(vaultOf(id).id);
   });
 
-  handle('fs:list-all', async (_e, id: string) => {
-    const root = vaultOf(id).path;
+  handle('fs:list-all', async (e, id: string) => {
+    const v = vaultOf(id);
+    if (v.remote) return remotes.listAll(e.sender.id, v.id);
+    const root = v.path;
     await ops.cleanStaleConfigTemps(root);
     const entries = await ops.listAll(root);
     const listing = { at: Date.now(), paths: entries.map((e) => e.path) };
@@ -364,34 +412,43 @@ function registerIpc(): void {
     setTimeout(() => recentListings.get(root) === listing && recentListings.delete(root), LISTING_REUSE_MS).unref();
     return entries;
   });
-  handle('fs:list', (_e, id: string, folder: string) => ops.list(vaultOf(id).path, str(folder, 'folder')));
-  handle('fs:stat', (_e, id: string, p: string) => ops.stat(vaultOf(id).path, str(p, 'path')));
-  handle('fs:read-text', (_e, id: string, p: string) => ops.readText(vaultOf(id).path, str(p, 'path')));
-  handle('fs:read-text-many', (_e, id: string, ps: string[]) => {
+  handle('fs:list', (e, id: string, folder: string) => byKind(id, (vid) => remotes.list(e.sender.id, vid, str(folder, 'folder')), (root) => ops.list(root, str(folder, 'folder'))));
+  handle('fs:stat', (e, id: string, p: string) => byKind(id, (vid) => remotes.stat(e.sender.id, vid, str(p, 'path')), (root) => ops.stat(root, str(p, 'path'))));
+  handle('fs:read-text', (e, id: string, p: string) => byKind(id, (vid) => remotes.readText(e.sender.id, vid, str(p, 'path')), (root) => ops.readText(root, str(p, 'path'))));
+  handle('fs:read-text-many', (e, id: string, ps: string[]) => {
     if (!Array.isArray(ps)) throw new TypeError('paths must be an array');
-    return ops.readTextMany(vaultOf(id).path, ps.map((p) => str(p, 'path')));
+    const paths = ps.map((p) => str(p, 'path'));
+    return byKind(id, (vid) => remotes.readTextMany(e.sender.id, vid, paths), (root) => ops.readTextMany(root, paths));
   });
-  handle('fs:read-binary', (_e, id: string, p: string) => ops.readBinary(vaultOf(id).path, str(p, 'path')));
-  handle('fs:write-text', (e, id: string, p: string, d: string) => trackWrite(e.sender.id, ops.writeAtomic(vaultOf(id).path, str(p, 'path'), str(d, 'data'))));
-  handle('fs:write-binary', (_e, id: string, p: string, d: Uint8Array) => {
+  handle('fs:read-binary', (e, id: string, p: string) => byKind(id, (vid) => remotes.readBinary(e.sender.id, vid, str(p, 'path')), (root) => ops.readBinary(root, str(p, 'path'))));
+  handle('fs:write-text', (e, id: string, p: string, d: string, o?: unknown) => {
+    const rel = str(p, 'path');
+    const data = str(d, 'data');
+    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data, o), (root) => ops.writeAtomic(root, rel, data)));
+  });
+  handle('fs:write-binary', (e, id: string, p: string, d: Uint8Array) => {
     if (!(d instanceof Uint8Array)) throw new TypeError('data must be a Uint8Array');
-    return trackWrite(_e.sender.id, ops.writeAtomic(vaultOf(id).path, str(p, 'path'), d));
+    const rel = str(p, 'path');
+    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeBinary(e.sender.id, vid, rel, d), (root) => ops.writeAtomic(root, rel, d)));
   });
-  handle('fs:mkdir', (_e, id: string, p: string) => ops.mkdir(vaultOf(id).path, str(p, 'path')));
-  handle('fs:rename', (_e, id: string, a: string, b: string) => ops.rename(vaultOf(id).path, str(a, 'from'), str(b, 'to')));
-  handle('fs:remove', (_e, id: string, p: string) => ops.remove(vaultOf(id).path, str(p, 'path')));
+  handle('fs:mkdir', (e, id: string, p: string) => byKind(id, (vid) => remotes.mkdir(e.sender.id, vid, str(p, 'path')), (root) => ops.mkdir(root, str(p, 'path'))));
+  handle('fs:rename', (e, id: string, a: string, b: string) => byKind(id, (vid) => remotes.rename(e.sender.id, vid, str(a, 'from'), str(b, 'to')), (root) => ops.rename(root, str(a, 'from'), str(b, 'to'))));
+  handle('fs:remove', (e, id: string, p: string) => byKind(id, (vid) => remotes.remove(e.sender.id, vid, str(p, 'path')), (root) => ops.remove(root, str(p, 'path'))));
   handle('fs:trash', async (_e, id: string, p: string) => {
-    const root = vaultOf(id).path;
+    if (vaultOf(id).remote) throw new Error('ENOTSUP: a remote vault has no system trash; deleted files go to its .trash folder');
+    const root = localRoot(id);
     if (resolveInside(root, str(p, 'path')) === path.resolve(root)) throw new Error('EINVAL: cannot trash the vault root');
     const abs = await ops.resolveReal(root, str(p, 'path'), 'entry');
     await shell.trashItem(abs);
   });
   handle('fs:reveal', async (_e, id: string, p: string) => {
-    shell.showItemInFolder(await ops.resolveReal(vaultOf(id).path, str(p, 'path'), 'entry'));
+    if (vaultOf(id).remote) throw new Error('ENOTSUP: files of a remote vault cannot be revealed in Finder');
+    shell.showItemInFolder(await ops.resolveReal(localRoot(id), str(p, 'path'), 'entry'));
   });
 
   handle('fs:watch-start', (e, id: string) => {
     const v = vaultOf(id);
+    if (v.remote) return remotes.watchStart(e.sender.id, v.id);
     const key = `${e.sender.id}:${v.id}`;
     if (watchers.has(key)) return;
     const sender = e.sender;
@@ -411,6 +468,7 @@ function registerIpc(): void {
     );
   });
   handle('fs:watch-stop', (e, id: string) => {
+    if (registry.get(str(id, 'id'))?.remote) return remotes.watchStop(e.sender.id, id);
     const key = `${e.sender.id}:${str(id, 'id')}`;
     watchers.get(key)?.();
     watchers.delete(key);
@@ -420,6 +478,31 @@ function registerIpc(): void {
     if (!isSafeExternalUrl(str(url, 'url'))) throw new Error('EACCES: scheme not allowed');
     await shell.openExternal(url);
   });
+
+  // Remote vaults over SSH (electron/remote/manager.ts). Only host aliases leave the SSH config.
+  handle('remote:hosts', () => (remoteTestLocal() ? [...TEST_SSH_HOSTS] : readSshConfigHosts(path.join(os.homedir(), '.ssh', 'config'))));
+  handle('remote:browse', async (_e, host: string, folder: string, nodePath?: string) => {
+    try {
+      const a = remoteArgs(host, folder, nodePath);
+      return await remotes.browse(a.host, a.folder, a.nodePath);
+    } catch (err) {
+      throw new Error(describeRemoteError(err));
+    }
+  });
+  handle('remote:add', async (_e, host: string, folder: string, name?: string, nodePath?: string) => {
+    let a: ReturnType<typeof remoteArgs>;
+    try {
+      a = remoteArgs(host, folder, nodePath);
+      if (!a.folder.startsWith('/')) throw new Error('EINVAL: the folder must be an absolute path');
+      await remotes.verify(a.host, a.folder, a.nodePath);
+    } catch (err) {
+      throw new Error(describeRemoteError(err));
+    }
+    return registry.addRemote(a.host, a.folder, optionalStr(name, 'name'), a.nodePath);
+  });
+  handle('remote:status', (_e, id: string) => remotes.status(remoteVaultOf(id)));
+  handle('remote:reconnect', (_e, id: string) => remotes.reconnectNow(remoteVaultOf(id)));
+  handle('remote:rescan', (e, id: string) => remotes.rescan(e.sender.id, remoteVaultOf(id)));
 }
 
 function registerProtocols(): void {
@@ -454,6 +537,16 @@ function registerProtocols(): void {
     const parsed = parseVaultUrl(req.url);
     const vault = parsed && registry.get(parsed.id);
     if (!parsed || !vault) return new Response('not found', { status: 404 });
+    const shared: Record<string, string> = {
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      // Lets the app page fetch attachments (and read them into canvas or workers) across the scheme boundary.
+      'Access-Control-Allow-Origin': APP_ORIGIN,
+      'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
+    };
+    // Only a vault a window already opened has a connection; this handler never starts one.
+    if (vault.remote) return serveRemoteVaultFile(remotes.connection(vault.id), parsed.rel, req, shared);
     let abs: string;
     try {
       abs = await ops.resolveReal(vault.path, parsed.rel);
@@ -467,15 +560,7 @@ function registerProtocols(): void {
     } catch {
       return new Response('not found', { status: 404 });
     }
-    const base: Record<string, string> = {
-      'Content-Type': mimeOf(path.basename(abs)),
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'no-cache',
-      'X-Content-Type-Options': 'nosniff',
-      // Lets the app page fetch attachments (and read them into canvas or workers) across the scheme boundary.
-      'Access-Control-Allow-Origin': APP_ORIGIN,
-      'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
-    };
+    const base: Record<string, string> = { 'Content-Type': mimeOf(path.basename(abs)), ...shared };
     const range = parseRange(req.headers.get('range'), st.size);
     if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...base, 'Content-Range': `bytes */${st.size}` } });
     if (range) {
@@ -540,7 +625,7 @@ app.on('before-quit', (e) => {
     // The deadline also covers writes started during teardown and never resets on repeated quit requests.
     quitTimer ??= setTimeout(() => app.exit(0), FLUSH_TIMEOUT_MS);
     quitting ??= Promise.all(BrowserWindow.getAllWindows().map(flushWindow)).then(async () => {
-      while (pendingWrites.size) await Promise.allSettled([...pendingWrites.values()].flatMap((writes) => [...writes]));
+      await pendingWrites.settle();
       quitFlushed = true;
       app.quit();
     });
@@ -548,22 +633,50 @@ app.on('before-quit', (e) => {
   }
   for (const stop of watchers.values()) stop();
   watchers.clear();
+  remotes?.closeAll();
 });
 
 app.on('quit', () => clearTimeout(quitTimer));
 
 app.on('will-quit', (e) => {
-  if (!pendingWrites.size) return;
+  if (!pendingWrites.waiting()) return;
   e.preventDefault();
   // Window teardown can start IPC writes after the renderer acknowledges its flush.
-  exitDrain ??= (async () => {
-    while (pendingWrites.size) await Promise.allSettled([...pendingWrites.values()].flatMap((writes) => [...writes]));
-  })().finally(() => { exitDrain = undefined; app.quit(); });
+  exitDrain ??= pendingWrites.settle().finally(() => { exitDrain = undefined; app.quit(); });
 });
 
 void app.whenReady().then(async () => {
   const userData = app.getPath('userData');
+  const testLink = remoteTestLocal() ? localShellTestLink() : null;
+  if (testLink) {
+    // Reached by end-to-end tests through `electronApp.evaluate`, which runs in this process.
+    (globalThis as { __tesseraRemoteTestLink?: unknown }).__tesseraRemoteTestLink = {
+      setDown: (down: boolean) => {
+        testLink.setDown(down);
+        if (!down) remotes.reconnectAll();
+      },
+    };
+  }
   registry = new VaultRegistry(path.join(userData, 'vaults.json'));
+  remotes = new RemoteVaults({
+    cacheDir: path.join(userData, 'remote-cache'),
+    bundlePath: defaultBundlePath(__dirname),
+    appVersion: app.getVersion(),
+    vault: (id) => {
+      const v = registry.get(id);
+      return v?.remote ? { id: v.id, ...v.remote } : null;
+    },
+    send: sendTo,
+    // End-to-end tests play the remote host on this machine. A packaged app never honors the variable.
+    spawn: testLink?.spawn,
+    log: (m) => console.warn(`[remote] ${m}`),
+  });
+  const onlinePoll = new OnlinePoll(() => net.isOnline(), () => remotes.reconnectAll());
+  remotes.onStatus((id, status) => {
+    onlinePoll.setActive(remotes.openCount > 0);
+    for (const wc of remotes.windowsUsing(id)) sendTo(wc, 'tessera:remote-status', id, status);
+  });
+  powerMonitor.on('resume', () => remotes.reconnectAll());
   windowStates = new WindowStateStore(path.join(userData, 'window-state.json'));
   nativeTheme.on('updated', () => {
     for (const win of windows.values()) {
@@ -575,8 +688,18 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'));
   registerProtocols();
   registerIpc();
-  registerSyncIpc(handle, userData); // sync: git HTTP channel and credentials, see electron/net.ts
-  registerGitIpc({ handle, vaultPath: (id) => vaultOf(id).path, chooseFolder, watchers });
+  registerSyncIpc(handle, userData, (id) => !!registry.get(id)?.remote); // sync: git HTTP channel and credentials, see electron/net.ts
+  registerGitIpc({
+    handle,
+    vaultPath: (id) => localRoot(id),
+    chooseFolder,
+    watchers,
+    remote: {
+      isRemote: (id) => typeof id === 'string' && !!registry.get(id)?.remote,
+      call: (e, id, method, args) => remotes.git(e.sender.id, id, method, args),
+      watch: (e, id) => remotes.watchGit(e.sender.id, id),
+    },
+  });
   const menuActions = {
     openVaultInNewWindow: () => void openVaultInNewWindowDialog(),
     // Falls back to any window so menu commands still land when the app is not frontmost (automation, Dock menu).
@@ -613,7 +736,7 @@ void app.whenReady().then(async () => {
   const testVault = process.env[TEST_VAULT_ENV];
   const startupVault = testVault ? registry.add(testVault) : registry.get(registry.lastOpenedId() ?? '');
   let fallbackAppearance = defaultAppearance;
-  if (startupVault && !windowStates.appearance) {
+  if (startupVault && !startupVault.remote && !windowStates.appearance) {
     // Profiles that predate the native cache still have their appearance in vault settings.
     try {
       const { appearance } = JSON.parse(await ops.readText(startupVault.path, '.tessera/settings.json'));

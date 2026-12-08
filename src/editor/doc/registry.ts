@@ -3,6 +3,10 @@ import type { App } from '@/core/app';
 import type { VaultEntry } from '@/core/vault';
 import { basename, dirname, joinPath } from '@/core/path';
 import { diffLines, merge3, splitLines } from '@/core/sync/diff3';
+import { createConflictCopy } from '@/core/remote/conflictCopy';
+import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
+import type { PendingJournal } from '@/core/remote/pendingJournal';
+import { writeExpect } from '@/core/remote/writeExpect';
 
 /** A consumer of a shared document: an editor view or a reading view. */
 export interface DocPeer {
@@ -18,6 +22,15 @@ const SAVE_DELAY = 1000;
 const CHANGED_EVENT_DELAY = 300;
 /** How long an externally deleted dirty note waits for a matching create, which marks a rename. */
 export const RENAME_WINDOW = 1500;
+/** Saves to a remote vault that the server refuses as changed, merged and tried again, before giving up until the next edit. */
+export const MAX_CONFLICT_RETRIES = 3;
+/**
+ * A remote save running longer than this journals the buffer. After a network drop a call can hang
+ * until the connection's liveness limit, and a quit in that gap would lose the edits.
+ */
+export const SAVE_STALL_DELAY = 1000;
+/** How long a flush request waits for a remote save after the buffer is journaled. */
+export const FLUSH_SAVE_WAIT = 1000;
 
 /**
  * Changes that turn `a` into `b`, one replacement per differing run of lines (each trimmed to its
@@ -89,6 +102,16 @@ export class DocModel {
    * copy, because writing the buffer first would destroy the only version of that text on disk.
    */
   private pendingCopy: string | null = null;
+  /** The merge base from before the conflict that `pendingCopy` waits on; the journal records it. */
+  private copyBase: string | null = null;
+  /** Remote vaults only: base of the last journal record this model wrote or adopted. */
+  private journalBase: string | null | undefined;
+  /** Remote vaults only: text of a write whose outcome is unknown (it timed out), so it may be on the server. */
+  private lostWrite: string | null = null;
+  /** Remote vaults only: the text and base of the write in flight, for a journal record made meanwhile. */
+  private sending: { text: string; base: string | null } | null = null;
+  /** Remote vaults only: the current save has run longer than `SAVE_STALL_DELAY`. */
+  private stalled = false;
   private held = false;
   private version = 0;
   private savedVersion = 0;
@@ -102,7 +125,8 @@ export class DocModel {
   private recheck = false;
   disposed = false;
 
-  constructor(private app: App, public path: string) {
+  /** `journal` is set for a remote vault only; a local vault saves exactly as without it. */
+  constructor(private app: App, public path: string, private journal?: Promise<PendingJournal | null>) {
     this.loaded = this.load();
   }
 
@@ -110,11 +134,35 @@ export class DocModel {
     try {
       const text = await this.app.vault.read(this.path);
       this.diskText = text;
-      this.lineSep = text.includes('\r\n') ? '\r\n' : '\n';
-      this.doc = Text.of(text.split(/\r?\n/));
+      this.setText(text);
     } catch (err) {
       this.loadError = err instanceof Error ? err : new Error(String(err));
     }
+    if (this.journal) await this.adopt();
+  }
+
+  private setText(text: string): void {
+    this.lineSep = text.includes('\r\n') ? '\r\n' : '\n';
+    this.doc = Text.of(text.split(/\r?\n/));
+  }
+
+  /**
+   * Opens a journaled note with its offline edits: the journal text as a dirty buffer over the
+   * journal's base, so the next save merges whatever the server has now.
+   */
+  private async adopt(): Promise<void> {
+    const journal = await this.journal;
+    const rec = journal?.get(this.path);
+    if (!journal || !rec) return;
+    if (!this.loadError && rec.text === this.diskText) return void (await journal.remove(this.path, rec));
+    this.loadError = null;
+    this.diskText = rec.baseText ?? '';
+    this.missingOnDisk = rec.baseText === null;
+    this.journalBase = rec.baseText;
+    this.lostWrite = rec.sentText ?? null;
+    this.setText(rec.text);
+    this.version++;
+    this.scheduleSave();
   }
 
   get dirty(): boolean {
@@ -179,6 +227,8 @@ export class DocModel {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     if (!this.dirty || this.loadError || this.held) return this.saving;
+    // A stalled save holds the chain, so edits typed meanwhile go to the journal at once.
+    if (this.stalled) void this.journalNow();
     this.saving = this.saving.then(() => this.write()).catch((err) => {
       console.error('save failed', err);
       this.app.ui.notice(`Could not save "${this.path}": ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
@@ -186,41 +236,171 @@ export class DocModel {
     return this.saving;
   }
 
+  /**
+   * Flush for a closing window or a quitting app. A remote vault journals unsaved text first, then
+   * waits for the save at most `FLUSH_SAVE_WAIT`, so a save hung on a dropped network cannot hold
+   * the window and the journal keeps the text. When the journal write fails it waits for the save,
+   * as a local vault always does.
+   */
+  flushForExit(): Promise<void> {
+    const saved = this.flush();
+    if (!this.journal || !this.dirty || this.loadError) return saved;
+    return this.journalNow().then((kept) => (kept ? Promise.race([saved, new Promise<void>((r) => setTimeout(r, FLUSH_SAVE_WAIT))]) : saved));
+  }
+
+  /**
+   * Remote vaults only: journals the buffer now, outside the save chain, which may be stuck on the
+   * network. True when the journal holds the text.
+   */
+  private journalNow(): Promise<boolean> {
+    if (!this.journal || !this.dirty || this.loadError || this.disposed) return Promise.resolve(false);
+    return this.toJournal(this.sending).catch((err) => {
+      console.error('journaling unsaved edits failed', err);
+      return false;
+    });
+  }
+
   private async readDisk(): Promise<string | null> {
+    return (await this.readForSave()).text;
+  }
+
+  /** The disk text, or null with `gone` set when the file does not exist (as opposed to being unreadable). */
+  private async readForSave(): Promise<{ text: string | null; gone: boolean }> {
     try {
-      return await this.app.vault.read(this.path);
-    } catch {
-      return null;
+      return { text: await this.app.vault.read(this.path), gone: false };
+    } catch (err) {
+      return { text: null, gone: fsErrorCode(err) === 'ENOENT' };
     }
   }
 
   private async write(): Promise<void> {
     if (!this.dirty) return;
     this.writing++;
+    // The pre-write read can hang as well as the write, so the clock starts here.
+    const stall = this.journal
+      ? setTimeout(() => {
+        this.stalled = true;
+        void this.journalNow();
+      }, SAVE_STALL_DELAY)
+      : undefined;
     try {
+      // Not connected: the write is likely to fail or hang, so the text is made durable first.
+      const state = this.journal && (await this.journal)?.connection;
+      if (state && state !== 'connected') await this.journalNow();
       // The watcher reports external writes late (and a sync only after its whole run), so the
       // disk is compared with the merge base right before overwriting it.
-      const disk = await this.readDisk();
-      const merged = disk !== null && disk !== this.diskText;
-      if (merged) {
-        await this.mergeExternal(disk);
-        if (!this.dirty) return;
+      let { text: disk, gone } = await this.readForSave();
+      for (let retry = 0; ; retry++) {
+        if (disk !== null && disk === this.lostWrite) this.diskText = disk;
+        this.lostWrite = null;
+        const merged = disk !== null && disk !== this.diskText;
+        if (merged) {
+          await this.mergeExternal(disk!);
+          if (!this.dirty) return;
+        }
+        // After a merge the copy was just attempted; retrying at once would only repeat its notice.
+        if (this.pendingCopy !== null && (merged || !(await this.saveConflictCopy()))) {
+          if (this.journal) await this.toJournal();
+          return;
+        }
+        const version = this.version;
+        const text = this.text();
+        try {
+          if (!this.journal) await this.app.vault.modify(this.path, text);
+          else {
+            // The server checks the write against the text this save just read and merged, never
+            // against a newer read by another part of the window.
+            const base = disk !== null ? disk : gone || this.missingOnDisk ? null : this.diskText;
+            this.sending = { text, base };
+            await this.app.vault.modify(this.path, text, { expect: await writeExpect(base) });
+          }
+        } catch (err) {
+          if (!this.journal) throw err;
+          const sent = this.sending;
+          this.sending = null;
+          const next = await this.afterRemoteFailure(err, text, retry, sent);
+          if (next === undefined) return;
+          disk = next;
+          gone = next === null;
+          continue;
+        }
+        this.sending = null;
+        this.diskText = text;
+        this.missingOnDisk = false;
+        this.savedVersion = Math.max(this.savedVersion, version);
+        await this.afterRemoteSave(text);
+        return;
       }
-      // After a merge the copy was just attempted; retrying at once would only repeat its notice.
-      if (this.pendingCopy !== null && (merged || !(await this.saveConflictCopy()))) return;
-      const version = this.version;
-      const text = this.text();
-      await this.app.vault.modify(this.path, text);
-      this.diskText = text;
-      this.missingOnDisk = false;
-      this.savedVersion = Math.max(this.savedVersion, version);
     } finally {
+      clearTimeout(stall);
+      this.stalled = false;
       this.writing--;
       if (this.writing === 0 && this.recheck) {
         this.recheck = false;
         void this.onModify();
       }
     }
+  }
+
+  /**
+   * A remote save failed. Returns the server text to merge before trying again (null when the
+   * file is gone and the retry re-creates it), or undefined when this save ends with the edits
+   * journaled on this computer.
+   */
+  private async afterRemoteFailure(err: unknown, text: string, retry: number, sent: { text: string; base: string | null } | null): Promise<string | null | undefined> {
+    const code = fsErrorCode(err);
+    if (code === 'ETIMEDOUT') this.lostWrite = text;
+    if (code === 'ECONFLICT' && retry < MAX_CONFLICT_RETRIES) {
+      try {
+        // The retry merges this text and expects it on the server.
+        return await this.app.vault.read(this.path);
+      } catch (e) {
+        if (fsErrorCode(e) === 'ENOENT') {
+          this.keepAfterDelete();
+          return null;
+        }
+        if (!isOfflineCode(fsErrorCode(e))) throw e;
+      }
+    } else if (code === 'ECONFLICT') {
+      this.app.ui.notice(`"${this.path}" keeps changing on the server and could not be saved. Your edits stay open and are saved again on your next edit or when you return to the window.`, { kind: 'error' });
+    } else if (!isOfflineCode(code)) throw err;
+    // A write cut off by a disconnect or a timeout may still have landed.
+    await this.toJournal(isOfflineCode(code) ? sent : null);
+    return undefined;
+  }
+
+  /**
+   * A remote write of `text` succeeded. A clean buffer drops its journal record; edits typed since
+   * the write began (and journaled meanwhile) stay, now based on the text the server holds.
+   */
+  private async afterRemoteSave(text: string): Promise<void> {
+    const journal = await this.journal;
+    const rec = journal?.get(this.path);
+    if (!journal || !rec) {
+      this.journalBase = undefined;
+      return;
+    }
+    if (!this.dirty) {
+      this.journalBase = undefined;
+      await journal.remove(this.path, rec);
+      return;
+    }
+    this.journalBase = text;
+    await journal.put(this.path, rec.text, text, { baseStat: this.app.vault.get(this.path)?.stat ?? null, rebase: true });
+  }
+
+  /**
+   * Keeps the buffer in the remote vault's offline journal, with the server text its edits are based
+   * on. `sending` is a write in flight, which may land: its base is the base, and its text is kept.
+   */
+  private async toJournal(sending?: { text: string; base: string | null } | null): Promise<boolean> {
+    const journal = await this.journal;
+    if (!journal) return false;
+    const base = this.pendingCopy !== null ? this.copyBase : sending ? sending.base : this.missingOnDisk ? null : this.diskText;
+    const rebase = this.journalBase !== undefined && this.journalBase !== base;
+    this.journalBase = base;
+    await journal.put(this.path, this.text(), base, { baseStat: this.app.vault.get(this.path)?.stat ?? null, rebase, sentText: sending?.text });
+    return true;
   }
 
   /** Vault reported a modification of this path. */
@@ -270,6 +450,7 @@ export class DocModel {
     const norm = (t: string) => t.replace(/\r\n/g, '\n');
     const ours = this.doc.toString();
     const result = merge3(norm(this.diskText), ours, norm(theirs));
+    const base = this.diskText;
     this.diskText = theirs;
     if (result.clean) {
       const spec = lineChanges(ours, result.text);
@@ -284,6 +465,7 @@ export class DocModel {
       else this.scheduleSave();
       return;
     }
+    if (this.pendingCopy === null) this.copyBase = base;
     this.pendingCopy = theirs;
     if (await this.saveConflictCopy()) this.scheduleSave();
   }
@@ -293,9 +475,10 @@ export class DocModel {
     const theirs = this.pendingCopy;
     if (theirs === null) return true;
     const path = this.path;
-    const copy = editorConflictPath(path, new Date(), (p) => !!this.app.vault.findCaseInsensitive(p));
+    const when = new Date();
+    let copy: string;
     try {
-      await this.app.vault.create(copy, theirs);
+      copy = await createConflictCopy(this.app.vault, (exists) => editorConflictPath(path, when, exists), theirs);
     } catch (err) {
       clearTimeout(this.saveTimer);
       this.app.ui.notice(`"${path}" changed on disk and could not be merged or copied: ${err instanceof Error ? err.message : String(err)}. Your edits are not saved. Keep the note open: each save tries the copy again.`, { kind: 'error' });
@@ -336,10 +519,18 @@ export class DocModel {
 export class DocRegistry {
   private docs = new Map<string, { model: DocModel; refs: number }>();
   private offs: (() => void)[] = [];
+  /** The offline journal, loaded for a remote vault only. */
+  private journal?: Promise<PendingJournal | null>;
   /** Dirty notes deleted outside the app, waiting briefly for a create that marks a rename. */
   private orphans = new Map<DocModel, { text: string; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(private app: App) {
+    if (app.vault.fs?.kind === 'remote') {
+      const models = () => [...this.docs.values()].map((r) => r.model);
+      this.journal = import('@/core/remote/pendingJournal')
+        .then((m) => m.startPendingJournal(app, { open: (p) => this.get(p), openDocs: models, conflictPath: editorConflictPath }))
+        .catch((err) => (console.error('offline journal unavailable', err), null));
+    }
     this.offs.push(
       app.vault.on('modify', (e: VaultEntry) => void this.docs.get(e.path)?.model.onModify()),
       app.vault.on('rename', (e: VaultEntry, oldPath: string) => this.onRename(e.path, oldPath)),
@@ -449,7 +640,7 @@ export class DocRegistry {
 
   acquire(path: string): DocModel {
     let rec = this.docs.get(path);
-    if (!rec) this.docs.set(path, (rec = { model: new DocModel(this.app, path), refs: 0 }));
+    if (!rec) this.docs.set(path, (rec = { model: new DocModel(this.app, path, this.journal), refs: 0 }));
     rec.refs++;
     return rec.model;
   }
@@ -471,13 +662,15 @@ export class DocRegistry {
     });
   }
 
+  /** For a closing window or a quitting app: see `DocModel.flushForExit`. */
   flushAll(): Promise<void> {
     for (const model of [...this.orphans.keys()]) this.settleOrphan(model);
-    return Promise.all([...this.docs.values()].map((r) => r.model.flush())).then(() => undefined);
+    return Promise.all([...this.docs.values()].map((r) => r.model.flushForExit())).then(() => undefined);
   }
 
   dispose(): void {
     void this.flushAll();
+    void this.journal?.then((j) => j?.dispose());
     for (const off of this.offs) off();
     this.offs = [];
   }

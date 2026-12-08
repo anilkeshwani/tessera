@@ -593,7 +593,8 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
       const li = checkbox.closest<HTMLElement>('.task-list-item');
       const line = Number(li?.dataset.line);
       if (!li || Number.isNaN(line)) return;
-      const status = (li.dataset.task ?? ' ') === ' ' ? 'x' : ' ';
+      // The HTML sanitizer trims the attribute, so an open task arrives as "" and not " ".
+      const status = (li.dataset.task ?? '').trim() === '' ? 'x' : ' ';
       li.dataset.task = status;
       checkbox.dataset.task = status;
       checkbox.checked = status !== ' ';
