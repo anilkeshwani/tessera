@@ -63,9 +63,9 @@ describe('parseRemoteError', () => {
 });
 
 describe('host suggestions', () => {
-  const hosts = ['bigboss', 'bigbox', 'gpu-1', 'Laptop'];
+  const hosts = ['bigbase', 'bigbox', 'gpu-1', 'Laptop'];
   it('filters by what was typed, ignoring case', () => {
-    expect(matchHosts(hosts, 'big')).toEqual(['bigboss', 'bigbox']);
+    expect(matchHosts(hosts, 'big')).toEqual(['bigbase', 'bigbox']);
     expect(matchHosts(hosts, 'LAP')).toEqual(['Laptop']);
   });
   it('lists every alias for an empty field and hides an exact match', () => {
