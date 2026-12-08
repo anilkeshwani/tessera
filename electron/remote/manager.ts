@@ -191,6 +191,8 @@ class Vault {
   pending = new Map<string, Pending>();
   configChain: Promise<unknown> = Promise.resolve();
   users = new Set<number>();
+  /** Windows that have received a listing of this vault, so they hold a copy of it. */
+  listed = new Set<number>();
   watchers = new Set<number>();
   gitWatchers = new Map<number, () => void>();
   gitOff: (() => void) | null = null;
@@ -241,6 +243,8 @@ export class RemoteVaults {
   private vaults = new Map<string, Vault>();
   private browsers = new Map<string, Browse>();
   private statusSubs = new Set<(id: string, status: RemoteVaultStatus) => void>();
+  /** Vaults the user chose to open from their offline copy while the folder is missing on the server. */
+  private offlineOk = new Set<string>();
   private readonly now: () => number;
 
   constructor(private o: RemoteVaultsOptions) {
@@ -290,8 +294,12 @@ export class RemoteVaults {
         this.emitStatus(id);
       }),
       conn.onWatchStatus((s) => {
+        const was = !!v.watch?.missing;
         v.watch = s;
+        if (s.missing) v.fresh = false;
         this.emitStatus(id);
+        // The folder is back: send what waited and tell the windows what changed meanwhile.
+        if (was && !s.missing) void this.afterConnect(v);
       }),
       // Subscribed for the connection's lifetime so `known` follows every change, watched or not.
       conn.onFsEvents((events) => this.onEvents(v, events)),
@@ -329,7 +337,7 @@ export class RemoteVaults {
 
   /** True when connected, after waiting for a first connection still in progress. */
   private async ready(v: Vault): Promise<boolean> {
-    if (v.conn.state === 'connected') return true;
+    if (v.conn.state === 'connected') return this.up(v);
     const opening = v.opening;
     if (opening) {
       const settled = opening.catch(() => {});
@@ -340,7 +348,27 @@ export class RemoteVaults {
         clearTimeout(timer);
       } else await settled;
     }
-    return (v.conn.state as string) === 'connected';
+    return this.up(v);
+  }
+
+  /** True when the server can serve the vault: connected, and the vault folder is there. */
+  private up(v: Vault): boolean {
+    return v.conn.state === 'connected' && !v.watch?.missing;
+  }
+
+  /**
+   * True when the server answered that the vault folder is not there, at the start or later. Unlike
+   * an unreachable host this is a definite answer, so a window opens the offline copy only by choice.
+   */
+  private missing(v: Vault): boolean {
+    if (v.conn.state === 'connected') return !!v.watch?.missing;
+    const err = v.conn.lastError;
+    return v.conn.state === 'failed' && err?.kind === 'vault' && (err.code === ErrorCode.ENOENT || err.code === ErrorCode.ENOTDIR);
+  }
+
+  /** Lets windows open a vault from its offline copy while its folder is missing on the server. */
+  allowOfflineCopy(id: string): void {
+    this.offlineOk.add(id);
   }
 
   /**
@@ -351,6 +379,7 @@ export class RemoteVaults {
     for (const [id, v] of [...this.vaults]) {
       if (id === keep || !v.users.has(win)) continue;
       v.users.delete(win);
+      v.listed.delete(win);
       v.watchers.delete(win);
       v.records.delete(win);
       const stop = v.gitWatchers.get(win);
@@ -383,11 +412,16 @@ export class RemoteVaults {
   /** Forgets a vault: closes it and deletes its cache folder, including queued config writes. */
   removeVault(id: string): void {
     this.close(id);
+    this.offlineOk.delete(id);
     fs.rmSync(this.vaultDir(id), { recursive: true, force: true });
   }
 
   reconnectNow(id: string): void {
-    this.vaults.get(id)?.conn.reconnectNow();
+    const v = this.vaults.get(id);
+    if (!v) return;
+    v.conn.reconnectNow();
+    // With the connection up and the folder missing, a scan makes the server look for the folder at once.
+    if (v.conn.state === 'connected' && v.watch?.missing) void v.conn.rescan().catch(() => {});
   }
 
   /** For wake from sleep and a returning network. */
@@ -430,6 +464,10 @@ export class RemoteVaults {
     const out: RemoteVaultStatus = { state: v.conn.state, pending: v.pending.size, stderr: v.conn.stderrLines() };
     const err = v.conn.lastError;
     if (err) out.error = { kind: err.kind, message: err.message };
+    if (this.missing(v)) {
+      out.state = 'failed';
+      out.error = { kind: 'vault-missing', message: `The folder ${v.spec.path} does not exist on ${v.spec.host}.` };
+    }
     if (v.watch) out.watch = { ...v.watch };
     if (v.server) out.server = { ...v.server };
     if (v.roundTripMs !== undefined) out.roundTripMs = v.roundTripMs;
@@ -450,6 +488,7 @@ export class RemoteVaults {
   /** After the first connection and every reconnect: server details, queued config writes, then the catch-up events. */
   private async afterConnect(v: Vault): Promise<void> {
     if (v.closed || v.conn.state !== 'connected') return;
+    if (this.up(v)) this.offlineOk.delete(v.spec.id);
     try {
       const t = this.now();
       const info = await v.conn.serverInfo();
@@ -459,6 +498,7 @@ export class RemoteVaults {
     } catch (e) {
       this.log(`server.info failed: ${(e as Error).message}`);
     }
+    if (!this.up(v)) return this.emitStatus(v.spec.id);
     this.flushPending(v);
     if (v.given) await this.resync(v).catch((e) => this.log(`resync failed: ${(e as Error).message}`));
     this.emitStatus(v.spec.id);
@@ -510,7 +550,7 @@ export class RemoteVaults {
   private setListing(v: Vault, entries: DirEntry[]): void {
     for (const p of [...v.known.keys()]) if (!isHiddenPath(p)) v.known.delete(p);
     for (const e of entries) v.known.set(e.path, { ...e.stat });
-    v.fresh = v.conn.state === 'connected';
+    v.fresh = this.up(v);
     v.given = true;
     v.cache.setListing(entries);
   }
@@ -553,10 +593,16 @@ export class RemoteVaults {
       try {
         const entries = (await v.conn.listAll()).filter(isDirEntry);
         this.setListing(v, entries);
+        v.listed.add(win);
         return entries;
       } catch (e) {
         if (!isOffline(e)) throw plain(e);
       }
+    }
+    // A window that holds no copy yet is opening the vault. With the folder missing it gets the offline copy only when the user chose it.
+    if (!v.listed.has(win) && this.missing(v) && !this.offlineOk.has(id)) {
+      const message = `The folder ${v.spec.path} does not exist on ${v.spec.host}.`;
+      throw new Error(JSON.stringify({ kind: 'vault-missing', message, stderr: '', offlineCopy: v.given || !!v.cache.persistedListing() }));
     }
     if (!v.given) {
       const persisted = v.cache.persistedListing();
@@ -564,6 +610,7 @@ export class RemoteVaults {
       for (const e of persisted) if (!v.known.has(e.path)) v.known.set(e.path, e.stat);
       v.given = true;
     }
+    v.listed.add(win);
     return v.listing();
   }
 
@@ -761,7 +808,7 @@ export class RemoteVaults {
   /** Config writes go through one queue per vault, so a flush never lands after a newer direct write. */
   private writeConfig(v: Vault, p: string, data: string): Promise<FileStat> {
     const run = async (): Promise<FileStat> => {
-      if (v.conn.state === 'connected') {
+      if (this.up(v)) {
         try {
           const r = await v.conn.write(p, data);
           await this.dropPending(v, p);
@@ -826,7 +873,9 @@ export class RemoteVaults {
   }
 
   async rescan(win: number, id: string): Promise<void> {
-    const v = await this.connected(win, id, 'rescan');
+    const v = this.use(win, id);
+    // A missing folder is looked for again by a scan, so only a lost connection stops this.
+    if (v.conn.state !== 'connected' && !(await this.ready(v))) throw offlineError(`${v.spec.host} is offline; cannot rescan until it reconnects`);
     await v.conn.rescan().catch((e) => Promise.reject(plain(e)));
   }
 
@@ -909,7 +958,7 @@ export class RemoteVaults {
     if (!v.pending.size) return;
     const run = async () => {
       for (const entry of [...v.pending.values()]) {
-        if (v.closed || v.conn.state !== 'connected') return;
+        if (v.closed || !this.up(v)) return;
         if (v.pending.get(entry.path) !== entry) continue;
         try {
           const r = await v.conn.write(entry.path, entry.content);

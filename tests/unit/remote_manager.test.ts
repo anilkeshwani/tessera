@@ -553,3 +553,100 @@ describe('text cache eviction', () => {
     expect(reloaded.has('a.md')).toBe(false);
   });
 });
+
+describe('RemoteVaults when the vault folder is missing on the server', () => {
+  const quick = { connectionOptions: { pingIntervalMs: 200, deadAfterMs: 5000, backoffMs: [20, 40, 80], connectTimeoutMs: 15_000, session: { rootCheckMs: 100 } } };
+  const missingKind = (e: unknown) => JSON.parse((e as Error).message) as { kind: string; message: string; offlineCopy: boolean };
+  const away = (r: Rig) => `${r.vault}-away`;
+  const statuses = (r: Rig) => r.m.status(ID);
+
+  it('says so in real time, keeps the copy readable, queues writes and recovers when the folder returns', async () => {
+    const r = await rig(quick);
+    write(r, 'a.md', 'alpha');
+    write(r, 'dir/b.md', 'bravo');
+    const listing = await r.m.listAll(A, ID);
+    r.m.watchStart(A, ID);
+    expect(await r.m.readText(A, ID, 'a.md')).toBe('alpha');
+    expect(await r.m.readText(A, ID, 'dir/b.md')).toBe('bravo');
+
+    fs.renameSync(r.vault, away(r));
+    await until(() => statuses(r).error?.kind === 'vault-missing', 5000, 'missing status');
+    expect(statuses(r).state).toBe('failed');
+    expect(statuses(r).error?.message).toContain(r.vault);
+    expect(events(r)).toEqual([]);
+
+    // The window that already has the vault keeps its copy; nothing is dropped and nothing is recreated.
+    expect((await r.m.listAll(A, ID)).map((e) => e.path).sort()).toEqual(listing.map((e) => e.path).sort());
+    expect(await r.m.readText(A, ID, 'a.md')).toBe('alpha');
+    await expect(r.m.writeText(A, ID, 'a.md', 'edited')).rejects.toThrow(/EDISCONNECTED/);
+    await expect(r.m.mkdir(A, ID, 'new')).rejects.toThrow(/EDISCONNECTED/);
+    await r.m.writeText(A, ID, '.tessera/app.json', '{"x":1}');
+    expect(statuses(r).pending).toBe(1);
+    expect(fs.existsSync(r.vault)).toBe(false);
+
+    // Another window that opens the vault now is refused until the user chooses the offline copy.
+    const refused = await r.m.listAll(B, ID).then(() => null, (e) => e);
+    expect(missingKind(refused)).toMatchObject({ kind: 'vault-missing', offlineCopy: true });
+    r.m.allowOfflineCopy(ID);
+    expect((await r.m.listAll(B, ID)).length).toBe(listing.length);
+
+    // Changes made while the folder was away arrive once it is back, and the queued write is sent.
+    fs.writeFileSync(path.join(away(r), 'a.md'), 'alpha, changed elsewhere');
+    fs.rmSync(path.join(away(r), 'dir'), { recursive: true });
+    fs.renameSync(away(r), r.vault);
+    r.m.reconnectNow(ID);
+    await until(() => statuses(r).state === 'connected' && !statuses(r).error, 5000, 'connected again');
+    await until(() => events(r).some((e) => e.type === 'modify' && e.path === 'a.md') && events(r).some((e) => e.type === 'delete' && e.path === 'dir/b.md'), 5000, 'catch-up events');
+    await until(() => statuses(r).pending === 0, 5000, 'queued write sent');
+    expect(fs.readFileSync(path.join(r.vault, '.tessera/app.json'), 'utf8')).toBe('{"x":1}');
+    expect(await r.m.readText(A, ID, 'a.md')).toBe('alpha, changed elsewhere');
+  }, 30_000);
+
+  it('never drops a cached note for a read that fails because the folder is gone', async () => {
+    const r = await rig({ connectionOptions: { ...quick.connectionOptions, session: { rootCheckMs: 60_000 } } });
+    write(r, 'a.md', 'alpha');
+    await r.m.listAll(A, ID);
+    expect(await r.m.readText(A, ID, 'a.md')).toBe('alpha');
+    // A change event makes the next read go to the server, which finds no vault folder.
+    r.m.watchStart(A, ID);
+    write(r, 'a.md', 'alpha 2');
+    await until(() => events(r).some((e) => e.path === 'a.md'), 5000, 'modify event');
+    fs.renameSync(r.vault, away(r));
+    expect(await r.m.readText(A, ID, 'a.md')).toBe('alpha');
+    expect(statuses(r).error?.kind).toBe('vault-missing');
+  }, 30_000);
+
+  it('refuses to open a vault whose folder is gone at the start, with and without an offline copy', async () => {
+    const r = await rig(quick);
+    write(r, 'a.md', 'alpha');
+    await r.m.listAll(A, ID);
+    expect(await r.m.readText(A, ID, 'a.md')).toBe('alpha');
+    await r.m.flush(ID);
+    fs.renameSync(r.vault, away(r));
+
+    const m2 = r.restart();
+    const refused = await m2.listAll(A, ID).then(() => null, (e) => e);
+    expect(missingKind(refused)).toMatchObject({ kind: 'vault-missing', offlineCopy: true });
+    expect(missingKind(refused).message).toContain('does not exist on loopback');
+    expect(m2.status(ID)).toMatchObject({ state: 'failed', error: { kind: 'vault-missing' } });
+    const before = r.spawns();
+    await new Promise((res) => setTimeout(res, 300));
+    expect(r.spawns(), 'no retry loop against a folder that is not there').toBe(before);
+
+    m2.allowOfflineCopy(ID);
+    expect((await m2.listAll(A, ID)).map((e) => e.path)).toEqual(['a.md']);
+    expect(await m2.readText(A, ID, 'a.md')).toBe('alpha');
+
+    // Reconnect finds the folder once it is back.
+    fs.renameSync(away(r), r.vault);
+    m2.reconnectNow(ID);
+    await until(() => m2.status(ID).state === 'connected' && !m2.status(ID).error, 5000, 'connected');
+
+    // Removing the vault forgets the choice and the copy.
+    fs.renameSync(r.vault, away(r));
+    m2.removeVault(ID);
+    const fresh = await rig(quick, { home: r.home, vault: r.vault, cache: r.cache });
+    const none = await fresh.m.listAll(A, ID).then(() => null, (e) => e);
+    expect(missingKind(none)).toMatchObject({ kind: 'vault-missing', offlineCopy: false });
+  }, 30_000);
+});

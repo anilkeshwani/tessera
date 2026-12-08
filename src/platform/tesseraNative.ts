@@ -35,6 +35,7 @@ export type RemoteConnectionState = 'connecting' | 'connected' | 'offline' | 'fa
 export interface RemoteVaultStatus {
   state: RemoteConnectionState;
   pending: number;
+  /** `kind` is a start error kind, or `vault-missing` when the server says the vault folder is not there. */
   error?: { kind: string; message: string };
   watch?: { state: string; reason?: string };
   server?: { node: string; git: string | null; version: string };
@@ -142,6 +143,11 @@ export interface TesseraNative {
     status(id: string): Promise<RemoteVaultStatus>;
     /** Retries at once when down; pings at once when up. */
     reconnect(id: string): Promise<void>;
+    /**
+     * Lets this vault open from its offline copy while its folder is missing on the server. Without it,
+     * opening such a vault rejects with the JSON `{ kind: 'vault-missing', message, offlineCopy }`.
+     */
+    allowOfflineCopy(id: string): Promise<void>;
     /** Asks the server for a full scan, whose changes arrive as ordinary file events. */
     rescan(id: string): Promise<void>;
     /** Status changes of the remote vaults this window uses. Returns an unsubscribe function. */

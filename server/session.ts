@@ -203,7 +203,27 @@ export class Session {
     return { ...mine, mode: 'vault', root: this.root };
   }
 
+  /**
+   * A request that fails while the vault folder is gone fails with `ENOVAULT`, whatever the operation
+   * reported, so the client never reads the loss of the vault as the loss of one file.
+   */
   async handle(req: IncomingRequest): Promise<Reply> {
+    try {
+      return await this.dispatch(req);
+    } catch (e) {
+      if (this.mode !== 'vault' || !this.root || req.method === Method.ServerInfo || (e as RemoteError)?.code === ErrorCode.ENOVAULT) throw e;
+      const st = await fs.promises.stat(this.root).catch(() => null);
+      if (st?.isDirectory()) throw e;
+      throw this.vaultGone();
+    }
+  }
+
+  private vaultGone(): RemoteError {
+    void this.monitor?.checkRoot();
+    return new RemoteError(ErrorCode.ENOVAULT, `The vault folder does not exist on the server: ${this.root}`);
+  }
+
+  private async dispatch(req: IncomingRequest): Promise<Reply> {
     if (this.mode === 'browse' && !BROWSE_METHODS.includes(req.method)) throw new RemoteError(ErrorCode.EACCES, `${req.method} needs a vault; this session is in browse mode`);
     const a = req.method === Method.GitCall ? req.args : obj(req.args);
     const args = a as Record<string, unknown>;
@@ -314,8 +334,7 @@ export class Session {
     const root = this.vault();
     const st = await fs.promises.stat(root).catch(() => null);
     if (st?.isDirectory()) return root;
-    void this.monitor?.checkRoot();
-    throw new RemoteError(ErrorCode.ENOENT, `The vault folder does not exist on the server: ${root}`);
+    throw this.vaultGone();
   }
 
   private async info(): Promise<ServerInfo> {

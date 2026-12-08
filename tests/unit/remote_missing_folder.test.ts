@@ -82,12 +82,13 @@ describe.each(['folders', 'recursive'] as const)('the vault folder itself goes a
     if (how === 'moved') expect(events).toEqual([]);
     expect(events.every((e) => e.type === 'delete')).toBe(true);
 
-    expect(await codeOf(c.listAll())).toBe('ENOENT');
-    expect(await codeOf(c.list(''))).toBe('ENOENT');
-    expect(await codeOf(c.readText('top.md'))).toBe('ENOENT');
-    expect(await codeOf(c.write('new.md', 'x'))).toBe('ENOENT');
-    expect(await codeOf(c.write('a/new.md', 'x'))).toBe('ENOENT');
-    expect(await codeOf(c.mkdir('made'))).toBe('ENOENT');
+    // Every call fails the way a lost connection does, so callers keep their copy and queue their writes.
+    expect(await codeOf(c.listAll())).toBe('EDISCONNECTED');
+    expect(await codeOf(c.list(''))).toBe('EDISCONNECTED');
+    expect(await codeOf(c.readText('top.md'))).toBe('EDISCONNECTED');
+    expect(await codeOf(c.write('new.md', 'x'))).toBe('EDISCONNECTED');
+    expect(await codeOf(c.write('a/new.md', 'x'))).toBe('EDISCONNECTED');
+    expect(await codeOf(c.mkdir('made'))).toBe('EDISCONNECTED');
     await c.rescan();
     expect(fs.existsSync(vault)).toBe(false);
   });

@@ -281,6 +281,8 @@ export const ErrorCode = {
   /** A Git failure; `data` is the `GitErrorInfo`. */
   EGIT: 'EGIT',
   EIO: 'EIO',
+  /** The vault folder itself is not on the server. The client reports it as a lost vault, never as a lost file. */
+  ENOVAULT: 'ENOVAULT',
 } as const;
 
 /** An error that crossed the wire, or a transport failure. `message` starts with the code. */

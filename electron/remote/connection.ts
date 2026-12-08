@@ -283,7 +283,12 @@ export class RemoteConnection {
     const p = this.peer;
     if (!p || this.state !== 'connected') return Promise.reject(new RemoteError(ErrorCode.EDISCONNECTED, `not connected to ${this.o.host}`));
     const opts: RequestOptions = { ...options, maxBytes: options.maxBytes ?? DEFAULT_RESPONSE_LIMIT };
-    return p.request(method, args, opts);
+    return p.request(method, args, opts).catch((e: unknown) => {
+      if (!(e instanceof RemoteError) || e.code !== ErrorCode.ENOVAULT) throw e;
+      // The vault folder is gone. Callers treat that like a lost connection, so they keep their copy and queue their writes.
+      this.dispatch({ watch: { state: 'failed', missing: true, reason: e.message.replace(/^ENOVAULT: /, '') } });
+      throw new RemoteError(ErrorCode.EDISCONNECTED, e.message.replace(/^ENOVAULT: /, ''));
+    });
   }
 
   async serverInfo(): Promise<ServerInfo> {
