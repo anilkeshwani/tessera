@@ -15,3 +15,18 @@ for (const mode of ['live', 'visual']) test(`custom task statuses render as chec
   await boxes.nth(2).click();
   await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeEditor()!.getValue())).toContain('- [ ] question');
 });
+
+test('reading view ticks an open task and unticks it again, writing the file each time', async ({ app: page }) => {
+  await boot(page);
+  await seed(page, { 'Reading tasks.md': '# Reading tasks\n\n- [ ] open task\n- [x] done task\n' });
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Reading tasks.md', { state: { mode: 'reading' } }));
+  const box = page.locator('.md-view[data-mode="reading"]:visible .md-rendered input.task-list-item-checkbox').first();
+  const text = () => page.evaluate(() => window.__tessera!.vault.read('Reading tasks.md'));
+  await box.click();
+  await expect(box).toBeChecked();
+  await expect.poll(text).toContain('- [x] open task');
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await expect.poll(text).toContain('- [ ] open task');
+  expect(await text()).toContain('- [x] done task');
+});

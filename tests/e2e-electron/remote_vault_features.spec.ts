@@ -38,6 +38,10 @@ const GIT_ENV = {
   GIT_COMMITTER_EMAIL: 'mara@northlight.example',
   GIT_TERMINAL_PROMPT: '0',
 };
+/** Subject of the latest commit, or '' while the repository has none. */
+const lastSubject = (cwd: string) => {
+  try { return git(cwd, 'log', '-1', '--format=%s'); } catch { return ''; }
+};
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' }).trim();
 
 // ---- Values recorded per kind -----------------------------------------------------------------------
@@ -391,6 +395,9 @@ for (const kind of ['local', 'remote'] as const) {
       await expect.poll(() => existsSync(join(s.vault, '.git')), { timeout: 30_000 }).toBe(true);
       // The app's own folders are not part of the notes.
       appendFileSync(join(s.vault, '.git/info/exclude'), '.tessera/\n.trash/\n');
+      // The app runs git with its own environment, so the repository needs an identity of its own to commit.
+      git(s.vault, 'config', 'user.name', 'Mara Okafor');
+      git(s.vault, 'config', 'user.email', 'mara@northlight.example');
       await S.exec(p, 'git:refresh');
       // The change list is virtual and sorts folders first, so Home.md is out of view; the repository holds the full list.
       await expect.poll(() => git(s.vault, 'status', '--porcelain', '-uall').split('\n').length, { timeout: 30_000 }).toBeGreaterThan(100);
@@ -399,7 +406,7 @@ for (const kind of ['local', 'remote'] as const) {
       await expect.poll(() => git(s.vault, 'diff', '--cached', '--name-only').split('\n').length, { timeout: 30_000 }).toBeGreaterThan(100);
       await p.locator('.gs-message').fill('Add the Northlight vault');
       await p.locator('.gs-message').press('ControlOrMeta+Enter');
-      await expect.poll(() => git(s.vault, 'log', '-1', '--format=%s'), { timeout: 30_000 }).toBe('Add the Northlight vault');
+      await expect.poll(() => lastSubject(s.vault), { timeout: 30_000 }).toBe('Add the Northlight vault');
 
       // A change made in the app shows in the Source Control pane; stage it and commit it.
       await S.openNote(p, 'Projects/Spring release.md', 'source');
@@ -411,7 +418,7 @@ for (const kind of ['local', 'remote'] as const) {
       await expect.poll(() => git(s.vault, 'diff', '--cached', '--name-only'), { timeout: 15_000 }).toBe('Projects/Spring release.md');
       await p.locator('.gs-message').fill('Plan the spring label');
       await p.locator('.gs-message').press('ControlOrMeta+Enter');
-      await expect.poll(() => git(s.vault, 'log', '-1', '--format=%s'), { timeout: 30_000 }).toBe('Plan the spring label');
+      await expect.poll(() => lastSubject(s.vault), { timeout: 30_000 }).toBe('Plan the spring label');
 
       await p.waitForFunction(() => window.__tessera!.commands.get('git:show-history')?.check?.(true) === true, null, { timeout: 30_000 });
       await S.exec(p, 'git:show-history');
@@ -457,7 +464,7 @@ for (const kind of ['local', 'remote'] as const) {
       await S.exec(p, 'workspace:close-all');
       for (const f of ['Home.md', 'Reference/Origin guide.md', 'Link zoo.md']) await p.evaluate((x) => window.__tessera!.workspace.openFile(x, { target: 'tab' }), f);
       await S.exec(p, 'workspace:split-right');
-      const layout = () => p.evaluate(() => ({
+      const layout = () => s.ctx.page.evaluate(() => ({
         tabs: document.querySelectorAll('.ws-tab').length,
         groups: document.querySelectorAll('.ws-group').length,
         files: window.__tessera!.workspace.leaves().map((l) => l.viewState().file ?? l.viewState().type).sort(),
