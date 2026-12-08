@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as ops from '../electron/fsOps';
 import { GitError } from '../electron/git/errors';
 import { findGit } from '../electron/git/runner';
-import { GitService } from '../electron/git/service';
+import { CHANGE_DEBOUNCE_MS, GitService } from '../electron/git/service';
 import {
   BROWSE_METHODS,
   CHUNK_SIZE,
@@ -14,6 +14,7 @@ import {
   ErrorCode,
   FEATURES,
   isGitMethod,
+  isRefusedGitMethod,
   isIncompressible,
   MIN_PROTOCOL,
   Method,
@@ -30,7 +31,7 @@ import {
   type WriteResult,
 } from '../electron/remote/protocol';
 import type { IncomingRequest, Reply } from '../electron/remote/rpc';
-import { VaultMonitor } from './monitor';
+import { defaultStrategy, VaultMonitor, type WatchStrategy } from './monitor';
 
 /** The id the server's GitService knows its one vault by. */
 const VAULT_ID = 'remote';
@@ -39,7 +40,8 @@ const MIN_RECONCILE_MS = 20;
 export interface SessionDeps {
   appVersion: string;
   bundleHash: string;
-  emit(event: ServerEvent): void;
+  /** Sends an event; false or a throw means it was not sent. The session never lets either escape. */
+  emit(event: ServerEvent): boolean | void;
   /** Sees every git child, so the process can stop them on exit. */
   onGitChild(child: ChildProcess): void;
   log(message: string): void;
@@ -142,6 +144,10 @@ export class Session {
   private reconcileMs = RECONCILE_MS;
   private useWatcher = true;
   private tempsCleaned = false;
+  private strategy: WatchStrategy = defaultStrategy();
+  private maxWatches: number | undefined;
+  private gitPollMs: number | undefined;
+  private gitTimer: NodeJS.Timeout | null = null;
 
   constructor(private d: SessionDeps) {}
 
@@ -164,6 +170,9 @@ export class Session {
     const reconcile = int(opts.reconcileMs, 'options.reconcileMs');
     if (reconcile !== undefined) this.reconcileMs = Math.max(MIN_RECONCILE_MS, reconcile);
     if (opts.watcher === false) this.useWatcher = false;
+    if (opts.watchStrategy === 'recursive' || opts.watchStrategy === 'folders') this.strategy = opts.watchStrategy;
+    this.maxWatches = int(opts.maxWatches, 'options.maxWatches');
+    this.gitPollMs = int(opts.gitPollMs, 'options.gitPollMs');
     if (h.root === null || h.root === undefined) return mine;
     if (typeof h.root !== 'string' || !path.isAbsolute(h.root) || h.root.includes('\0')) throw invalid('the vault root must be an absolute path');
     const st = await fs.promises.stat(h.root).catch((e: NodeJS.ErrnoException) => {
@@ -257,7 +266,30 @@ export class Session {
     this.monitor = null;
     this.gitStop?.();
     this.gitStop = null;
+    if (this.gitTimer) clearTimeout(this.gitTimer);
+    this.gitTimer = null;
     this.git?.dispose();
+  }
+
+  /** Sends an event without letting a failure (an oversized event, a closed pipe) escape into a timer or watcher callback. */
+  private send(event: ServerEvent): boolean {
+    try {
+      return this.d.emit(event) !== false;
+    } catch (e) {
+      this.d.log(`event not sent: ${(e as Error).message}`);
+      return false;
+    }
+  }
+
+  /** File changes alter `git status` too, and the git dir does not move when an edit does not stage. */
+  private scheduleGitChange(): void {
+    if (!this.gitStop || this.gitTimer) return;
+    this.gitTimer = setTimeout(() => {
+      this.gitTimer = null;
+      void this.git?.markChanged(VAULT_ID);
+      this.send({ git: 'changed' });
+    }, CHANGE_DEBOUNCE_MS);
+    this.gitTimer.unref?.();
   }
 
   private vault(): string {
@@ -286,10 +318,17 @@ export class Session {
     if (!this.monitor) {
       const m = new VaultMonitor({
         root: this.vault(),
-        emit: (events) => this.d.emit({ events }),
-        onStatus: (s) => this.d.emit({ watch: s }),
+        emit: (events) => {
+          const ok = this.send({ events });
+          this.scheduleGitChange();
+          return ok;
+        },
+        onStatus: (s) => void this.send({ watch: s }),
+        resync: () => void this.send({ resync: true }),
         reconcileMs: this.reconcileMs,
         watcher: this.useWatcher,
+        strategy: this.strategy,
+        maxWatches: this.maxWatches,
         log: (msg) => this.d.log(msg),
       });
       this.monitor = m;
@@ -321,7 +360,7 @@ export class Session {
   private async startGitWatch(): Promise<void> {
     if (this.gitStop) return;
     try {
-      const stop = await this.gitService().watch(VAULT_ID, () => this.d.emit({ git: 'changed' }));
+      const stop = await this.gitService().watch(VAULT_ID, () => void this.send({ git: 'changed' }));
       if (this.gitStop || !this.gitWanted) stop();
       else this.gitStop = stop;
     } catch (e) {
@@ -335,6 +374,8 @@ export class Session {
         if (id !== VAULT_ID) throw new GitError('INVALID', 'Unknown vault.');
         return this.vault();
       },
+      watchMode: this.strategy === 'folders' ? 'poll' : 'recursive',
+      pollMs: this.gitPollMs,
       env: process.env.GIT_CEILING_DIRECTORIES ? { GIT_CEILING_DIRECTORIES: process.env.GIT_CEILING_DIRECTORIES } : undefined,
       onSpawn: (child) => {
         this.d.onGitChild(child);
@@ -353,6 +394,7 @@ export class Session {
 
   private async gitCall(raw: unknown, signal: AbortSignal): Promise<unknown> {
     const o = obj(raw);
+    if (isRefusedGitMethod(o.method)) throw new RemoteError(ErrorCode.ENOTSUP, `git ${String(o.method)} is not available on a remote vault`);
     if (!isGitMethod(o.method)) throw invalid(`git method not allowed: ${String(o.method)}`);
     const args = o.args ?? [];
     if (!Array.isArray(args) || args.length > 4) throw invalid('git args must be an array of at most 4 items');

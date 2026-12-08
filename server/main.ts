@@ -29,12 +29,24 @@ let logFd: number | null = null;
 let logSize = 0;
 const logFile = path.join(stateDir, 'server.log');
 
+/** Env override for tests; the cap is 1 MB. */
+const logCap = Number(process.env.TESSERA_SERVER_LOG_CAP) || LOG_CAP;
+
+/** Empties the file by opening it for writing, then appends from the start; never writes at a stale offset. */
+function restartLog(): void {
+  if (logFd !== null) fs.closeSync(logFd);
+  fs.closeSync(fs.openSync(logFile, 'w', 0o600));
+  logFd = fs.openSync(logFile, 'a', 0o600);
+  logSize = 0;
+}
+
 function openLog(): void {
   try {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     const size = fs.statSync(logFile, { throwIfNoEntry: false })?.size ?? 0;
-    logFd = fs.openSync(logFile, size > LOG_CAP ? 'w' : 'a', 0o600);
-    logSize = size > LOG_CAP ? 0 : size;
+    logFd = fs.openSync(logFile, 'a', 0o600);
+    logSize = size;
+    if (size > logCap) restartLog();
   } catch {
     logFd = null;
   }
@@ -45,10 +57,9 @@ function log(message: string): void {
   const line = `${new Date().toISOString()} [${process.pid}] ${message}\n`;
   try {
     // Over the cap the file starts again, which keeps it under 1 MB with no rotation files.
-    if (logSize + line.length > LOG_CAP) {
-      fs.ftruncateSync(logFd, 0);
-      logSize = 0;
-      fs.writeSync(logFd, `${new Date().toISOString()} log truncated at 1 MB\n`, 0);
+    if (logSize + line.length > logCap) {
+      restartLog();
+      logSize += fs.writeSync(logFd, `${new Date().toISOString()} log truncated at ${logCap} bytes\n`);
     }
     logSize += fs.writeSync(logFd, line);
   } catch {
@@ -144,7 +155,16 @@ async function main(): Promise<void> {
   const s = new Session({
     appVersion,
     bundleHash: hash,
-    emit: (event) => peer?.event(event),
+    emit: (event) => {
+      // Peer.event throws for a payload past the frame limit; the caller decides what a failed send means.
+      try {
+        peer?.event(event);
+        return true;
+      } catch (e) {
+        log(`event not sent: ${(e as Error).message}`);
+        return false;
+      }
+    },
     onGitChild: trackChild,
     log,
   });

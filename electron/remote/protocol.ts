@@ -30,6 +30,12 @@ export interface SessionOptions {
   reconcileMs?: number;
   /** False runs without `fs.watch`, on reconcile scans alone (tests use it). */
   watcher?: boolean;
+  /** Which file watcher the server runs; default `folders` on Linux and `recursive` elsewhere (tests pick one). */
+  watchStrategy?: 'recursive' | 'folders';
+  /** Cap on folder watches for the `folders` strategy; default 8192. */
+  maxWatches?: number;
+  /** Seconds-level poll of the Git dir files that Git changes; default 5000 ms. */
+  gitPollMs?: number;
 }
 
 export interface ServerHello extends Hello {
@@ -152,12 +158,22 @@ export const GIT_METHODS = [
   'remotes', 'addRemote', 'removeRemote', 'setRemoteUrl',
   'fetch', 'pull', 'push',
   'stashes', 'stashPush', 'stashApply', 'stashPop', 'stashDrop',
-  'worktrees', 'worktreeAdd', 'worktreeRemove', 'worktreePrune', 'worktreeRepair',
+  'worktrees',
 ] as const satisfies readonly GitMethod[];
 
-// A compile error here means a NativeGit method is missing from GIT_METHODS.
-const gitMethodsComplete: Exclude<GitMethod, (typeof GIT_METHODS)[number]> extends never ? true : never = true;
+/**
+ * Worktree writes take a path and would create or delete a checkout anywhere the SSH user can write,
+ * so the server refuses them with `ENOTSUP`.
+ */
+export const GIT_REFUSED_METHODS = ['worktreeAdd', 'worktreeRemove', 'worktreePrune', 'worktreeRepair'] as const satisfies readonly GitMethod[];
+
+// A compile error here means a NativeGit method is in neither list.
+const gitMethodsComplete: Exclude<GitMethod, (typeof GIT_METHODS)[number] | (typeof GIT_REFUSED_METHODS)[number]> extends never ? true : never = true;
 void gitMethodsComplete;
+
+export function isRefusedGitMethod(m: unknown): boolean {
+  return typeof m === 'string' && (GIT_REFUSED_METHODS as readonly string[]).includes(m);
+}
 
 export const GIT_NETWORK_METHODS: readonly GitMethod[] = ['fetch', 'pull', 'push'];
 
@@ -231,7 +247,9 @@ export interface ReadStreamHeader {
 export type ServerEvent =
   | { events: import('../../src/core/fs/VaultFS').FsEvent[] }
   | { git: 'changed' }
-  | { watch: WatchStatusInfo };
+  | { watch: WatchStatusInfo }
+  /** An event could not be sent; the client lists the vault again, as after a reconnect. */
+  | { resync: true };
 
 // ---- errors ----------------------------------------------------------------------------------
 
@@ -248,6 +266,8 @@ export const ErrorCode = {
   ETIMEDOUT: 'ETIMEDOUT',
   EPROTO: 'EPROTO',
   ENOSYS: 'ENOSYS',
+  /** The method exists but this server refuses it. */
+  ENOTSUP: 'ENOTSUP',
   /** A Git failure; `data` is the `GitErrorInfo`. */
   EGIT: 'EGIT',
   EIO: 'EIO',

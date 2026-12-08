@@ -436,6 +436,8 @@ export class RemoteConnection {
     if (Array.isArray(ev.events)) {
       const events = ev.events as FsEvent[];
       for (const cb of [...this.fsSubs]) cb(events);
+    } else if (ev.resync === true) {
+      for (const cb of [...this.reconnectSubs]) cb();
     } else if (ev.git === 'changed') {
       for (const cb of [...this.gitSubs]) cb();
     } else if (ev.watch && typeof ev.watch === 'object') {
