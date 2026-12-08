@@ -143,10 +143,17 @@ async function reopenRegistered(page: Page): Promise<void> {
   await page.locator('.start-vault', { hasText: VAULT_NAME }).click();
 }
 
+const notFound: string[] = [];
+
 async function afterOpen(page: Page): Promise<void> {
+  // The console line for a failed load has no address, so record it here for the error report.
+  page.on('response', (r) => { if (r.status() === 404) notFound.push(r.url()); });
   await waitForWorkspace(page);
   await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
-  await expect(S.row(page, 'Home.md')).toBeVisible({ timeout: 60_000 });
+  // A restart restores the sidebar tab that was showing, which is Source Control after the Git scenario.
+  await S.exec(page, 'file-explorer:open');
+  // The explorer is a virtual list and earlier scenarios expand folders, so any row proves it has loaded.
+  await expect(page.locator('.fx-row').first()).toBeVisible({ timeout: 60_000 });
 }
 
 async function openVault(kind: Kind): Promise<Session> {
@@ -416,6 +423,8 @@ for (const kind of ['local', 'remote'] as const) {
       await changed.hover();
       await changed.getByLabel('Stage changes').click();
       await expect.poll(() => git(s.vault, 'diff', '--cached', '--name-only'), { timeout: 15_000 }).toBe('Projects/Spring release.md');
+      // Commit reads the pane's own status, which is refreshed a moment after the index changes.
+      await expect(p.locator('.gs-group-title', { hasText: 'Staged changes' })).toBeVisible({ timeout: 15_000 });
       await p.locator('.gs-message').fill('Plan the spring label');
       await p.locator('.gs-message').press('ControlOrMeta+Enter');
       await expect.poll(() => lastSubject(s.vault), { timeout: 30_000 }).toBe('Plan the spring label');
@@ -561,7 +570,11 @@ for (const kind of ['local', 'remote'] as const) {
       harvest(s);
       // Add an entry only with a comment that says which expected error it silences and why.
       const allowed: RegExp[] = [];
-      expect(s.errors.filter((e) => !allowed.some((a) => a.test(e)))).toEqual([]);
+      // The fixture canvas has a link card for a page that does not exist, and the card loads it.
+      const fixturePage = (u: string) => u.startsWith('https://example.org/northlight/');
+      const loadFailed = /^error: Failed to load resource: the server responded with a status of 404/;
+      const errors = s.errors.filter((e) => !allowed.some((a) => a.test(e)) && !(loadFailed.test(e) && notFound.every(fixturePage)));
+      expect({ errors, notFound: notFound.filter((u) => !fixturePage(u)) }).toEqual({ errors: [], notFound: [] });
     });
   });
 }
