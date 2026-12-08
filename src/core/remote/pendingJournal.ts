@@ -7,6 +7,7 @@ import { createStore, del, set, values } from 'idb-keyval';
 import type { App } from '@/core/app';
 import type { FileStat } from '@/core/fs/VaultFS';
 import { merge3 } from '@/core/sync/diff3';
+import { createConflictCopy } from './conflictCopy';
 import { fsErrorCode, isOfflineCode } from './fsErrorCode';
 import { setPendingChanges } from './pendingCount';
 import { remoteVaultId } from './reconnect';
@@ -218,8 +219,8 @@ export class PendingJournal {
           const merged = base === null ? null : merge3(base, rec.text, server);
           if (merged?.clean) await vault.modify(path, merged.text, { expect });
           else {
-            const copy = this.hooks.conflictPath(path, new Date(this.now()), (p) => !!vault.findCaseInsensitive(p));
-            await vault.create(copy, rec.text);
+            const when = new Date(this.now());
+            const copy = await createConflictCopy(vault, (exists) => this.hooks.conflictPath(path, when, exists), rec.text);
             this.app.ui.notice(`"${path}" changed on the server while you were offline and the changes overlap. The server version stays; your offline version was saved as "${copy}".`, { timeout: 10000 });
           }
         }

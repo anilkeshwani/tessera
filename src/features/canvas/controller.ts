@@ -6,6 +6,7 @@ import {
 } from './geometry';
 import { History } from './history';
 import { editorConflictPath } from '@/editor/doc/registry';
+import { createConflictCopy } from '@/core/remote/conflictCopy';
 import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import { whenRemoteConnects } from '@/core/remote/reconnect';
 import { writeExpect } from '@/core/remote/writeExpect';
@@ -272,8 +273,8 @@ export class CanvasController {
       try {
         const disk = await vault.read(path).catch((e) => (fsErrorCode(e) === 'ENOENT' ? null : Promise.reject(e)));
         if (disk !== null && disk !== base && disk !== text) {
-          const copy = editorConflictPath(path, new Date(), (p) => !!vault.findCaseInsensitive(p));
-          await vault.create(copy, disk);
+          const when = new Date();
+          const copy = await createConflictCopy(vault, (exists) => editorConflictPath(path, when, exists), disk);
           this.app.ui.notice(`"${path}" changed on the server while you were editing. Your version is saved; the server's version was kept as "${copy}".`, { timeout: 10000 });
           base = disk;
         }

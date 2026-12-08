@@ -3,6 +3,7 @@ import type { App } from '@/core/app';
 import type { VaultEntry } from '@/core/vault';
 import { basename, dirname, joinPath } from '@/core/path';
 import { diffLines, merge3, splitLines } from '@/core/sync/diff3';
+import { createConflictCopy } from '@/core/remote/conflictCopy';
 import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import type { PendingJournal } from '@/core/remote/pendingJournal';
 import { writeExpect } from '@/core/remote/writeExpect';
@@ -466,9 +467,10 @@ export class DocModel {
     const theirs = this.pendingCopy;
     if (theirs === null) return true;
     const path = this.path;
-    const copy = editorConflictPath(path, new Date(), (p) => !!this.app.vault.findCaseInsensitive(p));
+    const when = new Date();
+    let copy: string;
     try {
-      await this.app.vault.create(copy, theirs);
+      copy = await createConflictCopy(this.app.vault, (exists) => editorConflictPath(path, when, exists), theirs);
     } catch (err) {
       clearTimeout(this.saveTimer);
       this.app.ui.notice(`"${path}" changed on disk and could not be merged or copied: ${err instanceof Error ? err.message : String(err)}. Your edits are not saved. Keep the note open: each save tries the copy again.`, { kind: 'error' });
