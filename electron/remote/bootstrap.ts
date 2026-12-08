@@ -122,7 +122,7 @@ export async function loadBundle(file: string): Promise<Bundle> {
  * archive (`asarUnpack` in electron-builder.yml), so it is a plain file other processes can read.
  */
 export function defaultBundlePath(mainDir: string): string {
-  return path.join(mainDir, BUNDLE_NAME).replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+  return path.join(mainDir, BUNDLE_NAME).replace(/(^|[\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
 }
 
 // ---- the client side of the exchange ---------------------------------------------------------
