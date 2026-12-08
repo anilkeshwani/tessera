@@ -16,7 +16,8 @@ export function worktreeItem(w: GitWorktree): PickItem<GitWorktree> {
 }
 
 /** The vault registered for a worktree's folder, when there is one: the only case where "open as vault" is a single call. */
-async function vaultFor(w: GitWorktree): Promise<string | null> {
+async function vaultFor(ctx: Ctx, w: GitWorktree): Promise<string | null> {
+  if (ctx.app.fs.kind === 'remote') return null;
   const vaults = window.tesseraNative?.vaults;
   if (!vaults) return null;
   try {
@@ -28,15 +29,17 @@ async function vaultFor(w: GitWorktree): Promise<string | null> {
 
 export async function worktreeList(ctx: Ctx): Promise<void> {
   const list = (await read(ctx, (g, id) => g.worktrees(id))) ?? [];
-  const items: PickItem<GitWorktree | typeof ADD>[] = [...list.map(worktreeItem), { value: ADD, title: 'Add worktree...', icon: 'plus', pinned: true }];
+  const remote = ctx.app.fs.kind === 'remote';
+  const items: PickItem<GitWorktree | typeof ADD>[] = list.map(worktreeItem);
+  if (!remote) items.push({ value: ADD, title: 'Add worktree...', icon: 'plus', pinned: true });
   const choice = await pick(ctx.app, { placeholder: 'Worktrees', items });
   if (choice === ADD) return addWorktree(ctx);
   const w = choice as GitWorktree;
-  const vaultId = w.current ? null : await vaultFor(w);
+  const vaultId = w.current ? null : await vaultFor(ctx, w);
   const action = await pickAction(ctx.app, `${label(w)}  ${w.path}`, [
     ...(vaultId ? [{ value: 'open' as const, title: 'Open as vault in new window', icon: 'external-link' }] : []),
     { value: 'copy' as const, title: 'Copy path', icon: 'copy' },
-    ...(w.current || w.bare ? [] : [{ value: 'remove' as const, title: 'Remove worktree...', icon: 'trash-2' }]),
+    ...(w.current || w.bare || remote ? [] : [{ value: 'remove' as const, title: 'Remove worktree...', icon: 'trash-2' }]),
   ]);
   if (action === 'open' && vaultId) await window.tesseraNative!.vaults.openInNewWindow(vaultId);
   else if (action === 'copy') await copyText(ctx.app, w.path, 'Copied the path');

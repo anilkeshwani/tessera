@@ -233,7 +233,7 @@ export const canvasLazyFeature = lazyFeature(
   },
 );
 
-export const syncLazyFeature = lazyFeature(
+const syncStub = lazyFeature(
   { id: 'sync', name: 'Sync', description: 'Syncs the vault between devices through a private git repository you own (GitHub, GitLab, Gitea or any HTTPS git server).', defaultOn: false },
   () => import('./sync').then((m) => m.syncFeature),
   {
@@ -250,6 +250,9 @@ export const syncLazyFeature = lazyFeature(
     background: true,
   },
 );
+
+/** Sync credentials are keyed by an id that the main process cannot tie to a remote vault, so a remote vault gets no sync at all. */
+export const syncLazyFeature: Feature = { ...syncStub, setup: (app) => (app.fs.kind === 'remote' ? undefined : syncStub.setup(app)) };
 
 // One generated set of commands per period, in step with `workflow/periodic/commands.ts`.
 const periodCommands = ['Dai', 'Week', 'Month', 'Quarter', 'Year'].flatMap((P, i) => {
