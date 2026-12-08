@@ -8,8 +8,12 @@ import type { Readable, Writable } from 'node:stream';
 
 export const MARK = 'TESSERA-';
 export const MIN_NODE_MAJOR = 20;
-/** Bytes of startup-file noise tolerated before the marker line. */
-const MAX_PREAMBLE = 1024 * 1024;
+/** Startup-file output tolerated before the bootstrap's lines, in bytes and in lines. */
+export const MAX_PREAMBLE_BYTES = 64 * 1024;
+export const MAX_PREAMBLE_LINES = 200;
+/** Junk lines quoted in the error, each cut to `JUNK_QUOTE_CHARS`. */
+const JUNK_QUOTE_LINES = 5;
+const JUNK_QUOTE_CHARS = 160;
 export const BUNDLE_NAME = 'tessera-server.mjs';
 
 export type BootstrapErrorKind = 'node-missing' | 'node-too-old' | 'state-unwritable' | 'no-sha256' | 'bad-hash' | 'upload-failed' | 'install-failed' | 'exited' | 'preamble-too-long' | 'unexpected';
@@ -126,11 +130,17 @@ export function defaultBundlePath(mainDir: string): string {
 /**
  * Reads the bootstrap's lines from `stdout`, uploads the bundle on `NEED` and resolves on `EXEC`
  * with the bytes that followed it, which belong to the frame stream. The stream is left paused.
+ * Other lines (startup-file banners, blank lines, color codes) are skipped up to
+ * `MAX_PREAMBLE_LINES` lines or `MAX_PREAMBLE_BYTES` bytes; past that the start fails with
+ * `preamble-too-long`, quoting the first of them.
  */
 export function readPreamble(stdout: Readable, stdin: Writable, bundle: Bundle): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     let buf: Buffer = Buffer.alloc(0);
-    let seen = 0;
+    let junkBytes = 0;
+    let junkLines = 0;
+    const quoted: string[] = [];
+    let marked = false;
     let done = false;
     let needed = false;
     const finish = (err: Error | null, rest?: Buffer) => {
@@ -143,16 +153,28 @@ export function readPreamble(stdout: Readable, stdin: Writable, bundle: Bundle):
       if (err) reject(err);
       else resolve(rest!);
     };
+    const quote = (line: string) => {
+      if (quoted.length < JUNK_QUOTE_LINES) quoted.push(JSON.stringify(line.length > JUNK_QUOTE_CHARS ? `${line.slice(0, JUNK_QUOTE_CHARS)}...` : line));
+    };
+    const tooLong = () => finish(new BootstrapError('preamble-too-long', `${junkLines} lines and ${junkBytes} bytes before the start marker, beginning ${quoted.join(', ')}`));
     const onEnd = () => finish(new BootstrapError('exited'));
     const onData = (chunk: Buffer) => {
-      seen += chunk.length;
       buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
       for (;;) {
         const nl = buf.indexOf(10);
         if (nl < 0) break;
         const line = buf.subarray(0, nl).toString('utf8').replace(/\r$/, '');
         buf = buf.subarray(nl + 1);
-        if (!line.startsWith(MARK)) continue;
+        if (!line.startsWith(MARK)) {
+          // Every bootstrap line follows a newline of its own, so blank lines after the first one are expected.
+          if (marked && line === '') continue;
+          junkBytes += nl + 1;
+          junkLines++;
+          quote(line);
+          if (junkLines > MAX_PREAMBLE_LINES || junkBytes > MAX_PREAMBLE_BYTES) return tooLong();
+          continue;
+        }
+        marked = true;
         const [word, ...rest] = line.slice(MARK.length).split(' ');
         if (word === 'EXEC') return finish(null, Buffer.from(buf));
         if (word === 'ERR') return finish(new BootstrapError((rest[0] as BootstrapErrorKind) || 'unexpected', rest.slice(1).join(' ')));
@@ -164,7 +186,12 @@ export function readPreamble(stdout: Readable, stdin: Writable, bundle: Bundle):
           stdin.write(bundle.data);
         }
       }
-      if (seen > MAX_PREAMBLE) finish(new BootstrapError('preamble-too-long', `${seen} bytes before the start marker`));
+      // A line without its newline yet.
+      if (junkBytes + buf.length > MAX_PREAMBLE_BYTES) {
+        quote(buf.subarray(0, JUNK_QUOTE_CHARS + 1).toString('utf8'));
+        junkBytes += buf.length;
+        tooLong();
+      }
     };
     stdout.on('data', onData);
     stdout.on('end', onEnd);

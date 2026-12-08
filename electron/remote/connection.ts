@@ -129,6 +129,7 @@ export function classifyStartFailure(e: unknown, stderr: string, exitCode: numbe
   if (e instanceof BootstrapError) {
     if (e.kind === 'node-missing') return mk('node-missing', 'Node 20 or newer is required on the server, and no node was found there.');
     if (e.kind === 'node-too-old') return mk('node-too-old', `Node 20 or newer is required on the server; it has ${e.detail || 'an older version'}.`);
+    if (e.kind === 'preamble-too-long') return mk('protocol', `The server printed too much before starting Tessera; a login script on it probably writes to the terminal (${e.detail}). Make that output conditional on an interactive shell.`);
     if (e.kind !== 'exited') return mk('install', `Installing the Tessera server failed (${e.kind}${e.detail ? `: ${e.detail}` : ''}).`);
   }
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|No \S+ host key is known/i.test(stderr)) return mk('host-key', 'The server host key is unknown or has changed. Connect once from a terminal to accept the host key.');
