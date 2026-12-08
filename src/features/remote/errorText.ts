@@ -1,4 +1,4 @@
-export const REMOTE_ERROR_KINDS = ['auth', 'host-key', 'dns', 'timeout', 'refused', 'ssh-missing', 'node-missing', 'node-too-old', 'install', 'protocol', 'vault', 'unknown'] as const;
+export const REMOTE_ERROR_KINDS = ['auth', 'host-key', 'dns', 'timeout', 'refused', 'ssh-missing', 'node-missing', 'node-too-old', 'install', 'protocol', 'vault', 'vault-missing', 'unknown'] as const;
 export type RemoteErrorKind = (typeof REMOTE_ERROR_KINDS)[number];
 
 /** What the dialog and the status panel show for a failed connection. */
@@ -61,6 +61,8 @@ export function remoteErrorSentence(info: { kind: string; message: string }, hos
       // Too much login-script output also fails as `protocol`; its message quotes that output.
       if (/^The server printed too much before starting/.test(info.message)) return info.message.replace(/\s+/g, ' ');
       return 'The server runs a version of Tessera that this app cannot talk to, so update Tessera and reconnect.';
+    case 'vault-missing':
+      return `The vault folder is not on ${host}: it was deleted or moved, or it is on a disk that is not mounted. You are working on the copy on this computer, and your changes are saved to the server when the folder is back.`;
     case 'vault':
       return 'That folder cannot be opened as a vault, so choose a folder you can read and write on the server.';
     default:

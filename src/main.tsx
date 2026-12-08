@@ -60,7 +60,10 @@ function Root() {
       console.error('could not open vault', err);
       // The shell may already show a half-opened vault; close it so the start screen returns.
       await close().catch(() => {});
-      ui.notice(`Could not open the vault: ${(err as Error).message}`, { kind: 'error' });
+      const message = (err as Error).message;
+      // The server said the folder of a remote vault is gone; a dialog offers what can be done about it.
+      if (message.includes('"kind":"vault-missing"')) void import('./features/remote/missingAtOpen').then((m) => m.missingAtOpen(ui, host, id, message, () => void open(id)));
+      else ui.notice(`Could not open the vault: ${message}`, { kind: 'error' });
     } finally {
       setBusy(null);
       setBooting(false);

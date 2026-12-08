@@ -30,11 +30,13 @@ export function pendingLabel(n: number): string {
 export function statusView(host: string, status: RemoteVaultStatus | null, notesPending = 0): StatusView {
   const state = status?.state ?? 'connecting';
   const waiting = pendingLabel((status?.pending ?? 0) + notesPending);
+  // The server answered, so this is no connection failure: the folder itself is not there.
+  const label = status?.error?.kind === 'vault-missing' ? 'Folder missing' : STATE_LABEL[state];
   return {
     state,
-    stateLabel: STATE_LABEL[state],
+    stateLabel: label,
     pendingLabel: waiting,
-    summary: `${host}: ${STATE_LABEL[state].toLowerCase()}${waiting ? `, ${waiting}` : ''}`,
+    summary: `${host}: ${label.toLowerCase()}${waiting ? `, ${waiting}` : ''}`,
   };
 }
 
