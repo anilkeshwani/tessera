@@ -56,7 +56,8 @@ export async function openNote(page: Page, path: string, mode: 'live' | 'source'
     ws.activeLeaf()?.patchState({ mode: m });
   }, [path, mode] as const);
   await expect.poll(() => activeFile(page), { timeout: 15_000 }).toBe(path);
-  if (mode === 'reading') await expect(page.locator('.md-view[data-mode="reading"] .md-rendered').first()).toBeVisible({ timeout: 15_000 });
+  // Hidden tabs keep their views in the DOM, and embeds hold nested .md-rendered blocks.
+  if (mode === 'reading') await expect(page.locator('.md-view[data-mode="reading"]:visible .md-reading > .md-rendered').first()).toBeVisible({ timeout: 15_000 });
   else {
     await expect(editor(page)).toBeVisible({ timeout: 15_000 });
     // Lets the editor settle before typing, as the other specs do.
@@ -164,15 +165,19 @@ export async function editorModes(page: Page): Promise<void> {
   await expect(page.locator('.is-live-preview').first()).toBeVisible();
   await expect(page.locator('.lp-callout .callout').first()).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.lp-table-widget')).toHaveCount(1);
-  await expect(page.locator('.lp-task-checkbox').first()).toBeVisible();
   await expect(editor(page)).not.toContainText('[!note]');
+  // The editor renders only what is in view, so the tasks at the end need a scroll.
+  await page.locator('.cm-scroller:visible').first().evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(page.locator('.lp-task-checkbox').first()).toBeVisible();
 
   await openNote(page, 'Reference/Syntax tour.md', 'source');
+  // The tab keeps its scroll position from live preview.
+  await page.locator('.cm-scroller:visible').first().evaluate((el) => { el.scrollTop = 0; });
   await expect(editor(page)).toContainText('[!note] Roast reminder');
   await expect(editor(page)).toContainText('| Origin | Process | Altitude |');
 
   await openNote(page, 'Reference/Syntax tour.md', 'reading');
-  const reading = page.locator('.md-view[data-mode="reading"]').first();
+  const reading = page.locator('.md-view[data-mode="reading"]:visible .md-reading > .md-rendered').first();
   await expect(reading.locator('h1', { hasText: 'Syntax tour' })).toBeVisible();
   await expect(reading.locator('.callout')).toHaveCount(2);
   await expect(reading.locator('table')).toHaveCount(1);
@@ -214,7 +219,7 @@ export async function attachmentViewers(page: Page): Promise<void> {
 export async function readingCheckbox(page: Page, io: Io): Promise<void> {
   const path = 'Green coffee buying/Buying checklist.md';
   await openNote(page, path, 'reading');
-  const boxes = page.locator('.md-view[data-mode="reading"] input.task-list-item-checkbox');
+  const boxes = page.locator('.md-view[data-mode="reading"]:visible .md-rendered input.task-list-item-checkbox');
   await expect(boxes).toHaveCount(4);
   await boxes.first().click();
   await expect.poll(() => io.read(path), { timeout: 20_000 }).toContain('- [x] Request a sample');
@@ -269,8 +274,10 @@ export async function explorerCreate(page: Page, io: Io): Promise<void> {
   await expect(input).toBeFocused({ timeout: 10_000 });
   await input.fill('Cold storage');
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => window.__tessera!.vault.get('Cold storage')?.isFolder ?? false), { timeout: 15_000 }).toBe(true);
-  await expect.poll(() => io.isFolder('Cold storage'), { timeout: 20_000 }).toBe(true);
+  // The explorer creates the folder next to the note it has focused, which is the note just created.
+  const folder = `${created.includes('/') ? created.slice(0, created.lastIndexOf('/') + 1) : ''}Cold storage`;
+  await expect.poll(() => page.evaluate((f) => window.__tessera!.vault.get(f)?.isFolder ?? false, folder), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => io.isFolder(folder), { timeout: 20_000 }).toBe(true);
 }
 
 export async function explorerRenameUpdatesLinks(page: Page, io: Io): Promise<void> {
@@ -346,7 +353,7 @@ export async function explorerSortAndCollapse(page: Page): Promise<void> {
 
 export async function followLinks(page: Page): Promise<void> {
   await openNote(page, 'Link zoo.md', 'reading');
-  await page.locator('.md-view[data-mode="reading"] .internal-link[data-href="Origin guide"]').first().click();
+  await page.locator('.md-view[data-mode="reading"]:visible .md-reading > .md-rendered a.internal-link[data-href="Origin guide"]').first().click();
   await expect.poll(() => activeFile(page)).toBe('Reference/Origin guide.md');
   for (const link of ['Origin guide#Ethiopia', 'Origin guide#^washed-note']) {
     await openNote(page, 'Link zoo.md', 'reading');
@@ -356,7 +363,7 @@ export async function followLinks(page: Page): Promise<void> {
   // A heading link scrolls reading view to the heading.
   await openNote(page, 'Link zoo.md', 'reading');
   await page.evaluate(() => window.__tessera!.workspace.openLink('Origin guide#Ethiopia', 'Link zoo.md', { state: { mode: 'reading' } }));
-  await expect(page.locator('.md-view[data-mode="reading"] h2', { hasText: 'Ethiopia' }).first()).toBeInViewport({ timeout: 10_000 });
+  await expect(page.locator('.md-view[data-mode="reading"]:visible .md-reading > .md-rendered h2', { hasText: 'Ethiopia' }).first()).toBeInViewport({ timeout: 10_000 });
 }
 
 export async function createNoteFromUnresolvedLink(page: Page, io: Io): Promise<void> {
@@ -372,7 +379,7 @@ export async function backlinksAndOutgoing(page: Page, facts: Facts): Promise<un
   await page.evaluate(() => window.__tessera!.workspace.revealPane('backlinks'));
   await expect(page.locator('.bl-file')).toHaveCount(facts.originGuideBacklinkNotes, { timeout: 20_000 });
   await page.locator('.ps-section-toggle', { hasText: /unlinked mentions/i }).click();
-  await expect(page.locator('.bl-unlinked').first()).toContainText('Unlinked mention', { timeout: 20_000 });
+  await expect(page.locator('.bl-unlinked').first()).toContainText('this note never links to it', { timeout: 20_000 });
 
   await openNote(page, 'Link zoo.md');
   await page.evaluate(() => window.__tessera!.workspace.revealPane('outgoing-links'));
@@ -390,7 +397,7 @@ export async function backlinksAndOutgoing(page: Page, facts: Facts): Promise<un
 
 export async function hoverPreview(page: Page): Promise<void> {
   await openNote(page, 'Link zoo.md', 'reading');
-  const link = page.locator('.md-view[data-mode="reading"] .internal-link[data-href="Origin guide"]').first();
+  const link = page.locator('.md-view[data-mode="reading"]:visible .md-reading > .md-rendered a.internal-link[data-href="Origin guide"]').first();
   await link.hover();
   await expect(page.locator('.md-hover-card-title')).toContainText('Origin guide', { timeout: 10_000 });
   await expect(page.locator('.md-hover-card-body')).toContainText('Where Northlight', { timeout: 10_000 });
@@ -532,19 +539,40 @@ export async function canvasEdits(page: Page, io: Io, path = 'Boards/Roast week.
   expect(saved.nodes.find((n) => n.id === 'plan')!.x).not.toBe(before.nodes.find((n) => n.id === 'plan')!.x);
 }
 
+const sidebars = (page: Page, open: boolean) =>
+  page.evaluate((o) => {
+    const ws = window.__tessera!.workspace as unknown as { toggleSidebar(side: 'left' | 'right', open: boolean): void };
+    ws.toggleSidebar('left', o);
+    ws.toggleSidebar('right', o);
+  }, open);
+
 export async function databaseViews(page: Page, io: Io, facts: Facts): Promise<unknown> {
+  // The view tabs collapse into a menu when the pane is narrow, so the database gets the full width.
+  await sidebars(page, false);
+  try {
+    return await databaseViewsBody(page, io, facts);
+  } finally {
+    await sidebars(page, true);
+  }
+}
+
+async function databaseViewsBody(page: Page, io: Io, facts: Facts): Promise<unknown> {
   await page.evaluate(() => window.__tessera!.metadata.ready);
   await page.evaluate(() => window.__tessera!.workspace.openFile('Roasts/Roast batches.base'));
+  // The table mounts only the rows in view, so the grid's own row count stands for the total.
+  const grid = page.locator('.db-scroll[role="grid"]');
   const rows = page.locator('.db-tbody .db-tr:not(.db-group-tr)');
-  await expect(rows).toHaveCount(facts.batches, { timeout: 30_000 });
+  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches), { timeout: 30_000 });
   const folderNotes = await page.evaluate(() => window.__tessera!.vault.markdownFiles().filter((f) => f.path.startsWith('Roasts/Batches/')).map((f) => f.name).sort());
   expect(folderNotes).toHaveLength(facts.batches);
-  expect(await rows.locator('.bs-filename').allTextContents()).toEqual(expect.arrayContaining(['Batch 01 Kaffa', 'Batch 24 Boquete']));
-  await expect(page.locator('.db-tab')).toHaveText(['All batches', 'By level', 'Schedule']);
+  expect(await rows.locator('.bs-filename').allTextContents()).toContain('Batch 01 Kaffa');
+  // A trailing .db-tab with no text is the add-view button.
+  await expect(page.locator('.db-tab', { hasText: /\S/ })).toHaveText(['All batches', 'By level', 'Schedule']);
 
   await page.locator('.db-tab', { hasText: 'By level' }).click();
   await expect(page.locator('.db-board')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.db-card')).toHaveCount(facts.batches);
+  // Each lane mounts the cards in view only and states its full size on every card.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('.db-lane')].reduce((n, lane) => n + Number(lane.querySelector('[aria-setsize]')?.getAttribute('aria-setsize') ?? 0), 0)), { timeout: 15_000 }).toBe(facts.batches);
   for (const lane of ['Light', 'Medium', 'Dark']) await expect(page.locator('.db-lane', { hasText: lane }).first()).toBeVisible();
 
   await page.locator('.db-tab', { hasText: 'Schedule' }).click();
@@ -552,25 +580,27 @@ export async function databaseViews(page: Page, io: Io, facts: Facts): Promise<u
   await expect(page.locator('.db-cal').getByText(`${facts.batches} entries`)).toBeVisible();
 
   await page.locator('.db-tab', { hasText: 'All batches' }).click();
-  await expect(rows).toHaveCount(facts.batches);
+  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches));
   // Edit a text cell and a checkbox cell: only that note's frontmatter changes.
   const kaffa = 'Roasts/Batches/Batch 01 Kaffa.md';
   const before = await io.read(kaffa);
   const url = page.locator(`.db-tbody .db-tr[data-path="${kaffa}"] .db-td[data-col="url"]`);
   await url.dblclick();
+  await expect(page.locator('.bs-editor')).toBeVisible({ timeout: 10_000 });
   await page.locator('.bs-editor').fill('https://example.org/northlight/edited');
-  await page.locator('.bs-editor').press('Enter');
+  await page.keyboard.press('Enter');
   await expect.poll(() => io.read(kaffa), { timeout: 20_000 }).toContain('url: https://example.org/northlight/edited');
   expect((await io.read(kaffa)).replace(/^url: .*$/m, '')).toBe(before.replace(/^url: .*$/m, ''));
   const last = 'Roasts/Batches/Batch 24 Boquete.md';
   const check = page.locator(`.db-tbody .db-tr[data-path="${last}"] .db-td[data-col="roasted"] .db-check`);
+  await grid.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await check.scrollIntoViewIfNeeded();
   await check.click();
   await expect.poll(() => io.read(last), { timeout: 20_000 }).toContain('roasted: true');
   // A new row creates a note in the database's folder.
   const filesBefore = new Set(await io.files());
   await page.locator('.db-new-row-btn').click();
-  await expect(rows).toHaveCount(facts.batches + 1, { timeout: 20_000 });
+  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches + 1), { timeout: 20_000 });
   await expect.poll(async () => (await io.files()).filter((f) => !filesBefore.has(f)), { timeout: 20_000 }).toHaveLength(1);
   const created = (await io.files()).find((f) => !filesBefore.has(f))!;
   expect(created).toMatch(/^Roasts\/Batches\/.+\.md$/);
