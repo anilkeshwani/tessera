@@ -244,10 +244,7 @@ for (const kind of ['local', 'remote'] as const) {
       await S.attachmentViewers(page());
     });
 
-    // Product bug: DOMPurify trims data-task=" " to "" on the rendered list item, so the click handler in
-    // render.ts reads the status as checked, writes ' ' again and the box snaps back. Reproduction: open a
-    // note with "- [ ] a task" in reading view and click its box; the file does not change.
-    test.fixme('a checkbox toggled in reading view is written to disk', async () => {
+    test('a checkbox toggled in reading view is written to disk', async () => {
       await S.readingCheckbox(page(), s.io);
     });
 
