@@ -21,6 +21,7 @@ import type {
   GitTag,
   GitWorktree,
 } from '../../src/platform/gitNative';
+import { MIN_GIT_VERSION } from '../../src/platform/gitNative';
 import { GitError, invalid } from './errors';
 import { BRANCH_FORMAT, LOG_FILES_FORMAT, LOG_FORMAT, parseBlame, parseBranches, parseLog, parseLogFiles, parseNameStatus, parseStashes, parseStatusV2, parseTags, parseWorktrees, STASH_FORMAT, TAG_FORMAT } from './parse';
 import { findGit, GitRunner, type FoundGit, type RunKind, type RunOptions, type RunResult } from './runner';
@@ -54,8 +55,7 @@ export interface GitServiceDeps {
   pollMs?: number;
 }
 
-/** The oldest Git this service works with (`rev-parse --path-format=absolute`). */
-export const MIN_GIT_VERSION = '2.31';
+export { MIN_GIT_VERSION };
 
 /** True when `version` (as `git --version` prints it, e.g. `2.43.0` or `2.39.3.windows.1`) is older than `min`. */
 export function gitVersionOlderThan(version: string, min = MIN_GIT_VERSION): boolean {

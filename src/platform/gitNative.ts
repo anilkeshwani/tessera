@@ -5,9 +5,13 @@
  * repository root with forward slashes unless a field says otherwise.
  */
 
+/** The oldest Git that `GitService` works with (it needs `rev-parse --path-format=absolute`). */
+export const MIN_GIT_VERSION = '2.31';
+
 export interface GitRepoInfo {
-  /** False when no git binary was found. */
+  /** False when no git binary was found, or only one older than `MIN_GIT_VERSION`. */
   gitAvailable: boolean;
+  /** The version found; with `gitAvailable` false, that of a Git too old to use. */
   gitVersion: string | null;
   /** Absolute path of the repository root, or null when the vault is not inside a repository. */
   root: string | null;
