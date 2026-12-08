@@ -2,6 +2,7 @@ import { For } from 'solid-js';
 import type { App } from '@/core/app';
 import type { OpenIn } from '@/core/settings';
 import { Button, Select, SettingHeading, TextInput, Toggle } from '@/ui/primitives/controls';
+import ObsidianLinksRow from './obsidianLinksRow';
 import { Pref } from './prefRows';
 
 const OPEN_IN: { value: OpenIn; label: string }[] = [
@@ -158,6 +159,7 @@ export default function FilesTab(props: { app: App }) {
           aria-label="Deleted files"
         />
       </Pref>
+      <ObsidianLinksRow app={app} />
     </div>
   );
 }

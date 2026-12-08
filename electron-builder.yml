@@ -19,6 +19,10 @@ electronLanguages: [en, en_US]
 protocols:
   - name: Tessera link
     schemes: [tessera]
+  # Declared so the setting "Open Obsidian links in Tessera" can make Tessera the handler. macOS keeps
+  # sending these links to an installed Obsidian until that setting is turned on.
+  - name: Obsidian link
+    schemes: [obsidian]
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
