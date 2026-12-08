@@ -878,6 +878,18 @@ describe('remote vault over a real ssh connection', () => {
     await ok(`printf y > ${q(`${d}/newdir/sub/second.md`)}`);
     await until(() => !!has('create', 'newdir/sub/second.md'), 5000, 'file in a new folder');
 
+    if (isLinux()) {
+      // A folder with an NFD name made later reports its NFD-named file under NFC paths.
+      const dirNfd = 'déjà'.normalize('NFD');
+      const fileNfd = 'café.md'.normalize('NFD');
+      const nfc = 'déjà/café.md';
+      await ok(`mkdir ${q(`${d}/${dirNfd}`)} && printf a > ${q(`${d}/${dirNfd}/${fileNfd}`)}`);
+      await until(() => !!has('create', nfc), 5000, 'file in a new NFD folder');
+      await ok(`printf bb > ${q(`${d}/${dirNfd}/${fileNfd}`)}`);
+      await until(() => !!has('modify', nfc), 5000, 'modify in an NFD folder');
+      expect(events.filter((e) => e.type === 'delete' && e.path.startsWith('déjà'))).toEqual([]);
+    }
+
     // A burst of 300 files in one folder, possibly delivered through the reconcile scan.
     await ok(`mkdir -p ${q(`${d}/burst`)} && i=0 && while [ $i -lt 300 ]; do printf %s "burst $i" > ${q(`${d}/burst/f`)}$i.md; i=$((i+1)); done`);
     const wanted = Array.from({ length: 300 }, (_, i) => `burst/f${i}.md`);

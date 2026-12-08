@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FsEvent } from '../../src/core/fs/VaultFS';
@@ -38,7 +39,7 @@ suite('remote server with NFD-named files', () => {
     const w = await c.write(NFC_NAME, 'two', { ifMatch: { mtime: r.stat.mtime, size: r.stat.size } });
     expect(w.stat.size).toBe(3);
     expect(fs.readdirSync(vault)).toEqual([NFD_NAME]);
-    await expect(c.write(NFC_NAME, 'three', { ifMatch: { mtime: 1, size: 1, hash: 'x' } })).rejects.toMatchObject({ code: 'ECONFLICT' });
+    await expect(c.write(NFC_NAME, 'three', { ifMatch: { mtime: 1, size: 1, hash: crypto.createHash('sha256').update('nothing').digest('hex') } })).rejects.toMatchObject({ code: 'ECONFLICT' });
     await c.rename(NFC_NAME, 'résumé.md');
     expect(fs.readdirSync(vault)).toEqual(['résumé.md']);
     await c.remove('résumé.md');
@@ -72,6 +73,8 @@ suite('remote server with NFD-named files', () => {
     const dirNfd = 'déjà'.normalize('NFD');
     const events: FsEvent[] = [];
     c.onFsEvents((evs) => events.push(...evs));
+    // The folder must appear after the server's first listing, or no create event is due.
+    await until(async () => (await c.serverInfo()).watch.state !== 'off', 5000, 'watch start');
     fs.mkdirSync(path.join(vault, dirNfd));
     fs.writeFileSync(path.join(vault, dirNfd, NFD_NAME), 'a');
     await until(() => events.some((e) => e.path === `déjà/${NFC_NAME}`), 5000, 'create under NFD folder');
