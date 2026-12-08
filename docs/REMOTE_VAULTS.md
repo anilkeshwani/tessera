@@ -76,7 +76,7 @@ The client pings every 10 s and treats any frame from the server as proof of lif
 | `fs.readText` | `{ path }` | `{ stat }`, text in the payload |
 | `fs.readTextMany` | `{ paths }` | `({ text, stat } \| null)[]` |
 | `fs.readStream` | `{ path, start?, end? }` (`end` inclusive) | `{ size, mtime, stat, start, end }`, then a stream |
-| `fs.write` | `{ path, ifMatch? }`, bytes in the payload | `{ stat, hash }` |
+| `fs.write` | `{ path, ifMatch? }`, bytes in the payload; `ifMatch` is `{ mtime, size, hash? }`, `{ hash }` or `{ absent: true }` | `{ stat, hash }` |
 | `fs.mkdir`, `fs.remove` | `{ path }` | |
 | `fs.rename` | `{ from, to }` | |
 | `fs.rescan` | | resolves after a full scan's events were sent |
@@ -90,13 +90,13 @@ Errors carry Node errno names (`ENOENT`, `EEXIST`, `EACCES`, `EINVAL`, `EISDIR`,
 
 ### Writes
 
-`fs.write` goes through `writeChecked` in `electron/fsOps.ts` with `fsync`, `skipIfSame` and `hash` on. The bytes go to a temporary file in the target's folder first, hashed on the way, and then replace the target by rename. With `ifMatch: { mtime, size, hash? }`:
+`fs.write` goes through `writeChecked` in `electron/fsOps.ts` with `fsync`, `skipIfSame` and `hash` on. The bytes go to a temporary file in the target's folder first, hashed on the way, and then replace the target by rename. In every form of `ifMatch`, a target that already holds the new bytes succeeds without a write, which makes a retry after a lost reply safe. Otherwise:
 
-- A missing target fails with `ECONFLICT`.
-- Equal mtime and size pass.
-- Otherwise the server hashes the current bytes. They pass when they hash to `ifMatch.hash` (the file was only touched); the write succeeds without writing when they already equal the new bytes, which makes a retry after a lost reply safe; anything else fails with `ECONFLICT`.
+- `{ mtime, size, hash? }`: a missing target fails with `ECONFLICT`. Equal mtime and size pass. Otherwise the server hashes the current bytes, and they pass when they hash to `ifMatch.hash` (the file was only touched); anything else fails with `ECONFLICT`.
+- `{ hash }`: a missing target fails with `ECONFLICT`. The server always hashes the current bytes, whatever their stat, and they pass when they hash to `hash`. For a file that is not valid UTF-8 it also accepts the hash of the file's text as `fs.readText` decodes it, encoded back to UTF-8 (see below). Anything else fails with `ECONFLICT`.
+- `{ absent: true }`: an exclusive create. Any existing target fails with `ECONFLICT`. The temporary file is hard-linked to the target's name, which fails atomically when a file appeared meanwhile; on a file system without hard links a stat and a rename stand in.
 
-The stat is checked again just before the rename, but another process can still change the file in the gap between that check and the rename. Two edits of the same size within one mtime tick also pass the stat check unseen.
+For the first two forms the stat is checked again just before the rename, but another process can still change the file in the gap between that check and the rename. Two edits of the same size within one mtime tick also pass the `{ mtime, size }` check unseen; the `{ hash }` check sees them.
 
 A write keeps the target's permission bits, without setuid, setgid or sticky. A hard-linked file is saved by rename like any other, so a hard-linked note becomes an independent copy on its first save. A single-link file owned by another user is written in place, which keeps its owner but is not atomic.
 
@@ -132,6 +132,28 @@ The server confines the client to the vault root.
 
 The server runs as the SSH user, so confinement guards against client bugs and hostile vault content, such as a symlink to `~/.ssh`, not against the user. The `ssh` command puts `--` before the host, the host must match `[A-Za-z0-9._@:[\]-]` and must not start with `-`, the node path must be absolute and match `[A-Za-z0-9._/+-]`, the hash must be 64 hex characters, and the vault root travels only in the hello, never in the command line.
 
+## Saving and working offline
+
+### What a write expects
+
+Electron main (`electron/remote/manager.ts`) keeps, per window, the stat and hash of the text it last delivered to that window or wrote for it, and sends that record as `ifMatch` with each write from the window. Every read in the window moves the record forward, the indexers' batch reads included, so it cannot vouch for the text one writer merged: a server change read by an indexer between the editor's pre-write read and its write would pass. Writers that read before they write therefore pass `expect` with the write (`WriteTextOptions` in `src/core/fs/VaultFS.ts`, carried by `Vault.modify` and `Vault.create`): `{ hash }`, the SHA-256 hex of the UTF-8 encoding of the server text the writer last read or wrote, or `{ absent: true }` when that read found no file. `writeExpect` in `src/core/remote/writeExpect.ts` computes it with `crypto.subtle`. The editor, the journal replay, the canvas and the database controllers pass it. Main checks its shape, sends it alone as `ifMatch` and never mixes it with the record; writes without it, from plugins and other callers, keep the record. Local vaults ignore `expect`.
+
+The hash covers the exact string a read returned, never the editor buffer, which keeps lines as LF. The server decodes notes with Node's UTF-8 decoder, which keeps a byte order mark and CRLF line ends, so the string encodes back to the file's bytes. A file that is not valid UTF-8 decodes with U+FFFD in place of the bad bytes and no longer matches its own hash, so the server's `{ hash }` check also accepts the hash of the decoded text; such a note saves without a false conflict, and the save replaces the bad bytes, as a local save does. The text cache's hash is the SHA-256 of the UTF-8 encoded text, the same quantity, not the file's own hash.
+
+### Saving a note
+
+The editor saves a note of a remote vault the way it saves a local one, with three additions in `src/editor/doc/registry.ts`. Each write expects the server text the save just read and merged, or `absent` when that read found the note missing. When the server refuses a write with `ECONFLICT`, the editor reads the note again, merges the server text into the buffer with the same three-way merge it uses for an external change, and saves again, now expecting the text it just read. On overlapping edits the server's version becomes a conflict copy beside the note ("Note (conflict 2026-12-03 1405).md") and the buffer is saved. After three refused retries the note stays dirty, a notice says so, and the next edit or window focus tries again. A note deleted on the server is re-created from the buffer, with the notice the local path shows; a file created at its path meanwhile fails the `absent` write and is merged like any server change.
+
+### The offline journal
+
+A save that fails with `EDISCONNECTED` or `ETIMEDOUT` keeps the note dirty and writes its full text to an IndexedDB journal, database `tessera-pending:<vaultId>`, one record per path: `{ path, text, baseText, baseStat, savedAt }`. `baseText` is the server text the edits start from; later saves replace `text` and keep it. Records are written inside the save chain, so the flushes on `pagehide`, `beforeunload` and the main process's flush request also flush the journal. The journal (`src/core/remote/pendingJournal.ts`) loads only for remote vaults. The status bar item counts journaled notes together with the settings writes main holds for the connection, and its panel lists the two counts on separate lines.
+
+When the connection state turns `connected`, and when a remote vault opens with records present, the journal replays. A note open in an editor saves through its own path; a note that opens later takes its record as a dirty buffer over `baseText`, even offline. For a closed note the journal reads the server text and writes the journal text when the server still has `baseText`, does nothing when it already has the journal text, and otherwise merges with `merge3`. Each write expects the server text that replay just read, so a change landing in between is merged on the next attempt. On overlapping edits the server file stays as it is and the journal text is saved as a conflict copy. A note missing on the server is re-created. A record is deleted only after its write succeeds; a disconnect during replay leaves it for the next one. An in-app rename moves the record.
+
+### Canvases and databases
+
+Canvases keep a failed save pending and retry when the connection returns. A server change found before a canvas write is kept as a conflict copy, because JSON is not merged. Database view edits stay queued while offline and are rebased after a conflict. Both expect the server text they read before writing. Neither is journaled, so their unsaved changes do not survive quitting the app while offline.
+
 ## Using `RemoteConnection`
 
 ```ts
@@ -149,9 +171,9 @@ conn.onReconnected(() => resyncVault());
 await conn.open(); // throws RemoteStartError { kind, message, stderr }
 
 const stop = conn.onFsEvents((events) => applyEvents(events));
-const { text, stat } = await conn.readText('Inbox.md');
-const loadedHash = sha256(text);
-await conn.write('Inbox.md', text + '\n- new item', { ifMatch: { ...stat, hash: loadedHash } });
+const { text } = await conn.readText('Inbox.md');
+// Fails with ECONFLICT unless the server still holds the text just read.
+await conn.write('Inbox.md', text + '\n- new item', { ifMatch: { hash: sha256(Buffer.from(text, 'utf8')) } });
 const status = await conn.git('status');
 ```
 
