@@ -645,9 +645,12 @@ export function writeVault(outDir) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = process.argv[2];
-  if (!out) {
-    console.error('Usage: node scripts/generate_remote_test_vault.mjs <outDir>');
+  if (out === '--facts') {
+    console.log(JSON.stringify(FACTS));
+  } else if (!out) {
+    console.error('Usage: node scripts/generate_remote_test_vault.mjs <outDir>   (or --facts to print the vault facts as JSON)');
     process.exit(1);
+  } else {
+    console.log(`Wrote ${writeVault(out)} files to ${resolve(out)}`);
   }
-  console.log(`Wrote ${writeVault(out)} files to ${resolve(out)}`);
 }
