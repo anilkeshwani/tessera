@@ -58,6 +58,8 @@ export function remoteErrorSentence(info: { kind: string; message: string }, hos
     case 'install':
       return 'Tessera could not install its helper on the server, so check that you can write to your home folder there and try again.';
     case 'protocol':
+      // Too much login-script output also fails as `protocol`; its message quotes that output.
+      if (/^The server printed too much before starting/.test(info.message)) return info.message.replace(/\s+/g, ' ');
       return 'The server runs a version of Tessera that this app cannot talk to, so update Tessera and reconnect.';
     case 'vault':
       return 'That folder cannot be opened as a vault, so choose a folder you can read and write on the server.';

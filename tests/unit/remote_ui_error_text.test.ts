@@ -19,6 +19,14 @@ describe('remote error sentences', () => {
     expect(s).toContain('ssh alice@box');
   });
 
+  it('shows the quoted login-script output for too much text before the start, not the version advice', () => {
+    const message = 'The server printed too much before starting Tessera; a login script on it probably writes to the terminal (201 lines and 3000 bytes before the start marker, beginning "Welcome to Ubuntu"). Make that output conditional on an interactive shell.';
+    const s = remoteErrorSentence({ kind: 'protocol', message });
+    expect(s).toContain('"Welcome to Ubuntu"');
+    expect(s).not.toContain('version of Tessera');
+    expect(remoteErrorSentence({ kind: 'protocol', message: 'The server speaks protocol 9' })).toContain('version of Tessera');
+  });
+
   it('points to the terminal for an unknown host key', () => {
     expect(remoteErrorSentence({ kind: 'host-key', message: '' }, 'box')).toContain('Connect once in a terminal');
   });
