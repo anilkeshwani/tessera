@@ -383,7 +383,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   constructor(private vault: Vault, private settings: SettingsStore) {
     super();
     this.ready = new Promise((r) => (this.markReady = r));
-    this.store = openPersistStore(vault.name);
+    this.store = openPersistStore(vault.cacheName);
   }
 
   start(onProgress?: (p: IndexProgress) => void): Promise<void> {

@@ -1,5 +1,6 @@
 import { batch } from 'solid-js';
 import { Emitter } from './events';
+import { vaultCacheName } from './fs/cacheName';
 import type { FileStat, FsEvent, VaultFS } from './fs/VaultFS';
 import { basename, dirname, extname, isInside, joinPath, normalizePath, stem } from './path';
 
@@ -55,6 +56,11 @@ export class Vault extends Emitter<VaultEvents> {
 
   get name(): string {
     return this.fs.name;
+  }
+
+  /** Key for per-vault caches in IndexedDB; differs from `name` for remote vaults. */
+  get cacheName(): string {
+    return vaultCacheName(this.fs);
   }
 
   async load(): Promise<void> {
