@@ -924,6 +924,51 @@ describe('remote vault over a real ssh connection', () => {
     w.close();
   });
 
+  test('15b the vault folder moved away and back, and a folder moved with its contents', async () => {
+    await conn.mkdir(S('gone/inner/deep'));
+    await conn.write(S('gone/keep.md'), 'keep');
+    await conn.write(S('gone/inner/deep/note.md'), 'note');
+    const g = await open(`${ROOT}/${SUITE}/gone`);
+    const statuses: WatchStatusInfo[] = [];
+    g.onWatchStatus((s) => statuses.push(s));
+    const { events, has, off } = collect(g);
+    await until(async () => (await g.serverInfo()).watch.state !== 'off', 15_000, 'watch start');
+    const d = P('gone');
+
+    // A folder moved inside the vault: deletes for the old tree, creates for the new one.
+    await ok(`mv ${q(`${d}/inner`)} ${q(`${d}/renamed`)}`);
+    await until(() => !!has('delete', 'inner') && !!has('delete', 'inner/deep/note.md') && !!has('create', 'renamed') && !!has('create', 'renamed/deep') && !!has('create', 'renamed/deep/note.md'), 5000, 'folder move events');
+    await ok(`rm -rf ${q(`${d}/renamed`)}`);
+    await until(() => !!has('delete', 'renamed') && !!has('delete', 'renamed/deep') && !!has('delete', 'renamed/deep/note.md'), 5000, 'folder delete events');
+
+    // The vault folder itself moved away: the status says missing, nothing is deleted and nothing is made again.
+    events.length = 0;
+    const tMoved = performance.now();
+    await ok(`mv ${q(d)} ${q(`${d}-away`)}`);
+    await until(() => statuses.some((s) => s.missing), 10_000, 'missing status');
+    timings['vault folder reported missing after it was moved'] = fmt(performance.now() - tMoved);
+    expect(statuses[statuses.length - 1]).toMatchObject({ state: 'failed', missing: true });
+    expect(g.state).toBe('connected');
+    await expectCode(g.listAll(), 'EDISCONNECTED');
+    await expectCode(g.readText('keep.md'), 'EDISCONNECTED');
+    await expectCode(g.write('keep.md', 'changed'), 'EDISCONNECTED');
+    await expectCode(g.mkdir('made'), 'EDISCONNECTED');
+    expect(events).toEqual([]);
+    expect(await exists(d), 'the folder is never made again').toBe(false);
+    expect(await catOf(`${d}-away/keep.md`)).toBe('keep');
+
+    // Back, with a change made meanwhile.
+    await ok(`printf new > ${q(`${d}-away/while-away.md`)} && mv ${q(`${d}-away`)} ${q(d)}`);
+    await until(() => statuses[statuses.length - 1].state === 'ok' && !statuses[statuses.length - 1].missing, 10_000, 'status ok again');
+    await until(() => !!has('create', 'while-away.md'), 10_000, 'catch-up event');
+    expect(events.filter((e) => e.path === 'keep.md')).toEqual([]);
+    expect((await g.readText('keep.md')).text).toBe('keep');
+    await ok(`printf later > ${q(`${d}/later.md`)}`);
+    await until(() => !!has('create', 'later.md'), 5000, 'watching after the return');
+    off();
+    g.close();
+  });
+
   // ---- git -----------------------------------------------------------------------------------
 
   test('16 git on a repository inside the vault', async () => {
