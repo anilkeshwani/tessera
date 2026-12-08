@@ -50,8 +50,9 @@ describe('the folders strategy (Linux)', () => {
   it('reports create, modify and delete in nested folders and picks up a new folder with contents', async () => {
     const root = vault();
     fs.mkdirSync(path.join(root, 'a/b'), { recursive: true });
-    const w = watch(root, { reconcileMs: 60_000 });
+    const w = watch(root, { reconcileMs: 400 });
     expect((await w.m.start()).state).toBe('ok');
+    await sleep(500);
     fs.writeFileSync(path.join(root, 'a/b/n.md'), 'one');
     await until(() => w.has('create', 'a/b/n.md'), 3000, 'create');
     await sleep(30);
@@ -74,11 +75,23 @@ describe('the folders strategy (Linux)', () => {
     expect(w.events.some((e) => e.path.startsWith('.git'))).toBe(false);
   });
 
+  it('delivers events from the folder watchers themselves, not only from the reconcile scan', async () => {
+    const root = vault();
+    fs.mkdirSync(path.join(root, 'a/b'), { recursive: true });
+    const w = watch(root, { reconcileMs: 600_000 });
+    await w.m.start();
+    expect(w.m.watchCount).toBe(3);
+    // macOS starts its event streams asynchronously and misses changes made in that window; inotify has no such gap.
+    await sleep(500);
+    fs.writeFileSync(path.join(root, 'a/b/n.md'), 'one');
+    await until(() => w.has('create', 'a/b/n.md'), 10_000, 'create from a watcher');
+  });
+
   it('drops the contents of a removed folder', async () => {
     const root = vault();
     fs.mkdirSync(path.join(root, 'd'));
     fs.writeFileSync(path.join(root, 'd/k.md'), 'k');
-    const w = watch(root, { reconcileMs: 60_000 });
+    const w = watch(root, { reconcileMs: 400 });
     await w.m.start();
     fs.rmSync(path.join(root, 'd'), { recursive: true });
     await until(() => w.has('delete', 'd/k.md') && w.has('delete', 'd'), 3000, 'deletes');
