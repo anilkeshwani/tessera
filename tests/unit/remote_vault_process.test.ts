@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import { MemoryFS } from '@/core/fs/memory';
 import { MAX_PROCESS_RETRIES, Vault } from '@/core/vault';
 import { undo } from '@/features/panes/shared/bulk/engine';
+import { addToGitignore } from '@/features/git/actions';
+import type { GitStoreImpl } from '@/features/git/store';
+import type { App } from '@/core/app';
 import { BASE, newVaultId, remoteApp } from './remote_editor_fakes';
 
 const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
@@ -64,6 +67,23 @@ describe('bulk undo on a remote vault', () => {
     const r = await undo(env.app, [{ path: 'n.md', before: WITH_TASK, after: tick(WITH_TASK), viaDoc: false }]);
     expect(r).toEqual({ restored: 0, skipped: ['n.md'] });
     expect(await env.fs.serverText('n.md')).toBe(remote);
+  });
+});
+
+describe('adding to .gitignore on a remote vault', () => {
+  it('keeps a server change made after the read instead of overwriting it', async () => {
+    const env = await remoteApp(newVaultId(), { '.gitignore': 'node_modules/\n' });
+    env.fs.beforeWrite = async () => {
+      env.fs.beforeWrite = undefined;
+      await env.fs.server('.gitignore', 'node_modules/\ndist/\n');
+      await env.fs.readTextMany(['.gitignore']);
+    };
+    const app = { ...env.app, fs: env.fs } as unknown as App;
+    const store = { repo: () => ({ prefix: '' }), refresh: async () => {} } as unknown as GitStoreImpl;
+    await addToGitignore(app, store, 'secret.md');
+    expect(env.fs.expects[0]).toEqual({ hash: sha('node_modules/\n') });
+    expect(await env.fs.serverText('.gitignore')).toBe('node_modules/\ndist/\n');
+    expect(env.notices.some((n) => n.message.includes('Could not update .gitignore'))).toBe(true);
   });
 });
 

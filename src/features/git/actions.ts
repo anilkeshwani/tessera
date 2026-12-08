@@ -3,6 +3,7 @@ import type { GitFileChange } from '@/platform/gitNative';
 import { gitError } from './api';
 import { datedMessage, groupChanges } from './commitState';
 import type { GitStoreImpl } from './store';
+import { remoteExpect } from '@/core/remote/writeExpect';
 
 /** The commit message draft, kept per vault on this device so it survives reloads without touching the vault. */
 const draftKey = (store: GitStoreImpl) => `tessera:git-draft:${store.vaultId}`;
@@ -267,7 +268,8 @@ async function appendIgnore(app: App, store: GitStoreImpl, file: string, line: s
     const exists = await app.fs.stat(file);
     const text = exists ? await app.fs.readText(file) : '';
     if (text.split('\n').some((l) => l.trim() === line)) return;
-    await app.fs.writeText(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`);
+    // On a remote vault the server refuses the write if the file changed since this read.
+    await app.fs.writeText(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`, await remoteExpect(app.fs, exists ? text : null));
     await store.refresh();
   } catch (e) {
     app.ui.notice(`Could not update .gitignore: ${gitError(e).message}`, { kind: 'error' });
