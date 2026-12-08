@@ -34,6 +34,7 @@ import {
   webViewerLazyFeature,
   workspacesLazyFeature,
 } from './lazyFeatures';
+import { remoteFeature } from './remote';
 import { uriFeature } from './workflow/uri';
 
 declare const __SHELL__: 'web' | 'electron' | 'capacitor';
@@ -49,7 +50,7 @@ export const FEATURES: Feature[] = [
   attachmentsLazyFeature,
   searchLazyFeature,
   // A constant per build, so web and mobile bundles drop the Git feature entirely.
-  ...(__SHELL__ === 'electron' ? [gitLazyFeature()] : []),
+  ...(__SHELL__ === 'electron' ? [gitLazyFeature(), remoteFeature] : []),
   bookmarksLazyFeature,
   backlinksLazyFeature,
   outgoingLazyFeature,

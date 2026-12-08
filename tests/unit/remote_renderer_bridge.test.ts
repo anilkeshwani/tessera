@@ -36,7 +36,7 @@ describe('renderer bridge for remote vaults', () => {
     const { createElectronHost } = await import('../../src/platform/hosts/electron');
     const host = createElectronHost();
     const list = await host.list();
-    expect(list.find((v) => v.id === 'r1')).toEqual({ id: 'r1', name: 'notes', location: 'alice@box:/home/alice/notes', locationIsPath: false, lastOpened: 2 });
+    expect(list.find((v) => v.id === 'r1')).toEqual({ id: 'r1', name: 'notes', location: 'alice@box:/home/alice/notes', locationIsPath: false, remote: true, lastOpened: 2 });
     expect(list.find((v) => v.id === 'l1')).toMatchObject({ location: '/data/notes', locationIsPath: true });
 
     const remote = await host.open('r1');

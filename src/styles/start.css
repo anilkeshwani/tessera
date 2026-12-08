@@ -186,6 +186,17 @@ html[data-layout-start-screen] .start-panel:not([data-skin-ready]) {
   white-space: nowrap;
 }
 
+.start-vault-remote {
+  display: inline-block;
+  margin-right: var(--space-1-5);
+  padding: 0 var(--space-1-5);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  line-height: 1.4;
+}
+
 .start-vault-when {
   flex: none;
   color: var(--text-faint);

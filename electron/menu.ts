@@ -44,6 +44,7 @@ export function buildMenu(actions: MenuActions, keymap: MenuKeymap = {}): Menu {
         cmd('New Folder', MENU_COMMANDS.newFolder),
         { type: 'separator' },
         cmd('Switch Vault...', MENU_COMMANDS.switchVault),
+        cmd('Open Remote Vault...', MENU_COMMANDS.openRemoteVault),
         { label: 'Open Vault in New Window...', click: () => actions.openVaultInNewWindow() },
         { type: 'separator' },
         cmd('Close Tab', MENU_COMMANDS.closeTab),

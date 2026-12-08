@@ -6,6 +6,8 @@ export interface VaultInfo {
   /** Human-readable location: a folder path on desktop, `host:path` for a remote vault, "On this device" elsewhere. */
   location: string;
   locationIsPath?: boolean;
+  /** True for a vault on an SSH host; its `location` is `host:path`. */
+  remote?: boolean;
   /** Milliseconds since epoch, 0 when never opened. */
   lastOpened: number;
 }

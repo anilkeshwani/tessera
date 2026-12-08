@@ -19,6 +19,7 @@ export const MENU_COMMANDS = {
   zenMode: 'app:toggle-zen-mode',
   graph: 'graph:open',
   switchVault: 'app:switch-vault',
+  openRemoteVault: 'remote:open-vault',
   openDaily: 'daily-notes:open-today',
   randomNote: 'random-note:open',
   manageWorkspaces: 'app:manage-workspaces',
