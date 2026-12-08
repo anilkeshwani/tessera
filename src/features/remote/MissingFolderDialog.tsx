@@ -102,12 +102,18 @@ export interface MissingInVaultOptions {
 
 /**
  * Follows the status of the open vault. When its folder goes missing on the server a dialog says so at
- * once; when the folder is back the dialog closes and a notice says so. A vault that was opened from its
- * offline copy starts in the missing state and gets no dialog, because the user just chose that.
+ * once, one time per loss; when the folder is back the dialog closes and a notice says so. A vault the
+ * user chose to open from its offline copy gets no dialog, because that choice answered it.
  */
 export function watchMissingFolder(o: MissingInVaultOptions): () => void {
-  let was: boolean | null = null;
+  let was = false;
+  let asked = false;
   let modal: ModalHandle | null = null;
+  // Keeping the copy open is the same choice the dialog at open offers, so no other window asks again.
+  const keep = (close: () => void) => {
+    close();
+    void o.remote.allowOfflineCopy(o.vaultId).catch(() => {});
+  };
   const show = () => {
     modal = o.ui.modal({
       title: 'Folder not found',
@@ -121,7 +127,7 @@ export function watchMissingFolder(o: MissingInVaultOptions): () => void {
           <div class="dialog-actions">
             <Button onClick={() => { close(); o.closeVault(); }} data-testid="remote-missing-close-vault">Close vault</Button>
             <Button onClick={() => void o.remote.reconnect(o.vaultId).catch(() => {})} data-testid="remote-missing-retry">Try again</Button>
-            <Button variant="primary" onClick={close} data-testid="remote-missing-keep">Keep working offline</Button>
+            <Button variant="primary" onClick={() => keep(close)} data-testid="remote-missing-keep">Keep working offline</Button>
           </div>
         </div>
       ),
@@ -132,10 +138,15 @@ export function watchMissingFolder(o: MissingInVaultOptions): () => void {
       const s = o.status();
       if (!s) return;
       const now = isMissing(s);
-      const before = was;
-      was = now;
-      if (before === null || before === now) return;
-      if (now) return show();
+      if (now) {
+        was = true;
+        if (asked || s.offlineCopyChosen) return;
+        asked = true;
+        return show();
+      }
+      if (!was) return;
+      was = false;
+      asked = false;
       modal?.close();
       modal = null;
       o.ui.notice(`The vault folder on ${o.location.host} is available again.`);

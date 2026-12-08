@@ -140,12 +140,31 @@ it('shows a dialog the moment the open vault loses its folder and closes it when
   stop();
 });
 
+it('asks even when the first status already says missing, once per loss, and records the choice to keep working', () => {
+  const { ui } = fakeUi();
+  const remote = fakeRemote();
+  const [status, setStatus] = createSignal<RemoteVaultStatus | null>(missing);
+  const stop = watchMissingFolder({ ui, remote, vaultId: 'v1', location: { host: 'box', path: '/p' }, status, closeVault: () => {} });
+  expect(modal()).not.toBeNull();
+  click('remote-missing-keep');
+  expect(remote.allowOfflineCopy).toHaveBeenCalledWith('v1');
+  expect(modal()).toBeNull();
+  setStatus({ ...missing, pending: 2 });
+  setStatus({ ...missing, offlineCopyChosen: true });
+  expect(modal()).toBeNull();
+  setStatus(connected);
+  setStatus(missing);
+  expect(modal()).not.toBeNull();
+  stop();
+});
+
 it('shows no dialog for a vault that was opened from its offline copy', () => {
   const { ui, notices } = fakeUi();
-  const [status, setStatus] = createSignal<RemoteVaultStatus | null>(missing);
+  const chosen = { ...missing, offlineCopyChosen: true };
+  const [status, setStatus] = createSignal<RemoteVaultStatus | null>(chosen);
   const stop = watchMissingFolder({ ui, remote: fakeRemote(), vaultId: 'v1', location: { host: 'box', path: '/p' }, status, closeVault: () => {} });
   expect(modal()).toBeNull();
-  setStatus({ ...missing, pending: 1 });
+  setStatus({ ...chosen, pending: 1 });
   expect(modal()).toBeNull();
   setStatus(connected);
   expect(notices).toEqual(['The vault folder on box is available again.']);

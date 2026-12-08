@@ -83,6 +83,8 @@ export class VaultMonitor {
   private rootId: string | null = null;
   private rootTimer: NodeJS.Timeout | null = null;
   private rootChecks: Promise<unknown> = Promise.resolve();
+  /** False until `start` has made the first watches, so an early root check cannot make a second set. */
+  private started = false;
   status: WatchStatusInfo = { state: 'off' };
   /** The status apart from a failed scan, restored when scans work again. */
   private base: WatchStatusInfo = { state: 'off' };
@@ -100,10 +102,12 @@ export class VaultMonitor {
     }
     const kb = await this.statRel(KEYBINDINGS_PATH);
     if (kb) this.snapshot.set(KEYBINDINGS_PATH, kb);
-    this.rootId = await this.rootIdentity();
+    const id = await this.rootIdentity();
     if (this.stopped) return this.status;
+    this.rootId = id === 'missing' || id === 'unknown' ? null : id;
     await this.startWatchers();
     if (this.stopped) return this.status;
+    this.started = true;
     this.timer = setInterval(() => this.tick(), this.o.reconcileMs);
     this.timer.unref?.();
     this.rootTimer = setInterval(() => void this.rootTick(), this.o.rootCheckMs ?? ROOT_CHECK_MS);
@@ -137,12 +141,17 @@ export class VaultMonitor {
     this.folderWatcher = null;
   }
 
-  private async rootIdentity(): Promise<string | null> {
+  /** Device and inode of the vault folder, `missing` when it is not there, `unknown` when the check itself failed. */
+  private async rootIdentity(): Promise<string> {
     try {
       const s = await fs.promises.stat(this.o.root);
-      return s.isDirectory() ? `${s.dev}:${s.ino}` : null;
-    } catch {
-      return null;
+      return s.isDirectory() ? `${s.dev}:${s.ino}` : 'missing';
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+      // A passing error (a network file system that stalls) says nothing about the folder.
+      this.o.log?.(`could not check the vault folder: ${(e as Error).message}`);
+      return 'unknown';
     }
   }
 
@@ -152,10 +161,10 @@ export class VaultMonitor {
    */
   checkRoot(): Promise<'same' | 'missing' | 'back'> {
     const run = async (): Promise<'same' | 'missing' | 'back'> => {
-      if (this.stopped) return 'same';
+      if (this.stopped || !this.started) return 'same';
       const id = await this.rootIdentity();
-      if (this.stopped) return 'same';
-      if (!id) {
+      if (this.stopped || id === 'unknown') return this.missing ? 'missing' : 'same';
+      if (id === 'missing') {
         if (!this.missing) {
           this.missing = true;
           this.stopWatchers();
@@ -176,6 +185,27 @@ export class VaultMonitor {
     const next = this.rootChecks.then(run, run);
     this.rootChecks = next.catch(() => {});
     return next;
+  }
+
+  /** Sends the status again after a look at the vault folder, for a client that may hold another one. */
+  async announce(): Promise<void> {
+    await this.checkRoot().catch(() => {});
+    if (this.stopped) return;
+    try {
+      this.o.onStatus(this.status);
+    } catch (e) {
+      this.o.log?.(`status not sent: ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * True when the vault folder is where it was. Called after a round of listing and stats and before its
+   * events are sent: paths that stopped resolving because the folder left must never be reported as deleted.
+   */
+  private async steady(): Promise<boolean> {
+    const root = await this.checkRoot();
+    if (root === 'back') void this.rescan();
+    return root === 'same' && !this.stopped;
   }
 
   private async rootTick(): Promise<void> {
@@ -356,6 +386,10 @@ export class VaultMonitor {
   }
 
   private fromWatcher(evs: FsEvent[]): void {
+    void this.steady().then((ok) => ok && this.fromWatcherNow(evs)).catch((e) => this.o.log?.(`watch events not handled: ${(e as Error).message}`));
+  }
+
+  private fromWatcherNow(evs: FsEvent[]): void {
     const out: Change[] = [];
     const pending = new Map<string, FileStat | null>();
     for (const e of evs) this.plan(e.path, e.type === 'delete' ? null : e.stat, pending, out);
@@ -393,7 +427,7 @@ export class VaultMonitor {
     this.dirty.clear();
     const stats: [string, FileStat | null][] = [];
     for (const rel of paths) stats.push([rel, await this.statRel(rel)]);
-    if (this.stopped) return;
+    if (!(await this.steady())) return;
     const out: Change[] = [];
     const pending = new Map<string, FileStat | null>();
     for (const [rel, now] of stats) this.plan(rel, now, pending, out);
@@ -408,7 +442,9 @@ export class VaultMonitor {
     const out: Change[] = [];
     const pending = new Map<string, FileStat | null>();
     const base = this.diskOf(rel);
-    for (const e of await listAllDisk(path.join(this.o.root, base))) {
+    const entries = await listAllDisk(path.join(this.o.root, base));
+    if (!(await this.steady())) return;
+    for (const e of entries) {
       const child = `${rel}/${e.path}`;
       if (e.disk !== e.path || base !== rel) this.disk.set(child, `${base}/${e.disk}`);
       this.plan(child, e.stat, pending, out);
@@ -432,8 +468,6 @@ export class VaultMonitor {
     if (this.stopped || (await this.checkRoot()) === 'missing') return;
     let listing: Map<string, FileStat>;
     try {
-      const st = await fs.promises.stat(this.o.root);
-      if (!st.isDirectory()) throw new Error(`ENOTDIR: ${this.o.root}`);
       const entries = await listAllDisk(this.o.root);
       listing = new Map(entries.map((e) => [e.path, e.stat]));
       this.disk = new Map(entries.filter((e) => e.disk !== e.path).map((e) => [e.path, e.disk]));
@@ -455,6 +489,7 @@ export class VaultMonitor {
       if (this.stopped) return;
       stats.push([rel, await this.statRel(rel)]);
     }
+    if (!(await this.steady())) return;
     const out: Change[] = [];
     const pending = new Map<string, FileStat | null>();
     for (const [rel, now] of stats) this.plan(rel, now, pending, out);

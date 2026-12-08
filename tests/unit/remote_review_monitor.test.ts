@@ -156,10 +156,11 @@ describe('scans', () => {
     const t0 = started;
     await sleep(400);
     expect(maxActive).toBe(1);
-    expect(started - t0).toBeLessThanOrEqual(8);
+    // Each scan looks at the vault folder twice: before it lists and before it sends.
+    expect(started - t0).toBeLessThanOrEqual(10);
     const before = started;
     await Promise.all(Array.from({ length: 30 }, () => w.m.rescan()));
-    expect(started - before).toBeLessThanOrEqual(3);
+    expect(started - before).toBeLessThanOrEqual(5);
     expect(maxActive).toBe(1);
   });
 });
@@ -251,4 +252,64 @@ describe('a failed send', () => {
       expect(got.flat()).toHaveLength(2);
     });
   }
+});
+
+describe('the vault folder leaves in the middle of a round', () => {
+  function tree(): string {
+    const root = path.join(vault(), 'vault');
+    fs.mkdirSync(path.join(root, 'd'), { recursive: true });
+    for (const n of ['a.md', 'b.md', 'd/c.md']) fs.writeFileSync(path.join(root, n), n);
+    return root;
+  }
+
+  it('sends no deletes when the folder is moved while a scan lists it, and nothing when it returns unchanged', async () => {
+    const root = tree();
+    const w = watch(root, { watcher: false, reconcileMs: 60_000, rootCheckMs: 60_000 });
+    await w.m.start();
+    const real = fs.promises.opendir.bind(fs.promises);
+    let moved = false;
+    vi.spyOn(fs.promises, 'opendir').mockImplementation((async (p: fs.PathLike, o?: never) => {
+      if (!moved && String(p) === root) {
+        moved = true;
+        fs.renameSync(root, `${root}-away`);
+      }
+      return real(p, o);
+    }) as never);
+    await w.m.rescan();
+    expect(moved).toBe(true);
+    expect(w.events).toEqual([]);
+    expect(w.statuses[w.statuses.length - 1]).toMatchObject({ state: 'failed', missing: true });
+    fs.renameSync(`${root}-away`, root);
+    await w.m.rescan();
+    await until(() => w.statuses[w.statuses.length - 1].missing !== true, 3000, 'status after the return');
+    await w.m.rescan();
+    expect(w.events).toEqual([]);
+  });
+
+  it('drops watch events that arrive after the folder is gone (recursive watch)', async () => {
+    const root = tree();
+    const w = watch(root, { strategy: 'recursive', reconcileMs: 60_000, rootCheckMs: 60_000 });
+    await w.m.start();
+    fs.rmSync(root, { recursive: true });
+    (w.m as unknown as { fromWatcher(evs: FsEvent[]): void }).fromWatcher([{ type: 'delete', path: 'd/c.md' }, { type: 'delete', path: 'd' }, { type: 'delete', path: 'a.md' }]);
+    await until(() => w.statuses.some((s) => s.missing), 3000, 'missing status');
+    await sleep(100);
+    expect(w.events).toEqual([]);
+  });
+
+  it('does not call the folder missing for an error that says nothing about it', async () => {
+    const root = tree();
+    const w = watch(root, { watcher: false, reconcileMs: 60_000, rootCheckMs: 60_000 });
+    await w.m.start();
+    const real = fs.promises.stat.bind(fs.promises);
+    vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: never) => {
+      if (String(p) === root) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+      return real(p, o);
+    }) as never);
+    expect(await w.m.checkRoot()).toBe('same');
+    await w.m.rescan();
+    expect(w.statuses.some((s) => s.missing)).toBe(false);
+    expect(w.events).toEqual([]);
+    expect(w.logs.join('\n')).toContain('could not check the vault folder');
+  });
 });

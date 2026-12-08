@@ -293,14 +293,7 @@ export class RemoteVaults {
         if (s !== 'connected') v.fresh = false;
         this.emitStatus(id);
       }),
-      conn.onWatchStatus((s) => {
-        const was = !!v.watch?.missing;
-        v.watch = s;
-        if (s.missing) v.fresh = false;
-        this.emitStatus(id);
-        // The folder is back: send what waited and tell the windows what changed meanwhile.
-        if (was && !s.missing) void this.afterConnect(v);
-      }),
+      conn.onWatchStatus((s) => this.setWatch(v, s)),
       // Subscribed for the connection's lifetime so `known` follows every change, watched or not.
       conn.onFsEvents((events) => this.onEvents(v, events)),
       conn.onReconnected(() => void this.afterConnect(v)),
@@ -351,6 +344,15 @@ export class RemoteVaults {
     return this.up(v);
   }
 
+  private setWatch(v: Vault, s: WatchStatusInfo): void {
+    const was = !!v.watch?.missing;
+    v.watch = s;
+    if (s.missing) v.fresh = false;
+    this.emitStatus(v.spec.id);
+    // The folder is back: send what waited and tell the windows what changed meanwhile.
+    if (was && !s.missing) void this.afterConnect(v);
+  }
+
   /** True when the server can serve the vault: connected, and the vault folder is there. */
   private up(v: Vault): boolean {
     return v.conn.state === 'connected' && !v.watch?.missing;
@@ -369,6 +371,7 @@ export class RemoteVaults {
   /** Lets windows open a vault from its offline copy while its folder is missing on the server. */
   allowOfflineCopy(id: string): void {
     this.offlineOk.add(id);
+    this.emitStatus(id);
   }
 
   /**
@@ -421,7 +424,14 @@ export class RemoteVaults {
     if (!v) return;
     v.conn.reconnectNow();
     // With the connection up and the folder missing, a scan makes the server look for the folder at once.
-    if (v.conn.state === 'connected' && v.watch?.missing) void v.conn.rescan().catch(() => {});
+    // Its own status is then read back, because the missing state can come from a failed call alone.
+    if (v.conn.state === 'connected' && v.watch?.missing) {
+      void v.conn
+        .rescan()
+        .then(() => v.conn.serverInfo())
+        .then((info) => !v.closed && v.watch?.missing && this.setWatch(v, info.watch))
+        .catch(() => {});
+    }
   }
 
   /** For wake from sleep and a returning network. */
@@ -467,6 +477,7 @@ export class RemoteVaults {
     if (this.missing(v)) {
       out.state = 'failed';
       out.error = { kind: 'vault-missing', message: `The folder ${v.spec.path} does not exist on ${v.spec.host}.` };
+      if (this.offlineOk.has(id)) out.offlineCopyChosen = true;
     }
     if (v.watch) out.watch = { ...v.watch };
     if (v.server) out.server = { ...v.server };

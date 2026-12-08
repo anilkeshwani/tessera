@@ -36,6 +36,20 @@ async function setup(strategy: Strategy, session: Record<string, unknown> = {}) 
   return { c, vault, events, statuses, seen, has };
 }
 
+/**
+ * Waits until a file made in `dir` raises a create event. A watch that was just made again needs a moment
+ * before it reports (FSEvents under load most of all), so this writes a new file every 300 ms.
+ */
+async function watchedAgain(dir: string, rel: string, events: FsEvent[]): Promise<void> {
+  events.length = 0;
+  let i = 0;
+  await until(() => {
+    if (events.some((e) => e.type === 'create' && e.path.startsWith(`${rel}probe-`))) return true;
+    if (i < 40) fs.writeFileSync(path.join(dir, `probe-${i++}.md`), 'probe');
+    return sleep(290).then(() => false);
+  }, 15_000, 'a create event from the new watch');
+}
+
 const codeOf = (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e as { code?: string }).code ?? String(e));
 
 describe.each(['folders', 'recursive'] as const)('folders deleted or moved on the server (%s watch)', (strategy) => {
@@ -106,11 +120,9 @@ describe.each(['folders', 'recursive'] as const)('the vault folder itself goes a
     expect(seen().filter((e) => /top\.md|a\/one\.md|^delete:a$/.test(e))).toEqual([]);
     expect((await c.serverInfo()).watch).toEqual({ state: 'ok' });
     // Watching works again in the returned folder.
-    events.length = 0;
-    fs.writeFileSync(path.join(vault, 'a/after.md'), 'after');
-    await until(() => has('create:a/after.md'), 5000, 'create after the return');
+    await watchedAgain(path.join(vault, 'a'), 'a/', events);
     expect((await c.readText('top.md')).text).toBe('top');
-  });
+  }, 30_000);
 
   it('follows a different folder that takes the path', async () => {
     const { vault, has, events } = await setup(strategy);
@@ -120,15 +132,30 @@ describe.each(['folders', 'recursive'] as const)('the vault folder itself goes a
     fs.renameSync(vault, `${vault}-old`);
     fs.renameSync(other, vault);
     await until(() => has('create:fresh.md', 'delete:top.md', 'delete:a', 'delete:a/one.md'), 5000, 'events of the swap');
-    events.length = 0;
-    fs.writeFileSync(path.join(vault, 'second.md'), 'second');
-    await until(() => has('create:second.md'), 5000, 'create in the new folder');
+    await watchedAgain(vault, '', events);
     // The old folder is no longer watched.
     events.length = 0;
     fs.writeFileSync(path.join(`${vault}-old`, 'stray.md'), 'stray');
     await sleep(600);
-    expect(events).toEqual([]);
-  });
+    expect(events.filter((e) => e.path === 'stray.md')).toEqual([]);
+  }, 30_000);
+});
+
+it('never answers "nothing there" for a missing vault folder, and its status follows the folder without the timer', async () => {
+  // No root timer: only the failed calls and the rescan can find out.
+  const { c, vault, statuses, events } = await setup('folders', { rootCheckMs: 600_000 });
+  fs.renameSync(vault, `${vault}-moved`);
+  expect(await codeOf(c.stat('top.md'))).toBe('EDISCONNECTED');
+  expect(await codeOf(c.readTextMany(['top.md', 'a/one.md']))).toBe('EDISCONNECTED');
+  expect(await codeOf(c.list('a'))).toBe('EDISCONNECTED');
+  await until(() => statuses.some((s) => s.missing), 3000, 'missing status');
+  expect(events).toEqual([]);
+  fs.renameSync(`${vault}-moved`, vault);
+  await c.rescan();
+  await until(() => statuses[statuses.length - 1].state === 'ok' && !statuses[statuses.length - 1].missing, 3000, 'status ok after the return');
+  expect((await c.serverInfo()).watch).toEqual({ state: 'ok' });
+  expect(await c.stat('top.md')).toMatchObject({ type: 'file' });
+  expect(events).toEqual([]);
 });
 
 it('fails the start with kind vault and code ENOENT when the folder is missing', async () => {

@@ -212,14 +212,24 @@ export class Session {
       return await this.dispatch(req);
     } catch (e) {
       if (this.mode !== 'vault' || !this.root || req.method === Method.ServerInfo || (e as RemoteError)?.code === ErrorCode.ENOVAULT) throw e;
-      const st = await fs.promises.stat(this.root).catch(() => null);
-      if (st?.isDirectory()) throw e;
+      if (!(await this.vaultAbsent())) throw e;
       throw this.vaultGone();
     }
   }
 
+  /** True only on a definite answer that the vault folder is not there; a check that fails otherwise says nothing. */
+  private async vaultAbsent(): Promise<boolean> {
+    try {
+      return !(await fs.promises.stat(this.vault())).isDirectory();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return code === 'ENOENT' || code === 'ENOTDIR';
+    }
+  }
+
   private vaultGone(): RemoteError {
-    void this.monitor?.checkRoot();
+    // The client turns this error into a missing status of its own; the monitor then sends the real one.
+    void this.monitor?.announce();
     return new RemoteError(ErrorCode.ENOVAULT, `The vault folder does not exist on the server: ${this.root}`);
   }
 
@@ -234,19 +244,19 @@ export class Session {
         if (this.mode === 'vault') throw new RemoteError(ErrorCode.EACCES, 'host.listDirs is only available before a vault is opened');
         return { value: await listDirs(args.path) };
       case Method.ListAll:
-        return { value: await ops.listAll(await this.presentVault()) };
+        return { value: await this.withVault(() => ops.listAll(this.vault())) };
       case Method.List:
-        await this.presentVault();
-        return { value: await ops.list(this.vault(), rel(args.path ?? '')) };
+        return { value: await this.withVault(() => ops.list(this.vault(), rel(args.path ?? ''))) };
       case Method.Stat:
-        return { value: await ops.stat(this.vault(), rel(args.path)) };
+        return { value: await this.withVault(() => ops.stat(this.vault(), rel(args.path))) };
       case Method.ReadText: {
         const r = await ops.readTextWithStat(this.vault(), rel(args.path));
         return { value: { stat: r.stat }, payload: Buffer.from(r.text, 'utf8') };
       }
       case Method.ReadTextMany: {
         if (!Array.isArray(args.paths)) throw invalid('paths must be an array');
-        return { value: await ops.readTextManyWithStat(this.vault(), args.paths.map((p) => rel(p))) };
+        const paths = args.paths.map((p) => rel(p));
+        return { value: await this.withVault(() => ops.readTextManyWithStat(this.vault(), paths)) };
       }
       case Method.ReadStream:
         return this.readStream(args);
@@ -327,14 +337,19 @@ export class Session {
   }
 
   /**
-   * The vault folder, once it is known to exist. Listing a missing folder would return nothing, and
-   * the client would take that for an empty vault.
+   * Runs an operation that answers "nothing there" for a missing vault folder (an empty listing, a null
+   * stat, null texts) and checks the folder afterward, so the client never takes the loss of the vault
+   * for an empty vault or for deleted notes.
    */
+  private async withVault<T>(fn: () => Promise<T>): Promise<T> {
+    const out = await fn();
+    await this.presentVault();
+    return out;
+  }
+
   private async presentVault(): Promise<string> {
-    const root = this.vault();
-    const st = await fs.promises.stat(root).catch(() => null);
-    if (st?.isDirectory()) return root;
-    throw this.vaultGone();
+    if (await this.vaultAbsent()) throw this.vaultGone();
+    return this.vault();
   }
 
   private async info(): Promise<ServerInfo> {

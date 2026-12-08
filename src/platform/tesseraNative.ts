@@ -40,6 +40,8 @@ export interface RemoteVaultStatus {
   watch?: { state: string; reason?: string };
   server?: { node: string; git: string | null; version: string };
   roundTripMs?: number;
+  /** With `vault-missing`: the user already chose to work on the offline copy, so nothing asks again. */
+  offlineCopyChosen?: boolean;
   stderr: string[];
 }
 

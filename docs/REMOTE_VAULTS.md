@@ -121,11 +121,11 @@ The vault folder itself can go away while a vault is registered or open: someone
 
 ### On the server
 
-A watch on a folder says little when that folder is deleted or moved: on Linux the event carries the folder's own name and the watch stays open on the moved inode. The monitor therefore checks the vault folder itself every 2 s (`options.rootCheckMs`), before each batch of watch events and before each scan, by `stat` and by device and inode.
+A watch on a folder says little when that folder is deleted or moved: on Linux the event carries the folder's own name and the watch stays open on the moved inode. The monitor therefore checks the vault folder itself every 2 s (`options.rootCheckMs`) and around every round of work, by `stat` and by device and inode. A scan, a batch of watch events and the reading of a new folder each check the folder again after their listing and stats and before they send anything, because paths stop resolving the moment the folder leaves and would otherwise be reported as deleted. Only `ENOENT` and `ENOTDIR` count as missing; any other error of the check is logged and changes nothing.
 
 - When the folder is not there, the monitor closes its watches and sends the watch status `{ state: 'failed', missing: true, reason }`. It sends no delete events and keeps its snapshot.
 - When the folder is back, or another folder has taken its path, the monitor makes its watches again, sends the status `ok` and scans. The scan reports the differences from the snapshot, so a folder that returns unchanged sends nothing and a different folder sends deletes and creates.
-- Every request that fails while the folder is gone fails with `ENOVAULT`, whatever the operation reported. Listings check the folder first, because listing a missing folder would return an empty vault. No operation creates the vault folder: paths resolve through its `realpath`, which fails.
+- Every request that fails while the folder is gone fails with `ENOVAULT`, whatever the operation reported. `fs.listAll`, `fs.list`, `fs.stat` and `fs.readTextMany` answer "nothing there" for a missing folder (an empty listing, a null), so the server checks the folder after each of them and fails the request the same way. After such a failure the monitor sends its status again, so the client's view follows the server's. No operation creates the vault folder: paths resolve through its `realpath`, which fails.
 
 ### In the app
 
@@ -138,9 +138,13 @@ The renderer (`src/features/remote/MissingFolderDialog.tsx`) shows this in two p
 - Opening such a vault shows the dialog "Folder not found" with **Open offline copy**, **Remove from list** and **Cancel**. Removing asks first when there is an offline copy, because removal deletes it with any unsaved changes. Without an offline copy only removal is offered.
 - A vault that loses its folder while open gets the dialog at once, with **Keep working offline**, **Try again** and **Close vault**. The status bar item and its panel read "Folder missing". The dialog closes by itself when the folder is back, and a notice says so.
 
-**Reconnect** in the status panel and returning to the window (at most every 10 s) look for the folder again: a failed start is retried, and a live server is asked for a scan.
+**Reconnect** in the status panel and returning to the window (at most every 10 s) look for the folder again: a failed start is retried, and a live server is asked for a scan and then for its status.
 
-Known gap: a disk that is unmounted and leaves an empty mount point looks like an emptied vault, because the folder is still there. The server then reports every file as deleted.
+Known gaps:
+
+- A disk that is unmounted and leaves an empty mount point looks like an emptied vault, because the folder is still there. The server then reports every file as deleted.
+- `rm -rf` of the vault folder deletes the files before the folder, so files that went while the folder still existed are reported as deleted, which they are.
+- When a different folder takes the path, the changes that waited on the user's computer are saved into it: queued settings writes are sent, and journaled notes that are not in it are created there.
 
 ## File name normalization
 
