@@ -68,6 +68,23 @@ describe('a remote save that hangs', () => {
     hang.release();
   });
 
+  it('waits for the save on a flush request when the journal cannot keep the text', async () => {
+    const { m, fs, docs } = await open({ 'n.md': BASE });
+    const journal = await (docs as unknown as { journal: Promise<{ store: { put: () => Promise<void> } }> }).journal;
+    journal.store.put = () => Promise.reject(new Error('QuotaExceededError'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hang = hangNextWrite(fs);
+    edit(m, 'First paragraph.', 'First paragraph, sent.');
+    void m.flush();
+    await hang.begun;
+    const done = settled(docs.flushAll());
+    await new Promise((r) => setTimeout(r, FLUSH_SAVE_WAIT + 300));
+    expect(done()).toBe(false);
+    hang.release();
+    await vi.waitFor(() => expect(done()).toBe(true));
+    expect(await fs.serverText('n.md')).toBe(m.text());
+  });
+
   it('journals the text being written once the save has run longer than the stall delay', async () => {
     const { m, fs, id } = await open({ 'n.md': BASE });
     const hang = hangNextWrite(fs);

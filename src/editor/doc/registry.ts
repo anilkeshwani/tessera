@@ -239,18 +239,25 @@ export class DocModel {
   /**
    * Flush for a closing window or a quitting app. A remote vault journals unsaved text first, then
    * waits for the save at most `FLUSH_SAVE_WAIT`, so a save hung on a dropped network cannot hold
-   * the window and the journal keeps the text either way. A local vault waits for the save.
+   * the window and the journal keeps the text. When the journal write fails it waits for the save,
+   * as a local vault always does.
    */
   flushForExit(): Promise<void> {
     const saved = this.flush();
     if (!this.journal || !this.dirty || this.loadError) return saved;
-    return this.journalNow().then(() => Promise.race([saved, new Promise<void>((r) => setTimeout(r, FLUSH_SAVE_WAIT))]));
+    return this.journalNow().then((kept) => (kept ? Promise.race([saved, new Promise<void>((r) => setTimeout(r, FLUSH_SAVE_WAIT))]) : saved));
   }
 
-  /** Remote vaults only: journals the buffer now, outside the save chain, which may be stuck on the network. */
-  private journalNow(): Promise<void> {
-    if (!this.journal || !this.dirty || this.loadError || this.disposed) return Promise.resolve();
-    return this.toJournal(this.sending).catch((err) => console.error('journaling unsaved edits failed', err));
+  /**
+   * Remote vaults only: journals the buffer now, outside the save chain, which may be stuck on the
+   * network. True when the journal holds the text.
+   */
+  private journalNow(): Promise<boolean> {
+    if (!this.journal || !this.dirty || this.loadError || this.disposed) return Promise.resolve(false);
+    return this.toJournal(this.sending).catch((err) => {
+      console.error('journaling unsaved edits failed', err);
+      return false;
+    });
   }
 
   private async readDisk(): Promise<string | null> {
@@ -386,13 +393,14 @@ export class DocModel {
    * Keeps the buffer in the remote vault's offline journal, with the server text its edits are based
    * on. `sending` is a write in flight, which may land: its base is the base, and its text is kept.
    */
-  private async toJournal(sending?: { text: string; base: string | null } | null): Promise<void> {
+  private async toJournal(sending?: { text: string; base: string | null } | null): Promise<boolean> {
     const journal = await this.journal;
-    if (!journal) return;
+    if (!journal) return false;
     const base = this.pendingCopy !== null ? this.copyBase : sending ? sending.base : this.missingOnDisk ? null : this.diskText;
     const rebase = this.journalBase !== undefined && this.journalBase !== base;
     this.journalBase = base;
     await journal.put(this.path, this.text(), base, { baseStat: this.app.vault.get(this.path)?.stat ?? null, rebase, sentText: sending?.text });
+    return true;
   }
 
   /** Vault reported a modification of this path. */
