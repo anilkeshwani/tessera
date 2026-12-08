@@ -151,6 +151,7 @@ export class Session {
   private tempsCleaned = false;
   private strategy: WatchStrategy = defaultStrategy();
   private maxWatches: number | undefined;
+  private rootCheckMs: number | undefined;
   private gitPollMs: number | undefined;
   private gitTimer: NodeJS.Timeout | null = null;
 
@@ -177,6 +178,7 @@ export class Session {
     if (opts.watcher === false) this.useWatcher = false;
     if (opts.watchStrategy === 'recursive' || opts.watchStrategy === 'folders') this.strategy = opts.watchStrategy;
     this.maxWatches = int(opts.maxWatches, 'options.maxWatches');
+    this.rootCheckMs = int(opts.rootCheckMs, 'options.rootCheckMs');
     this.gitPollMs = int(opts.gitPollMs, 'options.gitPollMs');
     if (h.root === null || h.root === undefined) return mine;
     if (typeof h.root !== 'string' || !path.isAbsolute(h.root) || h.root.includes('\0')) throw invalid('the vault root must be an absolute path');
@@ -212,8 +214,9 @@ export class Session {
         if (this.mode === 'vault') throw new RemoteError(ErrorCode.EACCES, 'host.listDirs is only available before a vault is opened');
         return { value: await listDirs(args.path) };
       case Method.ListAll:
-        return { value: await ops.listAll(this.vault()) };
+        return { value: await ops.listAll(await this.presentVault()) };
       case Method.List:
+        await this.presentVault();
         return { value: await ops.list(this.vault(), rel(args.path ?? '')) };
       case Method.Stat:
         return { value: await ops.stat(this.vault(), rel(args.path)) };
@@ -303,6 +306,18 @@ export class Session {
     return this.root;
   }
 
+  /**
+   * The vault folder, once it is known to exist. Listing a missing folder would return nothing, and
+   * the client would take that for an empty vault.
+   */
+  private async presentVault(): Promise<string> {
+    const root = this.vault();
+    const st = await fs.promises.stat(root).catch(() => null);
+    if (st?.isDirectory()) return root;
+    void this.monitor?.checkRoot();
+    throw new RemoteError(ErrorCode.ENOENT, `The vault folder does not exist on the server: ${root}`);
+  }
+
   private async info(): Promise<ServerInfo> {
     const git = await findGit().catch(() => null);
     return {
@@ -335,6 +350,7 @@ export class Session {
         watcher: this.useWatcher,
         strategy: this.strategy,
         maxWatches: this.maxWatches,
+        rootCheckMs: this.rootCheckMs,
         log: (msg) => this.d.log(msg),
       });
       this.monitor = m;

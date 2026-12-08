@@ -65,6 +65,8 @@ export class RemoteStartError extends Error {
     message: string,
     readonly stderr: string,
     readonly exitCode: number | null = null,
+    /** For kind `vault`: the server's error code, `ENOENT` when the folder is not there. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'RemoteStartError';
@@ -559,7 +561,7 @@ export class RemoteConnection {
         peer.close();
         if (e instanceof RemoteError && e.code !== ErrorCode.EDISCONNECTED && e.code !== ErrorCode.ETIMEDOUT) {
           this.dispose(ent);
-          throw new RemoteStartError('vault', e.message, this.stderr.join('\n').trim());
+          throw new RemoteStartError('vault', e.message, this.stderr.join('\n').trim(), null, e.code);
         }
         throw e;
       }

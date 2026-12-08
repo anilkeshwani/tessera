@@ -13,6 +13,8 @@ const BATCH = 2000;
 const BATCH_BYTES = 256 * 1024;
 const MAX_WATCHES = 8192;
 const DEBOUNCE_MS = 100;
+/** How often the vault folder itself is checked; a watch on a folder says little when that folder is deleted or moved. */
+const ROOT_CHECK_MS = 2000;
 
 /** `recursive` is one recursive `fs.watch` (macOS); `folders` is one non-recursive watch per folder (Linux). */
 export type WatchStrategy = 'recursive' | 'folders';
@@ -39,6 +41,7 @@ export interface MonitorOptions {
   watchFn?: WatchFn;
   maxBatchBytes?: number;
   maxBatchEvents?: number;
+  rootCheckMs?: number;
 }
 
 const same = (a: FileStat, b: FileStat) => a.type === b.type && a.mtime === b.mtime && a.size === b.size;
@@ -57,6 +60,10 @@ interface Change {
  * on Linux) and a full scan every `reconcileMs` catches what it drops or could not watch. Both go
  * through one snapshot, so a change seen by both is reported once. A change enters the snapshot only
  * after its event was sent, so a failed send is reported again by the next scan.
+ *
+ * The vault folder can be deleted, moved or unmounted while the session runs. The monitor then reports
+ * the status `missing`, sends no delete events and keeps its snapshot, so the client keeps its copy and
+ * a folder that comes back is reported as the differences from before.
  */
 export class VaultMonitor {
   private snapshot = new Map<string, FileStat>();
@@ -71,6 +78,11 @@ export class VaultMonitor {
   private queued: Promise<void> | null = null;
   private foldersDirty = true;
   private stopped = false;
+  private missing = false;
+  /** Device and inode of the vault folder; a change means another folder took its path. */
+  private rootId: string | null = null;
+  private rootTimer: NodeJS.Timeout | null = null;
+  private rootChecks: Promise<unknown> = Promise.resolve();
   status: WatchStatusInfo = { state: 'off' };
   /** The status apart from a failed scan, restored when scans work again. */
   private base: WatchStatusInfo = { state: 'off' };
@@ -88,7 +100,18 @@ export class VaultMonitor {
     }
     const kb = await this.statRel(KEYBINDINGS_PATH);
     if (kb) this.snapshot.set(KEYBINDINGS_PATH, kb);
+    this.rootId = await this.rootIdentity();
     if (this.stopped) return this.status;
+    await this.startWatchers();
+    if (this.stopped) return this.status;
+    this.timer = setInterval(() => this.tick(), this.o.reconcileMs);
+    this.timer.unref?.();
+    this.rootTimer = setInterval(() => void this.rootTick(), this.o.rootCheckMs ?? ROOT_CHECK_MS);
+    this.rootTimer.unref?.();
+    return this.status;
+  }
+
+  private async startWatchers(): Promise<void> {
     if (!this.o.watcher) this.setStatus({ state: 'degraded', reason: `watcher disabled; polling every ${this.o.reconcileMs} ms` });
     else if ((this.o.strategy ?? defaultStrategy()) === 'folders') {
       this.folderWatcher = new FolderWatcher({
@@ -100,21 +123,74 @@ export class VaultMonitor {
         watchFn: this.o.watchFn,
         log: this.o.log,
       });
+      this.foldersDirty = true;
       await this.syncFolders();
     } else {
       this.stopWatcher = watchVault(this.o.root, (evs) => this.fromWatcher(evs), this.o.debounceMs, this.snapshot.keys(), (s) => this.watcherStatus(s));
     }
-    this.timer = setInterval(() => this.tick(), this.o.reconcileMs);
-    this.timer.unref?.();
-    return this.status;
   }
 
-  stop(): void {
-    this.stopped = true;
+  private stopWatchers(): void {
     this.stopWatcher?.();
     this.stopWatcher = null;
     this.folderWatcher?.close();
     this.folderWatcher = null;
+  }
+
+  private async rootIdentity(): Promise<string | null> {
+    try {
+      const s = await fs.promises.stat(this.o.root);
+      return s.isDirectory() ? `${s.dev}:${s.ino}` : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Looks at the vault folder itself. `missing`: it is not there, and the status says so. `back`: it
+   * returned, or another folder now has its path; the watches were made again and the caller scans.
+   */
+  checkRoot(): Promise<'same' | 'missing' | 'back'> {
+    const run = async (): Promise<'same' | 'missing' | 'back'> => {
+      if (this.stopped) return 'same';
+      const id = await this.rootIdentity();
+      if (this.stopped) return 'same';
+      if (!id) {
+        if (!this.missing) {
+          this.missing = true;
+          this.stopWatchers();
+          this.o.log?.('the vault folder is missing');
+          this.setStatus({ state: 'failed', missing: true, reason: `The vault folder does not exist on the server: ${this.o.root}` });
+        }
+        return 'missing';
+      }
+      if (!this.missing && id === this.rootId) return 'same';
+      this.o.log?.(this.missing ? 'the vault folder is back' : 'another folder took the path of the vault folder');
+      this.missing = false;
+      this.rootId = id;
+      this.stopWatchers();
+      await this.startWatchers();
+      if (this.status.missing) this.setStatus({ state: 'ok' });
+      return 'back';
+    };
+    const next = this.rootChecks.then(run, run);
+    this.rootChecks = next.catch(() => {});
+    return next;
+  }
+
+  private async rootTick(): Promise<void> {
+    try {
+      if ((await this.checkRoot()) === 'back') void this.rescan();
+    } catch (e) {
+      this.o.log?.(`root check failed: ${(e as Error).message}`);
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.stopWatchers();
+    if (this.rootTimer) clearInterval(this.rootTimer);
+    this.rootTimer = null;
     if (this.dirtyTimer) clearTimeout(this.dirtyTimer);
     this.dirtyTimer = null;
     if (this.timer) clearInterval(this.timer);
@@ -154,7 +230,7 @@ export class VaultMonitor {
 
   private setStatus(s: WatchStatusInfo, scanFailure = false): void {
     if (!scanFailure) this.base = s;
-    if (s.state === this.status.state && s.reason === this.status.reason) return;
+    if (s.state === this.status.state && s.reason === this.status.reason && !!s.missing === !!this.status.missing) return;
     this.status = s;
     try {
       this.o.onStatus(s);
@@ -164,7 +240,7 @@ export class VaultMonitor {
   }
 
   private watcherStatus(s: WatchStatus): void {
-    if (this.stopped) return;
+    if (this.stopped || this.missing) return;
     if (s.state === 'ok') return this.setStatus({ state: 'ok' });
     // Without a working watcher the scans still deliver every change, only later.
     this.setStatus({ state: 'degraded', reason: `${s.reason ?? 'watcher failed'}; polling every ${this.o.reconcileMs} ms` });
@@ -284,6 +360,13 @@ export class VaultMonitor {
     const pending = new Map<string, FileStat | null>();
     for (const e of evs) this.plan(e.path, e.type === 'delete' ? null : e.stat, pending, out);
     this.publish(out);
+    // A folder moved into the vault arrives as one event; its contents are read now.
+    const folders = out.filter((c) => c.next?.type === 'folder' && c.ev.type === 'create').map((c) => c.rel);
+    if (folders.length) {
+      void (async () => {
+        for (const rel of folders) await this.adopt(rel);
+      })().catch((e) => this.o.log?.(`adopt failed: ${(e as Error).message}`));
+    }
   }
 
   // ---- one watch per folder ------------------------------------------------------------------
@@ -302,6 +385,10 @@ export class VaultMonitor {
   }
 
   private async flushDirty(): Promise<void> {
+    // A deleted or moved vault folder shows up here as a burst of paths that no longer resolve.
+    const root = await this.checkRoot();
+    if (root === 'back') void this.rescan();
+    if (root !== 'same') return void this.dirty.clear();
     const paths = [...this.dirty];
     this.dirty.clear();
     const stats: [string, FileStat | null][] = [];
@@ -342,7 +429,7 @@ export class VaultMonitor {
   // ---- reconcile -----------------------------------------------------------------------------
 
   private async scan(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || (await this.checkRoot()) === 'missing') return;
     let listing: Map<string, FileStat>;
     try {
       const st = await fs.promises.stat(this.o.root);
