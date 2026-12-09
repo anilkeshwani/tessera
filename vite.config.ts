@@ -52,6 +52,9 @@ const CHUNK_GROUPS: [RegExp, string][] = [
   [/\/src\/features\/sync\/(SettingsTab|SetupDialog|HistoryDialog)\.tsx$/, 'syncDialogs'],
   [/\/src\/features\/workflow\/(random|unique|workspaces|slides|audio)\//, 'workflowTools'],
   [/\/src\/features\/remote\/(missingAtOpen|MissingFolderDialog|OpenRemoteDialog|hostSuggestions|errorText)\.tsx?$|\/src\/features\/remote\/remote\.css$/, 'remoteDialogs'],
+  // The PDF reader, its embeds, the demo PDF generator and PDF.js: one lazy chunk, so the entry's
+  // preload map names it once.
+  [/\/src\/features\/pdf\/|\/node_modules\/pdfjs-dist\//, 'pdf'],
   [/\/src\/features\/panes\/(shared\/|search\/(state|searchLogic)\.ts$|backlinks\/mentions\.ts$|outline\/(section|headingText)\.ts$|bookmarks\/open\.ts$)/, 'panesShared'],
 ];
 

@@ -117,7 +117,7 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     if (kind === 'pdf') {
       const host = el(doc, 'div', 'md-embed-pdf');
       container.replaceChildren(host);
-      const { renderPdfEmbed } = await import('@/features/pdf');
+      const { renderPdfEmbed } = await import('@/features/pdf/embed');
       if (disposed) return;
       unmount = renderPdfEmbed(app, host, target, subpath, { static: opts.static, sourcePath });
       return;

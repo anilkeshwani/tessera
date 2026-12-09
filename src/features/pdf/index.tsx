@@ -5,11 +5,6 @@ import { PdfSearchFeed, searchEnabled, setSearchEnabled } from './searchFeed';
 import { PdfSettings } from './settings';
 import './pdf.css';
 
-// Embeds and the demo vault load the reader through this module too, so every PDF import shares
-// one lazy chunk and the startup bundle's preload map names it once.
-export { renderPdfEmbed } from './embed';
-export { demoPdfFiles } from './demo';
-
 /** Palette commands that act on the focused PDF tab; they register when the reader first loads. */
 function commands(app: App) {
   const on = (id: string, name: string, icon: string, run: (t: PdfTab) => void) =>
