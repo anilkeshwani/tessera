@@ -88,6 +88,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   'footnotes-view': async () => (await import('@/features/panes/footnotes')).footnotesFeature,
   bases: async () => (await import('@/features/bases')).basesLazyImpl,
   canvas: async () => (await import('@/features/canvas')).canvasFeature,
+  graph: async () => (await import('@/features/graph/feature')).graphFeature,
   sync: async () => (await import('@/features/sync')).syncFeature,
   'daily-notes': async () => (await import('@/features/workflow/daily')).dailyNotesFeature,
   templates: async () => (await import('@/features/workflow/templates')).templatesFeature,

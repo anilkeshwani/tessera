@@ -3,7 +3,6 @@ import '@/styles/customize.css';
 import { CORE_FEATURES } from './core';
 import { snippetsFeature } from './customize/snippets';
 import { themesFeature } from './customize/themes';
-import { graphFeature } from './graph';
 import {
   attachmentsLazyFeature,
   audioLazyFeature,
@@ -33,6 +32,7 @@ import {
   uniqueNoteLazyFeature,
   webViewerLazyFeature,
   workspacesLazyFeature,
+  graphLazyFeature,
 } from './lazyFeatures';
 import { remoteFeature } from './remote';
 import { uriFeature } from './workflow/uri';
@@ -59,7 +59,7 @@ export const FEATURES: Feature[] = [
   tasksLazyFeature,
   propertiesLazyFeature,
   footnotesLazyFeature,
-  graphFeature,
+  graphLazyFeature,
   canvasLazyFeature,
   basesLazyFeature,
   dailyLazyFeature,

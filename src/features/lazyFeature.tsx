@@ -23,7 +23,11 @@ export type CommandSpec = Omit<Command, 'run' | 'check'> & {
   available?: (app: App) => boolean;
   conditional?: boolean;
 };
-export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon' | 'title'> & { afterPaint?: boolean };
+export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon'> & {
+  /** Like `ViewDefinition.title`, with the app for titles that depend on it. */
+  title?: (state: Parameters<NonNullable<ViewDefinition['title']>>[0], app: App) => string;
+  afterPaint?: boolean;
+};
 export type PaneSpec = Omit<PaneDefinition, 'component'>;
 export type RibbonSpec = Omit<RibbonAction, 'onClick'> & { onClick?: RibbonAction['onClick'] };
 export type TabSpec = Omit<SettingsTab, 'component'>;
@@ -302,6 +306,7 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'core' | 'defaul
         offs.push(
           ws.registerView({
             ...v,
+            title: v.title && ((st) => v.title!(st, app)),
             component: (props) => {
               const load = (enabled?: Accessor<boolean>) => createComponent(Loaded<ViewDefinition>, { host, what: `the ${v.type} view`, enabled, get: () => host.captured.views.get(v.type), children: (d) => <Dynamic component={d.component} leaf={props.leaf} /> });
               if (!v.afterPaint || host.started) return load();

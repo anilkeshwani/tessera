@@ -209,6 +209,37 @@ export const basesLazyFeature = lazyFeature(
   },
 );
 
+export const graphLazyFeature = lazyFeature(
+  { id: 'graph', name: 'Graph view', defaultOn: true },
+  () => import('./graph/feature').then((m) => m.graphFeature),
+  {
+    commands: [
+      { id: 'graph:open', name: 'Graph view: Open graph view', icon: 'waypoints', run: (app) => void app.workspace.openView('graph') },
+      { id: 'graph:show-settings', name: 'Graph view: Show graph settings', icon: 'sliders-horizontal', run: (app) => app.workspace.revealPane('graph-settings') },
+      { id: 'graph:open-local', name: 'Graph view: Open local graph', icon: 'local-graph', available: hasFile },
+      { id: 'graph:preset-apply', name: 'Graph: apply preset...' },
+      { id: 'graph:preset-save', name: 'Graph: save current settings as preset' },
+      { id: 'graph:preset-next', name: 'Graph: next preset' },
+      { id: 'graph:preset-previous', name: 'Graph: previous preset' },
+    ],
+    views: [
+      { type: 'graph', icon: 'waypoints', title: () => 'Graph view' },
+      {
+        type: 'localgraph',
+        icon: 'local-graph',
+        title: (s, app) => {
+          const c = typeof s.state?.center === 'string' ? s.state.center : null;
+          return c ? `Local graph of ${app.titles?.get()?.displayTitle(c) ?? c.replace(/^.*\//, '').replace(/\.md$/i, '')}` : 'Local graph';
+        },
+      },
+    ],
+    panes: [
+      { id: 'localgraph', title: 'Local graph', icon: 'local-graph', side: 'right', order: 40 },
+      { id: 'graph-settings', title: 'Graph settings', icon: 'sliders-horizontal', side: 'right', order: 50 },
+    ],
+  },
+);
+
 export const canvasLazyFeature = lazyFeature(
   { id: 'canvas', name: 'Canvas', defaultOn: true },
   () => import('./canvas').then((m) => m.canvasFeature),
