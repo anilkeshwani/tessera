@@ -1,8 +1,19 @@
+/** What a link writes. `clipboard` asks for the clipboard's text in place of `content`, which then is only the fallback. */
+export interface UriWrite {
+  content: string;
+  append: boolean;
+  prepend?: boolean;
+  overwrite?: boolean;
+  silent?: boolean;
+  clipboard?: boolean;
+}
+
 export type UriAction =
   | { action: 'open'; vault?: string; file?: string; path?: string }
-  | { action: 'new'; vault?: string; name: string; folder?: string; content: string; append: boolean; overwrite?: boolean; silent?: boolean }
+  | ({ action: 'new'; vault?: string; name: string; folder?: string } & UriWrite)
   | { action: 'search'; vault?: string; query: string }
-  | { action: 'daily'; vault?: string };
+  /** Without `content` the link only opens today's note. */
+  | ({ action: 'daily'; vault?: string } & Partial<UriWrite>);
 
 export const URI_SCHEME = 'tessera:';
 
@@ -73,8 +84,8 @@ export function parseTesseraUri(url: string): UriAction | null {
       const target = raw.trim().replace(/\/+$/, '');
       // Hidden folders such as .obsidian or .git hold app and tool state, never notes.
       if (target && (!isSafeVaultPath(target) || target.split('/').some((seg) => seg.startsWith('.')))) return null;
-      const content = q.get('content') ?? '';
-      if (!target && !content) return null;
+      const write = writeParams(q);
+      if (!target && !write.content && !write.clipboard) return null;
       const slash = target.lastIndexOf('/');
       const folder = q.has('file') && slash > 0 ? target.slice(0, slash) : undefined;
       const name = q.has('file') ? target.slice(slash + 1) : target;
@@ -84,19 +95,29 @@ export function parseTesseraUri(url: string): UriAction | null {
         vault,
         name,
         ...(folder ? { folder } : {}),
-        content,
-        append: truthy(q.get('append')),
-        overwrite: truthy(q.get('overwrite')),
-        silent: truthy(q.get('silent')),
+        ...write,
       };
     }
     case 'search':
       return { action: 'search', vault, query: q.get('query') ?? '' };
-    case 'daily':
-      return { action: 'daily', vault };
+    case 'daily': {
+      const write = writeParams(q);
+      return { action: 'daily', vault, ...(write.content || write.clipboard ? write : {}) };
+    }
     default:
       return null;
   }
+}
+
+function writeParams(q: URLSearchParams): UriWrite {
+  return {
+    content: q.get('content') ?? '',
+    append: truthy(q.get('append')),
+    overwrite: truthy(q.get('overwrite')),
+    silent: truthy(q.get('silent')),
+    ...(truthy(q.get('prepend')) ? { prepend: true } : {}),
+    ...(truthy(q.get('clipboard')) ? { clipboard: true } : {}),
+  };
 }
 
 function decodeFragment(f: string): string {

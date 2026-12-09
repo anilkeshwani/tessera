@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
-import { isHiddenPath, isSafeExternalUrl, parseRange, parseTesseraUrl, parseVaultUrl, relativeInside, resolveInside } from '../../electron/pathGuards';
+import { isHiddenPath, isSafeExternalUrl, parseRange, parseVaultUrl, relativeInside, resolveInside } from '../../electron/pathGuards';
 import { LRU } from '../../src/platform/lru';
 import { mapLimit } from '../../src/platform/concurrency';
 
@@ -67,12 +67,6 @@ describe('parseRange', () => {
 });
 
 describe('URL parsers', () => {
-  it('parses tessera:// links', () => {
-    expect(parseTesseraUrl('tessera://open?vault=abc&file=Notes%2FA.md')).toEqual({ vault: 'abc', file: 'Notes/A.md' });
-    expect(parseTesseraUrl('tessera://open?vault=abc')).toEqual({ vault: 'abc', file: null });
-    expect(parseTesseraUrl('tessera://other?vault=abc')).toBeNull();
-    expect(parseTesseraUrl('https://open?vault=abc')).toBeNull();
-  });
   it('parses vault:// URLs and decodes the path', () => {
     expect(parseVaultUrl('vault://abc-123/My%20Notes/a%20b.png')).toEqual({ id: 'abc-123', rel: '/My Notes/a b.png' });
     expect(parseVaultUrl('http://abc/x')).toBeNull();

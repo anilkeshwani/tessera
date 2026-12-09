@@ -1,11 +1,10 @@
 import type { App, Feature } from '@/core/app';
 import { copyText } from '@/ui/shell/leafMenu';
-import type { UriAction, UriOrigin } from './actions';
+import type { UriOrigin } from './actions';
 
 // The parser and handlers load on first use to keep them out of the startup bundle.
 const actions = () => import('./actions');
 const handleUri = (app: App, url: string, origin?: UriOrigin) => void actions().then((m) => m.handleUri(app, url, origin));
-const handleUriAction = (app: App, a: UriAction) => void actions().then((m) => m.handleUriAction(app, a));
 
 export const uriFeature: Feature = {
   id: 'uri',
@@ -25,12 +24,8 @@ export const uriFeature: Feature = {
     offs.push(() => window.removeEventListener('tessera:open-uri', onNoteUri));
 
     const native = window.tesseraNative;
-    if (native?.onOpenUrl) {
-      offs.push(native.onOpenUrl((req) => {
-        if (req.vault && req.vault !== app.vault.name) return;
-        if (req.file) handleUriAction(app, { action: 'open', vault: req.vault || undefined, file: req.file });
-      }));
-    }
+    // Links from other apps wait in the main process until this listener asks for them, so it can load late.
+    if (native?.onOpenUrl) void actions().then((m) => (disposed ? undefined : offs.push(m.listenForOsLinks(app, native))));
     if (app.platform.shell === 'capacitor') {
       void import('@capacitor/app')
         .then(async ({ App: CapApp }) => {

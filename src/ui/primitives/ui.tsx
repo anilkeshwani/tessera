@@ -130,7 +130,7 @@ export class UiImpl implements UiApi {
     return this.modals().length > 0;
   }
 
-  confirm(opts: { title: string; message?: string; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
+  confirm(opts: { title: string; message?: string; confirmLabel?: string; danger?: boolean; cancelFocused?: boolean }): Promise<boolean> {
     return new Promise((resolve) => {
       let done = false;
       const finish = (v: boolean, close: () => void) => {
@@ -156,8 +156,8 @@ export class UiImpl implements UiApi {
                 <p class="dialog-message">{opts.message}</p>
               </Show>
               <div class="dialog-actions">
-                <Button onClick={() => finish(false, close)}>Cancel</Button>
-                <Button type="submit" variant={opts.danger ? 'danger' : 'primary'} ref={(el) => queueMicrotask(() => el.focus())}>
+                <Button onClick={() => finish(false, close)} ref={(el) => opts.cancelFocused && queueMicrotask(() => el.focus())}>Cancel</Button>
+                <Button type="submit" variant={opts.danger ? 'danger' : 'primary'} ref={(el) => opts.cancelFocused || queueMicrotask(() => el.focus())}>
                   {opts.confirmLabel ?? 'Confirm'}
                 </Button>
               </div>

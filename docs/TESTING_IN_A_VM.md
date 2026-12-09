@@ -44,3 +44,7 @@ Set `TESSERA_TEST_VM` to use a VM with another name. The script refuses to start
 - The first run after the host's Node version changes needs network access in the guest, to download that release.
 - Logs stay in the guest under `/tmp` and are lost when the image is replaced. Read them with `tart exec tessera-test cat /tmp/tessera-electron.log` while the VM runs.
 - A run takes about four minutes for the tests, plus the boot, the copy and the build.
+
+## Testing the packaged app
+
+`TESSERA_VM_PACKAGED=1 zsh scripts/electron_tests_in_vm.sh packaged` builds the app bundle inside the VM and runs the tests against it. The specs that need a packaged app (`electron_packaged.spec.ts`, `obsidian_links_packaged.spec.ts`) skip in a normal run. Registering a link scheme with macOS works only from a bundle, so this is the one place that exercises the setting "Open Obsidian links in Tessera" for real, and it leaves the host's link handlers untouched.

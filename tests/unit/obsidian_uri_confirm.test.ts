@@ -3,6 +3,10 @@ import type { App } from '@/core/app';
 import { DEFAULT_SETTINGS } from '@/core/settings';
 import { handleUriAction } from '@/features/workflow/uri/actions';
 
+// The periodic index needs a whole app. Here it knows no note, or the one a test sets.
+const indexed = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock('@/features/workflow/periodic/periodicIndex', () => ({ withIndex: () => indexed.path }));
+
 function fakeApp(confirmAnswer: boolean, files: string[] = []) {
   const app = {
     vault: {
