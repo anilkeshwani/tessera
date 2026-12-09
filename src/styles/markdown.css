@@ -1241,10 +1241,7 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
 
 .md-embed-pdf {
   width: 100%;
-  height: 600px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  background: var(--bg-secondary);
+  min-height: 48px;
 }
 
 .md-embed {

@@ -148,6 +148,8 @@ export default defineConfig(({ mode }) => {
           chunkFileNames: (chunk) =>
             isLazyChunk(chunk.moduleIds) ? 'assets/lazy/[name]-[hash].js'
               : 'assets/[name]-[hash].js',
+          // The PDF reader's stylesheet travels with its lazy chunks, outside the precache.
+          assetFileNames: (asset) => (asset.names.includes('pdf.css') ? 'assets/lazy/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]'),
         },
       },
     },
