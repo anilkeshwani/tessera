@@ -112,3 +112,48 @@ test.describe('diagram export', () => {
     expect(height).toBeGreaterThan(l.y + l.height);
   });
 });
+
+const PRIVATE = `<mxfile><diagram id="one" name="One"><mxGraphModel><root>
+  <mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="hidden" value="Hidden layer" parent="0" visible="0"/>
+  <UserObject id="picked" label="Picked" link="https://example.org/picked"><mxCell vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell></UserObject>
+  <UserObject id="outside" label="Outside" link="https://example.org/outside"><mxCell vertex="1" parent="1"><mxGeometry x="400" y="40" width="120" height="60" as="geometry"/></mxCell></UserObject>
+  <UserObject id="secret" label="Secret" link="https://example.org/secret"><mxCell vertex="1" parent="hidden"><mxGeometry x="60" y="50" width="80" height="40" as="geometry"/></mxCell></UserObject>
+</root></mxGraphModel></diagram><diagram id="two" name="Two"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="far" value="Second page" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>`;
+
+test.describe('diagram export of a selection', () => {
+  test.skip(({ isMobile }) => !!isMobile, 'desktop only');
+
+  test('carries no links or shapes from outside the selection or on hidden layers', async ({ app: page }) => {
+    await boot(page);
+    await seed(page, { 'Private.drawio': PRIVATE });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Private.drawio'));
+    await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    const frame = page.frames().find((f) => f.url().includes('frame.html'))!;
+    await frame.evaluate(() => { const d = (window as unknown as { __dg: { graph: { setSelectionCell(c: unknown): void; model: { getCell(id: string): unknown } } } }).__dg; d.graph.setSelectionCell(d.graph.model.getCell('picked')); });
+    const stage = page.locator('.dg-stage');
+    const out = await stage.evaluate(async (el: HTMLElement & { dgSession: DiagramSession }) => {
+      const e = el.dgSession.engine;
+      const sel = { selection: true, border: 12, scale: 1, embed: true, theme: 'light' } as const;
+      const png = await e.call('exportPng', { ...sel, format: 'png' });
+      const chunk = atob(png.slice(png.indexOf(',') + 1));
+      const at = chunk.indexOf('mxfile');
+      return {
+        selectionLinks: (await e.call('exportLinks', { ...sel, format: 'png' })).map((l) => l.href),
+        pageLinks: (await e.call('exportLinks', { format: 'png', border: 12, scale: 1 })).map((l) => l.href),
+        svgContent: new DOMParser().parseFromString(await e.call('exportDiagram', { ...sel, format: 'svg' }), 'image/svg+xml').documentElement.getAttribute('content')!,
+        pngText: decodeURIComponent(chunk.slice(at + 7, chunk.indexOf('IEND') > 0 ? chunk.lastIndexOf('IEND') : undefined).replace(/[^\x20-\x7e]+.*$/s, '')),
+      };
+    });
+    expect(out.selectionLinks).toEqual(['https://example.org/picked']);
+    expect(out.pageLinks).toEqual(['https://example.org/picked', 'https://example.org/outside']);
+    for (const embedded of [out.svgContent, out.pngText]) {
+      const doc = readDiagram(embedded);
+      if ('error' in doc) throw new Error(doc.error);
+      const labels = doc.pages.flatMap((p) => p.cells).map((c) => c.labelRaw).filter(Boolean);
+      expect(labels).toEqual(['Picked']);
+    }
+  });
+});
+

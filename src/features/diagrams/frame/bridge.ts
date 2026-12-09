@@ -1014,11 +1014,16 @@ function withTheme<T>(theme: ExportOptions['theme'], fn: () => T): T {
   }
 }
 
+/** The diagram copy an editable export carries: only the selected shapes for a selection export. */
+function embeddedXml(opts: ExportOptions): string {
+  return ui.getFileData(true, null, null, null, !(opts.selection && !graph.isSelectionEmpty()), false, null, true, null, false);
+}
+
 function exportSvg(opts: ExportOptions): string {
   return withTheme(opts.theme, () => {
     const bg = opts.transparent ? null : graph.background && graph.background !== mxConstants.NONE ? graph.background : (Editor.isDarkMode() ? '#121212' : '#ffffff');
     const svg = graph.getSvg(bg, opts.scale ?? 1, opts.border ?? 10, !opts.selection, null, true, true, null, null, false, null, Editor.isDarkMode() ? 'dark' : 'light');
-    if (opts.embed) svg.setAttribute('content', ui.getFileData(true, null, null, null, true, false, null, true, null, false));
+    if (opts.embed) svg.setAttribute('content', embeddedXml(opts));
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + mxUtils.getXml(svg);
   });
 }
@@ -1031,7 +1036,7 @@ async function exportPng(opts: ExportOptions): Promise<string> {
       ui.exportToCanvas((canvas: HTMLCanvasElement) => {
         try {
           let data = canvas.toDataURL('image/png');
-          if (opts.embed) data = Editor.writeGraphModelToPng(data, 'tEXt', 'mxfile', encodeURIComponent(ui.getFileData(true, null, null, null, true, false, null, true, null, false)));
+          if (opts.embed) data = Editor.writeGraphModelToPng(data, 'tEXt', 'mxfile', encodeURIComponent(embeddedXml(opts)));
           resolve(data);
         } catch (err) {
           reject(err);
@@ -1054,24 +1059,34 @@ function exportLinks(opts: ExportOptions): ExportLink[] {
     const scale = opts.scale ?? 1;
     // exportToCanvas scales the border with the image.
     const border = (opts.border ?? 10) * scale;
-    const bounds = opts.selection && !graph.isSelectionEmpty() ? graph.getBoundingBox(graph.getSelectionCells()) : graph.getGraphBounds();
+    const selected = opts.selection && !graph.isSelectionEmpty();
+    const bounds = selected ? graph.getBoundingBox(graph.getSelectionCells()) : graph.getGraphBounds();
     if (!bounds) return [];
+    const model = graph.model;
+    const imageW = (bounds.width / vs) * scale + 2 * border;
+    const imageH = (bounds.height / vs) * scale + 2 * border;
+    const shown = (cell: any) => {
+      for (let c = cell; c && c !== model.root; c = model.getParent(c)) if (!model.isVisible(c)) return false;
+      return true;
+    };
     const links: ExportLink[] = [];
     const visit = (cell: any) => {
       const href = graph.getLinkForCell(cell);
       const state = view.getState(cell);
-      if (href && /^(https?:|mailto:)/i.test(href) && state && graph.model.isVisible(cell)) {
-        links.push({
+      if (href && /^(https?:|mailto:)/i.test(href) && state && shown(cell)) {
+        const link = {
           x: ((state.x - bounds.x) / vs) * scale + border,
           y: ((state.y - bounds.y) / vs) * scale + border,
           width: (state.width / vs) * scale,
           height: (state.height / vs) * scale,
           href,
-        });
+        };
+        if (link.x >= -1 && link.y >= -1 && link.x + link.width <= imageW + 1 && link.y + link.height <= imageH + 1) links.push(link);
       }
-      for (let i = 0; i < graph.model.getChildCount(cell); i++) visit(graph.model.getChildAt(cell, i));
+      for (let i = 0; i < model.getChildCount(cell); i++) visit(model.getChildAt(cell, i));
     };
-    visit(graph.model.getRoot());
+    // A selection export holds only the selected shapes and what they contain.
+    for (const root of selected ? graph.getSelectionCells() : [model.getRoot()]) visit(root);
     return links;
   } finally {
     restorePage();
