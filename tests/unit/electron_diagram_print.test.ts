@@ -30,7 +30,7 @@ vi.mock('electron', () => {
     setPermissionRequestHandler: vi.fn(),
     setPermissionCheckHandler: vi.fn(),
   };
-  return { BrowserWindow, session: { fromPartition: () => ses } };
+  return { app: { isPackaged: true }, BrowserWindow, session: { fromPartition: () => ses } };
 });
 
 const opts = { width: 8.5, height: 11, background: false };

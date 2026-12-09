@@ -1,4 +1,4 @@
-import { BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, session } from 'electron';
 import { useExpansionTooLarge } from '../src/features/diagrams/printDocument';
 
 /**
@@ -16,6 +16,11 @@ const PARTITION = 'tessera-diagram-print';
 const MAX_HTML = 64 * 1024 * 1024;
 /** A document that takes longer than this to load and print is abandoned and its window destroyed. */
 const DEADLINE_MS = 30_000;
+/** Tests of the unpackaged app shorten the deadline to see it fire in a real window without the wait. */
+const deadlineMs = () => {
+  const test = Number(process.env.TESSERA_TEST_PRINT_DEADLINE_MS);
+  return !app.isPackaged && test > 0 ? test : DEADLINE_MS;
+};
 
 export interface DiagramPdfOptions {
   /** Paper size in inches; the document's `@page` rule matches it. */
@@ -83,7 +88,7 @@ export async function printDiagramPdf(html: unknown, opts: unknown): Promise<Uin
       },
     }));
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('The print job took too long and was stopped.')), DEADLINE_MS);
+      timer = setTimeout(() => reject(new Error('The print job took too long and was stopped.')), deadlineMs());
     });
     const print = async () => {
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

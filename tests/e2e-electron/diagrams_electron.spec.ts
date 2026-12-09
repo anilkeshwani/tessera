@@ -201,6 +201,34 @@ test('the print window refuses a use bomb and leaves no window behind', async ()
   expect(await count()).toBe(before);
 });
 
+test('a print past its deadline is stopped in a real window and the next job runs', async () => {
+  // A second instance with the deadline cut to 50 ms: every print outlasts it (the writer waits 120 ms for fonts).
+  const short = await launch({ vault: tempDir('print-deadline'), env: { TESSERA_TEST_PRINT_DEADLINE_MS: '50' } });
+  try {
+    await waitForWorkspace(short.page);
+    const count = () => short.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+    const before = await count();
+    const doc = '<!DOCTYPE html><html><body><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/></svg></body></html>';
+    const print = () => short.page.evaluate(async (html) => {
+      try {
+        await window.tesseraNative!.printDiagramPdf!(html, { width: 8.5, height: 11, background: false });
+        return 'printed';
+      } catch (error) {
+        return String(error);
+      }
+    }, doc);
+    const started = Date.now();
+    expect(await print()).toMatch(/took too long/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await expect.poll(count).toBe(before);
+    // The stopped job released the one-job lock: the next job reaches its own deadline instead of being refused.
+    expect(await print()).toMatch(/took too long/);
+    await expect.poll(count).toBe(before);
+  } finally {
+    await short.app.close();
+  }
+});
+
 test('the diagram frame runs in its own renderer process', async () => {
   const { page, app } = l;
   await page.evaluate(() => window.__tessera!.workspace.openFile('Services.drawio'));
