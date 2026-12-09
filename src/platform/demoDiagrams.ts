@@ -218,13 +218,13 @@ function architecture(): string {
     e('a5', 'gateway', 'signup', s.primary('exitX=1;exitY=0.25;entryX=0;entryY=0.5;')),
     e('a6', 'gateway', 'tiles', s.edge('exitX=1;exitY=0.5;')),
     e('a7', 'signup', 'db', s.primary(), { label: 'writes', side: 'above' }),
-    e('a8', 'signup', 'reminder', s.edge(), { label: 'schedules', side: 'right' }),
+    e('a8', 'signup', 'reminder', s.edge(), { label: 'schedules', side: 'left' }),
     e('a9', 'reminder', 'queue', s.edge(), { label: '6 pm', side: 'above' }),
   ];
-  const note = s.note(`fillColor=${s.MIST};strokeColor=${s.HAIR};rounded=1;arcSize=12;absoluteArcSize=1;spacingLeft=12;spacingRight=12;spacingTop=8;`);
+  const note = s.note(`fillColor=${s.MIST};strokeColor=${s.HAIR};rounded=1;arcSize=12;absoluteArcSize=1;spacingLeft=12;spacingRight=12;spacingTop=8;fontSize=14;`);
   const notes = [
-    v({ id: 'n1', label: '<b>Reminder worker</b><br>Texts go out at 6 pm the evening before a shift.', style: note, x: 440, y: 500, w: 165, h: 84, parent: 'notes' }),
-    v({ id: 'n2', label: '<b>Volunteers</b><br>No accounts. A phone number is the only thing stored.', style: note, x: 640, y: 500, w: 165, h: 84, parent: 'notes' }),
+    v({ id: 'n1', label: '<b>Reminder worker</b><br>Texts go out at 6 pm the evening before a shift.', style: note, x: 440, y: 500, w: 165, h: 100, parent: 'notes' }),
+    v({ id: 'n2', label: '<b>Volunteers</b><br>No accounts. A phone number is the only thing stored.', style: note, x: 640, y: 500, w: 165, h: 100, parent: 'notes' }),
   ];
   return diagramFile([diagramPage('arch', 'Architecture', cells, [{ id: 'notes', name: 'Notes', cells: notes }])]);
 }
@@ -381,7 +381,7 @@ function toolData(): string {
     fields.forEach(([field, tag], i) =>
       out.push(v({
         id: `${id}-${field}`,
-        label: `<span style="display:inline-block;width:30px;font-size:11px;opacity:0.6">${tag}</span>${field}`,
+        label: `<span style="display:inline-block;width:32px;font-size:13px;opacity:0.7">${tag}</span>${field}`,
         style: `text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=10;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;fontSize=14;fontFamily=Menlo,Courier New,monospace;fontColor=${s.INK};${tag === 'PK' ? 'fontStyle=1;' : ''}`,
         x: 0, y: HEAD + i * ROW, w: W, h: ROW, parent: id,
       })));
@@ -399,7 +399,7 @@ function toolData(): string {
     e('r2', 'tool-id', 'loan-tool_id', s.edge('rounded=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=ERmandOne;endArrow=ERmany;startFill=0;endFill=0;startSize=10;endSize=10;'), { label: 'lent in', side: 'above' }),
     rel('r3', 'shed-id', 'tool-shed_id', 'ERmany', 'holds', 'right'),
     rel('r4', 'member-id', 'shed-key_holder_id', 'ERzeroToMany', 'keeps keys', 'left'),
-    v({ id: 'key', label: '<b>PK</b> primary key &nbsp; <b>FK</b> foreign key &nbsp; A bar is one, a crow\'s foot is many', style: s.note('verticalAlign=middle;'), x: 40, y: 620, w: 600, h: 22 }),
+    v({ id: 'key', label: '<b>PK</b> primary key &nbsp; <b>FK</b> foreign key &nbsp; A bar is one, a crow\'s foot is many', style: s.note('verticalAlign=middle;fontSize=14;'), x: 40, y: 620, w: 640, h: 24 }),
   ];
   return diagramFile([diagramPage('er', 'Data model', cells)]);
 }
