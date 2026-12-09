@@ -596,26 +596,19 @@ export const encryptionFeature: Feature = {
     };
     void svc.discover().catch((err) => console.warn('finding locks failed', err));
 
-    // Plain files that appear in an unlocked folder lock (a new note, a paste) are encrypted at once.
-    const pending = new Map<string, ReturnType<typeof setTimeout>>();
+    // A note made or moved inside an unlocked folder lock in Tessera is encrypted at once. Files that
+    // arrive from outside (sync, another app) are only flagged: Tessera never encrypts them silently.
     const autoEncrypt = (path: string) => {
       const lock = svc.lockOf(path);
       if (!lock || lock.kind !== 'folder' || !svc.isUnlocked(lock.id) || isEncrypted(path)) return;
-      clearTimeout(pending.get(path));
-      pending.set(
-        path,
-        setTimeout(() => {
-          pending.delete(path);
-          if (!app.vault.get(path) || !svc.isUnlocked(lock.id)) return;
-          void svc.encryptFile(lock, path).then((r) => r.state === 'failed' && app.ui.notice(`“${basename(path)}” was not encrypted: ${r.error}`, { kind: 'error' }));
-        }, 400),
-      );
+      void svc.encryptFile(lock, path).then((r) => r.state === 'failed' && app.ui.notice(`“${basename(path)}” was not encrypted: ${r.error}`, { kind: 'error' }));
     };
 
     offs.push(
-      app.vault.on('create', (e) => {
+      app.vault.on('create', (e, external) => {
         if (isEncrypted(e.path) && !svc.lockOf(e.path)) discover();
-        else if (!e.isFolder) autoEncrypt(e.path);
+        else if (!e.isFolder && !external) autoEncrypt(e.path);
+        else if (external) svc.changed();
       }),
       app.vault.on('rename', (e, old) => {
         if ([...svc.locks.values()].some((l) => isInside(l.root, old))) void svc.renameRoot(old, e.path);
@@ -658,7 +651,7 @@ export const encryptionFeature: Feature = {
       const icon = isEncryptedNote(path) || (open && isMarkdown(svc.logicalPath(path))) ? 'file-text' : 'file';
       if (svc.damaged.has(path)) return { name, icon, ...WARN, tip: 'Damaged' };
       // Inside a folder lock the folder carries the state; a note lock shows its own.
-      if (l?.kind === 'folder' && open) return { name, icon };
+      if (l?.kind === 'folder') return { name, icon, tip: open ? 'Unlocked' : 'Encrypted' };
       return { name, icon, ...(open ? OPEN : LOCKED), tip: open ? 'Unlocked' : 'Encrypted' };
     });
     setEncryptedReader(app, async (path) => {
@@ -714,7 +707,6 @@ export const encryptionFeature: Feature = {
     );
     return () => {
       clearTimeout(rescan);
-      pending.forEach(clearTimeout);
       offs.forEach((o) => o());
       setFileDecorator(undefined);
       if (encryptedReader(app)) setEncryptedReader(app, undefined);

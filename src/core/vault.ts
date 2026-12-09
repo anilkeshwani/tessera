@@ -24,7 +24,8 @@ export interface VaultEntry {
 }
 
 export type VaultEvents = {
-  create: [entry: VaultEntry];
+  /** `external` is true for a file that appeared outside the app (watcher, sync). */
+  create: [entry: VaultEntry, external?: boolean];
   modify: [entry: VaultEntry];
   /** `external` is true when the file vanished outside the app (watcher, sync), not through `delete`. */
   delete: [entry: VaultEntry, external?: boolean];
@@ -379,7 +380,7 @@ export class Vault extends Emitter<VaultEvents> {
       this.ownWrites.delete(ev.path);
       const existing = this.entries.get(ev.path);
       if (!existing) {
-        this.emit('create', this.track(ev.path, ev.stat));
+        this.emit('create', this.track(ev.path, ev.stat), true);
       } else if (!existing.isFolder && (existing.stat.mtime !== ev.stat.mtime || existing.stat.size !== ev.stat.size)) {
         existing.stat = ev.stat;
         this.emit('modify', existing);

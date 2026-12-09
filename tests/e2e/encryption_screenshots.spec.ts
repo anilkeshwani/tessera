@@ -70,7 +70,7 @@ test('screenshots of the encryption UI in every skin', async ({ app: page, isMob
 
       await page.evaluate(() => (window.__tessera as any).commands.get('encryption:unlock').run());
       await expect(page.locator('.enc-modal .enc-unlock')).toBeVisible();
-      await page.locator('.enc-modal').getByLabel('Password').fill('wrong');
+      await page.locator('.enc-modal').getByLabel('Password', { exact: true }).fill('wrong');
       await page.locator('.enc-modal').getByRole('button', { name: 'Unlock' }).click();
       await expect(page.locator('.enc-modal [role=alert]')).toBeVisible({ timeout: 15_000 });
       await snap(page, `unlock-prompt-${tag}`);
