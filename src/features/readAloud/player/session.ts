@@ -101,6 +101,7 @@ interface Job {
 
 /** Raw audio held back while streaming, so the chunk's trailing silence can still be trimmed. */
 const STREAM_HOLD_SECONDS = 0.3;
+const STREAM_LEAD_PAD_SECONDS = 0.02;
 /** Level that counts as speech when the chunk's loudest frame is not known yet. */
 const STREAM_SPEECH_DB = -45;
 
@@ -288,6 +289,7 @@ export class PcmSession implements Session {
     for (let restarts = 0; ; restarts++) {
       try {
         const r = await renderChunk(synth, text, signal, this.engine.info.sampleRate ?? 24000, onBlock);
+        if (r.guard === 'skipped' && job) job.live = undefined;
         if (restarts) this.opts.events.notice?.(null);
         if (r.guard !== 'ok') this.opts.events.guard?.(r.guard, text);
         if (r.samples.length) {
@@ -321,14 +323,17 @@ export class PcmSession implements Session {
     if (available <= st.rawUsed) return null;
     let raw = concat(live.parts).subarray(st.rawUsed, available);
     if (!st.started) {
-      const levels = frameLevels(raw, live.sampleRate);
+      const frame = Math.max(1, Math.round(live.sampleRate * 0.01));
+      const pad = Math.round(STREAM_LEAD_PAD_SECONDS * live.sampleRate);
+      const whole = raw.length - raw.length % frame;
+      const levels = frameLevels(raw.subarray(0, whole), live.sampleRate);
       const first = levels.findIndex((l) => l >= STREAM_SPEECH_DB);
       if (first < 0) {
-        st.rawUsed = available;
+        // The last quiet frames can become the pad when speech arrives in the next block.
+        st.rawUsed += Math.max(0, whole - Math.ceil(pad / frame) * frame);
         return null;
       }
-      const frame = Math.round(live.sampleRate * 0.01);
-      const lead = Math.max(0, first * frame - Math.round(0.02 * live.sampleRate));
+      const lead = Math.max(0, first * frame - pad);
       raw = raw.subarray(lead);
     }
     const consumed = available;

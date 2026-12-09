@@ -1,0 +1,117 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  integratedLoudness, LoudnessMatcher, runawayLimitSeconds, trimEdges, trimTrailingFragment,
+} from '@/features/readAloud/player/polish';
+import { renderChunk, withGain } from '@/features/readAloud/player/renderChunk';
+
+const SR = 24000;
+
+function trailingWord(gap: number, amplitude: number) {
+  const body = 1.5 * SR;
+  const word = Math.round((1.5 + gap) * SR);
+  const samples = new Float32Array(word + 0.3 * SR);
+  for (let i = 0; i < body; i++) samples[i] = 0.2 * Math.sin(2 * Math.PI * 200 * i / SR);
+  for (let i = word; i < samples.length; i++) samples[i] = amplitude * Math.sin(2 * Math.PI * 300 * i / SR);
+  return samples;
+}
+
+describe('edge and fragment trimming', () => {
+  it('leaves short pads around speech and fades the cuts to zero', () => {
+    const samples = new Float32Array(3 * SR).fill(0.0001);
+    samples.fill(0.25, SR, 2 * SR);
+    const trimmed = trimEdges(samples, SR);
+    const lead = 0.02 * SR;
+    const trail = 0.05 * SR;
+    const fade = 0.005 * SR;
+    expect(trimmed).toHaveLength(lead + SR + trail);
+    expect(trimmed.subarray(lead, lead + SR)).toEqual(samples.subarray(SR, 2 * SR));
+    expect(trimmed[lead - 1]).toBe(samples[SR - 1]);
+    expect(trimmed[lead + SR]).toBe(samples[2 * SR]);
+    expect(trimmed[0]).toBe(0);
+    expect(trimmed.at(-1)).toBe(0);
+    expect(trimmed[fade / 2]).toBeCloseTo(0.00005, 8);
+    expect(trimmed.at(-1 - fade / 2)).toBeCloseTo(0.00005, 8);
+    expect(trimmed[fade]).toBe(samples[0]);
+    expect(trimmed.at(-1 - fade)).toBe(samples[0]);
+  });
+
+  it('cuts a quiet 0.3 s fragment after a 0.4 s pause', () => {
+    const samples = trailingWord(0.4, 0.04);
+    const result = trimTrailingFragment(samples, SR);
+    expect(result.samples).toHaveLength(1.55 * SR);
+    expect(result.samples.subarray(0.005 * SR, 1.5 * SR)).toEqual(samples.subarray(0.005 * SR, 1.5 * SR));
+    expect(result.cutSeconds).toBeCloseTo(0.65, 6);
+  });
+
+  it.each([
+    [0.4, 0.2],
+    [0.15, 0.04],
+  ])('keeps a final word after a %s s gap at amplitude %s', (gap, amplitude) => {
+    const samples = trailingWord(gap, amplitude);
+    const result = trimTrailingFragment(samples, SR);
+    expect(result.cutSeconds).toBe(0);
+    expect(result.samples).toEqual(samples);
+  });
+});
+
+describe('loudness measurement and matching', () => {
+  it.each([24000, 44100])('measures a 1 kHz sine at %d Hz within 0.5 LU', (sampleRate) => {
+    const tone = Float32Array.from({ length: 2 * sampleRate }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 1000 * i / sampleRate));
+    // A full-scale 997 Hz sine is -3.01 LUFS. One tenth of its amplitude subtracts 20 LU.
+    const expected = -3.01 + 20 * Math.log10(0.1);
+    const measured = integratedLoudness(tone, sampleRate);
+    expect(measured).not.toBeNull();
+    expect(Math.abs(measured! - expected)).toBeLessThanOrEqual(0.5);
+  });
+
+  it('returns null for silence', () => {
+    expect(integratedLoudness(new Float32Array(SR), SR)).toBeNull();
+  });
+
+  it('brings two engines 12 dB apart within 1 dB after four chunks', () => {
+    const speech = Float32Array.from({ length: 8 * SR }, (_, i) => {
+      const t = i / SR;
+      const envelope = Math.sin(Math.PI * 3 * t) ** 2;
+      return envelope * (Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 540 * t));
+    });
+    const quiet = withGain(speech, 10 ** ((-21 - integratedLoudness(speech, SR)!) / 20));
+    const loud = withGain(quiet, 10 ** (12 / 20));
+    expect(integratedLoudness(loud, SR)! - integratedLoudness(quiet, SR)!).toBeCloseTo(12, 3);
+
+    const settled = [quiet, loud].map((input) => {
+      const matcher = new LoudnessMatcher();
+      let gain = 1;
+      for (let i = 0; i < 4; i++) {
+        gain = matcher.gainFor(input, SR);
+        expect(input.every((sample) => Math.abs(sample * gain) <= 0.95)).toBe(true);
+      }
+      return integratedLoudness(withGain(input, gain), SR)!;
+    });
+    expect(Math.abs(settled[0] - settled[1])).toBeLessThan(1);
+    for (const level of settled) expect(Math.abs(level + 18)).toBeLessThan(1);
+  });
+
+  it('limits a peak even when the running loudness calls for a boost', () => {
+    const samples = Float32Array.from({ length: SR }, (_, i) => 0.01 * Math.sin(2 * Math.PI * 300 * i / SR));
+    samples[SR / 2] = -1;
+    const matcher = new LoudnessMatcher(-35);
+    expect(matcher.currentGain()).toBeGreaterThan(1);
+    const gain = matcher.gainFor(samples, SR);
+    expect(gain).toBeCloseTo(0.95, 6);
+    expect(samples.every((sample) => Math.abs(sample * gain) <= 0.95)).toBe(true);
+  });
+});
+
+describe('render guard', () => {
+  it.each(['', 'One.', 'A longer sentence with digits 123.'])('allows three times the narration duration plus one second for %j', (text) => {
+    expect(runawayLimitSeconds(text)).toBeCloseTo(3 * text.length / 15 + 1, 10);
+  });
+
+  it('skips synthesis for text without letters or numbers', async () => {
+    const synthesize = vi.fn();
+    const result = await renderChunk(synthesize, ' …!? 🪶\n', new AbortController().signal, SR);
+    expect(synthesize).not.toHaveBeenCalled();
+    expect(result.samples).toHaveLength(0);
+    expect(result).toMatchObject({ sampleRate: SR, words: [], guard: 'ok', rawSeconds: 0 });
+  });
+});

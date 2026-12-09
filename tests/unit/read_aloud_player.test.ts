@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestEngine, TEST_SAMPLE_RATE, TEST_WORD_SECONDS, testSampleCount } from '@/features/readAloud/engines/testEngine';
-import type { SpeakerEngine, SpeakRequest } from '@/features/readAloud/engines/types';
+import type { PcmEngine, SpeakerEngine, SpeakRequest } from '@/features/readAloud/engines/types';
 import type { AudioOut, PlayHandle } from '@/features/readAloud/player/audioOut';
+import { skipCue } from '@/features/readAloud/player/polish';
 import { changeRegion, mapOffset, mapUnits, nextAfter } from '@/features/readAloud/player/reanchor';
 import { PcmSession, SpeakerSession, type SessionEvents } from '@/features/readAloud/player/session';
 import { stretchedLength, timeStretch } from '@/features/readAloud/player/stretch';
@@ -12,12 +13,12 @@ class FakeOut implements AudioOut {
   t = 0;
   suspended = false;
   volume = 1;
-  played: { at: number; length: number; sampleRate: number; stopped: boolean }[] = [];
+  played: { at: number; length: number; sampleRate: number; samples: Float32Array; stopped: boolean }[] = [];
   now() {
     return this.t;
   }
   play(samples: Float32Array, sampleRate: number, at: number): PlayHandle {
-    const rec = { at, length: samples.length, sampleRate, stopped: false };
+    const rec = { at, length: samples.length, sampleRate, samples, stopped: false };
     this.played.push(rec);
     return { stop: () => void (rec.stopped = true) };
   }
@@ -49,12 +50,17 @@ function layout(sentences: string[]): { text: string; units: SpokenUnit[] } {
 }
 
 function recorder() {
-  const log: { units: number[]; statuses: string[]; ended: number; errors: Error[] } = { units: [], statuses: [], ended: 0, errors: [] };
+  const log = {
+    units: [] as number[], statuses: [] as string[], ended: 0, errors: [] as Error[],
+    guards: [] as [string, string][], notices: [] as (string | null)[],
+  };
   const events: SessionEvents = {
     unit: (i) => log.units.push(i),
     status: (s) => log.statuses.push(s),
     ended: () => log.ended++,
     error: (e) => log.errors.push(e),
+    guard: (outcome, text) => log.guards.push([outcome, text]),
+    notice: (message) => log.notices.push(message),
   };
   return { log, events };
 }
@@ -63,6 +69,14 @@ function recorder() {
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+
+async function startBuffered(session: PcmSession) {
+  // Buffer the first chunk so these tests exercise whole-chunk scheduling.
+  session.start(0);
+  session.pause();
+  await vi.advanceTimersByTimeAsync(1);
+  session.resume();
+}
 
 /** Advances the fake output clock and the session timer together. */
 async function advance(out: FakeOut, seconds: number, step = 0.05) {
@@ -163,23 +177,31 @@ describe('PCM session', () => {
 
   const speechOf = (u: SpokenUnit) => u.speech;
 
-  test('plays sentences back to back with no gap and reports each unit', async () => {
+  test('plays each sentence with exactly its defined gap and reports each unit', async () => {
     const { units } = layout(['One two three.', 'Four five.', 'Six seven eight nine.']);
     const out = new FakeOut();
     const { log, events } = recorder();
-    const s = new PcmSession(createTestEngine(), out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
-    s.start(0);
-    await flush();
-    await vi.advanceTimersByTimeAsync(60);
-    await flush();
-    expect(out.played.length).toBeGreaterThanOrEqual(2);
-    // Each piece starts exactly where the previous one ends.
-    for (let i = 1; i < out.played.length; i++) {
+    const base = createTestEngine();
+    const padding = { type: 'audio' as const, samples: new Float32Array(0.15 * TEST_SAMPLE_RATE), sampleRate: TEST_SAMPLE_RATE };
+    const engine: PcmEngine = {
+      ...base,
+      async *synthesize(req) {
+        yield padding;
+        yield* base.synthesize(req);
+        yield padding;
+      },
+    };
+    const s = new PcmSession(engine, out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    await startBuffered(s);
+    await advance(out, 9 * TEST_WORD_SECONDS + units.length * 0.27 + 0.1);
+    expect(out.played).toHaveLength(units.length);
+    for (const [i, piece] of out.played.entries()) {
+      const speech = testSampleCount(units[i].speech) + (0.02 + 0.05 - 2 * 0.01) * TEST_SAMPLE_RATE;
+      expect(piece.length).toBe(speech + 0.22 * TEST_SAMPLE_RATE);
+      expect(piece.samples.subarray(speech).every((sample) => sample === 0)).toBe(true);
       const prev = out.played[i - 1];
-      expect(out.played[i].at).toBeCloseTo(prev.at + prev.length / prev.sampleRate, 6);
+      if (prev) expect(piece.at).toBeCloseTo(prev.at + prev.length / prev.sampleRate, 6);
     }
-    expect(out.played[0].length).toBe(testSampleCount('One two three.'));
-    await advance(out, 9 * TEST_WORD_SECONDS + 0.5);
     expect(log.units).toEqual([0, 1, 2]);
     expect(log.ended).toBe(1);
     s.stop();
@@ -204,12 +226,11 @@ describe('PCM session', () => {
     const units = [unit(0, 0, 'One two three four.', { pauseAfter: 500 }), unit(1, 30, 'Five six.')];
     const out = new FakeOut();
     const s = new PcmSession(createTestEngine(), out, { units, end: 2, voice: 'tone-a', rate: 2, volume: 1, speechOf, events: recorder().events });
-    s.start(0);
-    await flush();
-    await vi.advanceTimersByTimeAsync(60);
-    await flush();
-    const speech = Math.round(testSampleCount('One two three four.') / 2);
-    expect(out.played[0].length).toBe(speech + Math.round(0.25 * TEST_SAMPLE_RATE));
+    await startBuffered(s);
+    const speech = Math.round(testSampleCount(units[0].speech) / 2);
+    const gap = Math.round((0.22 + 0.5) / 2 * TEST_SAMPLE_RATE);
+    expect(out.played[0].length).toBe(speech + gap);
+    expect(out.played[0].samples.subarray(speech).every((sample) => sample === 0)).toBe(true);
     s.stop();
   });
 
@@ -254,18 +275,18 @@ describe('PCM session', () => {
     const { units } = layout(['One two three four five six seven eight.']);
     const out = new FakeOut();
     const s = new PcmSession(createTestEngine(), out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events: recorder().events });
-    s.start(0);
-    await flush();
-    await advance(out, 0.1);
+    await startBuffered(s);
     const first = out.played[0];
-    // Half of the sentence has played.
-    const half = first.at + first.length / first.sampleRate / 2;
-    await advance(out, half - out.t);
+    const speech = first.samples.subarray(0, first.length - 0.22 * first.sampleRate);
+    const offset = Math.floor(speech.length * 0.53);
+    out.t = first.at + offset / first.sampleRate;
     s.setRate(2);
-    const second = out.played.at(-1)!;
+    expect(out.played).toHaveLength(2);
+    const second = out.played[1];
     expect(first.stopped).toBe(true);
-    const remaining = first.length - Math.round((out.t - first.at) * first.sampleRate);
-    expect(Math.abs(second.length - remaining / 2)).toBeLessThan(TEST_SAMPLE_RATE * 0.06);
+    const remaining = timeStretch(speech.subarray(offset), first.sampleRate, 2);
+    expect(second.length).toBe(remaining.length + Math.round(0.22 / 2 * first.sampleRate));
+    expect(second.samples.subarray(0, remaining.length)).toEqual(remaining);
     s.stop();
   });
 
@@ -299,6 +320,133 @@ describe('PCM session', () => {
     await vi.advanceTimersByTimeAsync(100);
     await flush();
     expect(log.errors.map((e) => e.message)).toEqual(['model crashed']);
+  });
+
+  test.each([
+    { name: 'plays the retry', outcome: 'retried', streamedFirst: false },
+    { name: 'plays a chime after two runaways', outcome: 'skipped', streamedFirst: false },
+    { name: 'plays a chime even after streaming part of the first attempt', outcome: 'skipped', streamedFirst: true },
+  ])('$name and reports $outcome', async ({ outcome, streamedFirst }) => {
+    const text = 'One.';
+    const { units } = layout([text]);
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const base = createTestEngine();
+    const attempts: (number | undefined)[] = [];
+    const aborted: (number | undefined)[] = [];
+    const runawayAgain = outcome === 'skipped';
+    const engine: PcmEngine = {
+      ...base,
+      async *synthesize(req) {
+        attempts.push(req.attempt);
+        if (req.attempt === 0 || runawayAgain) {
+          const samples = Float32Array.from({ length: 8 * TEST_SAMPLE_RATE }, (_, i) => 0.2 * Math.sin(i));
+          try {
+            if (streamedFirst && req.attempt === 0) {
+              yield { type: 'audio', samples: samples.subarray(0, 0.4 * TEST_SAMPLE_RATE), sampleRate: TEST_SAMPLE_RATE };
+            }
+            yield { type: 'audio', samples, sampleRate: TEST_SAMPLE_RATE };
+          } finally {
+            if (req.signal.aborted) aborted.push(req.attempt);
+          }
+        } else {
+          yield* base.synthesize(req);
+        }
+      },
+    };
+    const s = new PcmSession(engine, out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await advance(out, 1);
+    expect(attempts).toEqual([0, 1]);
+    expect(aborted).toEqual(runawayAgain ? [0, 1] : [0]);
+    expect(log.guards).toEqual([[outcome, text]]);
+    expect(out.played).toHaveLength(streamedFirst ? 2 : 1);
+    if (streamedFirst) expect(out.played[0].length).toBe(0.1 * TEST_SAMPLE_RATE);
+    const played = out.played.at(-1)!;
+    const speechLength = runawayAgain ? 0.35 * TEST_SAMPLE_RATE : testSampleCount(text);
+    expect(played.length).toBe(speechLength + 0.22 * TEST_SAMPLE_RATE);
+    const speech = played.samples.subarray(0, speechLength);
+    if (runawayAgain) expect(speech).toEqual(skipCue(TEST_SAMPLE_RATE));
+    else expect(speech.some((sample) => Math.abs(sample) > 0.1)).toBe(true);
+    expect(log.errors).toEqual([]);
+    expect(log.ended).toBe(1);
+    s.stop();
+  });
+
+  test('starts a slow stream before synthesis ends and schedules only trimmed audio and one gap', async () => {
+    const units = [unit(0, 0, 'The engine is still producing this sentence.', { pauseAfter: 180 })];
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const sr = TEST_SAMPLE_RATE;
+    const raw = new Float32Array(1.14 * sr);
+    for (let i = 0.1 * sr; i < 0.9 * sr; i++) raw[i] = 0.2 * Math.sin(2 * Math.PI * 400 * i / sr);
+    let finished = false;
+    const engine: PcmEngine = {
+      ...createTestEngine(),
+      async *synthesize() {
+        yield { type: 'audio', samples: raw.subarray(0, 0.405 * sr), sampleRate: sr };
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        yield { type: 'audio', samples: raw.subarray(0.405 * sr, 0.65 * sr), sampleRate: sr };
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        yield { type: 'audio', samples: raw.subarray(0.65 * sr), sampleRate: sr };
+        finished = true;
+      },
+    };
+    const s = new PcmSession(engine, out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await flush();
+    await advance(out, 0.15);
+    expect(finished).toBe(false);
+    expect(log.statuses.at(-1)).toBe('playing');
+    expect(out.played).toHaveLength(1);
+    expect(out.played[0].length).toBe((0.25 + 0.02) * sr);
+    await advance(out, 1.5);
+    expect(finished).toBe(true);
+    expect(out.played.reduce((n, piece) => n + piece.length, 0)).toBe((0.8 + 0.02 + 0.05 + 0.4) * sr);
+    for (let i = 1; i < out.played.length; i++) {
+      const prev = out.played[i - 1];
+      expect(out.played[i].at).toBeCloseTo(prev.at + prev.length / sr, 6);
+    }
+    expect(out.played.at(-1)!.samples.subarray(-0.4 * sr).every((sample) => sample === 0)).toBe(true);
+    expect(log.units).toEqual([0]);
+    expect(log.ended).toBe(1);
+    expect(log.errors).toEqual([]);
+    s.stop();
+  });
+
+  test.each([1, 4])('restarts after helper crashes and stops after four failures (%d failures)', async (failures) => {
+    const message = 'Voice engine stopped; restarting';
+    const { units } = layout(['Ready.']);
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const base = createTestEngine();
+    const load = vi.fn(async () => {
+      expect(log.notices.at(-1)).toBe(message);
+    });
+    const synthesize = vi.fn<PcmEngine['synthesize']>(async function* (req) {
+      if (synthesize.mock.calls.length <= failures) throw new Error(message);
+      yield* base.synthesize(req);
+    });
+    const s = new PcmSession({ ...base, load, synthesize }, out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await advance(out, 1);
+    if (failures === 1) {
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(synthesize).toHaveBeenCalledTimes(2);
+      expect(log.notices).toEqual([message, null]);
+      expect(log.errors).toEqual([]);
+      expect(out.played).toHaveLength(1);
+      expect(out.played[0].samples.some((sample) => Math.abs(sample) > 0.1)).toBe(true);
+      expect(log.ended).toBe(1);
+    } else {
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(synthesize).toHaveBeenCalledTimes(4);
+      expect(log.notices).toEqual([message, message, message]);
+      expect(log.errors.map((e) => e.message)).toEqual([message]);
+      expect(out.played).toHaveLength(0);
+      expect(log.ended).toBe(0);
+    }
+    s.stop();
   });
 });
 

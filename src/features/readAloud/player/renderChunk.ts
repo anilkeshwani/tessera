@@ -54,12 +54,12 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
         parts.push(ev.samples);
         sampleRate = ev.sampleRate;
         total += ev.samples.length;
-        onBlock?.(ev.samples, sampleRate, attempt);
         if (total / sampleRate > limit) {
           runaway = true;
           ctrl.abort();
           break;
         }
+        onBlock?.(ev.samples, sampleRate, attempt);
       } else words.push(...ev.words);
     }
   } finally {
