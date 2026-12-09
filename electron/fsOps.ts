@@ -630,14 +630,54 @@ async function syncFolder(dir: string): Promise<void> {
   }
 }
 
-const pinnedLockRoots = new Map<string, ReadonlySet<string>>();
+export interface PinnedLock {
+  kind: 'folder' | 'note';
+  /** Vault path: the folder, or the note's `.age` path. */
+  root: string;
+}
+
+const pinnedLocks = new Map<string, readonly PinnedLock[]>();
+const caseInsensitive = new Map<string, Promise<boolean>>();
 
 /**
- * Vault paths of the lock roots the renderer knows, pinned ones included, for `refuseLinkIntoLock`.
- * A folder whose lock files were deleted stays locked for that check.
+ * Whether the volume holding `realRoot` ignores case, found by looking up the root (or its nearest
+ * ancestor with a letter in its name) under another case. Detected once per root, never assumed.
  */
-export function setPinnedLockRoots(root: string, roots: readonly string[]): void {
-  pinnedLockRoots.set(path.resolve(root), new Set(roots));
+function volumeIgnoresCase(realRoot: string, io: Pick<ResolveIO, 'lstat'>): Promise<boolean> {
+  let known = caseInsensitive.get(realRoot);
+  if (!known) {
+    known = (async () => {
+      for (let d = realRoot; path.dirname(d) !== d; d = path.dirname(d)) {
+        const name = path.basename(d);
+        const flipped = [...name].map((c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())).join('');
+        if (flipped === name) continue;
+        return io.lstat(path.join(path.dirname(d), flipped)).then(
+          () => true,
+          (err: NodeJS.ErrnoException) => {
+            if (err?.code === 'ENOENT') return false;
+            throw err;
+          },
+        );
+      }
+      return false;
+    })();
+    caseInsensitive.set(realRoot, known);
+  }
+  return known;
+}
+
+/** The one key for comparing a vault path with a pinned lock: NFC, '/' separators, case folded only on a volume that ignores case. */
+const pinKey = (p: string, foldCase: boolean) => {
+  const k = p.split(path.sep).join('/').replace(/\\/g, '/').normalize('NFC');
+  return foldCase ? k.toLowerCase() : k;
+};
+
+/**
+ * The locks the renderer knows, pinned ones included, for `refuseLinkIntoLock`. A folder or note
+ * whose lock files were deleted stays locked for that check.
+ */
+export function setPinnedLockRoots(root: string, locks: readonly PinnedLock[]): void {
+  pinnedLocks.set(path.resolve(root), locks.map((l) => ({ kind: l.kind, root: l.root })));
 }
 
 /**
@@ -662,10 +702,16 @@ export async function refuseLinkIntoLock(root: string, rel: string, real: string
   const name = path.basename(real);
   if (/\.age$/i.test(name)) throw refuse();
   if ((await exists(path.join(path.dirname(real), `.${name}.tessera-lock`))) || (await exists(path.join(path.dirname(real), `.${name}.age.tessera-lock`)))) throw refuse();
-  const pinned = pinnedLockRoots.get(path.resolve(root));
+  // Identity of a known lock: the volume's own idea of "the same name" applies here, unlike the
+  // strict real-path comparison above.
+  const pins = pinnedLocks.get(path.resolve(root)) ?? [];
+  const fold = pins.length ? await volumeIgnoresCase(realRoot, io) : false;
+  const folders = new Set(pins.filter((l) => l.kind === 'folder').map((l) => pinKey(l.root, fold)));
+  const notes = new Set(pins.filter((l) => l.kind === 'note').map((l) => pinKey(l.root, fold)));
+  const target = pinKey(path.relative(realRoot, real), fold);
+  if (notes.has(target) || notes.has(`${target}.age`)) throw refuse();
   for (let d = path.dirname(real); d === realRoot || d.startsWith(realRoot + path.sep); d = path.dirname(d)) {
-    const vaultRel = path.relative(realRoot, d).split(path.sep).join('/');
-    if (pinned?.has(vaultRel) || (await exists(path.join(d, '.tessera-lock'))) || (await exists(path.join(d, '.tessera-key.age')))) throw refuse();
+    if (folders.has(pinKey(path.relative(realRoot, d), fold)) || (await exists(path.join(d, '.tessera-lock'))) || (await exists(path.join(d, '.tessera-key.age')))) throw refuse();
     if (d === realRoot) break;
   }
 }

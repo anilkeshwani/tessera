@@ -50,7 +50,7 @@ describe('writes the main process refuses', () => {
   it('a pinned root stays locked after its lock files are deleted', async () => {
     fs.rmSync(path.join(root, 'Journal', '.tessera-lock'));
     await ops.writeAtomic(root, 'Link/before-pin.md', 'no lock known');
-    ops.setPinnedLockRoots(root, ['Journal']);
+    ops.setPinnedLockRoots(root, [{ kind: 'folder', root: 'Journal' }]);
     await expect(ops.writeAtomic(root, 'Link/x.md', 'secret')).rejects.toThrow(refused);
   });
 
@@ -65,6 +65,32 @@ describe('writes the main process refuses', () => {
       lstat: (p: string) => (p.endsWith('.tessera-lock') ? Promise.reject(Object.assign(new Error('EIO: busy'), { code: 'EIO' })) : fs.promises.lstat(p)),
     };
     await expect(ops.refuseLinkIntoLock(root, 'Link/x.md', path.join(root, 'Out', 'x.md'), io)).rejects.toThrow(/EIO/);
+  });
+});
+
+describe('pinned locks are found by identity, in any spelling the volume treats as the same', () => {
+  it('a pin sent in NFC matches a folder stored in NFD', async () => {
+    const nfd = 'Cafe\u0301';
+    fs.mkdirSync(path.join(root, nfd));
+    fs.symlinkSync(path.join(root, nfd), path.join(root, 'CafeLink'));
+    ops.setPinnedLockRoots(root, [{ kind: 'folder', root: 'Café' }]);
+    await expect(ops.writeAtomic(root, 'CafeLink/x.md', 'secret')).rejects.toThrow(refused);
+  });
+
+  it('a pin in another case matches on a case-insensitive volume', async () => {
+    if (!fs.existsSync(path.join(root, 'JOURNAL'))) return; // case-sensitive volume: case is identity there
+    fs.rmSync(path.join(root, 'Journal', '.tessera-lock'));
+    ops.setPinnedLockRoots(root, [{ kind: 'folder', root: 'journal' }]);
+    await expect(ops.writeAtomic(root, 'Link/x.md', 'secret')).rejects.toThrow(refused);
+  });
+
+  it('a pinned note lock covers its plain name after the lock files are gone', async () => {
+    fs.rmSync(path.join(root, 'Ideas', '.Plans.md.age.tessera-lock'));
+    fs.writeFileSync(path.join(root, 'Ideas', 'Plans.md'), 'flagged plain copy');
+    fs.symlinkSync(path.join(root, 'Ideas', 'Plans.md'), path.join(root, 'Shortcut2.md'));
+    await ops.writeAtomic(root, 'Shortcut2.md', 'before the pin');
+    ops.setPinnedLockRoots(root, [{ kind: 'note', root: 'Ideas/Plans.md.age' }]);
+    await expect(ops.writeAtomic(root, 'Shortcut2.md', 'secret')).rejects.toThrow(refused);
   });
 });
 

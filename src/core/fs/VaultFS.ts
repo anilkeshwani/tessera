@@ -62,8 +62,8 @@ export interface VaultFS {
   rename(from: string, to: string): Promise<void>;
   /** Permanently deletes a file or a folder with its contents. */
   remove(path: string): Promise<void>;
-  /** Tells a storage that resolves symlinks itself which vault folders are lock roots (desktop). */
-  setLockRoots?(roots: string[]): Promise<void>;
+  /** Tells a storage that resolves symlinks itself which folders and notes are locked (desktop). Resolves once it holds them. */
+  setLockRoots?(locks: { kind: 'folder' | 'note'; root: string }[]): Promise<void>;
   /** Moves to the operating system trash, when the platform has one. */
   systemTrash?(path: string): Promise<void>;
   /** A URL an <img>, <audio>, <video> or <iframe> can load. May be a blob URL. */

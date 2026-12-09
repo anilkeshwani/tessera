@@ -71,13 +71,21 @@ test('screenshots of the encryption UI in every skin', async ({ app: page, isMob
       await snap(page, `locked-view-${tag}`);
       await page.locator('.ws-sidebar.is-left').screenshot({ path: `${DIR}/explorer-badges-${tag}.png` });
 
+      // With the locked note's tab in front, "Unlock" focuses its own prompt; the dialog is for other tabs.
+      await page.evaluate(() => {
+        const app = window.__tessera!;
+        const plain = app.vault.markdownFiles().find((e) => !e.path.endsWith('.age'))!;
+        return app.workspace.openFile(plain.path);
+      });
       await page.evaluate(() => (window.__tessera as any).commands.get('encryption:unlock').run());
+      await page.getByText('Locked note', { exact: true }).last().click();
       await expect(page.locator('.enc-modal .enc-unlock')).toBeVisible();
       await page.locator('.enc-modal').getByLabel('Password', { exact: true }).fill('wrong');
       await page.locator('.enc-modal').getByRole('button', { name: 'Unlock' }).click();
       await expect(page.locator('.enc-modal [role=alert]')).toBeVisible({ timeout: 15_000 });
       await snap(page, `unlock-prompt-${tag}`);
       await closeModals(page);
+      await page.evaluate(() => window.__tessera!.workspace.openFile('Journal/Locked note.md.age'));
 
       await contextMenu(page, page.locator('.fx-row[data-path="Drafts"]'));
       await pickMenu(page, 'Lock folder…');

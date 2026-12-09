@@ -159,7 +159,7 @@ export class EncryptionService {
     this.versionSig = v;
     this.bump = () => {
       setV((n) => n + 1);
-      this.sendLockRoots();
+      void this.sendLockRoots().catch(() => {});
     };
     this.prevGuard = vault.guard;
     vault.guard = this.guardFn;
@@ -170,16 +170,46 @@ export class EncryptionService {
     });
   }
 
-  private sentRoots = '';
+  /** The lock list the main process has acknowledged, and the send in flight. */
+  private ackedRoots = '';
+  private sendingRoots?: { key: string; done: Promise<void> };
 
-  /** The main process refuses symlinked writes into these folders, even after their lock files are deleted. */
-  private sendLockRoots(): void {
-    if (!this.fs.setLockRoots) return;
-    const roots = [...this.locks.values()].filter((l) => l.kind === 'folder').map((l) => l.root).sort();
-    const key = roots.join('\0');
-    if (key === this.sentRoots) return;
-    this.sentRoots = key;
-    this.fs.setLockRoots(roots).catch((err) => console.warn('sending lock roots failed', err));
+  private rootsList(): { kind: 'folder' | 'note'; root: string }[] {
+    return [...this.locks.values()].map((l) => ({ kind: l.kind, root: l.root })).sort((a, b) => (a.root < b.root ? -1 : a.root > b.root ? 1 : 0));
+  }
+
+  private rootsKey(): string {
+    return this.rootsList().map((l) => `${l.kind}:${l.root}`).join('\0');
+  }
+
+  /**
+   * Sends the locks to a storage that resolves symlinks itself, so it refuses symlinked writes into
+   * them even after their lock files are deleted. Resolves once the storage acknowledged the current
+   * list; a failed send is tried again by the next call, and rejects meanwhile.
+   */
+  private sendLockRoots(): Promise<void> {
+    if (!this.fs.setLockRoots) return Promise.resolve();
+    const key = this.rootsKey();
+    if (key === this.ackedRoots) return Promise.resolve();
+    if (this.sendingRoots?.key === key) return this.sendingRoots.done;
+    const done = this.fs.setLockRoots(this.rootsList()).then(
+      () => {
+        if (this.sendingRoots?.key === key) this.sendingRoots = undefined;
+        this.ackedRoots = key;
+      },
+      (err) => {
+        if (this.sendingRoots?.key === key) this.sendingRoots = undefined;
+        throw err;
+      },
+    );
+    this.sendingRoots = { key, done };
+    done.catch((err) => console.warn('sending lock roots failed', err));
+    return done;
+  }
+
+  /** True when the storage holds the current lock list (or needs none). */
+  private rootsAcked(): boolean {
+    return !this.fs.setLockRoots || this.rootsKey() === this.ackedRoots;
   }
 
   private readonly guardFn: NonNullable<Vault['guard']> = (op, path, data, from) => this.guard(op, path, data, from);
@@ -330,7 +360,7 @@ export class EncryptionService {
   }
 
   private markUnlocked(id: string, on: boolean): void {
-    this.sendLockRoots();
+    void this.sendLockRoots().catch(() => {});
     if (on) void this.crypto.recipients(id).then((r) => this.recipients.set(id, r), () => this.recipients.delete(id));
     else this.recipients.delete(id);
     const next = new Set(this.unlockedSet());
@@ -973,6 +1003,8 @@ export class EncryptionService {
    */
   private guard(op: 'create' | 'modify' | 'rename' | 'folder' | 'restore', path: string, data?: string | Uint8Array, from?: string): Promise<VaultEntry | undefined> | undefined {
     if (op === 'rename' && this.passing.has(`${from}\0${path}`)) return undefined;
+    // A write may look outside every lock and reach one through a symlink, which only the main process can see.
+    if (!this.rootsAcked()) return this.sendLockRoots().then(() => this.guard(op, path, data, from));
     if ((op === 'create' || op === 'modify') && isCiphertext(data)) return undefined;
     // Every spelling of a folder inside a lock (case, Unicode form, trailing dots) is that folder.
     const target = canonicalPath(this.vault, path, op !== 'rename');
@@ -1002,18 +1034,22 @@ export class EncryptionService {
     const saved = keys.map((k) => [k, Object.prototype.hasOwnProperty.call(fs, k), fs[k]] as const);
     const orig = Object.fromEntries(keys.map((k) => [k, fs[k].bind(fs)])) as Record<(typeof keys)[number], W>;
     fs.writeText = async (path: string, data: string, opts?: unknown) => {
+      if (!this.rootsAcked()) await this.sendLockRoots();
       this.storageWrite(path, data);
       return orig.writeText(path, data, opts);
     };
     fs.writeBinary = async (path: string, data: Uint8Array) => {
+      if (!this.rootsAcked()) await this.sendLockRoots();
       this.storageWrite(path, data);
       return orig.writeBinary(path, data);
     };
     fs.rename = async (from: string, to: string) => {
+      if (!this.rootsAcked()) await this.sendLockRoots();
       await this.storageRename(from, to);
       return orig.rename(from, to);
     };
     fs.mkdir = async (path: string) => {
+      if (!this.rootsAcked()) await this.sendLockRoots();
       this.storageFolder(path);
       return orig.mkdir(path);
     };

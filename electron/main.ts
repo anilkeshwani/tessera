@@ -519,7 +519,8 @@ function registerIpc(): void {
   handle('fs:mkdir', (e, id: string, p: string) => byKind(id, (vid) => remotes.mkdir(e.sender.id, vid, str(p, 'path')), (root) => ops.mkdir(root, str(p, 'path'))));
   handle('fs:rename', (e, id: string, a: string, b: string) => byKind(id, (vid) => remotes.rename(e.sender.id, vid, str(a, 'from'), str(b, 'to')), (root) => ops.rename(root, str(a, 'from'), str(b, 'to'))));
   handle('fs:lock-roots', (_e, id: string, roots: unknown) => {
-    if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string')) throw new Error('EINVAL: lock roots');
+    const valid = (r: unknown): r is ops.PinnedLock => !!r && typeof r === 'object' && ((r as ops.PinnedLock).kind === 'folder' || (r as ops.PinnedLock).kind === 'note') && typeof (r as ops.PinnedLock).root === 'string';
+    if (!Array.isArray(roots) || !roots.every(valid)) throw new Error('EINVAL: lock roots');
     ops.setPinnedLockRoots(localRoot(id), roots);
   });
   handle('fs:remove', (e, id: string, p: string) => byKind(id, (vid) => remotes.remove(e.sender.id, vid, str(p, 'path')), (root) => ops.remove(root, str(p, 'path'))));
