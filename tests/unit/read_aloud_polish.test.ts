@@ -144,6 +144,22 @@ describe('render guard', () => {
     };
   };
 
+  it('waits the whole time limit for an engine that sends a long chunk in one block', async () => {
+    vi.useFakeTimers();
+    try {
+      const text = 'A long sentence that a busy machine takes a while to synthesize in one piece, as Ming does.';
+      const slow = async function* () {
+        await new Promise((r) => setTimeout(r, 15_000));
+        yield { type: 'audio' as const, samples: tone(4, 0.3), sampleRate: SR };
+      };
+      const done = renderChunk(slow, text, new AbortController().signal, SR);
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect((await done).guard).toBe('ok');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('synthesizes again when a chunk check finds the first take suspect, and keeps a clean second take', async () => {
     const check = vi.fn(async (samples: Float32Array) => (samples.some((v) => v > 0.3) ? 'laughter' : null));
     const result = await renderChunk(engineOf([tone(1, 0.5), tone(1, 0.2)]), 'One two three four.', new AbortController().signal, SR, undefined, 1, check);

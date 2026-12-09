@@ -290,10 +290,7 @@ export function chunkTimeLimitSeconds(text: string, realTimeFactor = 1): number 
   return 8 + (3 * text.length) / NORMAL_CPS / Math.min(1, Math.max(0.25, realTimeFactor));
 }
 
-/**
- * Seconds an attempt may go without a new audio block before it counts as stalled: 12 s, or half the
- * time limit for long chunks, since Ming and Kokoro send a long sentence in one or two blocks.
- */
+/** Seconds an attempt may go between audio blocks before it counts as stalled: 12 s, or half the time limit for long chunks. */
 export function stallSeconds(limitSeconds: number): number {
   return Math.max(12, limitSeconds / 2);
 }

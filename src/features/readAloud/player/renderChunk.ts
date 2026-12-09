@@ -74,8 +74,10 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     while (true) {
-      // A stalled engine may never answer, so each block is awaited against the deadline.
-      const wait = Math.max(0, Math.min(deadline - Date.now(), stall));
+      // A stalled engine may never answer, so each block is awaited against the deadline. The stall
+      // limit applies between blocks only: Ming and Kokoro send a whole chunk as its first block.
+      const left = deadline - Date.now();
+      const wait = Math.max(0, firstAudioMs === null ? left : Math.min(left, stall));
       const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), wait); });
       const next = await Promise.race([it.next(), late, aborted]);
       clearTimeout(timer);
