@@ -67,8 +67,10 @@ A note about the passage. Any Markdown.
 - The frontmatter's `annotation-target` links to the PDF. Renaming the PDF rewrites that link like any other, and Tessera finds a moved sidecar through it, so the pair stays together.
 - `pdf-fingerprint` is the PDF's own document id. When the PDF is replaced by a new version, the id changes and Tessera places each annotation again by its quote.
 - Each annotation starts with a one-line HTML comment holding its data as JSON. Reading view hides it. One annotation per line of JSON keeps Git diffs small.
-- The lines after the comment, up to the first blank line, are generated: the quote with a link back to the PDF, or an embed of the marked area. Tessera rewrites them.
-- The text after that blank line, up to the next comment, is the note. You can edit it here or in the reader.
+- The lines right after the comment that have the generated form are rewritten by Tessera: the quote line ending in a link back to the annotation, or the embed of the marked area and its link. Any other text up to the next comment is the note, even when it starts on the line after the quote. You can edit it here or in the reader.
+- Text from the PDF is escaped before it is written, in the sidecar and in extracted notes, so a quote cannot become HTML, an embed, a link, a tag, math, a comment or block syntax. `<`, `>` and `&` become entities, Markdown punctuation gets a backslash and `://` and `www.` are broken so they are not linked.
+- An `id` must be 1 to 64 characters from letters, digits and `_` `-`. A data line with another id is kept as text and not read as an annotation.
+- Tessera writes to `X.annotations.md` only when it is its own: the frontmatter has `tessera-annotations`, or the file has annotation lines. A note that only shares the name is left alone; annotations go to `X.annotations 2.md` (or the next free number) and a notice names the file that was passed over. Text Tessera does not own inside a sidecar is kept as written.
 - `## Page N` headings group annotations by page. Annotations are sorted by page, then from the top of the page down.
 - Deleted annotations leave a one-line tombstone, `<!-- tessera-annotation-deleted {"id":"…","deleted":"…"} -->`, at the end of the file, so merging two copies does not bring a deleted annotation back.
 - Fields Tessera does not know are kept as they are.
@@ -90,7 +92,9 @@ An annotation is drawn from its `rects`, which are in the PDF's own coordinate s
 
 1. If the page's text at `chars` is still `exact`, the anchor holds.
 2. Otherwise Tessera searches the page, then the pages up to three before and after, for `exact`, and scores each hit by how much of `prefix` and `suffix` match and how close it is to the old position.
-3. The best hit gives new `chars` and `rects`. If nothing matches, the annotation keeps its old rectangles.
+3. The best hit gives new `chars` and `rects`. The rectangles are measured again even when `chars` did not change, because a new version can keep the text and move it on the page. If nothing matches, the annotation keeps its old rectangles.
+
+When the fingerprint changed, every annotation is placed again in the background when the PDF opens. A notice at the top of the reader counts the annotations that were placed again and those that could not be found; it closes by itself after ten seconds. Placing again is saved like any edit but is not an undo step.
 
 ### Merging
 
@@ -146,15 +150,15 @@ Links to a PDF use the ordinary link syntax with a subpath. Tessera understands 
 
 ### Embeds
 
-`![[Paper.pdf#page=3]]` draws page 3 in the note. With `rect=` it draws a crop of that area, and with `annotation=` it draws the annotated area or passage with its note under it. An embed renders when it scrolls near the viewport, and several embeds of one PDF share one parsed document. Clicking an embed opens the PDF there.
+`![[Paper.pdf#page=3]]` draws page 3 in the note. With `rect=` it draws only that area (with a small margin), at the embed's width, and with `annotation=` it draws the annotated area or passage with its note under it. An embed renders when it scrolls near the viewport, and several embeds of one PDF share one parsed document. Clicking an embed opens the PDF there.
 
 ## Vault search
 
 PDF text can feed the vault search index. It is off by default; turn it on from the zoom menu ("Include PDFs in vault search") or the command palette. When it is on:
 
-- Each PDF's text is extracted page by page through the PDF.js worker, one file at a time in idle time.
+- Each PDF's text is extracted page by page on a PDF.js worker of its own, one file at a time in idle time, so an open reader never waits behind it. One page may take 3 seconds and one file 30 seconds; past that the file's text stops at the last page read.
 - The text goes to the search engine through the same channel as note text, as one line per page, so a result's line number is its page and opening a result scrolls to the match. Ranking and the query engine are unchanged.
-- Extracted text is cached in IndexedDB (`tessera-pdf-text:<vault>`) by the file's SHA-256 hash, and each path remembers its size and modification time, so unchanged files are not read again. The cache keeps at most 2,000 files.
+- Extracted text is cached in IndexedDB (`tessera-pdf-text:<vault>`) by the file's SHA-256 hash, and each path remembers its size and modification time, so unchanged files are not read again. The cache keeps the 2,000 most recently used texts, tracked in a small `lru` record so pruning reads no text. Deleting or renaming a PDF drops or moves its path record. A file that cannot be read (encrypted or damaged) is remembered by hash and not parsed again until it changes.
 - Files over 50 MB are skipped, and text stops at 500,000 characters per file, on a page boundary.
 - Turning it off removes PDF text from the index.
 
@@ -162,15 +166,12 @@ While the setting is on, the reader's code loads in the background at startup, f
 
 ## Performance and loading
 
-Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/`, which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`.
+Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/` (embeds and the demo vault import the reader's module, so the startup bundle names one PDF chunk), which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`.
 
 | Chunk | Raw | Gzip |
 | --- | --- | --- |
-| PDF.js main thread library | 471,705 | 141,469 |
-| Reader (views, panels, store, anchoring) | 50,886 | 17,504 |
-| Reader stylesheet | 16,466 | 3,630 |
-| Embed renderer | 3,200 | 1,669 |
-| Demo PDF generator | 11,794 | 5,660 |
+| Reader, embeds, demo PDF generator and the PDF.js main thread library | 549,031 | 168,436 |
+| Reader stylesheet | 16,793 | 3,675 |
 | PDF.js worker (`pdf.worker.min.mjs`) | 1,271,915 | 378,396 |
 | Worker assets folder, total | 4.6 MB | |
 
@@ -181,6 +182,8 @@ Measured in headless Chromium on an Apple silicon laptop with synthetic PDFs (`s
 | 10 | 348 ms | 16.7 ms | 18.1 ms | 26.6 ms | 3 | 1.7 MB |
 | 300 | 230 ms | 16.7 ms | 19.9 ms | 34.2 ms | 4 | 2.1 MB |
 | 1,000 | 230 ms | 16.7 ms | 19.5 ms | 36 ms | 4 | 2.6 MB |
+
+Every PDF canvas, in the reader, thumbnails and embeds, is held to 16 million pixels and 8,192 pixels per side; past that it renders at lower density.
 
 First-page time includes loading the reader chunks and starting the worker. Page sizes for long files are measured in batches of 50 after the first page draws. The canvases kept on screen hold about 4.3 million pixels (about 17 MB of bitmap memory) at these sizes; the cache limit is 26 million pixels. Extracting text for search took about 1 ms per page.
 
