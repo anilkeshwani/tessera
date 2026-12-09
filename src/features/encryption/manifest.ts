@@ -1,4 +1,5 @@
 import { lazyFeature } from '../lazyFeature';
+import { installStartupGuard } from './startupGuard';
 
 const isAge = (p: string | null) => !!p && /\.age$/i.test(p);
 
@@ -21,5 +22,7 @@ export const encryptionLazyFeature = lazyFeature(
     fileMenu: true,
     // Explorer badges and the idle timer need the feature as soon as a vault holds encrypted files.
     background: true,
+    // Writes next to a lock file wait for the feature, so nothing plain lands in a lock during startup.
+    eager: (app, lazy) => installStartupGuard(app.vault, () => lazy.ensure()),
   },
 );

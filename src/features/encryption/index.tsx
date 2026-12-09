@@ -654,8 +654,8 @@ export const encryptionFeature: Feature = {
         else if (external) svc.changed();
       }),
       app.vault.on('rename', (e, old) => {
-        if ([...svc.locks.values()].some((l) => isInside(l.root, old))) void svc.renameRoot(old, e.path);
-        else if (!e.isFolder && !isEncrypted(e.path)) auto.renamed(old, e.path);
+        // The service moves a renamed lock itself.
+        if (![...svc.locks.values()].some((l) => isInside(l.root, e.path)) && !e.isFolder && !isEncrypted(e.path)) auto.renamed(old, e.path);
       }),
       app.vault.on('delete', (e) => {
         auto.removed(e.path);

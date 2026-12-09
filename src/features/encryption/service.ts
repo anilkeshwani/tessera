@@ -6,6 +6,7 @@ import type { CryptoApi, HeaderInput, UnlockInfo } from './cryptoCore';
 import { EncryptionError, FORMAT_VERSION, type FileHeader, sha256Hex, isSafeLockPath, LOCK_FILE, type LockFile, type NamesMode, parseLockFile, randomId, serializeLockFile } from './lockFormat';
 import type { VaultEntry } from '@/core/vault';
 import { copyOrigin, encryptedPath, folderLockFiles, isEncrypted, noteLockFiles, partialPath, plainPath } from './paths';
+import { canonicalPath, isCiphertext, lockFileNear } from './startupGuard';
 
 export interface LockInfo {
   /** `folder:<path>` or `note:<encrypted path>`. */
@@ -92,9 +93,7 @@ export interface OpenNotice {
 }
 
 export const MAX_FILE_BYTES = 256 * 1024 * 1024;
-const AGE_MAGIC = 'age-encryption.org/v1\n';
 const DURABLE = { durable: true } as const;
-const isCiphertext = (d: string | Uint8Array | undefined) => d instanceof Uint8Array && d.length >= AGE_MAGIC.length && new TextDecoder().decode(d.subarray(0, AGE_MAGIC.length)) === AGE_MAGIC;
 const REPLACED = 'This place had another lock when this device last opened it. Someone may have replaced its lock files to collect what you write here. Tessera writes nothing here until you confirm.';
 const noPlain = (lock: LockInfo) => new EncryptionError('wrong-key', `“${lock.root.split('/').pop() || 'Vault'}” is locked. Unlock it first: Tessera does not write unencrypted files into a locked folder.`);
 const folderId = (root: string) => `folder:${root}`;
@@ -129,11 +128,16 @@ export class EncryptionService {
   private readonly trustInfo = new Map<string, UnlockInfo>();
   /** The lock uid from each unlocked lock's authenticated key file. The lock file's own is unauthenticated. */
   private readonly keyUid = new Map<string, string>();
-  /** Key changes made in the worker whose key file is not written yet. */
   /** Encrypted files renamed in Tessera while locked; their header catches up on the next save. */
   private readonly ownRenames = new Set<string>();
-  /** Set while the guard itself renames, so the vault lets that rename through. */
-  private passing = false;
+  /** `from\0to` of each rename the guard itself is making, so the vault lets exactly that rename through. */
+  private readonly passing = new Set<string>();
+  /** The first successful `discover()`. Until it finishes, writes next to a lock file wait for it. */
+  private found = false;
+  private discovery?: Promise<void>;
+  private readonly prevGuard: Vault['guard'];
+  private readonly offRename: () => void;
+  /** Key changes made in the worker whose key file is not written yet. */
   private readonly rotations = new Map<string, { keyFile: string; recoveryWrap: string; info: UnlockInfo; password: string }>();
 
   constructor(
@@ -149,11 +153,19 @@ export class EncryptionService {
     const [v, setV] = createSignal(0);
     this.versionSig = v;
     this.bump = () => setV((n) => n + 1);
-    vault.guard = (op, path, data, from) => this.guard(op, path, data, from);
+    this.prevGuard = vault.guard;
+    vault.guard = this.guardFn;
+    // The lock moves with its folder in the same turn as the rename, so no write sees the old place.
+    this.offRename = vault.on('rename', (e, old) => {
+      if ([...this.locks.values()].some((l) => isInside(l.root, old))) void this.renameRoot(old, e.path);
+    });
   }
 
+  private readonly guardFn: NonNullable<Vault['guard']> = (op, path, data, from) => this.guard(op, path, data, from);
+
   dispose(): void {
-    if (this.vault.guard) this.vault.guard = undefined;
+    if (this.vault.guard === this.guardFn) this.vault.guard = this.prevGuard;
+    this.offRename();
   }
 
   /** Reactive: changes whenever a lock is added, removed, locked or unlocked, or names are learned. */
@@ -205,7 +217,19 @@ export class EncryptionService {
    * Finds every lock from the encrypted files in the vault, the folders this device pinned and
    * `knownFolders`. One directory listing per folder involved.
    */
-  async discover(knownFolders: string[] = []): Promise<void> {
+  discover(knownFolders: string[] = []): Promise<void> {
+    const run = this.discoverNow(knownFolders).then(() => {
+      this.found = true;
+    });
+    this.discovery ??= run;
+    // A failed first search is tried again by the next write that needs it.
+    run.catch(() => {
+      if (this.discovery === run) this.discovery = undefined;
+    });
+    return run;
+  }
+
+  private async discoverNow(knownFolders: string[]): Promise<void> {
     const dirs = new Set<string>();
     const addChain = (d: string) => {
       for (;;) {
@@ -556,24 +580,22 @@ export class EncryptionService {
     this.bump();
   }
 
-  /** A lock renamed with its folder or note: carries the key and the lock files along. */
+  /**
+   * A lock renamed with its folder or note: carries the key and the lock files along. Everything
+   * the guard reads moves before the first await, so a write right after the rename finds the lock
+   * at its new place, unlocked as before.
+   */
   async renameRoot(oldPath: string, newPath: string): Promise<void> {
     for (const p of [...this.known.keys()]) if (isInside(p, oldPath)) this.known.delete(p);
-    const moves: [string, string][] = [];
+    const moves: { from: LockInfo; to: LockInfo }[] = [];
     for (const lock of [...this.locks.values()]) {
       if (!isInside(lock.root, oldPath)) continue;
       const root = newPath + lock.root.slice(oldPath.length);
-      if (lock.kind === 'note' && lock.root === oldPath) {
-        const next = noteLockFiles(root);
-        for (const k of ['key', 'lock'] as const) await this.fs.rename(lock.files[k], next[k]).catch((err) => console.warn('moving lock file failed', err));
-      }
-      const nextId = lock.kind === 'folder' ? folderId(root) : noteId(root);
-      moves.push([lock.id, nextId]);
+      const id = lock.kind === 'folder' ? folderId(root) : noteId(root);
+      const to = { ...lock, id, root, files: lock.kind === 'folder' ? folderLockFiles(root) : noteLockFiles(root) };
+      moves.push({ from: lock, to });
       this.locks.delete(lock.id);
-      this.locks.set(nextId, { ...lock, id: nextId, root, files: lock.kind === 'folder' ? folderLockFiles(root) : noteLockFiles(root) });
-      const uid = this.keyUid.get(lock.id) ?? lock.lockFile.lock;
-      const pinned = await this.records.pin(uid).catch(() => undefined);
-      if (pinned?.root) await this.records.setPin(uid, { ...pinned, root }).catch(() => {});
+      this.locks.set(id, to);
     }
     for (const [disk, h] of [...this.headers]) {
       if (!isInside(disk, oldPath)) continue;
@@ -582,8 +604,7 @@ export class EncryptionService {
     }
     if (!moves.length) return;
     const set = new Set(this.unlockedSet());
-    for (const [a, b] of moves) {
-      await this.crypto.rename(a, b);
+    for (const { from: { id: a }, to: { id: b } } of moves) {
       for (const m of [this.recipients, this.keyUid, this.trustInfo, this.rotations] as Map<string, unknown>[]) {
         if (!m.has(a)) continue;
         m.set(b, m.get(a));
@@ -594,6 +615,17 @@ export class EncryptionService {
     }
     this.setUnlocked(set);
     this.bump();
+    // Worker requests run in order, so every later one already finds the key under its new id.
+    const renamed = Promise.all(moves.map(({ from, to }) => this.crypto.rename(from.id, to.id)));
+    for (const { from, to } of moves) {
+      if (from.kind === 'note' && from.root === oldPath) {
+        for (const k of ['key', 'lock'] as const) await this.fs.rename(from.files[k], to.files[k]).catch((err) => console.warn('moving lock file failed', err));
+      }
+      const uid = this.keyUid.get(to.id) ?? from.lockFile.lock;
+      const pinned = await this.records.pin(uid).catch(() => undefined);
+      if (pinned?.root) await this.records.setPin(uid, { ...pinned, root: to.root }).catch(() => {});
+    }
+    await renamed;
   }
 
   private need(id: string): LockInfo {
@@ -916,15 +948,43 @@ export class EncryptionService {
    * unlocked lock a write or move is encrypted on the way in; inside a locked one it is refused.
    * Ciphertext passes, so the service's own writes and copied encrypted files go through.
    */
-  private guard(op: 'create' | 'modify' | 'rename' | 'folder', path: string, data?: string | Uint8Array, from?: string): Promise<VaultEntry> | undefined {
-    if (this.passing || !this.locks.size) return undefined;
+  private guard(op: 'create' | 'modify' | 'rename' | 'folder' | 'restore', path: string, data?: string | Uint8Array, from?: string): Promise<VaultEntry | undefined> | undefined {
+    if (op === 'rename' && this.passing.has(`${from}\0${path}`)) return undefined;
+    if ((op === 'create' || op === 'modify') && isCiphertext(data)) return undefined;
+    // Every spelling of a folder inside a lock (case, Unicode form, trailing dots) is that folder.
+    const target = canonicalPath(this.vault, path, op !== 'rename');
+    if (!this.found) {
+      return lockFileNear(this.fs, op === 'folder' ? joinPath(target, 'x') : target).then((near) => {
+        if (!near && !this.locks.size) return undefined;
+        return (this.discovery ?? this.discover()).then(() => (this.locks.size ? this.guardNow(op, target, data, from, path) : undefined));
+      });
+    }
+    if (!this.locks.size) return undefined;
     try {
-      if (op === 'folder') return this.guardFolder(path);
-      if (op === 'rename') return this.guardRename(from!, path);
-      return this.guardWrite(op, path, data ?? '');
+      return this.guardNow(op, target, data, from, path);
     } catch (err) {
       return Promise.reject(err);
     }
+  }
+
+  private guardNow(op: 'create' | 'modify' | 'rename' | 'folder' | 'restore', path: string, data: string | Uint8Array | undefined, from: string | undefined, asked: string): Promise<VaultEntry | undefined> | undefined {
+    if (op === 'folder') return this.guardFolder(path, asked);
+    if (op === 'rename') return this.guardRename(from!, path);
+    if (op === 'restore') return this.guardRestore(from!, path);
+    return this.guardWrite(op, path, data ?? '');
+  }
+
+  /** A file restored from the vault trash into a lock: ciphertext goes back as it is; plain text is encrypted, or refused while locked. */
+  private async guardRestore(recovery: string, path: string): Promise<VaultEntry | undefined> {
+    const lock = isEncrypted(path) ? this.lockOf(path) : this.folderLockAbove(path);
+    if (!lock) return undefined;
+    const data = await this.fs.readBinary(recovery);
+    if (isCiphertext(data)) return undefined;
+    if (!this.isUnlocked(lock.id)) throw noPlain(lock);
+    this.writable(lock);
+    const target = await this.createText(isEncrypted(path) ? plainPath(path) : path, data);
+    await this.fs.remove(recovery);
+    return this.vault.get(target);
   }
 
   private guardWrite(op: 'create' | 'modify', path: string, data: string | Uint8Array): Promise<VaultEntry> | undefined {
@@ -938,8 +998,13 @@ export class EncryptionService {
       return this.createText(plainPath(path), data).then((p) => this.vault.get(p)!);
     }
     const lock = this.folderLockAbove(path);
-    // A plain file already inside (flagged in the file list) gains nothing new from a rewrite.
-    if (!lock || (op === 'modify' && exists)) return undefined;
+    if (!lock) return undefined;
+    // A plain file already inside stays plain and flagged when edited in Tessera, and is not
+    // rewritten while its folder is locked. A new file is never plain.
+    if (op === 'modify' && exists) {
+      if (!this.isUnlocked(lock.id)) throw noPlain(lock);
+      return undefined;
+    }
     const twin = this.twinOf(lock, path);
     if (twin && op === 'create') return Promise.resolve(twin);
     if (!this.isUnlocked(lock.id)) throw noPlain(lock);
@@ -959,11 +1024,13 @@ export class EncryptionService {
    * Inside a locked lock nothing is created. With hidden names a subfolder exists only in the paths
    * inside the headers, so the request returns the lock folder and the notes made "in" it sit flat.
    */
-  private guardFolder(path: string): Promise<VaultEntry> | undefined {
+  private guardFolder(path: string, asked = path): Promise<VaultEntry> | undefined {
     const lock = this.folderLockAbove(joinPath(path, 'x'));
     if (!lock || lock.root === path) return undefined;
     if (!this.isUnlocked(lock.id)) throw noPlain(lock);
-    return this.hidden(lock) ? Promise.resolve(this.vault.get(lock.root)!) : undefined;
+    if (this.hidden(lock)) return Promise.resolve(this.vault.get(lock.root)!);
+    // Another spelling of a folder inside: make it under the lock folder's own spelling.
+    return path === asked ? undefined : this.vault.createFolder(path);
   }
 
   private guardRename(from: string, to: string): Promise<VaultEntry> | undefined {
@@ -1006,12 +1073,13 @@ export class EncryptionService {
 
   /** Renames under the guard's own permission, then brings the header's path up to date. */
   private async renameEncrypted(from: string, to: string, lock: LockInfo): Promise<VaultEntry> {
-    this.passing = true;
+    const key = `${from}\0${to}`;
+    this.passing.add(key);
     let e: VaultEntry;
     try {
       e = await this.vault.rename(from, to);
     } finally {
-      this.passing = false;
+      this.passing.delete(key);
     }
     this.known.delete(from);
     const h = this.headers.get(from);
