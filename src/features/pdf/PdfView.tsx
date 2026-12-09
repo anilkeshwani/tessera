@@ -28,6 +28,13 @@ export function PdfView(props: ViewProps & { app: App }) {
   const [right, setRight] = createSignal<null | 'annotations' | 'backlinks'>(null);
   const [findOpen, setFindOpen] = createSignal(false);
   const [pageInput, setPageInput] = createSignal('');
+  const [bannerClosed, setBannerClosed] = createSignal(false);
+  // The re-placement notice leaves by itself after a short read.
+  createEffect(on(() => ctl.reanchored() + ctl.unplaced(), (n) => {
+    if (!n) return;
+    const t = setTimeout(() => setBannerClosed(true), 10_000);
+    onCleanup(() => clearTimeout(t));
+  }, { defer: true }));
   let root!: HTMLDivElement;
   let scroller!: HTMLDivElement;
   let findInput: HTMLInputElement | undefined;
@@ -84,6 +91,7 @@ export function PdfView(props: ViewProps & { app: App }) {
       else reader.update();
       await ctl.store.loaded;
       ctl.startReanchor();
+      void ctl.reanchorAll();
       ctl.drawAllMarks();
       void ctl.loadEmbedded();
       if (ctl.store.annotations().length && !app.workspace.isMobile() && root.clientWidth > 900) setRight('annotations');
@@ -538,9 +546,14 @@ export function PdfView(props: ViewProps & { app: App }) {
           <Show when={findOpen()}>
             <FindBar ctl={ctl} ref={(el) => (findInput = el)} onClose={closeFind} />
           </Show>
-          <Show when={ctl.reanchored() > 0}>
+          <Show when={!bannerClosed() && (ctl.reanchored() > 0 || ctl.unplaced() > 0)}>
             <div class="pdf-banner" role="status">
-              This PDF changed since it was annotated. {ctl.reanchored()} {ctl.reanchored() === 1 ? 'annotation was' : 'annotations were'} placed again by their text.
+              <span>
+                This PDF changed since it was annotated.
+                <Show when={ctl.reanchored()}>{` ${ctl.reanchored()} ${ctl.reanchored() === 1 ? 'annotation was' : 'annotations were'} placed again by their text.`}</Show>
+                <Show when={ctl.unplaced()}>{` ${ctl.unplaced()} could not be found and ${ctl.unplaced() === 1 ? 'keeps its' : 'keep their'} old position.`}</Show>
+              </span>
+              <IconButton icon="x" label="Dismiss" onClick={() => setBannerClosed(true)} />
             </div>
           </Show>
           <Show when={ctl.popover()} keyed>
@@ -621,9 +634,12 @@ function placeAt(root: HTMLElement, at: { x: number; y: number; top: number }, e
   const h = el.offsetHeight || 44;
   let left = at.x - box.left - w / 2;
   left = Math.max(8, Math.min(box.width - w - 8, left));
-  let top = at.y - box.top + 8;
-  if (top + h > box.height - 8) top = at.top - box.top - h - 8;
-  return { left: `${left}px`, top: `${Math.max(8, top)}px` };
+  // Above the passage when it fits, so the lines being read stay in view; below it otherwise. Placed
+  // above, it is held by its bottom edge, so a note that grows extends away from the text.
+  const above = at.top - box.top - 8;
+  const below = box.bottom - at.y - 8;
+  if (above >= h || above >= below) return { left: `${left}px`, bottom: `${Math.max(8, box.height - above)}px` };
+  return { left: `${left}px`, top: `${at.y - box.top + 8}px` };
 }
 
 function usePlacement(root: HTMLElement, at: () => { x: number; y: number; top: number }) {

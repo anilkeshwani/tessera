@@ -7,7 +7,7 @@ import { findAll, foldText, locateQuote, mergeLineRects, nearbyPages, quoteAt, t
 import { rectContains, rectsForRange, unionRect } from './geometry';
 import { parsePdfSubpath, pdfWikilink, type PdfTarget } from './links';
 import { pct, PdfReader, type FitMode, type ScrollMode, type Tone } from './reader';
-import { newAnnotationId, type AnnotationColor, type AnnotationType, type PdfAnnotation, type Rect } from './sidecar';
+import { newAnnotationId, type AnnotationColor, type AnnotationType, type PdfAnnotation, type Rect, quoteLine } from './sidecar';
 import { AnnotationStore } from './store';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
@@ -109,6 +109,9 @@ export class PdfController {
   readonly embedded: Accessor<EmbeddedAnnotation[]>;
   private setEmbedded: (e: EmbeddedAnnotation[]) => void;
   readonly reanchored: Accessor<number>;
+  /** Annotations whose quote was not found in the new version of the file; they keep their old boxes. */
+  readonly unplaced: Accessor<number>;
+  private setUnplaced!: (n: number) => void;
   private setReanchored: (n: number) => void;
   findQuery = '';
   findCase = false;
@@ -136,7 +139,8 @@ export class PdfController {
     [this.findProgress, this.setFindProgress] = createSignal(1);
     [this.embedded, this.setEmbedded] = createSignal<EmbeddedAnnotation[]>([]);
     [this.reanchored, this.setReanchored] = createSignal(0);
-    this.store = new AnnotationStore(app, path, (msg) => app.ui.notice(msg, { kind: 'error' }));
+    [this.unplaced, this.setUnplaced] = createSignal(0);
+    this.store = new AnnotationStore(app, path, (msg) => app.ui.notice(msg, { kind: 'error' }), (msg) => app.ui.notice(msg));
   }
 
   attach(doc: PDFDocumentProxy, scroller: HTMLElement): PdfReader {
@@ -443,6 +447,15 @@ export class PdfController {
    * When the PDF's fingerprint differs from the one the annotations were made on, each annotation
    * with a quote is placed again by its text as its page renders.
    */
+  /** Places every annotation again after the file changed, page by page. */
+  async reanchorAll(): Promise<void> {
+    const pages = [...new Set(this.store.annotations().map((a) => a.page - 1))].sort((a, b) => a - b);
+    for (const i of pages) {
+      if (!this.reanchorPending) return;
+      await this.reanchorPage(i);
+    }
+  }
+
   startReanchor(): void {
     const fp = this.doc.fingerprints[0] ?? '';
     const known = this.store.sidecar().fingerprint;
@@ -456,18 +469,24 @@ export class PdfController {
     for (const a of this.annotationsOn(i)) {
       if (!a.quote || this.reanchorDone.has(a.id)) continue;
       this.reanchorDone.add(a.id);
+      // A new version of the file can keep the text at the same offsets and still move it on the
+      // page (a different page size or layout), so the rectangles are always measured again.
+      let placed = false;
       for (const p of nearbyPages(a.page, this.reader.numPages)) {
         const data = await this.reader.text(p - 1);
         const hit = locateQuote(data.text.text, a.quote, p === a.page ? a.chars : undefined);
         if (!hit) continue;
-        if (p === a.page && a.chars && hit.start === a.chars[0] && hit.end === a.chars[1]) break;
         const rects = await this.reader.rangeRects(p - 1, hit.start, hit.end);
-        if (rects.length) {
-          this.store.update(a.id, { page: p, chars: [hit.start, hit.end], rects });
+        if (!rects.length) continue;
+        placed = true;
+        const moved = p !== a.page || !a.chars || hit.start !== a.chars[0] || hit.end !== a.chars[1] || JSON.stringify(rects) !== JSON.stringify(a.rects);
+        if (moved) {
+          this.store.reanchor(a.id, { page: p, chars: [hit.start, hit.end], rects });
           this.setReanchored(this.reanchored() + 1);
         }
         break;
       }
+      if (!placed) this.setUnplaced(this.unplaced() + 1);
     }
     if (this.store.annotations().every((a) => !a.quote || this.reanchorDone.has(a.id))) {
       this.reanchorPending = false;
@@ -631,7 +650,7 @@ export class PdfController {
       }
       const back = this.linkTo({ page: a.page, annotation: a.id }, `p. ${a.page}`);
       if (a.type === 'area') out.push(pdfWikilink(linkPath(this.app, this.path), { page: a.page, rect: a.rects[0] }, { embed: true }), back, '');
-      else out.push(`> ${(a.quote?.exact ?? '').replace(/\s+/g, ' ').trim()} ${back}`, '');
+      else out.push(quoteLine(a.quote?.exact ?? '', back), '');
       if (a.note.trim()) out.push(a.note.trim(), '');
     }
     return out.join('\n').trimEnd() + '\n';

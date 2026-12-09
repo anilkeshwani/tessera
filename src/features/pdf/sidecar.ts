@@ -1,3 +1,4 @@
+import { escapePdfText } from './escape';
 import { pdfWikilink } from './links';
 
 /** The sidecar format is documented in docs/PDF.md; bump the version only for incompatible changes. */
@@ -70,6 +71,7 @@ const MARKER = /^<!-- tessera-annotation (\{.*\}) -->\s*$/;
 const TOMBSTONE = /^<!-- tessera-annotation-deleted (\{.*\}) -->\s*$/;
 const PAGE_HEADING = /^## Page \d+\s*$/;
 const OWNED_KEYS = /^(annotation-target|pdf-fingerprint|tessera-annotations)\s*:/;
+const ANNOTATION_ID = /^[\w-]{1,64}$/;
 const KNOWN = new Set(['id', 'type', 'color', 'page', 'rects', 'quote', 'chars', 'created', 'modified']);
 
 const isRect = (r: unknown): r is Rect => Array.isArray(r) && r.length === 4 && r.every((n) => typeof n === 'number' && Number.isFinite(n));
@@ -77,7 +79,8 @@ const isRect = (r: unknown): r is Rect => Array.isArray(r) && r.length === 4 && 
 function toAnnotation(data: unknown, note: string): PdfAnnotation | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
-  if (typeof d.id !== 'string' || !d.id) return null;
+  // The id goes into link subpaths, so it must be one the link parser reads back unchanged.
+  if (typeof d.id !== 'string' || !ANNOTATION_ID.test(d.id)) return null;
   const page = Number(d.page);
   if (!Number.isInteger(page) || page < 1) return null;
   const rects = Array.isArray(d.rects) ? d.rects.filter(isRect).map((r) => [...r] as Rect) : [];
@@ -152,6 +155,12 @@ export function parseSidecar(text: string): Sidecar {
   }
   out.frontmatterExtra = dropOwnedContinuations(fm);
 
+  // A note that merely shares the name keeps its whole body, verbatim, ahead of any annotations.
+  if (!isSidecarText(text)) {
+    out.preamble = body.replace(/^\n+|\s+$/g, '');
+    return out;
+  }
+
   const lines = body.split('\n');
   const preamble: string[] = [];
   let i = 0;
@@ -173,17 +182,24 @@ export function parseSidecar(text: string): Sidecar {
     }
     const marker = MARKER.exec(line);
     if (!marker) {
-      // Page headings and blank lines between blocks are regenerated.
-      if (!PAGE_HEADING.test(line) && line.trim()) out.unparsed.push(line);
-      i++;
+      // Page headings are regenerated. Anything else between blocks is kept as written.
+      if (PAGE_HEADING.test(line)) {
+        i++;
+        continue;
+      }
+      const chunk: string[] = [];
+      while (i < lines.length && !MARKER.test(lines[i]) && !TOMBSTONE.test(lines[i]) && !PAGE_HEADING.test(lines[i])) chunk.push(lines[i++]);
+      const kept = chunk.join('\n').replace(/^\n+|\s+$/g, '');
+      if (kept.trim()) out.unparsed.push(kept);
       continue;
     }
     const block: string[] = [];
     i++;
     while (i < lines.length && !MARKER.test(lines[i]) && !TOMBSTONE.test(lines[i]) && !PAGE_HEADING.test(lines[i])) block.push(lines[i++]);
-    // Generated lines run to the first blank line; the note follows.
-    const blank = block.findIndex((l) => !l.trim());
-    const note = blank < 0 ? '' : block.slice(blank + 1).join('\n').trim();
+    // Only lines in the forms Tessera writes are generated; everything after them is the note.
+    let g = 0;
+    while (g < block.length && isGeneratedLine(block[g])) g++;
+    const note = block.slice(g).join('\n').replace(/^\n+|\s+$/g, '').trim();
     let data: unknown = null;
     try {
       data = JSON.parse(marker[1]);
@@ -195,6 +211,22 @@ export function parseSidecar(text: string): Sidecar {
     else out.unparsed.push([line, ...block].join('\n').trim());
   }
   return out;
+}
+
+/** True for text Tessera wrote: the format key in frontmatter, or an annotation or tombstone line. */
+export function isSidecarText(text: string): boolean {
+  const { fm, body } = splitFrontmatter(text.replace(/\r\n/g, '\n'));
+  if (fm.some((l) => /^tessera-annotations\s*:/.test(l))) return true;
+  return body.split('\n').some((l) => MARKER.test(l) || TOMBSTONE.test(l));
+}
+
+/** The quote line, the area embed and the back link that `generatedLines` writes. */
+function isGeneratedLine(line: string): boolean {
+  const l = line.trim();
+  if (!l) return false;
+  if (/^> .*\[\[[^\]]*#[^\]]*annotation=[\w-]+(\|[^\]]*)?\]\]$/.test(l)) return true;
+  if (/^!\[\[[^\]]*#[^\]]*rect=[^\]]*\]\]$/.test(l)) return true;
+  return /^\[\[[^\]]*#[^\]]*annotation=[\w-]+(\|[^\]]*)?\]\]$/.test(l);
 }
 
 /** Frontmatter lines Tessera does not own. Indented lines under an owned key belong to that key. */
@@ -228,8 +260,6 @@ export function sortAnnotations(list: PdfAnnotation[]): PdfAnnotation[] {
   return [...list].sort(byPosition);
 }
 
-const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
 /** The visible lines under an annotation's data line. Rewritten on every save. */
 export function generatedLines(pdfPath: string, a: PdfAnnotation): string[] {
   const link = pdfWikilink(pdfPath, { page: a.page, annotation: a.id }, { alias: `p. ${a.page}` });
@@ -238,9 +268,12 @@ export function generatedLines(pdfPath: string, a: PdfAnnotation): string[] {
     if (!r) return [link];
     return [pdfWikilink(pdfPath, { page: a.page, rect: r }, { embed: true }), link];
   }
-  // A quote that starts like Markdown structure would render as a heading or list inside the quote.
-  const text = oneLine(a.quote?.exact ?? '').replace(/[[\]]/g, (c) => `\\${c}`).replace(/^([#>+*-]|\d+\.)/, '\\$1');
-  return [`> ${text} ${link}`];
+  return [quoteLine(a.quote?.exact ?? '', link)];
+}
+
+/** A quote from the PDF with its back link. The quote is untrusted text, so it is escaped. */
+export function quoteLine(exact: string, link: string): string {
+  return `> ${escapePdfText(exact)} ${link}`;
 }
 
 const yamlString = (s: string): string => JSON.stringify(s);

@@ -153,7 +153,7 @@ describe('PDF annotation sidecar', () => {
     const a = ann('a1', { quote: { exact: '# a --> b [[x]]', prefix: '', suffix: '' } });
     const text = serializeSidecar(PDF, upsertAnnotation(emptySidecar(), a));
     expect(text.split('\n').filter((l) => l.startsWith('<!--')).every((l) => l.endsWith(' -->') && !l.slice(0, -4).includes('-->'))).toBe(true);
-    expect(text).toContain('> \\# a --> b \\[\\[x\\]\\]');
+    expect(text).toContain('> \\# a --&gt; b \\[\\[x\\]\\]');
     expect(parseSidecar(text).annotations[0].quote!.exact).toBe('# a --> b [[x]]');
   });
 

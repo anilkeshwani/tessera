@@ -1,6 +1,6 @@
 import { batch, createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
-import { deleteAnnotation, emptySidecar, mergeSidecars, parseSidecar, serializeSidecar, sidecarPathFor, upsertAnnotation, type PdfAnnotation, type Sidecar } from './sidecar';
+import { deleteAnnotation, emptySidecar, isSidecarText, mergeSidecars, parseSidecar, serializeSidecar, sidecarPathFor, upsertAnnotation, type PdfAnnotation, type Sidecar } from './sidecar';
 
 const SAVE_DELAY_MS = 400;
 const MAX_UNDO = 200;
@@ -24,6 +24,31 @@ export function findSidecar(app: App, pdfPath: string): string {
     // The index may not be ready; the conventional name is the answer then.
   }
   return conventional;
+}
+
+/**
+ * The sidecar to read and write. A note that only shares the conventional name (no format key, no
+ * annotation lines) is left alone, and the annotations go to "X.annotations 2.md" and so on.
+ * `skipped` names the note that was passed over, for a notice.
+ */
+export async function resolveSidecar(app: App, pdfPath: string): Promise<{ path: string; skipped?: string }> {
+  const first = findSidecar(app, pdfPath);
+  if (first !== sidecarPathFor(pdfPath)) return { path: first };
+  const stem = first.slice(0, -'.md'.length);
+  let skipped: string | undefined;
+  for (let n = 1; n < 50; n++) {
+    const path = n === 1 ? first : `${stem} ${n}.md`;
+    if (!app.vault.exists(path)) return { path, skipped };
+    let text = '';
+    try {
+      text = await app.vault.read(path);
+    } catch {
+      continue;
+    }
+    if (isSidecarText(text)) return { path, skipped };
+    skipped ??= path;
+  }
+  return { path: first, skipped };
 }
 
 /**
@@ -51,7 +76,12 @@ export class AnnotationStore {
   private offs: (() => void)[] = [];
   private disposed = false;
 
-  constructor(private app: App, public pdfPath: string, private onError: (msg: string) => void = () => {}) {
+  constructor(
+    private app: App,
+    public pdfPath: string,
+    private onError: (msg: string) => void = () => {},
+    private onNotice: (msg: string) => void = () => {},
+  ) {
     [this.sidecar, this.set] = createSignal<Sidecar>(emptySidecar());
     [this.canUndo, this.setCanUndo] = createSignal(false);
     [this.canRedo, this.setCanRedo] = createSignal(false);
@@ -80,6 +110,9 @@ export class AnnotationStore {
   }
 
   private async read(): Promise<void> {
+    const found = await resolveSidecar(this.app, this.pdfPath);
+    this.path = found.path;
+    if (found.skipped) this.onNotice(`"${found.skipped}" is not a Tessera annotations file, so annotations are saved in "${found.path}".`);
     if (!this.app.vault.exists(this.path)) return;
     try {
       const text = await this.app.vault.read(this.path);
@@ -137,6 +170,17 @@ export class AnnotationStore {
     const next = { ...cur, ...patch, modified: new Date().toISOString() };
     if (same(cur, { ...next, modified: cur.modified })) return;
     this.change((s) => upsertAnnotation(s, next));
+  }
+
+  /**
+   * Moves an annotation to where its text now is, after the PDF changed. It is saved and merges
+   * like any edit but is not an undo step: undo would put the mark back in the wrong place.
+   */
+  reanchor(id: string, patch: Pick<PdfAnnotation, 'page' | 'chars' | 'rects'>): void {
+    const cur = this.get(id);
+    if (!cur) return;
+    this.set(upsertAnnotation(this.sidecar(), { ...cur, ...patch, modified: new Date().toISOString() }));
+    this.schedule();
   }
 
   remove(id: string): void {
