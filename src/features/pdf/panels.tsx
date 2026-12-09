@@ -3,6 +3,7 @@ import { stem } from '@/core/path';
 import { Icon } from '@/ui/Icon';
 import { IconButton, VirtualList, type VirtualListHandle } from '@/ui/primitives';
 import { parsePdfSubpath } from './links';
+import { capScale } from './reader';
 import { CSS_UNITS } from './reader';
 import { COLORS, type AnnotationColor, type PdfAnnotation } from './sidecar';
 import type { PdfController } from './controller';
@@ -93,7 +94,7 @@ function Thumb(props: { ctl: PdfController; index: number; height: number; cache
       try {
         const page = await ctl.reader.page(props.index);
         const base = page.getViewport({ scale: 1, rotation: (page.rotate + ctl.reader.rotation) % 360 });
-        const scale = ((THUMB_W / base.width) * (window.devicePixelRatio || 1));
+        const scale = capScale(base.width, base.height, (THUMB_W / base.width) * (window.devicePixelRatio || 1));
         const vp = page.getViewport({ scale, rotation: (page.rotate + ctl.reader.rotation) % 360 });
         const canvas = document.createElement('canvas');
         canvas.width = Math.floor(vp.width);

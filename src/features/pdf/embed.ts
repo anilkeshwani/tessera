@@ -4,9 +4,9 @@ import { basename } from '@/core/path';
 import { describeError, openPdf } from './engine';
 import { unionRect } from './geometry';
 import { formatPdfSubpath, parsePdfSubpath, type PdfTarget } from './links';
-import { vpRect } from './reader';
-import { parseSidecar, type PdfAnnotation, type Rect } from './sidecar';
-import { findSidecar } from './store';
+import { capScale, vpRect } from './reader';
+import { parseSidecar, type PdfAnnotation } from './sidecar';
+import { resolveSidecar } from './store';
 import './pdf.css';
 
 interface CachedDoc {
@@ -45,7 +45,7 @@ function releaseDoc(c: CachedDoc): void {
 }
 
 async function annotationFor(app: App, pdfPath: string, id: string): Promise<PdfAnnotation | null> {
-  const side = findSidecar(app, pdfPath);
+  const { path: side } = await resolveSidecar(app, pdfPath);
   if (!app.vault.exists(side)) return null;
   return parseSidecar(await app.vault.read(side)).annotations.find((a) => a.id === id) ?? null;
 }
@@ -97,29 +97,23 @@ export function renderPdfEmbed(app: App, host: HTMLElement, path: string, subpat
       const width = Math.max(200, Math.min(900, host.clientWidth || 600));
       const dpr = window.devicePixelRatio || 1;
       const base = page.getViewport({ scale: 1 });
-      const crop: Rect | null = t.rect ?? null;
-      const cropBox = crop ? vpRect(base, crop) : null;
-      const cw = cropBox ? Math.abs(cropBox[2] - cropBox[0]) + PAD * 2 : base.width;
-      const scale = (width / cw) * dpr;
-      const vp = page.getViewport({ scale });
-      const full = doc.createElement('canvas');
-      full.width = Math.floor(vp.width);
-      full.height = Math.floor(vp.height);
-      await page.render({ canvas: full, viewport: vp }).promise;
-      if (disposed) return void (full.width = full.height = 0);
-      if (cropBox) {
-        const [x1, y1, x2, y2] = vpRect(vp, crop!);
-        const sx = Math.max(0, Math.min(x1, x2) - PAD * (scale / 1));
-        const sy = Math.max(0, Math.min(y1, y2) - PAD * (scale / 1));
-        const sw = Math.min(full.width - sx, Math.abs(x2 - x1) + PAD * 2 * scale);
-        const sh = Math.min(full.height - sy, Math.abs(y2 - y1) + PAD * 2 * scale);
-        const out = doc.createElement('canvas');
-        out.width = Math.max(1, Math.floor(sw));
-        out.height = Math.max(1, Math.floor(sh));
-        out.getContext('2d')!.drawImage(full, sx, sy, sw, sh, 0, 0, out.width, out.height);
-        full.width = full.height = 0;
-        canvas = out;
-      } else canvas = full;
+      // The box to draw, in scale-1 viewport pixels: the page, or the area with a margin, clipped to the page.
+      let box = { x: 0, y: 0, w: base.width, h: base.height };
+      if (t.rect) {
+        const [x1, y1, x2, y2] = vpRect(base, t.rect);
+        const x = Math.max(0, Math.min(x1, x2) - PAD);
+        const y = Math.max(0, Math.min(y1, y2) - PAD);
+        box = { x, y, w: Math.max(1, Math.min(base.width, Math.max(x1, x2) + PAD) - x), h: Math.max(1, Math.min(base.height, Math.max(y1, y2) + PAD) - y) };
+      }
+      // Only the box is rendered, at the embed's width, within the reader's canvas limits.
+      const scale = capScale(box.w, box.h, (width / box.w) * dpr);
+      const vp = page.getViewport({ scale, offsetX: -box.x * scale, offsetY: -box.y * scale });
+      const out = doc.createElement('canvas');
+      out.width = Math.max(1, Math.floor(box.w * scale));
+      out.height = Math.max(1, Math.floor(box.h * scale));
+      await page.render({ canvas: out, viewport: vp }).promise;
+      if (disposed) return void (out.width = out.height = 0);
+      canvas = out;
       canvas.style.maxWidth = `${width}px`;
       frame.replaceChildren(canvas);
       const name = basename(path);

@@ -14,7 +14,15 @@ const MAX_ZOOM = 6;
 /** Canvas pixels kept for pages that left the screen, about 100 MB of bitmaps. */
 const CACHE_PIXELS = 26_000_000;
 /** Largest canvas one page gets; beyond this a zoomed page renders at lower density. */
-const MAX_CANVAS_PIXELS = 16_000_000;
+export const MAX_CANVAS_PIXELS = 16_000_000;
+/** Longest canvas side. Browsers refuse larger canvases (Safari's limit is the strictest). */
+export const MAX_CANVAS_SIDE = 8192;
+
+/** `scale` lowered until a `w` by `h` box (at scale 1) fits both canvas limits. */
+export function capScale(w: number, h: number, scale: number): number {
+  if (!(w > 0 && h > 0)) return scale;
+  return Math.min(scale, MAX_CANVAS_SIDE / w, MAX_CANVAS_SIDE / h, Math.sqrt(MAX_CANVAS_PIXELS / (w * h)));
+}
 const MAX_RENDERS = 2;
 
 export type FitMode = 'width' | 'page' | null;
@@ -519,8 +527,7 @@ export class PdfReader {
       if (this.destroyed || !this.views.has(v.index)) return;
       const dpr = window.devicePixelRatio || 1;
       const base = page.getViewport({ scale: this.zoom * CSS_UNITS, rotation: (page.rotate + this.rotation) % 360 });
-      let density = dpr;
-      if (base.width * base.height * density * density > MAX_CANVAS_PIXELS) density = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
+      const density = capScale(base.width, base.height, dpr);
       const vp = page.getViewport({ scale: this.zoom * CSS_UNITS * density, rotation: (page.rotate + this.rotation) % 360 });
       const canvas = document.createElement('canvas');
       canvas.className = 'pdf-canvas';
