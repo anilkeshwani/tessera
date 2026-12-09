@@ -1,4 +1,5 @@
 import { batch, createSignal, type Accessor } from 'solid-js';
+import { pageLine } from './searchFeed';
 import type { App } from '@/core/app';
 import { basename, stem } from '@/core/path';
 import type { Leaf } from '@/ui/api';
@@ -74,6 +75,11 @@ export function linkPath(app: App, path: string): string {
 }
 
 /** One open PDF tab: the reader, its annotations and the reading state the UI shows. */
+interface Position {
+  page: number;
+  offset: number;
+}
+
 export class PdfController {
   reader!: PdfReader;
   store: AnnotationStore;
@@ -190,7 +196,7 @@ export class PdfController {
   // Position
 
   private posTimer: ReturnType<typeof setTimeout> | undefined;
-  private lastPatched: { page: number; offset: number } | null = null;
+  private lastPatched: Position | null = null;
 
   private savePositionSoon(): void {
     clearTimeout(this.posTimer);
@@ -260,15 +266,43 @@ export class PdfController {
   }
 
   /** Jumps within the document as a history step, so the tab's back button returns here. */
+  /** Jumps to a page and records where the reader was, for back and forward within the document. */
   navigate(page: number, topPt?: number): void {
-    this.savePosition();
-    const vs = this.leaf.viewState();
     let offset = 0;
     const vp = this.reader.viewport(page);
     if (topPt !== undefined && vp) offset = Math.max(0, Math.min(1, (vp.convertToViewportPoint(0, topPt)[1] as number) / vp.height));
-    this.lastPatched = { page: page + 1, offset };
-    this.leaf.setViewState({ ...vs, state: { ...(vs.state ?? {}), page: page + 1, offset, subpath: undefined, select: undefined } });
-    this.reader.restoreScroll(page + 1, offset);
+    this.pushJump();
+    this.jumpTo({ page: page + 1, offset });
+  }
+
+  // The leaf's own history only records file changes, so jumps inside one PDF keep a stack here.
+  readonly jumps = createSignal<{ back: Position[]; forward: Position[] }>({ back: [], forward: [] });
+
+  private pushJump(): void {
+    const [get, set] = this.jumps;
+    set({ back: [...get().back, this.reader.scrollState()].slice(-100), forward: [] });
+  }
+
+  private jumpTo(p: Position): void {
+    this.lastPatched = p;
+    this.leaf.patchState({ page: p.page, offset: p.offset, subpath: undefined, select: undefined });
+    this.reader.restoreScroll(p.page, p.offset);
+  }
+
+  canJump(dir: -1 | 1): boolean {
+    const j = this.jumps[0]();
+    return (dir < 0 ? j.back : j.forward).length > 0;
+  }
+
+  jump(dir: -1 | 1): void {
+    const [get, set] = this.jumps;
+    const j = get();
+    const from = dir < 0 ? j.back : j.forward;
+    if (!from.length) return;
+    const target = from[from.length - 1];
+    const here = this.reader.scrollState();
+    set(dir < 0 ? { back: j.back.slice(0, -1), forward: [...j.forward, here] } : { back: [...j.back, here], forward: j.forward.slice(0, -1) });
+    this.jumpTo(target);
   }
 
   linkTo(t: PdfTarget, alias?: string): string {
@@ -652,10 +686,6 @@ export class PdfController {
 }
 
 /** A page's text on one line, as it enters the vault search index. */
-export function pageLine(text: string): string {
-  return text.replace(/-\n(?=\p{L})/gu, '').replace(/\s+/g, ' ').trim();
-}
-
 /** Rectangles of a range on a page whose text is already loaded, for redraws inside a frame. */
 function rectsSync(r: PdfReader, page: number, start: number, end: number): Rect[] {
   const data = r.textNow(page);

@@ -108,6 +108,8 @@ export class PdfReader {
     scroller.append(this.spacer);
     scroller.addEventListener('scroll', this.onScroll, { passive: true });
     this.resizeObs = new ResizeObserver(() => {
+      // The observer's first call can land before `init` has measured page 1.
+      if (!this.info.length || this.destroyed) return;
       if (this.fit) this.applyFit();
       else this.schedule();
     });
@@ -262,6 +264,7 @@ export class PdfReader {
   }
 
   private relayoutKeepingPosition(): void {
+    if (!this.info.length) return;
     const a = this.anchor();
     this.layout();
     this.restoreAnchor(a);

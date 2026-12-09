@@ -246,6 +246,11 @@
   pointer-events: none;
 }
 
+/* Links sit above the text layer so a click on one follows it. */
+.pdf-links {
+  z-index: 2;
+}
+
 .pdf-mark {
   position: absolute;
   --c: var(--color-yellow);

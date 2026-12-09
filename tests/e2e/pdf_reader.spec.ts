@@ -1,7 +1,27 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
-import { openGuide, PDF_PATH, selectPhrase, waitForPages } from './pdf_support';
+import { boot } from './skin_acceptance_support';
+import { openGuide, PDF_PATH, selectPhrase, waitForPages, writePdf } from './pdf_support';
+import { makeSyntheticPdf, truncatePdf } from '../../src/features/pdf/synthetic';
 
 const SHOTS = process.env.PDF_SHOTS;
+const SIDECAR = 'Fieldwork/Field guide.annotations.md';
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+const pageNo = (page: Page) => page.locator('.pdf-page-input').inputValue();
+const readSidecar = (page: Page) => page.evaluate((p) => (window.__tessera!.vault.exists(p) ? window.__tessera!.vault.read(p) : ''), SIDECAR);
+const bytesHash = (page: Page, path: string) =>
+  page.evaluate(async (p) => {
+    const b = await window.__tessera!.vault.readBinary(p);
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
+    return Array.from(d, (x) => x.toString(16).padStart(2, '0')).join('');
+  }, path);
+
+async function highlight(page: Page, n: number, phrase: string, key = 'h') {
+  await selectPhrase(page, n, phrase);
+  await expect(page.locator('.pdf-sel-pop')).toBeVisible();
+  await page.keyboard.press(key);
+}
 
 test('opens a PDF in the reader with selectable text and no network requests', async ({ app: page }) => {
   const external: string[] = [];
@@ -16,17 +36,164 @@ test('opens a PDF in the reader with selectable text and no network requests', a
   expect(external).toEqual([]);
 });
 
-test('highlights a selection with a key and saves it to the sidecar', async ({ app: page }) => {
+test('highlights with a key, saves a sidecar and never changes the PDF bytes', async ({ app: page }) => {
   await openGuide(page);
-  await selectPhrase(page, 1, 'Tessera reads this synthetic document.');
-  await expect(page.locator('.pdf-sel-pop')).toBeVisible();
-  await page.keyboard.press('h');
+  const before = await bytesHash(page, PDF_PATH);
+  await highlight(page, 1, 'Tessera reads this synthetic document.');
   await expect(page.locator('.pdf-page[data-page="1"] .pdf-mark.is-highlight').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__tessera!.vault.exists('Fieldwork/Field guide.annotations.md')), { timeout: 5000 }).toBe(true);
-  const sidecar = await page.evaluate(() => window.__tessera!.vault.read('Fieldwork/Field guide.annotations.md'));
-  expect(sidecar).toContain('> Tessera reads this synthetic document.');
-  expect(sidecar).toContain(`[[Fieldwork/Field guide.pdf#page=1&annotation=`);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/smoke-highlight.png` });
-  void PDF_PATH;
-  void waitForPages;
+  await expect.poll(() => readSidecar(page), { timeout: 5000 }).toContain('> Tessera reads this synthetic document.');
+  const sidecar = await readSidecar(page);
+  expect(sidecar).toContain('annotation-target: "[[Fieldwork/Field guide.pdf]]"');
+  expect(sidecar).toContain('[[Fieldwork/Field guide.pdf#page=1&annotation=');
+  expect(await bytesHash(page, PDF_PATH)).toBe(before);
+});
+
+test('finds text across pages with a count, next and previous', async ({ app: page }) => {
+  await openGuide(page);
+  await page.locator('.pdf-scroll').focus();
+  await page.keyboard.press(`${MOD}+f`);
+  const input = page.locator('.pdf-find-input');
+  await expect(input).toBeFocused();
+  await input.fill('marker');
+  await expect(page.locator('.pdf-find-count')).toHaveText('1 of 12', { timeout: 10_000 });
+  await expect(page.locator('.pdf-find-mark.is-current')).toHaveCount(1);
+  await input.press('Enter');
+  await expect(page.locator('.pdf-find-count')).toHaveText('2 of 12');
+  await expect.poll(() => pageNo(page)).toBe('2');
+  await input.press('Shift+Enter');
+  await expect(page.locator('.pdf-find-count')).toHaveText('1 of 12');
+  await input.fill('no such phrase');
+  await expect(page.locator('.pdf-find-count')).toHaveText('No matches');
+  await input.press('Escape');
+  await expect(page.locator('.pdf-findbar')).toHaveCount(0);
+});
+
+test('edits annotations from the sidebar: note, recolor, delete and undo', async ({ app: page }) => {
+  await openGuide(page);
+  await highlight(page, 1, 'Tessera reads this synthetic document.');
+  await page.getByRole('button', { name: 'Annotations', exact: true }).click();
+  const row = page.locator('.pdf-ann-row:not(.is-readonly)').first();
+  await expect(row).toContainText('Tessera reads this synthetic document.');
+  // The highlight already in the PDF is listed read-only.
+  await expect(page.locator('.pdf-ann-group.is-embedded')).toContainText('Check this against the 2025 survey.');
+  await row.click();
+  const pop = page.locator('.pdf-ann-pop');
+  await expect(pop).toBeVisible();
+  await pop.locator('.pdf-pop-note').fill('Compare with the tide tables.');
+  await expect.poll(() => readSidecar(page), { timeout: 5000 }).toContain('Compare with the tide tables.');
+  await pop.getByRole('radio', { name: /Blue/ }).click();
+  await expect.poll(() => readSidecar(page)).toContain('"color":"blue"');
+  await expect(row).toHaveClass(/c-blue/);
+  await pop.getByRole('button', { name: 'Delete (Delete)' }).click();
+  await expect(page.locator('.pdf-ann-row:not(.is-readonly)')).toHaveCount(0);
+  await expect.poll(() => readSidecar(page)).toContain('tessera-annotation-deleted');
+  await page.locator('.pdf-scroll').focus();
+  await page.keyboard.press(`${MOD}+z`);
+  await expect(page.locator('.pdf-ann-row:not(.is-readonly)')).toHaveCount(1);
+  await expect.poll(() => readSidecar(page)).toContain('Compare with the tide tables.');
+});
+
+test('follows note links, internal PDF links and back, and hands web links to the browser', async ({ app: page }) => {
+  await openGuide(page);
+  await page.evaluate(() => {
+    (window as unknown as { __opened: string[] }).__opened = [];
+    window.open = ((url: string) => void (window as unknown as { __opened: string[] }).__opened.push(url)) as unknown as typeof window.open;
+  });
+  // The first link on page 1 points at page 5.
+  const link = page.locator('.pdf-page[data-page="1"] .pdf-link').first();
+  await expect(link).toBeAttached();
+  await link.click();
+  await expect.poll(() => pageNo(page)).toBe('5');
+  await page.evaluate(() => window.__tessera!.commands.execute('app:go-back'));
+  await expect.poll(() => pageNo(page)).toBe('1');
+  await page.locator('.pdf-page[data-page="1"] .pdf-link').nth(1).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://example.com/field-guide']);
+  // A wikilink with a page target opens the reader at that page.
+  await page.evaluate(() => window.__tessera!.workspace.openLink('Fieldwork/Field guide.pdf#page=9', ''));
+  await expect.poll(() => pageNo(page)).toBe('9');
+});
+
+test('opens the outline and thumbnails and jumps to a page', async ({ app: page }) => {
+  await openGuide(page);
+  await page.getByRole('button', { name: 'Pages and outline' }).click();
+  await expect(page.locator('.pdf-thumb').first()).toBeVisible();
+  await expect(page.locator('.pdf-thumb.is-current')).toHaveAttribute('aria-label', 'Page 1');
+  await page.locator('.pdf-thumb[aria-label="Page 3"]').click();
+  await expect.poll(() => pageNo(page)).toBe('3');
+  await page.getByRole('tab', { name: 'Contents' }).click();
+  await page.locator('.pdf-outline-title', { hasText: 'Results' }).click();
+  await expect.poll(() => pageNo(page)).toBe('7');
+  await page.locator('.pdf-page-input').fill('11');
+  await page.locator('.pdf-page-input').press('Enter');
+  await expect.poll(() => pageNo(page)).toBe('11');
+});
+
+test('extracts highlights to a note with links back and lists it as a linked note', async ({ app: page }) => {
+  await openGuide(page);
+  await highlight(page, 1, 'Tessera reads this synthetic document.');
+  await expect.poll(() => readSidecar(page)).toContain('Tessera reads');
+  await page.evaluate(() => window.__tessera!.commands.execute('pdf:extract-highlights'));
+  const note = 'Fieldwork/Field guide highlights.md';
+  await expect.poll(() => page.evaluate((p) => window.__tessera!.vault.exists(p), note), { timeout: 5000 }).toBe(true);
+  const text = await page.evaluate((p) => window.__tessera!.vault.read(p), note);
+  expect(text).toContain('Tessera reads this synthetic document.');
+  expect(text).toMatch(/\[\[(Fieldwork\/)?Field guide\.pdf#page=1&annotation=[\w-]+\|p\. 1\]\]/);
+  // Back in the PDF, the linked-notes tab shows the new note.
+  await page.evaluate((p) => window.__tessera!.workspace.openFile(p), PDF_PATH);
+  await waitForPages(page);
+  await page.getByRole('button', { name: 'Annotations', exact: true }).click();
+  await page.getByRole('tab', { name: /Linked notes/ }).click();
+  await expect(page.locator('.pdf-bl-note', { hasText: 'Field guide highlights' })).toBeVisible({ timeout: 5000 });
+});
+
+test('embeds a page and an annotation in a note', async ({ app: page }) => {
+  await openGuide(page);
+  await highlight(page, 1, 'Tessera reads this synthetic document.');
+  await expect.poll(() => readSidecar(page)).toContain('annotation=');
+  const id = (await readSidecar(page)).match(/annotation=([\w-]+)/)![1];
+  await page.evaluate(async (ann) => {
+    const app = window.__tessera!;
+    await app.vault.create('Fieldwork/Embeds.md', `# Embeds\n\n![[Field guide.pdf#page=2]]\n\n![[Field guide.pdf#page=1&annotation=${ann}]]\n`);
+    await app.workspace.openFile('Fieldwork/Embeds.md', { state: { mode: 'reading' } });
+  }, id);
+  await expect(page.locator('.pdf-embed canvas')).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.locator('.pdf-embed-caption', { hasText: 'page 2 of 12' })).toBeVisible();
+  await expect(page.locator('.pdf-embed-quote')).toContainText('Tessera reads this synthetic document.');
+});
+
+test('remembers the reading position per file', async ({ app: page }) => {
+  await openGuide(page);
+  await page.locator('.pdf-page-input').fill('8');
+  await page.locator('.pdf-page-input').press('Enter');
+  await expect.poll(() => pageNo(page)).toBe('8');
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Fieldwork/Glass basin field journal.md'));
+  await page.evaluate((p) => window.__tessera!.workspace.openFile(p), PDF_PATH);
+  await waitForPages(page);
+  await expect.poll(() => pageNo(page)).toBe('8');
+});
+
+test('explains encrypted and damaged files instead of failing', async ({ app: page }) => {
+  await boot(page, 'light');
+  await writePdf(page, 'Fieldwork/Locked.pdf', { pages: 2, userPassword: 'tide' });
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Fieldwork/Locked.pdf'));
+  await expect(page.locator('.pdf-error')).toContainText('protected with a password');
+  const broken = Buffer.from(truncatePdf(makeSyntheticPdf({ pages: 3 }), 0.3)).toString('base64');
+  await page.evaluate(async (b64) => {
+    const app = window.__tessera!;
+    await app.vault.create('Fieldwork/Broken.pdf', Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    await app.workspace.openFile('Fieldwork/Broken.pdf');
+  }, broken);
+  await expect(page.locator('.pdf-error')).toContainText(/damaged|could not/i);
+});
+
+test('adds PDF text to vault search when the setting is on', async ({ app: page }) => {
+  await openGuide(page);
+  const hits = () => page.evaluate(async () => (await window.__tessera!.search.search('"Tessera reads this synthetic"')).map((r) => r.path));
+  expect(await hits()).not.toContain(PDF_PATH);
+  await page.evaluate(() => window.__tessera!.commands.execute('pdf:toggle-vault-search'));
+  await expect.poll(hits, { timeout: 15_000 }).toContain(PDF_PATH);
+  const line = await page.evaluate(async (p) => (await window.__tessera!.search.search('"page 4 marker"')).find((r) => r.path === p)?.matches[0]?.line, PDF_PATH);
+  expect(line).toBe(3);
+  await page.evaluate(() => window.__tessera!.commands.execute('pdf:toggle-vault-search'));
+  await expect.poll(hits, { timeout: 5000 }).not.toContain(PDF_PATH);
 });
