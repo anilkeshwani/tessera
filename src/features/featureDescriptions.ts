@@ -1,8 +1,9 @@
 /**
- * Settings text for the lazy features, kept out of the startup chunk. Only the Features settings
- * tab reads it; `tests/unit/lazy_features_manifest.test.ts` checks each entry against the real feature.
+ * Settings text for the features that can be turned off, kept out of the startup chunk. Only the
+ * Features settings tab reads it. The lazy features also carry the text on the real feature, and
+ * `tests/unit/lazy_features_manifest.test.ts` keeps the two equal.
  */
-export const LAZY_FEATURE_DESCRIPTIONS: Record<string, string> = {
+export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   home: 'Open recent notes and bookmarks.',
   attachments: 'Find unused and missing attachments.',
   search: 'Search the vault with operators, regular expressions and property filters.',
@@ -31,4 +32,6 @@ export const LAZY_FEATURE_DESCRIPTIONS: Record<string, string> = {
   'import-export': 'Imports a folder of Markdown files, converts link styles, and exports the vault as a ZIP or a note as HTML.',
   plugins: 'Loads plugins from the vault. Off until the user enables plugins.',
   'obsidian-import': 'Imports documented settings from the .obsidian folder, once.',
+  graph: 'Shows notes and the links between them as an interactive graph, globally or around the active note.',
+  uri: 'Handles tessera:// and obsidian:// links that open, create or search notes, and copies links to notes.',
 };

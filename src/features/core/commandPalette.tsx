@@ -93,7 +93,6 @@ export const openCommandPalette = (app: App): void => openPaletteScope(app, 'com
 export const commandPaletteFeature: Feature = {
   id: 'command-palette',
   name: 'Command palette',
-  description: 'Run any command from the keyboard.',
   core: true,
   setup(app) {
     const offs = [

@@ -6,7 +6,6 @@ export const openQuickSwitcher = (app: App): void => openPaletteScope(app, 'note
 export const quickSwitcherFeature: Feature = {
   id: 'switcher',
   name: 'Quick switcher',
-  description: 'Jump to any note by name or alias, or create one.',
   core: true,
   setup(app) {
     const offs = [

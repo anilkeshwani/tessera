@@ -32,7 +32,8 @@ export interface App {
 export interface Feature {
   id: string;
   name: string;
-  description: string;
+  /** Features that can be turned off get their Features settings text from `src/features/featureDescriptions.ts`. */
+  description?: string;
   /** Core features cannot be turned off. */
   core?: boolean;
   defaultOn?: boolean;

@@ -8,8 +8,8 @@ import { SettingRow, Toggle } from '@/ui/primitives/controls';
 export default function FeaturesTab(props: { app: App }) {
   const app = props.app;
   const [features] = createResource(async () => {
-    const [{ FEATURES }, { LAZY_FEATURE_DESCRIPTIONS }] = await Promise.all([import('@/features'), import('@/features/lazyFeatureDescriptions')]);
-    return FEATURES.filter((f) => !f.core).map((f) => ({ ...f, description: LAZY_FEATURE_DESCRIPTIONS[f.id] ?? f.description }));
+    const [{ FEATURES }, { FEATURE_DESCRIPTIONS }] = await Promise.all([import('@/features'), import('@/features/featureDescriptions')]);
+    return FEATURES.filter((f) => !f.core).map((f) => ({ ...f, description: FEATURE_DESCRIPTIONS[f.id] ?? f.description }));
   });
   const [changed, setChanged] = createSignal(false);
   return (

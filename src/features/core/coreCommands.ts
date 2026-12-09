@@ -57,7 +57,6 @@ function toggleZen(app: App): void {
 export const coreCommandsFeature: Feature = {
   id: 'core-commands',
   name: 'Core commands',
-  description: 'Tabs, splits, navigation and file commands.',
   core: true,
   setup(app) {
     const ws = wsOf(app);

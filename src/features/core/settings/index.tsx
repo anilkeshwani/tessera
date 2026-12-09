@@ -18,7 +18,6 @@ const loadWindow = () => import('./SettingsWindow');
 export const settingsFeature: Feature = {
   id: 'settings',
   name: 'Settings',
-  description: 'Settings dialog and the built-in settings tabs.',
   core: true,
   setup(app) {
     const ws = wsOf(app);

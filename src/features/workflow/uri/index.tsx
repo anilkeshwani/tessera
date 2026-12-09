@@ -9,7 +9,6 @@ const handleUri = (app: App, url: string, origin?: UriOrigin) => void actions().
 export const uriFeature: Feature = {
   id: 'uri',
   name: 'URI handling',
-  description: 'Handles tessera:// and obsidian:// links that open, create or search notes, and copies links to notes.',
   defaultOn: true,
   setup(app) {
     const offs: (() => void)[] = [];

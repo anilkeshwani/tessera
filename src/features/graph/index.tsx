@@ -15,7 +15,6 @@ function Loading() {
 export const graphFeature: Feature = {
   id: 'graph',
   name: 'Graph view',
-  description: 'Shows notes and the links between them as an interactive graph, globally or around the active note.',
   defaultOn: true,
   setup(app: App) {
     const offs: (() => void)[] = [];

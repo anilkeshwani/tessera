@@ -41,7 +41,6 @@ function ChordStatus(props: { app: App }) {
 export const keybindingsFeature: Feature = {
   id: 'keybindings',
   name: 'Keyboard shortcuts',
-  description: 'The shortcut editor, keymap presets and the chord status hint.',
   core: true,
   setup(app) {
     const offs = [
