@@ -210,6 +210,8 @@ export interface NativeReadAloud {
   download(engineId: string): Promise<void>;
   cancelDownload(engineId: string): Promise<void>;
   removeFiles(engineId: string): Promise<void>;
+  /** The bytes of one downloaded, checksum-verified file of the engine, by its declared name. */
+  modelFile(engineId: string, name: string): Promise<ArrayBuffer>;
   onProgress(cb: (p: NativeReadAloudProgress) => void): () => void;
   /** Starts the engine, stopping any other one first. */
   load(engineId: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[] }>;

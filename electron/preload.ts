@@ -131,6 +131,7 @@ const api: TesseraNative = {
     download: (id) => invoke('read-aloud:download', id),
     cancelDownload: (id) => invoke('read-aloud:cancel-download', id),
     removeFiles: (id) => invoke('read-aloud:remove-files', id),
+    modelFile: (id, name) => invoke('read-aloud:model-file', id, name),
     onProgress: (cb) => subscribe('tessera:read-aloud-progress', cb),
     load: (id) => invoke('read-aloud:load', id),
     unload: () => invoke('read-aloud:unload'),

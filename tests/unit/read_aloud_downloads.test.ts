@@ -139,7 +139,11 @@ describe('model downloads', () => {
     await downloads.download('fake', noop);
     expect(requests).toEqual([{ route: '/normal', agent: 'Tessera' }]);
     expect(await downloads.installed()).toEqual(['fake']);
+    expect(await downloads.read('fake', 'model.bin')).toEqual(body);
+    await expect(downloads.read('fake', '../verified.json')).rejects.toThrow('Not a declared model file');
+    await expect(downloads.read('fake', 'verified.json')).rejects.toThrow('Not a declared model file');
     await downloads.remove('fake');
+    await expect(downloads.read('fake', 'model.bin')).rejects.toThrow('not downloaded');
     expect(await downloads.installed()).toEqual([]);
     expect((await downloads.status('fake')).complete).toBe(false);
   });

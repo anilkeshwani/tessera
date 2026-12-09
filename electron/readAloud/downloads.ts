@@ -1,6 +1,6 @@
 import { createHash, randomUUID, type Hash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
@@ -163,6 +163,15 @@ export class ModelDownloads {
     const files = this.declaredFiles(engineId);
     await this.checkDirectory(dir);
     return this.fileStatus(engineId, dir, files, await readVerified(dir));
+  }
+
+  /** Reads one declared, verified model file; for engines that run in the renderer. */
+  async read(engineId: string, name: string): Promise<Buffer> {
+    const status = await this.status(engineId);
+    const file = status.files.find((f) => f.name === name);
+    if (!file) throw new Error('Not a declared model file');
+    if (!file.present) throw new Error('The model file is not downloaded');
+    return readFile(path.join(this.dir(engineId), diskName(name)));
   }
 
   download(engineId: string, onProgress: (p: DownloadProgress) => void, signal?: AbortSignal): Promise<void> {

@@ -84,6 +84,11 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     }
   });
 
+  deps.handle('read-aloud:model-file', async (_e, id: unknown, name: unknown) => {
+    const buf = await downloads.read(engineId(id), text(name, 'file name', 200));
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  });
+
   deps.handle('read-aloud:cancel-download', (_e, id: unknown) => {
     aborts.get(engineId(id))?.abort();
   });
