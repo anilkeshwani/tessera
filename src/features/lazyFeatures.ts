@@ -22,7 +22,7 @@ const hasMarkdownFile = (app: App) => {
 const never = () => false;
 
 export const homeLazyFeature = lazyFeature(
-  { id: 'home', name: 'Home', description: 'Open recent notes and bookmarks.', core: true },
+  { id: 'home', name: 'Home', core: true },
   () => import('./home').then((m) => m.homeFeature),
   {
     commands: [{ id: 'home:open', name: 'Open home', icon: 'house', run: (app) => { app.workspace.openView('home'); } }],
@@ -32,7 +32,7 @@ export const homeLazyFeature = lazyFeature(
 );
 
 export const attachmentsLazyFeature = lazyFeature(
-  { id: 'attachments', name: 'Attachments', description: 'Find unused and missing attachments.' },
+  { id: 'attachments', name: 'Attachments' },
   () => import('./attachments').then((m) => m.attachmentsFeature),
   {
     commands: [{ id: 'attachments:find-unused', name: 'Attachments: find unused attachments', icon: 'paperclip' }],
@@ -41,7 +41,7 @@ export const attachmentsLazyFeature = lazyFeature(
 );
 
 export const searchLazyFeature = lazyFeature(
-  { id: 'search', name: 'Search', description: 'Search the vault with operators, regular expressions and property filters.' },
+  { id: 'search', name: 'Search' },
   () => import('./panes/search').then((m) => m.searchFeature),
   {
     commands: [
@@ -69,7 +69,7 @@ export const searchLazyFeature = lazyFeature(
  */
 export const gitLazyFeature = (): Feature => {
   const f = lazyFeature(
-    { id: 'git', name: 'Source control', description: 'Stage, commit, push and review changes with the system git.', defaultOn: true },
+    { id: 'git', name: 'Source control', defaultOn: true },
     () => import('./git').then((m) => m.gitFeature),
     {
       panes: [{ id: 'git', title: 'Source control', icon: 'git-branch', side: 'left', order: 40 }],
@@ -85,7 +85,7 @@ export const gitLazyFeature = (): Feature => {
 };
 
 export const bookmarksLazyFeature = lazyFeature(
-  { id: 'bookmarks', name: 'Bookmarks', description: 'Bookmark notes, folders, searches, headings and blocks, and organize them in groups.' },
+  { id: 'bookmarks', name: 'Bookmarks' },
   () => import('./panes/bookmarks').then((m) => m.bookmarksFeature),
   {
     commands: [
@@ -105,7 +105,7 @@ export const bookmarksLazyFeature = lazyFeature(
 );
 
 export const backlinksLazyFeature = lazyFeature(
-  { id: 'backlinks', name: 'Backlinks', description: 'See which notes link to the current note, and link plain-text mentions.' },
+  { id: 'backlinks', name: 'Backlinks' },
   () => import('./panes/backlinks').then((m) => m.backlinksFeature),
   {
     commands: [reveal('backlinks:open', 'Backlinks: show backlinks pane', 'link', 'backlinks')],
@@ -117,7 +117,7 @@ export const backlinksLazyFeature = lazyFeature(
 );
 
 export const outgoingLazyFeature = lazyFeature(
-  { id: 'outgoing-links', name: 'Outgoing links', description: 'Lists the links in the current note, unresolved links and mentions of other notes.' },
+  { id: 'outgoing-links', name: 'Outgoing links' },
   () => import('./panes/outgoing').then((m) => m.outgoingLinksFeature),
   {
     commands: [reveal('outgoing-links:open', 'Outgoing links: show outgoing links pane', 'link-2', 'outgoing-links')],
@@ -126,7 +126,7 @@ export const outgoingLazyFeature = lazyFeature(
 );
 
 export const tagsLazyFeature = lazyFeature(
-  { id: 'tags-view', name: 'Tags view', description: 'Browse every tag in the vault, search by tag, and rename, merge, nest or delete tags across notes.' },
+  { id: 'tags-view', name: 'Tags view' },
   () => import('./panes/tags').then((m) => m.tagsFeature),
   {
     commands: [
@@ -140,7 +140,7 @@ export const tagsLazyFeature = lazyFeature(
 );
 
 export const outlineLazyFeature = lazyFeature(
-  { id: 'outline', name: 'Outline', description: 'Shows the headings of the current note and lets you jump to or reorder sections.' },
+  { id: 'outline', name: 'Outline' },
   () => import('./panes/outline').then((m) => m.outlineFeature),
   {
     commands: [reveal('outline:open', 'Outline: show outline', 'document-outline', 'outline')],
@@ -149,7 +149,7 @@ export const outlineLazyFeature = lazyFeature(
 );
 
 export const tasksLazyFeature = lazyFeature(
-  { id: 'tasks', name: 'Tasks', description: 'Lists the tasks in every note by due date, and toggles tasks or sets due dates in place.' },
+  { id: 'tasks', name: 'Tasks' },
   () => import('./panes/tasks').then((m) => m.tasksFeature),
   {
     commands: [
@@ -162,7 +162,7 @@ export const tasksLazyFeature = lazyFeature(
 );
 
 export const propertiesLazyFeature = lazyFeature(
-  { id: 'properties-view', name: 'Properties view', description: 'Edit the properties of the current note and manage property names and types across the vault.' },
+  { id: 'properties-view', name: 'Properties view' },
   () => import('./panes/properties').then((m) => m.propertiesFeature),
   {
     commands: [
@@ -177,7 +177,7 @@ export const propertiesLazyFeature = lazyFeature(
 );
 
 export const footnotesLazyFeature = lazyFeature(
-  { id: 'footnotes-view', name: 'Footnotes view', description: 'Lists the footnotes of the current note and jumps to their references.' },
+  { id: 'footnotes-view', name: 'Footnotes view' },
   () => import('./panes/footnotes').then((m) => m.footnotesFeature),
   {
     commands: [reveal('footnotes:open', 'Footnotes view: show footnotes', 'text-quote', 'footnotes')],
@@ -186,7 +186,7 @@ export const footnotesLazyFeature = lazyFeature(
 );
 
 export const basesLazyFeature = lazyFeature(
-  { id: 'bases', name: 'Databases', description: 'Table, board, gallery and list views over the properties of your notes, saved as .base files or base code blocks.', defaultOn: true },
+  { id: 'bases', name: 'Databases', defaultOn: true },
   () => import('./bases').then((m) => m.basesLazyImpl),
   {
     commands: [
@@ -210,7 +210,7 @@ export const basesLazyFeature = lazyFeature(
 );
 
 export const canvasLazyFeature = lazyFeature(
-  { id: 'canvas', name: 'Canvas', description: 'Lay out notes, media and links on an infinite board saved as JSON Canvas.', defaultOn: true },
+  { id: 'canvas', name: 'Canvas', defaultOn: true },
   () => import('./canvas').then((m) => m.canvasFeature),
   {
     commands: [
@@ -234,7 +234,7 @@ export const canvasLazyFeature = lazyFeature(
 );
 
 const syncStub = lazyFeature(
-  { id: 'sync', name: 'Sync', description: 'Syncs the vault between devices through a private git repository you own (GitHub, GitLab, Gitea or any HTTPS git server).', defaultOn: false },
+  { id: 'sync', name: 'Sync', defaultOn: false },
   () => import('./sync').then((m) => m.syncFeature),
   {
     commands: [
@@ -265,7 +265,7 @@ const periodCommands = ['Dai', 'Week', 'Month', 'Quarter', 'Year'].flatMap((P, i
   ];
 });
 export const dailyLazyFeature = lazyFeature(
-  { id: 'daily-notes', name: 'Periodic notes', description: 'Daily, weekly, monthly, quarterly and yearly notes, with a calendar.', defaultOn: true },
+  { id: 'daily-notes', name: 'Periodic notes', defaultOn: true },
   () => import('./workflow/daily').then((m) => m.dailyNotesFeature),
   {
     commands: periodCommands,
@@ -276,7 +276,7 @@ export const dailyLazyFeature = lazyFeature(
 );
 
 export const templatesLazyFeature = lazyFeature(
-  { id: 'templates', name: 'Templates', description: 'Inserts snippets of note text from a template folder, with date, time and title variables.', defaultOn: true },
+  { id: 'templates', name: 'Templates', defaultOn: true },
   () => import('./workflow/templates').then((m) => m.templatesFeature),
   {
     commands: [
@@ -298,7 +298,7 @@ export const templatesLazyFeature = lazyFeature(
 );
 
 export const uniqueNoteLazyFeature = lazyFeature(
-  { id: 'unique-note', name: 'Unique note creator', description: 'Creates a note named with a timestamp, for Zettelkasten-style ids.', defaultOn: false },
+  { id: 'unique-note', name: 'Unique note creator', defaultOn: false },
   () => import('./workflow/unique').then((m) => m.uniqueNoteFeature),
   {
     commands: [{ id: 'unique-note:create', name: 'Unique note creator: Create new unique note', icon: 'file-plus' }],
@@ -307,7 +307,7 @@ export const uniqueNoteLazyFeature = lazyFeature(
 );
 
 export const composerLazyFeature = lazyFeature(
-  { id: 'note-composer', name: 'Note composer', description: 'Merges notes and splits a selection or a heading section into other notes.', defaultOn: true },
+  { id: 'note-composer', name: 'Note composer', defaultOn: true },
   () => import('./workflow/composer').then((m) => m.noteComposerFeature),
   {
     commands: [
@@ -320,7 +320,7 @@ export const composerLazyFeature = lazyFeature(
 );
 
 export const randomNoteLazyFeature = lazyFeature(
-  { id: 'random-note', name: 'Random note', description: 'Opens a random note from the vault.', defaultOn: true },
+  { id: 'random-note', name: 'Random note', defaultOn: true },
   () => import('./workflow/random').then((m) => m.randomNoteFeature),
   {
     commands: [{ id: 'random-note:open', name: 'Random note: Open random note', icon: 'dices' }],
@@ -328,7 +328,7 @@ export const randomNoteLazyFeature = lazyFeature(
 );
 
 export const recoveryLazyFeature = lazyFeature(
-  { id: 'file-recovery', name: 'File recovery', description: 'Keeps recent snapshots of your notes so you can compare and restore earlier text.', defaultOn: true },
+  { id: 'file-recovery', name: 'File recovery', defaultOn: true },
   () => import('./workflow/recovery').then((m) => m.fileRecoveryFeature),
   {
     commands: [{ id: 'file-recovery:open', name: 'File recovery: Open snapshots', icon: 'history' }],
@@ -339,7 +339,7 @@ export const recoveryLazyFeature = lazyFeature(
 );
 
 export const workspacesLazyFeature = lazyFeature(
-  { id: 'workspaces', name: 'Workspaces', description: 'Saves the arrangement of tabs and panes under a name and loads it later.', defaultOn: false },
+  { id: 'workspaces', name: 'Workspaces', defaultOn: false },
   () => import('./workflow/workspaces').then((m) => m.workspacesFeature),
   {
     commands: [
@@ -351,13 +351,13 @@ export const workspacesLazyFeature = lazyFeature(
 );
 
 export const slidesLazyFeature = lazyFeature(
-  { id: 'slides', name: 'Slides', description: 'Presents a note as full-screen slides separated by --- lines.', defaultOn: true },
+  { id: 'slides', name: 'Slides', defaultOn: true },
   () => import('./workflow/slides').then((m) => m.slidesFeature),
   { commands: [{ id: 'slides:start', name: 'Slides: Start presentation', icon: 'presentation' }] },
 );
 
 export const audioLazyFeature = lazyFeature(
-  { id: 'audio-recorder', name: 'Audio recorder', description: 'Records audio from the microphone and embeds it in the active note.', defaultOn: false },
+  { id: 'audio-recorder', name: 'Audio recorder', defaultOn: false },
   () => import('./workflow/audio').then((m) => m.audioRecorderFeature),
   {
     commands: [
@@ -377,7 +377,7 @@ const hostOf = (href: string) => {
   }
 };
 export const webViewerLazyFeature = lazyFeature(
-  { id: 'web-viewer', name: 'Web viewer', description: 'Opens web pages in a tab, with an address bar and a way to save links to notes.', defaultOn: false },
+  { id: 'web-viewer', name: 'Web viewer', defaultOn: false },
   () => import('./workflow/webviewer').then((m) => m.webViewerFeature),
   {
     commands: [{ id: 'web-viewer:open', name: 'Web viewer: Open web page', icon: 'globe' }],
@@ -386,7 +386,7 @@ export const webViewerLazyFeature = lazyFeature(
 );
 
 export const importExportLazyFeature = lazyFeature(
-  { id: 'import-export', name: 'Import and export', description: 'Imports a folder of Markdown files, converts link styles, and exports the vault as a ZIP or a note as HTML.', defaultOn: true },
+  { id: 'import-export', name: 'Import and export', defaultOn: true },
   () => import('./workflow/importexport').then((m) => m.importExportFeature),
   {
     commands: [
@@ -406,7 +406,7 @@ export const importExportLazyFeature = lazyFeature(
 );
 
 export const pluginsLazyFeature = lazyFeature(
-  { id: 'plugins', name: 'Plugins', description: 'Loads plugins from the vault. Off until the user enables plugins.', core: true },
+  { id: 'plugins', name: 'Plugins', core: true },
   () => import('./customize/plugins').then((m) => m.pluginsFeature),
   {
     commands: [
@@ -420,7 +420,7 @@ export const pluginsLazyFeature = lazyFeature(
 );
 
 export const obsidianImportLazyFeature = lazyFeature(
-  { id: 'obsidian-import', name: 'Obsidian settings import', description: 'Imports documented settings from the .obsidian folder, once.', core: true },
+  { id: 'obsidian-import', name: 'Obsidian settings import', core: true },
   () => import('./customize/obsidianImport').then((m) => m.obsidianImportFeature),
   {
     commands: [{ id: 'obsidian-import:run', name: 'Import settings from Obsidian', icon: 'import' }],

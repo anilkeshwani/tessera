@@ -258,7 +258,8 @@ function afterStartup(fn: () => void): () => void {
   };
 }
 
-export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 'core' | 'defaultOn'>, load: () => Promise<Feature>, manifest: LazyManifest): Feature {
+/** The stub carries no description; the Features settings tab reads it from `lazyFeatureDescriptions.ts`. */
+export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'core' | 'defaultOn'>, load: () => Promise<Feature>, manifest: LazyManifest): Feature {
   const m = manifest;
   const stubbed = {
     commands: new Set((m.commands ?? []).map((c) => c.id)),
@@ -271,6 +272,7 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
   };
   return {
     ...meta,
+    description: '',
     setup(app) {
       const host = new LazyHost(app, meta, load, stubbed);
       const offs: (() => void)[] = [];

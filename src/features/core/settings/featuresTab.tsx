@@ -7,7 +7,10 @@ import { SettingRow, Toggle } from '@/ui/primitives/controls';
 /** Optional features, each with an on and off switch. Changes apply when the vault reopens. */
 export default function FeaturesTab(props: { app: App }) {
   const app = props.app;
-  const [features] = createResource(async () => (await import('@/features')).FEATURES.filter((f) => !f.core));
+  const [features] = createResource(async () => {
+    const [{ FEATURES }, { LAZY_FEATURE_DESCRIPTIONS }] = await Promise.all([import('@/features'), import('@/features/lazyFeatureDescriptions')]);
+    return FEATURES.filter((f) => !f.core).map((f) => ({ ...f, description: LAZY_FEATURE_DESCRIPTIONS[f.id] ?? f.description }));
+  });
   const [changed, setChanged] = createSignal(false);
   return (
     <div class="settings-tab">

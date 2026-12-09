@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createRoot } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { FEATURES } from '@/features';
+import { LAZY_FEATURE_DESCRIPTIONS } from '@/features/lazyFeatureDescriptions';
 import { hasIcon, iconMarkup } from '@/ui/icons';
 
 /**
@@ -111,7 +112,7 @@ describe('lazy feature stubs', () => {
     test(`${id} stub matches the real feature`, async () => {
       const real = await load();
       const stub = FEATURES.find((f) => f.id === id)!;
-      expect({ name: stub.name, description: stub.description, defaultOn: stub.defaultOn, core: stub.core }).toEqual({
+      expect({ name: stub.name, description: LAZY_FEATURE_DESCRIPTIONS[id], defaultOn: stub.defaultOn, core: stub.core }).toEqual({
         name: real.name,
         description: real.description,
         defaultOn: real.defaultOn,
