@@ -138,7 +138,7 @@ function receive(header, payload) {
 
 send({ t: 'ready', protocol: 1, engine: process.argv[2] ?? 'fake', sampleRate: SAMPLE_RATE, voices });
 // Voice lab tests find the helper's process by this line.
-if (process.argv[2]?.startsWith('lab-')) send({ t: 'log', message: `pid:${process.pid}` });
+if (process.argv[2]?.startsWith('lab-') || process.argv[2] === 'whisper-check') send({ t: 'log', message: `pid:${process.pid}` });
 
 let pending = Buffer.alloc(0);
 process.stdin.on('data', (chunk) => {

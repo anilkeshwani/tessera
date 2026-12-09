@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { EventEmitter, once } from 'node:events';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -214,6 +214,75 @@ describe('voice lab', () => {
     }
     expectProcessGone(restarted);
   }, 10_000);
+
+  describe('recognition checks', () => {
+    async function checkerIpc() {
+      await addEnvironment(lab, 'mlx');
+      await addModel(lab, 'whisper-medium.en-mlx', [5]);
+      const invoke = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+      const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send: vi.fn() }) as unknown as WebContents & EventEmitter;
+      const logs: string[] = [];
+      const ipc = registerReadAloudIpc({
+        handle<A extends unknown[], R>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: A) => R | Promise<R>) {
+          invoke.set(channel, (event, ...args) => fn(event, ...(args as A)));
+        },
+        on: vi.fn(),
+        userData: path.join(path.dirname(lab), 'user-data'),
+        voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab },
+        log: (line) => logs.push(line),
+      });
+      const call = async (name: string, ...args: unknown[]) => invoke.get(`read-aloud:${name}`)!({ sender } as IpcMainInvokeEvent, ...args);
+      await call('voice-lab-choose');
+      const pids = () => logs.flatMap((l) => /^pid:(\d+)$/.exec(l)?.[1] ?? []).map(Number);
+      const tempDirs = async () => (await readdir(os.tmpdir())).filter((n) => n.startsWith('tessera-voice-')).sort();
+      return { ipc, call, sender, pids, tempDirs };
+    }
+    const samples = () => new Float32Array(1600).fill(0.25);
+
+    it.skipIf(process.platform !== 'darwin')('starts one recognition helper for concurrent checks and leaves no temp folder', async () => {
+      const { ipc, call, pids, tempDirs } = await checkerIpc();
+      const before = await tempDirs();
+      try {
+        const [a, b] = await Promise.all([call('check', 'c1', samples(), 16000), call('check', 'c2', samples(), 16000)]);
+        expect(a).toMatchObject({ text: expect.stringContaining('1600 samples') });
+        expect(b).toMatchObject({ text: expect.stringContaining('1600 samples') });
+        expect(pids()).toHaveLength(1);
+      } finally {
+        await ipc.dispose();
+      }
+      for (const pid of pids()) expectProcessGone(pid);
+      expect(await tempDirs()).toEqual(before);
+    });
+
+    it.skipIf(process.platform !== 'darwin')('starts a new recognition helper after the last one died', async () => {
+      const { ipc, call, pids } = await checkerIpc();
+      try {
+        await call('check', 'c1', samples(), 16000);
+        const [first] = pids();
+        process.kill(first, 'SIGKILL');
+        await vi.waitFor(() => expectProcessGone(first));
+        await new Promise((r) => setTimeout(r, 50));
+        await expect(call('check', 'c2', samples(), 16000)).resolves.toMatchObject({ text: expect.stringContaining('1600 samples') });
+        expect(pids()).toHaveLength(2);
+      } finally {
+        await ipc.dispose();
+      }
+    });
+
+    it.skipIf(process.platform !== 'darwin')('stops the recognition helper when its window closes', async () => {
+      const { ipc, call, sender, pids, tempDirs } = await checkerIpc();
+      const before = await tempDirs();
+      try {
+        await call('check', 'c1', samples(), 16000);
+        const [pid] = pids();
+        sender.emit('destroyed');
+        await vi.waitFor(() => expectProcessGone(pid), { timeout: 3000 });
+        await vi.waitFor(async () => expect(await tempDirs()).toEqual(before));
+      } finally {
+        await ipc.dispose();
+      }
+    });
+  });
 });
 
 it('restricts the sandbox profile to the declared read roots and temp writes', () => {

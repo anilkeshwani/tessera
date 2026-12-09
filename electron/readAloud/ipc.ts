@@ -209,6 +209,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     sender.once('destroyed', () => {
       watched.delete(id);
       if (current?.sender === id) void serial(stopCurrent);
+      if (checker?.sender === id) void stopChecker();
     });
   };
 
@@ -296,29 +297,55 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
   });
 
   /** The recognition helper runs beside the engine, started by the first check and kept until stopped. */
-  let checker: { host: ReadAloudHost; ready: Promise<unknown>; dispose?: () => void } | null = null;
+  type Checker = { ready: Promise<{ host: ReadAloudHost; dispose: () => void }>; sender: number };
+  let checker: Checker | null = null;
   const stopChecker = async () => {
     const c = checker;
     checker = null;
     if (!c) return;
-    await c.host.stop().catch(() => {});
-    c.dispose?.();
+    const made = await c.ready.catch(() => null);
+    if (!made) return;
+    await made.host.stop().catch(() => {});
+    made.dispose();
   };
-
-  deps.handle('read-aloud:check', async (_e, rid: unknown, samples: unknown, sampleRate: unknown) => {
-    const requestId = text(rid, 'request id', 100);
-    if (!(samples instanceof Float32Array) || samples.length > 48_000 * 120 || typeof sampleRate !== 'number' || !(sampleRate >= 8000 && sampleRate <= 96_000)) throw new Error('Invalid check request');
-    if (!checker) {
+  /** Starts the recognition helper once; concurrent checks share the pending start. */
+  const startChecker = (sender: WebContents): Checker => {
+    const ready = (async () => {
       const status = deps.voiceLab ? await labStatus(true) : null;
       if (!deps.voiceLab || !status?.folder || !status.valid) throw new Error('The recognition check needs the voice lab folder');
       const made = await createVoiceLabHost(status.folder, VOICE_LAB_CHECKER_ID, { helperDir: deps.voiceLab.helperDir, log: deps.log, startTimeoutMs: 60_000 });
-      const c = { host: made.host, dispose: made.dispose, ready: made.host.start().then(() => made.host.load(made.modelDir)) };
-      checker = c;
-      c.ready.catch(() => { if (checker === c) void stopChecker(); });
+      try {
+        await made.host.start();
+        await made.host.load(made.modelDir);
+      } catch (err) {
+        await made.host.stop().catch(() => {});
+        made.dispose();
+        throw err;
+      }
+      return made;
+    })();
+    const c: Checker = { ready, sender: sender.id };
+    ready.catch(() => { if (checker === c) checker = null; });
+    return c;
+  };
+
+  deps.handle('read-aloud:check', async (e, rid: unknown, samples: unknown, sampleRate: unknown) => {
+    const requestId = text(rid, 'request id', 100);
+    if (!(samples instanceof Float32Array) || samples.length > 48_000 * 120 || typeof sampleRate !== 'number' || !(sampleRate >= 8000 && sampleRate <= 96_000)) throw new Error('Invalid check request');
+    // A helper that died (crash or check timeout) is replaced by the next check.
+    if (checker && !(await checker.ready.then((m) => m.host.running, () => false)) && checker) await stopChecker();
+    if (!checker) {
+      watch(e.sender);
+      checker = startChecker(e.sender);
     }
     const c = checker;
-    await c.ready;
-    return c.host.check(requestId, samples, sampleRate);
+    const made = await c.ready;
+    try {
+      return await made.host.check(requestId, samples, sampleRate);
+    } catch (err) {
+      if (!made.host.running && checker === c) await stopChecker();
+      throw err;
+    }
   });
 
   deps.handle('read-aloud:stop-check', () => stopChecker());
