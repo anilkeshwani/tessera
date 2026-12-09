@@ -289,9 +289,44 @@
   cursor: pointer;
 }
 .dg-chip:hover { color: var(--text-normal); background: var(--bg-hover); }
+.dg-chip:disabled { opacity: 0.5; cursor: default; }
 .dg-chip.is-on { color: var(--text-accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
 .dg-slider { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--text-muted); }
-.dg-slider input { flex: 1; accent-color: var(--accent); }
+.dg-slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.dg-style-select {
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-primary);
+  color: var(--text-normal);
+  font: inherit;
+}
+.dg-style-select:focus-visible { outline: var(--focus-ring); }
+.dg-disclosure { margin-top: var(--space-2); }
+.dg-disclosure summary, .dg-arrow-picker summary { width: fit-content; list-style: none; }
+.dg-disclosure summary::-webkit-details-marker, .dg-arrow-picker summary::-webkit-details-marker { display: none; }
+.dg-spacing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1-5);
+  margin-top: var(--space-2);
+}
+.dg-spacing .dg-num:first-child { grid-column: 1 / -1; }
+.dg-spacing .dg-num { justify-content: space-between; }
+.dg-spacing .dg-num:first-child { justify-content: flex-start; }
+.dg-seg-btn[aria-pressed='mixed'] { background: var(--bg-hover); }
+.dg-arrow-picker[open] { flex-basis: 100%; }
+.dg-arrow-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-0-5);
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-row);
+  background: var(--bg-secondary);
+}
 .dg-link {
   display: flex;
   align-items: center;
@@ -348,13 +383,20 @@
   top: var(--dg-gap);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
   width: min(420px, calc(100% - 2 * var(--dg-gap)));
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   color: var(--text-muted);
 }
+.dg-find-row { display: flex; align-items: center; gap: var(--space-1); }
+.dg-find-replace {
+  flex-wrap: wrap;
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--border-width) solid var(--divider);
+}
+.dg-find-replace input { flex-basis: var(--space-10); }
+.dg-find-replace input:focus-visible { box-shadow: var(--field-focus-ring); }
+.dg-find-replace .dg-find-count:empty { display: none; }
 .dg-find-count { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dg-layer {
   display: flex;
@@ -523,3 +565,7 @@ button.dg-empty-step:focus-visible { outline: var(--focus-ring); }
   .dg-top { top: auto; bottom: calc(var(--dg-gap) * 2 + var(--hit-target-l) + var(--space-2)); }
 }
 .dg-root.is-mobile .dg-icon-btn, .dg-root.is-mobile .dg-rail-btn { min-width: var(--hit-target-l); height: var(--hit-target-l); }
+.is-mobile .dg-root :is(.dg-inspector, .dg-find) :is(.dg-chip, .dg-seg-btn, .dg-style-select, .dg-num input, .dg-slider input, .dg-find-row input) {
+  min-height: max(40px, var(--hit-target-l));
+}
+.is-mobile .dg-root :is(.dg-inspector, .dg-find) .dg-seg-btn { min-width: max(40px, var(--hit-target-l)); }

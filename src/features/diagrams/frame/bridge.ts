@@ -4,9 +4,11 @@
  * over a MessageChannel. Pointer-driven work (dragging, guides, handles, the label editor) stays in
  * here; everything the user picks from a panel arrives as a call.
  */
+import { replaceLabels } from './findReplace';
 import { eventToSequenceString } from '@/core/keybindings/keys';
+import { diagramPageModel, diagramXml, importForeign, loadExtensions, parseMermaid } from './extensions';
 import { mermaidInput } from './mermaidInput';
-import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameFont, FrameTheme, LayerInfo, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
+import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameFont, FrameTheme, LayerInfo, LayoutKind, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
 import { sanitizeLabelHtml, safeLink } from './sanitize';
 
 /* The engine is untyped global script. */
@@ -14,7 +16,7 @@ import { sanitizeLabelHtml, safeLink } from './sanitize';
 declare const EditorUi: any, Editor: any, Graph: any, mxUtils: any, mxEvent: any, mxConstants: any, mxCodec: any, mxGraphModel: any,
   mxCell: any, mxGeometry: any, mxRectangle: any, mxPoint: any, mxOutline: any, mxResources: any, mxEventObject: any, mxClient: any,
   Sidebar: any, SelectPage: any, mxStencilRegistry: any, mxGraphHandler: any, mxCellRenderer: any, mxSvgCanvas2D: any, HoverIcons: any,
-  mxCellHighlight: any, mxCellOverlay: any, mxImage: any, mxVertexHandler: any, mxEdgeHandler: any;
+  mxCellHighlight: any, mxCellOverlay: any, mxImage: any, mxVertexHandler: any, mxEdgeHandler: any, mxCircleLayout: any;
 
 const g = window as any;
 let port: MessagePort | null = null;
@@ -89,6 +91,9 @@ function createEditor(): void {
   ui = new EditorUi(new Editor(false, null, null, null, true), document.body);
   Sidebar.prototype.init = init;
   graph = ui.editor.graph;
+  ui.loadGliffy = (success: () => void, error: (reason: unknown) => void) => {
+    void loadExtensions(ui, 'gliffy').then(success).catch(error);
+  };
   g.__dg = { ui, graph };
   ui.hsplitPosition = 0;
   ui.formatWidth = 0;
@@ -108,7 +113,7 @@ function createEditor(): void {
     const edit = evt.getProperty('edit');
     const changes: any[] = edit?.changes ?? [];
     // Switching pages swaps the model root but changes nothing in the file.
-    if (changes.length === 0 || changes.every((c) => c instanceof SelectPage)) {
+    if (changes.length === 0 || changes.every((c) => c instanceof SelectPage && !(c instanceof g.ChangePage))) {
       emitPages();
       emitLayers();
       return;
@@ -435,6 +440,11 @@ function fitWindow(): void {
   fitBounds(graph.getGraphBounds());
 }
 
+let lastInput = 0;
+for (const type of ['wheel', 'pointerdown', 'pointermove', 'keydown']) {
+  window.addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+}
+
 function getXml(): string {
   let xml: string = ui.getFileData(true, null, null, null, true, false, null, false, null, !compressed);
   if (!compressed && compressedPages.size) {
@@ -533,6 +543,176 @@ function insert(entry: LibraryEntry, at?: { x: number; y: number } | null): void
     graph.setSelectionCells(inserted);
     graph.scrollCellToVisible(inserted[0]);
     ui.editor.graph.container.focus();
+  }
+}
+
+function insertXml(xml: string): void {
+  if (!graph.isEnabled()) throw new Error('The diagram is read-only.');
+  const node = diagramXml(xml);
+  const pages = Array.from(node.children).filter((child) => child.nodeName === 'diagram');
+  const models = pages.map(diagramPageModel);
+  if (pages.length > 1) {
+    // Stock import assigns fresh page IDs and rewrites links between the imported pages.
+    ui.importXml(xml, 0, 0, false, true, true);
+    return;
+  }
+  const modelNode = models[0] ?? node;
+  if (modelNode.nodeName !== 'mxGraphModel') throw new Error('The file contains no diagram pages.');
+  const model = new mxCodec(modelNode.ownerDocument).decode(modelNode, new mxGraphModel());
+  const cells = (model.getChildren(model.getRoot()) ?? []).flatMap((layer: any) => model.getChildCells(layer));
+  if (!cells.length) throw new Error('The diagram has no shapes or connectors to insert.');
+
+  let imported: any[];
+  graph.model.beginUpdate();
+  try {
+    imported = ui.importXml(xml, 0, 0, false, true);
+    // Translating the imported cells also works when stock preserves their layers.
+    const bounds = graph.getBoundingBoxFromGeometry(imported, true);
+    if (bounds) {
+      const center = insertionPoint();
+      const { scale } = graph.view;
+      const dx = center.x + (insets.left - insets.right) / (2 * scale) - bounds.x - bounds.width / 2;
+      const dy = center.y + (insets.top - insets.bottom) / (2 * scale) - bounds.y - bounds.height / 2;
+      graph.moveCells(imported, dx, dy);
+    }
+  } finally {
+    graph.model.endUpdate();
+  }
+  graph.setSelectionCells(imported);
+}
+
+// ---------------------------------------------------------------- layouts and routing
+
+const layoutPresets = {
+  'tree-down': 'verticalTree',
+  'tree-right': 'horizontalTree',
+  organic: 'organic',
+  'flow-down': 'verticalFlow',
+  'flow-right': 'horizontalFlow',
+} as const;
+
+function arrange(target: any, kind: LayoutKind): void {
+  const model = target.model;
+  const selection: any[] = target.getSelectionCells();
+  const selected = new Set(selection);
+  const parents: any[] = selection.length
+    ? Array.from(new Set(model.getTopmostCells(selection).map((cell: any) => model.getParent(cell))))
+    : model.getChildren(model.getRoot()) ?? [];
+
+  const inSelection = (cell: any): boolean => {
+    if (!selected.size) return true;
+    for (let parent = cell; parent; parent = model.getParent(parent)) {
+      if (selected.has(parent)) return true;
+    }
+    return false;
+  };
+  const cellFilter = (cell: any): boolean => {
+    if (target.isCellLocked(cell)) return false;
+    if (inSelection(cell)) return true;
+    if (!model.isEdge(cell)) return false;
+    const source = model.getTerminal(cell, true);
+    const end = model.getTerminal(cell, false);
+    return source && end && inSelection(source) && inSelection(end);
+  };
+
+  for (const parent of parents) {
+    if (!parent || !target.isCellVisible(parent) || !model.getChildVertices(parent).some(cellFilter)) continue;
+    if (kind === 'circle') {
+      const circle = new mxCircleLayout(target);
+      const ignoreVertex = circle.isVertexIgnored.bind(circle);
+      const ignoreEdge = circle.isEdgeIgnored.bind(circle);
+      circle.isVertexIgnored = (cell: any) => !cellFilter(cell) || ignoreVertex(cell);
+      circle.isEdgeIgnored = (cell: any) => !cellFilter(cell) || ignoreEdge(cell);
+      circle.execute(parent);
+    } else {
+      const elk = g.ElkLayout;
+      const preset = kind.startsWith('elk-')
+        ? { algorithm: kind.slice(4), options: null }
+        : elk.MENU_PRESETS[layoutPresets[kind as keyof typeof layoutPresets]];
+      const layout = new elk(target, preset.algorithm, preset.options, { cellFilter, preserveOrigin: true });
+      const direction = preset.options?.['elk.direction'];
+      if (direction) Graph.addDirectionSides?.(layout, direction);
+      layout.executeSync(parent);
+    }
+  }
+}
+
+async function layout(kind: LayoutKind, apply: boolean): Promise<{ svg?: string }> {
+  if (kind !== 'circle') await loadExtensions(ui, 'core');
+  if (apply && !graph.isEnabled()) throw new Error('The diagram is read-only.');
+  try {
+    if (apply) {
+      ui.executeLayout(() => arrange(graph, kind), false);
+      return {};
+    }
+
+    const div = document.createElement('div');
+    div.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;visibility:hidden';
+    document.body.appendChild(div);
+    let copy: any;
+    try {
+      const node = new mxCodec().encode(graph.model);
+      const model = new mxCodec(node.ownerDocument).decode(node, new mxGraphModel());
+      copy = new Graph(div, model, null, graph.getStylesheet());
+      copy.setSelectionCells(graph.getSelectionCells().map((cell: any) => model.getCell(cell.getId())));
+      arrange(copy, kind);
+      const dark = Editor.isDarkMode();
+      const svg = copy.getSvg(null, 1, 12, false, null, true, true, null, null, false, false, dark ? 'dark' : 'light');
+      const root = document.documentElement.style;
+      for (const v of ['--ge-dark-color', '--ge-light-color']) svg.style.setProperty(v, root.getPropertyValue(v));
+      return { svg: mxUtils.getXml(svg) };
+    } finally {
+      copy?.destroy();
+      div.remove();
+    }
+  } catch (cause) {
+    throw new Error(apply ? 'Could not apply the layout.' : 'Could not preview the layout.', { cause });
+  }
+}
+
+async function route(mode: Parameters<BridgeApi['route']>[0]): Promise<void> {
+  if (!graph.isEnabled()) throw new Error('The diagram is read-only.');
+  if (mode === 'around-shapes') {
+    await loadExtensions(ui, 'core');
+    const routing = g.LibavoidRouting;
+    if (!routing?.run || !await g.__libavoidReady) throw new Error('Routing around shapes is unavailable.');
+    if (!graph.isEnabled()) throw new Error('The diagram is read-only.');
+    await new Promise<void>((resolve, reject) => {
+      const failure = () => reject(new Error('Could not route the connectors around shapes.'));
+      // The menu variant can configure a container or show a stock dialog.
+      const oneShot = Object.assign(Object.create(ui), {
+        applyLayoutToSelectedContainers: () => false,
+        executeLayout: (run: () => void, animate: boolean, done: () => void) => {
+          ui.executeLayout(run, animate);
+          done();
+        },
+        handleError: failure,
+        spinner: null,
+      });
+      routing.run(oneShot, null, (ok: boolean) => ok && g.Avoid ? resolve() : failure());
+    });
+    return;
+  }
+
+  const model = graph.model;
+  const selection: any[] = graph.getSelectionCells();
+  const selected = selection.filter((cell) => model.isEdge(cell));
+  const edges = graph.getEditableCells(selected.length ? selected : Object.values(model.cells ?? {}).filter((cell) => model.isEdge(cell)));
+  if (!edges.length) return;
+
+  model.beginUpdate();
+  try {
+    // The stock action reads the selection. Restore it before the edit is published.
+    graph.setSelectionCells(edges);
+    ui.actions.get('clearWaypoints').funct();
+    graph.setCellStyles(mxConstants.STYLE_EDGE, 'orthogonalEdgeStyle', edges);
+    graph.setCellStyles(mxConstants.STYLE_NOEDGESTYLE, null, edges);
+    graph.setCellStyles(mxConstants.STYLE_CURVED, '0', edges);
+    const autoEdges = edges.filter((edge: any) => String(graph.getCellStyle(edge).libavoidRouting) === '1');
+    if (autoEdges.length) graph.setCellStyles('libavoidRouting', '0', autoEdges);
+  } finally {
+    graph.setSelectionCells(selection);
+    model.endUpdate();
   }
 }
 
@@ -1012,6 +1192,7 @@ function align(mode: string): void {
 const api: BridgeApi = {
   load,
   getXml,
+  inputAge: () => performance.now() - lastInput,
   isModified: () => ui.editor.undoManager.indexOfNextAdd > 0,
   action,
   actionState,
@@ -1026,6 +1207,12 @@ const api: BridgeApi = {
     if (cell) graph.labelChanged(cell, label);
   },
   insert,
+  loadExtensions: (which) => loadExtensions(ui, which),
+  importForeign: (kind, name, data) => importForeign(ui, kind, name, data),
+  insertXml,
+  insertMermaid: async (text) => insertXml(await parseMermaid(ui, text)),
+  layout,
+  route,
   setDefaultStyles: (vertex, edge) => {
     graph.currentVertexStyle = { ...vertex };
     graph.currentEdgeStyle = { ...edge };
@@ -1066,6 +1253,7 @@ const api: BridgeApi = {
     graph.container.scrollTop = y;
   },
   setTheme: applyTheme,
+  replace: (query, replacement, opts) => replaceLabels(graph, query, replacement, opts),
   setInsets: (next) => {
     insets = { left: Math.max(0, next.left | 0), right: Math.max(0, next.right | 0), top: Math.max(0, next.top | 0), bottom: Math.max(0, next.bottom | 0) };
   },
@@ -1101,7 +1289,7 @@ async function onCall(msg: Call): Promise<void> {
     const value = await fn(...msg.args);
     port?.postMessage({ t: 'reply', id: msg.id, ok: true, value });
   } catch (err) {
-    port?.postMessage({ t: 'reply', id: msg.id, ok: false, error: `${msg.method}: ${err instanceof Error ? err.message : String(err)}` });
+    port?.postMessage({ t: 'reply', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });
   }
 }
 

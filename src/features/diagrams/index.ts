@@ -1,7 +1,7 @@
 import { createComponent, lazy } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { DiagramContext, DiagramUiHandle } from './context';
-import { diagramCommands } from './commandTable';
+import { diagramCommands, STOCK_ACTIONS } from './commandTable';
 import { disposeSpareEngine } from './engine';
 import { compareViewDefinition, compareWithFile } from './diff/compare';
 import type { DiagramSession } from './session';
@@ -15,8 +15,34 @@ type Act = (s: DiagramSession, ui: DiagramUiHandle | undefined) => unknown;
 const call = (method: string, ...args: unknown[]): Act => (s) => (s.engine.call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args);
 const action = (name: string): Act => call('action', name);
 
+async function importForeign(session: DiagramSession): Promise<void> {
+  const file = await new Promise<File | null>((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.vsdx,.vssx,.vsd,.gliffy,.json';
+    input.hidden = true;
+    const finish = () => {
+      input.remove();
+      resolve(input.files?.[0] ?? null);
+    };
+    input.addEventListener('change', finish, { once: true });
+    input.addEventListener('cancel', finish, { once: true });
+    document.body.append(input);
+    input.click();
+  });
+  if (!file) return;
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  const visio = ext === 'vsdx' || ext === 'vssx' || ext === 'vsd';
+  if (!visio && ext !== 'gliffy' && ext !== 'json') throw new Error('Choose a Visio, Gliffy or Lucidchart file.');
+  const kind = visio ? 'visio' : ext === 'gliffy' ? 'gliffy' : 'lucid';
+  const data = visio ? await file.arrayBuffer() : await file.text();
+  const { xml } = await session.engine.call('importForeign', kind, file.name, data);
+  await session.engine.call('insertXml', xml);
+}
+
 /** What each diagram command does; ids and names come from `commandTable.ts`. */
 const ACTS: Record<string, Act> = {
+  ...Object.fromEntries(Object.entries(STOCK_ACTIONS).map(([id, name]) => [id, action(name)])),
   'compare-with-file': (s) => compareWithFile(s.app, s.path),
   undo: action('undo'),
   redo: action('redo'),
@@ -44,6 +70,11 @@ const ACTS: Record<string, Act> = {
   'insert-note': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.note, null)),
   'insert-container': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.container, null)),
   'insert-table': call('insertTable', 3, 3, null),
+  'import-foreign': importForeign,
+  'insert-mermaid': (s) => import('./ui/ArrangeDialogs').then((m) => m.openInsertMermaid(s)),
+  'arrange-layout': (s) => import('./ui/ArrangeDialogs').then((m) => m.openArrangeLayout(s)),
+  'route-around': (s) => s.engine.call('route', 'around-shapes'),
+  'tidy-connectors': (s) => s.engine.call('route', 'tidy'),
   'toggle-library': (_s, ui) => ui?.toggleLibrary(),
   find: (_s, ui) => ui?.toggleFind(true),
   'toggle-layers': (_s, ui) => ui?.toggleLayers(),

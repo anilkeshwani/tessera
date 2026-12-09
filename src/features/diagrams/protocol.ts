@@ -136,10 +136,15 @@ export interface ExportOptions {
   shadow?: boolean;
 }
 
+export type LayoutKind = 'tree-down' | 'tree-right' | 'organic' | 'circle' | 'flow-down' | 'flow-right'
+  | 'elk-layered' | 'elk-mrtree' | 'elk-radial' | 'elk-force';
+
 /** Methods the frame exposes. All arguments and results are structured-clone friendly. */
 export interface BridgeApi {
   load(xml: string, opts?: { page?: string | number; keepView?: boolean; readOnly?: boolean }): LoadResult;
   getXml(): string;
+  /** Milliseconds since the last wheel, pointer or key input in the canvas. */
+  inputAge(): number;
   isModified(): boolean;
   action(name: string): boolean;
   actionState(names: string[]): Record<string, { enabled: boolean; selected?: boolean }>;
@@ -150,6 +155,18 @@ export interface BridgeApi {
   insert(entry: LibraryEntry, at?: { x: number; y: number } | null): void;
   insertText(at?: { x: number; y: number } | null): void;
   insertTable(rows: number, cols: number, at?: { x: number; y: number } | null): void;
+  /** Loads the local converter or layout bundle once per frame. */
+  loadExtensions(which: 'core' | 'gliffy'): Promise<void>;
+  /** Converts a file locally without editing the open diagram. */
+  importForeign(kind: 'visio' | 'gliffy' | 'lucid', name: string, data: ArrayBuffer | string): Promise<{ xml: string }>;
+  /** Centers imported cells on the canvas or appends a multi-page document. */
+  insertXml(xml: string): void;
+  /** Parses Mermaid into editable cells and inserts them in one edit. */
+  insertMermaid(text: string): Promise<void>;
+  /** Arranges selected cells or the page. A preview leaves the model untouched. */
+  layout(kind: LayoutKind, apply: boolean): Promise<{ svg?: string }>;
+  /** Routes selected connectors or all connectors when none are selected. */
+  route(mode: 'around-shapes' | 'tidy'): Promise<void>;
   editLabel(): void;
   /** Styles new shapes and connectors take, as style key maps. */
   setDefaultStyles(vertex: Record<string, string>, edge: Record<string, string>): void;
@@ -180,6 +197,8 @@ export interface BridgeApi {
   minimap(width: number, height: number): string;
   scrollTo(x: number, y: number): void;
   setTheme(theme: FrameTheme): void;
+  /** Replaces label text on the current page as one undoable edit. */
+  replace(query: string, replacement: string, opts: { regex?: boolean; caseSensitive?: boolean; all: boolean; currentId?: string }): { replaced: number };
   /** Canvas space covered by the app's floating panels, so fitting centers in what stays visible. */
   setInsets(insets: { left: number; right: number; top: number; bottom: number }): void;
   /** Registers fonts by their bytes; the frame's policy allows no font requests. */

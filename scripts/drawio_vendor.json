@@ -20,5 +20,12 @@
     "src/main/webapp/math4/es5",
     "src/main/webapp/stencils/LICENSE",
     "src/main/webapp/shapes/LICENSE"
+  ],
+  "extensions": true,
+  "extensionFiles": [
+    "src/main/webapp/js/extensions.min.js",
+    "src/main/webapp/js/gliffy/drawio-gliffy.min.js",
+    "src/main/webapp/js/libavoid-js/LICENSE",
+    "src/main/webapp/js/libavoid-js/README.md"
   ]
 }

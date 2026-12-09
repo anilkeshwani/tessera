@@ -13,8 +13,15 @@ export const spec = JSON.parse(readFileSync(join(ROOT, 'scripts/drawio_vendor.js
 export const vendorDir = join(ROOT, 'vendor/drawio', spec.version);
 const STAMP = join(vendorDir, '.complete');
 
+/**
+ * Files to extract. `extensions` adds the optional importers, layouts and router
+ * (`js/extensions.min.js` and its neighbors); set it to false to ship without them.
+ */
+export const vendorFiles = () => [...spec.include, ...(spec.extensions ? spec.extensionFiles ?? [] : [])];
+const stampValue = () => `${spec.sha256}${spec.extensions ? ' extensions' : ''}`;
+
 export function isVendored() {
-  return existsSync(STAMP) && readFileSync(STAMP, 'utf8').trim() === spec.sha256;
+  return existsSync(STAMP) && readFileSync(STAMP, 'utf8').trim() === stampValue();
 }
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -40,7 +47,7 @@ export async function fetchDrawio() {
   const tmp = join(ROOT, 'vendor/.tmp-drawio');
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
-  execFileSync('tar', ['-xzf', archive, '-C', tmp, ...spec.include.map((p) => `${spec.root}/${p}`)], { stdio: 'inherit' });
+  execFileSync('tar', ['-xzf', archive, '-C', tmp, ...vendorFiles().map((p) => `${spec.root}/${p}`)], { stdio: 'inherit' });
   rmSync(vendorDir, { recursive: true, force: true });
   mkdirSync(dirname(vendorDir), { recursive: true });
   const src = join(tmp, spec.root);
@@ -48,7 +55,7 @@ export async function fetchDrawio() {
   cpSync(join(src, 'src/main/webapp'), vendorDir, { recursive: true });
   for (const f of ['LICENSE', 'README.md', 'VERSION']) cpSync(join(src, f), join(vendorDir, f === 'LICENSE' ? 'LICENSE.txt' : f));
   rmSync(tmp, { recursive: true, force: true });
-  writeFileSync(STAMP, spec.sha256 + '\n');
+  writeFileSync(STAMP, stampValue() + '\n');
   console.log(`[drawio] ${spec.version} vendored in ${vendorDir}`);
   return vendorDir;
 }
