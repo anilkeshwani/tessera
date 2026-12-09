@@ -26,7 +26,7 @@ The setup step has one more choice, **Hide file names**. With it, files on disk 
 Inside an unlocked folder:
 
 - **New encrypted note** on the folder's menu creates a note that is encrypted from its first byte.
-- A note you create or move into the folder in Tessera is encrypted at once. With hidden names, the plain name of a note made with **New note** exists on disk for the moment before it is encrypted; use **New encrypted note** to avoid that.
+- A note you create in the folder is written encrypted from its first byte. A file you paste or move into it in Tessera is encrypted a moment later, so its plain copy exists briefly; with hidden names its plain name does too.
 - Files that appear from outside Tessera (a sync, another app) stay as they are. The folder shows a warning badge, and **Encrypt N unencrypted files** on its menu encrypts them.
 
 Locked folders cannot be nested, and a note inside a locked folder cannot have its own lock.
@@ -91,15 +91,15 @@ Encrypting a note does not reach copies made before: Git history, sync provider 
 
 ## Where decrypted text never goes
 
-Decrypted text exists only in the open editor and in memory while Tessera encrypts or decrypts. Each store below has a test that fails if the plain text of an encrypted note, or a hidden name, appears in it. The browser tests live in `tests/e2e/encryption.spec.ts` and first prove that each check sees the text before encryption.
+Decrypted text exists only in the open editor and in memory while Tessera encrypts or decrypts. Each store below has a test that fails if the plain text of an encrypted note, or a hidden name, appears in it. The browser tests live in `tests/e2e/encryption.spec.ts`. Before encrypting, the first of them checks that the disk scan, the browser storage scan and the metadata scan each find the plain text, so a clean result later means the text is gone.
 
 | Store | What Tessera does | Test |
 |---|---|---|
 | The vault folder on disk | Only ciphertext; temporary files hold ciphertext too, and plain files are deleted permanently, never to a trash folder | `encrypts a note, edits it, and keeps decrypted text out of every sink` (scans every file in browser storage); `locks a folder with hidden names; names and text never reach disk`; `encryption service › locks a folder: ciphertext replaces every note and no plaintext stays on disk` |
 | Search index (IndexedDB `tessera-search:<vault>`) | Encrypted notes are not indexed by content; deleting the plain note rewrites the stored index at once | the two browser tests above; `search index persistence › rewrites the stored index soon after a single deletion` |
-| Metadata cache (links, headings, tags) | Encrypted notes are not parsed | `encrypts a note…` (scans the metadata cache in memory) |
+| Metadata cache (links, headings, tags, properties) | Encrypted notes are not parsed | `encrypts a note…` (finds a heading, tag, property and link in the cache first, then checks they are gone) |
 | File recovery snapshots (IndexedDB `tessera-file-recovery:<vault>`) | Snapshots of a note are deleted when it is encrypted, and again two seconds later | `encrypts a note…` (checks the snapshot exists first, then that it is gone) |
-| Remote vault cache and offline journal | The editor does not journal encrypted notes; the cache holds ciphertext | `encrypts a note…` (scans every IndexedDB database); `DocModel` skips the journal when a codec is set |
+| Remote vault cache and offline journal | The editor does not journal encrypted notes; the cache holds ciphertext | `encrypts a note…` (scans every IndexedDB database); `encrypted documents › never put decrypted text in the offline journal, even when a save fails` |
 | Service worker cache | Caches only app files | `encrypts a note…` (scans Cache Storage) |
 | localStorage and sessionStorage | Nothing from notes | `encrypts a note…` |
 | Workspace layout, tab history, recent files | Paths only; under hidden names the random file names | `encrypts a note…` and `locks a folder with hidden names…` (scan the layout and recent files) |
@@ -107,8 +107,9 @@ Decrypted text exists only in the open editor and in memory while Tessera encryp
 | Embeds and hover previews | A "Locked" placeholder while locked; static renders (export, publish) always show the placeholder | `encrypts a note…` (locks and checks the page text) |
 | Export and print | Commands are unavailable for encrypted notes; print CSS hides them | `encrypts a note…` (checks the export commands) |
 | Quick switcher | Names only | not tested separately: it reads file names |
-| Git gutter and diffs | Not compared with the repository | not tested in the browser: Git runs only in Electron |
+| Git gutter and diffs | Not compared with the repository | not tested: Git runs only in Electron |
 | Clipboard | Allowed: copying is the user's choice | none |
+| Network | Encryption sends nothing anywhere | `encrypts a note…` (fails on any request that leaves the app) |
 
 In memory, a few bookkeeping maps keep recently written paths (and so, briefly, plain names) until the next reload. They never reach disk.
 
@@ -126,6 +127,8 @@ Measured in Chromium (Playwright, Apple silicon) by `tests/e2e/encryption_perf.s
 | Lock a folder of 1,000 notes (2 KiB each) | 7.3 s, 7.3 ms per note; no main-thread task over 50 ms; **Stop** after 200 notes left 797 untouched, and running again finished them |
 | Lock again (drop keys) | 4 ms |
 | Typing in a 9 KB note, keystroke to next frame | plain 16.7 ms median, 16.8 ms 95th percentile; encrypted the same (one frame at 60 Hz) |
+
+The encryption code loads only when a vault holds a lock or the user starts encrypting: the crypto worker is 60.6 KB gzipped and the in-page part 1.7 KB, with the feature's UI in its own lazy chunk. The startup chunk carries about 690 bytes (gzipped) for the feature's commands, explorer badges and locked embed placeholder.
 
 Saves pause typing for less than a frame, because encrypting a note of a few kilobytes takes about 2 ms.
 

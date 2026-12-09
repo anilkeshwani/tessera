@@ -1,6 +1,7 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { encryptedReader, setEncryptedReader } from '@/core/encryptedReader';
+import { setEncryptedCreator } from '@/core/encryptedCreate';
 import { setFileDecorator } from '@/core/fileDecor';
 import { purgePlaintext } from '@/core/plaintextPurge';
 import { basename, isInside, isMarkdown, joinPath } from '@/core/path';
@@ -596,12 +597,24 @@ export const encryptionFeature: Feature = {
     };
     void svc.discover().catch((err) => console.warn('finding locks failed', err));
 
-    // A note made or moved inside an unlocked folder lock in Tessera is encrypted at once. Files that
-    // arrive from outside (sync, another app) are only flagged: Tessera never encrypts them silently.
-    const autoEncrypt = (path: string) => {
+    // New notes in an unlocked folder lock are created encrypted. Other files made or moved there in
+    // Tessera (a paste, a move) are encrypted shortly after, once whoever made them has opened them.
+    // Files that arrive from outside (sync, another app) are only flagged: never encrypted silently.
+    setEncryptedCreator((path, text) => {
+      const lock = svc.lockOf(path);
+      return lock?.kind === 'folder' && svc.isUnlocked(lock.id) ? svc.createText(path, text) : null;
+    });
+    const autoEncrypt = (path: string, attempt = 0) => {
       const lock = svc.lockOf(path);
       if (!lock || lock.kind !== 'folder' || !svc.isUnlocked(lock.id) || isEncrypted(path)) return;
-      void svc.encryptFile(lock, path).then((r) => r.state === 'failed' && app.ui.notice(`“${basename(path)}” was not encrypted: ${r.error}`, { kind: 'error' }));
+      setTimeout(() => {
+        if (!app.vault.exists(path) || !svc.isUnlocked(lock.id)) return;
+        svc.encryptFile(lock, path).then(
+          (r) => r.state === 'failed' && app.ui.notice(`“${basename(path)}” was not encrypted: ${r.error}`, { kind: 'error' }),
+          // Edited while it was being encrypted: try again.
+          (err) => (attempt < 3 ? autoEncrypt(path, attempt + 1) : app.ui.notice(`“${basename(path)}” was not encrypted: ${(err as Error).message}`, { kind: 'error' })),
+        );
+      }, 300);
     };
 
     offs.push(
@@ -709,6 +722,7 @@ export const encryptionFeature: Feature = {
       clearTimeout(rescan);
       offs.forEach((o) => o());
       setFileDecorator(undefined);
+      setEncryptedCreator(undefined);
       if (encryptedReader(app)) setEncryptedReader(app, undefined);
       services.delete(app);
       delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;

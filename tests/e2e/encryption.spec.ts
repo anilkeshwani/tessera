@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { boot, expect, seed, test } from './panes_harness';
+import { boot, expect, ORIGIN, seed, test } from './panes_harness';
 import { contextMenu, pickMenu } from './qa_helpers';
 
 // Encrypted notes and locked folders, end to end: the UI flows, and every place that could keep
@@ -10,6 +10,9 @@ import { contextMenu, pickMenu } from './qa_helpers';
 const SECRET = 'Zebraplaintext4417';
 const TYPED = 'Typedsecret9931';
 const PASSWORD = 'violet anchor mosaic thunder 42';
+// Markers the metadata cache holds when the note is plain: a heading, a tag, a property and a link.
+const META = ['Headmarkerq', 'tagmarkerq', 'Propmarkerq', 'Linkmarkerq'];
+const NOTE = (extra = '') => `---\ntopic: Propmarkerq\n---\n# Secret Headmarkerq\n\n${SECRET} lives here. #tagmarkerq [[Linkmarkerq]]\n${extra}`;
 
 declare global {
   interface Window {
@@ -150,15 +153,21 @@ test.describe('encryption', () => {
 
   test('encrypts a note, edits it, and keeps decrypted text out of every sink', async ({ app: page }) => {
     test.setTimeout(120_000);
+    // Encryption makes no network requests; the harness serves the app from localhost.
+    const external: string[] = [];
+    page.on('request', (r) => !r.url().startsWith(ORIGIN) && !r.url().startsWith('data:') && !r.url().startsWith('blob:') && external.push(r.url()));
     await boot(page);
     await ready(page);
-    await seed(page, { 'Secret.md': `# Secret\n\n${SECRET} lives here.\n`, 'Embedder.md': '# Embedder\n\n![[Secret]]\n' });
+    await seed(page, { 'Secret.md': NOTE(), 'Embedder.md': '# Embedder\n\n![[Secret]]\n' });
     // A modify makes the file recovery feature snapshot the plaintext, and the search index sees it.
-    await page.evaluate(async (s) => {
+    await page.evaluate(async (text) => {
       await window.__tessera!.workspace.openFile('Secret.md');
-      await window.__tessera!.vault.modify('Secret.md', `# Secret\n\n${s} lives here.\n\nMore.\n`);
-    }, SECRET);
+      await window.__tessera!.vault.modify('Secret.md', text);
+    }, NOTE('\nMore.\n'));
+    // Each check first sees the plain text, so it looks in the right place.
     await expect.poll(() => scanBrowserStores(page, [SECRET]), { timeout: 15_000 }).toEqual(expect.arrayContaining([expect.stringContaining('tessera-file-recovery')]));
+    expect(await scanOpfs(page, [SECRET])).not.toEqual([]);
+    await expect.poll(async () => (await scanAppState(page, META)).filter((h) => h.startsWith('metadata')).length, { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
 
     await contextMenu(page, page.locator('.fx-row[data-path="Secret.md"]'));
     await pickMenu(page, 'Encrypt note…');
@@ -180,13 +189,21 @@ test.describe('encryption', () => {
     expect(await rawFile(page, 'Secret.md.age')).not.toContain(TYPED);
 
     // Mode switching and find work in the encrypted note; export and print do not.
+    const run = (id: string) => page.evaluate((i) => (window.__tessera as any).commands.get(i)?.check?.(false), id);
     const checks = await page.evaluate(() => {
       const c = (window.__tessera as any).commands;
       const avail = (id: string) => !!c.get(id)?.check?.(true);
-      return { pdf: avail('editor:export-pdf'), html: c.get('export:note-html')?.check?.(true) ?? false, reading: avail('editor:toggle-reading') || avail('markdown:toggle-preview') };
+      return { pdf: avail('editor:export-pdf'), html: avail('export:note-html'), reading: avail('editor:toggle-reading'), find: avail('editor:find') };
     });
-    expect(checks.pdf).toBe(false);
-    expect(checks.html).toBeFalsy();
+    expect(checks).toEqual({ pdf: false, html: false, reading: true, find: true });
+    await run('editor:toggle-reading');
+    await expect(page.locator('.enc-view .md-reading')).toContainText(TYPED);
+    await run('editor:toggle-reading');
+    await expect(page.locator('.enc-view .cm-content')).toBeVisible();
+    await page.locator('.enc-view .cm-content').click();
+    await run('editor:find');
+    await expect(page.locator('.enc-view .cm-search, .enc-view .cm-panel').first()).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // Links resolve to the encrypted note, and the embed renders it while unlocked.
     await page.evaluate(() => window.__tessera!.workspace.openFile('Embedder.md', { target: 'tab', state: { mode: 'reading' } }));
@@ -196,7 +213,8 @@ test.describe('encryption', () => {
     await page.waitForTimeout(2_500);
     expect(await scanOpfs(page, [SECRET, TYPED])).toEqual([]);
     expect(await scanBrowserStores(page, [SECRET, TYPED])).toEqual([]);
-    expect(await scanAppState(page, [SECRET, TYPED])).toEqual([]);
+    expect(await scanAppState(page, [SECRET, TYPED, ...META])).toEqual([]);
+    expect(external).toEqual([]);
 
     // Lock all: the embed becomes a placeholder and no decrypted text stays on screen.
     await page.evaluate(() => (window.__tessera as any).commands.get('encryption:lock-all').run());
@@ -271,6 +289,33 @@ test.describe('encryption', () => {
     await expect(page.locator('.fx-row[data-path="Private"] .fx-badge.is-locked')).toBeVisible();
     await expect(page.locator('.fx-row .fx-name', { hasText: 'Plan alpha' })).toHaveCount(0);
     expect(await scanAppState(page, [SECRET, 'Plan alpha', 'Budget beta'])).toEqual([]);
+  });
+
+  test('a new note made in an unlocked folder is encrypted from its first byte', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Vaulted/First.md': 'first\n' });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('folder', 'Vaulted', pw, { hint: '', names: 'visible', logN: 12 });
+      await svc.encryptAll(lock);
+    }, PASSWORD);
+    await page.locator('.fx-row[data-path="Vaulted"]').click();
+    await page.getByTestId('fx-new-note').click();
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toMatch(/^Vaulted\/Untitled.*\.md\.age$/);
+    const editor = page.locator('.enc-view .cm-content');
+    await editor.click();
+    await page.keyboard.type(SECRET);
+    await expect.poll(async () => page.evaluate(async () => window.__tesseraEncryption.readText(window.__tessera!.workspace.activeFile())), { timeout: 10_000 }).toContain(SECRET);
+    // A pasted or moved plain note is encrypted shortly after.
+    await page.evaluate(async (s) => {
+      await window.__tessera!.vault.create('Loose.md', s);
+      await window.__tessera!.vault.rename('Loose.md', 'Vaulted/Loose.md');
+    }, SECRET);
+    await expect.poll(() => page.evaluate(() => [...window.__tessera!.vault.all()].filter((e) => !e.isFolder && e.path.startsWith('Vaulted/') && !e.path.endsWith('.age')).map((e) => e.path)), { timeout: 10_000 }).toEqual([]);
+    await page.waitForTimeout(2_500);
+    expect(await scanOpfs(page, [SECRET])).toEqual([]);
   });
 
   test('a reload after the autosave keeps the edit and restores the encrypted tab locked', async ({ app: page }) => {

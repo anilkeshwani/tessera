@@ -99,6 +99,26 @@ describe('encryption service', { timeout: 30_000 }, () => {
     await expect(svc.readText(path)).rejects.toBeDefined();
   });
 
+  it('rolls back a conversion when the note is edited meanwhile, so a retry starts clean', async () => {
+    const { fs, vault, svc } = await setup(notes(1));
+    const { lock } = await svc.createLock('folder', 'Vault/Diary', 'pw', { hint: '', names: 'visible', logN: FAST });
+    // The second stat of the plain file (just before its removal) sees an edit.
+    const plain = 'Vault/Diary/Day 0.md';
+    const origStat = fs.stat.bind(fs);
+    let calls = 0;
+    fs.stat = async (p: string) => {
+      const s = await origStat(p);
+      if (p === plain && s && ++calls === 2) return { ...s, mtime: s.mtime + 1000 };
+      return s;
+    };
+    await expect(svc.encryptFile(lock, plain)).rejects.toThrow(/changed while it was being encrypted/);
+    expect(vault.exists(plain)).toBe(true);
+    expect(vault.exists(`${plain}.age`)).toBe(false);
+    fs.stat = origStat;
+    expect((await svc.encryptFile(lock, plain)).state).toBe('encrypted');
+    expect(vault.exists(plain)).toBe(false);
+  });
+
   it('distinguishes a wrong password from a damaged key file', async () => {
     const { fs, svc } = await setup(notes(1));
     const { lock } = await svc.createLock('folder', 'Vault/Diary', 'pw', { hint: '', names: 'visible', logN: FAST });

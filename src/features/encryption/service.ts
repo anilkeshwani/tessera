@@ -576,7 +576,14 @@ export class EncryptionService {
     this.headers.set(target, { v: 1, lock: lock.lockFile.lock, ...header });
     await this.records.setSeq(header.id, 1).catch(() => {});
     fault?.('rename', plain);
-    await this.removePlain(plain, target, before);
+    try {
+      await this.removePlain(plain, target, before);
+    } catch (err) {
+      // The plain file changed meanwhile: the new ciphertext is stale. Take it away so a retry starts clean.
+      if (this.vault.exists(plain)) await this.vault.delete(target, 'permanent').catch(() => {});
+      this.headers.delete(target);
+      throw err;
+    }
     this.bump();
     return { path: plain, state: 'encrypted', to: target };
   }
