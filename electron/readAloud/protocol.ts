@@ -1,18 +1,21 @@
 /*
+ * The protocol every helper speaks (the test helper and the voice lab helper in voiceLab/).
  * Helper to host:
- *   ready { protocol: 1, engine, sampleRate, voices: [{ id, name, lang, description? }] }
- *   loaded {}
+ *   ready { protocol: 1, engine, sampleRate, voices: [{ id, name, lang, description? }] }; an empty list keeps the catalog's voices
+ *   loaded { loadSeconds?, mlxActiveGb?, netAttempts? }
  *   audio { id, seq, sampleRate } with a Float32 little-endian payload
  *   words { id, words: WordTiming[] }
- *   done { id }
+ *   done { id, audioSeconds?, firstAudioSeconds?, wallSeconds?, netAttempts? }
+ *   cancelled { id, found? }, sent at once on cancel; like done, it ends the request
  *   error { id?, message }
  *   log { message } for diagnostics only. Keep note text out of logs.
  * Host to helper:
- *   load { modelDir, voice? }
- *   synth { id, text, voice, context?: { before?, after? } }
+ *   load { modelDir, voice? }; the voice lets a helper warm up with it
+ *   synth { id, text, voice, context?: { before?, after? }, attempt? }; attempt 1 retries a runaway chunk with a new random draw
  *   cancel { id }
  *   shutdown {}
  * Each header uses "t" for its message type. Send ready once at startup and loaded after load.
+ * A helper exits when its stdin closes, so it never outlives the app.
  */
 
 export const PROTOCOL_VERSION = 1;
