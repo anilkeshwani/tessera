@@ -90,11 +90,45 @@ An annotation is drawn from its `rects`, which are in the PDF's own coordinate s
 
 1. If the page's text at `chars` is still `exact`, the anchor holds.
 2. Otherwise Tessera searches the page, then the pages up to three before and after, for `exact`, and scores each hit by how much of `prefix` and `suffix` match and how close it is to the old position.
-3. The best hit gives new `chars` and `rects`. If nothing matches, the annotation keeps its rectangles and the sidebar marks it as not found in the text.
+3. The best hit gives new `chars` and `rects`. If nothing matches, the annotation keeps its old rectangles.
 
 ### Merging
 
 Two edited copies of a sidecar merge by annotation id. For an id on both sides, the copy with the later `modified` wins; a tombstone wins over an annotation it postdates. Git's line merge already handles most cases, because each annotation is a separate block. When a sync tool leaves conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) in the file, Tessera reads both sides, merges them this way and writes the file back clean.
+
+## Reading
+
+A PDF opens in its own tab. The toolbar holds the page panel toggle, the page number, zoom, the annotation colors, the area tool, dark pages, find and the annotations panel. The zoom menu sets fit width, fit page, fixed zoom levels, continuous or single-page scrolling, rotation and whether PDFs are included in vault search.
+
+- Pages draw as they scroll into view. The left panel shows page thumbnails or the PDF's own table of contents.
+- The reader remembers each file's page and zoom. Following a link inside the PDF, a thumbnail or an outline entry records a jump, and the app's back and forward step through those jumps before they change files.
+- Dark pages recolor the page with the theme's text and background colors. In a dark theme they are on by default; `D` switches between them and the original colors.
+- Find (Cmd+F or Ctrl+F) searches the whole document page by page, counts matches as it goes, marks every match on visible pages and moves with Enter and Shift+Enter.
+- Annotations already stored inside the PDF are drawn by PDF.js and listed read-only under "In the PDF file".
+
+### Keyboard
+
+| Key | Action |
+| --- | --- |
+| `H`, `U`, `S` | Highlight, underline or strike through the selected text. |
+| `1` to `6` | With text selected, highlight in that color. With an annotation selected, recolor it. |
+| `N` | Highlight the selection and open its note. |
+| `L` | Copy a link to the selection. |
+| `A`, or Alt and drag | Mark an area. |
+| `Delete`, `Enter` | Delete the selected annotation, or open its note. |
+| Cmd+Z, Shift+Cmd+Z | Undo and redo annotation changes. |
+| `=`, `-`, `0` | Zoom in, zoom out, fit width. Cmd with these keys still zooms the whole window. |
+| `G` | Focus the page number. |
+| `R`, Shift+`R` | Rotate clockwise or counterclockwise. |
+| `[`, `]` | Toggle the pages panel or the annotations panel. |
+| `D` | Dark pages on or off. |
+| `Esc` | Close the popover, the find bar or the selection, in that order. |
+
+The command palette lists the same actions under "PDF:" once a PDF has been opened in the session.
+
+### Notes and extraction
+
+The annotations panel lists annotations by page, with a color filter. Clicking one scrolls to it and opens its popover: color, style, copy link, delete and the note. "Extract to note" writes a new note, `<name> highlights`, with every quote and note in page order and a link back to each annotation. The "Linked notes" tab lists notes that link to the PDF, with the page each link points at.
 
 ## Links
 
@@ -110,9 +144,58 @@ Links to a PDF use the ordinary link syntax with a subpath. Tessera understands 
 
 `[[Paper.pdf#page=3]]`, `[label](Paper.pdf#page=3)` and `![[Paper.pdf#page=3&rect=…]]` all work. Unknown keys are ignored, so links written by other tools still open the right page.
 
+### Embeds
+
+`![[Paper.pdf#page=3]]` draws page 3 in the note. With `rect=` it draws a crop of that area, and with `annotation=` it draws the annotated area or passage with its note under it. An embed renders when it scrolls near the viewport, and several embeds of one PDF share one parsed document. Clicking an embed opens the PDF there.
+
+## Vault search
+
+PDF text can feed the vault search index. It is off by default; turn it on from the zoom menu ("Include PDFs in vault search") or the command palette. When it is on:
+
+- Each PDF's text is extracted page by page through the PDF.js worker, one file at a time in idle time.
+- The text goes to the search engine through the same channel as note text, as one line per page, so a result's line number is its page and opening a result scrolls to the match. Ranking and the query engine are unchanged.
+- Extracted text is cached in IndexedDB (`tessera-pdf-text:<vault>`) by the file's SHA-256 hash, and each path remembers its size and modification time, so unchanged files are not read again. The cache keeps at most 2,000 files.
+- Files over 50 MB are skipped, and text stops at 500,000 characters per file, on a page boundary.
+- Turning it off removes PDF text from the index.
+
+The setting takes effect once the PDF reader has loaded in a session, which happens the first time a PDF opens. Text indexed in an earlier session stays searchable, because the search index persists it; new or changed PDFs are indexed after the reader loads.
+
+## Performance and loading
+
+Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/`, which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`. The startup entry changed by +44 bytes gzip on the web build and +42 on Electron, within the existing budgets.
+
+| Chunk | Raw | Gzip |
+| --- | --- | --- |
+| PDF.js main thread library | 471,705 | 141,469 |
+| Reader (views, panels, store, anchoring) | 50,886 | 17,504 |
+| Reader stylesheet | 16,466 | 3,630 |
+| Embed renderer | 3,200 | 1,669 |
+| Demo PDF generator | 11,794 | 5,660 |
+| PDF.js worker (`pdf.worker.min.mjs`) | 1,271,915 | 378,396 |
+| Worker assets folder, total | 4.6 MB | |
+
+Measured in headless Chromium on an Apple silicon laptop with synthetic PDFs (`src/features/pdf/synthetic.ts`), scrolling at 2,400 pixels per second for 6 seconds (`PDF_PERF=1`, `tests/e2e/pdf_perf.spec.ts`):
+
+| Pages | First page drawn | Frame p50 | Frame p95 | Longest frame | Canvases kept | JS heap growth |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 | 348 ms | 16.7 ms | 18.1 ms | 26.6 ms | 3 | 1.7 MB |
+| 300 | 230 ms | 16.7 ms | 19.9 ms | 34.2 ms | 4 | 2.1 MB |
+| 1,000 | 230 ms | 16.7 ms | 19.5 ms | 36 ms | 4 | 2.6 MB |
+
+First-page time includes loading the reader chunks and starting the worker. Page sizes for long files are measured in batches of 50 after the first page draws. The canvases kept on screen hold about 4.3 million pixels (about 17 MB of bitmap memory) at these sizes; the cache limit is 26 million pixels. Extracting text for search took about 1 ms per page. One early 1,000-page run showed a single 5.8 s frame that did not recur in three later runs or under a profiler.
+
+## Not built
+
+- Export annotated PDF: writing a copy of the PDF with standard annotations for sharing.
+- Editing or deleting annotations stored inside the PDF file; they are read-only.
+- Opening encrypted PDFs with a password.
+- Freehand ink, text boxes and stamps.
+- Reflowed text or a reading mode for scanned PDFs, and OCR.
+
 ## Security
 
 - PDF.js runs with scripting off: Tessera never loads the PDF.js scripting sandbox, so JavaScript inside a PDF does not run. PDF.js 6.5 contains no `eval` path.
 - The PDF bytes are passed to PDF.js directly. PDF.js never fetches the document by URL, and the worker, character maps, standard fonts and image decoders are bundled with the app. The reader makes no network request.
-- Links inside a PDF go through Tessera's link handling. Web links open in the system browser; other schemes are ignored.
-- Encrypted PDFs show a message instead of a password prompt. Damaged PDFs show the error PDF.js reports.
+- Links inside a PDF to `http`, `https` and `mailto` open in the system browser with `noopener`; other schemes, `javascript:` and `file:` included, are ignored with a notice. Links to another page of the PDF scroll the reader.
+- Encrypted PDFs show "This PDF is protected with a password" instead of a password prompt. Damaged or truncated files show "This file is damaged or is not a PDF".
+- Pages render one at a time, nearest the viewport first, and only the visible pages and a small cache keep canvases, so a 1,000-page file does not hold 1,000 bitmaps.
