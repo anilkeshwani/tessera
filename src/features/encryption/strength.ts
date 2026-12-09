@@ -1,36 +1,47 @@
 /**
- * A rough password strength estimate, without a dictionary dependency: bits from length and
- * character classes, minus penalties for repeats, sequences and very common choices. It only
- * steers the user toward longer passwords; it is not a guarantee.
+ * A rough password strength estimate without a dictionary: the smaller of a character-based guess
+ * and a word-based guess (each word of a passphrase counts about 13 bits, as one of 7,776
+ * diceware words would), minus a penalty for very common choices. It steers the user toward
+ * longer passwords; it is not a guarantee.
  */
 export type Strength = 'empty' | 'weak' | 'fair' | 'strong';
 
 const COMMON = ['password', 'passwort', 'qwerty', 'letmein', 'welcome', 'admin', 'iloveyou', 'dragon', 'monkey', 'secret', 'tessera', '123456', 'abc123'];
+const WORD_BITS = 13;
 
-export function estimateBits(pw: string): number {
-  if (!pw) return 0;
+function charBits(pw: string): number {
   let pool = 0;
   if (/[a-z]/.test(pw)) pool += 26;
   if (/[A-Z]/.test(pw)) pool += 26;
   if (/[0-9]/.test(pw)) pool += 10;
   if (/[^a-zA-Z0-9]/.test(pw)) pool += 33;
-  // Count runs of a repeated or consecutive character as one.
+  // A run of repeated or consecutive characters counts as little more than one.
   let effective = 0;
   for (let i = 0; i < pw.length; i++) {
     const d = i ? pw.charCodeAt(i) - pw.charCodeAt(i - 1) : 99;
     effective += d === 0 || d === 1 || d === -1 ? 0.25 : 1;
   }
-  let bits = effective * Math.log2(Math.max(pool, 2));
-  const lower = pw.toLowerCase();
-  if (COMMON.some((w) => lower.includes(w))) bits -= 20;
-  // Passphrases of several words are strong even in lowercase.
-  const words = pw.trim().split(/[\s\-_.]+/).filter((w) => w.length >= 3);
-  if (words.length >= 4) bits = Math.max(bits, words.length * 13);
+  return effective * Math.log2(Math.max(pool, 2));
+}
+
+/** Words of three or more letters at about 13 bits each, digits at 3.3 and other characters at 5. */
+function wordBits(pw: string): number {
+  const words = pw.match(/\p{L}{3,}/gu) ?? [];
+  const rest = pw.replace(/\p{L}{3,}/gu, '').replace(/[\s\-_.]/g, '');
+  let bits = words.length * WORD_BITS;
+  for (const c of rest) bits += /[0-9]/.test(c) ? 3.3 : /\p{L}/u.test(c) ? 4.7 : 5;
+  return bits;
+}
+
+export function estimateBits(pw: string): number {
+  if (!pw) return 0;
+  let bits = Math.min(charBits(pw), wordBits(pw));
+  if (COMMON.some((w) => pw.toLowerCase().includes(w))) bits -= 20;
   return Math.max(0, Math.round(bits));
 }
 
 export function strengthOf(pw: string): Strength {
   if (!pw) return 'empty';
   const bits = estimateBits(pw);
-  return bits < 45 ? 'weak' : bits < 65 ? 'fair' : 'strong';
+  return bits < 40 ? 'weak' : bits < 52 ? 'fair' : 'strong';
 }

@@ -20,10 +20,13 @@ const snap = async (page: Page, name: string) => {
   await page.screenshot({ path: `${DIR}/${name}.png` });
 };
 const closeModals = async (page: Page) => {
-  while (await page.locator('.modal').count()) {
-    await page.keyboard.press('Escape');
+  for (let i = 0; i < 6 && (await page.locator('.modal').count()); i++) {
+    const close = page.locator('.modal-close').last();
+    if (await close.count()) await close.click();
+    else await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
   }
+  await expect(page.locator('.modal')).toHaveCount(0);
 };
 
 test('screenshots of the encryption UI in every skin', async ({ app: page, isMobile }) => {

@@ -116,7 +116,18 @@ In memory, a few bookkeeping maps keep recently written paths (and so, briefly, 
 
 Measured in Chromium (Playwright, Apple silicon) by `tests/e2e/encryption_perf.spec.ts`:
 
-PERF_TABLE
+| Measure | Result |
+|---|---|
+| Unlock (scrypt N = 2^18, 256 MiB) | 340 to 370 ms |
+| Create a lock (new keys, one scrypt) | 373 ms |
+| Encrypt 1 MiB / 10 MiB in the worker | 9 ms / 32 ms (about 315 MB/s for large files) |
+| Decrypt 1 MiB / 10 MiB in the worker | 5 ms / 25 ms (about 400 MB/s) |
+| Encrypt a 2 KiB note on save | 1.7 ms median, 4.1 ms 95th percentile |
+| Lock a folder of 1,000 notes (2 KiB each) | 7.3 s, 7.3 ms per note; no main-thread task over 50 ms; **Stop** after 200 notes left 797 untouched, and running again finished them |
+| Lock again (drop keys) | 4 ms |
+| Typing in a 9 KB note, keystroke to next frame | plain 16.7 ms median, 16.8 ms 95th percentile; encrypted the same (one frame at 60 Hz) |
+
+Saves pause typing for less than a frame, because encrypting a note of a few kilobytes takes about 2 ms.
 
 The age library and the encryption interface load only when a vault has encrypted files or you use an encryption command; the startup bundle carries only the command names, the view and the file explorer hook.
 
