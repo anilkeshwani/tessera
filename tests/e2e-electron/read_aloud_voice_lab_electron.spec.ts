@@ -1,7 +1,8 @@
 import { test, expect, _electron as electron } from '@playwright/test';
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildApp, ROOT, tempDir, waitForWorkspace } from './electron_harness';
+import { fixtureLab } from './read_aloud_lab_fixture';
 
 // The voice lab trial in the desktop app with a fixture lab: its "Python" runs the fake helper, so
 // the real path (folder choice, layout check, sandbox, restart, release on quit) runs without models.
@@ -9,28 +10,6 @@ import { buildApp, ROOT, tempDir, waitForWorkspace } from './electron_harness';
 const NOTE = '# Northlight briefing\n\nNorthlight builds warehouse arms. Revenue grew in the third quarter.\n\n- Motors are scarce.\n- A rival cut prices.\n';
 
 test.beforeAll(() => buildApp());
-
-/** A folder with the lab's layout whose environment runs the fake helper with this Node. */
-function fixtureLab(root: string): string {
-  const lab = join(root, 'lab');
-  mkdirSync(join(lab, 'helper'), { recursive: true });
-  writeFileSync(join(lab, 'helper', 'tts_helper.py'), '');
-  copyFileSync(join(ROOT, 'tests/fixtures/readAloud/fake_helper.mjs'), join(lab, 'fake_helper.mjs'));
-  for (const env of ['notorch', 'mlx']) {
-    mkdirSync(join(lab, 'env', env, 'bin'), { recursive: true });
-    writeFileSync(join(lab, 'env', env, 'pyvenv.cfg'), `home = ${dirname(process.execPath)}\n`);
-    // Arguments: -u script --engine NAME --model-dir DIR --id ENGINE_ID; the fake helper takes the id.
-    const python = join(lab, 'env', env, 'bin', 'python');
-    writeFileSync(python, `#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "${process.execPath}" "${join(lab, 'fake_helper.mjs')}" "$8"\n`);
-    chmodSync(python, 0o755);
-  }
-  for (const dir of ['phonon-31m-en', 'phonon-voices', 'kokoro-82m-bf16']) {
-    mkdirSync(join(lab, 'models', dir), { recursive: true });
-    writeFileSync(join(lab, 'models', dir, 'weights.bin'), 'x'.repeat(1000));
-    writeFileSync(join(lab, 'models', `${dir}.manifest.json`), JSON.stringify([{ file: 'weights.bin', size: 1000 }]));
-  }
-  return lab;
-}
 
 function alive(pid: number): boolean {
   try {
@@ -126,6 +105,10 @@ test('runs voice lab engines from a chosen folder and leaves no helper behind', 
       console.log('player:', await page.locator('.ra-left').textContent().catch(() => '(none)'));
       throw err;
     });
+    // The first read creates the player while its engine list is still on its way; it must not fall
+    // back to the system voices, which also play in the VM and would hide the failure.
+    await expect(player.locator('.ra-voice')).toHaveAttribute('title', /^Phonon 31M English:/);
+    await expect.poll(() => pids().length).toBe(4);
     await expect(page.locator('.ra-count')).not.toHaveText('1/5', { timeout: 15_000 });
 
     expect(requests).toEqual([]);

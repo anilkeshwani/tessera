@@ -23,10 +23,22 @@ const RENDERER: Record<string, { available: () => boolean; create: () => Promise
 
 /** Engines the main process can run, as reported by it. Empty in the web build. */
 let nativeIds: Set<string> | null = null;
+let nativeRefresh: Promise<void> | null = null;
 
-export async function refreshNativeEngines(): Promise<void> {
+export function refreshNativeEngines(): Promise<void> {
   const native = window.tesseraNative?.readAloud;
-  nativeIds = new Set(native ? await native.engines().catch(() => []) : []);
+  nativeRefresh = (async () => {
+    nativeIds = new Set(native ? await native.engines().catch(() => []) : []);
+  })();
+  return nativeRefresh;
+}
+
+/**
+ * Resolves once the main process has said which engines it runs. The first read of a session
+ * starts while that answer is still on its way over IPC, and must not fall back for want of it.
+ */
+export function nativeEnginesKnown(): Promise<void> {
+  return nativeRefresh ?? refreshNativeEngines();
 }
 
 export function engineEntries(): EngineEntry[] {

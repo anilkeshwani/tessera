@@ -2,7 +2,7 @@ import { batch, createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { stem } from '@/core/path';
 import { openDocs } from '@/editor/doc/openDocs';
-import { EngineSlot, infoOf, visibleEngines } from './engines/registry';
+import { EngineSlot, infoOf, nativeEnginesKnown, visibleEngines } from './engines/registry';
 import type { Engine, VoiceInfo } from './engines/types';
 import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
@@ -151,10 +151,12 @@ export class ReadAloudController {
 
   /** Loads the chosen engine ahead of reading (voice menu opened, engine picked), so play starts quickly. */
   preload(id = readSettings(this.app).engine || this.engineId()): void {
-    if (!visibleEngines().some((e) => e.info.id === id && e.info.output === 'pcm')) return;
-    clearTimeout(this.warmTimer);
-    if (!this.active()) this.scheduleRelease();
-    void this.slot.acquire(id).catch(() => {});
+    void nativeEnginesKnown().then(() => {
+      if (!visibleEngines().some((e) => e.info.id === id && e.info.output === 'pcm')) return;
+      clearTimeout(this.warmTimer);
+      if (!this.active()) this.scheduleRelease();
+      void this.slot.acquire(id).catch(() => {});
+    });
   }
 
   private scheduleRelease(): void {
@@ -231,6 +233,8 @@ export class ReadAloudController {
   private async begin(unit: number, gen = this.startGen): Promise<void> {
     const settings = readSettings(this.app);
     let id = settings.engine || this.engineId();
+    await nativeEnginesKnown();
+    if (gen !== this.startGen) return;
     const usable = visibleEngines();
     if (!usable.some((e) => e.info.id === id)) {
       const fallback = usable.find((e) => e.info.id === 'system') ?? usable[0];
