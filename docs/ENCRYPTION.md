@@ -21,12 +21,14 @@ To undo it, right-click the note and choose **Remove encryption…** or run **En
 
 Right-click a folder and choose **Lock folder…**, or run **Encryption: Lock a folder**. The steps are the same as for a note, and every file in the folder and its subfolders is encrypted, attachments included, with a progress bar and a **Stop** button. A stopped or interrupted run is safe: run the command again (or choose **Encrypt N unencrypted files** on the folder) and it continues where it stopped.
 
-The setup step has one more choice, **Hide file names**. With it, files on disk get random names such as `k3x9….age` and the folder reveals only how many files it holds and their sizes. Tessera shows the real names while the folder is unlocked and "Locked file" while it is locked. Hidden names show the files of all subfolders flat inside the locked folder.
+The setup step has one more choice, **Hide file names**. With it, files on disk get random names such as `k3x9….age` and the folder reveals only how many files it holds and their sizes. Tessera shows the real names while the folder is unlocked and "Locked file" while it is locked. With hidden names no subfolder exists on disk: locking removes the subfolders it emptied, and the file list shows each file with its subfolders as part of its name, such as "Trips / Lisbon". A new folder or a move inside the locked folder only changes those names. Removing the lock puts the subfolders back.
 
 Inside an unlocked folder:
 
 - **New encrypted note** on the folder's menu creates a note that is encrypted from its first byte.
-- A note you create in the folder with **New note** or a link is written encrypted from its first byte. Any other file you paste or move into it in Tessera is encrypted a moment later, so its plain copy exists briefly; with hidden names its plain name does too. Locking waits for that encryption to finish. A file that cannot be encrypted (the folder was locked, or the write failed) stays plain, is marked in the file list and raises a notice that stays until you close it.
+- Anything Tessera writes into the folder is encrypted on the way in: a new note, a template, a daily note, a pasted or imported file, a plugin's file, a file or folder you move in. A moved file becomes an encrypted file at its new place and the original is deleted permanently.
+- While the folder is locked, Tessera writes nothing into it and says so: unlock it first. Opening today's daily note finds the encrypted one.
+- Encrypted files stay in their folder. To move one out, remove the lock first. Renaming keeps the `.age` ending even if you delete it from the name.
 - Files that appear from outside Tessera (a sync, another app) stay as they are. The folder shows a warning badge, and **Encrypt N unencrypted files** on its menu encrypts them.
 
 Locked folders cannot be nested, and a note inside a locked folder cannot have its own lock.
@@ -46,14 +48,20 @@ Everything locks again:
 
 Open notes are saved before their lock locks, then show the unlock prompt again.
 
+If the lock of a folder changed since this device last opened it, and you did not change it yourself on another device, someone with access to your vault folder may have replaced it with their own lock and a hint of their choosing, to read what you write next. The folder shows a warning badge. After you enter the password, Tessera explains this and writes nothing to the folder until you confirm that the keys are yours; **Cancel** locks it again.
+
 ## Passwords and the recovery key
 
-**Encryption: Change password** offers two ways:
+**Encryption: Change password** asks for the current password (or the recovery key) every time, also while the folder is unlocked, and offers two ways:
 
-- **Change password and re-encrypt** (the default) makes new keys and a new recovery key and re-encrypts every file. The old password and the old recovery key stop opening anything saved from then on. Copies of earlier files in sync history or backups still open with them.
+- **Change password and re-encrypt** (the default) makes new keys and shows the new recovery key first. Nothing changes on disk until you confirm that you stored it; then Tessera writes the new keys and re-encrypts every file. The old password and the old recovery key stop opening anything saved from then on. Copies of earlier files in sync history or backups still open with them.
 - **Change password only** is faster: files stay as they are, and an old copy of the key file still opens with the old password.
 
-**Encryption: Make a new recovery key** re-encrypts with the same password and shows a new recovery key.
+**Encryption: Make a new recovery key** asks for the password, shows a new recovery key and, once you confirm that you stored it, re-encrypts with the same password.
+
+**Remove encryption** and **Remove lock** ask for the password too.
+
+Tessera keeps a copy of the key file while it writes a new one, so a crash during a password change never leaves a folder that nothing opens. If a sync tool keeps two versions of the key file, Tessera uses the newer one and names the other so you can delete it.
 
 If you forget the password, choose **Use the recovery key** on the unlock prompt and paste the key. Spaces in the key do not matter.
 
@@ -107,6 +115,8 @@ Decrypted text exists only in the open editor and in memory while Tessera encryp
 | Embeds and hover previews | A "Locked" placeholder while locked; static renders (export, publish) always show the placeholder | `encrypts a note…` (locks and checks the page text) |
 | Export and print | Commands are unavailable for encrypted notes; print CSS hides them | `encrypts a note…` (checks the export commands) |
 | Quick switcher | Names only | not tested separately: it reads file names |
+| Anything written into a lock (new notes, templates, daily notes, paste, import, moves, plugins) | Encrypted on the way in, or refused while locked | `nothing unencrypted lands inside a lock › unlocked (visible names)`, `› unlocked (hidden names)` and `› locked: every entry point is refused…` in `tests/unit/encryption_guard.test.ts`; `a new note made in an unlocked folder is encrypted from its first byte` |
+| Plugins | `vault.read` returns ciphertext; plugin writes go through the same rule | `what a plugin reaches › plugin vault reads return ciphertext…` |
 | Git gutter and diffs | Not compared with the repository | not tested: Git runs only in Electron |
 | Clipboard | Allowed: copying is the user's choice | none |
 | Network | Encryption sends nothing anywhere | `encrypts a note…` (fails on any request that leaves the app) |
@@ -133,6 +143,10 @@ The encryption code loads only when a vault holds a lock or the user starts encr
 Saves pause typing for less than a frame, because encrypting a note of a few kilobytes takes about 2 ms.
 
 The age library and the encryption interface load only when a vault has encrypted files or you use an encryption command; the startup bundle carries only the command names, the view and the file explorer hook.
+
+## Older Tessera versions
+
+Tessera 0.5.0 and earlier open a vault that holds encrypted notes without changing them: they leave the `.age` files and the lock files as they are, show the encrypted files as files they cannot open, and index none of their text (`tests/e2e/encryption_vault_in_other_builds.spec.ts`, run against a 0.5.0 build). They do not know about locks, though: a note made in a locked folder with an older version is a plain file. A current Tessera marks it as unencrypted and offers to encrypt it.
 
 ## Limits
 

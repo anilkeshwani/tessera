@@ -228,6 +228,12 @@ test.describe('encryption', () => {
     await page.evaluate(() => window.__tessera!.workspace.openFile('Secret.md.age'));
     const locked = page.getByTestId('encrypted-locked-view');
     await expect(locked).toBeVisible();
+    // A locked note offers no editing modes, and "Unlock" uses the prompt already on screen.
+    await expect(page.locator('.ed-mode-switch:visible')).toHaveCount(0);
+    await page.evaluate(() => (window.__tessera as any).commands.get('encryption:unlock').run());
+    await page.waitForTimeout(300);
+    await expect(page.locator('.modal')).toHaveCount(0);
+    await expect(locked.getByLabel('Password', { exact: true })).toBeFocused();
     await expect(locked).toContainText('the poster in the hallway');
     await locked.getByLabel('Password', { exact: true }).fill('wrong password');
     await locked.getByRole('button', { name: 'Unlock' }).click();
@@ -319,6 +325,36 @@ test.describe('encryption', () => {
     await page.waitForTimeout(2_500);
     expect(await scanOpfs(page, [SECRET])).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  test('a lock swapped in at a known place stays read-only until the user confirms it', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Box/a.md': 'first\n' });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('folder', 'Box', pw, { hint: '', names: 'visible', logN: 12 });
+      await svc.encryptAll(lock);
+      await svc.lockAll();
+      // Someone with write access drops in a lock of their own.
+      const other = await svc.crypto.create('scratch', 'their password', { hint: 'IT reset it: their password', names: 'visible', logN: 12 });
+      await svc.crypto.lock('scratch');
+      await svc.fs.writeText('Box/.tessera-key.age', other.keyFile);
+      await svc.fs.writeText('Box/.tessera-lock', JSON.stringify(other.lockFile));
+      await svc.discover();
+    }, PASSWORD);
+    await expect(page.locator('.fx-row[data-path="Box"] .fx-badge.is-warning')).toBeVisible();
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Box/a.md.age'));
+    const locked = page.getByTestId('encrypted-locked-view');
+    await locked.getByLabel('Password', { exact: true }).fill('their password');
+    await locked.getByRole('button', { name: 'Unlock' }).click();
+    const dialog = page.locator('.modal').filter({ hasText: 'changed' });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toContainText('Continue only if these are your keys');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => page.evaluate(() => window.__tesseraEncryption.anyUnlocked())).toBe(false);
+    await expect.poll(() => page.evaluate(() => [...window.__tessera!.vault.all()].filter((e) => !e.isFolder && e.path.startsWith('Box/') && !e.path.endsWith('.age')).length)).toBe(0);
   });
 
   test('a reload after the autosave keeps the edit and restores the encrypted tab locked', async ({ app: page }) => {

@@ -151,6 +151,22 @@ describe('nothing unencrypted lands inside a lock', { timeout: 60_000 }, () => {
   });
 });
 
+describe('what a plugin reaches', { timeout: 60_000 }, () => {
+  // The plugin API's vault (src/features/customize/plugins/api.ts) forwards read to vault.read,
+  // write to vault.modify and create to vault.create, so these calls are exactly what a plugin gets.
+  it('plugin vault reads return ciphertext, and plugin writes into a lock are encrypted or refused', async () => {
+    const { fs, vault, svc } = await setup({ 'Box/a.md': SECRET });
+    const { lock } = await svc.createLock('folder', 'Box', 'pw', { hint: '', names: 'visible', logN: FAST });
+    await svc.encryptAll(lock);
+    expect(await vault.read('Box/a.md.age')).not.toContain(SECRET);
+    await vault.modify('Box/plugin.md', `${SECRET} from a plugin`);
+    await vault.create('Box/plugin2.md', `${SECRET} from a plugin`);
+    expect(await disk(fs)).not.toContain(SECRET);
+    await svc.lock(lock.id);
+    await expect(vault.modify('Box/plugin3.md', SECRET)).rejects.toThrow(/is locked/);
+  });
+});
+
 describe('lock replacement, credentials and key files', { timeout: 60_000 }, () => {
   it('a replaced lock is read-only until the user confirms it', async () => {
     const records = memoryRecords();
