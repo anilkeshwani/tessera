@@ -69,7 +69,7 @@ export const diagramsFeature: Feature = {
     const off = [
       app.workspace.registerView({
         type: 'diagram',
-        extensions: ['drawio', 'dio'],
+        extensions: ['drawio', 'dio', 'drawio.xml', 'drawio.svg', 'drawio.png'],
         icon: 'workflow',
         component: (props) => createComponent(View, { app, ctx, leaf: props.leaf }),
       }),

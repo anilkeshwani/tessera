@@ -24,6 +24,7 @@ import { watchVault } from './watcher';
 import { WindowStateStore, type WindowAppearance } from './windowState';
 import { WriteTracker } from './writeTracker';
 import { OnlinePoll } from './remote/onlinePoll';
+import { FRAME_HEADER_CSP, FRAME_PAGE } from '../scripts/drawio_frame_policy.mjs';
 
 const APP_ORIGIN = 'app://tessera';
 const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
@@ -254,6 +255,10 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
     }
   };
   win.webContents.on('will-navigate', guardNavigation);
+  // The diagram engine's frame never navigates; its links go through the app.
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (!e.isMainFrame && e.frame?.url.startsWith(`${APP_ORIGIN}/${FRAME_PAGE}`)) e.preventDefault();
+  });
   // Redirects inside an embedded page (a canvas link card, the web viewer) stay in their frame.
   win.webContents.on('will-redirect', (e) => { if (e.isMainFrame) guardNavigation(e, e.url); });
   // Electron shows no native context menu on its own. Editable fields and selections get clipboard items,
@@ -607,6 +612,11 @@ function registerProtocols(): void {
     if (!exists) {
       if (path.extname(abs)) return new Response('not found', { status: 404 });
       abs = path.join(distDir(), 'index.html');
+    }
+    if (rel === `/${FRAME_PAGE}`) {
+      // The diagram engine's page: an opaque-origin sandbox that only the app may embed.
+      const html = await fs.promises.readFile(abs, 'utf8');
+      return new Response(html, { status: 200, headers: { 'Content-Security-Policy': FRAME_HEADER_CSP, 'Content-Type': 'text/html; charset=utf-8' } });
     }
     if (abs.endsWith('.html')) {
       const html = await fs.promises.readFile(abs, 'utf8');

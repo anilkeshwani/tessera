@@ -216,7 +216,7 @@ export { BUILTIN_COMMAND_PREFIXES, isBuiltinCommand } from './builtin';
 
 /** Cheat sheet and shortcut editor sections, in display order. */
 export const CATEGORIES = [
-  'General', 'Navigation', 'Tabs and panes', 'Sidebars and panes', 'File explorer', 'Editor', 'Search', 'Graph', 'Canvas', 'Databases',
+  'General', 'Navigation', 'Tabs and panes', 'Sidebars and panes', 'File explorer', 'Editor', 'Search', 'Graph', 'Canvas', 'Diagrams', 'Databases',
   'Notes workflow', 'Window', 'Plugins',
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -237,7 +237,7 @@ const PREFIX: [string, Category][] = [
   ['outgoing-links:', 'Sidebars and panes'], ['tags-view:', 'Sidebars and panes'], ['outline:', 'Sidebars and panes'],
   ['properties:', 'Sidebars and panes'], ['footnotes:', 'Sidebars and panes'], ['file-explorer:', 'File explorer'],
   ['editor:find', 'Search'], ['global-search:', 'Search'], ['search:', 'Search'], ['editor:', 'Editor'], ['graph:', 'Graph'],
-  ['canvas:', 'Canvas'], ['bases:', 'Databases'], ['window:', 'Window'], ['app:', 'File explorer'],
+  ['canvas:', 'Canvas'], ['diagrams:', 'Diagrams'], ['bases:', 'Databases'], ['window:', 'Window'], ['app:', 'File explorer'],
 ];
 const WORKFLOW = ['daily-notes:', 'templates:', 'unique-note:', 'note-composer:', 'bookmarks:', 'file-recovery:', 'slides:', 'audio-recorder:', 'web-viewer:', 'import:', 'export:', 'uri:'];
 

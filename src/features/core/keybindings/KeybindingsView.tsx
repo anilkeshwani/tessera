@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { diagramCommands } from '@/features/diagrams/commandTable';
 import type { App } from '@/core/app';
 import type { ResolvedBinding } from '@/core/commands';
 import { categoryOf, CATEGORIES, type Category } from '@/core/keybindings/defaults';
@@ -96,7 +97,9 @@ function KeybindingsTable(props: { app: App; setMode: (m: KeybindingsMode) => vo
     const conflictsOf = (b: ResolvedBinding) => (byFirst.get(b.chords[0]) ?? []).filter((o) => bindingsConflict(b, o, os));
     const rows: Row[] = [];
     const seen = new Set<string>();
-    const nameOf = (id: string) => cmds.get(id)?.name ?? id;
+    // Diagram commands register when the first diagram opens; until then their names come from the table.
+    const pending = new Map(diagramCommands().map((c) => [c.id, c.name]));
+    const nameOf = (id: string) => cmds.get(id)?.name ?? pending.get(id) ?? id;
     const counts = new Map<string, number>();
     for (const b of bindings) {
       if (!b.command) continue;
@@ -113,6 +116,11 @@ function KeybindingsTable(props: { app: App; setMode: (m: KeybindingsMode) => vo
         conflicts: conflictsOf(b),
         userModified: userIds.has(b.command),
       });
+    }
+    for (const [id, name] of pending) {
+      if (seen.has(id) || cmds.get(id)) continue;
+      seen.add(id);
+      rows.push({ rid: `${id}\u0000`, id, name, registered: false, binding: null, category: categoryOf(id), conflicts: [], userModified: userIds.has(id) });
     }
     for (const c of cmds.list()) {
       if (seen.has(c.id)) continue;

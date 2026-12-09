@@ -4,7 +4,7 @@ Tessera opens and saves `.drawio` and `.dio` files in its own diagram editor. Th
 
 ## Architecture
 
-The editor is the stock draw.io editor core (`EditorUi`) constructed without its menus, toolbars, sidebar or format panel inside a sandboxed `iframe`, driven by a Solid interface in the app over a `MessageChannel`. Stock dialogs (edit diagram source, edit style, page background) stay reachable from menus as a fallback.
+The editor is the stock draw.io editor core (`EditorUi`) constructed without its menus, toolbars, sidebar or format panel inside a sandboxed `iframe`, driven by a Solid interface in the app over a `MessageChannel`. The stock dialogs for editing the diagram source, a shape's style and the page background open from Tessera's menus.
 
 ### Options measured
 
@@ -48,18 +48,55 @@ The alternatives were a Git submodule (the repository is over 1 GB with history,
 
 `extensions.min.js` is not shipped. It holds the Visio, Gliffy and Lucidchart importers, Mermaid and PlantUML import, ELK layouts and the `libavoid` router, and bundles libavoid under LGPL-2.1 and ELK under EPL-2.0 alongside Apache-2.0 code. Shipping it is an owner decision; without it those importers and the ELK layouts are missing (see the parity table).
 
-### The frame
+### Security
 
-- `sandbox="allow-scripts"` without `allow-same-origin`, so the frame cannot read the app's storage, cookies or DOM, and `allow` turns off clipboard, camera, microphone and location.
-- A Content-Security-Policy in `diagrams/frame.html`: `default-src 'none'`, scripts and styles from the app's own origin, images and fonts from the app's origin, `data:` and `blob:`, and `connect-src 'none'`, so no request leaves the frame.
-- Before the engine loads, `frame/boot.ts` sets every service URL to `https://blocked.invalid`, turns off plugins, update checks, logging, cloud storage and remote fonts, replaces `window.open` and gives the frame an in-memory `localStorage`.
-- Labels pass through `frame/sanitize.ts`, which removes scripts, event handlers, `javascript:` and remote URLs and CSS that loads anything. Links pass through `safeLink`, which allows wikilinks, vault paths, web and mail links, `tessera:` and `obsidian:` URIs and the engine's page links; the app opens them, never the frame.
-- The protocol (`protocol.ts`) is a fixed set of calls from the app to the frame and events back. The frame accepts one port, once, from its parent window.
+The engine and every file it opens are treated as untrusted. The app reaches the engine only through the frame protocol, and the frame reaches nothing.
+
+| Guard | Where | Verified by |
+|---|---|---|
+| `sandbox="allow-scripts"` without `allow-same-origin`: opaque origin, no access to the app's storage, cookies or DOM, no popups, forms or top navigation | `engine.ts` | `diagrams_editor.spec.ts` checks the attribute |
+| Response header `Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; ...` on `diagrams/frame.html`, so the page has an opaque origin and only the app can embed it even when opened directly | `scripts/drawio_frame_policy.mjs`, sent by the Vite dev server, written to `_headers` in the build, sent by the Electron `app:` protocol | `diagrams_editor.spec.ts` checks `_headers` in the build; the dev server and Electron paths are not covered by an automated test yet |
+| The same policy minus `sandbox` and `frame-ancestors` in a meta tag, for static hosts that cannot send headers: `connect-src 'none'`, `frame-src 'none'`, images and fonts only from the app, `data:` and `blob:` | `diagrams/frame.html` | `diagrams_editor.spec.ts` (hostile fixture: remote image, iframe, CSS `url()` and link reach no network) |
+| The frame refuses to start unless `self.origin` is `"null"` and it has a parent: opened directly, it stops the parser before the engine scripts load | `frame/boot.ts`, `frame/bridge.ts` | `diagrams_editor.spec.ts` opens the page top-level and checks that the engine never loads |
+| The frame accepts one `MessagePort`, once, from `window.parent`; the app accepts the handshake only from the frame's own `contentWindow` | `frame/bridge.ts`, `engine.ts` | Code review |
+| Every service URL points at `https://blocked.invalid`; plugins, update checks, logging, cloud storage, drafts and remote fonts are off; `window.open` returns nothing; storage is in memory | `frame/boot.ts`, `frame/bridge.ts` | Zero requests to other hosts in every browser test |
+| Labels pass a second sanitizer after the engine's DOMPurify: scripts, event handlers, `javascript:` and remote URLs and CSS that loads anything are removed | `frame/sanitize.ts` | `diagrams_editor.spec.ts` (hostile fixture: `onerror`, `<script>`, SVG `onload`) |
+| Links: the frame passes only wikilinks, vault paths, web and mail links and `tessera:` and `obsidian:` URIs, and the app checks the link again before opening it | `frame/sanitize.ts`, `DiagramView.tsx` | `diagrams_editor.spec.ts` (a `javascript:` link opens nothing) |
+| Keys: the frame forwards only keys the app's keymap claims, and the app checks each forwarded key against that list again before replaying it | `frame/bridge.ts`, `session.ts` | `diagrams_editor.spec.ts` (Mod+D reaches the app's duplicate command) |
+| Electron blocks any navigation of the frame | `electron/main.ts` (`will-frame-navigate`) | Not yet run in the VM |
+
+A static web host must send the `_headers` rule for `/diagrams/frame.html` (Netlify and Cloudflare Pages read the file; other hosts need the same header configured). Without it the meta policy still blocks every request, the iframe's `sandbox` attribute still gives the frame an opaque origin inside the app, and the start guard keeps the page inert when opened on its own.
 
 ### Saving
 
-Opening a file never writes it. A real change marks the tab dirty and saves 500 ms after the last edit, after the pointer is released, through the vault like every other file. Before a rename the app asks open diagrams to save (`tessera:flush`). On a remote vault a save that finds a newer server copy keeps that copy beside the diagram as a conflict copy. When the file changes on disk with no local edits, the editor reloads it and keeps the page and view; with local edits it keeps the user's version and saves the other as a conflict copy. Each file keeps the encoding it had: compressed pages stay compressed and plain XML stays plain, and new files are plain XML so Git diffs stay readable.
+Opening a file never writes it. A real change marks the tab dirty and saves 500 ms after the last edit, after the pointer is released, through the vault like every other file. Before a rename the app asks open diagrams to save (`tessera:flush`). On a remote vault a save that finds a newer server copy keeps that copy beside the diagram as a conflict copy. When the file changes on disk with no local edits, the editor reloads it and keeps the page and view; with local edits it keeps the user's version and saves the other as a conflict copy. Each page keeps the encoding it had: compressed pages stay compressed and plain pages stay plain, a page added to a fully compressed file is compressed, and new files are plain XML so Git diffs stay readable. `diagrams_roundtrip.spec.ts` loads plain, compressed and mixed files in the engine, saves them without edits and compares every page and cell (labels, styles, links, wrapper properties, geometry and sibling order) with the shared reader.
 
 ## Keyboard
 
-Keys go first to the app's keymap, evaluated with the `diagramFocus` context, and the frame forwards only the keys the keymap claims; everything else (arrows, Delete inside labels, copy and paste) stays with the engine. All commands are listed in the shortcut editor under "Diagram:".
+Keys go first to the app's keymap, evaluated with the `diagramFocus` context, and the frame forwards only the keys the keymap claims; everything else (arrows, Delete inside labels, copy and paste) stays with the engine. The shortcut editor lists every diagram command under Diagrams, also before the first diagram opens.
+
+## Status and parity
+
+What works today, measured against the draw.io desktop and web editor. "Built" means implemented and covered by a test or a screenshot; "partial" names what is missing.
+
+| Area | draw.io | Tessera | State |
+|---|---|---|---|
+| Open and save `.drawio`, `.dio` | Yes | Yes, no write on open, per-page encoding kept | Built |
+| `.drawio.xml`, `.drawio.svg`, `.drawio.png` | Yes | Routed to the editor and saved back in the same form | Partial: no browser test yet |
+| Multi-page files | Yes | Page strip: add, rename, duplicate, reorder, delete | Built |
+| Undo and redo per file | Yes | Yes | Built |
+| External change and conflicts | Desktop reloads | Reload without local edits, conflict copy with them, remote vaults as canvases | Partial: no browser test for the conflict path |
+| Shapes | Full libraries | All libraries in `app.min.js` and the stencils, searchable, with recents and favorites | Built |
+| Style editing | Format panel | Contextual style panel with skin palettes and custom color; stock style source dialog | Partial: gradients, fonts, spacing and per-side borders only through the style source |
+| Arrange | Align, distribute, order, group, lock | Same, in the style panel and menus | Built |
+| Layers | Yes | Layers panel: add, rename, hide, lock, reorder, move selection | Built |
+| Find | Find and replace | Find with regular expressions | Partial: no replace |
+| Format painter, copy and paste style | Yes | Yes | Built |
+| Minimap | Outline | Yes | Built |
+| Export SVG, PNG | Yes | Yes, with scale, transparency, dark version, editable embed; save to vault or download | Built, no automated test yet |
+| Export PDF | Vector | Raster pages (one JPEG per page) | Partial |
+| Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid and PlantUML import | Yes | No: `extensions.min.js` is not shipped (license decision) | Missing |
+| Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
+| Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
+| Embeds in notes, backlinks, search, rename, graph | n/a | Not yet | Missing |
+| Demo diagrams | n/a | Not yet | Missing |

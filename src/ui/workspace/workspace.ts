@@ -329,9 +329,19 @@ export class WorkspaceImpl implements Workspace {
     return this.views.list().find((v) => v.type === type);
   }
 
-  viewTypeForExt(ext: string): string {
+  /**
+   * The view for a file. An extension with a dot ("drawio.svg") matches the end of `path` and wins
+   * over the plain one ("svg"), so an editable diagram image opens in the diagram editor.
+   */
+  viewTypeForExt(ext: string, path?: string): string {
     const e = ext.toLowerCase();
-    return this.views.list().find((v) => v.extensions?.includes(e))?.type ?? UNSUPPORTED_VIEW;
+    const views = this.views.list();
+    if (path) {
+      const name = path.toLowerCase();
+      const compound = views.find((v) => v.extensions?.some((x) => x.includes('.') && name.endsWith('.' + x)));
+      if (compound) return compound.type;
+    }
+    return views.find((v) => v.extensions?.includes(e))?.type ?? UNSUPPORTED_VIEW;
   }
 
   leafTitle(leaf: Leaf): string {
@@ -549,7 +559,7 @@ export class WorkspaceImpl implements Workspace {
 
   async openFile(path: string, opts?: OpenOptions): Promise<Leaf> {
     const entry = this.app.vault.get(path);
-    const type = this.viewTypeForExt(entry?.ext ?? extname(path));
+    const type = this.viewTypeForExt(entry?.ext ?? extname(path), path);
     return (await import('./navigationPolicy')).openWithPolicy(this, path, type, opts);
   }
 

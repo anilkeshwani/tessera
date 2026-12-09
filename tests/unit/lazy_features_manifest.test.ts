@@ -157,7 +157,8 @@ describe('lazy feature stubs', () => {
         return;
       }
       if (id === 'diagrams') {
-        // The stub lists the editor's key commands after startup from the same table the feature uses.
+        // The editor's key commands act only on an open diagram, which loads the feature; the shortcut
+        // editor lists them from the same table before that.
         const { diagramCommands } = await import('@/features/diagrams/commandTable');
         const later = diagramCommands().map((c) => ({ ...c, hotkeys: undefined, hidden: undefined, conditional: true }));
         s.commands = [...s.commands, ...later].sort((a, b) => String(a.id).localeCompare(String(b.id)));

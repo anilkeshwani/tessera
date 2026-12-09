@@ -1,6 +1,7 @@
 import { batch, createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { bindingApplies } from '@/core/keybindings/engine';
+import { eventToSequenceString } from '@/core/keybindings/keys';
 import { createConflictCopy } from '@/core/remote/conflictCopy';
 import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import { whenRemoteConnects } from '@/core/remote/reconnect';
@@ -55,6 +56,10 @@ export class DiagramSession {
   private stopRetry: (() => void) | null = null;
   private theme: FrameTheme | null = null;
   private pointerDown = false;
+  private claimed = new Set<string>();
+  /** Texts this session wrote recently, so their change events are not taken for outside edits. */
+  private written = new Set<string>();
+  private pendingChord = false;
   private disposed = false;
   readonly opened = performance.now();
   /** Milliseconds from creating the session to the first paint of the diagram. */
@@ -178,12 +183,20 @@ export class DiagramSession {
     };
     const keys = new Set<string>();
     for (const b of this.app.commands.resolved()) if (b.command && bindingApplies(b, get as never)) keys.add(b.chords[0]);
+    this.claimed = keys;
+    this.pendingChord = pending;
     void this.engine.call('setClaimedKeys', [...keys], pending).catch(() => {});
   }
 
-  /** Replays a key the frame forwarded on the frame element, where the app's key handler sees it. */
+  /**
+   * Replays a key the frame forwarded on the frame element, where the app's key handler sees it.
+   * The frame is untrusted, so only keys the keymap claimed are replayed, checked again here.
+   */
   private forwardKey(k: { key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean; repeat: boolean }): void {
-    const ev = new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true, composed: true });
+    const init = { key: String(k.key), code: String(k.code), ctrlKey: !!k.ctrlKey, shiftKey: !!k.shiftKey, altKey: !!k.altKey, metaKey: !!k.metaKey, repeat: !!k.repeat };
+    const seq = eventToSequenceString(init);
+    if (!seq || (!this.pendingChord && !this.claimed.has(seq))) return;
+    const ev = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true, composed: true });
     this.engine.element.dispatchEvent(ev);
   }
 
@@ -219,6 +232,11 @@ export class DiagramSession {
     }
     const base = this.lastSaved;
     this.lastSaved = key;
+    if (key !== null) {
+      this.written.add(key);
+      // Only the last few writes can still be on their way back as change events.
+      if (this.written.size > 4) this.written.delete(this.written.values().next().value!);
+    }
     const path = this.path;
     const remote = this.app.vault.fs.kind === 'remote';
     this.saving = this.saving
@@ -275,7 +293,11 @@ export class DiagramSession {
    * other version is kept as a conflict copy so nothing is lost.
    */
   private async onExternalModify(): Promise<void> {
-    await this.saving;
+    // Saves started while waiting must land first, or our own earlier write reads as foreign.
+    for (let s = this.saving; ; s = this.saving) {
+      await s;
+      if (s === this.saving) break;
+    }
     if (this.format === 'png') return;
     let text: string;
     try {
@@ -283,7 +305,7 @@ export class DiagramSession {
     } catch {
       return;
     }
-    if (text === this.lastSaved) return;
+    if (text === this.lastSaved || this.written.has(text)) return;
     if (this.isDirty() || this.pointerDown || this.editing()) {
       const copy = await createConflictCopy(this.app.vault, (exists) => editorConflictPath(this.path, new Date(), exists), text);
       this.app.ui.notice(`"${this.path}" changed on disk while you were editing. Your version stays open; the other version was kept as "${copy}".`, { timeout: 10000 });

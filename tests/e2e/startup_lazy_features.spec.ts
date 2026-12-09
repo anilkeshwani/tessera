@@ -30,6 +30,7 @@ const LAZY_MARKERS: Record<string, string> = {
   'search pane': 'Try fewer words, a different operator',
   bases: 'Could not create the database',
   canvas: 'cv-viewport',
+  diagrams: 'dg-rail',
   daily: 'There is no earlier daily note',
   'web viewer': 'Only http and https addresses can be opened',
   sync: 'Sync needs attention',

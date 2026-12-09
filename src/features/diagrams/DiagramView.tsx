@@ -5,6 +5,7 @@ import type { Leaf, MenuItem } from '@/ui/api';
 import { hideTooltip, showTooltip } from '@/ui/primitives';
 import type { DiagramContext } from './context';
 import type { LibraryEntry } from './protocol';
+import { safeLink } from './frame/sanitize';
 import { DiagramSession } from './session';
 import { DgIcon } from './ui/icons';
 import { Inspector } from './ui/Inspector';
@@ -73,12 +74,21 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
     if (s) void s.engine.call('minimap', on ? 180 : 0, on ? 120 : 0).catch(() => {});
   }));
 
+  // Every tool and panel action hands keyboard focus back to the canvas afterwards.
   const call = <M extends Parameters<DiagramSession['engine']['call']>[0]>(method: M, ...args: unknown[]) =>
-    (session.engine.call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args).catch((err: Error) => app.ui.notice(err.message, { kind: 'error' }));
+    (session.engine.call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args)
+      .then((v) => {
+        if (method !== 'zoom' && !document.activeElement?.closest('.dg-panel, .dg-find, .dg-modal')) session.engine.focus();
+        return v;
+      })
+      .catch((err: Error) => app.ui.notice(err.message, { kind: 'error' }));
   const action = (name: string) => void call('action', name);
   const tool = (t: string) => void call('setTool', t);
 
-  function followLink(href: string, newTab: boolean): void {
+  function followLink(raw: string, newTab: boolean): void {
+    // The frame is untrusted: the link is checked again here, and engine page links stay in the frame.
+    const href = safeLink(raw);
+    if (!href || href.startsWith('data:')) return;
     const wiki = /^\[\[([^\]]+)\]\]$/.exec(href);
     const target = wiki ? wiki[1].split('|')[0] : href;
     if (/^https?:|^mailto:/i.test(target)) {

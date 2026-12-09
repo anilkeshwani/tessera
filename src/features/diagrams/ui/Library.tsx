@@ -70,7 +70,7 @@ export function Library(props: { app: App; session: DiagramSession; onClose: () 
   };
   const insert = (e: LibraryEntry, at?: { x: number; y: number }) => {
     remember(e);
-    void s.engine.call('insert', e, at ?? null).then(() => s.engine.call('focus'));
+    void s.engine.call('insert', e, at ?? null).then(() => s.engine.focus());
   };
   const togglePalette = (id: string) => {
     const next = openIds().includes(id) ? openIds().filter((x) => x !== id) : [...openIds(), id];

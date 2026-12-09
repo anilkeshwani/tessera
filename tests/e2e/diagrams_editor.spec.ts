@@ -23,8 +23,6 @@ test.describe('diagram editor', () => {
 
   test('opens without writing, edits and saves', async ({ app: page }) => {
     const external: string[] = [];
-    page.on('console', (m) => console.log('[page]', m.type(), m.text().slice(0, 300)));
-    page.on('pageerror', (e) => console.log('[stack]', e.stack?.slice(0, 600)));
     page.context().on('request', (r) => {
       if (!r.url().startsWith('http://localhost:4173/') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) external.push(r.url());
     });
@@ -67,5 +65,73 @@ test.describe('diagram editor', () => {
     await page.evaluate(() => window.__tessera!.workspace.openFile('Synthetic.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.dg-zoom-label')).toHaveText(/\d+%/);
+  });
+
+  test('keeps keyboard focus on the canvas after a tool click', async ({ app: page }) => {
+    await boot(page);
+    await seed(page, { 'Keys.drawio': TWO_PAGES });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Keys.drawio'));
+    await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    const read = () => page.evaluate(() => window.__tessera!.vault.read('Keys.drawio'));
+    await page.locator('.dg-rail-btn[data-tool="rect"]').click();
+    await expect.poll(async () => (await read()).match(/vertex="1"/g)?.length, { timeout: 10_000 }).toBe(3);
+    // Typing with a shape selected starts its label.
+    await page.keyboard.type('Cache');
+    await page.keyboard.press('Escape');
+    await expect.poll(read, { timeout: 10_000 }).toContain('value="Cache"');
+    // Arrow keys stay with the engine; Mod+D goes through the app keymap (diagrams:duplicate).
+    const xOf = () => page.evaluate(async () => {
+      const doc = new DOMParser().parseFromString(await window.__tessera!.vault.read('Keys.drawio'), 'application/xml');
+      return doc.querySelector('mxCell[value="Cache"] > mxGeometry')?.getAttribute('x') ?? null;
+    });
+    const before = await xOf();
+    expect(before).not.toBeNull();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(xOf, { timeout: 10_000 }).not.toBe(before);
+    await page.keyboard.press('ControlOrMeta+d');
+    await expect.poll(async () => (await read()).match(/value="Cache"/g)?.length, { timeout: 10_000 }).toBe(2);
+  });
+
+  test('a hostile diagram runs no script and makes no request', async ({ app: page }) => {
+    // A request the frame's policy blocks never reaches the network; one that reaches routing does.
+    const external: string[] = [];
+    await page.context().route('https://tracker.invalid/**', (route) => {
+      external.push(route.request().url());
+      return route.abort();
+    });
+
+    await boot(page);
+    await page.evaluate(() => {
+      (window as unknown as { pwned: string[] }).pwned = [];
+      window.addEventListener('message', (e) => {
+        if (typeof e.data === 'string' && e.data.startsWith('pwned')) (window as unknown as { pwned: string[] }).pwned.push(e.data);
+      });
+    });
+    await seed(page, { 'Hostile.drawio': await fixture('hostile.drawio') });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Hostile.drawio'));
+    await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    const inner = page.frameLocator('.dg-stage iframe');
+    await expect(inner.locator('text=Innocent label').first()).toBeVisible();
+    // Clicking a shape whose link is javascript: opens nothing.
+    await inner.locator('text=Click me').first().click();
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => (window as unknown as { pwned: string[] }).pwned)).toEqual([]);
+    expect(await inner.locator('.geDiagramContainer :is(script, iframe, object, embed)').count()).toBe(0);
+    expect(page.url()).toMatch(/^http:\/\/localhost:4173\//);
+    expect(external).toEqual([]);
+  });
+
+  test('the frame page does nothing when opened directly', async ({ app: page }) => {
+    const res = await page.goto('http://localhost:4173/diagrams/frame.html', { waitUntil: 'commit' });
+    expect(res?.status()).toBe(200);
+    await page.waitForTimeout(1000);
+    expect(await page.evaluate(() => typeof (window as unknown as { EditorUi?: unknown }).EditorUi)).toBe('undefined');
+    expect(await page.evaluate(() => document.body?.childElementCount ?? 0)).toBe(0);
+  });
+
+  test('the build sends the frame policy as a header', async () => {
+    const dist = process.env.TESSERA_DIST ?? join(process.cwd(), 'dist');
+    const headers = await readFile(join(dist, '_headers'), 'utf8');
+    expect(headers).toContain('/diagrams/frame.html\n  Content-Security-Policy: sandbox allow-scripts; frame-ancestors \'self\';');
   });
 });

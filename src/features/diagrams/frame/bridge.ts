@@ -71,6 +71,7 @@ let ui: any;
 let graph: any;
 let loading = false;
 let compressed = false;
+let compressedPages = new Set<string>();
 let claimed = new Set<string>();
 let pendingChord = false;
 let outline: any = null;
@@ -338,13 +339,18 @@ function unwrapImage(data: string): string {
   return data;
 }
 
-/** A file is compressed when any page holds text instead of an `mxGraphModel` element. */
+/**
+ * Records which pages hold compressed text instead of an `mxGraphModel` element. Saving keeps each
+ * page's form; a page added later is compressed only when every page of the file was.
+ */
 function isCompressed(xml: string): boolean {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
-  for (const d of Array.from(doc.getElementsByTagName('diagram'))) {
-    if (!d.getElementsByTagName('mxGraphModel').length && (d.textContent ?? '').trim()) return true;
-  }
-  return false;
+  const pages = Array.from(doc.getElementsByTagName('diagram'));
+  compressedPages = new Set();
+  pages.forEach((d, i) => {
+    if (!d.getElementsByTagName('mxGraphModel').length && (d.textContent ?? '').trim()) compressedPages.add(d.getAttribute('id') ?? `#${i}`);
+  });
+  return pages.length > 0 && compressedPages.size === pages.length;
 }
 
 /** Fits `bounds` (screen units, as the view reports them) with a margin, never above 100%. */
@@ -364,7 +370,18 @@ function fitWindow(): void {
 }
 
 function getXml(): string {
-  const xml: string = ui.getFileData(true, null, null, null, true, false, null, false, null, !compressed);
+  let xml: string = ui.getFileData(true, null, null, null, true, false, null, false, null, !compressed);
+  if (!compressed && compressedPages.size) {
+    const doc = mxUtils.parseXml(xml);
+    Array.from(doc.getElementsByTagName('diagram') as HTMLCollectionOf<Element>).forEach((d, i) => {
+      const model = d.getElementsByTagName('mxGraphModel')[0];
+      if (!model || !compressedPages.has(d.getAttribute('id') ?? `#${i}`)) return;
+      const text = Graph.compress(mxUtils.getXml(model));
+      while (d.firstChild) d.removeChild(d.firstChild);
+      d.appendChild(doc.createTextNode(text));
+    });
+    xml = mxUtils.getPrettyXml(doc.documentElement);
+  }
   // The engine stamps the host name of the page; a vault file names the app instead.
   return xml.replace(/^(<mxfile\b[^>]*?)\shost="[^"]*"/, '$1 host="Tessera"');
 }
@@ -982,21 +999,26 @@ function installPainter(): void {
 // ---------------------------------------------------------------- start
 
 const t0 = performance.now();
-harden();
-createEditor();
-installPainter();
-window.addEventListener('message', (ev) => {
-  // The view sends the channel port once; later window messages are ignored.
-  if (ev.source !== window.parent || port || !ev.data || ev.data.t !== 'connect' || !ev.ports[0]) return;
-  port = ev.ports[0];
-  port.onmessage = (e) => {
-    const m = e.data as Call;
-    if (m && m.t === 'call') void onCall(m);
-  };
-  for (const q of queue.splice(0)) port.postMessage(q);
-  emit('ready', { boot: performance.now() - t0 });
-});
-window.parent.postMessage({ t: 'hello', version: String(mxClient?.VERSION ?? '') }, '*');
+function start(): void {
+  harden();
+  createEditor();
+  installPainter();
+  window.addEventListener('message', (ev) => {
+    // The view sends the channel port once; later window messages are ignored.
+    if (ev.source !== window.parent || port || !ev.data || ev.data.t !== 'connect' || !ev.ports[0]) return;
+    port = ev.ports[0];
+    port.onmessage = (e) => {
+      const m = e.data as Call;
+      if (m && m.t === 'call') void onCall(m);
+    };
+    for (const q of queue.splice(0)) port.postMessage(q);
+    emit('ready', { boot: performance.now() - t0 });
+  });
+  window.parent.postMessage({ t: 'hello', version: String(mxClient?.VERSION ?? '') }, '*');
+}
+
+// Same rule as boot.ts: never start outside the app's sandboxed frame.
+if (self.origin === 'null' && window.parent !== window) start();
 // mxResources has no strings loaded; the engine shows keys in the rare stock dialog.
 void mxResources;
 void mxPoint;

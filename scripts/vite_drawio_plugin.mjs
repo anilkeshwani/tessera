@@ -4,10 +4,13 @@
 // `drawio/<version>/`. None of it goes through Rollup, so the app's chunks never include it.
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FRAME_CSP, FRAME_HEADER_CSP, FRAME_PAGE } from './drawio_frame_policy.mjs';
 import { fetchDrawio, spec, vendorDir } from './fetch_drawio.mjs';
+
+export { FRAME_CSP };
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FRAME_DIR = join(ROOT, 'src/features/diagrams/frame');
@@ -15,26 +18,6 @@ const FRAME_DIR = join(ROOT, 'src/features/diagrams/frame');
 /** The engine files the frame loads, in order, relative to `drawio/<version>/`. */
 export const ENGINE_SCRIPTS = ['js/app.min.js', 'js/stencils.min.js', 'js/shapes-14-6-5.min.js'];
 
-/**
- * The frame's policy. Scripts and styles come only from the app's own files, images only from
- * the app, data and blob URLs, and nothing may connect, frame, submit or navigate anywhere.
- */
-export const FRAME_CSP = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'none'",
-  "media-src 'none'",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "child-src 'none'",
-  "worker-src 'none'",
-  "manifest-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 async function compile(entry, minify) {
   const out = await build({
@@ -98,6 +81,11 @@ export function drawioPlugin() {
       for (const [fileName, source] of Object.entries(await buildFrame())) this.emitFile({ type: 'asset', fileName, source });
     },
     writeBundle() {
+      // Static hosts that read a _headers file (Netlify, Cloudflare Pages) send the frame's policy as a header.
+      const headersFile = join(root, outDir, '_headers');
+      const rule = `/${FRAME_PAGE}\n  Content-Security-Policy: ${FRAME_HEADER_CSP}\n`;
+      const prev = existsSync(headersFile) ? readFileSync(headersFile, 'utf8') : '';
+      if (!prev.includes(`/${FRAME_PAGE}`)) writeFileSync(headersFile, prev + (prev && !prev.endsWith('\n') ? '\n' : '') + rule);
       const target = join(root, outDir, 'drawio', spec.version);
       cpSync(vendorDir, target, { recursive: true, filter: (src) => !src.endsWith('.complete') });
     },
@@ -115,6 +103,7 @@ export function drawioPlugin() {
             const body = frame[url.slice(1)];
             if (body === undefined) return next();
             res.setHeader('Content-Type', url.endsWith('.html') ? 'text/html' : url.endsWith('.css') ? 'text/css' : 'text/javascript');
+            if (url === `/${FRAME_PAGE}`) res.setHeader('Content-Security-Policy', FRAME_HEADER_CSP);
             return res.end(body);
           }
           const prefix = `/drawio/${spec.version}/`;

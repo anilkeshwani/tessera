@@ -27,6 +27,12 @@ export class EngineFrame {
   private disposed = false;
   readonly createdAt = performance.now();
 
+  /** Gives the canvas keyboard focus, so arrows, typing and copy and paste reach the engine. */
+  focus(): void {
+    this.element.focus();
+    void this.call('focus').catch(() => {});
+  }
+
   constructor(parent: HTMLElement, opts: { title?: string; className?: string } = {}) {
     const f = document.createElement('iframe');
     f.className = opts.className ?? 'dg-frame';
@@ -34,7 +40,8 @@ export class EngineFrame {
     // Scripts only: no same-origin access, no popups, forms, top navigation, downloads or modals.
     f.setAttribute('sandbox', 'allow-scripts');
     f.setAttribute('referrerpolicy', 'no-referrer');
-    f.setAttribute('allow', "clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'");
+    // The canvas takes keyboard focus back after the user clicks a tool outside the frame.
+    f.setAttribute('allow', "focus-without-user-activation *; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'");
     this.element = f;
     let resolveReady!: () => void;
     let rejectReady!: (e: Error) => void;
