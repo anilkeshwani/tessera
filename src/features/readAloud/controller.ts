@@ -31,8 +31,11 @@ const DEFAULT_CPS = 15;
 const EDIT_DEBOUNCE_MS = 250;
 /** A loaded engine stays in memory this long after reading stops, so the next start is quick. */
 export const KEEP_WARM_MS = 5 * 60_000;
-/** Longer than the main process allows a model load, so its own message usually comes first. */
-export const LOADING_LIMIT_MS = 200_000;
+/**
+ * Longer than the main process takes to give up on a helper (30 s to start, 180 s to load, up to
+ * 8 s of crash backoff), so its own message comes first.
+ */
+export const LOADING_LIMIT_MS = 240_000;
 
 /**
  * One reader per app: the note being read, the engine, the session and the state the player UI
