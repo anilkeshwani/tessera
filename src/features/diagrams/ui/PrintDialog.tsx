@@ -14,9 +14,13 @@ const papers = {
   letter: { width: 816, height: 1056 },
 };
 
+/** Removes the previous job's sheets; set while a job's sheets are on the page. */
+let cleanupPrint: (() => void) | null = null;
+
 async function printInBrowser(pages: PrintPage[], opts: Parameters<typeof buildPrintHtml>[1]): Promise<void> {
   const { paper, area, margins, sheets } = preparePrint(pages, opts);
-  if (document.querySelector('.dg-print-root')) throw new Error('A print job is already open.');
+  // Some browsers never fire afterprint; the next job clears what the last one left.
+  cleanupPrint?.();
 
   const root = document.createElement('div');
   root.className = 'dg-print-root';
@@ -43,16 +47,22 @@ async function printInBrowser(pages: PrintPage[], opts: Parameters<typeof buildP
     root.append(section);
     return image;
   });
+  const media = window.matchMedia('print');
   const clean = () => {
     root.remove();
     style.remove();
     window.removeEventListener('afterprint', clean);
+    media.removeEventListener('change', leftPrint);
+    if (cleanupPrint === clean) cleanupPrint = null;
   };
+  const leftPrint = () => { if (!media.matches) clean(); };
+  cleanupPrint = clean;
   document.head.append(style);
   document.body.append(root);
   try {
     await Promise.all(images.map((image) => image.decode()));
     window.addEventListener('afterprint', clean, { once: true });
+    media.addEventListener('change', leftPrint);
     window.print();
   } catch (error) {
     clean();

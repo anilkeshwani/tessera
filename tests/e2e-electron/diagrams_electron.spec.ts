@@ -175,6 +175,32 @@ test('the hidden print window writes vector PDF with text and links and loads no
   expect(['undefined', 'no frame']).toContain(refused);
 });
 
+test('the print window refuses a use bomb and leaves no window behind', async () => {
+  const { page, app } = l;
+  const count = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  const before = await count();
+  let defs = '<g id="a0"><rect width="1" height="1" fill="red"/></g>';
+  for (let i = 1; i <= 18; i++) defs += `<g id="a${i}"><use href="#a${i - 1}"/><use href="#a${i - 1}"/></g>`;
+  const bomb = `<!DOCTYPE html><html><body><svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>${defs}</defs><use href="#a18"/></svg></body></html>`;
+  const started = Date.now();
+  const outcome = await page.evaluate(async (doc) => {
+    try {
+      await window.tesseraNative!.printDiagramPdf!(doc, { width: 8.5, height: 11, background: false });
+      return 'printed';
+    } catch (error) {
+      return String(error);
+    }
+  }, bomb);
+  expect(outcome).toMatch(/repeats shapes/);
+  expect(Date.now() - started).toBeLessThan(5_000);
+  expect(await count()).toBe(before);
+  // The refused job left nothing running: an ordinary print still works.
+  const ok = '<!DOCTYPE html><html><body><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/></svg></body></html>';
+  const bytes = await page.evaluate(async (doc) => (await window.tesseraNative!.printDiagramPdf!(doc, { width: 8.5, height: 11, background: false })).length, ok);
+  expect(bytes).toBeGreaterThan(100);
+  expect(await count()).toBe(before);
+});
+
 test('the diagram frame runs in its own renderer process', async () => {
   const { page, app } = l;
   await page.evaluate(() => window.__tessera!.workspace.openFile('Services.drawio'));
