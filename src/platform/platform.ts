@@ -1,5 +1,8 @@
 declare const __SHELL__: 'web' | 'electron' | 'capacitor';
 
+/** The shell this bundle was built for. A build-time constant, so other shells' code drops out of the bundle. */
+export const SHELL: Platform['shell'] = typeof __SHELL__ === 'undefined' ? 'web' : __SHELL__;
+
 const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
 
 export interface Platform {
@@ -16,7 +19,7 @@ const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typeof nav
 const isAndroid = /Android/.test(ua);
 
 export const platform: Platform = {
-  shell: typeof __SHELL__ === 'undefined' ? 'web' : __SHELL__,
+  shell: SHELL,
   isIOS,
   isAndroid,
   isApple: isIOS || /Macintosh|Mac OS X/.test(ua),

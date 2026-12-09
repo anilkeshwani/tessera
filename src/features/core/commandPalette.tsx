@@ -3,6 +3,7 @@ import { onCleanup } from 'solid-js';
 import type { ModalHandle } from '@/ui/api';
 import type { PaletteEvent } from './palette/types';
 import type { ScopeId } from './palette/scopes';
+import { loadFeatureText } from '@/features/lazyFeature';
 
 interface PaletteData {
   pinned: string[];
@@ -73,8 +74,8 @@ export function openPaletteScope(app: App, scope: ScopeId): void {
       );
     },
   });
-  void import('./palette/openPalette')
-    .then(async (m) => {
+  void Promise.all([import('./palette/openPalette'), loadFeatureText()])
+    .then(async ([m]) => {
       loaded = m;
       while (composing && !cancelled) await new Promise((r) => setTimeout(r, 20));
       if (cancelled) return;
@@ -93,7 +94,6 @@ export const openCommandPalette = (app: App): void => openPaletteScope(app, 'com
 export const commandPaletteFeature: Feature = {
   id: 'command-palette',
   name: 'Command palette',
-  description: 'Run any command from the keyboard.',
   core: true,
   setup(app) {
     const offs = [

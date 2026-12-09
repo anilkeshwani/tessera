@@ -1,5 +1,6 @@
 import { lazy, Suspense, type Component } from 'solid-js';
 import type { App, Feature } from '@/core/app';
+import { loadFeatureText } from '@/features/lazyFeature';
 import type { UiImpl } from '@/ui/primitives/ui';
 import { wsOf } from '@/ui/shell/leafMenu';
 
@@ -13,12 +14,11 @@ function lazyTab(app: App, load: () => Promise<{ default: Component<{ app: App }
   );
 }
 
-const loadWindow = () => import('./SettingsWindow');
+const loadWindow = () => Promise.all([import('./SettingsWindow'), loadFeatureText()]).then(([m]) => m);
 
 export const settingsFeature: Feature = {
   id: 'settings',
   name: 'Settings',
-  description: 'Settings dialog and the built-in settings tabs.',
   core: true,
   setup(app) {
     const ws = wsOf(app);

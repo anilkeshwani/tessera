@@ -767,7 +767,6 @@ function FileExplorerPane(props: { app: App; st: ExplorerState }) {
 export const fileExplorerFeature: Feature = {
   id: 'file-explorer',
   name: 'File explorer',
-  description: 'Browse, create, move and rename files and folders.',
   core: true,
   setup(app) {
     const st = createExplorerState(app);

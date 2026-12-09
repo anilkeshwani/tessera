@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRoot } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { FEATURES } from '@/features';
-import { hasIcon, iconMarkup } from '@/ui/icons';
+import { COMMAND_NAMES, FEATURE_DESCRIPTIONS, TAB_TITLES } from '@/features/featureText';
+import { loadFeatureText } from '@/features/lazyFeature';
+import { hasIcon, iconMarkup, ICONS, loadIcons } from '@/ui/icons';
+
+// The startup icon set, before anything calls `loadIcons`.
+const STARTUP_ICONS = new Set(Object.keys(ICONS));
 
 /**
  * Every lazy feature in `src/features/lazyFeatures.ts` stands in for a real feature until the user
@@ -84,6 +89,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   'footnotes-view': async () => (await import('@/features/panes/footnotes')).footnotesFeature,
   bases: async () => (await import('@/features/bases')).basesLazyImpl,
   canvas: async () => (await import('@/features/canvas')).canvasFeature,
+  graph: async () => (await import('@/features/graph/feature')).graphFeature,
   sync: async () => (await import('@/features/sync')).syncFeature,
   'daily-notes': async () => (await import('@/features/workflow/daily')).dailyNotesFeature,
   templates: async () => (await import('@/features/workflow/templates')).templatesFeature,
@@ -101,6 +107,29 @@ const REAL: Record<string, () => Promise<Feature>> = {
 };
 
 describe('lazy feature stubs', () => {
+  // Stub command names and tab titles come from the deferred text table.
+  beforeAll(async () => {
+    await loadFeatureText();
+  });
+
+  test('the deferred text table has no entry that no stub uses', () => {
+    const commands = new Set<string>();
+    const tabs = new Set<string>();
+    for (const f of FEATURES) {
+      const r = createRoot((dispose) => {
+        try {
+          return record(f, { settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback } });
+        } finally {
+          dispose();
+        }
+      });
+      for (const c of r.commands) commands.add(c.id as string);
+      for (const t of r.tabs) tabs.add(t.id as string);
+    }
+    expect(Object.keys(COMMAND_NAMES).filter((id) => !commands.has(id))).toEqual([]);
+    expect(Object.keys(TAB_TITLES).filter((id) => !tabs.has(id))).toEqual([]);
+  });
+
   test('every lazy feature id appears once in FEATURES', () => {
     const ids = FEATURES.map((f) => f.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -111,7 +140,7 @@ describe('lazy feature stubs', () => {
     test(`${id} stub matches the real feature`, async () => {
       const real = await load();
       const stub = FEATURES.find((f) => f.id === id)!;
-      expect({ name: stub.name, description: stub.description, defaultOn: stub.defaultOn, core: stub.core }).toEqual({
+      expect({ name: stub.name, description: FEATURE_DESCRIPTIONS[id], defaultOn: stub.defaultOn, core: stub.core }).toEqual({
         name: real.name,
         description: real.description,
         defaultOn: real.defaultOn,
@@ -138,7 +167,31 @@ describe('lazy feature stubs', () => {
 });
 
 describe('pane icons', () => {
-  test('uses distinct registered icons for the four panes and all properties', () => {
+  test('every sidebar, tab and ribbon icon a feature declares is in the startup set', () => {
+    // These show in the first frame, before the rest of the icons load.
+    const missing: string[] = [];
+    for (const f of FEATURES) {
+      const r = createRoot((dispose) => {
+        try {
+          return record(f, {
+            fs: { stat: async () => null },
+            settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback },
+            workspace: { activeFile: () => null },
+          });
+        } finally {
+          dispose();
+        }
+      });
+      for (const d of [...r.panes, ...r.views, ...r.ribbon]) {
+        const icon = d.icon as string | undefined;
+        if (icon && !STARTUP_ICONS.has(icon)) missing.push(`${f.id}: ${icon}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  test('uses distinct registered icons for the four panes and all properties', async () => {
+    await loadIcons();
     const features = FEATURES.filter((f) => ['file-explorer', 'graph', 'outline', 'properties-view'].includes(f.id));
     const expected: Record<string, string> = {
       'file-explorer': 'files',
@@ -176,7 +229,7 @@ describe('pane icons', () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) scan(path);
-        else if (/\.tsx?$/.test(path) && !path.startsWith('src/features/git/') && path !== 'src/ui/icons.ts') {
+        else if (/\.tsx?$/.test(path) && !path.startsWith('src/features/git/') && path !== 'src/ui/icons.ts' && path !== 'src/ui/iconsMore.ts') {
           const source = readFileSync(path, 'utf8');
           for (const line of source.split('\n')) {
             if (!/['"]git-(?:branch|fork)['"]/.test(line)) continue;

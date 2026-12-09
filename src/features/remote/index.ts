@@ -16,7 +16,6 @@ function remoteRecord(app: App): { id: string; remote: { host: string; path: str
 export const remoteFeature: Feature = {
   id: 'remote-vaults',
   name: 'Remote vaults',
-  description: 'Open vaults on other machines over SSH.',
   core: true,
   setup(app) {
     const offs: (() => void)[] = [];

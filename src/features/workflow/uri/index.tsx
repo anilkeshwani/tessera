@@ -1,5 +1,6 @@
 import type { App, Feature } from '@/core/app';
 import { copyText } from '@/ui/shell/leafMenu';
+import { SHELL } from '@/platform/platform';
 import type { UriOrigin } from './actions';
 
 // The parser and handlers load on first use to keep them out of the startup bundle.
@@ -9,7 +10,6 @@ const handleUri = (app: App, url: string, origin?: UriOrigin) => void actions().
 export const uriFeature: Feature = {
   id: 'uri',
   name: 'URI handling',
-  description: 'Handles tessera:// and obsidian:// links that open, create or search notes, and copies links to notes.',
   defaultOn: true,
   setup(app) {
     const offs: (() => void)[] = [];
@@ -26,7 +26,7 @@ export const uriFeature: Feature = {
     const native = window.tesseraNative;
     // Links from other apps wait in the main process until this listener asks for them, so it can load late.
     if (native?.onOpenUrl) void actions().then((m) => (disposed ? undefined : offs.push(m.listenForOsLinks(app, native))));
-    if (app.platform.shell === 'capacitor') {
+    if (SHELL === 'capacitor') {
       void import('@capacitor/app')
         .then(async ({ App: CapApp }) => {
           const handle = await CapApp.addListener('appUrlOpen', (ev: { url: string }) => handleUri(app, ev.url));

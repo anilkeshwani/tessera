@@ -52,7 +52,6 @@ function applyLineHeight(app: App): () => void {
 export const themesFeature: Feature = {
   id: 'themes',
   name: 'Themes',
-  description: 'Built-in and vault themes, with live preview.',
   core: true,
   setup(app: App) {
     const root = ensureStyleRoot();

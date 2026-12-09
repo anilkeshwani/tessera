@@ -6,7 +6,6 @@ import { createSnippetController } from './controller';
 export const snippetsFeature: Feature = {
   id: 'snippets',
   name: 'CSS snippets',
-  description: 'Toggleable CSS files from the vault that load after the theme.',
   core: true,
   setup(app: App) {
     const controller = createSnippetController(app, ensureStyleRoot());

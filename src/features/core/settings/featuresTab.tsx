@@ -3,11 +3,15 @@ import type { App } from '@/core/app';
 import { isFeatureEnabled } from '@/bootstrap';
 import { Icon } from '@/ui/Icon';
 import { SettingRow, Toggle } from '@/ui/primitives/controls';
+import { loadFeatureText } from '@/features/lazyFeature';
 
 /** Optional features, each with an on and off switch. Changes apply when the vault reopens. */
 export default function FeaturesTab(props: { app: App }) {
   const app = props.app;
-  const [features] = createResource(async () => (await import('@/features')).FEATURES.filter((f) => !f.core));
+  const [features] = createResource(async () => {
+    const [{ FEATURES }, { FEATURE_DESCRIPTIONS }] = await Promise.all([import('@/features'), loadFeatureText()]);
+    return FEATURES.filter((f) => !f.core).map((f) => ({ ...f, description: FEATURE_DESCRIPTIONS[f.id] ?? f.description }));
+  });
   const [changed, setChanged] = createSignal(false);
   return (
     <div class="settings-tab">

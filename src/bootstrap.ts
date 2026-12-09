@@ -193,7 +193,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   if (!workspace.viewList().some((v) => v.extensions?.includes('md'))) setup((await import('@/features/core/fallbackMarkdownView')).fallbackMarkdownFeature);
 
   window.addEventListener('keydown', onKeydown, true);
-  if (platform.shell === 'electron') disposers.push((await import('@/platform/electronBridge')).installElectronBridge(app));
+  if (__SHELL__ === 'electron') disposers.push((await import('@/platform/electronBridge')).installElectronBridge(app));
 
   if (themeName && themeName !== MOSAIC_THEME) await (await themeControllerReady(app))?.ready;
   await workspace.restore();

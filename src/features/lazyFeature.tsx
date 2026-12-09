@@ -13,7 +13,9 @@ import type { MenuItem, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem
  * `tests/unit/lazy_features_manifest.test.ts` checks every manifest against its real feature.
  */
 
-export type CommandSpec = Omit<Command, 'run' | 'check'> & {
+export type CommandSpec = Omit<Command, 'run' | 'check' | 'name'> & {
+  /** Palette name. Leave it out to take it from `COMMAND_NAMES` in `featureText.ts`, which loads after first paint. */
+  name?: string;
   /** Runs without loading the implementation (for example revealing a pane). */
   run?: (app: App) => void | Promise<void>;
   /**
@@ -23,10 +25,17 @@ export type CommandSpec = Omit<Command, 'run' | 'check'> & {
   available?: (app: App) => boolean;
   conditional?: boolean;
 };
-export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon' | 'title'> & { afterPaint?: boolean };
+export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon'> & {
+  /** Like `ViewDefinition.title`, with the app for titles that depend on it. */
+  title?: (state: Parameters<NonNullable<ViewDefinition['title']>>[0], app: App) => string;
+  afterPaint?: boolean;
+};
 export type PaneSpec = Omit<PaneDefinition, 'component'>;
 export type RibbonSpec = Omit<RibbonAction, 'onClick'> & { onClick?: RibbonAction['onClick'] };
-export type TabSpec = Omit<SettingsTab, 'component'>;
+export type TabSpec = Omit<SettingsTab, 'component' | 'title'> & {
+  /** Leave it out to take it from `TAB_TITLES` in `featureText.ts`. */
+  title?: string;
+};
 export type StatusSpec = Omit<StatusBarItem, 'component'>;
 
 /** What an `eager` hook can do with the lazy half. */
@@ -66,6 +75,31 @@ interface Captured {
 }
 
 const noop = () => {};
+
+type FeatureText = typeof import('./featureText');
+let featureText: FeatureText | null = null;
+let featureTextLoad: Promise<FeatureText> | null = null;
+
+/**
+ * Loads the manifest text the first frame does not need: command names, settings tab titles and
+ * feature descriptions. Code that shows that text (palette, shortcut editor, settings) awaits this.
+ */
+export function loadFeatureText(): Promise<FeatureText> {
+  featureTextLoad ??= import('./featureText').then(
+    (m) => (featureText = m),
+    (err) => {
+      featureTextLoad = null;
+      throw err;
+    },
+  );
+  return featureTextLoad;
+}
+
+/** Gives `obj[key]` from the deferred text when the manifest left it out; the id stands in until it loads. */
+function deferredText<T extends object>(obj: T, key: 'name' | 'title', id: string, table: 'COMMAND_NAMES' | 'TAB_TITLES'): T {
+  if ((obj as Record<string, unknown>)[key] !== undefined) return obj;
+  return Object.defineProperty(obj, key, { get: () => featureText?.[table][id] ?? id, enumerable: true, configurable: true });
+}
 
 /** Runs `fn` with `obj[key]` replaced, then puts the original back, whether it was an own property or inherited. */
 function withPatches<T>(patches: [object, string, (...args: any[]) => unknown][], fn: () => T): T {
@@ -258,7 +292,7 @@ function afterStartup(fn: () => void): () => void {
   };
 }
 
-export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 'core' | 'defaultOn'>, load: () => Promise<Feature>, manifest: LazyManifest): Feature {
+export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'core' | 'defaultOn'>, load: () => Promise<Feature>, manifest: LazyManifest): Feature {
   const m = manifest;
   const stubbed = {
     commands: new Set((m.commands ?? []).map((c) => c.id)),
@@ -276,12 +310,13 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
       const offs: (() => void)[] = [];
       const ws = app.workspace;
 
+      const command = (c: Omit<Command, 'name'> & { name?: string }) => deferredText(c as Command, 'name', c.id, 'COMMAND_NAMES');
       for (const c of m.commands ?? []) {
         const { run, available, conditional, ...info } = c;
-        if (run) offs.push(app.commands.register({ ...info, run: () => run(app) }));
+        if (run) offs.push(app.commands.register(command({ ...info, run: () => run(app) })));
         else if (available || conditional) {
           offs.push(
-            app.commands.register({
+            app.commands.register(command({
               ...info,
               check(checking) {
                 const real = host.captured.commands.get(c.id);
@@ -294,14 +329,15 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
                 if (!checking) void runReal(host, app, c.id).catch(() => {});
                 return true;
               },
-            }),
+            })),
           );
-        } else offs.push(app.commands.register({ ...info, run: () => runReal(host, app, c.id).catch(reportFailure(app, c.id)) }));
+        } else offs.push(app.commands.register(command({ ...info, run: () => runReal(host, app, c.id).catch(reportFailure(app, c.id)) })));
       }
       for (const v of m.views ?? []) {
         offs.push(
           ws.registerView({
             ...v,
+            title: v.title && ((st) => v.title!(st, app)),
             component: (props) => {
               const load = (enabled?: Accessor<boolean>) => createComponent(Loaded<ViewDefinition>, { host, what: `the ${v.type} view`, enabled, get: () => host.captured.views.get(v.type), children: (d) => <Dynamic component={d.component} leaf={props.leaf} /> });
               if (!v.afterPaint || host.started) return load();
@@ -325,11 +361,11 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'description' | 
       }
       for (const t of m.tabs ?? []) {
         offs.push(
-          ws.registerSettingsTab({
+          ws.registerSettingsTab(deferredText({
             ...t,
             count: () => (host.ready() ? host.captured.tabs.get(t.id)?.count?.() : t.count?.()),
-            component: () => createComponent(Loaded<SettingsTab>, { host, what: `the ${t.title} settings`, get: () => host.captured.tabs.get(t.id), fallback: <div class="settings-loading" />, children: (d) => <Dynamic component={d.component} /> }),
-          }),
+            component: () => createComponent(Loaded<SettingsTab>, { host, what: `the ${t.title ?? featureText?.TAB_TITLES[t.id] ?? t.id} settings`, get: () => host.captured.tabs.get(t.id), fallback: <div class="settings-loading" />, children: (d) => <Dynamic component={d.component} /> }),
+          } as SettingsTab, 'title', t.id, 'TAB_TITLES')),
         );
       }
       for (const s of m.status ?? []) {

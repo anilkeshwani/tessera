@@ -1,4 +1,4 @@
-import type { Platform } from '@/platform/platform';
+import { SHELL, type Platform } from '@/platform/platform';
 
 /**
  * Where this device keeps the sync token.
@@ -75,7 +75,7 @@ export async function credentialStore(platform: Platform): Promise<CredentialSto
       };
     }
   }
-  if (platform.shell === 'capacitor') {
+  if (SHELL === 'capacitor' && platform.shell === 'capacitor') {
     const { Capacitor, registerPlugin } = await import('@capacitor/core');
     if (Capacitor.isPluginAvailable('SecureStoragePlugin')) {
       const plugin = registerPlugin<SecureStoragePlugin>('SecureStoragePlugin');

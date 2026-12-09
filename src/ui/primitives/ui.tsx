@@ -3,11 +3,17 @@ import { Portal } from 'solid-js/web';
 import type { MenuItem, ModalHandle, SuggestOptions, UiApi } from '../api';
 import { Icon } from '../Icon';
 import { Button } from './controls';
-import { SuggestView } from './Suggest';
 import { TooltipLayer, hideTooltip } from './Tooltip';
 
 const ContextMenu = lazy(() => import('./Menu').then(m => ({ default: m.ContextMenu })));
 const SheetMenu = lazy(() => import('./Menu').then(m => ({ default: m.SheetMenu })));
+// Suggest dialogs open on interaction; `preloadUi` fetches the code after the first frame, so they still open at once.
+const SuggestView = lazy(() => import('./Suggest').then(m => ({ default: m.SuggestView as (props: { opts: SuggestOptions<unknown>; close: () => void }) => JSX.Element })));
+
+/** Fetches dialog code that the first frame does not need. */
+export function preloadUi(): void {
+  void SuggestView.preload();
+}
 
 interface Notice {
   id: number;
@@ -219,7 +225,7 @@ export class UiImpl implements UiApi {
   }
 
   suggest<T>(opts: SuggestOptions<T>): ModalHandle {
-    return this.modal({ class: 'modal-suggest', content: (close) => <SuggestView opts={opts} close={close} /> });
+    return this.modal({ class: 'modal-suggest', content: (close) => <SuggestView opts={opts as SuggestOptions<unknown>} close={close} /> });
   }
 
   openSettings(tabId?: string): void {

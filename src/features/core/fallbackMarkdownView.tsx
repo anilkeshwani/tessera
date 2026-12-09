@@ -78,7 +78,6 @@ function PlainMarkdownView(props: ViewProps & { app: App }) {
 export const fallbackMarkdownFeature: Feature = {
   id: 'fallback-markdown',
   name: 'Plain text editor',
-  description: 'Edits notes as plain text until the Markdown editor is available.',
   core: true,
   setup(app) {
     return app.workspace.registerView({

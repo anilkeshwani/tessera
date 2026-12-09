@@ -175,7 +175,6 @@ function EmptyView(props: ViewProps & { app: App }) {
 export const viewersFeature: Feature = {
   id: 'viewers',
   name: 'File viewers',
-  description: 'Images, audio, video and PDF files open in their own views.',
   core: true,
   setup(app) {
     const ws = app.workspace;

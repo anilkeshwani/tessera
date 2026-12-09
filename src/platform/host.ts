@@ -1,4 +1,4 @@
-import { platform } from './platform';
+import { platform, SHELL } from './platform';
 import type { VaultHost } from './vaults';
 
 let cached: VaultHost | null = null;
@@ -25,8 +25,8 @@ function lazyHost(load: () => Promise<VaultHost>): VaultHost {
 export function getVaultHost(): VaultHost {
   if (cached) return cached;
   cached = lazyHost(async () => {
-    if (platform.shell === 'electron') return (await import('./hosts/electron')).createElectronHost();
-    if (platform.shell === 'capacitor') return (await import('./hosts/capacitor')).createCapacitorHost();
+    if (SHELL === 'electron') return (await import('./hosts/electron')).createElectronHost();
+    if (SHELL === 'capacitor') return (await import('./hosts/capacitor')).createCapacitorHost();
     return (await import('./hosts/web')).createWebHost();
   });
   return cached;

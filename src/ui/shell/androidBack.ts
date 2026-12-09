@@ -1,5 +1,5 @@
 import type { App } from '@/core/app';
-import { platform } from '@/platform/platform';
+import { platform, SHELL } from '@/platform/platform';
 import type { UiImpl } from '../primitives/ui';
 import { wsOf } from './leafMenu';
 
@@ -59,7 +59,7 @@ export function handleBack(app: App): BackAction {
 
 /** Routes the Android back button through `handleBack` in the Capacitor shell. Returns a stop function. */
 export function startAndroidBack(app: App): () => void {
-  if (platform.shell !== 'capacitor') return () => {};
+  if (SHELL !== 'capacitor') return () => {};
   let stopped = false;
   let remove: (() => void) | null = null;
   void import('@capacitor/app')

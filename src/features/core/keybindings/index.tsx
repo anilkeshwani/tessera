@@ -1,5 +1,6 @@
 import { createSignal, lazy, onCleanup, Show, Suspense } from 'solid-js';
 import type { App, Feature } from '@/core/app';
+import { loadFeatureText } from '@/features/lazyFeature';
 import type { ChordState } from '@/core/commands';
 import { PRESETS, type KeymapPreset } from '@/core/keybindings/presetInfo';
 import { SuggestRow } from '../suggestRows';
@@ -7,7 +8,7 @@ import { SuggestRow } from '../suggestRows';
 export const KEYBINDINGS_VIEW = 'keybindings';
 export type KeybindingsMode = 'table' | 'json' | 'cheatsheet';
 
-const KeybindingsView = lazy(() => import('./KeybindingsView'));
+const KeybindingsView = lazy(() => Promise.all([import('./KeybindingsView'), loadFeatureText()]).then(([m]) => m));
 
 /** Opens the shortcut editor tab, or switches the open one to `mode`. */
 export function openKeybindings(app: App, mode: KeybindingsMode = 'table'): void {
@@ -41,7 +42,6 @@ function ChordStatus(props: { app: App }) {
 export const keybindingsFeature: Feature = {
   id: 'keybindings',
   name: 'Keyboard shortcuts',
-  description: 'The shortcut editor, keymap presets and the chord status hint.',
   core: true,
   setup(app) {
     const offs = [

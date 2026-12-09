@@ -13,7 +13,6 @@ import { viewersFeature } from './viewers';
 const indexStatusFeature: Feature = {
   id: 'index-status',
   name: 'Index status',
-  description: 'Shows indexing progress in the status bar.',
   core: true,
   setup(app) {
     const [progress] = wsOf(app).indexProgress;
