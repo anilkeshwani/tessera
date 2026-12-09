@@ -15,7 +15,7 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Open Recent > Recent diagram | Built | The new-tab view lists and opens recent vault files, including diagrams, in `src/features/core/viewers.tsx: EmptyView`. |
 | Open Recent > Reset | Not applicable | Recent files are the app's own list in the quick switcher. |
 | Synchronize / Refresh | Not applicable | The editor reloads a diagram when the vault reports a change on disk. |
-| Save | Built | `diagrams:save-now` (Mod+S) writes at once; every edit also saves 500 ms after the last change. |
+| Save | Built | `diagrams:save-now` (Mod+S) writes at once; every edit also saves 500 ms after the last change, once the pointer is up and the input and view have been quiet for 800 ms, and at most 10 s after the first unsaved edit. |
 | Save As | Built | `diagrams:save-copy` writes a copy under a new vault name; the editor stays on the original. |
 | Autosave | Not applicable | Every edit saves to the vault, so search, links and sync never see a stale file. |
 | Rename | Built | `src/features/core/coreCommands.ts: coreCommandsFeature` registers `app:rename-file`. |
@@ -99,7 +99,7 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Action | Built | `diagrams:edit-link` (Alt+Shift+L) edits links and link actions (`ui/LinkDialog.tsx`, `linkActions.ts`). |
 | Animation | Stock dialog | `diagrams:page-animation` opens the stock animation dialog. |
 | Search Shapes | Built | Search in `ui/Library.tsx: Library` calls `librarySearch`. There is no separate toggle for its search field. |
-| Scratchpad | Built | The shape panel's Scratchpad, stored in `.tessera/diagram-scratchpad.drawiolib`; `diagrams:add-to-scratchpad` adds the selection. |
+| Scratchpad | Built | The shape panel's Scratchpad, stored in `.tessera/diagrams/scratchpad.drawiolib`; `diagrams:add-to-scratchpad` adds the selection. |
 | In This Diagram | Built | The shape panel's "In this diagram" section lists the shapes on the page. |
 | Shapes | Built | `DiagramView.tsx: rail` toggles `Library`. |
 | Tool Rail | Built | `diagrams:toggle-rail` shows or hides the tool rail; the choice persists. |
