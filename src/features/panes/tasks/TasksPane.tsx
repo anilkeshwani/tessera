@@ -296,12 +296,18 @@ export function TasksPane(props: { app: App; index: TaskIndex }) {
 
   return (
     <div class="tasks-pane tk-pane" classList={{ 'is-dragging': !!dropKey() }}>
-      <div class="tk-views" role="tablist" aria-label="Task views">
+      <div class="tk-views" role="tablist" aria-label="Task views" ref={(el) => {
+        const sync = () => el.classList.toggle('is-clipped', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+        const ro = new ResizeObserver(sync);
+        ro.observe(el);
+        el.addEventListener('scroll', sync, { passive: true });
+        onCleanup(() => ro.disconnect());
+      }}>
         <For each={VIEWS}>{(v) => {
           const drop = v.id === 'today' ? dropOn('tab:today', today()) : v.id === 'nodate' ? dropOn('tab:nodate', null) : null;
           return (
             <button type="button" role="tab" class="tk-view" classList={{ 'is-drop': dropKey() === `tab:${v.id}` }} aria-selected={view() === v.id} data-view={v.id}
-              onClick={() => { setView(v.id); setSelected(new Set<string>()); setCursor(null); }}
+              onClick={(e) => { setView(v.id); setSelected(new Set<string>()); setCursor(null); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}
               onDragOver={drop?.onDragOver} onDragLeave={drop?.onDragLeave} onDrop={drop?.onDrop}>
               <span class="tk-view-label">{v.label}</span>
               <Show when={ready() && v.id !== 'all'}><span class="tk-view-count" classList={{ 'is-alert': v.id === 'overdue' && counts().overdue > 0 }}>{counts()[v.id]}</span></Show>

@@ -37,7 +37,7 @@ export interface DateChoice {
 }
 
 const REPEATS: [string, string][] = [
-  ['', 'Does not repeat'], ['every day', 'Daily'], ['every weekday', 'Weekdays'], ['every week', 'Weekly'], ['every 2 weeks', 'Every 2 weeks'],
+  ['', 'Never'], ['every day', 'Daily'], ['every weekday', 'Weekdays'], ['every week', 'Weekly'], ['every 2 weeks', 'Every 2 weeks'],
   ['every month', 'Monthly'], ['every year', 'Yearly'],
 ];
 const SHORT_WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];

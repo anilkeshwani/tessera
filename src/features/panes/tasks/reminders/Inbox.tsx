@@ -46,7 +46,8 @@ export function InboxStatus(props: { service: ReminderService }) {
       <button type="button" class="tk-status-dot bl-status" title="Reminders you missed while Tessera was closed"
         onClick={(e) => {
           if (open) return;
-          open = mountPopover((close) => <InboxPopover anchor={e.currentTarget} service={props.service} onClose={close} />, () => (open = null));
+          const anchor = e.currentTarget;
+          open = mountPopover((close) => <InboxPopover anchor={anchor} service={props.service} onClose={close} />, () => (open = null));
         }}>
         <BellGlyph />
         {props.service.missed().length} missed
