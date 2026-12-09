@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestEngine, TEST_SAMPLE_RATE, TEST_WORD_SECONDS, testSampleCount } from '@/features/readAloud/engines/testEngine';
 import type { PcmEngine, SpeakerEngine, SpeakRequest } from '@/features/readAloud/engines/types';
 import type { AudioOut, PlayHandle } from '@/features/readAloud/player/audioOut';
-import { skipCue } from '@/features/readAloud/player/polish';
+import { chunkTimeLimitSeconds, skipCue } from '@/features/readAloud/player/polish';
 import { changeRegion, mapOffset, mapUnits, nextAfter } from '@/features/readAloud/player/reanchor';
-import { PcmSession, SpeakerSession, type SessionEvents } from '@/features/readAloud/player/session';
+import { PcmSession, SKIPPED_NOTICE, SpeakerSession, type SessionEvents } from '@/features/readAloud/player/session';
 import { stretchedLength, timeStretch } from '@/features/readAloud/player/stretch';
 import type { SpokenUnit } from '@/features/readAloud/text/types';
 
@@ -473,6 +473,61 @@ describe('PCM session', () => {
       expect(out.played).toHaveLength(0);
       expect(log.ended).toBe(0);
     }
+    s.stop();
+  });
+});
+
+describe('stalled synthesis', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const speechOf = (u: SpokenUnit) => u.speech;
+
+  test.each([
+    { name: 'never sends audio', partial: false },
+    { name: 'stops sending audio partway', partial: true },
+  ])('skips a sentence whose engine $name, within its time limit, restarts a helper and reads on', async ({ partial }) => {
+    const stuck = 'This sentence never finishes.';
+    const { units } = layout([stuck, 'Next one.']);
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const base = createTestEngine();
+    const calls: string[] = [];
+    const info = { ...base.info, runtime: 'helper' as const };
+    const unload = vi.fn(async () => {});
+    const load = vi.fn(async () => {});
+    const engine: PcmEngine = {
+      ...base,
+      info,
+      load,
+      unload,
+      async *synthesize(req) {
+        calls.push(req.text);
+        if (req.text === stuck) {
+          if (partial) yield { type: 'audio', samples: new Float32Array(0.2 * TEST_SAMPLE_RATE).fill(0.2), sampleRate: TEST_SAMPLE_RATE };
+          // A stalled model: it ignores the abort signal and never yields again.
+          await new Promise(() => {});
+        }
+        yield* base.synthesize(req);
+      },
+    };
+    const s = new PcmSession(engine, out, { units, end: 2, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    const limit = chunkTimeLimitSeconds(stuck, 1);
+    expect(limit).toBeLessThan(15);
+    await advance(out, limit + 3, 0.25);
+    expect(log.guards).toEqual([['timedOut', stuck]]);
+    expect(log.notices).toContain(SKIPPED_NOTICE);
+    expect(unload).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([stuck, 'Next one.']);
+    await advance(out, 2, 0.25);
+    expect(log.errors).toEqual([]);
+    expect(log.ended).toBe(1);
     s.stop();
   });
 });

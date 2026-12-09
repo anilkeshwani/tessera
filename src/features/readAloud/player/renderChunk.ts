@@ -1,8 +1,8 @@
 import type { SynthEvent, WordTiming } from '../engines/types';
-import { polishChunk, SENTENCE_GAP_MS, skipCue, streamLimitSeconds } from './polish';
+import { chunkTimeLimitSeconds, polishChunk, SENTENCE_GAP_MS, skipCue, STALL_SECONDS, streamLimitSeconds } from './polish';
 
 /** What happened to a chunk on its way to the speakers. */
-export type GuardOutcome = 'ok' | 'retried' | 'skipped';
+export type GuardOutcome = 'ok' | 'retried' | 'skipped' | 'timedOut';
 
 export interface RenderedChunk {
   samples: Float32Array;
@@ -30,24 +30,50 @@ interface Attempt {
   sampleRate: number;
   words: WordTiming[];
   runaway: boolean;
+  /** The attempt ran past its time limit or stopped sending audio; it was abandoned. */
+  timedOut: boolean;
   firstAudioMs: number | null;
 }
 
-async function attemptOnce(synth: Synthesize, text: string, attempt: number, signal: AbortSignal, defaultRate: number, onBlock?: OnBlock): Promise<Attempt> {
+async function attemptOnce(synth: Synthesize, text: string, attempt: number, signal: AbortSignal, defaultRate: number, onBlock?: OnBlock, realTimeFactor = 1): Promise<Attempt> {
   const parts: Float32Array[] = [];
   const words: WordTiming[] = [];
   let sampleRate = defaultRate;
   let total = 0;
   let firstAudioMs: number | null = null;
   let runaway = false;
+  let timedOut = false;
   const t0 = Date.now();
   const limit = streamLimitSeconds(text);
+  const deadline = t0 + chunkTimeLimitSeconds(text, realTimeFactor) * 1000;
   // A local controller stops this attempt alone when it runs away; the caller's signal stops everything.
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
   signal.addEventListener('abort', onAbort);
+  const it = synth(text, attempt, ctrl.signal)[Symbol.asyncIterator]();
+  // The caller's abort also ends a wait on an engine that ignores its signal.
+  let wake!: () => void;
+  const aborted = new Promise<'abort'>((resolve) => {
+    wake = () => resolve('abort');
+    signal.addEventListener('abort', wake);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    for await (const ev of synth(text, attempt, ctrl.signal)) {
+    while (true) {
+      // A stalled engine may never answer, so each block is awaited against the deadline.
+      const wait = Math.max(0, Math.min(deadline - Date.now(), STALL_SECONDS * 1000));
+      const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), wait); });
+      const next = await Promise.race([it.next(), late, aborted]);
+      clearTimeout(timer);
+      if (next === 'abort') break;
+      if (next === 'late') {
+        timedOut = true;
+        ctrl.abort();
+        void Promise.resolve(it.return?.()).catch(() => {});
+        break;
+      }
+      if (next.done) break;
+      const ev = next.value;
       if (signal.aborted) break;
       if (ev.type === 'audio') {
         firstAudioMs ??= Date.now() - t0;
@@ -57,34 +83,45 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
         if (total / sampleRate > limit) {
           runaway = true;
           ctrl.abort();
+          void Promise.resolve(it.return?.()).catch(() => {});
           break;
         }
         onBlock?.(ev.samples, sampleRate, attempt);
       } else words.push(...ev.words);
     }
   } finally {
+    clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);
+    signal.removeEventListener('abort', wake);
   }
-  if (signal.aborted) throw abortError();
+  if (signal.aborted) {
+    void Promise.resolve(it.return?.()).catch(() => {});
+    throw abortError();
+  }
   const samples = new Float32Array(total);
   let o = 0;
   for (const p of parts) {
     samples.set(p, o);
     o += p.length;
   }
-  return { samples, sampleRate, words, runaway, firstAudioMs };
+  return { samples, sampleRate, words, runaway, timedOut, firstAudioMs };
 }
 
 /**
  * Synthesizes one chunk and cleans it up (see polish.ts). A runaway chunk, one far longer than its
- * text allows, is synthesized once more; if it runs away again a short chime replaces it.
+ * text allows, is synthesized once more; if it runs away again a short chime replaces it. A chunk that
+ * runs out of time (see `chunkTimeLimitSeconds`) is skipped at once with the chime: a stalled engine
+ * does not recover with a new random draw. `realTimeFactor` is the engine's typical speed.
  */
-export async function renderChunk(synth: Synthesize, text: string, signal: AbortSignal, defaultRate = 24000, onBlock?: OnBlock): Promise<RenderedChunk> {
+export async function renderChunk(synth: Synthesize, text: string, signal: AbortSignal, defaultRate = 24000, onBlock?: OnBlock, realTimeFactor = 1): Promise<RenderedChunk> {
   if (!/[\p{L}\p{N}]/u.test(text)) return { samples: new Float32Array(0), sampleRate: defaultRate, words: [], guard: 'ok', tailCutSeconds: 0, firstAudioMs: null, rawSeconds: 0 };
   let rawSeconds = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const a = await attemptOnce(synth, text, attempt, signal, defaultRate, onBlock);
+    const a = await attemptOnce(synth, text, attempt, signal, defaultRate, onBlock, realTimeFactor);
     rawSeconds += a.samples.length / a.sampleRate;
+    if (a.timedOut) {
+      return { samples: skipCue(a.sampleRate), sampleRate: a.sampleRate, words: [], guard: 'timedOut', tailCutSeconds: 0, firstAudioMs: a.firstAudioMs, rawSeconds };
+    }
     if (!a.runaway) {
       const p = polishChunk(a.samples, a.sampleRate, text);
       if (!p.runaway) {

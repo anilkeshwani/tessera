@@ -8,6 +8,9 @@ import { timeStretch } from './stretch';
 
 /** The error text the main process sends when a helper process died; the session restarts the engine. */
 export const ENGINE_STOPPED = 'Voice engine stopped; restarting';
+/** Shown for a few seconds after a sentence the engine could not finish in time was skipped. */
+export const SKIPPED_NOTICE = 'Skipped a sentence';
+const SKIPPED_NOTICE_MS = 4000;
 const MAX_RESTARTS = 3;
 
 export type SessionStatus = 'loading' | 'playing' | 'paused';
@@ -152,6 +155,7 @@ export class PcmSession implements Session {
   private ended = false;
   private measured = { chars: 0, seconds: 0 };
   private matcher: LoudnessMatcher;
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   private get policy() {
     return this.opts.policy ?? this.engine.info.chunking;
@@ -292,10 +296,11 @@ export class PcmSession implements Session {
     };
     for (let restarts = 0; ; restarts++) {
       try {
-        const r = await renderChunk(synth, text, signal, this.engine.info.sampleRate ?? 24000, onBlock);
-        if (r.guard === 'skipped' && job) job.live = undefined;
+        const r = await renderChunk(synth, text, signal, this.engine.info.sampleRate ?? 24000, onBlock, this.engine.info.realTimeFactor);
+        if ((r.guard === 'skipped' || r.guard === 'timedOut') && job) job.live = undefined;
         if (restarts) this.opts.events.notice?.(null);
         if (r.guard !== 'ok') this.opts.events.guard?.(r.guard, text);
+        if (r.guard === 'timedOut') await this.recoverFromStall(signal);
         if (r.samples.length) {
           this.measured.chars += text.length;
           this.measured.seconds += r.samples.length / r.sampleRate;
@@ -313,6 +318,22 @@ export class PcmSession implements Session {
         if (signal.aborted) throw err;
       }
     }
+  }
+
+  /**
+   * After a chunk ran out of time: says so briefly and, for a helper engine, starts the helper again.
+   * A stalled model keeps the helper's only synthesis thread busy, so every later sentence would wait
+   * behind it; a fresh process is the one way out.
+   */
+  private async recoverFromStall(signal: AbortSignal): Promise<void> {
+    this.opts.events.notice?.(SKIPPED_NOTICE);
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      if (!this.stopped) this.opts.events.notice?.(null);
+    }, SKIPPED_NOTICE_MS);
+    if (this.engine.info.runtime !== 'helper' || signal.aborted) return;
+    await this.engine.unload().catch(() => {});
+    if (!signal.aborted && !this.stopped) await this.engine.load();
   }
 
   /**
@@ -473,6 +494,7 @@ export class PcmSession implements Session {
 
   stop(): void {
     this.stopped = true;
+    clearTimeout(this.noticeTimer);
     this.halt();
     for (const job of this.jobs.values()) if (!job.done) job.ctrl.abort();
     this.jobs.clear();
