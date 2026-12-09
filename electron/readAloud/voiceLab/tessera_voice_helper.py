@@ -19,6 +19,7 @@ os.environ.pop("HF_TOKEN", None)
 import argparse  # noqa: E402
 import json  # noqa: E402
 import queue  # noqa: E402
+import re  # noqa: E402
 import struct  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
@@ -67,6 +68,28 @@ def mlx_active_gb():
         return round(mx.get_active_memory() / 1e9, 3)
     except Exception:  # noqa: BLE001
         return None
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[\w']+", text.lower().replace("_", " "))
+
+
+def quotes(line: str, text: str) -> bool:
+    """Same rule as quotesText in host.ts: three words in a row, or all of a text of one or two words."""
+    said = _words(text)
+    heard = f" {' '.join(_words(line))} "
+    if 0 < len(said) < 3:
+        return len("".join(said)) >= 4 and f" {' '.join(said)} " in heard
+    return any(f" {' '.join(said[i:i + 3])} " in heard for i in range(len(said) - 2))
+
+
+def scrub(detail: str, texts: list[str]) -> str:
+    """Libraries quote their input in errors; the app must not show or log the note's text."""
+    for part in texts:
+        detail = detail.replace(part, "<text>")
+    if any(quotes(detail, part) for part in texts):
+        return "detail withheld because it quoted the text being read"
+    return detail
 
 
 class Helper:
@@ -130,12 +153,8 @@ class Helper:
                 else:
                     send({"t": "log", "message": f"unknown message {t!r}"})
             except Exception as e:  # noqa: BLE001
-                # Libraries quote their input in errors; the app must not show or log the note's text.
-                detail = str(e)
-                for part in (cmd.get("text"), *(cmd.get("context") or {}).values()):
-                    if isinstance(part, str) and part:
-                        detail = detail.replace(part, "<text>")
-                msg = f"{type(e).__name__}: {detail}"[:300]
+                parts = [p for p in (cmd.get("text"), *(cmd.get("context") or {}).values()) if isinstance(p, str) and p]
+                msg = f"{type(e).__name__}: {scrub(str(e), parts)}"[:300]
                 if t == "synth" and isinstance(cmd.get("id"), str):
                     if not self.is_cancelled(cmd["id"]):
                         send({"t": "error", "id": cmd["id"], "message": msg})
