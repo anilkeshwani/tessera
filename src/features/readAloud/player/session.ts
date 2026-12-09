@@ -116,8 +116,14 @@ const engineLoudness = new Map<string, number>();
 /** Raw audio held back while streaming, so the chunk's trailing silence can still be trimmed. */
 const STREAM_HOLD_SECONDS = 0.3;
 const STREAM_LEAD_PAD_SECONDS = 0.02;
-/** Level that counts as speech when the chunk's loudest frame is not known yet. */
-const STREAM_SPEECH_DB = -45;
+/**
+ * Level that counts as speech while a chunk streams and its loudest frame is not known yet: 24 dB
+ * below the engine's typical loudness, and never above -45 dBFS. Voxtral speaks at about -34 LUFS,
+ * so a fixed -45 cut the soft ends of its sentences.
+ */
+function streamSpeechDb(loudness: number | undefined): number {
+  return Math.min(-45, (loudness ?? -23) - 24);
+}
 
 /** Source time (seconds) at which each unit of `chunk` starts in its rendered audio. */
 export function unitSourceTimes(chunk: SpeechChunk, rendered: Rendered): number[] {
@@ -394,7 +400,7 @@ export class PcmSession implements Session {
       const pad = Math.round(STREAM_LEAD_PAD_SECONDS * live.sampleRate);
       const whole = raw.length - raw.length % frame;
       const levels = frameLevels(raw.subarray(0, whole), live.sampleRate);
-      const first = levels.findIndex((l) => l >= STREAM_SPEECH_DB);
+      const first = levels.findIndex((l) => l >= streamSpeechDb(this.engine.info.loudness));
       if (first < 0) {
         // The last quiet frames can become the pad when speech arrives in the next block.
         st.rawUsed += Math.max(0, whole - Math.ceil(pad / frame) * frame);
@@ -434,7 +440,7 @@ export class PcmSession implements Session {
     const rest = concat(live.parts).subarray(st.rawUsed);
     const levels = frameLevels(rest, live.sampleRate);
     let last = levels.length - 1;
-    while (last >= 0 && levels[last] < STREAM_SPEECH_DB) last--;
+    while (last >= 0 && levels[last] < streamSpeechDb(this.engine.info.loudness)) last--;
     const frame = Math.round(live.sampleRate * 0.01);
     const end = last < 0 ? 0 : Math.min(rest.length, (last + 1) * frame + Math.round(0.05 * live.sampleRate));
     const tail = applyGain(rest.slice(0, end), st.gain, live.sampleRate);

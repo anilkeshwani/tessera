@@ -4,6 +4,7 @@ import type { PcmEngine, SpeakerEngine, SpeakRequest } from '@/features/readAlou
 import type { AudioOut, PlayHandle } from '@/features/readAloud/player/audioOut';
 import { chunkTimeLimitSeconds, skipCue } from '@/features/readAloud/player/polish';
 import { changeRegion, mapOffset, mapUnits, nextAfter } from '@/features/readAloud/player/reanchor';
+import { gapSeconds } from '@/features/readAloud/player/renderChunk';
 import { PcmSession, SKIPPED_NOTICE, SpeakerSession, type SessionEvents } from '@/features/readAloud/player/session';
 import { stretchedLength, timeStretch } from '@/features/readAloud/player/stretch';
 import type { SpokenUnit } from '@/features/readAloud/text/types';
@@ -411,6 +412,34 @@ describe('PCM session', () => {
     expect(log.units).toEqual([0]);
     expect(log.ended).toBe(1);
     expect(log.errors).toEqual([]);
+    s.stop();
+  });
+
+  test('keeps the soft last syllable of a streamed sentence from a quiet engine', async () => {
+    const units = [unit(0, 0, 'The engine is still producing this sentence.')];
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const sr = TEST_SAMPLE_RATE;
+    const raw = new Float32Array(1.14 * sr);
+    for (let i = 0.1 * sr; i < 0.6 * sr; i++) raw[i] = 0.2 * Math.sin(2 * Math.PI * 400 * i / sr);
+    // A soft ending about 33 dB below the onset, as Voxtral's quiet speech is.
+    for (let i = 0.6 * sr; i < 0.9 * sr; i++) raw[i] = 0.005 * Math.sin(2 * Math.PI * 400 * i / sr);
+    const base = createTestEngine();
+    const engine: PcmEngine = {
+      ...base,
+      info: { ...base.info, loudness: -34 },
+      async *synthesize() {
+        yield { type: 'audio', samples: raw.subarray(0, 0.405 * sr), sampleRate: sr };
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        yield { type: 'audio', samples: raw.subarray(0.405 * sr), sampleRate: sr };
+      },
+    };
+    const s = new PcmSession(engine, out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await advance(out, 2);
+    expect(log.ended).toBe(1);
+    const gap = gapSeconds(0, 1) * sr;
+    expect(out.played.reduce((n, piece) => n + piece.length, 0)).toBe(Math.round((0.8 + 0.02 + 0.05) * sr + gap));
     s.stop();
   });
 
