@@ -69,6 +69,7 @@ const ID_VALUE = /^[ \t]*([A-Za-z0-9_-]+)/;
 const IDS_VALUE = /^[ \t]*([A-Za-z0-9_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9_-]+)*)/;
 const DATAVIEW_RE = /([[(])[ \t]*([A-Za-z]+)[ \t]*::[ \t]*([^\][()]*?)[ \t]*([\])])/g;
 const REMINDER_PLUGIN_RE = /\(@(\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?)\)/g;
+const MAX_SCAN = 4000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const REMINDER_ONLY = /^(?:\d{4}-\d{2}-\d{2}(?:[ T]\d{1,2}:\d{2})?|\d{1,2}:\d{2})$/;
 
@@ -90,7 +91,8 @@ function codeMask(text: string): string {
 /** Every field token in `text`, in position order. Offsets are relative to `text` plus `base`. */
 export function readFields(text: string, base = 0): FieldToken[] {
   const out: FieldToken[] = [];
-  const scan = codeMask(text);
+  // Fields sit near the text of a task; a pasted megabyte line is not scanned past this point.
+  const scan = codeMask(text.length > MAX_SCAN ? text.slice(0, MAX_SCAN) : text);
   if (scan.length > 1) {
     EMOJI_RE.lastIndex = 0;
     for (let m = EMOJI_RE.exec(scan); m; m = EMOJI_RE.exec(scan)) {

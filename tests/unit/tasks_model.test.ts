@@ -303,3 +303,42 @@ describe('date phrases', () => {
     for (const p of ['tomo', 'f', 'dec 32', 'soon', 'every week', '9']) expect(parseWhen(p, today), p).toBeNull();
   });
 });
+
+describe('rules from note text cannot stall the app', () => {
+  const quick = (fn: () => unknown) => {
+    const t = performance.now();
+    fn();
+    expect(performance.now() - t).toBeLessThan(20);
+  };
+  it('refuses huge intervals', () => {
+    for (const t of ['every 999999999999 weeks on Monday', 'every 1001 days', 'every 99999 months on the 1st', 'every 5000 years']) expect(parseRule(t), t).toBeNull();
+    expect(parseRule('every 1000 weeks on Monday')).not.toBeNull();
+  });
+  it('answers within milliseconds for the largest intervals and the last years', () => {
+    const texts = ['every 1000 weeks on Monday, Friday', 'every 1000 days', 'every 1000 months on the 5th Monday', 'every 1000 months on the last day', 'every 1000 years on the 29th of February', 'every weekday', 'every month on the 31st'];
+    for (const text of texts) {
+      const rule = parseRule(text)!;
+      for (const from of ['1970-01-01', '2026-12-09', '9999-12-31', '9990-02-28']) quick(() => nextOccurrence(rule, D(from)));
+    }
+    expect(nextOccurrence(parseRule('every day')!, D('9999-12-31'))).toBeNull();
+  });
+  it('catches up a long-overdue repeating task in bounded time', () => {
+    const opts: CompleteOptions = { today: D('2026-12-09'), format: 'emoji', stamp: false, placement: 'above', skipPast: true };
+    for (const rule of ['every day', 'every weekday', 'every month on the 2nd Tuesday', 'every 1000 weeks on Monday']) {
+      quick(() => {
+        const r = setTaskStatus(`- [ ] A 🔁 ${rule} 📅 1970-01-01`, 'x', opts);
+        const due = parseLine(r.lines[0])!.tokens.find((t) => t.key === 'due')!.value;
+        expect(D(due)).toBeGreaterThan(opts.today);
+      });
+    }
+  });
+});
+
+describe('long lines', () => {
+  it('reads fields of a 1 MB task line quickly', () => {
+    const text = 'a '.repeat(1000) + '📅 2026-12-24 ' + '[x:: '.repeat(100_000) + ' '.repeat(400_000);
+    const t = performance.now();
+    expect(taskFromText('a', 0, ' ', text).due).toBe(D('2026-12-24'));
+    expect(performance.now() - t).toBeLessThan(50);
+  });
+});

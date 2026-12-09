@@ -146,8 +146,13 @@ function nextLine(line: string, tokens: FieldToken[], rule: NonNullable<ReturnTy
   const base = dates.due ?? dates.scheduled ?? dates.start;
   const ref = rule.whenDone || base === undefined ? opts.today : base;
   let next = nextOccurrence(rule, ref);
-  if (next !== null && opts.skipPast && !rule.whenDone) {
-    for (let guard = 0; next !== null && next <= opts.today && guard < 10_000; guard++) next = nextOccurrence(rule, next);
+  if (next !== null && opts.skipPast && !rule.whenDone && next <= opts.today) {
+    const step = !rule.weekdays && (rule.unit === 'day' || rule.unit === 'week') ? rule.interval * (rule.unit === 'week' ? 7 : 1) : 0;
+    // Fixed steps jump straight past today; other rules walk a bounded number of occurrences.
+    if (step) next += (Math.floor((opts.today - next) / step) + 1) * step;
+    for (let guard = 0; next !== null && next <= opts.today && guard < 500; guard++) next = nextOccurrence(rule, next);
+    if (next !== null && next <= opts.today) next = nextOccurrence(rule, opts.today);
+    if (next !== null && rule.until !== undefined && next > rule.until) next = null;
   }
   if (next === null) return null;
   const delta = next - (base ?? next);

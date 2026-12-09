@@ -21,6 +21,11 @@ export interface Rule {
   until?: number;
 }
 
+/** Largest interval a rule may have; larger ones are treated as unreadable. */
+export const MAX_INTERVAL = 1000;
+/** Occurrences past this day (9999-12-31) are not produced. */
+const LAST_DAY = 2932896;
+
 const ORDINAL_WORDS: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, last: -1 };
 const UNIT_WORDS: Record<string, Rule['unit']> = {
   day: 'day', days: 'day', week: 'week', weeks: 'week', month: 'month', months: 'month', year: 'year', years: 'year',
@@ -64,7 +69,12 @@ export function parseRule(text: string): Rule | null {
     if (!take('every')) return null;
     const n = peek();
     if (n === 'other') { rule.interval = 2; i++; }
-    else if (n && /^\d+$/.test(n)) { rule.interval = Math.max(1, +n); i++; }
+    else if (n && /^\d+$/.test(n)) {
+      // Rules come from note text, so absurd intervals are refused instead of computed.
+      if (n.length > 4 || +n > MAX_INTERVAL) return null;
+      rule.interval = Math.max(1, +n);
+      i++;
+    }
     const u = peek();
     if (u && u in UNIT_WORDS) {
       rule.unit = UNIT_WORDS[u];
@@ -183,10 +193,13 @@ export function nextOccurrence(rule: Rule, ref: number): number | null {
   } else if (rule.unit === 'week') {
     if (!rule.weekdays) out = ref + 7 * interval;
     else {
+      // Weeks count from the reference week; only every `interval`-th week holds occurrences.
       const w0 = weekStart(ref);
-      for (let d = ref + 1; d <= ref + 7 * interval + 7; d++) {
-        if (rule.weekdays.includes(weekday(d)) && ((weekStart(d) - w0) / 7) % interval === 0) { out = d; break; }
-      }
+      const first = (from: number, week: number) => {
+        for (let d = Math.max(from, week); d < week + 7; d++) if (rule.weekdays!.includes(weekday(d))) return d;
+        return null;
+      };
+      out = first(ref + 1, w0) ?? first(w0 + 7 * interval, w0 + 7 * interval);
     }
   } else if (rule.unit === 'month') {
     const explicit = rule.monthDay !== undefined || !!rule.nth;
@@ -210,7 +223,7 @@ export function nextOccurrence(rule: Rule, ref: number): number | null {
       if (t > ref) out = t;
     }
   }
-  if (out !== null && rule.until !== undefined && out > rule.until) return null;
+  if (out !== null && ((rule.until !== undefined && out > rule.until) || out > LAST_DAY)) return null;
   return out;
 }
 
