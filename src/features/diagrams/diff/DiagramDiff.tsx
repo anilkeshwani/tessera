@@ -1,9 +1,9 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { EngineFrame } from '../engine';
 import { describeCell, describeChange, diffDiagrams, filterLayout, type CellDiff, type DiagramDiff as Diff, type PageDiff } from '../model/diff';
-import { readDiagram, type DiagramDoc } from '../model/reader';
-import type { Mark } from '../protocol';
+import { readDiagram, type DiagramCell, type DiagramDoc } from '../model/reader';
+import type { FrameEvents, Mark } from '../protocol';
 import { readFrameTheme } from '../theme';
 import '../diagrams.css';
 import './diff.css';
@@ -25,10 +25,11 @@ export interface DiagramDiffProps {
 }
 
 type Loaded =
-  | { ok: true; oldText: string; newText: string; diff: Diff }
+  | { ok: true; oldText: string; newText: string; oldDoc: DiagramDoc; newDoc: DiagramDoc; diff: Diff }
   | { ok: false; reason: string };
 
 type Side = 'old' | 'new';
+type Point = { x: number; y: number };
 const SIGN = { added: '+', removed: '−', changed: '~' } as const;
 
 function load(oldText: string | null, newText: string | null): Loaded {
@@ -43,7 +44,48 @@ function load(oldText: string | null, newText: string | null): Loaded {
   if (typeof a === 'string') return { ok: false, reason: a };
   const b = parse(newText, 'new');
   if (typeof b === 'string') return { ok: false, reason: b };
-  return { ok: true, oldText: oldText ?? EMPTY, newText: newText ?? EMPTY, diff: diffDiagrams(a, b) };
+  return { ok: true, oldText: oldText ?? EMPTY, newText: newText ?? EMPTY, oldDoc: a, newDoc: b, diff: diffDiagrams(a, b) };
+}
+
+function shapeCenters(cells: DiagramCell[]) {
+  const byId = new Map(cells.map((cell) => [cell.id, cell]));
+  const origins = new Map<DiagramCell, Point | null>();
+  const origin = (cell: DiagramCell) => {
+    const chain: DiagramCell[] = [];
+    for (let node: DiagramCell | undefined = cell; node && !origins.has(node); node = byId.get(node.parentId ?? '')) {
+      origins.set(node, null);
+      chain.push(node);
+    }
+    for (const node of chain.reverse()) {
+      const parent = byId.get(node.parentId ?? '');
+      const base = parent ? origins.get(parent) : { x: 0, y: 0 };
+      if (!base || parent?.kind === 'edge') continue;
+      const g = node.geometry;
+      if (!g) {
+        origins.set(node, base);
+        continue;
+      }
+      const pg = parent?.geometry;
+      let x = g.relative ? g.x * (pg?.width ?? 0) + (g.offset?.x ?? 0) : g.x;
+      let y = g.relative ? g.y * (pg?.height ?? 0) + (g.offset?.y ?? 0) : g.y;
+      const rotation = Number(parent?.styleMap.rotation);
+      if (g.relative && pg && Number.isFinite(rotation) && rotation !== 0) {
+        const angle = rotation * Math.PI / 180;
+        const dx = x - pg.width / 2;
+        const dy = y - pg.height / 2;
+        x = pg.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle);
+        y = pg.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle);
+      }
+      origins.set(node, { x: base.x + x, y: base.y + y });
+    }
+    return origins.get(cell);
+  };
+  return (id: string): Point | null => {
+    const cell = byId.get(id);
+    if (cell?.kind !== 'vertex' || !cell.geometry) return null;
+    const p = origin(cell);
+    return p ? { x: p.x + cell.geometry.width / 2, y: p.y + cell.geometry.height / 2 } : null;
+  };
 }
 
 /**
@@ -56,6 +98,11 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
   const [hideLayout, setHideLayout] = createSignal<boolean>(settings.data(HIDE_LAYOUT_KEY, true));
   const [pageKey, setPageKey] = createSignal<string | null>(null);
   const [active, setActive] = createSignal<string | null>(null);
+  const [hovered, setHovered] = createSignal<string | null>(null);
+  const [showMoves, setShowMoves] = createSignal(false);
+  const [newView, setNewView] = createSignal<FrameEvents['view']>();
+  const [shownNewPage, setShownNewPage] = createSignal<number | null>(null);
+  const arrowId = createUniqueId();
   const [notice, setNotice] = createSignal('');
   let root!: HTMLDivElement;
   let list!: HTMLDivElement;
@@ -79,6 +126,30 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
     return d ? filterLayout(d, hideLayout()) : { pages: [] as PageDiff[], hidden: 0 };
   });
   const page = createMemo(() => visible().pages.find((p) => p.key === pageKey()) ?? visible().pages[0] ?? null);
+  const currentPageKey = createMemo(() => page()?.key);
+  createEffect(on(currentPageKey, () => {
+    setActive(null);
+    setHovered(null);
+  }));
+  const moves = createMemo(() => {
+    const l = loaded();
+    const p = diff()?.pages.find((entry) => entry.key === currentPageKey());
+    if (!l?.ok || !p || p.oldIndex === null || p.newIndex === null) return [];
+    const moved = p.cells.filter((cell) => cell.changes.some((change) => change.type === 'moved'));
+    if (!moved.length) return [];
+    const oldCenter = shapeCenters(l.oldDoc.pages[p.oldIndex].cells);
+    const newCenter = shapeCenters(l.newDoc.pages[p.newIndex].cells);
+    return moved.flatMap(({ cellId }) => {
+      const from = oldCenter(cellId);
+      const to = newCenter(cellId);
+      return from && to && (from.x !== to.x || from.y !== to.y) ? [{ cellId, from, to }] : [];
+    });
+  });
+  const visibleMoves = createMemo(() => {
+    if (showMoves()) return moves();
+    const ids = new Set(page()?.cells.filter((cell) => cell.cellId === active() || cell.cellId === hovered()).map((cell) => cell.cellId));
+    return moves().filter((move) => ids.has(move.cellId));
+  });
   /** Every visible change in order, across pages, for F7. */
   const order = createMemo(() => visible().pages.flatMap((p) => p.cells.map((c) => ({ page: p.key, cell: c.cellId }))));
   const hiddenOnPage = createMemo(() => {
@@ -131,7 +202,10 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
       if (!host) continue;
       const e = new EngineFrame(host, { title: side === 'old' ? `Diagram, ${props.oldLabel}` : `Diagram, ${props.newLabel}`, className: 'dg-frame dgd-frame' });
       engines[side] = e;
-      e.on('view', (v) => follow(side, v));
+      e.on('view', (v) => {
+        if (side === 'new') setNewView(v);
+        follow(side, v);
+      });
       e.on('selection', (s) => {
         const id = s.ids[0];
         if (id && page()?.cells.some((c) => c.cellId === id)) setActive(id);
@@ -151,6 +225,8 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
   /** Shows the selected page on each side and draws its marks. */
   createEffect(on([page, ready, hideLayout], ([p, n]) => {
     if (!p || n < 2) return;
+    let current = true;
+    onCleanup(() => { current = false; });
     const c = colors();
     for (const side of ['old', 'new'] as const) {
       const e = engines[side];
@@ -164,9 +240,17 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
       }
       void (async () => {
         const cur = await e.call('pages');
+        if (!current) return;
         if (cur.current !== index) await e.call('page', 'select', index);
+        if (!current) return;
         await e.call('marks', marks);
-        if (side === 'new') await e.call('zoom', 'fit');
+        if (side !== 'new' || !current) return;
+        await e.call('zoom', 'fit');
+        const view = await e.call('view');
+        if (current) {
+          setNewView(view);
+          setShownNewPage(index);
+        }
       })();
     }
   }));
@@ -271,6 +355,10 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
               </div>
               <span class="dgd-fill" />
               <label class="dgd-toggle">
+                <input type="checkbox" checked={showMoves()} onChange={(ev) => setShowMoves(ev.currentTarget.checked)} />
+                Show moves
+              </label>
+              <label class="dgd-toggle">
                 <input type="checkbox" checked={hideLayout()} onChange={toggleLayout} />
                 Hide layout changes
               </label>
@@ -307,7 +395,30 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
                 </div>
                 <div class="dgd-canvas">
                   <div class="dgd-canvas-label">{props.newLabel}</div>
-                  <div class="dgd-stage" ref={(el) => (stages.new = el)} data-side="new" />
+                  <div class="dgd-stage" ref={(el) => (stages.new = el)} data-side="new">
+                    <Show when={shownNewPage() === page()?.newIndex && visibleMoves().length > 0 && newView()}>
+                      {(view) => (
+                        <svg class="dgd-moves" aria-hidden="true">
+                          <defs>
+                            <marker id={arrowId} markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto">
+                              <path d="M 0 0 L 7 3.5 L 0 7 Z" />
+                            </marker>
+                          </defs>
+                          <For each={visibleMoves()}>
+                            {({ from, to }) => (
+                              <line
+                                x1={(from.x + view().tx) * view().scale - view().sx}
+                                y1={(from.y + view().ty) * view().scale - view().sy}
+                                x2={(to.x + view().tx) * view().scale - view().sx}
+                                y2={(to.y + view().ty) * view().scale - view().sy}
+                                marker-end={`url(#${arrowId})`}
+                              />
+                            )}
+                          </For>
+                        </svg>
+                      )}
+                    </Show>
+                  </div>
                   <Show when={sideMissing('new')}>
                     <div class="dgd-missing">This page is not in this version</div>
                   </Show>
@@ -332,6 +443,8 @@ export function DiagramDiff(props: DiagramDiffProps): JSX.Element {
                         aria-selected={active() === cell.cellId}
                         data-cell={cell.cellId}
                         onClick={() => select(cell)}
+                        onMouseEnter={() => setHovered(cell.cellId)}
+                        onMouseLeave={() => setHovered(null)}
                       >
                         <span class="dgd-sign" aria-hidden="true">
                           {SIGN[cell.status]}

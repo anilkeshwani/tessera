@@ -331,6 +331,20 @@ export function diffDiagrams(oldDoc: DiagramDoc, newDoc: DiagramDoc): DiagramDif
   return { pages, summary, ambiguous: false };
 }
 
+export function diagramSummaryLine(diff: DiagramDiff): string | null {
+  if (diff.ambiguous) return null;
+  const { added, removed, changed, layout } = diff.summary;
+  if (!added && !removed && !changed) {
+    const hasLayout = layout || diff.pages.some((page) => page.moved || page.changes.length);
+    return hasLayout ? 'Diagram: layout only' : 'Diagram: no shape changes';
+  }
+  const moved = diff.pages.reduce((count, page) => count + page.cells.filter(
+    (cell) => cell.changes.some((change) => change.type === 'moved'),
+  ).length, 0);
+  const counts = { added, removed, changed, moved };
+  return `Diagram: ${Object.entries(counts).filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label}`).join(', ')}`;
+}
+
 export function filterLayout(diff: DiagramDiff, hide: boolean): { pages: PageDiff[]; hidden: number } {
   if (!hide) return { pages: diff.pages, hidden: 0 };
   let hidden = 0;

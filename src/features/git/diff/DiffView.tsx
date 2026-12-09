@@ -2,6 +2,7 @@ import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMo
 import type { App } from '@/core/app';
 import { buildHunkPatch, buildLinesPatch, parsePatch } from '@/core/git/patch';
 import type { DiffLine, FileDiff } from '@/core/git/patchTypes';
+import type { DiagramDoc } from '@/features/diagrams/model/reader';
 import type { Leaf } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';
@@ -13,6 +14,7 @@ import { describeSides, diffSides, emptyDiff } from './labels';
 import { buildRows, changeStarts, displayPath, hunkEmphasis, type HunkEmphasis, type Layout, type Row } from './model';
 import { registerDiffNav } from './navigation';
 import { isDiagramDiff } from './diagramDiffCheck';
+import { diagramSides } from './diagramSides';
 import { openDiff, specOf } from './open';
 import { layoutValue, watchLayout } from '@/core/skin/layout';
 
@@ -92,6 +94,7 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
   let measure!: HTMLSpanElement;
   let spans = new Map<number, FileSpans | null>();
   let emphasis = new Map<string, HunkEmphasis>();
+  const diagramSummaries = new WeakMap<FileDiff, Promise<string | null>>();
   let readSeq = 0;
 
   const setLayout = (l: Layout) => {
@@ -290,7 +293,10 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       performance.mark('git-diff:read-start');
     }
     try {
-      const res = await git.diff(store.vaultId, s.request);
+      const request = s.oldPath && s.request.paths
+        ? { ...s.request, paths: [...s.request.paths, s.oldPath] }
+        : s.request;
+      const res = await git.diff(store.vaultId, request);
       if (seq !== readSeq) return;
       const prev = untrack(data);
       if (reason === 'refresh' && prev && prev.patch === res.patch && prev.truncated === res.truncated) return;
@@ -572,16 +578,33 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
 
   const vaultPathOf = (f: FileDiff) => (f.newPath ? store.toVaultPath(f.newPath) : null);
   /** A diagram in a multi-file diff opens its own shape-level diff, for the same two sides. */
-  const diagramPath = (file: { newPath?: string | null; oldPath?: string | null; status: string }) => {
+  const diagramPath = (file: FileDiff) => {
     const sp = spec();
     const path = file.newPath ?? file.oldPath;
-    if (!sp || !path || (sp.request.paths?.length === 1 && !sp.text)) return null;
+    if (!sp || !path || data()?.specKey !== specKey() || (sp.request.paths?.length === 1 && !sp.text)) return null;
     return isDiagramDiff(app, { ...sp, text: false, request: { ...sp.request, paths: [path] } }) ? path : null;
   };
-  const openDiagramDiff = (path: string) => {
+  const openDiagramDiff = (file: FileDiff, path: string) => {
     const sp = spec();
-    if (sp) openDiff(app, { request: { ...sp.request, paths: [path] }, title: `${sp.title}: ${path.slice(path.lastIndexOf('/') + 1)}` }, { target: 'tab' });
+    const oldPath = file.oldPath && file.oldPath !== path ? file.oldPath : undefined;
+    if (sp) openDiff(app, { request: { ...sp.request, paths: [path] }, oldPath, title: `${sp.title}: ${path.slice(path.lastIndexOf('/') + 1)}` }, { target: 'tab' });
   };
+
+  async function readDiagramSummary(file: FileDiff, sp: OpenDiffSpec): Promise<string | null> {
+    const sides = diagramSides(app, store, sp.request, file);
+    const [{ readDiagram }, { diffDiagrams, diagramSummaryLine }, oldText, newText] = await Promise.all([
+      import('@/features/diagrams/model/reader'),
+      import('@/features/diagrams/model/diff'),
+      sides.old(),
+      sides.new(),
+    ]);
+    if ((file.oldPath && oldText === null) || (file.newPath && newText === null)) return null;
+    const empty: DiagramDoc = { pages: [], ambiguous: false, root: 'mxfile' };
+    const oldDoc = oldText === null ? empty : readDiagram(oldText);
+    const newDoc = newText === null ? empty : readDiagram(newText);
+    if ('error' in oldDoc || 'error' in newDoc) return null;
+    return diagramSummaryLine(diffDiagrams(oldDoc, newDoc));
+  }
 
   const openFileAt = (f: number, line?: number | null) => {
     const file = files()[f];
@@ -707,6 +730,30 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
     );
   };
 
+  const DiagramSummary = (p: { file: FileDiff }) => {
+    const [visible, setVisible] = createSignal(false);
+    const [summary, setSummary] = createSignal<string | null>(null);
+    let label!: HTMLSpanElement;
+    onMount(() => {
+      const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+      observer.observe(label.parentElement!);
+      onCleanup(() => observer.disconnect());
+    });
+    createEffect(on([visible, () => p.file, spec, data], ([inView, file, sp, loaded]) => {
+      if (!inView || !sp || loaded?.specKey !== JSON.stringify(sp)) return;
+      let current = true;
+      onCleanup(() => { current = false; });
+      let pending = diagramSummaries.get(file);
+      if (!pending) {
+        pending = readDiagramSummary(file, sp).catch(() => null);
+        diagramSummaries.set(file, pending);
+      }
+      void pending.then((line) => { if (current) setSummary(line); });
+    }));
+    createEffect(on(() => p.file, () => setSummary(null)));
+    return <span ref={label} class="gd-diagram-summary" hidden={!summary()} title={summary() ?? undefined}>{summary()}</span>;
+  };
+
   const FileHeader = (p: { f: number; sticky?: boolean }) => {
     const file = () => files()[p.f];
     const path = () => displayPath(file());
@@ -742,11 +789,14 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
           <Bar add={file().additions} del={file().deletions} />
         </Show>
         <Show when={diagramPath(file())}>
-          {(dp) => (
-            <button type="button" class="gd-hunk-btn" onClick={() => openDiagramDiff(dp())}>
+          {(dp) => <>
+            <Show when={spec()?.request.paths?.length !== 1}>
+              <DiagramSummary file={file()} />
+            </Show>
+            <button type="button" class="gd-hunk-btn" onClick={() => openDiagramDiff(file(), dp())}>
               Open diagram diff
             </button>
-          )}
+          </>}
         </Show>
         <IconButton icon="file-text" label={outside() ? 'Outside the vault' : 'Open file'} size={14} class="gd-file-open" disabled={!file().newPath || outside()} onClick={() => openFileAt(p.f)} />
       </div>

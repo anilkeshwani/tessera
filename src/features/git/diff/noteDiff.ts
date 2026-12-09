@@ -1,6 +1,6 @@
 import type { App } from '@/core/app';
 import type { GitStore } from '../api';
-import { fileChange, noteDiffKind } from '../entryModel';
+import { fileChange, noteDiffKind, previousStatusPath } from '../entryModel';
 import { flushNoteSaves } from '../store';
 import { diffTitle } from './labels';
 import { openDiff } from './open';
@@ -19,5 +19,5 @@ export async function openNoteChanges(app: App, store: GitStore, vaultPath: stri
     return;
   }
   const kind = noteDiffKind(change);
-  openDiff(app, { request: { kind, paths: [repoPath] }, title: kind === 'staged' ? diffTitle.staged(repoPath) : diffTitle.worktree(repoPath), actions: true });
+  openDiff(app, { request: { kind, paths: [repoPath] }, oldPath: previousStatusPath(change, kind), title: kind === 'staged' ? diffTitle.staged(repoPath) : diffTitle.worktree(repoPath), actions: true });
 }

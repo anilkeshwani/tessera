@@ -29,6 +29,8 @@ export interface GitStore {
 
 export interface OpenDiffSpec {
   request: GitDiffRequest;
+  /** Repository path on the old side of a single renamed or copied file. */
+  oldPath?: string;
   /** Tab title, such as "Changes: Note" or "a1b2c3d: Fix typo". `diffTitle` in `diff/labels.ts` builds them. */
   title: string;
   /** Lets the view offer stage, unstage and discard per hunk and per line. Only for 'worktree' and 'staged'. */

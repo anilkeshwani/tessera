@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { FilterBox, EmptyState, Skeleton } from '@/features/panes/shared/common';
-import type { GitCommit, GitLogRequest, GitStash } from '@/platform/gitNative';
+import type { GitCommit, GitCommitFile, GitLogRequest, GitStash } from '@/platform/gitNative';
 import { Icon } from '@/ui/Icon';
 import type { Leaf } from '@/ui/api';
 import { Button, IconButton } from '@/ui/primitives/controls';
@@ -239,11 +239,11 @@ export function HistoryView(props: { app: App; store: GitStore; flows: GitFlows;
     if (i >= 0) list?.scrollToIndex(i);
   };
 
-  const openChanges = (hash: string, paths?: string[]) => {
+  const openChanges = (hash: string, file?: GitCommitFile) => {
     const row = rows().find((r) => r.commit.hash === hash);
     const subject = row?.commit.subject ?? '';
-    const title = diffTitle.commit(hash, { path: paths?.length === 1 ? paths[0] : undefined, subject });
-    props.openDiff(app, { request: { kind: 'commit', ref: hash, paths }, title });
+    const title = diffTitle.commit(hash, { path: file?.path, subject });
+    props.openDiff(app, { request: { kind: 'commit', ref: hash, paths: file && [file.path] }, oldPath: file?.origPath, title });
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
