@@ -23,12 +23,11 @@ export const DENY_NETWORK_PROFILE = '(version 1)(allow default)(deny network*)';
 
 const SANDBOX = '/usr/bin/sandbox-exec';
 
-export function sandboxedCommand(command: string, args: string[], platform = process.platform, profile = DENY_NETWORK_PROFILE): { command: string; args: string[] } {
-  if (platform === 'darwin' && existsSync(SANDBOX)) {
-    // Apple deprecated sandbox-exec but still ships it. The profile blocks all sockets, including TCP.
-    return { command: SANDBOX, args: ['-p', profile, command, ...args] };
-  }
-  return { command, args };
+/** Wraps a helper command in the sandbox, and refuses where none exists rather than run it unconfined. */
+export function sandboxedCommand(command: string, args: string[], platform = process.platform, profile = DENY_NETWORK_PROFILE, exists: (p: string) => boolean = existsSync): { command: string; args: string[] } {
+  if (platform !== 'darwin' || !exists(SANDBOX)) throw new Error('Read aloud helpers need the macOS sandbox, which this system does not have');
+  // Apple deprecated sandbox-exec but still ships it.
+  return { command: SANDBOX, args: ['-p', profile, command, ...args] };
 }
 
 function childEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {

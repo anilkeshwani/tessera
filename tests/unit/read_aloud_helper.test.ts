@@ -217,8 +217,12 @@ describe('stdio helper', () => {
     expect(keys.filter((key) => !allowed.includes(key))).toEqual([]);
   });
 
-  it('passes the original command through on Linux', () => {
-    expect(sandboxedCommand('node', ['helper.js'], 'linux')).toEqual({ command: 'node', args: ['helper.js'] });
+  it('refuses to start a helper it cannot sandbox', () => {
+    expect(() => sandboxedCommand('node', ['helper.js'], 'linux')).toThrow('Read aloud helpers need the macOS sandbox');
+    expect(() => sandboxedCommand('node', ['helper.js'], 'darwin', undefined, () => false)).toThrow('Read aloud helpers need the macOS sandbox');
+    expect(sandboxedCommand('node', ['helper.js'], 'darwin', '(version 1)', () => true)).toEqual({
+      command: '/usr/bin/sandbox-exec', args: ['-p', '(version 1)', 'node', 'helper.js'],
+    });
   });
 
   it.skipIf(process.platform !== 'darwin').each([
