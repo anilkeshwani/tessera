@@ -125,6 +125,14 @@ export function readInline(source: string, root: SyntaxNode, readMath: boolean, 
 
   function url(node: SyntaxNode): void {
     const raw = source.slice(node.from, node.to);
+    // An email address is read whole ("support at example dot com"); a web address only by its domain.
+    const email = /^(mailto:)?[^\s@/:]+@[^\s@/]+$/i.exec(raw);
+    if (email) {
+      const from = node.from + (email[1]?.length ?? 0);
+      add({ from: node.from, to: from }, source.slice(node.from, from), '');
+      literal(from, node.to);
+      return;
+    }
     const address = /^(?:[a-z][\w+.-]*:\/\/|mailto:)?(?:[^/?#@]+@)?(www\.)?([^/?#:\s]+)/i.exec(raw);
     if (!address) return;
     const to = node.from + address[0].length;

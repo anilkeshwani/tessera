@@ -71,16 +71,18 @@ const UNITS: Readonly<Record<string, [string, string]>> = {
   '%': ['percent', 'percent'], bps: ['basis points', 'basis points'],
 };
 const MEASURE = `(?:${Object.keys(UNITS).join('|')})`;
-const CURRENCIES: Readonly<Record<string, [string, string, string, string]>> = {
+const CURRENCIES: Readonly<Record<string, [string, string, string?, string?]>> = {
   '$': ['dollar', 'dollars', 'cent', 'cents'], '€': ['euro', 'euros', 'cent', 'cents'],
   '£': ['pound', 'pounds', 'penny', 'pence'], USD: ['US dollar', 'US dollars', 'cent', 'cents'],
   EUR: ['euro', 'euros', 'cent', 'cents'], GBP: ['British pound', 'British pounds', 'penny', 'pence'],
+  '¥': ['yen', 'yen'], JPY: ['yen', 'yen'],
 };
-const CURRENCY = String.raw`(?:[$€£]|USD|EUR|GBP)`;
+const CURRENCY = String.raw`(?:[$€£¥]|USD|EUR|GBP|JPY)`;
 const MAGNITUDES: Readonly<Record<string, string>> = {
   k: 'thousand', m: 'million', mn: 'million', b: 'billion', bn: 'billion', t: 'trillion', tn: 'trillion',
 };
-const MAGNITUDE = '(?:mn|bn|tn|[kKmMBbT])';
+const MAGNITUDE = `(?:${asciiCasePattern(SCALES.join('|'))}|mn|bn|tn|[kKmMBbT])`;
+const FISCAL_YEAR = String.raw`FY\s*(?:\d{4}|\d{2})`;
 const ABBREVIATIONS: Readonly<Record<string, string>> = {
   'e.g.': 'for example', 'i.e.': 'that is', 'etc.': 'et cetera', vs: 'versus', 'vs.': 'versus',
   'approx.': 'approximately', 'dr.': 'Doctor', 'mr.': 'Mister', 'mrs.': 'Missus', 'ms.': 'Mizz',
@@ -120,14 +122,14 @@ function yearWords(year: number): string {
   return `${numberToWords(century)} ${ending}`;
 }
 
-const YEAR_CONTEXT = new RegExp(`\\b(?:in|since|by|${MONTH})\\s+$`, 'i');
+const YEAR_CONTEXT = new RegExp(`\\b(?:in|since|by|fiscal|calendar|${MONTH})\\s+$`, 'i');
 
 function monthIndex(month: string): number {
   return MONTHS.findIndex((name) => name.toLowerCase().startsWith(month.slice(0, 3).toLowerCase()));
 }
 
 function dateWords(text: string): string {
-  let year: number;
+  let year: number | undefined;
   let month: number;
   let day: number;
   if (/^\d{4}-/.test(text)) {
@@ -139,12 +141,13 @@ function dateWords(text: string): string {
     const monthFirst = /^[a-z]/i.test(first);
     month = monthIndex(monthFirst ? first : second) + 1;
     day = Number(monthFirst ? second : first);
-    year = Number(third);
+    if (third !== undefined) year = Number(third);
   }
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const leap = year === undefined || (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0));
   const lastDay = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
   if (month < 1 || month > 12 || day < 1 || day > lastDay) return text;
-  return `${MONTHS[month - 1]} ${ordinalWords(day)}, ${yearWords(year)}`;
+  const date = `${MONTHS[month - 1]} ${ordinalWords(day)}`;
+  return year === undefined ? date : `${date}, ${yearWords(year)}`;
 }
 
 function rangeWords(first: string, last: string, useYears = false): string {
@@ -166,27 +169,33 @@ function currencyWords(text: string): string {
   const [singular, plural, cent, cents] = CURRENCIES[currency];
   const negative = sign || first.startsWith('-') ? 'minus ' : '';
   const amount = first.replace(/^-/, '');
+  const scale = magnitude?.toLowerCase();
+  const scaled = scale ? ` ${MAGNITUDES[scale] ?? scale}` : '';
   if (last) {
-    const scale = magnitude ? ` ${MAGNITUDES[magnitude.toLowerCase()]}` : '';
-    return `${negative}${rangeWords(amount, last)}${scale} ${plural}`;
+    return `${negative}${rangeWords(amount, last)}${scaled} ${plural}`;
   }
-  if (magnitude) return `${negative}${writtenNumber(amount)} ${MAGNITUDES[magnitude.toLowerCase()]} ${plural}`;
+  if (scaled) return `${negative}${writtenNumber(amount)}${scaled} ${plural}`;
   const [whole, decimal = ''] = amount.split('.');
   const major = `${writtenNumber(whole)} ${Number(whole) === 1 ? singular : plural}`;
-  if (decimal.length > 2) return `${negative}${writtenNumber(amount)} ${plural}`;
+  if (decimal.length > 2 || (!cents && decimal)) return `${negative}${writtenNumber(amount)} ${plural}`;
   const minor = Number(decimal.padEnd(2, '0'));
   if (!minor) return `${negative}${major}`;
   const fraction = `${numberToWords(minor)} ${minor === 1 ? cent : cents}`;
   return `${negative}${Number(whole) === 0 ? fraction : `${major} and ${fraction}`}`;
 }
 
-function timeWords(text: string): string {
-  const [, hour, minute, meridiem] = /^(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$/i.exec(text)!;
+function timeWords(token: string, at: number, text: string): string {
+  const [, hour, minute, meridiem] = /^(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$/i.exec(token)!;
   const hours = numberToWords(Number(hour));
   const minutes = Number(minute ?? 0);
-  const ending = meridiem ? ` ${meridiem[0].toLowerCase()} m` : '';
+  const period = meridiem ? finalPeriod(meridiem, text.slice(at + token.length)) : '';
+  const ending = meridiem ? ` ${meridiem[0].toLowerCase()} m${period}` : '';
   if (minutes === 0) return `${hours}${ending || " o'clock"}`;
   return `${hours} ${minutes < 10 ? 'oh ' : ''}${numberToWords(minutes)}${ending}`;
+}
+
+function finalPeriod(token: string, tail: string): string {
+  return token.endsWith('.') && /^[\p{Pe}"'”’]*\s*$/u.test(tail) ? '.' : '';
 }
 
 function fractionWords(text: string): string {
@@ -202,13 +211,42 @@ function pathWords(text: string): string {
   return text.replace(/^~(?=\/)/, 'home').replace(/\//g, ' slash ').replace(/\./g, ' dot ').trim();
 }
 
+function fiscalYearWords(token: string): string {
+  const year = token.slice(2).trim();
+  return `fiscal ${yearWords(year.length === 2 ? 2000 + Number(year) : Number(year))}`;
+}
+
+function quarterWords(token: string, at: number, text: string): string {
+  const quarter = Number(token[1]);
+  const year = token.slice(2).trim();
+  if (!year && !/^\s+FY\b/.test(text.slice(at + token.length))) return `Q ${SMALL[quarter]}`;
+  const article = /\bthe\s+$/i.test(text.slice(0, at)) ? '' : 'the ';
+  const spokenQuarter = `${article}${ordinalWords(quarter)} quarter`;
+  if (!year) return spokenQuarter;
+  const period = year.startsWith('FY') ? fiscalYearWords(year) : yearWords(Number(year));
+  return `${spokenQuarter} of ${period}`;
+}
+
+function dropRepeatedAbbreviations(text: string): string {
+  return text.replace(/\s+\(([\p{L}&]{2,})\)/gu, (token, abbreviation: string, at: number) => {
+    const letters = abbreviation.toLowerCase().replace(/&/g, 'a');
+    const word = String.raw`\p{L}[\p{L}\p{M}'’]*`;
+    const suffix = new RegExp(String.raw`${START}(?:${word}[\s-]+){${[...letters].length - 1}}${word}$`, 'u');
+    const phrase = suffix.exec(text.slice(0, at))?.[0];
+    const initials = phrase?.split(/[\s-]+/).map((word) => [...word][0].toLowerCase()).join('');
+    return initials === letters ? '' : token;
+  });
+}
+
 type Rule = [pattern: string, speech: (token: string, at: number, text: string) => string];
 
 // Match written tokens once so that generated speech cannot be mistaken for another token.
 const RULES: Rule[] = [
   [`${START}${SIGN}${CURRENCY}\\s*-?${NUMBER}(?:${RANGE_MARK}${NUMBER})?(?:\\s*${MAGNITUDE})?${END}`, currencyWords],
+  [String.raw`(?<![\p{L}\p{N}_.%+-])[\p{L}\p{N}_%+-]+(?:\.[\p{L}\p{N}_%+-]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}${END}`, (token) =>
+    token.replace(/@/g, ' at ').replace(/\./g, ' dot ').replace(/\+/g, ' plus ').replace(/_/g, ' underscore ')],
   [String.raw`${PATH_START}(?:/${PATH_SEGMENT})*\.(?:${FILE_EXTENSIONS})${END}`, pathWords],
-  [`${START}(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}/\\d{4}|${MONTH}\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+${MONTH}\\s+\\d{4})${END}`, dateWords],
+  [String.raw`${START}(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|${MONTH}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+${MONTH}\s+\d{4}|${MONTH}\s+(?:0?[1-9]|[12]\d|3[01]))${END}(?![.:]\d)`, dateWords],
   [`${START}[Aa][Nn][Dd]/[Oo][Rr]${END}`, () => 'and or'],
   [String.raw`${START}(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[aApP]\.?[mM]\.?)?${END}|${START}(?:0?[1-9]|1[0-2])\s*[aApP]\.?[mM]\.?${END}`, timeWords],
   [String.raw`${START}(?:[vV]\d+(?:\.\d+)*|\d+(?:\.\d+){2,})${END}`, (token) => {
@@ -223,13 +261,15 @@ const RULES: Rule[] = [
   }],
   [String.raw`${START}\d+/\d+${END}(?!/)`, fractionWords],
   [String.raw`(?:${START}(?:~|\.\.?)?/${PATH_SEGMENT}(?:/${PATH_SEGMENT})*/?|${PATH_START}/(?:${PATH_SEGMENT}(?:/${PATH_SEGMENT})*/?)?|${START}(?:~|\.\.?)/)(?<!\.)${END}`, pathWords],
-  [String.raw`${START}FY(?:\d{4}|\d{2})${END}`, (token) => `fiscal year ${token.length === 6 ? yearWords(Number(token.slice(2))) : writtenNumber(token.slice(2))}`],
-  [String.raw`${START}(?:Q[1-4]|H[12])${END}`, (token) => `${token[0]} ${SMALL[Number(token[1])]}`],
+  [String.raw`${START}Q[1-4]${END}(?:\s+(?:${FISCAL_YEAR}|(?:1[1-9]|20)\d{2})${END}(?![.:]\d))?`, quarterWords],
+  [String.raw`${START}${FISCAL_YEAR}${END}`, fiscalYearWords],
+  [String.raw`${START}H[12]${END}`, (token) => `H ${SMALL[Number(token[1])]}`],
   [String.raw`${START}\d+(?:st|nd|rd|th)${END}`, (token) => ordinalWords(Number(token.slice(0, -2)))],
   [`${START}${SIGN}${NUMBER}\\s*${MEASURE}${END}`, (token) => {
     const [, amount, unit] = MEASURE_PARTS.exec(token)!;
     return `${writtenNumber(amount)} ${UNITS[unit][Math.abs(Number(amount.replace(/,/g, ''))) === 1 ? 0 : 1]}`;
   }],
+  [String.raw`${START}\d+[A-Z]${END}`, (token) => `${writtenNumber(token.slice(0, -1))} ${token.at(-1)}`],
   [`${START}${SIGN}${NUMBER}${END}`, (token, at, text) => {
     const dateContext = YEAR_CONTEXT.test(text.slice(Math.max(0, at - 40), at));
     if (/^\d{4}$/.test(token) && isYear(Number(token)) && (dateContext || /^\s*\d{4}[.!?]?\s*$/.test(text))) {
@@ -238,6 +278,10 @@ const RULES: Rule[] = [
     return writtenNumber(token);
   }],
   [`${START}${SHORT_MONTH}\\.?(?=\\s+\\d)`, (token) => MONTHS[monthIndex(token)]],
+  [String.raw`${START}(?:[A-Z]\.)+[A-Z]\.?${END}(?!\.[A-Z])`, (token, at, text) => {
+    const letters = token.match(/[A-Z]/g)!.join(' ');
+    return letters + finalPeriod(token, text.slice(at + token.length));
+  }],
   [String.raw`${START}(?:[Ss]t\.(?=\s+\p{Lu})|[Nn]o\.(?=\s+\d)|[Ee]\.g\.|[Ii]\.e\.|[Ee]tc\.|[Vv]s(?:\.|${END})|[Aa]pprox\.|[Dd]r\.|[Mm]r\.|[Mm]rs\.|[Mm]s\.|[Pp]rof\.|[Ii]nc\.|[Ll]td\.|[Cc]orp\.|[Cc]o\.|[Pp]p?\.(?=\s+\d)|(?:YoY|QoQ|MoM|YTD|M&A|R&D|P&L|Q&A)${END})`, (token) => ABBREVIATIONS[token.toLowerCase()]],
   [`${START}[A-Z]{2,5}${END}`, (token) => SAY_AS_WORD.has(token) ? token : token.split('').join(' ')],
   [String.raw`->|[→←≥≤=±&§]|>=|<=|(?<=\d\s*)[<>+×](?=\s*-?\d)|(?<=\p{L}\s*)/(?=\s*\p{L})|[~#](?=\s*[-+]?\d)|${START}@(?=${WORD})`, (token) => ` ${SYMBOLS[token]} `],
@@ -246,6 +290,7 @@ const RULES: Rule[] = [
 const TOKENS = new RegExp(RULES.map(([pattern], i) => `(?<rule${i}>${pattern})`).join('|'), 'gu');
 
 export function normalizeForSpeech(text: string, _opts?: { locale?: 'en' }): string {
+  text = dropRepeatedAbbreviations(text);
   return text.replace(TOKENS, (token: string, ...args: unknown[]) => {
     const groups = args.at(-1) as Record<string, string | undefined>;
     const rule = RULES.findIndex((_, i) => groups[`rule${i}`] !== undefined);
