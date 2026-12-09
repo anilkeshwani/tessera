@@ -14,8 +14,14 @@ const LEAD_PAD_SECONDS = 0.02;
 const TRAIL_PAD_SECONDS = 0.05;
 const FADE_SECONDS = 0.005;
 
-/** Silence after every chunk, added to the unit's own pause (paragraph, heading), the same for every engine. */
-export const SENTENCE_GAP_MS = 220;
+/**
+ * The pause a listener hears between two sentences, the same for every engine; a unit's own pause
+ * (paragraph, list item, heading) adds to it. Inside multi-sentence chunks the engines paused 0.35 to
+ * 0.98 s on their own (Qwen3 0.41 to 0.66, Kokoro 0.58 to 0.72), so 0.5 s sits in their range.
+ */
+export const SENTENCE_GAP_MS = 500;
+/** Frames this far below a chunk's speech level (its 90th percentile frame) are heard as silence. */
+const HEARD_RANGE_DB = 30;
 
 const db = (x: number) => (x > 0 ? 20 * Math.log10(x) : -Infinity);
 
@@ -286,8 +292,33 @@ export function chunkTimeLimitSeconds(text: string, realTimeFactor = 1): number 
 /** Seconds an attempt may go without a new audio block before it counts as stalled. */
 export const STALL_SECONDS = 12;
 
+/**
+ * Seconds heard as silence at the start and end of a trimmed chunk. The trim keeps sound within 40 dB
+ * of the loudest frame, so a breath or a quiet tail stays and differs by engine; the player subtracts
+ * these from the pause so every engine's pauses sound the same length.
+ */
+export function quietEdges(samples: Float32Array, sampleRate: number): { lead: number; tail: number } {
+  const levels = frameLevels(samples, sampleRate);
+  const finite = Array.from(levels).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!finite.length) return { lead: 0, tail: 0 };
+  const th = Math.max(FLOOR_DB, finite[Math.floor(0.9 * (finite.length - 1))] - HEARD_RANGE_DB);
+  let first = -1;
+  let last = -1;
+  for (let f = 0; f < levels.length; f++) {
+    if (levels[f] >= th) {
+      if (first < 0) first = f;
+      last = f;
+    }
+  }
+  if (first < 0) return { lead: 0, tail: 0 };
+  const total = samples.length / sampleRate;
+  return { lead: first * FRAME_SECONDS, tail: Math.max(0, total - (last + 1) * FRAME_SECONDS) };
+}
+
 export interface PolishResult {
   samples: Float32Array;
+  /** Heard silence at each edge, see `quietEdges`. */
+  edges: { lead: number; tail: number };
   /** Speech seconds after trimming, before gain. */
   speechSeconds: number;
   tailCutSeconds: number;
@@ -299,7 +330,7 @@ export function polishChunk(samples: Float32Array, sampleRate: number, text: str
   const edged = trimEdges(samples, sampleRate);
   const tail = trimTrailingFragment(edged, sampleRate);
   const speechSeconds = tail.samples.length / sampleRate;
-  return { samples: tail.samples, speechSeconds, tailCutSeconds: tail.cutSeconds, runaway: speechSeconds > runawayLimitSeconds(text) };
+  return { samples: tail.samples, edges: quietEdges(tail.samples, sampleRate), speechSeconds, tailCutSeconds: tail.cutSeconds, runaway: speechSeconds > runawayLimitSeconds(text) };
 }
 
 /** A soft two-note chime (0.35 s) that stands in for a chunk that was skipped. */

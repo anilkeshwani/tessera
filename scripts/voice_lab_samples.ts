@@ -20,7 +20,8 @@ import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_ENGINES } from '../elect
 import { catalogEntry } from '../src/features/readAloud/engines/catalog';
 import type { ChunkPolicy, SynthEvent } from '../src/features/readAloud/engines/types';
 import { applyGain, LoudnessMatcher } from '../src/features/readAloud/player/polish';
-import { gapSeconds, renderChunk } from '../src/features/readAloud/player/renderChunk';
+import { renderChunk } from '../src/features/readAloud/player/renderChunk';
+import { assemble, type AssembledChunk } from './voice_lab_assemble';
 import { chunkPolicyFor, type ChunkMode } from '../src/features/readAloud/text/chunkModes';
 import { makeChunks } from '../src/features/readAloud/text/chunks';
 import { prepareNote } from '../src/features/readAloud/text/prepare';
@@ -116,9 +117,8 @@ for (const id of engines) {
       const units = prepareNote(passageText(passage));
       const chunks = makeChunks(units, policy, (u) => speechText(u, info.normalize));
       const matcher = new LoudnessMatcher();
-      const parts: Float32Array[] = [];
+      const parts: AssembledChunk[] = [];
       const rows: Record<string, unknown>[] = [];
-      let pos = 0;
       let rate = info.sampleRate ?? 24000;
       let synthMs = 0;
       let rawSeconds = 0;
@@ -172,18 +172,16 @@ for (const id of engines) {
         if (r.tailCutSeconds > 0) guards.tailCuts++;
         const gain = r.guard === 'skipped' ? 1 : matcher.gainFor(r.samples, r.sampleRate);
         const speech = applyGain(r.samples, gain, r.sampleRate);
-        const gap = new Float32Array(Math.round(gapSeconds(chunk.pauseAfter, 1) * r.sampleRate));
         rows.push({
-          i, text: chunk.text, start: pos, end: pos + speech.length, gap_after: gap.length, units: chunk.units.length,
+          i, text: chunk.text, units: chunk.units.length, pause_after_ms: chunk.pauseAfter,
           sentences: chunk.units.map((u) => speechText(units[u], info.normalize)), guard: r.guard,
           tail_cut_s: r.tailCutSeconds, first_ms: r.firstAudioMs, wall_ms: wall, helper_wall_s: helperWall, load1: Number(load1.toFixed(2)), raw_s: r.rawSeconds, gain: Number(gain.toFixed(3)),
         });
-        parts.push(speech, gap);
-        pos += speech.length + gap.length;
+        parts.push({ speech, edges: r.edges, pauseAfter: chunk.pauseAfter });
       }
-      const all = new Float32Array(pos);
-      let o = 0;
-      for (const p of parts) { all.set(p, o); o += p.length; }
+      const { audio: all, spans } = assemble(parts, rate);
+      spans.forEach((sp, k) => Object.assign(rows[k], { start: sp.start, end: sp.end, gap_after: sp.gapAfter }));
+      const pos = all.length;
       const dir = path.join(out, id.replace(/^lab-/, ''));
       mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${path.basename(passage, '.txt')}${tag}.wav`);

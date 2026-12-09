@@ -3,7 +3,7 @@ import { makeChunks, type SpeechChunk } from '../text/chunks';
 import type { SpokenUnit } from '../text/types';
 import type { AudioOut, PlayHandle } from './audioOut';
 import { applyGain, frameLevels, LoudnessMatcher, NORMAL_CPS } from './polish';
-import { gapSeconds, renderChunk, type GuardOutcome } from './renderChunk';
+import { gapSeconds, insertedGapSeconds, renderChunk, type GuardOutcome } from './renderChunk';
 import { timeStretch } from './stretch';
 
 /** The error text the main process sends when a helper process died; the session restarts the engine. */
@@ -80,6 +80,8 @@ interface Rendered {
   samples: Float32Array;
   sampleRate: number;
   words: WordTiming[];
+  /** Heard silence at each edge in source seconds; counts toward the pauses around the chunk. */
+  edges?: { lead: number; tail: number };
 }
 
 interface Piece {
@@ -354,7 +356,7 @@ export class PcmSession implements Session {
         const gain = r.guard === 'skipped' ? 1 : this.matcher.gainFor(r.samples, r.sampleRate);
         const level = this.matcher.running();
         if (level !== null) engineLoudness.set(this.engine.info.id, level);
-        return { samples: applyGain(r.samples, gain, r.sampleRate), sampleRate: r.sampleRate, words: r.words };
+        return { samples: applyGain(r.samples, gain, r.sampleRate), sampleRate: r.sampleRate, words: r.words, edges: r.edges };
       } catch (err) {
         if (signal.aborted || !(err instanceof Error) || !err.message.includes(ENGINE_STOPPED) || restarts >= MAX_RESTARTS) throw err;
         // The helper died: say so in the player, start it again (the main process backs off) and retry this chunk.
@@ -419,9 +421,15 @@ export class PcmSession implements Session {
   /** A `partial` piece is a streamed part of a chunk and gets no pause; `first` false means it carries no unit times. */
   private schedule(chunk: SpeechChunk, rendered: Rendered, at: number, srcOffset = 0, first = true, partial = false): Piece {
     const { sampleRate } = rendered;
+    // A whole chunk's quiet lead overlaps the silence after the previous chunk, so the heard pause stays the same.
+    const lead = !partial && first && srcOffset === 0 ? (rendered.edges?.lead ?? 0) / this.rate : 0;
+    const prev = this.pieces[this.pieces.length - 1];
+    if (lead > 0 && prev && !prev.partial && Math.abs(prev.end - at) < 1e-6) {
+      at = Math.max(prev.speechEnd, this.out.now() + 0.03, at - Math.min(lead, prev.end - prev.speechEnd));
+    }
     const src = srcOffset > 0 ? rendered.samples.subarray(Math.min(srcOffset, rendered.samples.length)) : rendered.samples;
     const speech = timeStretch(src, sampleRate, this.rate);
-    const pause = partial ? 0 : Math.round(gapSeconds(chunk.pauseAfter, this.rate) * sampleRate);
+    const pause = partial ? 0 : Math.round(insertedGapSeconds(chunk.pauseAfter, this.rate, rendered.edges?.tail ?? 0) * sampleRate);
     const buf = new Float32Array(speech.length + pause);
     buf.set(speech);
     const handle = this.out.play(buf, sampleRate, at);

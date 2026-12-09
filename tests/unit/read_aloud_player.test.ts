@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestEngine, TEST_SAMPLE_RATE, TEST_WORD_SECONDS, testSampleCount } from '@/features/readAloud/engines/testEngine';
 import type { PcmEngine, SpeakerEngine, SpeakRequest } from '@/features/readAloud/engines/types';
 import type { AudioOut, PlayHandle } from '@/features/readAloud/player/audioOut';
-import { chunkTimeLimitSeconds, skipCue } from '@/features/readAloud/player/polish';
+import { chunkTimeLimitSeconds, quietEdges, skipCue } from '@/features/readAloud/player/polish';
 import { changeRegion, mapOffset, mapUnits, nextAfter } from '@/features/readAloud/player/reanchor';
-import { gapSeconds } from '@/features/readAloud/player/renderChunk';
+import { gapSeconds, insertedGapSeconds } from '@/features/readAloud/player/renderChunk';
 import { PcmSession, SKIPPED_NOTICE, SpeakerSession, type SessionEvents } from '@/features/readAloud/player/session';
 import { stretchedLength, timeStretch } from '@/features/readAloud/player/stretch';
 import type { SpokenUnit } from '@/features/readAloud/text/types';
@@ -77,6 +77,27 @@ async function startBuffered(session: PcmSession) {
   session.pause();
   await vi.advanceTimersByTimeAsync(1);
   session.resume();
+}
+
+/** Samples up to the last nonzero one: a played piece without its appended pause. */
+function soundLength(samples: Float32Array): number {
+  let n = samples.length;
+  while (n > 0 && samples[n - 1] === 0) n--;
+  return n;
+}
+
+/** Samples of silence the player appends after a chunk, given its sound (TEST_SAMPLE_RATE). */
+function gapAfter(sound: Float32Array, pauseAfter: number, rate: number): number {
+  return Math.round(insertedGapSeconds(pauseAfter, rate, quietEdges(sound, TEST_SAMPLE_RATE).tail * rate) * TEST_SAMPLE_RATE);
+}
+
+function heardStart(p: { at: number; samples: Float32Array; sampleRate: number }): number {
+  return p.at + quietEdges(p.samples.subarray(0, soundLength(p.samples)), p.sampleRate).lead;
+}
+
+function heardEnd(p: { at: number; samples: Float32Array; sampleRate: number }): number {
+  const n = soundLength(p.samples);
+  return p.at + n / p.sampleRate - quietEdges(p.samples.subarray(0, n), p.sampleRate).tail;
 }
 
 /** Advances the fake output clock and the session timer together. */
@@ -194,14 +215,15 @@ describe('PCM session', () => {
     };
     const s = new PcmSession(engine, out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
     await startBuffered(s);
-    await advance(out, 9 * TEST_WORD_SECONDS + units.length * 0.27 + 0.1);
+    await advance(out, 9 * TEST_WORD_SECONDS + units.length * 0.6 + 0.1);
     expect(out.played).toHaveLength(units.length);
     for (const [i, piece] of out.played.entries()) {
       const speech = testSampleCount(units[i].speech) + (0.02 + 0.05 - 2 * 0.01) * TEST_SAMPLE_RATE;
-      expect(piece.length).toBe(speech + 0.22 * TEST_SAMPLE_RATE);
+      expect(piece.length).toBe(speech + gapAfter(piece.samples.subarray(0, speech), 0, 1));
       expect(piece.samples.subarray(speech).every((sample) => sample === 0)).toBe(true);
       const prev = out.played[i - 1];
-      if (prev) expect(piece.at).toBeCloseTo(prev.at + prev.length / prev.sampleRate, 6);
+      // The heard pause, from the end of one sentence's sound to the start of the next, is the same every time.
+      if (prev) expect(heardStart(piece) - heardEnd(prev)).toBeCloseTo(gapSeconds(0, 1), 2);
     }
     expect(log.units).toEqual([0, 1, 2]);
     expect(log.ended).toBe(1);
@@ -229,8 +251,8 @@ describe('PCM session', () => {
     const s = new PcmSession(createTestEngine(), out, { units, end: 2, voice: 'tone-a', rate: 2, volume: 1, speechOf, events: recorder().events });
     await startBuffered(s);
     const speech = Math.round(testSampleCount(units[0].speech) / 2);
-    const gap = Math.round((0.22 + 0.5) / 2 * TEST_SAMPLE_RATE);
-    expect(out.played[0].length).toBe(speech + gap);
+    // The quiet tail is measured on the source audio, so on stretched audio it matches within a frame.
+    expect(Math.abs(out.played[0].length - speech - gapAfter(out.played[0].samples.subarray(0, speech), 500, 2))).toBeLessThanOrEqual(0.011 * TEST_SAMPLE_RATE);
     expect(out.played[0].samples.subarray(speech).every((sample) => sample === 0)).toBe(true);
     s.stop();
   });
@@ -278,7 +300,7 @@ describe('PCM session', () => {
     const s = new PcmSession(createTestEngine(), out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events: recorder().events });
     await startBuffered(s);
     const first = out.played[0];
-    const speech = first.samples.subarray(0, first.length - 0.22 * first.sampleRate);
+    const speech = first.samples.subarray(0, soundLength(first.samples));
     const offset = Math.floor(speech.length * 0.53);
     out.t = first.at + offset / first.sampleRate;
     s.setRate(2);
@@ -286,7 +308,7 @@ describe('PCM session', () => {
     const second = out.played[1];
     expect(first.stopped).toBe(true);
     const remaining = timeStretch(speech.subarray(offset), first.sampleRate, 2);
-    expect(second.length).toBe(remaining.length + Math.round(0.22 / 2 * first.sampleRate));
+    expect(Math.abs(second.length - remaining.length - gapAfter(speech, 0, 2))).toBeLessThanOrEqual(0.011 * TEST_SAMPLE_RATE);
     expect(second.samples.subarray(0, remaining.length)).toEqual(remaining);
     s.stop();
   });
@@ -357,7 +379,7 @@ describe('PCM session', () => {
     };
     const s = new PcmSession(engine, out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
     s.start(0);
-    await advance(out, 1);
+    await advance(out, 1.5);
     expect(attempts).toEqual([0, 1]);
     expect(aborted).toEqual(runawayAgain ? [0, 1] : [0]);
     expect(log.guards).toEqual([[outcome, text]]);
@@ -365,7 +387,8 @@ describe('PCM session', () => {
     if (streamedFirst) expect(out.played[0].length).toBe(0.1 * TEST_SAMPLE_RATE);
     const played = out.played.at(-1)!;
     const speechLength = runawayAgain ? 0.35 * TEST_SAMPLE_RATE : testSampleCount(text);
-    expect(played.length).toBe(speechLength + 0.22 * TEST_SAMPLE_RATE);
+    // A chime carries no quiet edges, so it gets the whole pause.
+    expect(played.length).toBe(speechLength + (runawayAgain ? Math.round(gapSeconds(0, 1) * TEST_SAMPLE_RATE) : gapAfter(played.samples.subarray(0, speechLength), 0, 1)));
     const speech = played.samples.subarray(0, speechLength);
     if (runawayAgain) expect(speech).toEqual(skipCue(TEST_SAMPLE_RATE));
     else expect(speech.some((sample) => Math.abs(sample) > 0.1)).toBe(true);
@@ -403,12 +426,12 @@ describe('PCM session', () => {
     expect(out.played[0].length).toBe((0.25 + 0.02) * sr);
     await advance(out, 1.5);
     expect(finished).toBe(true);
-    expect(out.played.reduce((n, piece) => n + piece.length, 0)).toBe((0.8 + 0.02 + 0.05 + 0.4) * sr);
+    expect(out.played.reduce((n, piece) => n + piece.length, 0)).toBe(Math.round((0.8 + 0.02 + 0.05 + gapSeconds(180, 1)) * sr));
     for (let i = 1; i < out.played.length; i++) {
       const prev = out.played[i - 1];
       expect(out.played[i].at).toBeCloseTo(prev.at + prev.length / sr, 6);
     }
-    expect(out.played.at(-1)!.samples.subarray(-0.4 * sr).every((sample) => sample === 0)).toBe(true);
+    expect(out.played.at(-1)!.samples.subarray(-Math.round(gapSeconds(180, 1) * sr)).every((sample) => sample === 0)).toBe(true);
     expect(log.units).toEqual([0]);
     expect(log.ended).toBe(1);
     expect(log.errors).toEqual([]);

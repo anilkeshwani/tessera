@@ -8,6 +8,8 @@ export interface RenderedChunk {
   samples: Float32Array;
   sampleRate: number;
   words: WordTiming[];
+  /** Heard silence at each edge of `samples` (see `quietEdges`), subtracted from the pauses around it. */
+  edges: { lead: number; tail: number };
   guard: GuardOutcome;
   /** Seconds cut from a quiet trailing fragment, 0 when none. */
   tailCutSeconds: number;
@@ -22,6 +24,8 @@ export type Synthesize = (text: string, attempt: number, signal: AbortSignal) =>
 
 /** Sees each raw audio block as it arrives, for playback that starts before the chunk is complete. */
 export type OnBlock = (samples: Float32Array, sampleRate: number, attempt: number) => void;
+
+const NO_EDGES = { lead: 0, tail: 0 };
 
 export const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 
@@ -114,31 +118,39 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
  * does not recover with a new random draw. `realTimeFactor` is the engine's typical speed.
  */
 export async function renderChunk(synth: Synthesize, text: string, signal: AbortSignal, defaultRate = 24000, onBlock?: OnBlock, realTimeFactor = 1): Promise<RenderedChunk> {
-  if (!/[\p{L}\p{N}]/u.test(text)) return { samples: new Float32Array(0), sampleRate: defaultRate, words: [], guard: 'ok', tailCutSeconds: 0, firstAudioMs: null, rawSeconds: 0 };
+  if (!/[\p{L}\p{N}]/u.test(text)) return { samples: new Float32Array(0), sampleRate: defaultRate, words: [], edges: NO_EDGES, guard: 'ok', tailCutSeconds: 0, firstAudioMs: null, rawSeconds: 0 };
   let rawSeconds = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
     const a = await attemptOnce(synth, text, attempt, signal, defaultRate, onBlock, realTimeFactor);
     rawSeconds += a.samples.length / a.sampleRate;
     if (a.timedOut) {
-      return { samples: skipCue(a.sampleRate), sampleRate: a.sampleRate, words: [], guard: 'timedOut', tailCutSeconds: 0, firstAudioMs: a.firstAudioMs, rawSeconds };
+      return { samples: skipCue(a.sampleRate), sampleRate: a.sampleRate, words: [], edges: NO_EDGES, guard: 'timedOut', tailCutSeconds: 0, firstAudioMs: a.firstAudioMs, rawSeconds };
     }
     if (!a.runaway) {
       const p = polishChunk(a.samples, a.sampleRate, text);
       if (!p.runaway) {
         // Word timings point into the untrimmed audio; trimming moves them by at most the lead silence, which the sentence highlight tolerates.
-        return { samples: p.samples, sampleRate: a.sampleRate, words: a.words, guard: attempt ? 'retried' : 'ok', tailCutSeconds: p.tailCutSeconds, firstAudioMs: a.firstAudioMs, rawSeconds };
+        return { samples: p.samples, sampleRate: a.sampleRate, words: a.words, edges: p.edges, guard: attempt ? 'retried' : 'ok', tailCutSeconds: p.tailCutSeconds, firstAudioMs: a.firstAudioMs, rawSeconds };
       }
     }
     if (attempt === 1) {
-      return { samples: skipCue(a.sampleRate), sampleRate: a.sampleRate, words: [], guard: 'skipped', tailCutSeconds: 0, firstAudioMs: a.firstAudioMs, rawSeconds };
+      return { samples: skipCue(a.sampleRate), sampleRate: a.sampleRate, words: [], edges: NO_EDGES, guard: 'skipped', tailCutSeconds: 0, firstAudioMs: a.firstAudioMs, rawSeconds };
     }
   }
   throw new Error('unreachable');
 }
 
-/** Gap after a chunk in seconds of output: the shared sentence gap plus the unit's own pause, scaled by speed. */
+/** Heard pause after a chunk in seconds of output: the shared sentence gap plus the unit's own pause, scaled by speed. */
 export function gapSeconds(pauseAfterMs: number, rate: number): number {
   return (SENTENCE_GAP_MS + pauseAfterMs) / 1000 / rate;
+}
+
+/**
+ * Silence to append after a chunk so the heard pause is `gapSeconds`: the chunk's own quiet tail and
+ * the next chunk's quiet lead (both in source seconds) count toward it.
+ */
+export function insertedGapSeconds(pauseAfterMs: number, rate: number, tail = 0, nextLead = 0): number {
+  return Math.max(0, gapSeconds(pauseAfterMs, rate) - (tail + nextLead) / rate);
 }
 
 /** Applies a gain to a copy of the samples. */
