@@ -173,4 +173,15 @@ test.describe('tasks pane', () => {
     await block.getByRole('button', { name: 'Show 30 more' }).click();
     await expect(block.locator('.tk-row')).toHaveCount(130);
   });
+
+  test('the Tasks settings tab opens from a cold start and shows its controls', async ({ app: page }) => {
+    await boot(page);
+    await page.evaluate(() => window.__tessera!.ui.openSettings('tasks'));
+    const body = page.locator('.settings-content-body .settings-tab');
+    await expect(body).toBeVisible();
+    await expect(page.locator('.settings-nav-item.is-active')).toHaveAttribute('data-tab', 'tasks');
+    await expect(body.getByText('Field style')).toBeVisible();
+    await expect(body.getByRole('switch', { name: 'Add the done date' }).or(body.getByLabel('Add the done date'))).toBeVisible();
+    await expect(page.locator('.settings-content-body .settings-error')).toHaveCount(0);
+  });
 });

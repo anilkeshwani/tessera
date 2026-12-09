@@ -16,7 +16,7 @@ export function TaskSettingsTab(props: { app: App }) {
     return notifier.kind === 'desktop' ? 'Reminders appear as system notifications with Done and Snooze buttons where the system shows them.' : 'Reminders appear as browser notifications. Click one to open its note.';
   };
   return (
-    <div class="settings-section">
+    <div class="settings-tab">
       <SettingHeading>Writing tasks</SettingHeading>
       <SettingRow name="Field style" description="How Tessera writes dates and other fields it adds. Fields already in a line keep their style.">
         <Select value={s().format} aria-label="Field style" options={[{ value: 'emoji', label: 'Emoji (📅 2026-12-24)' }, { value: 'dataview', label: 'Inline fields ([due:: 2026-12-24])' }]} onChange={(v) => setTaskSettings(app, { format: v })} />
