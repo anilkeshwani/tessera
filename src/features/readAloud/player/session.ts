@@ -189,7 +189,8 @@ export class PcmSession implements Session {
 
   /** How many chunks after `from` to keep synthesized or queued. */
   private ahead(from: number): number {
-    if (!this.slow && !this.paused) return LOOKAHEAD;
+    // An engine that ran dry once is treated as slow from then on, so the buffer it waits for can fill.
+    if (!this.slow && !this.paused && this.underruns === 0) return LOOKAHEAD;
     const cps = this.charsPerSecond() ?? NORMAL_CPS;
     let seconds = 0;
     let n = 0;
@@ -207,6 +208,8 @@ export class PcmSession implements Session {
     let seconds = 0;
     for (let i = from; i < this.chunks.length; i++) {
       const job = this.jobs.get(this.key(this.chunks[i].text));
+      // A failed chunk ends the wait so the loop below can report it.
+      if (job?.error) return { seconds, toEnd: true };
       if (!job?.value) return { seconds, toEnd: false };
       seconds += job.value.samples.length / job.value.sampleRate / this.rate + gapSeconds(this.chunks[i].pauseAfter, this.rate);
     }
@@ -543,6 +546,8 @@ export class PcmSession implements Session {
   }
 
   private fail(err: Error): void {
+    // Later ticks (a queued chunk finishing) must not report the same failure again.
+    this.ended = true;
     this.halt();
     this.opts.events.error(err);
   }

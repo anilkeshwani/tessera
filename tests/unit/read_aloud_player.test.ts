@@ -575,6 +575,42 @@ describe('buffering for slow engines', () => {
     s.stop();
   });
 
+  test('an engine listed as fast that runs dry still finishes the reading', async () => {
+    const { units } = layout(Array.from({ length: 8 }, (_, i) => `Short ${i}.`));
+    const { engine } = slowEngine(700);
+    const fast: PcmEngine = { ...engine, info: { ...engine.info, realTimeFactor: 10 } };
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const s = new PcmSession(fast, out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await advance(out, 60, 0.1);
+    expect(log.statuses.filter((x) => x === 'loading').length).toBeGreaterThanOrEqual(2);
+    expect(log.ended).toBe(1);
+    s.stop();
+  });
+
+  test('reports a chunk that fails while catching up', async () => {
+    const { units } = layout(['First one.', 'Second fails here.', 'Third one.']);
+    const { engine } = slowEngine(1000);
+    const failing: PcmEngine = {
+      ...engine,
+      async *synthesize(req) {
+        if (req.text.startsWith('Second')) {
+          await new Promise((r) => setTimeout(r, 3000));
+          throw new Error('model crashed');
+        }
+        yield* engine.synthesize(req);
+      },
+    };
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const s = new PcmSession(failing, out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await advance(out, 15, 0.1);
+    expect(log.errors.map((e) => e.message)).toEqual(['model crashed']);
+    s.stop();
+  });
+
   test('after running dry, waits for a buffer and plays whole chunks instead of streamed pieces', async () => {
     const { units } = layout(['First one.', 'Second sentence is slow to come.', 'Third one here.']);
     const { engine } = slowEngine(1000);
