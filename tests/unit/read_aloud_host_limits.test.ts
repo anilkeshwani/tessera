@@ -58,3 +58,41 @@ describe('helper sample rates', () => {
     })()).rejects.toThrow('Invalid read aloud audio message');
   });
 });
+
+describe('helper deadlines', () => {
+  it('kills a helper whose model load never answers', async () => {
+    const host = new ScriptedHost({ loadTimeoutMs: 30 });
+    const started = host.start();
+    host.ready();
+    await started;
+    await expect(host.load('/models/x')).rejects.toThrow('Timed out loading the voice model');
+    expect(host.killed).toBe(true);
+    expect(host.running).toBe(false);
+  });
+
+  it('kills a recognition helper whose check never answers', async () => {
+    const host = new ScriptedHost({ checkTimeoutMs: 30 });
+    const started = host.start();
+    host.ready();
+    await started;
+    await expect(host.check('c1', new Float32Array(16), 16000)).rejects.toThrow('Timed out waiting for the recognition check');
+    expect(host.killed).toBe(true);
+  });
+
+  it('keeps a helper that answers in time', async () => {
+    const host = new ScriptedHost({ loadTimeoutMs: 30, checkTimeoutMs: 30 });
+    const started = host.start();
+    host.ready();
+    await started;
+    const loading = host.load('/models/x');
+    await Promise.resolve();
+    await Promise.resolve();
+    host.reply({ t: 'loaded' });
+    await loading;
+    const checking = host.check('c1', new Float32Array(16), 16000);
+    host.reply({ t: 'checked', id: 'c1', text: 'hello', seconds: 0.1 });
+    await expect(checking).resolves.toEqual({ text: 'hello', seconds: 0.1 });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(host.killed).toBe(false);
+  });
+});

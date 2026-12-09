@@ -31,6 +31,8 @@ const DEFAULT_CPS = 15;
 const EDIT_DEBOUNCE_MS = 250;
 /** A loaded engine stays in memory this long after reading stops, so the next start is quick. */
 export const KEEP_WARM_MS = 5 * 60_000;
+/** Longer than the main process allows a model load, so its own message usually comes first. */
+export const LOADING_LIMIT_MS = 200_000;
 
 /**
  * One reader per app: the note being read, the engine, the session and the state the player UI
@@ -82,6 +84,11 @@ export class ReadAloudController {
   private startGen = 0;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   private checks = 0;
+  /** How long the player may wait for an engine before it gives up and offers a retry. */
+  loadingLimitMs = LOADING_LIMIT_MS;
+  private loadingTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Set while the player waits for a retry after giving up: the unit to start again from. */
+  private retryAt: number | null = null;
 
   constructor(private app: App, private makeOut: () => AudioOut = () => new WebAudioOut()) {
     const s = readSettings(app);
@@ -100,6 +107,28 @@ export class ReadAloudController {
     const [guards, setGuards] = createSignal(0);
     Object.assign(this, { status, path, units, index, end, rate, engineId, voiceId, voices, loadMessage, notice, played, guards });
     this.set = { status: setStatus, path: setPath, units: setUnits, index: setIndex, end: setEnd, rate: setRate, engineId: setEngineId, voiceId: setVoiceId, voices: setVoices, loadMessage: setLoadMessage, notice: setNotice, played: setPlayed, guards: setGuards };
+  }
+
+  private setStatus(s: ReadStatus): void {
+    this.set.status(s);
+    clearTimeout(this.loadingTimer);
+    if (s === 'starting' || s === 'loading') this.loadingTimer = setTimeout(() => this.giveUp('The voice engine did not respond.'), this.loadingLimitMs);
+  }
+
+  /**
+   * Stops waiting for an engine that does not answer: the player stays at the sentence, paused, with
+   * a short message, and play starts the engine afresh from there.
+   */
+  private giveUp(message: string): void {
+    this.startGen++;
+    this.session?.stop();
+    this.session = null;
+    this.engine = null;
+    this.retryAt = Math.max(0, this.index());
+    void this.slot.abandon();
+    this.set.loadMessage(null);
+    this.set.notice(`${message} Press play to try again.`);
+    this.setStatus('paused');
   }
 
   /** The note text the units were prepared from. */
@@ -168,17 +197,18 @@ export class ReadAloudController {
 
   async start(target: ReadTarget): Promise<void> {
     const gen = ++this.startGen;
+    this.retryAt = null;
     this.teardownSession();
     clearTimeout(this.warmTimer);
     this.set.played(false);
     this.set.notice(null);
     this.set.guards(0);
-    this.set.status('starting');
+    this.setStatus('starting');
     let text: string;
     try {
       text = await this.readText(target.path);
     } catch (err) {
-      this.set.status('idle');
+      this.setStatus('idle');
       this.app.ui.notice(`Could not read the note: ${(err as Error).message}`, { kind: 'error' });
       return;
     }
@@ -214,7 +244,7 @@ export class ReadAloudController {
       this.rangeEnd = target.to;
     }
     if (!units.length || first >= end) {
-      this.set.status('idle');
+      this.setStatus('idle');
       this.app.ui.notice('There is nothing to read here.');
       return;
     }
@@ -247,7 +277,7 @@ export class ReadAloudController {
       id = fallback.info.id;
     }
     this.set.engineId(id);
-    this.set.status('loading');
+    this.setStatus('loading');
     let engine: Engine;
     try {
       engine = await this.slot.acquire(id, (p) => this.set.loadMessage(p.message ?? null));
@@ -255,8 +285,7 @@ export class ReadAloudController {
       if (gen !== this.startGen) return;
       // Another load (settings preloading a newer choice) replaced this one: start with the engine now chosen.
       if ((err as Error).name === 'SupersededError') return this.begin(unit, gen);
-      this.stop();
-      this.app.ui.notice(`Could not start ${infoOf(id)?.name ?? id}: ${(err as Error).message}`, { kind: 'error' });
+      this.giveUp(`Could not start ${infoOf(id)?.name ?? id}: ${(err as Error).message.replace(/\.?$/, '.')}`);
       return;
     } finally {
       if (gen === this.startGen) this.set.loadMessage(null);
@@ -279,7 +308,7 @@ export class ReadAloudController {
       unit: (i: number) => this.set.index(i),
       status: (s: 'loading' | 'playing' | 'paused') => {
         if (s === 'playing') this.set.played(true);
-        this.set.status(s);
+        this.setStatus(s);
         this.updateMediaSession();
       },
       notice: (m: string | null) => this.set.notice(m),
@@ -316,7 +345,15 @@ export class ReadAloudController {
   }
 
   resume(): void {
-    if (this.status() === 'paused') this.session?.resume();
+    if (this.status() !== 'paused') return;
+    if (this.retryAt !== null) {
+      const at = this.retryAt;
+      this.retryAt = null;
+      this.set.notice(null);
+      void this.begin(at, ++this.startGen);
+      return;
+    }
+    this.session?.resume();
   }
 
   toggle(): void {
@@ -326,10 +363,11 @@ export class ReadAloudController {
 
   stop(): void {
     this.startGen++;
+    this.retryAt = null;
     this.teardownSession();
     this.measureCps();
     batch(() => {
-      this.set.status('idle');
+      this.setStatus('idle');
       this.set.path(null);
       this.set.units([]);
       this.set.index(-1);
@@ -385,6 +423,8 @@ export class ReadAloudController {
     const at = Math.max(0, this.index());
     // A newer choice wins: the load of the engine left behind ends without a notice.
     const gen = ++this.startGen;
+    this.retryAt = null;
+    this.set.notice(null);
     this.measureCps();
     this.session?.stop();
     this.session = null;

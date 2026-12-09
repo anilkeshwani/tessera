@@ -66,6 +66,7 @@ export class EngineSlot {
   private current: { id: string; engine: Engine } | null = null;
   private pending: Promise<Engine> | null = null;
   private pendingId: string | null = null;
+  private pendingEngine: Engine | null = null;
   /** Counts acquires, so a load that a later choice replaced never becomes the current engine. */
   private gen = 0;
 
@@ -83,6 +84,7 @@ export class EngineSlot {
       await this.release();
       if (gen !== this.gen) throw new SupersededError();
       const engine = await entry.create();
+      if (gen === this.gen) this.pendingEngine = engine;
       await engine.load(onProgress);
       if (gen !== this.gen) throw new SupersededError();
       this.current = { id, engine };
@@ -96,8 +98,19 @@ export class EngineSlot {
       if (this.pending === pending) {
         this.pending = null;
         this.pendingId = null;
+        this.pendingEngine = null;
       }
     }
+  }
+
+  /** Drops a load that never finished and releases what it holds, so the next acquire starts over. */
+  async abandon(): Promise<void> {
+    const engine = this.pendingEngine;
+    this.gen++;
+    this.pending = null;
+    this.pendingId = null;
+    this.pendingEngine = null;
+    await Promise.all([this.release(), engine?.unload().catch(() => {})]);
   }
 
   async release(): Promise<void> {

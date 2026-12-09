@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durationCheck, judgeTranscript } from '../../src/features/readAloud/player/recognitionCheck';
+import { durationCheck, judgeTranscript, recognitionCheck } from '../../src/features/readAloud/player/recognitionCheck';
 
 describe('recognition check verdict', () => {
   it.each([
@@ -21,5 +21,12 @@ describe('duration check', () => {
     expect(text.length / 15).toBeCloseTo(2.93, 1);
     expect(await durationCheck(new Float32Array(3 * sr), sr, text)).toBeNull();
     expect(await durationCheck(new Float32Array(7 * sr), sr, text)).toBe('long');
+  });
+});
+
+describe('recognition check deadline', () => {
+  it('plays the chunk unchecked when the transcription never answers', async () => {
+    const check = recognitionCheck(() => new Promise<string>(() => {}), 20);
+    await expect(check(new Float32Array(10), 16000, 'One two three four five.')).resolves.toBeNull();
   });
 });

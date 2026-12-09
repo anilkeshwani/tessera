@@ -22,13 +22,17 @@ export function judgeTranscript(text: string, heard: string): string | null {
 }
 
 /** A chunk check that transcribes with the voice lab's Whisper (a developer option, off by default). */
-export function recognitionCheck(transcribe: (samples: Float32Array, sampleRate: number) => Promise<string>): ChunkCheck {
+export function recognitionCheck(transcribe: (samples: Float32Array, sampleRate: number) => Promise<string>, timeoutMs = 75_000): ChunkCheck {
   return async (samples, sampleRate, text) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return judgeTranscript(text, await transcribe(samples, sampleRate));
+      const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), timeoutMs); });
+      return judgeTranscript(text, await Promise.race([transcribe(samples, sampleRate), late]));
     } catch {
       // A failed check must not stop the reading; the chunk plays as synthesized.
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   };
 }

@@ -8,6 +8,9 @@ export interface SynthHandle {
 
 export interface HostOptions {
   startTimeoutMs?: number;
+  /** A model load or recognition check that takes longer is treated as a hung helper and killed. */
+  loadTimeoutMs?: number;
+  checkTimeoutMs?: number;
   log?: (line: string) => void;
   /** Receives the `loaded` and `done` headers, which may carry timing and memory figures. */
   info?: (header: Record<string, unknown>) => void;
@@ -28,6 +31,11 @@ export interface TransportEvents {
   exit(error: Error): void;
   broken(error: Error): void;
 }
+
+/** Cold loads of the largest lab models take well under a minute; three minutes means a hung helper. */
+const LOAD_TIMEOUT_MS = 180_000;
+/** Whisper transcribes one chunk in a few seconds. */
+const CHECK_TIMEOUT_MS = 60_000;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -172,8 +180,15 @@ export abstract class ReadAloudHost {
       if (this.session !== session || this.stopping) throw new Error('Read aloud helper is stopped');
       const reply = deferred<void>();
       session.load = reply;
+      const timer = setTimeout(() => {
+        this.fail(session, new Error('Timed out loading the voice model'), true);
+      }, this.opts.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
       this.send(session, { t: 'load', modelDir, voice });
-      await reply.promise;
+      try {
+        await reply.promise;
+      } finally {
+        clearTimeout(timer);
+      }
     });
     session.loadTail = loading.catch(() => {});
     return loading;
@@ -201,8 +216,11 @@ export abstract class ReadAloudHost {
     if (session.checks.has(id) || session.requests.has(id)) return Promise.reject(new Error(`A request is already active for id ${id}`));
     const reply = deferred<{ text: string; seconds: number }>();
     session.checks.set(id, reply);
+    const timer = setTimeout(() => {
+      this.fail(session, new Error('Timed out waiting for the recognition check'), true);
+    }, this.opts.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
     this.send(session, { t: 'check', id, sampleRate }, floatsToBytes(samples));
-    return reply.promise;
+    return reply.promise.finally(() => clearTimeout(timer));
   }
 
   stop(): Promise<void> {
