@@ -92,6 +92,44 @@ test.describe('diagram editor', () => {
     await expect.poll(async () => (await read()).match(/value="Cache"/g)?.length, { timeout: 10_000 }).toBe(2);
   });
 
+  test('the frame cannot take focus by itself', async ({ app: page }) => {
+    await boot(page);
+    await seed(page, { 'Focus.drawio': TWO_PAGES });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Focus.drawio'));
+    await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    expect(await page.locator('.dg-stage iframe').getAttribute('allow')).toContain("focus-without-user-activation 'none'");
+    expect(await page.locator('.dg-stage iframe').getAttribute('sandbox')).toBe('allow-scripts');
+    // The app has focus in one of its own inputs.
+    await page.evaluate(() => {
+      const i = document.createElement('input');
+      i.id = 'focus-probe';
+      document.body.append(i);
+      i.focus();
+    });
+    await expect(page.locator('#focus-probe')).toBeFocused();
+    // A script in the frame tries every way to take focus. Playwright's own evaluate runs with a user
+    // gesture, so the script goes through CDP with `userGesture: false`, as a file's script would run.
+    const cdp = await page.context().newCDPSession(page);
+    const contexts: { id: number; frameId: string; isDefault: boolean }[] = [];
+    cdp.on('Runtime.executionContextCreated', (e) => contexts.push({ id: e.context.id, frameId: e.context.auxData?.frameId, isDefault: !!e.context.auxData?.isDefault }));
+    await cdp.send('Runtime.enable');
+    const { frameTree } = await cdp.send('Page.getFrameTree');
+    const child = frameTree.childFrames?.find((c) => c.frame.url.endsWith('/diagrams/frame.html'));
+    expect(child).toBeTruthy();
+    const ctx = contexts.find((c) => c.frameId === child!.frame.id && c.isDefault);
+    expect(ctx).toBeTruthy();
+    const res = await cdp.send('Runtime.evaluate', {
+      contextId: ctx!.id,
+      userGesture: false,
+      expression: `window.focus(); document.querySelector('.geDiagramContainer')?.focus(); const t = document.createElement('textarea'); document.body.append(t); t.focus(); 'ran'`,
+    });
+    expect(res.result.value).toBe('ran');
+    await page.waitForTimeout(300);
+    await expect(page.locator('#focus-probe')).toBeFocused();
+    await page.keyboard.type('abc');
+    await expect(page.locator('#focus-probe')).toHaveValue('abc');
+  });
+
   test('a hostile diagram runs no script and makes no request', async ({ app: page }) => {
     // A request the frame's policy blocks never reaches the network; one that reaches routing does.
     const external: string[] = [];

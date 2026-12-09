@@ -40,8 +40,10 @@ export class EngineFrame {
     // Scripts only: no same-origin access, no popups, forms, top navigation, downloads or modals.
     f.setAttribute('sandbox', 'allow-scripts');
     f.setAttribute('referrerpolicy', 'no-referrer');
-    // The canvas takes keyboard focus back after the user clicks a tool outside the frame.
-    f.setAttribute('allow', "focus-without-user-activation *; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'");
+    // Every feature is denied. Focus: a diagram file must not pull typing away from the app, so only
+    // the app moves focus into the frame (`focus()` below); Chromium's default would allow it.
+    // Clipboard: copy and paste stay inside the engine. The rest: a diagram needs no devices.
+    f.setAttribute('allow', "focus-without-user-activation 'none'; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; fullscreen 'none'; payment 'none'; usb 'none'; serial 'none'; hid 'none'; bluetooth 'none'");
     this.element = f;
     let resolveReady!: () => void;
     let rejectReady!: (e: Error) => void;
