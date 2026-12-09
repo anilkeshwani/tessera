@@ -625,3 +625,86 @@ test('I. IME composition', async ({ app: page }) => {
     await page.keyboard.press('ControlOrMeta+z');
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// J. Link chip: expanding, and what Backspace and Delete remove (meaningful with SLP_PROTO=chip)
+
+test('J. link chip expand and delete', async ({ app: page }) => {
+  const md = 'Chip line [label](https://example.com/page) then MARK';
+  const wl = 'Wiki line [[Other note|alias]] then MARK';
+  await boot(page, 'Chip cases.md', ['Top line.', '', md, '', wl, ''].join('\n'));
+  const state = (src: string) => page.evaluate(async (src) => {
+    const s = (window as any).__slp;
+    await s.frame();
+    const d: string = s.doc();
+    const at = d.indexOf(src.slice(0, 9));
+    const line = d.slice(at, d.indexOf('\n', at));
+    return { line, head: s.head() - at, mark: s.pt(at + line.indexOf('MARK'))?.x ?? null, urlVisible: (document.querySelector('.md-view .cm-content')!.textContent ?? '').includes(src.includes('[[') ? 'Other note|' : 'example.com/page'), chips: document.querySelectorAll('.md-view .lp-proto-chip-widget').length };
+  }, src);
+  // Visiting another line first folds any expanded link again.
+  const caretIn = (src: string, needle: string, delta: number) => page.evaluate(async ({ src, needle, delta }) => {
+    const s = (window as any).__slp;
+    const d: string = s.doc();
+    const at = d.indexOf(src.slice(0, 9));
+    await s.caret(2);
+    await s.caret(at + src.indexOf(needle) + delta);
+  }, { src, needle, delta });
+  for (const src of [md, wl]) {
+    const kind = src === md ? 'markdown link' : 'wikilink with alias';
+    // Alt+Enter from inside the label.
+    await caretIn(src, src === md ? '[label' : '|alias', 3);
+    const folded = await state(src);
+    await page.keyboard.press('Alt+Enter');
+    const altEnter = await state(src);
+    // Click on the chip.
+    await caretIn(src, src === md ? '[label' : '|alias', 3);
+    const chip = page.locator('.md-view .lp-proto-chip-widget').first();
+    let clicked: Awaited<ReturnType<typeof state>> | null = null;
+    if (await chip.count()) {
+      await chip.click();
+      clicked = await state(src);
+    }
+    // Backspace at the start of the visible text, Delete at its end.
+    await caretIn(src, src === md ? '[label' : '|alias', 1);
+    await page.keyboard.press('Backspace');
+    const back = await state(src);
+    await page.keyboard.press('ControlOrMeta+z');
+    await caretIn(src, src === md ? '](' : ']]', 0);
+    await page.keyboard.press('Delete');
+    const del = await state(src);
+    await page.keyboard.press('ControlOrMeta+z');
+    record('chip-cases', kind, {
+      foldedChips: folded.chips,
+      altEnterExpands: altEnter.urlVisible, altEnterDx: folded.mark !== null && altEnter.mark !== null ? r1(altEnter.mark - folded.mark) : null,
+      clickExpands: clicked?.urlVisible ?? null, clickCaretInPayload: clicked ? clicked.head : null, clickDx: clicked && folded.mark !== null && clicked.mark !== null ? r1(clicked.mark - folded.mark) : null,
+      backspaceAtTextStart: back.line, deleteAtTextEnd: del.line,
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// K. Legibility of revealed marks at 2x, all paired marks revealed at once with several carets
+
+test.describe('K. revealed mark legibility', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('K. revealed marks at 2x', async ({ app: page }) => {
+    const dir = process.env.SLP_SHOTS;
+    test.skip(!dir, 'SLP_SHOTS not set');
+    const line = 'Marks: **bold** and __under__ and *it* and `code` and ==mark== and ~~gone~~ end';
+    await boot(page, 'Legibility.md', ['Top line.', '', line, ''].join('\n'), { width: 1100 });
+    const clip = await page.evaluate(async (line) => {
+      const s = (window as any).__slp;
+      const v = window.__tessera!.workspace.activeEditor()!.cm as any;
+      const d: string = s.doc();
+      const at = d.indexOf(line);
+      const ES = v.state.selection.constructor;
+      const carets = ['bold', 'under', 'it ', 'code', 'mark=', 'gone'].map((w) => ES.cursor(at + line.indexOf(w) + 1));
+      v.dispatch({ selection: ES.create(carets) });
+      await s.frame();
+      const p = s.pt(at);
+      return { x: s.contentLeft() + p.x - 10, y: s.contentTop() + p.y - 14, width: 640, height: 50, ranges: v.state.selection.ranges.length };
+    }, line);
+    await page.screenshot({ path: `${dir}/${(PROTO || 'current').replace(/,/g, '+')}-marks-2x.png`, clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } });
+    record('legibility', 'carets', { ranges: clip.ranges });
+  });
+});
