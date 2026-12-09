@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildApp, ROOT, tempDir, waitForWorkspace } from './electron_harness';
-import { fixtureLab } from './read_aloud_lab_fixture';
+import { fixtureLab, LAB_TEST_ENV } from './read_aloud_lab_fixture';
 
 // The voice lab trial in the desktop app with a fixture lab: its "Python" runs the fake helper, so
 // the real path (folder choice, layout check, sandbox, restart, release on quit) runs without models.
@@ -30,7 +30,7 @@ test('runs voice lab engines from a chosen folder and leaves no helper behind', 
   const lab = fixtureLab(root);
   const app = await electron.launch({
     args: [process.env.TESSERA_ELECTRON_ENTRY ?? ROOT, `--user-data-dir=${join(root, 'user-data')}`],
-    env: { ...process.env, TESSERA_TEST_VAULT: vault, TESSERA_TEST_PICK_FOLDER: lab },
+    env: { ...process.env, ...LAB_TEST_ENV, TESSERA_TEST_VAULT: vault, TESSERA_TEST_PICK_FOLDER: lab },
     timeout: 60_000,
   });
   const stdout: string[] = [];

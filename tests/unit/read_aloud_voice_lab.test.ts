@@ -1,31 +1,41 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SynthHandle } from '../../electron/readAloud/host';
 import { registerReadAloudIpc } from '../../electron/readAloud/ipc';
-import { createVoiceLabHost, inspectVoiceLab, voiceLabProfile } from '../../electron/readAloud/voiceLab';
+import { createVoiceLabHost, inspectVoiceLab } from '../../electron/readAloud/voiceLab';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const fakeHelper = path.join(repo, 'tests/fixtures/readAloud/fake_helper.mjs');
 const voiceIds = ['low', 'high'];
 const ready = { sampleRate: 16000, voices: voiceIds.map((id) => expect.objectContaining({ id })) };
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
-}
+/** Node, which runs the fake helper; the sandbox admits it through the test runtime seam. */
+const testRuntime = process.execPath;
 
+/**
+ * A lab environment laid out as uv makes one: `bin/python` links to an interpreter in a CPython
+ * prefix with its standard library landmark. The interpreter is a Node script that runs the fake helper.
+ */
 async function addEnvironment(lab: string, name: string) {
+  const prefix = path.join(path.dirname(lab), `cpython-${name}`);
+  await mkdir(path.join(prefix, 'bin'), { recursive: true });
+  await mkdir(path.join(prefix, 'lib', 'python3.13'), { recursive: true });
+  await writeFile(path.join(prefix, 'lib', 'python3.13', 'os.py'), '');
+  const interpreter = path.join(prefix, 'bin', 'python3.13');
+  const helper = pathToFileURL(path.join(lab, 'fake_helper.mjs')).href;
+  // Arguments: -u script --engine NAME --model-dir DIR --id ENGINE_ID; the fake helper takes the id.
+  await writeFile(interpreter, `#!${process.execPath}\nconst id = process.argv[process.argv.indexOf('--id') + 1];\nprocess.argv = [process.argv[0], process.argv[1], id];\nimport(${JSON.stringify(helper)});\n`, { mode: 0o755 });
   const root = path.join(lab, 'env', name);
   await mkdir(path.join(root, 'bin'), { recursive: true });
-  await writeFile(path.join(root, 'pyvenv.cfg'), `home = ${path.dirname(process.execPath)}\n`);
-  const command = `exec ${shellQuote(process.execPath)} ${shellQuote(path.join(lab, 'fake_helper.mjs'))} "$8"`;
-  await writeFile(path.join(root, 'bin', 'python'), `#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\n${command}\n`, { mode: 0o755 });
+  await writeFile(path.join(root, 'pyvenv.cfg'), `home = ${path.join(prefix, 'bin')}\n`);
+  await symlink(interpreter, path.join(root, 'bin', 'python'));
 }
 
 async function addModel(lab: string, name: string, sizes: number[]) {
@@ -120,7 +130,7 @@ describe('voice lab', () => {
     await writeFile(labFile, 'fixture');
     const logs: string[] = [];
     const { host, modelDir, dispose } = await createVoiceLabHost(lab, 'lab-phonon', {
-      helperDir: path.join(lab, 'helper'), log: (line) => logs.push(line), startTimeoutMs: 3000,
+      helperDir: path.join(lab, 'helper'), log: (line) => logs.push(line), startTimeoutMs: 3000, testRuntime,
     });
     try {
       await expect(host.start()).resolves.toEqual(ready);
@@ -133,18 +143,14 @@ describe('voice lab', () => {
       }
       await probe('probe-network', /^network:denied \S+$/);
       await probe(`read-file:${labFile}`, /^read:ok$/);
-      const relative = path.relative(os.homedir(), repo);
-      if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
-        const results = path.join(repo, 'test-results');
-        await mkdir(results, { recursive: true });
-        const fixtureDir = await mkdtemp(path.join(results, 'voice-lab-read-probe-'));
-        try {
-          const homeFile = path.join(fixtureDir, 'fixture.txt');
-          await writeFile(homeFile, 'fixture');
-          await probe(`read-file:${homeFile}`, /^read:denied E(?:ACCES|PERM)$/);
-        } finally {
-          await rm(fixtureDir, { recursive: true, force: true });
-        }
+      // Any folder outside the lab, the interpreter and the helper code is unreadable, the home folder included.
+      const outside = await mkdtemp(path.join(os.tmpdir(), 'tessera-voice-lab-outside-'));
+      try {
+        const file = path.join(outside, 'fixture.txt');
+        await writeFile(file, 'fixture');
+        await probe(`read-file:${file}`, /^read:denied E(?:ACCES|PERM)$/);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
       }
       await probe(`write-file:${blockedWrite}`, /^write:denied E(?:ACCES|PERM)$/);
       await expect(readFile(blockedWrite)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -170,7 +176,7 @@ describe('voice lab', () => {
       },
       on: vi.fn(),
       userData,
-      voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab },
+      voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab, testRuntime },
       log: (line) => logs.push(line),
     });
     const call = async (name: string, ...args: unknown[]) => invoke.get(`read-aloud:${name}`)!(event, ...args);
@@ -228,7 +234,7 @@ describe('voice lab', () => {
         },
         on: vi.fn(),
         userData: path.join(path.dirname(lab), 'user-data'),
-        voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab },
+        voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab, testRuntime },
         log: (line) => logs.push(line),
       });
       const call = async (name: string, ...args: unknown[]) => invoke.get(`read-aloud:${name}`)!({ sender } as IpcMainInvokeEvent, ...args);
@@ -283,16 +289,6 @@ describe('voice lab', () => {
       }
     });
   });
-});
-
-it('restricts the sandbox profile to the declared read roots and temp writes', () => {
-  const roots = ['/voice lab', '/python', '/helper'];
-  const profile = voiceLabProfile({ readRoots: roots, tmp: '/tmp/voice', home: '/Users/fixture' });
-  expect(profile).toContain('(deny network*)');
-  expect(profile).toContain('(deny file-write*)');
-  expect(profile).toContain('(allow file-write* (subpath "/tmp/voice") (literal "/dev/null"))');
-  expect(profile).toContain('(deny file-read-data (subpath "/Users/fixture") (subpath "/Volumes"))');
-  expect(profile).toContain('(allow file-read-data (subpath "/voice lab") (subpath "/python") (subpath "/helper") (subpath "/tmp/voice"))');
 });
 
 it('the helper exits when its killed parent closes stdin', async () => {

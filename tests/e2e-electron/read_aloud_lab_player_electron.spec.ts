@@ -2,7 +2,7 @@ import { test, expect, _electron as electron, type Page } from '@playwright/test
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildApp, ROOT, tempDir, waitForWorkspace } from './electron_harness';
-import { fixtureLab } from './read_aloud_lab_fixture';
+import { fixtureLab, LAB_TEST_ENV } from './read_aloud_lab_fixture';
 
 // The player with a voice lab engine after the normal UI flow: choose the folder and the engine in
 // settings, read a note, pause, resume, switch engine mid-read and stop. The lab runs the fake helper.
@@ -46,7 +46,7 @@ test('reads with a voice lab engine chosen in settings, then pauses, resumes, sw
   const lab = fixtureLab(root);
   const app = await electron.launch({
     args: [process.env.TESSERA_ELECTRON_ENTRY ?? ROOT, `--user-data-dir=${join(root, 'user-data')}`],
-    env: { ...process.env, TESSERA_TEST_VAULT: vault, TESSERA_TEST_PICK_FOLDER: lab },
+    env: { ...process.env, ...LAB_TEST_ENV, TESSERA_TEST_VAULT: vault, TESSERA_TEST_PICK_FOLDER: lab },
     timeout: 60_000,
   });
   const stdout: string[] = [];

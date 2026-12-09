@@ -32,6 +32,10 @@ export interface ReadAloudIpcDeps {
   voiceLab?: {
     helperDir: string;
     chooseFolder(sender: WebContents): Promise<string | null>;
+    /** Vault folders, which a helper must never read. */
+    vaults?: () => string[];
+    /** Tests only: see `voiceLabTestRuntime`. */
+    testRuntime?: string;
   };
 }
 
@@ -125,6 +129,8 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       if (!status.folder || !engine?.available) throw new Error(engine?.problem ?? 'Choose the voice lab folder in Settings > Read aloud');
       return createVoiceLabHost(status.folder, eid, {
         helperDir: deps.voiceLab.helperDir,
+        vaults: deps.voiceLab.vaults?.(),
+        testRuntime: deps.voiceLab.testRuntime,
         log: deps.log,
         info: (h) => {
           if (h.t === 'loaded') deps.log?.(`${eid} loaded in ${h.loadSeconds} s, MLX ${h.mlxActiveGb} GB, network attempts ${h.netAttempts}`);
@@ -313,7 +319,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     const ready = (async () => {
       const status = deps.voiceLab ? await labStatus(true) : null;
       if (!deps.voiceLab || !status?.folder || !status.valid) throw new Error('The recognition check needs the voice lab folder');
-      const made = await createVoiceLabHost(status.folder, VOICE_LAB_CHECKER_ID, { helperDir: deps.voiceLab.helperDir, log: deps.log, startTimeoutMs: 60_000 });
+      const made = await createVoiceLabHost(status.folder, VOICE_LAB_CHECKER_ID, { helperDir: deps.voiceLab.helperDir, vaults: deps.voiceLab.vaults?.(), testRuntime: deps.voiceLab.testRuntime, log: deps.log, startTimeoutMs: 60_000 });
       try {
         await made.host.start();
         await made.host.load(made.modelDir);
