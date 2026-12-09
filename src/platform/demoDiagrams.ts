@@ -29,6 +29,23 @@ export function demoAccent(name: AccentName): { ink: Pair; tint: Pair } {
 const TEXT: Pair = ['#1f1f1d', '#ecebe8'];
 const PAPER: Pair = ['#ffffff', '#262624'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const luminance = (c: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const n = parseInt(c.slice(i, i + 2), 16) / 255;
+    return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string): number => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+/** Moves `fill` toward `toward` until `text` on it reaches 4.5:1, so solid accent labels stay legible. */
+const legibleFill = (fill: string, text: string, toward: string): string => {
+  let out = fill;
+  for (let i = 0; i < 20 && contrast(out, text) < 4.5; i++) out = mix(out, toward, 0.94);
+  return out;
+};
 const ld = (p: Pair) => `light-dark(${p[0]},${p[1]})`;
 
 export type AccentName = keyof typeof MOSAIC_INKS;
@@ -69,13 +86,14 @@ export function diagramKit(accent: AccentName) {
   const A = ld(sw.ink);
   const AT = ld(sw.tint);
   const ON_A = ld(['#ffffff', '#151514']);
+  const FILL = ld([legibleFill(sw.ink[0], '#ffffff', '#000000'), legibleFill(sw.ink[1], '#151514', '#ffffff')]);
 
   const BASE = 'whiteSpace=wrap;html=1;fontSize=15;';
   const box = (fill: string, stroke: string, width: number, extra: string) =>
     `rounded=1;arcSize=16;absoluteArcSize=1;${BASE}spacingLeft=6;spacingRight=6;fillColor=${fill};strokeColor=${stroke};strokeWidth=${width};fontColor=${INK};${extra}`;
 
   const s = {
-    INK, MUTED, LINE, HAIR, CARD, MIST, A, AT, ON_A,
+    INK, MUTED, LINE, HAIR, CARD, MIST, A, AT, ON_A, FILL,
     /** Small caps line above the title, in the accent. */
     eyebrow: `text;html=1;align=left;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=${A};strokeColor=none;fillColor=none;spacing=0;`,
     title: `text;html=1;align=left;verticalAlign=middle;fontSize=28;fontStyle=1;fontColor=${INK};strokeColor=none;fillColor=none;spacing=0;`,
@@ -87,8 +105,8 @@ export function diagramKit(accent: AccentName) {
     /** A step on the primary path. */
     key: (extra = '') => box(AT, A, 1.5, extra),
     /** The start, the end or the one shape everything points at. */
-    solid: (extra = '') => `rounded=1;arcSize=16;absoluteArcSize=1;${BASE}fillColor=${A};strokeColor=none;fontColor=${ON_A};fontStyle=1;${extra}`,
-    pill: (h: number, extra = '') => `rounded=1;arcSize=${h};absoluteArcSize=1;${BASE}spacingLeft=8;spacingRight=8;fillColor=${A};strokeColor=none;fontColor=${ON_A};fontStyle=1;${extra}`,
+    solid: (extra = '') => `rounded=1;arcSize=16;absoluteArcSize=1;${BASE}fillColor=${FILL};strokeColor=none;fontColor=${ON_A};fontStyle=1;${extra}`,
+    pill: (h: number, extra = '') => `rounded=1;arcSize=${h};absoluteArcSize=1;${BASE}spacingLeft=8;spacingRight=8;fillColor=${FILL};strokeColor=none;fontColor=${ON_A};fontStyle=1;${extra}`,
     /** An optional or outside step. */
     ghost: (extra = '') => box('none', LINE, 1, `dashed=1;dashPattern=4 3;fontColor=${MUTED};${extra}`),
     decision: (extra = '') => `rhombus;${BASE}fontSize=14;fillColor=${AT};strokeColor=${A};strokeWidth=1.5;fontColor=${INK};${extra}`,
@@ -369,7 +387,7 @@ function toolData(): string {
   const HEAD = 40;
   const W = 190;
   const entity = (id: string, name: string, x: number, y: number, fields: [string, string][], key: boolean, link?: string) => {
-    const head = key ? `fillColor=${s.A};fontColor=${s.ON_A};` : `fillColor=${s.MIST};fontColor=${s.INK};`;
+    const head = key ? `fillColor=${s.FILL};fontColor=${s.ON_A};` : `fillColor=${s.MIST};fontColor=${s.INK};`;
     const out = [
       v({
         id,

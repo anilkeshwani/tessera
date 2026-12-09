@@ -40,6 +40,7 @@
 }
 .dg-data-segments { flex-wrap: wrap; width: fit-content; }
 .dg-data-segments .dg-seg-btn { padding-inline: var(--space-2); }
+.dg-data-segments .dg-seg-btn.is-on { color: var(--text-accent); box-shadow: inset 0 -2px 0 var(--text-accent), inset 0 0 0 var(--border-width) var(--border-strong, var(--border)), var(--shadow-s); }
 .dg-data-targets, .dg-data-fieldset {
   min-width: 0;
   margin: 0;
