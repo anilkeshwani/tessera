@@ -77,6 +77,18 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.mouse.move(700, 880);
         await page.waitForTimeout(150);
         await page.screenshot({ path: join(OUT, `${name}-${scheme}-${slug}.png`) });
+        // Later pages, each fitted on its own.
+        const tabs = page.locator('.dg-pages:visible .dg-page');
+        for (let i = 1; i < (await tabs.count()); i++) {
+          await tabs.nth(i).click();
+          await page.waitForTimeout(400);
+          await page.locator('.dg-zoom:visible button[aria-label="Zoom to fit"]').click();
+          await page.waitForTimeout(500);
+          zooms[`${slug}-p${i + 1}`] = (await page.locator('.dg-zoom-label:visible').textContent())?.trim() ?? '';
+          await page.mouse.move(700, 880);
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: join(OUT, `${name}-${scheme}-${slug}-p${i + 1}.png`) });
+        }
       }
       writeFileSync(join(OUT, `zoom-${name}-${scheme}.json`), JSON.stringify(zooms, null, 2));
     });
