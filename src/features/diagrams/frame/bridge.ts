@@ -157,6 +157,11 @@ function createEditor(): void {
   }, { passive: true });
   graph.addListener(mxEvent.EDITING_STARTED, () => emit('editing', { active: true }));
   graph.addListener(mxEvent.EDITING_STOPPED, () => emit('editing', { active: false }));
+  // The engine's own keys for these open Tessera's dialogs.
+  for (const [stock, name] of [['editStyle', 'edit-style'], ['editConnectionPoints', 'edit-connection-points']] as const) {
+    const a = ui.actions.get(stock);
+    if (a) a.funct = () => emit('dialog', { name });
+  }
   ui.addListener('pageSelected', () => {
     emitPages();
     emitLayers();

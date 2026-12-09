@@ -167,6 +167,7 @@ export class DiagramSession {
       }),
       e.on('link', (l) => this.fromUser() && this.onLink(l.href, l.newTab)),
       e.on('key', (k) => this.fromUser() && this.forwardKey(k)),
+      e.on('dialog', (d) => this.fromUser() && (d.name === 'edit-style' || d.name === 'edit-connection-points') && app.commands.execute(`diagrams:${d.name}`)),
       app.vault.on('modify', (entry) => {
         if (entry.path === this.path) void this.onExternalModify();
       }),

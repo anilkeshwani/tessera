@@ -277,4 +277,6 @@ export interface FrameEvents {
   error: { message: string };
   tool: { tool: string };
   painter: { active: boolean };
+  /** The engine's own shortcut for a dialog that Tessera draws (Cmd+E for the style source). */
+  dialog: { name: 'edit-style' | 'edit-connection-points' };
 }

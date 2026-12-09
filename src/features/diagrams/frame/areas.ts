@@ -4,6 +4,7 @@ import { tablesApi } from './tables';
 import { documentApi } from './document';
 import { cellDataApi } from './cellData';
 import { geometryApi } from './geometry';
+import { styleSourceApi } from './styleSource';
 import { exportsApi } from './exports';
 import { librariesApi } from './libraries';
 import { richTextApi } from './richText';
@@ -14,6 +15,7 @@ export const areaApis: AreaApis = {
   ...documentApi,
   ...cellDataApi,
   ...geometryApi,
+  ...styleSourceApi,
   ...exportsApi,
   ...librariesApi,
   ...richTextApi,

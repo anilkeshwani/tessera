@@ -4,7 +4,7 @@ Tessera opens and saves `.drawio` and `.dio` files in its own diagram editor. Th
 
 ## Architecture
 
-The editor is the stock draw.io editor core (`EditorUi`) constructed without its menus, toolbars, sidebar or format panel inside a sandboxed `iframe`, driven by a Solid interface in the app over a `MessageChannel`. The stock dialogs for editing the diagram source, a shape's style and the page background open from Tessera's menus.
+The editor is the stock draw.io editor core (`EditorUi`) constructed without its menus, toolbars, sidebar or format panel inside a sandboxed `iframe`, driven by a Solid interface in the app over a `MessageChannel`. The stock dialogs for editing the diagram source and the page background open from Tessera's menus; a shape's style source and connection points have Tessera's own dialogs (`ui/StyleDialogs.tsx`).
 
 ### Options measured
 
@@ -158,7 +158,7 @@ What works today, measured against the draw.io desktop and web editor. `DIAGRAM_
 | Undo and redo per file | Yes | Yes | Built |
 | External change and conflicts | Desktop reloads | Reload without local edits, conflict copy with them, remote vaults as canvases | Built (`tests/e2e/diagrams_formats.spec.ts`) |
 | Shapes | Full libraries | All libraries in `app.min.js` and the stencils, searchable, with recents and favorites | Built |
-| Style editing | Format panel | Contextual style panel with skin palettes and custom color, gradients, font family, vertical alignment, text spacing, per-side borders, fill and line opacity, glass, shadow, line styles, line jumps and arrowhead pickers; stock style source dialog | Built; label position only through the style source |
+| Style editing | Format panel | Contextual style panel with skin palettes and custom color, gradients, font family, vertical alignment, text spacing, per-side borders, fill and line opacity, glass, shadow, line styles, line jumps and arrowhead pickers; style source dialog | Built; label position only through the style source |
 | Arrange | Align, distribute, order, group, lock | Same, in the style panel and menus | Built |
 | Layers | Yes | Layers panel: add, rename, hide, lock, reorder, move selection | Built |
 | Find | Find and replace | Find and replace in labels, with regular expressions, one undo step (HTML labels change only in their text) | Built |

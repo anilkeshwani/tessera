@@ -146,6 +146,39 @@ export interface GeometryApi {
   setGeometry(patch: Partial<Omit<GeometryInfo, 'kind' | 'loop' | 'edgeLabel' | 'sourceLabel' | 'targetLabel' | 'loopSides'>> & { edgeLabelPosition?: number }): void;
 }
 
+// ---------------------------------------------------------------- style source and connection points
+
+/** One fixed connection point: x and y from 0 to 1 across the shape, dx and dy in points. */
+export interface ConnectionPoint {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  /** Projected onto the shape's outline (stock's third value). */
+  perimeter: boolean;
+}
+
+export interface ConnectionPointsInfo {
+  /** The shape's `points` style, or null when it uses its default points. */
+  custom: ConnectionPoint[] | null;
+  /** The points the shape offers now, custom or default. */
+  current: ConnectionPoint[];
+  connectable: boolean;
+  width: number;
+  height: number;
+}
+
+export interface StyleSourceApi {
+  /** Style string of the first selected cell and how many cells a change applies to; null with nothing selected. */
+  styleSource(): { style: string; count: number } | null;
+  /** Replaces the style of every selected cell as one undoable edit. */
+  setStyleSource(style: string): void;
+  /** Connection points of the one selected shape; null for anything else. */
+  connectionPoints(): ConnectionPointsInfo | null;
+  /** Sets the shape's points (null restores its defaults) and whether connectors may attach, as one undoable edit. */
+  setConnectionPoints(points: ConnectionPoint[] | null, connectable: boolean): void;
+}
+
 // ---------------------------------------------------------------- export, print and clipboard
 
 export interface ImageExportOptions extends Omit<ExportOptions, 'format'> {
@@ -253,4 +286,4 @@ export interface MermaidEditApi {
   applyMermaid(ops: MermaidOp[], expected: { revision: number; pageId: string }): { ok: true; added: string[] } | { ok: false; error: string };
 }
 
-export interface AreaApis extends TablesApi, DocumentApi, CellDataApi, GeometryApi, ExportsApi, LibrariesApi, RichTextApi, MermaidEditApi {}
+export interface AreaApis extends TablesApi, DocumentApi, CellDataApi, GeometryApi, StyleSourceApi, ExportsApi, LibrariesApi, RichTextApi, MermaidEditApi {}

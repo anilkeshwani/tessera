@@ -1,6 +1,6 @@
 # Diagram parity
 
-The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 Not applicable, 8 Missing and 3 Out of scope. Not applicable rows give the reason the stock function has no place in a vault editor. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
+The 628 rows for stock draw.io 32.8.3 include 391 Built, 182 Stock dialog, 44 Not applicable, 8 Missing and 3 Out of scope. Not applicable rows give the reason the stock function has no place in a vault editor. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
 
 ## File
 
@@ -72,10 +72,10 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Edit Data | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-data` to stock `editData` through `index.ts: ACTS`. |
 | Edit Tooltip | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-tooltip` to stock `editTooltip` through `index.ts: ACTS`. |
 | Edit Note | Stock dialog | Focus the canvas and press Option+Shift+N to run stock `editNote`. |
-| Edit Style | Stock dialog | Selected cell → Tessera context menu → Edit style source in `DiagramView.tsx: contextMenu` or Cmd+E in the frame. Both run stock `editStyle`. |
+| Edit Style | Built | `diagrams:edit-style`, the context menu's Edit style source and the engine's Cmd+E open Tessera's dialog (`ui/StyleDialogs.tsx: openEditStyle`), one style entry per line, applied to every selected cell in one undo step (`frame/styleSource.ts`). |
 | Edit Geometry | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-geometry` to stock `editGeometry` through `index.ts: ACTS`. |
 | Edit Polygon | Stock dialog | Focus the canvas and press Shift+F10 or Menu for stock Edit Polygon on a selected editable polygon. |
-| Edit Connection Points | Stock dialog | Focus the canvas and press Option+Shift+K to run stock `editConnectionPoints`. |
+| Edit Connection Points | Built | `diagrams:edit-connection-points` and the engine's Option+Shift+K open Tessera's dialog (`ui/StyleDialogs.tsx: openConnectionPoints`): a preview, a table of points (position in percent, offset in points, on the outline), add, remove, default points and whether connectors attach. Stock's drag-to-place preview canvas is not built. |
 | Edit | Built | `index.ts: ACTS` exposes `diagrams:edit-label`. |
 | Edit Link | Built | `ui/Inspector.tsx: Inspector` renders `LinkField`, which calls `setLink`. |
 | Open Link | Built | `DiagramView.tsx: followLink` opens a cell link through the app after `frame/bridge.ts: harden` sends the frame link event. |
@@ -154,8 +154,8 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Bring Forward | Stock dialog | Press Shift+F10 or Menu for stock Bring Forward on an eligible selection. The stock shortcut goes to the app. |
 | Send Backward | Stock dialog | Focus the canvas and press Cmd+Option+Shift+B to run stock `sendBackward`. |
 | Direction | Stock dialog | The stock style editor supports both flip keys. Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) for a numeric angle. |
-| Direction > Flip Horizontal | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipH`. |
-| Direction > Flip Vertical | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipV`. |
+| Direction > Flip Horizontal | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set `flipH`. |
+| Direction > Flip Vertical | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set `flipV`. |
 | Direction > Rotation | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and set Rotation in the stock dialog. |
 | Turn | Stock dialog | Focus the canvas and press Cmd+R to run stock `turn`. |
 | Align | Built | `ui/Inspector.tsx: Inspector` calls the frame's `align` method from its Arrange controls. |
@@ -178,7 +178,7 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Navigation > Enter Group | Stock dialog | Focus the canvas and press Cmd+Shift+End to run stock `enterGroup`. |
 | Navigation > Expand | Stock dialog | Focus the canvas and press Cmd+End to run stock `expand`. |
 | Navigation > Collapse | Stock dialog | Focus the canvas and press Cmd+Home to run stock `collapse`. |
-| Navigation > Collapsible | Stock dialog | Use Tessera's context menu → Edit style source and set `collapsible`. |
+| Navigation > Collapsible | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `collapsible` as a raw style key. |
 | Insert | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert. Stock `EditorUi.init` adds the submenu when inline toolbars are enabled. |
 | Insert > Shapes (`showShapePicker`) | Stock dialog | Focus the canvas and press Cmd+Enter with an empty selection to run stock `showShapePicker`. |
 | Insert > Shapes (`toggleShapes`) | Built | `DiagramView.tsx: rail` opens Tessera's shape library. |
@@ -304,47 +304,47 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | SVG image > Gradient-stop color by CSS selector | Missing | Not built: as for fill color by CSS selector. |
 | SVG image > Declared CSS variable color | Missing | Not built: as for fill color by CSS selector. |
 | Fill > Fill toggle and color | Built | `ui/Inspector.tsx: Inspector` sets `fillColor` via `Swatches`. Special fills have separate style keys. |
-| Fill > Fill pattern | Stock dialog | Use Tessera's context menu → Edit style source for `fillStyle`. |
+| Fill > Fill pattern | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `fillStyle` as a raw style key. |
 | Fill > Gradient toggle and color | Built | `ui/Inspector.tsx: Inspector` edits `gradientColor` and `gradientDirection` for eligible shapes. |
 | Fill > Gradient direction | Built | `ui/Inspector.tsx: Inspector` edits `gradientColor` and `gradientDirection` for eligible shapes. |
-| Fill > Lane color | Stock dialog | Use Tessera's context menu → Edit style source for `swimlaneFillColor`. |
-| Fill > Shape-specific primary colors | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. |
-| Fill > Additional fill or stroke colors | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. |
+| Fill > Lane color | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `swimlaneFillColor` as a raw style key. |
+| Fill > Shape-specific primary colors | Built | `diagrams:edit-style` (Mod+Alt+E) opens Tessera's style source dialog (`ui/StyleDialogs.tsx`), which edits every style key the shape defines. |
+| Fill > Additional fill or stroke colors | Built | `diagrams:edit-style` (Mod+Alt+E) opens Tessera's style source dialog (`ui/StyleDialogs.tsx`), which edits every style key the shape defines. |
 | Line > Line or border toggle and color | Built | `ui/Inspector.tsx: Inspector` sets `strokeColor` and has per-side rectangle border controls. |
 | Line > Line style, sharp, rounded or curved | Built | `ui/Inspector.tsx: Inspector` uses Rounded and the curved connector mode. |
-| Line > Stroke pattern, solid, dashed, dotted or custom | Built | `ui/Inspector.tsx: Inspector` offers solid and dashed, plus dotted for shapes. For a custom pattern, use the stock Edit style source dialog and set `dashPattern`. |
+| Line > Stroke pattern, solid, dashed, dotted or custom | Built | `ui/Inspector.tsx: Inspector` offers solid and dashed, plus dotted for shapes. For a custom pattern, use Tessera's Edit style dialog and set `dashPattern`. |
 | Line > Line width | Built | `ui/Inspector.tsx: Inspector` sets `strokeWidth`. |
 | Line > Connection shape, line, link, arrow, simple arrow, tapered arrow, filled edge, pipe or wire | Stock dialog | Press Shift+F10 or Menu in the canvas for the stock Line submenu on selected connectors. |
 | Line > Waypoint routing, straight, orthogonal, automatic, elbow, isometric, curved or entity relation | Built | `ui/Inspector.tsx: Inspector` offers straight, orthogonal, elbow and curved. The stock keyboard context menu's Line submenu has more choices. Automatic routing there requires libavoid to be loaded. |
 | Line > Start marker, including None and Copy | Built | `ui/Inspector.tsx: Inspector` renders `ArrowPicker` for its marker options and None. The opposite-end Copy option is absent. |
 | Line > End marker, including None and Copy | Built | `ui/Inspector.tsx: Inspector` renders `ArrowPicker` for its marker options and None. The opposite-end Copy option is absent. |
-| Line > Start marker size | Stock dialog | Use Tessera's context menu → Edit style source for `startSize`. |
-| Line > End marker size | Stock dialog | Use Tessera's context menu → Edit style source for `endSize`. |
-| Line > Start offset | Stock dialog | Use Tessera's context menu → Edit style source for `sourcePerimeterSpacing`. |
-| Line > End offset | Stock dialog | Use Tessera's context menu → Edit style source for `targetPerimeterSpacing`. |
-| Line > Perimeter spacing | Stock dialog | Use Tessera's context menu → Edit style source for `perimeterSpacing`. |
+| Line > Start marker size | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `startSize` as a raw style key. |
+| Line > End marker size | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `endSize` as a raw style key. |
+| Line > Start offset | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `sourcePerimeterSpacing` as a raw style key. |
+| Line > End offset | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `targetPerimeterSpacing` as a raw style key. |
+| Line > Perimeter spacing | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `perimeterSpacing` as a raw style key. |
 | Line > Line jump style | Built | `ui/Inspector.tsx: Inspector` sets `jumpStyle` for connectors. |
-| Line > Line jump size | Stock dialog | Use Tessera's context menu → Edit style source for `jumpSize`. |
-| Line > Automatic routing spacing | Stock dialog | Use Tessera's context menu → Edit style source for `libavoidSpacing`. |
+| Line > Line jump size | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `jumpSize` as a raw style key. |
+| Line > Automatic routing spacing | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `libavoidSpacing` as a raw style key. |
 | Fill, Line > Style rule indicator and editor | Stock dialog | `diagrams:style-rules` opens the stock style rules dialog. |
-| Opacity > Object opacity | Built | `ui/Inspector.tsx: Inspector` sets `opacity` and offers separate fill and stroke opacity sliders. Use Edit style source for `opacityGroup`. |
+| Opacity > Object opacity | Built | `ui/Inspector.tsx: Inspector` sets `opacity` and offers separate fill and stroke opacity sliders. Use the Edit style dialog for `opacityGroup`. |
 | Effects > Rounded | Built | `ui/Inspector.tsx: Inspector` sets the named style from its Effects controls. |
-| Effects > Divider | Stock dialog | Use Tessera's context menu → Edit style source for `swimlaneLine`. |
+| Effects > Divider | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `swimlaneLine` as a raw style key. |
 | Effects > Sketch | Built | `ui/Inspector.tsx: Inspector` sets the named style from its Effects controls. |
 | Effects > Glass | Built | `ui/Inspector.tsx: Inspector` sets the named style from its Effects controls. |
 | Effects > Shadow | Built | `ui/Inspector.tsx: Inspector` sets the named style from its Effects controls. |
-| Effects > Multiple | Stock dialog | Use Tessera's context menu → Edit style source for `multiple`. |
-| Effects > Orthogonal Ends | Stock dialog | Use Tessera's context menu → Edit style source for `orthogonal`. |
-| Effects > Follow Terminals | Stock dialog | Use Tessera's context menu → Edit style source for `followTerminals`. |
-| Effects > Auto Label Placement | Stock dialog | Use Tessera's context menu → Edit style source for `labelPlacement`. |
-| Effects > Shape-specific toggle | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. |
-| Flow animation > Flow Animation | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimation`. |
-| Flow animation > Type, Off, Dashes, Dots or Rings | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimation` / `flowAnimationType` / `flowAnimationDuration`. |
-| Flow animation > Speed | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationDuration`. |
-| Flow animation > Direction, Forward, Reverse or Both Ways | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationDirection`. |
-| Flow animation > Repeat, Loop or Once | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationLoop`. |
-| Flow animation > Count, Dots or Rings | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationCount`. |
-| Flow animation > Size | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationSize`. |
+| Effects > Multiple | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `multiple` as a raw style key. |
+| Effects > Orthogonal Ends | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `orthogonal` as a raw style key. |
+| Effects > Follow Terminals | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `followTerminals` as a raw style key. |
+| Effects > Auto Label Placement | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelPlacement` as a raw style key. |
+| Effects > Shape-specific toggle | Built | `diagrams:edit-style` (Mod+Alt+E) opens Tessera's style source dialog (`ui/StyleDialogs.tsx`), which edits every style key the shape defines. |
+| Flow animation > Flow Animation | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimation` as a raw style key. |
+| Flow animation > Type, Off, Dashes, Dots or Rings | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimation` / `flowAnimationType` / `flowAnimationDuration` as a raw style key. |
+| Flow animation > Speed | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimationDuration` as a raw style key. |
+| Flow animation > Direction, Forward, Reverse or Both Ways | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimationDirection` as a raw style key. |
+| Flow animation > Repeat, Loop or Once | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimationLoop` as a raw style key. |
+| Flow animation > Count, Dots or Rings | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimationCount` as a raw style key. |
+| Flow animation > Size | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `flowAnimationSize` as a raw style key. |
 | Edit > Edit label | Built | `index.ts: ACTS` exposes `diagrams:edit-label`. |
 | Edit > Copy as Text | Built | `diagrams:copy-as-text` writes the labels of the selection to the clipboard from the app. |
 | Edit > Edit Link | Built | `ui/Inspector.tsx: Inspector` renders `LinkField`, which calls `setLink`. |
@@ -353,12 +353,12 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Edit > Edit Data | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-data` to stock `editData` through `index.ts: ACTS`. |
 | Edit > Copy Data | Stock dialog | In the frame, Option+Shift+B copies data and Option+Shift+E pastes it. |
 | Edit > Paste Data | Stock dialog | In the frame, Option+Shift+B copies data and Option+Shift+E pastes it. |
-| Edit > Edit Connection Points | Stock dialog | Focus the canvas and press Option+Shift+K to run stock `editConnectionPoints`. |
+| Edit > Edit Connection Points | Built | `diagrams:edit-connection-points` opens Tessera's dialog (`ui/StyleDialogs.tsx: openConnectionPoints`). |
 | Edit > Edit Geometry | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-geometry` to stock `editGeometry` through `index.ts: ACTS`. |
 | Edit > Edit Polygon | Stock dialog | Focus the canvas and press Shift+F10 or Menu for stock Edit Polygon on a selected editable polygon. |
 | Edit > Edit Tooltip | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-tooltip` to stock `editTooltip` through `index.ts: ACTS`. |
 | Edit > Edit Note | Stock dialog | Focus the canvas and press Option+Shift+N to run stock `editNote`. |
-| Edit > Edit Style | Stock dialog | Selected cell → Tessera context menu → Edit style source in `DiagramView.tsx: contextMenu` or Cmd+E in the frame. Both run stock `editStyle`. |
+| Edit > Edit Style | Built | `diagrams:edit-style`, the context menu's Edit style source and the engine's Cmd+E open Tessera's dialog (`ui/StyleDialogs.tsx: openEditStyle`). |
 | Edit > Open Library | Built | `diagrams:open-library`. |
 | Edit > Crop | Stock dialog | Select an image eligible for cropping and press Shift+F10 or Menu for stock Crop. |
 | Style actions > Copy Style | Built | `DiagramView.tsx: contextMenu` exposes Copy style and Paste style. `index.ts: ACTS` also registers both commands. |
@@ -367,7 +367,7 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Style actions > Set as Default Style | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:set-as-default-style` to stock `setAsDefaultStyle` through `index.ts: ACTS`. |
 | Style actions > Set as Default for New Connections | Stock dialog | Press Shift+F10 or Menu in the canvas for the stock selection menu on a shape with an eligible connection style. |
 | Style actions > Clear Default for New Connections | Stock dialog | Press Shift+F10 or Menu in the canvas for the stock selection menu on a shape with an eligible connection style. |
-| Properties > Shape-specific color, checkbox, list, text, number and array editors | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. Custom properties use `diagrams:edit-data`. |
+| Properties > Shape-specific color, checkbox, list, text, number and array editors | Built | `diagrams:edit-style` (Mod+Alt+E) opens Tessera's style source dialog (`ui/StyleDialogs.tsx`), which edits every style key the shape defines. Custom properties use `diagrams:edit-data`. |
 | Diagram settings > View > Grid toggle | Built | `DiagramView.tsx: moreMenu`. |
 | Diagram settings > View > Grid color | Built | Grid color is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
 | Diagram settings > View > Grid size and stepper | Built | Grid size is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
@@ -422,24 +422,24 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Font > Decrease Indent | Stock dialog | Press Shift+Tab while editing a formatted list in the frame. Stock label editing handles the outdent. |
 | Font > Remove Format while editing | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Font > HTML source toggle | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
-| Font > Label position, nine placements | Stock dialog | Use Tessera's context menu → Edit style source for `labelPosition` / `verticalLabelPosition` / `align` / `verticalAlign` / `labelPerimeter`. |
-| Font > Writing direction, automatic, horizontal or vertical | Stock dialog | Use Tessera's context menu → Edit style source for `textDirection`. |
-| Font > Background mode, None, Solid or Transparent | Stock dialog | Use Tessera's context menu → Edit style source for `labelBackgroundColor` and `defaultLabelBackgroundColor`. |
-| Font > Background color | Stock dialog | Use Tessera's context menu → Edit style source for `labelBackgroundColor` / `defaultLabelBackgroundColor`. |
-| Font > Font color and visibility | Built | `ui/Inspector.tsx: Inspector` sets `fontColor`. Use Edit style source for `noLabel`. |
-| Font > Border color | Stock dialog | Use Tessera's context menu → Edit style source for `labelBorderColor`. |
-| Font > Shadow | Stock dialog | Use Tessera's context menu → Edit style source for `textShadow`. |
+| Font > Label position, nine placements | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelPosition` / `verticalLabelPosition` / `align` / `verticalAlign` / `labelPerimeter` as a raw style key. |
+| Font > Writing direction, automatic, horizontal or vertical | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `textDirection` as a raw style key. |
+| Font > Background mode, None, Solid or Transparent | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelBackgroundColor` and `defaultLabelBackgroundColor` as a raw style key. |
+| Font > Background color | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelBackgroundColor` / `defaultLabelBackgroundColor` as a raw style key. |
+| Font > Font color and visibility | Built | `ui/Inspector.tsx: Inspector` sets `fontColor`. Use the Edit style dialog for `noLabel`. |
+| Font > Border color | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelBorderColor` as a raw style key. |
+| Font > Shadow | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `textShadow` as a raw style key. |
 | Font > Style rule indicator and editor | Stock dialog | `diagrams:style-rules` opens the stock style rules dialog. |
 | Advanced > Word Wrap | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:word-wrap` to stock `wordWrap` through `index.ts: ACTS`. |
 | Advanced > Formatted Text | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:formatted-text` to stock `formattedText` through `index.ts: ACTS`. |
-| Advanced > Convert Labels to SVG | Stock dialog | Use Tessera's context menu → Edit style source for `convertToSvg` / `whiteSpace` / `svgWhiteSpace`. |
+| Advanced > Convert Labels to SVG | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `convertToSvg` / `whiteSpace` / `svgWhiteSpace` as a raw style key. |
 | Advanced > Auto Rotate Label | Stock dialog | Select an eligible connector or connector label and open the stock inline toolbar's connector options. Stock `InlineToolbar.addToggleOption` exposes Auto Rotate Label where supported. |
-| Advanced > Autosize Text | Stock dialog | Use Tessera's context menu → Edit style source for `autosizeText` / `fontSize`. |
-| Advanced > Fit Text to Shape | Stock dialog | Use Tessera's context menu → Edit style source for `shapeInside`. |
-| Advanced > Label Width | Stock dialog | Use Tessera's context menu → Edit style source for `labelWidth`. |
-| Advanced > Label Padding | Stock dialog | Use Tessera's context menu → Edit style source for `labelPadding`. |
-| Advanced > Border Width | Stock dialog | Use Tessera's context menu → Edit style source for `labelBorderWidth`. |
-| Opacity > Text opacity | Stock dialog | Use Tessera's context menu → Edit style source for `textOpacity`. |
+| Advanced > Autosize Text | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `autosizeText` / `fontSize` as a raw style key. |
+| Advanced > Fit Text to Shape | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `shapeInside` as a raw style key. |
+| Advanced > Label Width | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelWidth` as a raw style key. |
+| Advanced > Label Padding | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelPadding` as a raw style key. |
+| Advanced > Border Width | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `labelBorderWidth` as a raw style key. |
+| Opacity > Text opacity | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `textOpacity` as a raw style key. |
 | Spacing > Global | Built | `ui/Inspector.tsx: Inspector` uses `SPACING` in the Text spacing disclosure. |
 | Spacing > Top | Built | `ui/Inspector.tsx: Inspector` uses `SPACING` in the Text spacing disclosure. |
 | Spacing > Right | Built | `ui/Inspector.tsx: Inspector` uses `SPACING` in the Text spacing disclosure. |
@@ -480,21 +480,21 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Size / Position > Width | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit Width for a vertex. |
 | Size / Position > Height | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit Height for a vertex. |
 | Size / Position > Autosize | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:autosize` to stock `autosize` through `index.ts: ACTS`. |
-| Size / Position > Constrain Proportions | Stock dialog | Use Tessera's context menu → Edit style source for `aspect`. |
+| Size / Position > Constrain Proportions | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `aspect` as a raw style key. |
 | Size / Position > Left / Line | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit Left for a vertex. The dialog covers vertices. |
 | Size / Position > Top / Orthogonal | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit Top for a vertex. The dialog covers vertices. |
 | Size / Position > Relative toggle | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and set Relative for a vertex. |
 | Size / Position > Relative and orthogonal offsets | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit dX and dY for a vertex. The dialog covers vertices. |
 | Size / Position > Move to Line Start, Center or Line End | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). Its label presets are Start, Center and End. |
-| Size / Position > Automatic bounds | Stock dialog | Use Tessera's context menu → Edit style source for `transparentBounds`. |
-| Group Padding > Global | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set a single `groupPadding` value. The stock Arrange panel also fits the group to its children on change. |
-| Group Padding > Top | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set the top slot in `groupPadding`. The four-value order is top, right, bottom and left. |
-| Group Padding > Right | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set the right slot in `groupPadding`. The four-value order is top, right, bottom and left. |
-| Group Padding > Bottom | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set the bottom slot in `groupPadding`. The four-value order is top, right, bottom and left. |
-| Group Padding > Left | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set the left slot in `groupPadding`. The four-value order is top, right, bottom and left. |
-| Arrow > Width | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `width` on an eligible arrow. |
-| Arrow > Tapered arrow start width | Stock dialog | Use Tessera's context menu → Edit style source for `startWidth`. |
-| Arrow > Tapered arrow end width | Stock dialog | Use Tessera's context menu → Edit style source for `endWidth`. |
+| Size / Position > Automatic bounds | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `transparentBounds` as a raw style key. |
+| Group Padding > Global | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set a single `groupPadding` value. The stock Arrange panel also fits the group to its children on change. |
+| Group Padding > Top | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set the top slot in `groupPadding`. The four-value order is top, right, bottom and left. |
+| Group Padding > Right | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set the right slot in `groupPadding`. The four-value order is top, right, bottom and left. |
+| Group Padding > Bottom | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set the bottom slot in `groupPadding`. The four-value order is top, right, bottom and left. |
+| Group Padding > Left | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set the left slot in `groupPadding`. The four-value order is top, right, bottom and left. |
+| Arrow > Width | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set `width` on an eligible arrow. |
+| Arrow > Tapered arrow start width | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `startWidth` as a raw style key. |
+| Arrow > Tapered arrow end width | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `endWidth` as a raw style key. |
 | Line Start > Left | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
 | Line Start > Top | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
 | Line End > Left | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
@@ -507,8 +507,8 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Rotation > Angle | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and set Rotation in the stock dialog. |
 | Rotation > Turn shape | Stock dialog | Select a resizable shape and press Cmd+R in the frame to run stock `turn`. |
 | Rotation > Style rule indicator and editor | Stock dialog | `diagrams:style-rules` opens the stock style rules dialog. |
-| Flip > Horizontal | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipH`. |
-| Flip > Vertical | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipV`. |
+| Flip > Horizontal | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set `flipH`. |
+| Flip > Vertical | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set `flipV`. |
 | Align > Left | Built | `ui/Inspector.tsx: Inspector` calls the frame's `align` method for left alignment. |
 | Align > Center | Built | `ui/Inspector.tsx: Inspector` calls the frame's `align` method for center alignment. |
 | Align > Right | Built | `ui/Inspector.tsx: Inspector` calls the frame's `align` method for right alignment. |
@@ -527,9 +527,9 @@ The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 No
 | Table > Delete Row | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
 | Table > Merge Cells | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
 | Table > Unmerge Cells | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
-| Table > Collapsed Borders | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `tableRender=collapsed`. The stock toggle also converts the existing border sides. |
-| Table > Row Stripes and color | Stock dialog | Use Tessera's context menu → Edit style source for `evenRowColor`. |
-| Table > Column Stripes and color | Stock dialog | Use Tessera's context menu → Edit style source for `evenColumnColor`. |
+| Table > Collapsed Borders | Built | In Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`), set `tableRender=collapsed`. The stock toggle also converts the existing border sides. |
+| Table > Row Stripes and color | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `evenRowColor` as a raw style key. |
+| Table > Column Stripes and color | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `evenColumnColor` as a raw style key. |
 | Selection actions > Group | Built | `ui/Inspector.tsx: Inspector` has the Group control. `index.ts: ACTS` also exposes `diagrams:group`. |
 | Selection actions > Ungroup | Built | `ui/Inspector.tsx: Inspector` has the Ungroup control. `index.ts: ACTS` also exposes `diagrams:ungroup`. |
 | Selection actions > Remove from Group | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:remove-from-group` to stock `removeFromGroup` through `index.ts: ACTS`. |
@@ -568,7 +568,7 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 | ⌘M · `editData` | Stock dialog | Stays in the frame for stock `editData`. |
 | ⌥⇧T · `editTooltip` | Stock dialog | Stays in the frame for stock `editTooltip`. |
 | ⌥⇧N · `editNote` | Stock dialog | Stays in the frame for stock `editNote`. |
-| ⌘E · `editStyle` | Stock dialog | Stays in the frame for stock `editStyle`. |
+| ⌘E · `editStyle` | Built | The frame's stock key runs `editStyle`, which `frame/bridge.ts` points at Tessera's Edit style dialog. |
 | ⌘⇧M · `editGeometry` | Built | Mod+Alt+Shift+M runs `diagrams:edit-geometry`; Mod+Shift+M shows the minimap. |
 | ⌥⇧K · `editConnectionPoints` | Stock dialog | Stays in the frame for stock `editConnectionPoints`. |
 | F2 · `edit` | Not applicable | The key belongs to the app (F2 renames the file); `diagrams:edit-label` runs from the More menu and the command palette, and the shortcut editor can bind it. Enter and typing also start editing. |
@@ -682,4 +682,4 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 - Export: animation and VSDX. Stock 32.8.3 ships neither writer in the vendored files.
 - Arrange: the org chart layout, which loads a separate stock script, and stock Tidy Up.
 - Style: recoloring parts of an SVG image by CSS selector (four rows).
-- Stock dialogs Tessera opens unchanged apart from its stylesheet: the style editor (`diagrams:edit-style`), connection points (`diagrams:edit-connection-points`), style rules, outline editing and page animation.
+- Stock dialogs Tessera opens unchanged apart from its stylesheet: style rules, outline editing and page animation.

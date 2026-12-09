@@ -260,7 +260,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
     items.push(
       { label: sel.locked ? 'Unlock' : 'Lock', icon: sel.locked ? 'lock' : 'lock', onClick: () => action('lockUnlock') },
       { label: 'Edit link', icon: 'link', onClick: () => setInspectorPersist(true) },
-      { label: 'Edit style source', icon: 'code', onClick: () => action('editStyle') },
+      { label: 'Edit style source', icon: 'code', onClick: () => void app.commands.execute('diagrams:edit-style') },
       { type: 'separator' },
       { label: 'Delete', icon: 'trash-2', danger: true, onClick: () => action('delete') },
     );
