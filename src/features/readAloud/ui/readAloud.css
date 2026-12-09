@@ -151,7 +151,8 @@
   height: var(--space-3);
   border: var(--border-width) solid var(--ra-text-faint);
   border-top-color: var(--ra-glyph);
-  border-radius: var(--radius-pill);
+  /* Always a ring: skins with square pills (Editorial) would spin a tilted square. */
+  border-radius: 50%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -168,8 +169,9 @@
   grid-template-rows: auto auto;
   align-items: center;
   column-gap: var(--space-2);
-  min-width: 120px;
-  flex: 1 1 160px;
+  /* A fixed width, so "Preparing voice", "Catching up" and notices never move the buttons. */
+  flex: 0 0 240px;
+  min-width: 0;
   padding: 0 var(--space-1-5);
 }
 
@@ -284,13 +286,17 @@
 
 .ra-engine {
   display: grid;
-  grid-template-columns: minmax(140px, auto) 1fr auto;
+  /* A fixed name column, so every row's description starts at the same place. */
+  grid-template-columns: minmax(140px, 32%) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-m);
+  /* Square in the skins whose player is square (Editorial, Instrument). */
+  border-radius: min(var(--ra-radius), var(--radius-m));
 }
+
+.ra-engine input[type='radio'] { accent-color: var(--accent); }
 
 .ra-engine.is-selected { border-color: var(--accent); }
 

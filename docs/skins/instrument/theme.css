@@ -374,7 +374,8 @@
   --ra-figure-size: var(--font-size-ui-xs);
   --ra-chip-bg: transparent;
   --ra-chip-radius: 0px;
-  --ra-track: var(--band-rule);
+  /* The rule color all but vanished on the band (about 1.4:1). */
+  --ra-track: color-mix(in srgb, var(--band-text) 45%, var(--band));
   --ra-track-height: 2px;
   --ra-fill: var(--signal);
   --ra-glyph: var(--signal);
