@@ -264,12 +264,12 @@ export function describe(text: string, tokens: FieldToken[], base = 0): string {
     out += text.slice(at, from);
     at = t.to - base;
   }
-  out += text.slice(at);
-  return out
+  out += text.slice(at, MAX_SCAN);
+  return out.slice(0, MAX_SCAN)
     .replace(/\s\^[A-Za-z0-9-]+\s*$/, '')
-    .replace(/!?\[\[([^\]|]*)\|([^\]]*)\]\]/g, '$2')
-    .replace(/!?\[\[([^\]]*)\]\]/g, (_m, t: string) => t.replace(/#\^?/, ' > '))
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!?\[\[([^\]|\n]{0,300})\|([^\]\n]{0,300})\]\]/g, '$2')
+    .replace(/!?\[\[([^\]\n]{0,300})\]\]/g, (_m, t: string) => t.replace(/#\^?/, ' > '))
+    .replace(/\[([^\]\n]{0,300})\]\([^)\n]{0,600}\)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
