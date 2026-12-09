@@ -13,6 +13,7 @@ import type { ReadAloudRuntime } from './runtime';
  */
 
 export const READ_ALOUD_ID = 'read-aloud';
+const DEV_FLAG = 'tessera:read-aloud-dev';
 
 // Icons only read aloud uses join the registry here, so they stay out of the entry chunk.
 const OWN_ICONS = { pause: Pause, 'skip-back': SkipBack, 'skip-forward': SkipForward, 'fast-forward': FastForward, rewind: Rewind, locate: Locate, 'mic-vocal': MicVocal, 'file-down': FileDown };
@@ -27,6 +28,7 @@ export const readAloudFeature: Feature = {
   description: 'Reads notes aloud with on-device voices.',
   setup(app: App) {
     const [runtime, setRuntime] = createSignal<ReadAloudRuntime | null>(null);
+    const [developerOptions, setDeveloperOptions] = createSignal(false);
     /** Where the last context menu opened, for "Read from here". */
     let lastPoint: { x: number; y: number } | null = null;
     let loading: Promise<ReadAloudRuntime> | null = null;
@@ -75,6 +77,17 @@ export const readAloudFeature: Feature = {
       { id: 'read-aloud:choose-voice', name: 'Read aloud: choose voice', icon: 'mic-vocal', run: () => withRuntime((r) => r.chooseVoice()) },
       { id: 'read-aloud:rate-voice', name: 'Read aloud: rate this voice', icon: 'star', check: when(active, (r) => r.rateVoice()) },
       { id: 'read-aloud:export-ratings', name: 'Read aloud: export engine trial notes', icon: 'file-down', run: () => withRuntime((r) => r.exportRatings()) },
+      {
+        id: 'read-aloud:toggle-developer-options',
+        name: 'Read aloud: toggle developer options',
+        hidden: true,
+        run: () => {
+          const enabled = localStorage.getItem(DEV_FLAG) !== '1';
+          localStorage.setItem(DEV_FLAG, enabled ? '1' : '0');
+          setDeveloperOptions(enabled);
+          app.ui.notice(`Read aloud developer options are ${enabled ? 'on' : 'off'}.`);
+        },
+      },
       // Run from the native context menu, which reports where the click was.
       { id: 'read-aloud:read-from-here', name: 'Read aloud: read from here', icon: 'audio-lines', hidden: true, run: () => withRuntime((r) => r.readFromContextPoint()) },
       { id: 'read-aloud:read-section-here', name: 'Read aloud: read this section', icon: 'heading', hidden: true, run: () => withRuntime((r) => r.readSectionAtContextPoint()) },
@@ -85,7 +98,13 @@ export const readAloudFeature: Feature = {
       app.workspace.registerFileMenu((paths) =>
         paths.length === 1 && isMarkdown(paths[0]) ? [{ label: 'Read aloud', icon: 'audio-lines', onClick: () => withRuntime((r) => r.readNote(paths[0])) }] : [],
       ),
-      app.workspace.registerSettingsTab({ id: READ_ALOUD_ID, title: 'Read aloud', icon: 'audio-lines', section: 'features', order: 45, component: () => createComponent(SettingsTab, { app, load }) }),
+      app.workspace.registerSettingsTab({
+        id: READ_ALOUD_ID, title: 'Read aloud', icon: 'audio-lines', section: 'features', order: 45,
+        component: () => {
+          setDeveloperOptions(localStorage.getItem(DEV_FLAG) === '1');
+          return createComponent(SettingsTab, { app, load, get developerOptions() { return developerOptions(); } });
+        },
+      }),
       app.workspace.registerStatusBarItem({
         id: 'read-aloud:status',
         order: 4,

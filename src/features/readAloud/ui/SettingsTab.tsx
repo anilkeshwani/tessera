@@ -1,11 +1,13 @@
 import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
-import type { NativeReadAloudFiles } from '@/platform/tesseraNative';
+import type { NativeReadAloudFiles, NativeVoiceLabStatus } from '@/platform/tesseraNative';
 import { Button, Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives';
 import { engineEntries, refreshNativeEngines, visibleEngines } from '../engines/registry';
 import type { EngineInfo } from '../engines/types';
+import { VOICE_LAB_CATALOG } from '../engines/voiceLabCatalog';
 import type { ReadAloudRuntime } from '../runtime';
 import { RATE_STEPS, readSettings, writeSettings, type ReadAloudSettings } from '../settings';
+import { CHUNK_MODES, chunkModeOf, type ChunkMode } from '../text/chunkModes';
 import type { PrepOptions, TableMode } from '../text/types';
 import { loadRatings } from './trial';
 
@@ -121,12 +123,15 @@ function EngineRow(props: { app: App; info: EngineInfo; selected: boolean; onSel
     <div class="ra-engine" classList={{ 'is-selected': props.selected }} data-engine={props.info.id}>
       <label class="ra-engine-pick">
         <input type="radio" name="ra-engine" checked={props.selected} disabled={!ready()} onChange={props.onSelect} />
-        <span class="ra-engine-name">{props.info.name}</span>
+        <span class="ra-engine-name">
+          {props.info.name}
+          <Show when={props.info.trialOnly}> <span class="sg-badge">Trial only</span></Show>
+        </span>
       </label>
       <div class="ra-engine-meta">
         <span>{props.info.description}</span>
         <span class="ra-engine-figures">
-          {size()} · {props.info.license.id}
+          {props.info.voiceLab ? `${props.info.maker} · ${props.info.speed}` : size()} · {props.info.license.id}
         </span>
       </div>
       <div class="ra-engine-actions">
@@ -155,37 +160,66 @@ function EngineRow(props: { app: App; info: EngineInfo; selected: boolean; onSel
 }
 
 /** Settings > Read aloud. */
-export default function SettingsTab(props: { app: App; load: () => Promise<ReadAloudRuntime> }) {
+export default function SettingsTab(props: { app: App; load: () => Promise<ReadAloudRuntime>; developerOptions: boolean }) {
   const app = props.app;
   const [s, setS] = createSignal<ReadAloudSettings>(readSettings(app));
   const save = (patch: Partial<ReadAloudSettings>) => setS(writeSettings(app, patch));
   const prep = (patch: Partial<PrepOptions>) => save({ prep: { ...s().prep, ...patch } });
-  const [engines] = createResource(async () => {
+  const [engines, { refetch: refreshEngines }] = createResource(async () => {
     await refreshNativeEngines();
     return visibleEngines();
   });
   const hiddenDesktop = () => engineEntries().some((e) => !e.available() && e.info.runtime !== 'renderer');
   const [runtime] = createResource(() => props.load());
   const ctl = () => runtime()?.ctl;
+  const native = window.tesseraNative?.readAloud;
+  const [lab, { mutate: setLab }] = createResource(!!native?.voiceLab, async () => {
+    try {
+      return await native?.voiceLab?.();
+    } catch (err) {
+      app.ui.notice(`Could not check the voice lab folder. ${String(err)}`, { kind: 'error' });
+    }
+  });
+  const [changingFolder, setChangingFolder] = createSignal(false);
+  const changeFolder = async (change: () => Promise<NativeVoiceLabStatus>) => {
+    setChangingFolder(true);
+    try {
+      setLab(await change());
+      await refreshEngines();
+    } catch (err) {
+      app.ui.notice(`Could not change the voice lab folder. ${String(err)}`, { kind: 'error' });
+    } finally {
+      setChangingFolder(false);
+    }
+  };
   const [voices] = createResource(
-    () => s().engine,
-    async (id) => {
-      const entry = visibleEngines().find((e) => e.info.id === id);
+    () => [engines(), s().engine] as const,
+    async ([entries, id]) => {
+      const entry = entries?.find((e) => e.info.id === id);
       if (!entry) return [];
-      if (id === 'system' || entry.info.voices.length === 0) {
+      if (entry.info.id === 'system' || entry.info.voices.length === 0) {
         const engine = await entry.create();
         return engine.voices();
       }
       return entry.info.voices;
     },
   );
-  const currentInfo = () => visibleEngines().find((e) => e.info.id === s().engine)?.info;
+  const currentInfo = () => engines()?.find((e) => e.info.id === s().engine)?.info;
   const normalizeOn = () => s().normalize[s().engine] ?? currentInfo()?.normalize ?? true;
   const ratingCount = () => loadRatings().length;
 
-  const pickEngine = (id: string) => {
+  const pickEngine = async (id: string) => {
     save({ engine: id });
-    void ctl()?.setEngine(id);
+    const { ctl: controller } = await props.load();
+    if (s().engine !== id) return;
+    void controller.setEngine(id);
+    controller.preload(id);
+  };
+  const pickChunks = (id: string, mode: ChunkMode | '') => {
+    const chunking = { ...s().chunking };
+    if (mode) chunking[id] = mode;
+    else delete chunking[id];
+    save({ chunking });
   };
   const pickVoice = (id: string) => {
     save({ voices: { ...s().voices, [s().engine]: id } });
@@ -196,10 +230,69 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
     <div class="settings-tab ra-settings">
       <SettingHeading>Engine</SettingHeading>
       <div class="ra-engines" role="radiogroup" aria-label="Speech engine">
-        <For each={engines() ?? []}>{(e) => <EngineRow app={app} info={e.info} selected={s().engine === e.info.id} onSelect={() => pickEngine(e.info.id)} />}</For>
+        <For each={engines()?.map((e) => e.info)}>{(info) => <EngineRow app={app} info={info} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
       </div>
       <Show when={!window.tesseraNative && hiddenDesktop()}>
         <p class="setting-row-desc">More engines are available in the desktop app.</p>
+      </Show>
+      <Show when={native?.voiceLab}>
+        <section aria-label="Voice lab trial">
+          <SettingHeading>Voice lab trial</SettingHeading>
+          <p class="setting-row-desc">This trial uses the Python environment and model files in a voice lab folder on this Mac, with no downloads or text sent off the device.</p>
+          <SettingRow name="Voice lab folder" description={<span class="ra-lab-path">{lab()?.folder ?? (lab.loading ? 'Checking folder…' : 'No folder chosen')}</span>}>
+            <div class="ra-lab-actions">
+              <Show when={native?.chooseVoiceLab}>
+                <Button disabled={lab.loading || changingFolder()} onClick={() => void changeFolder(() => native!.chooseVoiceLab!())}>Choose folder</Button>
+              </Show>
+              <Show when={lab()?.folder && native?.clearVoiceLab}>
+                <Button variant="ghost" disabled={changingFolder()} onClick={() => void changeFolder(() => native!.clearVoiceLab!())}>Forget folder</Button>
+              </Show>
+            </div>
+          </SettingRow>
+          <Show when={lab()?.problems.length}>
+            <ul class="ra-lab-warnings">
+              <For each={lab()?.problems}>{(problem) => <li>{problem}</li>}</For>
+            </ul>
+          </Show>
+          <div class="ra-engines">
+            <For each={VOICE_LAB_CATALOG}>
+              {(info) => {
+                const status = () => lab()?.engines[info.id];
+                const defaultMode = CHUNK_MODES.find((mode) => mode.value === chunkModeOf(info.chunking))!.label.toLowerCase();
+                return (
+                  <div class="ra-engine ra-lab-engine" data-engine={info.id}>
+                    <div class="ra-engine-meta">
+                      <div class="ra-engine-pick">
+                        {info.name}
+                        <Show when={info.trialOnly}><span class="sg-badge">Trial only</span></Show>
+                      </div>
+                      <span>{info.maker} · {info.speed}</span>
+                      <span class="ra-engine-figures">
+                        <Show when={status()}>{(engine) => <>{formatBytes(engine().bytes)} on disk · </>}</Show>
+                        {info.license.id}
+                      </span>
+                      <span>{info.license.summary}</span>
+                      <Show when={status()?.available === false && status()?.problem}>
+                        <span class="ra-lab-problem">{status()?.problem}</span>
+                      </Show>
+                    </div>
+                    <Show when={props.developerOptions}>
+                      <label class="ra-lab-chunks">
+                        Chunks
+                        <Select<ChunkMode | ''>
+                          aria-label={`Chunks for ${info.name}`}
+                          value={s().chunking[info.id] ?? ''}
+                          options={[{ value: '', label: `Engine default (${defaultMode})` }, ...CHUNK_MODES]}
+                          onChange={(mode) => pickChunks(info.id, mode)}
+                        />
+                      </label>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </section>
       </Show>
       <SettingRow name="Voice" description="Switching voice while reading restarts the current sentence with the new voice.">
         <Select

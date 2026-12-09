@@ -163,8 +163,12 @@ test.describe('read aloud', () => {
     await run(page, 'read-aloud:export-ratings');
     await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toMatch(/^Read aloud trial \d{4}-\d{2}-\d{2}\.md$/);
     const text = await page.evaluate(() => window.__tessera!.vault.read(window.__tessera!.workspace.activeFile()!));
-    expect(text).toContain('| Test tones | Tone A | 1 | 4.0 |');
+    expect(text).toContain('### Test tones');
+    expect(text).toContain('| Tone A | 1 | 4.0 |');
+    expect(text).toMatch(/Test tones, Tone A: ★★★★☆, sentence, 1x/);
     expect(text).toContain('Clear on numbers.');
+    // The trial records the setup, never which note was being read.
+    expect(text).not.toContain('Briefing');
   });
 
   test('keyboard: the player is a toolbar with labeled buttons', async ({ app: page }) => {

@@ -18,7 +18,7 @@ export function createRuntime(app: App, contextPoint: () => { x: number; y: numb
     const ctl = new ReadAloudController(app);
     const hl = installHighlight(app, ctl);
     const [expanded, setExpanded] = createSignal(!readSettings(app).compact);
-    void refreshNativeEngines();
+    const nativeEnginesReady = refreshNativeEngines();
 
     const host = document.createElement('div');
     host.className = 'ra-host';
@@ -89,7 +89,9 @@ export function createRuntime(app: App, contextPoint: () => { x: number; y: numb
         else await app.workspace.openFile(p);
         hl.reattach();
       },
-      chooseVoice() {
+      async chooseVoice() {
+        await nativeEnginesReady;
+        ctl.preload();
         const items = visibleEngines().map((e) => ({ id: e.info.id, name: e.info.name }));
         app.ui.suggest({
           placeholder: 'Choose an engine',
@@ -99,7 +101,7 @@ export function createRuntime(app: App, contextPoint: () => { x: number; y: numb
         });
       },
       rateVoice() {
-        openRatingDialog(app, { engine: ctl.engineId(), voice: ctl.voiceId(), voiceName: ctl.voices().find((v) => v.id === ctl.voiceId())?.name ?? ctl.voiceId(), note: ctl.noteTitle() });
+        openRatingDialog(app, { engine: ctl.engineId(), voice: ctl.voiceId(), voiceName: ctl.voices().find((v) => v.id === ctl.voiceId())?.name ?? ctl.voiceId(), chunking: ctl.chunkLabel(), rate: ctl.rate() });
       },
       exportRatings() {
         return exportRatingsNote(app);

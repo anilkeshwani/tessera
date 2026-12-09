@@ -140,9 +140,31 @@
 
 .ra-player .ra-play { color: var(--ra-text-strong); }
 
+.ra-play[data-preparing] { position: relative; }
+.ra-play[data-preparing] svg { visibility: hidden; }
+.ra-play[data-preparing]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--border-width) solid var(--ra-text-faint);
+  border-top-color: var(--ra-glyph);
+  border-radius: var(--radius-pill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ra-play[data-preparing]::after { animation: ra-spin calc(4 * var(--duration)) linear infinite; }
+}
+
+@keyframes ra-spin {
+  to { transform: rotate(1turn); }
+}
+
 .ra-progress {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto auto;
   align-items: center;
   column-gap: var(--space-2);
@@ -175,7 +197,13 @@
   line-height: 16px;
 }
 
-.ra-left { text-align: right; }
+.ra-left {
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+}
 
 .ra-chip {
   height: 26px;
@@ -217,6 +245,7 @@
 @media (max-width: 720px) {
   .ra-voice, .ra-count { display: none; }
   .ra-title { max-width: 110px; }
+  .ra-left { grid-column: 1 / -1; }
 }
 
 /* Status bar item */
@@ -293,6 +322,45 @@
   gap: var(--space-2);
   font-variant-numeric: tabular-nums;
 }
+
+.ra-lab-path,
+.ra-lab-engine { overflow-wrap: anywhere; }
+
+.ra-lab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.ra-lab-engine {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.ra-lab-engine .ra-engine-pick { flex-wrap: wrap; }
+.ra-settings .sg-badge { white-space: nowrap; }
+
+.ra-lab-warnings,
+.ra-lab-problem { color: var(--text-warning); }
+
+.ra-lab-warnings {
+  margin: 0 0 var(--space-2);
+  padding-inline-start: var(--space-4);
+  font-size: var(--font-size-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.ra-lab-chunks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
+.ra-lab-chunks .select-wrap { max-width: 100%; }
+.ra-lab-chunks .select { max-width: 100%; }
 
 .ra-download p { margin: 0 0 var(--space-3); color: var(--text-muted); }
 .ra-files { width: 100%; border-collapse: collapse; margin-bottom: var(--space-3); font-size: var(--font-size-ui-small); }
