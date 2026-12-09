@@ -196,7 +196,7 @@ function cut(line: string, from: number, to: number, bodyFrom: number, bodyTo: n
 }
 
 export interface WriteOptions {
-  /** Convention for fields the line does not have yet. Existing fields keep theirs. */
+  /** Convention for fields the line does not have yet, unless all its fields share another one. Existing fields keep theirs. */
   format?: FieldFormat;
 }
 
@@ -221,7 +221,9 @@ export function setField(line: string, key: FieldKey, value: string | null, opts
     return out.slice(0, t.vFrom) + value + out.slice(t.vTo);
   }
   if (value === null) return line;
-  const format = opts.format ?? 'emoji';
+  // A line written in one convention stays in it, whatever the setting says.
+  const styles = new Set(p.tokens.map((t) => t.format).filter((f) => f !== 'reminder'));
+  const format = styles.size === 1 ? ([...styles][0] as FieldFormat) : opts.format ?? 'emoji';
   const token = format === 'dataview' ? dataviewToken(key, value) : emojiToken(key, value);
   let at = p.bodyTo;
   if (key === 'reminder' && format === 'emoji') {

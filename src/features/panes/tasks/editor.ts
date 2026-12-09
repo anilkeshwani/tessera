@@ -203,6 +203,8 @@ interface SuggestState {
 const moveSel = StateEffect.define<number>();
 const dismiss = StateEffect.define<number>();
 
+const COMPLETIONS = ['today', 'tomorrow', 'tonight', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'next week', 'next month', 'weekend', 'end of month', 'in 3 days', 'in 2 weeks'];
+
 function suggestions(phrase: string, settings: TaskSettings, today: number): Suggestion[] {
   const fmt = { format: settings.format };
   const p = phrase.trim().toLowerCase();
@@ -233,6 +235,16 @@ function suggestions(phrase: string, settings: TaskSettings, today: number): Sug
   }
   const prio = (PRIORITIES as readonly string[]).find((x) => x !== 'none' && x.startsWith(p)) ?? (p === 'urgent' || p === '!' ? 'highest' : undefined);
   const w = parseWhen(p, today);
+  if (!w) {
+    // Half-typed words complete to the phrases they start.
+    for (const c of COMPLETIONS) {
+      if (out.length >= 4 || c === p || !c.startsWith(p)) continue;
+      const d = parseWhen(c, today);
+      if (!d) continue;
+      const long = dayLabel(d.day, today, true);
+      out.push(day('due', d.day, long.toLowerCase() === c ? long : `${c[0].toUpperCase()}${c.slice(1)}, ${long}`, d.time));
+    }
+  }
   if (w) {
     const label = dayLabel(w.day, today, true);
     out.push(day('due', w.day, label, w.time));
