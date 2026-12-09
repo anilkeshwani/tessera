@@ -15,14 +15,18 @@ export interface HelperSpec {
 
 interface HelperOptions extends HostOptions {
   denyNetwork?: boolean;
+  /** A stricter sandbox profile than the default; it must deny networking too. */
+  sandboxProfile?: string;
 }
+
+export const DENY_NETWORK_PROFILE = '(version 1)(allow default)(deny network*)';
 
 const SANDBOX = '/usr/bin/sandbox-exec';
 
-export function sandboxedCommand(command: string, args: string[], platform = process.platform): { command: string; args: string[] } {
+export function sandboxedCommand(command: string, args: string[], platform = process.platform, profile = DENY_NETWORK_PROFILE): { command: string; args: string[] } {
   if (platform === 'darwin' && existsSync(SANDBOX)) {
     // Apple deprecated sandbox-exec but still ships it. The profile blocks all sockets, including TCP.
-    return { command: SANDBOX, args: ['-p', '(version 1)(allow default)(deny network*)', command, ...args] };
+    return { command: SANDBOX, args: ['-p', profile, command, ...args] };
   }
   return { command, args };
 }
@@ -36,13 +40,16 @@ function childEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
 }
 
 export class HelperHost extends ReadAloudHost {
+  /** Process id of the running helper, for leak checks in tests and scripts. */
+  pid?: number;
+
   constructor(private readonly spec: HelperSpec, private readonly options: HelperOptions = {}) {
     super(options, spec.engineId);
   }
 
   protected connect(events: TransportEvents) {
     const { command, args, env, cwd } = this.spec;
-    const launch = this.options.denyNetwork === false ? { command, args } : sandboxedCommand(command, args);
+    const launch = this.options.denyNetwork === false ? { command, args } : sandboxedCommand(command, args, process.platform, this.options.sandboxProfile);
     const child = spawn(launch.command, launch.args, {
       cwd, env: childEnv(env), stdio: ['pipe', 'pipe', 'pipe'], shell: false, windowsHide: true,
     });
@@ -87,6 +94,7 @@ export class HelperHost extends ReadAloudHost {
       if (line) log?.(line.replace(/\r$/, ''));
     });
 
+    this.pid = child.pid;
     return {
       send: (header: Frame['header']) => { child.stdin.write(encodeFrame({ header })); },
       kill: () => { child.kill('SIGKILL'); },

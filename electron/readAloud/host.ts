@@ -9,6 +9,8 @@ export interface SynthHandle {
 export interface HostOptions {
   startTimeoutMs?: number;
   log?: (line: string) => void;
+  /** Receives the `loaded` and `done` headers, which may carry timing and memory figures. */
+  info?: (header: Record<string, unknown>) => void;
 }
 
 interface Ready {
@@ -175,7 +177,7 @@ export abstract class ReadAloudHost {
     return loading;
   }
 
-  synthesize(id: string, text: string, voice: string, context?: { before?: string; after?: string }): SynthHandle {
+  synthesize(id: string, text: string, voice: string, context?: { before?: string; after?: string }, attempt = 0): SynthHandle {
     const session = this.session;
     if (!session?.started || this.stopping) throw new Error('Read aloud helper is stopped');
     if (session.requests.has(id)) throw new Error(`Synthesis is already active for id ${id}`);
@@ -186,7 +188,7 @@ export abstract class ReadAloudHost {
         this.send(session, { t: 'cancel', id });
       }
     };
-    this.send(session, { t: 'synth', id, text, voice, context });
+    this.send(session, attempt > 0 ? { t: 'synth', id, text, voice, context, attempt } : { t: 'synth', id, text, voice, context });
     return { events: request.events(cancel), cancel };
   }
 
@@ -274,6 +276,7 @@ export abstract class ReadAloudHost {
     if (!session.started) throw new Error('Read aloud helper sent a message before ready');
     if (t === 'loaded') {
       if (!session.load) throw new Error('Unexpected read aloud loaded message');
+      this.opts.info?.(value);
       session.load.resolve();
       session.load = undefined;
       return;
@@ -293,6 +296,12 @@ export abstract class ReadAloudHost {
         request?.push({ type: 'words', words: value.words });
         break;
       case 'done':
+        this.opts.info?.(value);
+        request?.finish();
+        session.requests.delete(id);
+        break;
+      case 'cancelled':
+        // Terminal for a cancelled id; nothing more arrives for it.
         request?.finish();
         session.requests.delete(id);
         break;

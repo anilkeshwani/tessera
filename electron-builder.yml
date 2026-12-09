@@ -14,6 +14,8 @@ asar: true
 # The remote vault server is hashed and uploaded over SSH, so it must stay a plain file on disk.
 asarUnpack:
   - dist-electron/tessera-server.mjs
+  # Python runs the voice lab helper from disk.
+  - dist-electron/voice-lab/**
 npmRebuild: false
 electronLanguages: [en, en_US]
 protocols:

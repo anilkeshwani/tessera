@@ -794,6 +794,12 @@ void app.whenReady().then(async () => {
     }),
     userData,
     hosts: testHelperHosts(process.env, app.isPackaged, process.execPath, (line) => console.log(`[read-aloud] ${line}`)),
+    log: (line) => console.log(`[read-aloud] ${line}`),
+    // The voice lab trial runs a Python helper, which cannot read from inside app.asar.
+    voiceLab: process.platform === 'darwin' ? {
+      helperDir: path.join(app.getAppPath(), 'dist-electron', 'voice-lab').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      chooseFolder: (wc) => chooseFolder(BrowserWindow.fromWebContents(wc), { title: 'Choose the voice lab folder', buttonLabel: 'Use this folder', properties: ['openDirectory'] }),
+    } : undefined,
   });
   registerGitIpc({
     handle,

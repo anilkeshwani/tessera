@@ -5,6 +5,7 @@ import type { SynthEvent } from '../../src/features/readAloud/engines/types';
 import { ModelDownloads } from './downloads';
 import { HelperHost } from './helperHost';
 import type { ReadAloudHost, SynthHandle } from './host';
+import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_ENGINES, VoiceLabStore, type VoiceLabStatus } from './voiceLab';
 
 /**
  * Read aloud in the main process: model downloads and engines that run here or in a helper process.
@@ -27,7 +28,17 @@ export interface ReadAloudIpcDeps {
   /** Extra hosts by engine id, for tests and later adapters. */
   hosts?: Record<string, HostFactory>;
   log?: (line: string) => void;
+  /** The voice lab trial (desktop only): where the helper code lives and how to ask for a folder. */
+  voiceLab?: {
+    helperDir: string;
+    chooseFolder(sender: WebContents): Promise<string | null>;
+  };
 }
+
+/** Shown in the player when a helper dies; the next request starts it again. */
+export const ENGINE_STOPPED = 'Voice engine stopped; restarting';
+const CRASH_WINDOW_MS = 120_000;
+const MAX_CRASHES = 4;
 
 export function testHelperHosts(env: NodeJS.ProcessEnv, packaged: boolean, execPath: string, log?: (line: string) => void): Record<string, HostFactory> {
   const script = env[TEST_HELPER_ENV];
@@ -55,9 +66,18 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     root: path.join(deps.userData, 'read-aloud', 'models'),
     files: (id) => catalogEntry(id)?.files,
   });
+  const labStore = new VoiceLabStore(path.join(deps.userData, 'read-aloud', 'voice-lab.json'));
+  let labCache: { at: number; status: Promise<VoiceLabStatus> } | null = null;
+  const labStatus = (fresh = false): Promise<VoiceLabStatus> => {
+    if (!deps.voiceLab) return inspectVoiceLab(null);
+    if (fresh || !labCache || Date.now() - labCache.at > 10_000) labCache = { at: Date.now(), status: labStore.folder().then(inspectVoiceLab) };
+    return labCache.status;
+  };
   const aborts = new Map<string, AbortController>();
-  let current: { id: string; host: ReadAloudHost; ready: Promise<{ sampleRate: number; voices: unknown[] }> } | null = null;
+  type Current = { id: string; host: ReadAloudHost; ready: Promise<{ sampleRate: number; voices: unknown[] }>; started: boolean; dispose?: () => void };
+  let current: Current | null = null;
   const requests = new Map<string, SynthHandle>();
+  const crashes = new Map<string, number[]>();
   const menuOn = new Set<number>();
   const menuTarget = new Map<number, { at: number; text: boolean }>();
 
@@ -66,10 +86,71 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     current = null;
     for (const h of requests.values()) h.cancel();
     requests.clear();
-    if (c) await c.host.stop().catch(() => {});
+    if (c) {
+      await c.host.stop().catch(() => {});
+      c.dispose?.();
+    }
   };
 
-  deps.handle('read-aloud:engines', () => Object.keys(hosts).filter((id) => !!catalogEntry(id)));
+  /** Builds the host for an engine: a test or built-in factory, or a voice lab helper. */
+  const makeHost = async (eid: string): Promise<{ host: ReadAloudHost; modelDir: string; dispose?: () => void }> => {
+    const make = hosts[eid];
+    if (make) {
+      const info = catalogEntry(eid)!;
+      const dir = info.files.length ? downloads.dir(eid) : '';
+      if (info.files.length && !(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
+      return { host: make(dir), modelDir: dir };
+    }
+    if (deps.voiceLab && VOICE_LAB_ENGINES[eid]) {
+      const status = await labStatus(true);
+      const engine = status.engines[eid];
+      if (!status.folder || !engine?.available) throw new Error(engine?.problem ?? 'Choose the voice lab folder in Settings > Read aloud');
+      return createVoiceLabHost(status.folder, eid, {
+        helperDir: deps.voiceLab.helperDir,
+        log: deps.log,
+        info: (h) => {
+          if (h.t === 'loaded') deps.log?.(`${eid} loaded in ${h.loadSeconds} s, MLX ${h.mlxActiveGb} GB, network attempts ${h.netAttempts}`);
+          else if (typeof h.netAttempts === 'number' && h.netAttempts > 0) deps.log?.(`${eid} network attempts ${h.netAttempts}`);
+        },
+      });
+    }
+    throw new Error('This engine cannot run here');
+  };
+
+  /** Waits before starting an engine that crashed recently, longer each time, and gives up after a few. */
+  const backoff = async (eid: string) => {
+    const now = Date.now();
+    const recent = (crashes.get(eid) ?? []).filter((t) => now - t < CRASH_WINDOW_MS);
+    crashes.set(eid, recent);
+    if (recent.length > MAX_CRASHES) throw new Error('The voice engine keeps stopping. Choose another engine or restart the app.');
+    if (recent.length) await new Promise((r) => setTimeout(r, Math.min(8000, 500 * 2 ** (recent.length - 1))));
+  };
+
+  deps.handle('read-aloud:engines', async () => {
+    const lab = await labStatus();
+    const labIds = Object.entries(lab.engines).filter(([, e]) => e.available).map(([id]) => id);
+    return [...Object.keys(hosts), ...labIds].filter((id) => !!catalogEntry(id));
+  });
+
+  deps.handle('read-aloud:voice-lab', () => labStatus(true));
+
+  deps.handle('read-aloud:voice-lab-choose', async (e) => {
+    if (!deps.voiceLab) throw new Error('The voice lab needs the desktop app');
+    const folder = await deps.voiceLab.chooseFolder(e.sender);
+    if (!folder) return labStatus();
+    const status = await inspectVoiceLab(folder);
+    // Keep an unusable choice too, so settings can say what is wrong with it.
+    await labStore.setFolder(folder);
+    if (current && VOICE_LAB_ENGINES[current.id]) await stopCurrent();
+    labCache = { at: Date.now(), status: Promise.resolve(status) };
+    return status;
+  });
+
+  deps.handle('read-aloud:voice-lab-clear', async () => {
+    if (current && VOICE_LAB_ENGINES[current.id]) await stopCurrent();
+    await labStore.setFolder(null);
+    return labStatus(true);
+  });
 
   deps.handle('read-aloud:files', (_e, id: unknown) => downloads.status(engineId(id)));
 
@@ -99,39 +180,50 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     await downloads.remove(eid);
   });
 
-  deps.handle('read-aloud:load', async (_e, id: unknown) => {
+  deps.handle('read-aloud:load', async (e, id: unknown, voice: unknown) => {
     const eid = engineId(id);
-    const make = hosts[eid];
-    if (!make) throw new Error('This engine cannot run here');
-    if (current?.id === eid) return current.ready;
+    if (current?.id === eid && (!current.started || current.host.running)) return current.ready;
+    const crashed = current?.id === eid;
     // One engine holds memory at a time.
     await stopCurrent();
-    const info = catalogEntry(eid)!;
-    const dir = info.files.length ? downloads.dir(eid) : '';
-    if (info.files.length && !(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
-    const host = make(dir);
+    if (crashed) {
+      crashes.set(eid, [...(crashes.get(eid) ?? []), Date.now()]);
+      await backoff(eid);
+    }
+    const made = await makeHost(eid);
+    const { host } = made;
+    const v = typeof voice === 'string' && voice.length <= 200 ? voice : undefined;
     const ready = (async () => {
       const r = await host.start();
-      await host.load(dir);
+      await host.load(made.modelDir, v);
       return r;
     })();
-    current = { id: eid, host, ready };
+    const entry: Current = { id: eid, host, ready, started: false, dispose: made.dispose };
+    void ready.then(() => { entry.started = true; }, () => {});
+    current = entry;
+    // Closing the window that reads releases the engine, so no helper outlives its reader.
+    e.sender.once('destroyed', () => {
+      if (current === entry) void stopCurrent();
+    });
     try {
       return await ready;
     } catch (err) {
-      if (current?.host === host) await stopCurrent();
+      if (current === entry) await stopCurrent();
       throw err;
     }
   });
 
   deps.handle('read-aloud:unload', () => stopCurrent());
 
-  deps.handle('read-aloud:synthesize', (e, rid: unknown, id: unknown, body: unknown, voice: unknown, context: unknown) => {
+  deps.handle('read-aloud:synthesize', (e, rid: unknown, id: unknown, body: unknown, voice: unknown, context: unknown, attempt: unknown) => {
     const requestId = text(rid, 'request id', 100);
     const eid = engineId(id);
-    if (current?.id !== eid || !current.host.running) throw new Error('The engine is not loaded');
+    if (current?.id !== eid) throw new Error('The engine is not loaded');
+    if (!current.host.running) throw new Error(ENGINE_STOPPED);
+    const host = current.host;
     const ctx = context && typeof context === 'object' ? (context as { before?: unknown; after?: unknown }) : undefined;
-    const handle = current.host.synthesize(requestId, text(body, 'text'), text(voice, 'voice', 200), ctx ? { before: typeof ctx.before === 'string' ? ctx.before.slice(0, 2000) : undefined, after: typeof ctx.after === 'string' ? ctx.after.slice(0, 2000) : undefined } : undefined);
+    const tries = attempt === 1 ? 1 : 0;
+    const handle = host.synthesize(requestId, text(body, 'text'), text(voice, 'voice', 200), ctx ? { before: typeof ctx.before === 'string' ? ctx.before.slice(0, 2000) : undefined, after: typeof ctx.after === 'string' ? ctx.after.slice(0, 2000) : undefined } : undefined, tries);
     requests.set(requestId, handle);
     const send = (ev: SynthEvent | { type: 'done' } | { type: 'error'; message: string }) => {
       if (!e.sender.isDestroyed()) e.sender.send('tessera:read-aloud-event', requestId, ev);
@@ -141,7 +233,9 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
         for await (const ev of handle.events) send(ev);
         send({ type: 'done' });
       } catch (err) {
-        send({ type: 'error', message: (err as Error).message });
+        // The helper died under this request: report it in plain words; the next load restarts it.
+        const died = current?.host === host && !host.running;
+        send({ type: 'error', message: died ? ENGINE_STOPPED : (err as Error).message });
       } finally {
         requests.delete(requestId);
       }

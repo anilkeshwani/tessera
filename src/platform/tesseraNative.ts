@@ -202,6 +202,13 @@ export type NativeReadAloudEvent =
   | { type: 'done' }
   | { type: 'error'; message: string };
 
+export interface NativeVoiceLabStatus {
+  folder: string | null;
+  valid: boolean;
+  problems: string[];
+  engines: Record<string, { available: boolean; bytes: number; problem?: string }>;
+}
+
 export interface NativeReadAloud {
   /** Ids of the catalog engines this app can run in the main process or a helper. */
   engines(): Promise<string[]>;
@@ -213,11 +220,16 @@ export interface NativeReadAloud {
   /** The bytes of one downloaded, checksum-verified file of the engine, by its declared name. */
   modelFile(engineId: string, name: string): Promise<ArrayBuffer>;
   onProgress(cb: (p: NativeReadAloudProgress) => void): () => void;
-  /** Starts the engine, stopping any other one first. */
-  load(engineId: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[] }>;
+  /** Starts the engine, stopping any other one first. `voice` lets a helper warm up with the voice that will read. */
+  load(engineId: string, voice?: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[] }>;
   unload(): Promise<void>;
   /** Starts a request; its events arrive through `onEvent` under `requestId`. */
-  synthesize(requestId: string, engineId: string, text: string, voice: string, context?: { before?: string; after?: string }): Promise<void>;
+  synthesize(requestId: string, engineId: string, text: string, voice: string, context?: { before?: string; after?: string }, attempt?: number): Promise<void>;
+  /** The voice lab trial folder and which of its engines can run (desktop only). */
+  voiceLab?(): Promise<NativeVoiceLabStatus>;
+  /** Opens the native folder picker for the voice lab folder and returns the new status. */
+  chooseVoiceLab?(): Promise<NativeVoiceLabStatus>;
+  clearVoiceLab?(): Promise<NativeVoiceLabStatus>;
   cancel(requestId: string): void;
   onEvent(cb: (requestId: string, ev: NativeReadAloudEvent) => void): () => void;
   /** Adds "Read aloud" entries to the native context menu of note text in this window. */

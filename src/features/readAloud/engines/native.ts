@@ -9,11 +9,12 @@ let seq = 0;
  */
 export function createNativeEngine(info: EngineInfo, native: NativeReadAloud): PcmEngine {
   let voices: VoiceInfo[] = info.voices;
+  let voice: string | undefined;
   return {
     kind: 'pcm',
     info,
     async load() {
-      const r = await native.load(info.id);
+      const r = await native.load(info.id, voice);
       if (r.voices.length) voices = r.voices;
     },
     async unload() {
@@ -37,7 +38,8 @@ export function createNativeEngine(info: EngineInfo, native: NativeReadAloud): P
       };
       req.signal.addEventListener('abort', onAbort);
       try {
-        await native.synthesize(id, info.id, req.text, req.voice, req.context);
+        voice = req.voice;
+        await native.synthesize(id, info.id, req.text, req.voice, req.context, req.attempt);
         while (!req.signal.aborted) {
           const ev = queue.shift();
           if (!ev) {

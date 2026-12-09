@@ -1,5 +1,6 @@
 import { TEST_ENGINE_INFO } from './testEngine';
 import type { EngineInfo } from './types';
+import { VOICE_LAB_CATALOG } from './voiceLabCatalog';
 import { SYSTEM_ENGINE_INFO } from './webSpeech';
 
 /** The fake helper process of the Electron tests; the main process offers it only under test. */
@@ -25,7 +26,7 @@ const TEST_HELPER_INFO: EngineInfo = {
  * engine, append its `EngineInfo` and register its code in `registry.ts` (renderer engines) or
  * the `hosts` table of `electron/readAloud/ipc.ts` (main and helper engines). See docs/READ_ALOUD.md.
  */
-export const ENGINE_CATALOG: EngineInfo[] = [SYSTEM_ENGINE_INFO, TEST_ENGINE_INFO, TEST_HELPER_INFO];
+export const ENGINE_CATALOG: EngineInfo[] = [SYSTEM_ENGINE_INFO, ...VOICE_LAB_CATALOG, TEST_ENGINE_INFO, TEST_HELPER_INFO];
 
 export function catalogEntry(id: string): EngineInfo | undefined {
   return ENGINE_CATALOG.find((e) => e.id === id);

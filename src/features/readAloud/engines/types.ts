@@ -10,7 +10,9 @@
 export type EngineRuntime = 'renderer' | 'main' | 'helper';
 
 /** How the player cuts the note into requests. Some models lose prosody on single sentences; others fail on long input. */
-export type ChunkPolicy = { kind: 'sentence' } | { kind: 'paragraph'; maxChars: number } | { kind: 'chars'; maxChars: number };
+export type ChunkPolicy =
+  | { kind: 'sentence' }
+  | { kind: 'paragraph' | 'chars'; maxChars: number; maxUnits?: number; shortFirst?: boolean };
 
 export interface VoiceInfo {
   /** Stable within the engine; stored in settings. */
@@ -67,6 +69,16 @@ export interface EngineInfo {
   sampleRate?: number;
   /** For tests only: hidden from settings and pickers. */
   hidden?: boolean;
+  /** Who made the model. */
+  maker?: string;
+  /** Speed on the reference Mac, as one phrase for the settings list. */
+  speed?: string;
+  /** Seconds of audio made per second of synthesis; playback faster than this can outrun the engine. */
+  realTimeFactor?: number;
+  /** The license does not allow commercial use, so the engine is offered for a personal trial only. */
+  trialOnly?: boolean;
+  /** Runs from the voice lab folder chosen in settings (desktop app only). */
+  voiceLab?: boolean;
 }
 
 export interface SynthRequest {
@@ -77,6 +89,8 @@ export interface SynthRequest {
   context?: { before?: string; after?: string };
   /** Aborted when the chunk is no longer wanted (stop, skip, edit, engine switch). */
   signal: AbortSignal;
+  /** 0 for the first try; 1 when the player retries a chunk whose audio ran far too long. */
+  attempt?: number;
 }
 
 /** A spoken word, by character range in `SynthRequest.text` and time in seconds from the chunk start. */
