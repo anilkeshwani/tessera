@@ -21,7 +21,7 @@ export class ReminderService {
   private entriesCache: { version: number; key: string; list: ReminderEntry[] } | null = null;
   private disposed = false;
   /** Notification ids are short hashes; the desktop shell limits their length. */
-  private ids = new Map<string, string>();
+  private ids = new Map<string, ReminderEntry>();
   readonly missed: Accessor<ReminderEntry[]>;
   private setMissed: (v: ReminderEntry[]) => void;
   /** For tests: the clock. */
@@ -74,7 +74,7 @@ export class ReminderService {
   /** Reminder times of every open task, rebuilt only when the index or the settings change. */
   entries(): ReminderEntry[] {
     const s = taskSettings(this.app);
-    const v = this.index.version();
+    const v = this.index.changes;
     const settingsKey = `${s.defaultTime}|${s.remindAllDue}`;
     if (this.entriesCache?.version === v && this.entriesCache.key === settingsKey) return this.entriesCache.list;
     const opts = { defaultTime: defaultMinutes(s), allDue: s.remindAllDue };
@@ -114,18 +114,20 @@ export class ReminderService {
     const label = t?.due !== undefined ? dayLabel(t.due, todayDay(), true) : '';
     const due = label ? `Due ${/^(Today|Tomorrow|Yesterday)$/.test(label) ? label.toLowerCase() : label}` : `At ${formatClock(new Date(e.at).getHours() * 60 + new Date(e.at).getMinutes())}`;
     const ok = await notifierFor(this.app).show({
-      id: this.idOf(e.key), title: (e.text || 'Task reminder').slice(0, 200), body: `${due} · ${name}`,
+      id: this.idOf(e), title: (e.text || 'Task reminder').slice(0, 200), body: `${due} · ${name}`,
       actions: [{ id: 'done', label: 'Done' }, { id: 'snooze', label: 'Snooze 10 min' }],
     });
     // Without system notifications the reminder still shows, inside the app.
     if (!ok) this.app.ui.notice(`Reminder: ${e.text} (${name})`, { timeout: 15_000 });
   }
 
-  private idOf(key: string): string {
+  private idOf(e: ReminderEntry): string {
+    const key = e.key;
     let h = 2166136261;
     for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
     const id = `tessera-reminder-${(h >>> 0).toString(36)}`;
-    this.ids.set(id, key);
+    this.ids.set(id, e);
+    if (this.ids.size > 200) this.ids.delete(this.ids.keys().next().value!);
     return id;
   }
 
@@ -136,8 +138,7 @@ export class ReminderService {
   }
 
   private onAction(id: string, action?: string): void {
-    const key = this.ids.get(id);
-    const e = key && [...this.entries(), ...this.record.snoozed, ...this.record.missed].find((x) => x.key === key);
+    const e = this.ids.get(id);
     if (!e) return;
     if (action === 'done') void this.done(e);
     else if (action === 'snooze') this.snooze(e, 10 * 60_000);

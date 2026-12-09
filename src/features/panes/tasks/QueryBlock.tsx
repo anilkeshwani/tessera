@@ -48,7 +48,10 @@ export function QueryBlock(props: { app: App; index: TaskIndex; source: string; 
     openDatePopover({
       anchor: el, today: today(), day: t.due, repeat: t.recurrence,
       time: rem ? parseClock(rem.length > 10 ? rem.slice(11) : rem) ?? undefined : undefined,
-      onApply: (c) => void editTasks(app, index, [t], (l) => applyDateChoice(l, c, taskSettings(app).format)),
+      onApply: (c) => {
+        void editTasks(app, index, [t], (l) => applyDateChoice(l, c, taskSettings(app).format));
+        if (c.time != null) void import('./reminders/permission').then((m) => m.ensurePermission(app));
+      },
     });
   };
   return (

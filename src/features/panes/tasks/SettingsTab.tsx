@@ -2,7 +2,7 @@ import { createMemo, createSignal, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { Button, Select, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
 import { setTaskSettings, taskSettings } from './settings';
-import { notifierFor } from './reminders/permission';
+import { ensurePermission, notifierFor } from './reminders/permission';
 
 export function TaskSettingsTab(props: { app: App }) {
   const app = props.app;
@@ -45,7 +45,7 @@ export function TaskSettingsTab(props: { app: App }) {
         <input type="time" class="tk-settings-time" aria-label="Default reminder time" value={s().defaultTime} onChange={(e) => setTaskSettings(app, { defaultTime: e.currentTarget.value || '09:00' })} />
       </SettingRow>
       <SettingRow name="Remind about every due task" description="Also remind at the default time on the day each open task is due, without a reminder field.">
-        <Toggle value={s().remindAllDue} label="Remind about every due task" onChange={(v) => setTaskSettings(app, { remindAllDue: v })} />
+        <Toggle value={s().remindAllDue} label="Remind about every due task" onChange={(v) => { setTaskSettings(app, { remindAllDue: v }); if (v) void ensurePermission(app).then(() => setPerm(notifier.state())); }} />
       </SettingRow>
       <Show when={notifier.kind !== 'none'}>
         <SettingRow name="Test notification" description="Shows a sample reminder now.">

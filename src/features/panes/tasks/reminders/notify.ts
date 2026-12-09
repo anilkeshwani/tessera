@@ -52,7 +52,7 @@ export function createNotifier(): Notifier {
       if (Notification.permission !== 'granted') return false;
       try {
         shown.get(n.id)?.close();
-        const note = new Notification(n.title, { body: n.body, tag: n.id, icon: '/icons/pwa-192.png' });
+        const note = new Notification(n.title, { body: n.body, tag: n.id });
         note.onclick = () => {
           window.focus();
           note.close();

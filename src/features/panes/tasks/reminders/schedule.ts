@@ -47,23 +47,29 @@ export interface CheckResult {
 }
 
 /**
- * Reminders due in (lastCheck, now]: recent ones fire, older ones go to the inbox. The first run on
+ * Reminders due in (lastCheck, now], widened to the last FRESH_MS: recent ones fire, older ones go
+ * to the inbox. The first run on
  * a vault only records the time, so opening an existing vault does not file every past reminder.
  * When the clock moved backward, the window restarts at `now`.
  */
-export function check(entries: Iterable<ReminderEntry>, rec: ReminderRecord, now: number): CheckResult {
+export function check(entries: readonly ReminderEntry[], rec: ReminderRecord, now: number): CheckResult {
   const all = [...entries, ...rec.snoozed];
   const fire: ReminderEntry[] = [];
   const missed: ReminderEntry[] = [];
   const record: ReminderRecord = { ...rec, fired: rec.fired.slice(), missed: rec.missed.slice(), snoozed: rec.snoozed.filter((s) => s.at > now) };
+  const seen = new Set(rec.fired);
+  const take = (e: ReminderEntry) => {
+    seen.add(e.key);
+    (now - e.at <= FRESH_MS ? fire : missed).push(e);
+  };
   if (rec.lastCheck !== null && rec.lastCheck <= now) {
-    const seen = new Set(rec.fired);
-    for (const e of all) {
-      if (e.at <= rec.lastCheck || e.at > now || seen.has(e.key)) continue;
-      seen.add(e.key);
-      (now - e.at <= FRESH_MS ? fire : missed).push(e);
-    }
+    // Fresh reminders are looked at again, so one indexed a moment late (a synced note, a slow
+    // first index) still fires; the fired list keeps each from showing twice.
+    const from = Math.min(rec.lastCheck, now - FRESH_MS);
+    for (const e of entries) if (e.at > from && e.at <= now && !seen.has(e.key)) take(e);
   }
+  // A snooze the user asked for is never dropped, whatever happened to the clock or the record.
+  for (const e of rec.snoozed) if (e.at <= now && !seen.has(e.key)) take(e);
   for (const e of [...fire, ...missed]) record.fired.push(e.key);
   if (record.fired.length > KEEP_FIRED) record.fired.splice(0, record.fired.length - KEEP_FIRED);
   record.missed.push(...missed);

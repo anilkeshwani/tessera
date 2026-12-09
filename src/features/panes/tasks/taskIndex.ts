@@ -32,6 +32,8 @@ export class TaskIndex {
   readonly version: Accessor<number>;
   private setVersion: (fn: (v: number) => number) => void;
   readonly ready: Promise<void>;
+  /** Counts every change at once, unlike `version`, which is debounced for views. */
+  changes = 0;
   /** Milliseconds the first full build took, for diagnostics and the performance record. */
   buildMs = 0;
 
@@ -87,6 +89,7 @@ export class TaskIndex {
   }
 
   private bump(now = false): void {
+    this.changes++;
     this.flat = null;
     this.openIds = null;
     clearTimeout(this.timer);
