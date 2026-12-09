@@ -254,9 +254,9 @@ export function Inspector(props: { app: App; session: DiagramSession; onClose: (
             <div class="dg-row">
               <Segmented
                 label="Line pattern"
-                value={style().dashed === '1' ? 'dashed' : 'solid'}
-                options={[['solid', 'solid'], ['dashed', 'dashed']]}
-                onPick={(v) => apply({ dashed: v === 'dashed' ? '1' : null })}
+                value={style().dashed === '1' ? (style().dashPattern === '1 2' ? 'dotted' : 'dashed') : 'solid'}
+                options={[['solid', 'solid'], ['dashed', 'dashed'], ['dotted', 'dotted']]}
+                onPick={(v) => apply(v === 'solid' ? { dashed: null, dashPattern: null } : { dashed: '1', dashPattern: v === 'dotted' ? '1 2' : null })}
               />
               <NumberField label="Width" value={style().strokeWidth ?? '1'} min={0.5} max={20} step={0.5} onChange={(v) => apply({ strokeWidth: v })} />
             </div>
@@ -510,7 +510,7 @@ const JUMP_STYLES: [string, string][] = [
 const ELBOW_DIRECTIONS: [string, string][] = [['vertical', 'Horizontal elbow'], ['', 'Vertical elbow']];
 const ROUTING_DEFAULTS: Patch = { noEdgeStyle: null, libavoidRouting: null };
 const ROUTES: Record<string, Patch> = {
-  straight: { ...ROUTING_DEFAULTS, edgeStyle: null },
+  straight: { ...ROUTING_DEFAULTS, edgeStyle: null, curved: null },
   orthogonal: { ...ROUTING_DEFAULTS, edgeStyle: 'orthogonalEdgeStyle', curved: null },
   elbow: { ...ROUTING_DEFAULTS, edgeStyle: 'elbowEdgeStyle', elbow: 'vertical', curved: null },
   curved: { ...ROUTING_DEFAULTS, edgeStyle: 'orthogonalEdgeStyle', curved: '1' },

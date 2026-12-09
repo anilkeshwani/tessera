@@ -43,6 +43,8 @@ export function loadExtensions(ui: any, which: Extension): Promise<void> {
   }).finally(() => {
     if (which === 'core') ui.loadingExtensions = false;
   });
+  // A failed load can be tried again by the next command.
+  load.catch(() => loads.delete(which));
   loads.set(which, load);
   return load;
 }

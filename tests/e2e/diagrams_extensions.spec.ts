@@ -128,7 +128,10 @@ test.describe('diagram extensions', () => {
     await seed(page, { 'Ext.drawio': FILE.replace('value="B"', 'value="&lt;b&gt;A&lt;/b&gt; plus A"') });
     await page.evaluate(() => window.__tessera!.workspace.openFile('Ext.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    expect(await call(page, 'find', 'A', {})).toMatchObject({ total: 2 });
     expect(await call(page, 'replace', 'A', 'Z', { all: true })).toEqual({ replaced: 3 });
+    // Find forgets matches that the replace used up.
+    expect(await call(page, 'find', 'A', {})).toMatchObject({ total: 0 });
     const xml = (await call(page, 'getXml')) as string;
     expect(xml).toContain('value="Z"');
     expect(xml).toContain('&lt;b&gt;Z&lt;/b&gt; plus Z');

@@ -2,7 +2,6 @@ import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMo
 import type { App } from '@/core/app';
 import { buildHunkPatch, buildLinesPatch, parsePatch } from '@/core/git/patch';
 import type { DiffLine, FileDiff } from '@/core/git/patchTypes';
-import type { DiagramDoc } from '@/features/diagrams/model/reader';
 import type { Leaf } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';
@@ -599,9 +598,10 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
       sides.new(),
     ]);
     if ((file.oldPath && oldText === null) || (file.newPath && newText === null)) return null;
-    const empty: DiagramDoc = { pages: [], ambiguous: false, root: 'mxfile' };
-    const oldDoc = oldText === null ? empty : readDiagram(oldText);
-    const newDoc = newText === null ? empty : readDiagram(newText);
+    // The diagram view compares an added or deleted file with an empty page, so the line counts the same shapes.
+    const empty = '<mxfile><diagram id="empty" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
+    const oldDoc = readDiagram(oldText ?? empty);
+    const newDoc = readDiagram(newText ?? empty);
     if ('error' in oldDoc || 'error' in newDoc) return null;
     return diagramSummaryLine(diffDiagrams(oldDoc, newDoc));
   }

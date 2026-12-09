@@ -1308,7 +1308,11 @@ const api: BridgeApi = {
     graph.container.scrollTop = y;
   },
   setTheme: applyTheme,
-  replace: (query, replacement, opts) => replaceLabels(graph, query, replacement, opts),
+  replace: (query, replacement, opts) => {
+    // The matches find cached no longer describe the labels.
+    findState = null;
+    return replaceLabels(graph, query, replacement, opts);
+  },
   setInsets: (next) => {
     insets = { left: Math.max(0, next.left | 0), right: Math.max(0, next.right | 0), top: Math.max(0, next.top | 0), bottom: Math.max(0, next.bottom | 0) };
   },
