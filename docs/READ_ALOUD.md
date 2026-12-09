@@ -158,13 +158,14 @@ Model files live in the app's data folder (`read-aloud/models/<engine id>/` unde
 - refuses non-HTTPS URLs, bad file names (no paths), malformed checksums and sizes before any network access;
 - follows up to five redirects, only to HTTPS, since model hosts redirect to CDNs;
 - resumes a partial file with an HTTP range request, never writes past the declared size, and verifies the SHA-256 before the file counts as present;
-- reports progress, can be cancelled (the partial file stays for a resume) and deletes an engine's folder on request.
+- reports progress, can be cancelled (the partial file stays for a resume) and deletes an engine's folder on request;
+- hands a renderer engine one file's bytes by engine id and declared name, and only once the file is verified.
 
 ### Adding an engine
 
 1. Add its `EngineInfo` to `ENGINE_CATALOG` in `src/features/readAloud/engines/catalog.ts`. Pin model URLs to a revision and record each file's size and SHA-256. Write the license line the user will see.
 2. Write the adapter:
-   - Renderer engine: a module that returns a `PcmEngine`, registered in the `RENDERER` table of `engines/registry.ts` behind a dynamic `import()`. Read model files through the desktop bridge (a `modelFile` call is the natural next addition to `NativeReadAloud`), run inference in a worker, and abort promptly on `req.signal`.
+   - Renderer engine: a module that returns a `PcmEngine`, registered in the `RENDERER` table of `engines/registry.ts` behind a dynamic `import()`. Read model files with `window.tesseraNative.readAloud.modelFile(engineId, name)`, which returns the bytes of a declared file only after its checksum was verified (the whole file is copied over IPC, which suits files up to a few hundred megabytes), run inference in a worker, and abort promptly on `req.signal`.
    - Helper engine: a program that speaks the protocol, plus a `HostFactory` in the `hosts` table passed to `registerReadAloudIpc` that builds a `HelperHost` with its command and arguments. The factory receives the engine's model folder.
    - Main engine: a `HostFactory` that builds a `UtilityHost` around `utilityProcess.fork`.
 3. Pick `chunking`, `usesContext` and `normalize` from how the model behaves, and give each voice a short description.
@@ -206,7 +207,7 @@ Normalization (`text/normalize.ts`) is a pure function applied per sentence just
 
 ## Settings
 
-Settings > Read aloud lists each engine with its description, size ("Built in" or the download size), license and a Download, Resume download or Delete files button. It also has the voice, the default speed, number and abbreviation expansion for the chosen engine, highlight and follow on or off, and what to read (tables, code, math, footnotes, section and task cues, the title property, web clipper leftovers). Preferences are stored per vault in `.tessera/settings.json` under `data["read-aloud"]`; a chosen engine that is not available on this device falls back to the system voices with a notice, and never starts a download.
+Settings > Read aloud lists each engine with its description, size ("Built in" or the download size), license and a Download, Resume download or Delete files button. It also has the voice, the default speed, the volume, number and abbreviation expansion for the chosen engine, highlight and follow on or off, and what to read (tables, code, math, footnotes, section and task cues, the title property, web clipper leftovers). Preferences are stored per vault in `.tessera/settings.json` under `data["read-aloud"]`; a chosen engine that is not available on this device falls back to the system voices with a notice, and never starts a download.
 
 ### Engine trial
 
