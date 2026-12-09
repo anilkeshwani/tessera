@@ -13,6 +13,7 @@ import { builtinThemeMeta, forcedMode } from '../src/ui/themeCatalog';
 import { chooseVault, parseAppLink } from './appLinks';
 import * as ops from './fsOps';
 import { registerGitIpc } from './git';
+import { printDiagramPdf } from './diagramPrint';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
@@ -394,6 +395,7 @@ function sendTo(webContentsId: number, channel: string, ...args: unknown[]): voi
 }
 
 function registerIpc(): void {
+  handle('diagram:print-pdf', (_e, html: unknown, opts: unknown) => printDiagramPdf(html, opts));
   handle('window:set-appearance', (e, theme: string, scheme: WindowAppearance['scheme'], remember: boolean) => {
     if (typeof theme !== 'string' || typeof remember !== 'boolean' || !['light', 'dark', 'system'].includes(scheme)) throw new TypeError('Invalid window appearance');
     const win = BrowserWindow.fromWebContents(e.sender);
@@ -788,7 +790,11 @@ void app.whenReady().then(async () => {
   }
   // Tests have no packaged app to register, so they turn the choice on through the environment.
   if (!app.isPackaged && process.env.TESSERA_TEST_OBSIDIAN_LINKS === '1') obsidianLinksAllowed = true;
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'));
+  // Fullscreen only for the app's own page (a diagram's presentation and focus modes); the diagram
+  // engine's frame denies it in its `allow` attribute, and no other frame gets it here.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) =>
+    cb(permission === 'media' || permission === 'clipboard-sanitized-write'
+      || (permission === 'fullscreen' && details.isMainFrame && details.requestingUrl.startsWith(`${APP_ORIGIN}/`))));
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData, (id) => !!registry.get(id)?.remote); // sync: git HTTP channel and credentials, see electron/net.ts

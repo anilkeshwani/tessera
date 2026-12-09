@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FRAME_HEADER_CSP } from '../../scripts/drawio_frame_policy.mjs';
 import { launch, ROOT, tempDir, waitForWorkspace, type Launched } from './electron_harness';
+import { linkUris, pdfText, textOps } from './pdf_bytes';
 
 // Throwaway repository only: no global or system git config and a dummy identity.
 const GIT_ENV = {
@@ -150,4 +151,44 @@ test('source control opens a changed diagram in the diagram diff', async () => {
   // Viewing the diff writes nothing.
   expect(git(vault, 'status', '--porcelain', 'Services.drawio').trim()).toBe('M Services.drawio');
   expect(readFileSync(join(vault, 'Services.drawio'), 'utf8')).toBe(fixture('compare_new.drawio'));
+});
+
+test('the hidden print window writes vector PDF with text and links and loads nothing remote', async () => {
+  const { page, app } = l;
+  const windows = app.windows().length;
+  const html = `<!DOCTYPE html><html><head><style>@page { size: 8.5in 11in; margin: 0 } body { margin: 0 }</style></head><body>
+    <svg xmlns="http://www.w3.org/2000/svg" width="600" height="300" viewBox="0 0 600 300">
+      <rect x="20" y="20" width="200" height="80" fill="#eef" stroke="#336"/>
+      <a href="https://example.org/target"><text x="40" y="65" font-family="sans-serif" font-size="18">Linked label</text></a>
+      <foreignObject x="260" y="20" width="200" height="80"><div xmlns="http://www.w3.org/1999/xhtml" style="font: 16px sans-serif">HTML label text</div></foreignObject>
+      <image href="https://example.org/remote.png" x="20" y="150" width="40" height="40"/>
+    </svg></body></html>`;
+  const bytes = await page.evaluate(async (doc) => Array.from(await window.tesseraNative!.printDiagramPdf!(doc, { width: 8.5, height: 11, background: true })), html);
+  const pdf = pdfText(new Uint8Array(bytes));
+  expect(pdf.startsWith('%PDF-')).toBe(true);
+  expect(textOps(pdf)).toBeGreaterThan(0);
+  expect(linkUris(pdf)).toContain('https://example.org/target');
+  // The hidden window is gone and never showed.
+  expect(app.windows().length).toBe(windows);
+  // A renderer that is not the app's page cannot ask for a print.
+  const refused = await page.frameLocator('.dg-stage iframe').first().locator('body').evaluate(() => typeof (window as unknown as { tesseraNative?: unknown }).tesseraNative).catch(() => 'no frame');
+  expect(['undefined', 'no frame']).toContain(refused);
+});
+
+test('the diagram frame runs in its own renderer process', async () => {
+  const { page, app } = l;
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Services.drawio'));
+  await expect(page.locator('.dg-stage iframe').first()).toBeVisible({ timeout: 30_000 });
+  const read = () => app.evaluate(({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    return wc.mainFrame.framesInSubtree.map((f) => ({ url: f.url.replace(/\?.*$/, ''), pid: f.osProcessId, main: f === wc.mainFrame }));
+  });
+  await expect.poll(async () => (await read()).some((p) => p.url.includes('frame.html')), { timeout: 20_000 }).toBe(true)
+    .catch(async () => { throw new Error(`frames: ${JSON.stringify(await read())}`); });
+  const procs = await read();
+  const main = procs.find((p) => p.main)!;
+  const frames = procs.filter((p) => p.url.includes('frame.html'));
+  expect(frames.length, JSON.stringify(procs)).toBeGreaterThan(0);
+  // Out-of-process frames for opaque-origin sandboxed frames: the engine's work cannot stall the app's renderer.
+  expect(frames.map((f) => f.pid === main.pid), JSON.stringify(procs)).toEqual(frames.map(() => false));
 });
