@@ -36,6 +36,8 @@ interface BootOptions {
 
 async function boot(page: Page, file: string, note: string, o: BootOptions = {}): Promise<void> {
   await page.setViewportSize({ width: o.width ?? 1440, height: 900 });
+  if (process.env.SLP_DEBUG) page.on('console', async (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text(), await m.args()[0]?.evaluate((e: any) => e?.stack).catch(() => '')); });
+  if (process.env.SLP_DEBUG) page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   await page.goto(`${ORIGIN}/${PROTO ? `?lpProto=${encodeURIComponent(PROTO)}` : ''}`);
   await page.waitForSelector('.ws-root, .start-panel', { timeout: 20_000 });
   if (await page.locator('.start-panel').count()) await page.click('[data-testid=create-demo]');
@@ -275,7 +277,9 @@ test('B. entry modes', async ({ app: page }) => {
       const a = slp.pt(target), b = slp.pt(target + 1);
       return { target, x: (a.x + b.x) / 2 + slp.contentLeft(), y: a.y + slp.contentTop() + 8, path: slp.path() };
     }, e);
+    if (process.env.SLP_DEBUG) await page.screenshot({ path: `${process.env.SLP_DEBUG}/${e.name}-before-click.png` });
     await page.mouse.click(aim.x, aim.y);
+    if (process.env.SLP_DEBUG) await page.screenshot({ path: `${process.env.SLP_DEBUG}/${e.name}-after-click.png` });
     const click = await page.evaluate(async ({ aim }) => {
       const slp = (window as any).__slp;
       await slp.frame();
@@ -509,4 +513,91 @@ test('F. table cell editing', async ({ app: page }) => {
   const after = { other: await find('other'), row2: await find('row two'), end: await find('end') };
   const d = (a: { x: number; y: number } | null, b: { x: number; y: number } | null) => (a && b ? { dx: r1(b.x - a.x), dy: r1(b.y - a.y) } : null);
   record('table', 'cell with bold and link', { neighborCell: d(before.other, after.other), rowBelow: d(before.row2, after.row2), sameCellLastWord: d(before.end, after.end) });
+});
+
+// ---------------------------------------------------------------------------------------------
+// G. Screenshots for the proposals document (SLP_SHOTS names the output folder)
+
+test('G. screenshots', async ({ app: page }) => {
+  const dir = process.env.SLP_SHOTS;
+  test.skip(!dir, 'SLP_SHOTS not set');
+  const para = 'The survey team reached the **northern ridge** at dawn, and the readings matched the [earlier field log](https://example.com/logs/field-12) almost exactly, so Mara flagged a possible drift.';
+  await boot(page, 'Shot.md', ['Top line.', '', para, '', 'The next paragraph starts here and keeps going.', ''].join('\n'), { width: 1100 });
+  const tag = (PROTO || 'current').replace(/,/g, '+');
+  const clip = await page.evaluate((para) => {
+    const slp = (window as any).__slp;
+    const at = slp.doc().indexOf(para);
+    const p = slp.pt(at);
+    return { x: slp.contentLeft() + p.x - 40, y: slp.contentTop() + p.y - 26, width: 720, height: 120, at };
+  }, para);
+  for (const [state, needle, delta] of [['rest', null, 0], ['bold', '**northern', 4], ['link', '[earlier', 3]] as const) {
+    await page.evaluate(async ({ at, para, needle, delta }) => {
+      const slp = (window as any).__slp;
+      await slp.caret(needle ? at + para.indexOf(needle) + delta : 3);
+      await new Promise((r) => setTimeout(r, 150));
+    }, { at: clip.at, para, needle, delta });
+    await page.screenshot({ path: `${dir}/${tag}-${state}.png`, clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } });
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// H. Out-of-flow marks: awkward cases (meaningful with SLP_PROTO=float)
+
+test('H. float awkward cases', async ({ app: page }) => {
+  const note = [
+    'Top line.', '',
+    '**Bold** at the start of a line MARK', '',
+    'Adjacent **one***two* and `code`**bold** MARK', '',
+    'Link here [label](https://example.com/a/long/path) then words MARK',
+    'Under the overlay words sit on this line',
+    '',
+  ].join('\n');
+  await boot(page, 'Float cases.md', note, { width: 1100 });
+  const res = await page.evaluate(async () => {
+    const slp = (window as any).__slp;
+    const doc: string = slp.doc();
+    const out: Record<string, unknown> = {};
+    const leftEdge = document.querySelector('.md-view .cm-scroller')!.getBoundingClientRect().left;
+    // 1. Opening mark at a line start hangs left of the text column.
+    await slp.caret(doc.indexOf('**Bold') + 3);
+    const open = document.querySelector('.md-view .lp-proto-float-open, .md-view .cm-line .lp-formatting');
+    const r = open?.getBoundingClientRect();
+    out.lineStartMarkLeftOfScroller = r ? Math.round(leftEdge - r.left) : null;
+    out.lineStartMarkLeftOfContent = r ? Math.round(slp.contentLeft() - r.left) : null;
+    // 2. ArrowDown from inside the link label: where does the caret go?
+    const label = doc.indexOf('[label') + 3;
+    await slp.caret(label);
+    const v = window.__tessera!.workspace.activeEditor()!.cm as any;
+    const under = doc.indexOf('Under the overlay');
+    out.overlayCoversNextLine = (() => {
+      const o = document.querySelector('.md-view .lp-proto-float-below');
+      if (!o) return null;
+      const a = o.getBoundingClientRect();
+      const n = slp.pt(under + 12);
+      const ny = n.y + slp.contentTop();
+      const nx = n.x + slp.contentLeft();
+      return ny >= a.top - 4 && ny <= a.bottom && nx >= a.left && nx <= a.right;
+    })();
+    // 3. Click on next-line text hidden under the overlay.
+    const target = slp.pt(under + 12);
+    out.clickTarget = { x: target.x + slp.contentLeft() + 2, y: target.y + slp.contentTop() + 8, intended: under + 12 };
+    // 4. Selection across the floated payload: do selection rects cover it?
+    v.dispatch({ selection: { anchor: doc.indexOf('Link here'), head: doc.indexOf('then words') } });
+    await slp.frame();
+    out.selectionRects = document.querySelectorAll('.md-view .cm-selectionBackground').length;
+    return out;
+  });
+  // Real ArrowDown and a real click on the covered word.
+  await page.evaluate(async () => { const s = (window as any).__slp; await s.caret(s.doc().indexOf('[label') + 3); });
+  await page.keyboard.press('ArrowDown');
+  const down = await page.evaluate(() => { const s = (window as any).__slp; const d: string = s.doc(); return { head: s.head(), underStart: d.indexOf('Under the overlay'), linkEnd: d.indexOf(') then') }; });
+  await page.evaluate(async () => { const s = (window as any).__slp; await s.caret(s.doc().indexOf('[label') + 3); });
+  const t = res.clickTarget as { x: number; y: number; intended: number };
+  await page.mouse.click(t.x, t.y);
+  const clicked = await page.evaluate(() => (window as any).__slp.head() as number);
+  record('float-cases', 'awkward', {
+    ...res, clickTarget: undefined,
+    arrowDownLandsOnNextLine: down.head >= down.underStart, arrowDownHeadMinusLineStart: down.head - down.underStart,
+    clickOnCoveredWordError: clicked - t.intended,
+  });
 });
