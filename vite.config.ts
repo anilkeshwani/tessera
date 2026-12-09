@@ -2,17 +2,41 @@ import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import type { Plugin } from 'vite';
 
 // TESSERA_VERSION labels a build that package.json does not describe, such as a release candidate.
 const APP_VERSION: string = process.env.TESSERA_VERSION || JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+
+// PDF.js support files are fetched by its worker from one folder, so they keep their names. The
+// version in the folder name stands in for a content hash.
+const PDFJS_ROOT = new URL('./node_modules/pdfjs-dist/', import.meta.url);
+const PDFJS_DIR = `pdfjs-${JSON.parse(readFileSync(new URL('package.json', PDFJS_ROOT), 'utf8')).version}`;
+function pdfjsAssets(): Plugin {
+  // The scripting sandbox (quickjs) is left out: Tessera never runs JavaScript from a PDF.
+  const keep = (dir: string, name: string) => !/quickjs|QUICKJS|\.map$|\.d\.ts$/.test(name) && (dir !== 'build' || name === 'pdf.worker.min.mjs');
+  return {
+    name: 'tessera-pdfjs-assets',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: `assets/lazy/${PDFJS_DIR}/LICENSE`, source: readFileSync(new URL('LICENSE', PDFJS_ROOT)) });
+      for (const dir of ['build', 'cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+        for (const name of readdirSync(new URL(dir, PDFJS_ROOT))) {
+          if (!keep(dir, name)) continue;
+          const out = dir === 'build' ? name : `${dir}/${name}`;
+          this.emitFile({ type: 'asset', fileName: `assets/lazy/${PDFJS_DIR}/${out}`, source: readFileSync(new URL(`${dir}/${name}`, PDFJS_ROOT)) });
+        }
+      }
+    },
+  };
+}
 
 // Optional palettes and heavy libraries are cached on first use to keep offline installation small.
 // Core library chunks stay precached because the shell or editor may import them statically.
 const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer|@capacitor)\//;
 const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
-    || /\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id));
+    || /\/src\/features\/pdf\/|\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id));
 
 // Lazy modules that load on the same trigger share one chunk, so the service worker precaches
 // fewer files (tests/e2e/pwa_service_worker.spec.ts). Only the listed modules move; what they
@@ -55,6 +79,7 @@ export default defineConfig(({ mode }) => {
     base: shell ? './' : '/',
     plugins: [
       solid(),
+      pdfjsAssets(),
       // The service worker belongs to the web shell only. Updates wait until the next launch unless the UI applies them.
       ...(shell
         ? []
@@ -103,7 +128,7 @@ export default defineConfig(({ mode }) => {
         }],
       },
     },
-    define: { __SHELL__: JSON.stringify(shell ? mode : 'web'), __APP_VERSION__: JSON.stringify(APP_VERSION) },
+    define: { __SHELL__: JSON.stringify(shell ? mode : 'web'), __APP_VERSION__: JSON.stringify(APP_VERSION), __PDFJS_DIR__: JSON.stringify(PDFJS_DIR) },
     worker: { format: 'es' },
     build: {
       target: 'es2022',
