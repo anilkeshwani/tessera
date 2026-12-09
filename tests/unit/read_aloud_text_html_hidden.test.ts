@@ -21,3 +21,15 @@ it('does not read elements hidden by attribute or inline style', () => {
 it('still reads visible inline HTML', () => {
   expect(speech('A <b>bold</b> and <span style="color: red">red</span> word.')).toBe('A bold and red word.');
 });
+
+it('reads elements whose attribute values merely mention hiding', () => {
+  expect(speech('A <span title="a hidden gem">rare</span> find and <a style="color: red" data-note="display:none">link</a> text.')).toBe('A rare find and link text.');
+});
+
+it('treats a hidden void element as hiding nothing else', () => {
+  const said = speech('Before <img hidden src="x.png"> after the image. <br style="display:none">Still read.\n\n<script>secret()</script>\n\nLast.');
+  expect(said).toContain('after the image.');
+  expect(said).toContain('Still read.');
+  expect(said).toContain('Last.');
+  expect(said).not.toContain('secret');
+});

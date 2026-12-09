@@ -23,7 +23,15 @@ const HTML_PART = /<!--[\s\S]*?(?:-->|$)|<\?[\s\S]*?(?:\?>|$)|<!\[CDATA\[[\s\S]*
 /** Elements whose content a reader never sees: raw text (scripts, styles) and templates. */
 const UNSEEN_ELEMENTS = new Set(['script', 'style', 'template']);
 const HIDDEN_ATTRIBUTE = /\shidden(?=[\s=/>])/i;
-const DISPLAY_NONE = /\sstyle\s*=\s*(?:"[^"]*display\s*:\s*none[^"]*"|'[^']*display\s*:\s*none[^']*')/i;
+/** Elements with no content or end tag; hiding one hides nothing that follows it. */
+const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+/** True when a start tag hides its element: the `hidden` attribute or an inline `display: none`. */
+function hidesElement(tag: string): boolean {
+  // Quoted values are blanked for the attribute test, so title="a hidden gem" hides nothing.
+  const names = tag.replace(/"[^"]*"|'[^']*'/g, '""');
+  const style = /\sstyle\s*=\s*("[^"]*"|'[^']*')/i.exec(tag)?.[1] ?? '';
+  return HIDDEN_ATTRIBUTE.test(names) || /display\s*:\s*none/i.test(style);
+}
 const NO_HTML_INSIDE = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'Comment', 'CommentBlock', 'InlineMath', 'BlockMath']);
 
 /**
@@ -53,7 +61,7 @@ export function unseenHtmlRanges(source: string, root: SyntaxNode): Range[] {
           ranges.push({ from: open.from, to: start + match[0].length });
           open = null;
         }
-      } else if (!closing && !/\/>$/.test(match[0]) && (UNSEEN_ELEMENTS.has(name) || HIDDEN_ATTRIBUTE.test(match[0]) || DISPLAY_NONE.test(match[0]))) {
+      } else if (!closing && !/\/>$/.test(match[0]) && !VOID_ELEMENTS.has(name) && (UNSEEN_ELEMENTS.has(name) || hidesElement(match[0]))) {
         open = { name, from: start, depth: 1, blockEnd };
       }
     }
