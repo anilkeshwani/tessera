@@ -149,7 +149,7 @@ The index reads the packed metadata the cache already keeps, so it adds no file 
 
 Measured in the unit suite on an in-memory vault of 10,000 notes with 50,000 tasks: metadata plus task index 271 ms, task index alone 74 ms, a typical block query 4.9 ms and the Today view 3.1 ms. Chips decorate only the visible lines and skip any line that fails a cheap pattern check before parsing.
 
-The feature loads lazily after startup. The web entry chunk grew by 35 bytes gzipped (113,442 to 113,477 of the 113,500 limit) and the desktop entry by 57 bytes (114,469 to 114,526 of 115,000), for the stub's flag and description.
+The feature loads in the background after startup, following `docs/STARTUP_BUDGET.md`: the stub lists the commands by id and icon, and their names, the settings tab title and the description live in `src/features/featureText.ts`. Against main at the startup trim, the web entry grew by 143 bytes gzipped (101,786 to 101,929) and the desktop entry by 152 (102,568 to 102,720); the service worker precaches one more file (210).
 
 ## Design notes
 
