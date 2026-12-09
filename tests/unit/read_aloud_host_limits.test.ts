@@ -96,3 +96,42 @@ describe('helper deadlines', () => {
     expect(host.killed).toBe(false);
   });
 });
+
+describe('note text in helper output', () => {
+  const NOTE = 'Northlight quarterly revenue fell by a third in Lisbon';
+  const drain = async (handle: { events: AsyncIterable<unknown> }) => {
+    try {
+      for await (const _ of handle.events) void _;
+      return '';
+    } catch (err) {
+      return (err as Error).message;
+    }
+  };
+
+  it('keeps note text out of synthesis errors and log lines', async () => {
+    const logs: string[] = [];
+    const host = new ScriptedHost({ log: (l) => logs.push(l) });
+    const started = host.start();
+    host.ready();
+    await started;
+    const handle = host.synthesize('a', NOTE, 'v', { before: 'The earlier sentence about secret plans.' });
+    host.reply({ t: 'log', message: `ICL generation: ${NOTE.slice(0, 30)}...` });
+    host.reply({ t: 'log', message: 'Loaded weights in 1.2 s' });
+    host.reply({ t: 'error', id: 'a', message: `ValueError: could not phonemize "${NOTE}"` });
+    const message = await drain(handle);
+    expect(message).not.toMatch(/quarterly|Lisbon/);
+    expect(message).toMatch(/^ValueError/);
+    expect(logs.join('\n')).not.toMatch(/quarterly|Lisbon/);
+    expect(logs).toContain('Loaded weights in 1.2 s');
+  });
+
+  it('caps the length of a helper error', async () => {
+    const host = new ScriptedHost();
+    const started = host.start();
+    host.ready();
+    await started;
+    const handle = host.synthesize('a', 'Short words here', 'v');
+    host.reply({ t: 'error', id: 'a', message: `RuntimeError: ${'x'.repeat(5000)}` });
+    expect((await drain(handle)).length).toBeLessThanOrEqual(300);
+  });
+});

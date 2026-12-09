@@ -85,12 +85,12 @@ export class HelperHost extends ReadAloudHost {
       for (const [index, fragment] of lines.entries()) {
         line += fragment.slice(0, 500 - line.length);
         if (index === lines.length - 1) break;
-        log?.(line.replace(/\r$/, ''));
+        log?.(this.redact(line.replace(/\r$/, '')));
         line = '';
       }
     });
     child.stderr.on('end', () => {
-      if (line) log?.(line.replace(/\r$/, ''));
+      if (line) log?.(this.redact(line.replace(/\r$/, '')));
     });
 
     this.pid = child.pid;

@@ -130,7 +130,12 @@ class Helper:
                 else:
                     send({"t": "log", "message": f"unknown message {t!r}"})
             except Exception as e:  # noqa: BLE001
-                msg = f"{type(e).__name__}: {e}"[:400]
+                # Libraries quote their input in errors; the app must not show or log the note's text.
+                detail = str(e)
+                for part in (cmd.get("text"), *(cmd.get("context") or {}).values()):
+                    if isinstance(part, str) and part:
+                        detail = detail.replace(part, "<text>")
+                msg = f"{type(e).__name__}: {detail}"[:300]
                 if t == "synth" and isinstance(cmd.get("id"), str):
                     if not self.is_cancelled(cmd["id"]):
                         send({"t": "error", "id": cmd["id"], "message": msg})

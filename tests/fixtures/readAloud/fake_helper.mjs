@@ -54,6 +54,12 @@ function synthesize({ id, text, voice }) {
     probeFile(id, fileProbe[1], fileProbe[2]);
     return;
   }
+  if (text.startsWith('echo-stderr ')) {
+    // A library that prints its input, as some TTS front ends do.
+    process.stderr.write(`Processing text: ${text}\n`);
+    done(id);
+    return;
+  }
   if (text === 'probe-pid') {
     send({ t: 'log', message: `pid:${process.pid}` });
     done(id);

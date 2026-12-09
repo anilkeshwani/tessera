@@ -120,6 +120,23 @@ function sampleRate(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 3000 && value <= 768_000;
 }
 
+const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+
+/** True when `line` quotes three words in a row from `text`; one or two words alone match too much. */
+export function quotesText(line: string, text: string): boolean {
+  const said = words(text);
+  const heard = ` ${words(line).join(' ')} `;
+  for (let i = 0; i + 3 <= said.length; i++) {
+    if (heard.includes(` ${said.slice(i, i + 3).join(' ')} `)) return true;
+  }
+  return false;
+}
+
+const WITHHELD = 'helper output withheld because it quoted the text being read';
+/** How many recent texts a helper line is checked against; output can lag the request a little. */
+const RECENT_TEXTS = 12;
+const MAX_MESSAGE = 300;
+
 function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
@@ -127,6 +144,8 @@ function asError(value: unknown): Error {
 export abstract class ReadAloudHost {
   private session?: Session;
   private stopping?: Promise<void>;
+  /** Texts recently sent for synthesis, so helper output that quotes them never reaches logs or notices. */
+  private recent: string[] = [];
 
   constructor(private readonly opts: HostOptions, private readonly engineId?: string) {}
 
@@ -200,6 +219,8 @@ export abstract class ReadAloudHost {
     if (session.requests.has(id)) throw new Error(`Synthesis is already active for id ${id}`);
     const request = new Synthesis();
     session.requests.set(id, request);
+    this.recent.push(...[text, context?.before, context?.after].filter((t): t is string => !!t));
+    this.recent.splice(0, Math.max(0, this.recent.length - RECENT_TEXTS));
     const cancel = () => {
       if (request.cancel() && session.requests.get(id) === request) {
         this.send(session, { t: 'cancel', id });
@@ -247,6 +268,15 @@ export abstract class ReadAloudHost {
     return this.stopping;
   }
 
+  /** Helper text bound for a log or the player: capped, and withheld when it quotes the note. */
+  protected redact(line: string): string {
+    const capped = line.length > MAX_MESSAGE ? `${line.slice(0, MAX_MESSAGE - 3)}...` : line;
+    if (!this.recent.some((t) => quotesText(line, t))) return capped;
+    // Keep an exception's type name, which says what failed without saying what was read.
+    const type = /^([A-Z]\w*(?:Error|Exception|Warning)):/.exec(line)?.[1];
+    return type ? `${type}: ${WITHHELD}` : `(${WITHHELD})`;
+  }
+
   private send(session: Session, header: Frame['header'], payload?: Uint8Array): void {
     try {
       session.transport?.send(header, payload);
@@ -273,7 +303,7 @@ export abstract class ReadAloudHost {
     const { t, id } = value;
     if (t === 'log') {
       if (typeof value.message !== 'string') throw new Error('Invalid read aloud log message');
-      this.opts.log?.(value.message);
+      this.opts.log?.(this.redact(value.message));
       return;
     }
     if (t === 'ready') {
@@ -294,7 +324,7 @@ export abstract class ReadAloudHost {
       if (typeof value.message !== 'string' || (id !== undefined && typeof id !== 'string')) {
         throw new Error('Invalid read aloud error message');
       }
-      const error = new Error(value.message);
+      const error = new Error(this.redact(value.message));
       if (typeof id === 'string') {
         session.requests.get(id)?.finish(error);
         session.requests.delete(id);
