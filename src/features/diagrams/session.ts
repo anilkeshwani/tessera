@@ -15,6 +15,10 @@ import type { FrameTheme, LayerInfo, PageInfo, SelectionInfo } from './protocol'
 import { readFrameTheme } from './theme';
 
 const SAVE_DELAY = 500;
+/** What an empty file opens as. */
+const NEW_DIAGRAM = '<mxfile host="Tessera"><diagram id="page-1" name="Page 1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
+const SAVE_QUIET = 800;
+const SAVE_MAX_WAIT = 10_000;
 
 const EMPTY_SELECTION: SelectionInfo = {
   count: 0, vertices: 0, edges: 0, ids: [], style: {}, mixed: [], shape: null, label: '', link: null, bounds: null,
@@ -60,6 +64,10 @@ export class DiagramSession {
   /** Text last read from or written to disk. */
   private lastSaved: string | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the user last panned, zoomed or pressed the pointer in the canvas. */
+  private lastActivity = 0;
+  /** When the oldest unsaved edit was made; bounds how long quiet-waiting can postpone a save. */
+  private pendingSince = 0;
   private saving: Promise<void> = Promise.resolve();
   private disposers: (() => void)[] = [];
   private stopRetry: (() => void) | null = null;
@@ -117,12 +125,16 @@ export class DiagramSession {
       e.on('selection', (s) => this.set.selection(s)),
       e.on('pages', (p) => this.set.pages(p)),
       e.on('layers', (l) => this.set.layers(l)),
-      e.on('view', (v) => this.set.scale(v.scale)),
+      e.on('view', (v) => {
+        this.lastActivity = performance.now();
+        this.set.scale(v.scale);
+      }),
       e.on('editing', (v) => this.set.editing(v.active)),
       e.on('tool', (v) => this.set.tool(v.tool)),
       e.on('painter', (v) => this.set.painter(v.active)),
       e.on('pointer', (v) => {
         this.pointerDown = v.down;
+        this.lastActivity = performance.now();
       }),
       e.on('contextmenu', (m) => {
         const r = e.element.getBoundingClientRect();
@@ -171,13 +183,14 @@ export class DiagramSession {
   private async readFile(): Promise<string> {
     if (this.format === 'png') {
       const bytes = await this.app.vault.readBinary(this.path);
+      if (!bytes.length) return NEW_DIAGRAM;
       let s = '';
       for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return 'data:image/png;base64,' + btoa(s);
     }
     const text = await this.app.vault.read(this.path);
     // An empty file is a new diagram.
-    return text.trim() ? text : '<mxfile host="Tessera"><diagram id="page-1" name="Page 1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
+    return text.trim() ? text : NEW_DIAGRAM;
   }
 
   applyTheme(): void {
@@ -247,10 +260,30 @@ export class DiagramSession {
 
   private scheduleSave(): void {
     this.set.dirty(true);
-    clearTimeout(this.saveTimer);
-    // Writes wait for the pointer to come up, so a drag saves once.
-    this.saveTimer = setTimeout(() => (this.pointerDown ? this.scheduleSave() : void this.flush()), SAVE_DELAY);
+    if (this.saveTimer === undefined) this.pendingSince = performance.now();
+    this.armSave(SAVE_DELAY);
   }
+
+  /**
+   * Serializing a large diagram takes a long frame, so a save waits until the pointer is up and
+   * the view has been still for SAVE_QUIET ms; a drag saves once and panning right after an edit
+   * stays smooth. SAVE_MAX_WAIT caps the wait.
+   */
+  private armSave(delay: number): void {
+    clearTimeout(this.saveTimer);
+    const timer = setTimeout(async () => {
+      // Ctrl+wheel zoom reports no view change until it settles, so the frame's own input clock decides.
+      const frameAge = await this.engine.call('inputAge').catch(() => Infinity);
+      if (this.saveTimer !== timer) return;
+      const now = performance.now();
+      const quietFor = Math.min(now - this.lastActivity, frameAge);
+      const busy = this.pointerDown || quietFor < SAVE_QUIET;
+      if (busy && now - this.pendingSince < SAVE_MAX_WAIT) this.armSave(this.pointerDown ? SAVE_DELAY : SAVE_QUIET - quietFor);
+      else void this.flush();
+    }, Math.max(16, delay));
+    this.saveTimer = timer;
+  }
+
 
   isDirty(): boolean {
     return this.saveTimer !== undefined;
