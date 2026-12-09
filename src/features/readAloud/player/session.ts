@@ -2,7 +2,7 @@ import type { ChunkPolicy, PcmEngine, SpeakerEngine, WordTiming } from '../engin
 import { makeChunks, type SpeechChunk } from '../text/chunks';
 import type { SpokenUnit } from '../text/types';
 import type { AudioOut, PlayHandle } from './audioOut';
-import { applyGain, frameLevels, LoudnessMatcher } from './polish';
+import { applyGain, frameLevels, LoudnessMatcher, NORMAL_CPS } from './polish';
 import { gapSeconds, renderChunk, type GuardOutcome } from './renderChunk';
 import { timeStretch } from './stretch';
 
@@ -62,9 +62,17 @@ export interface Session {
 
 /** Seconds of audio kept scheduled ahead of the output clock. */
 const AHEAD = 1.2;
-/** Chunks synthesized ahead of the one playing. */
+/** Chunks synthesized ahead of the one playing, for an engine well faster than playback. */
 const LOOKAHEAD = 2;
-const SLOW_LOOKAHEAD = 6;
+/**
+ * For an engine near or below playback speed, and for every engine while paused: synthesize ahead
+ * until this much output is buffered, so listening at a higher speed or pausing builds a reserve.
+ */
+const BUFFER_SECONDS = 90;
+const MAX_AHEAD_CHUNKS = 32;
+/** After running dry, wait for this much more ready audio per underrun so far (at most 20 s) before playing on. */
+const REBUFFER_STEP_SECONDS = 5;
+const REBUFFER_MAX_SECONDS = 20;
 const TICK_MS = 50;
 const CACHE_LIMIT = 48;
 
@@ -155,16 +163,46 @@ export class PcmSession implements Session {
   private ended = false;
   private measured = { chars: 0, seconds: 0 };
   private matcher: LoudnessMatcher;
+  /** Audio has played since the last start or seek; running dry after that means catching up. */
+  private playedSinceStart = false;
+  private underruns = 0;
+  private rebuffering = false;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   private get policy() {
     return this.opts.policy ?? this.engine.info.chunking;
   }
 
-  /** Engines that run near real time synthesize further ahead, so a pause in the player builds a buffer. */
-  private get lookahead(): number {
+  /** True when the engine is not comfortably faster than playback at the current speed (unknown counts as fast). */
+  private get slow(): boolean {
     const rtf = this.engine.info.realTimeFactor;
-    return rtf !== undefined && rtf < 1.5 * this.rate ? SLOW_LOOKAHEAD : LOOKAHEAD;
+    return rtf !== undefined && rtf < 1.5 * this.rate;
+  }
+
+  /** How many chunks after `from` to keep synthesized or queued. */
+  private ahead(from: number): number {
+    if (!this.slow && !this.paused) return LOOKAHEAD;
+    const cps = this.charsPerSecond() ?? NORMAL_CPS;
+    let seconds = 0;
+    let n = 0;
+    while (n < MAX_AHEAD_CHUNKS && from + n + 1 < this.chunks.length && seconds < BUFFER_SECONDS) {
+      n++;
+      const c = this.chunks[from + n];
+      const job = this.jobs.get(this.key(c.text));
+      seconds += job?.value ? job.value.samples.length / job.value.sampleRate / this.rate : c.text.length / cps / this.rate;
+    }
+    return Math.max(LOOKAHEAD, n);
+  }
+
+  /** Output seconds ready to play from chunk `from` on, up to the first chunk still being synthesized. */
+  private readySeconds(from: number): { seconds: number; toEnd: boolean } {
+    let seconds = 0;
+    for (let i = from; i < this.chunks.length; i++) {
+      const job = this.jobs.get(this.key(this.chunks[i].text));
+      if (!job?.value) return { seconds, toEnd: false };
+      seconds += job.value.samples.length / job.value.sampleRate / this.rate + gapSeconds(this.chunks[i].pauseAfter, this.rate);
+    }
+    return { seconds, toEnd: true };
   }
 
   constructor(private engine: PcmEngine, private out: AudioOut, private opts: SessionOptions) {
@@ -198,6 +236,8 @@ export class PcmSession implements Session {
 
   private rebuild(unit: number): void {
     this.clearPieces();
+    this.playedSinceStart = false;
+    this.rebuffering = false;
     this.chunks = makeChunks(this.units.slice(0, this.end), this.policy, this.opts.speechOf, unit);
     this.next = 0;
     this.current = -1;
@@ -211,7 +251,7 @@ export class PcmSession implements Session {
 
   /** Aborts synthesis for chunks outside the window that is about to play. */
   private dropUnneededJobs(): void {
-    const wanted = new Set(this.chunks.slice(this.next, this.next + this.lookahead + 1).map((c) => this.key(c.text)));
+    const wanted = new Set(this.chunks.slice(this.next, this.next + this.ahead(this.next) + 1).map((c) => this.key(c.text)));
     for (const p of this.pieces) wanted.add(this.key(p.chunk.text));
     for (const [k, job] of this.jobs) {
       if (!job.done && !wanted.has(k)) {
@@ -402,21 +442,37 @@ export class PcmSession implements Session {
     return this.schedule(chunk, { samples: tail, sampleRate: live.sampleRate, words: [] }, at, 0, false);
   }
 
+  /** While paused, keeps synthesizing ahead so the buffer fills. */
+  private fill(): void {
+    const audible = this.pieces[0];
+    const from = audible ? Math.max(0, this.chunks.indexOf(audible.chunk)) : this.next;
+    for (const c of this.chunks.slice(this.next, from + this.ahead(from) + 1)) this.request(c);
+  }
+
   private tick(): void {
-    if (this.stopped || this.paused || this.ended) return;
+    if (this.stopped || this.ended) return;
+    if (this.paused) {
+      this.fill();
+      return;
+    }
     const now = this.out.now();
     this.pieces = this.pieces.filter((p) => p.end > now - 0.5);
     let lastEnd = this.pieces.length ? this.pieces[this.pieces.length - 1].end : now;
     const audible = this.pieces.find((p) => p.end > now);
     const playingIdx = audible ? Math.max(0, this.chunks.indexOf(audible.chunk)) : this.next;
-    // Synthesis runs at most LOOKAHEAD chunks ahead of the one being heard.
-    const limit = playingIdx + this.lookahead + 1;
-    while (this.next < Math.min(limit, this.chunks.length) && lastEnd - now < AHEAD) {
+    // A fast engine runs two chunks ahead of the one being heard; a slow one builds a buffer.
+    const limit = playingIdx + this.ahead(playingIdx) + 1;
+    if (this.rebuffering) {
+      const ready = this.readySeconds(this.next);
+      if (ready.toEnd || ready.seconds >= Math.min(REBUFFER_MAX_SECONDS, REBUFFER_STEP_SECONDS * this.underruns)) this.rebuffering = false;
+    }
+    while (!this.rebuffering && this.next < Math.min(limit, this.chunks.length) && lastEnd - now < AHEAD) {
       const chunk = this.chunks[this.next];
       const job = this.request(chunk);
       if (!job.done) {
-        // Nothing queued and this chunk is on its way: play what has arrived.
-        if (job.streamed || lastEnd - now < 0.15) {
+        // Nothing queued and this chunk is on its way: play what has arrived. Only the first chunk
+        // after a start streams; later ones wait for a buffer, so a slow engine is not heard in pieces.
+        if (job.streamed || (lastEnd - now < 0.15 && !this.playedSinceStart)) {
           const part = this.streamLive(chunk, job, Math.max(lastEnd, now + 0.03));
           if (part) {
             this.pieces.push(part);
@@ -452,10 +508,16 @@ export class PcmSession implements Session {
         this.current = u;
         this.opts.events.unit(u);
       }
+      this.playedSinceStart = true;
       this.emitStatus('playing');
     } else if (this.next >= this.chunks.length && this.pieces.every((p) => p.end <= now)) {
       this.finish();
     } else if (!this.pieces.some((p) => p.end > now)) {
+      if (this.playedSinceStart && !this.rebuffering) {
+        // Ran dry after playing: catch up with a growing buffer before playing on.
+        this.underruns++;
+        this.rebuffering = true;
+      }
       this.emitStatus('loading');
     }
   }
@@ -482,6 +544,7 @@ export class PcmSession implements Session {
     this.paused = true;
     void this.out.suspend().catch(() => {});
     this.emitStatus('paused');
+    this.fill();
   }
 
   resume(): void {

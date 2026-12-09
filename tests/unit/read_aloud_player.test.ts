@@ -477,6 +477,69 @@ describe('PCM session', () => {
   });
 });
 
+describe('buffering for slow engines', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const speechOf = (u: SpokenUnit) => u.speech;
+
+  /** A test engine slower than real time: each chunk arrives in quarter-second blocks, one per `blockMs`. */
+  function slowEngine(blockMs: number, firstFast = true) {
+    const base = createTestEngine();
+    const requests: string[] = [];
+    const engine: PcmEngine = {
+      ...base,
+      info: { ...base.info, realTimeFactor: 0.5 },
+      async *synthesize(req) {
+        requests.push(req.text);
+        let all = new Float32Array(0);
+        for await (const ev of base.synthesize(req)) if (ev.type === 'audio') all = ev.samples;
+        const block = Math.round(0.25 * TEST_SAMPLE_RATE);
+        for (let o = 0; o < all.length; o += block) {
+          if (!(firstFast && requests.length === 1)) await new Promise((r) => setTimeout(r, blockMs));
+          if (req.signal.aborted) return;
+          yield { type: 'audio', samples: all.slice(o, o + block), sampleRate: TEST_SAMPLE_RATE };
+        }
+      },
+    };
+    return { engine, requests };
+  }
+
+  test('keeps synthesizing ahead while paused', async () => {
+    const { units } = layout(Array.from({ length: 24 }, (_, i) => `Sentence number ${i} is here.`));
+    const { engine, requests } = slowEngine(100);
+    const out = new FakeOut();
+    const s = new PcmSession(engine, out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events: recorder().events });
+    s.start(0);
+    await advance(out, 0.5);
+    s.pause();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(requests.length).toBeGreaterThanOrEqual(20);
+    s.stop();
+  });
+
+  test('after running dry, waits for a buffer and plays whole chunks instead of streamed pieces', async () => {
+    const { units } = layout(['First one.', 'Second sentence is slow to come.', 'Third one here.']);
+    const { engine } = slowEngine(1000);
+    const out = new FakeOut();
+    const { log, events } = recorder();
+    const s = new PcmSession(engine, out, { units, end: units.length, voice: 'tone-a', rate: 1, volume: 1, speechOf, events });
+    s.start(0);
+    await advance(out, 30, 0.1);
+    expect(log.ended).toBe(1);
+    expect(log.statuses).toEqual(['loading', 'playing', 'loading', 'playing']);
+    // The first chunk may stream; each later chunk is one piece.
+    const later = out.played.filter((p) => p.at > 0.5);
+    expect(later).toHaveLength(2);
+    s.stop();
+  });
+});
+
 describe('stalled synthesis', () => {
   beforeEach(() => {
     vi.useFakeTimers();
