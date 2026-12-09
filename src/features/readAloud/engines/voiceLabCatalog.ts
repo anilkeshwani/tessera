@@ -38,6 +38,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 44100,
     realTimeFactor: 2,
+    keepsUpTo: 1.05,
     loudness: -23,
   },
   {
@@ -45,8 +46,8 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     id: 'lab-breeze',
     name: 'Breeze TTS 2',
     maker: 'BreezeBlue',
-    description: 'Highest published ranking of the five. A narrator voice designed from a text description. Runs only just faster than real time, so at speeds above 1x it can fall behind and catch up.',
-    speed: '1.1x real time, slow above 1x playback',
+    description: 'Highest published ranking of the five. A narrator voice designed from a text description. Runs at about real time, so it pauses to catch up at faster speeds.',
+    speed: '1.1x real time',
     voices: [
       en('narrator_f', 'Narrator (woman)', 'calm, warm, recommended'),
       en('narrator_m', 'Narrator (man)', 'calm, warm'),
@@ -60,6 +61,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 1.1,
+    keepsUpTo: 0.85,
     loudness: -21.5,
   },
   {
@@ -67,7 +69,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     id: 'lab-voxtral',
     name: 'Voxtral TTS 4B',
     maker: 'Mistral AI',
-    description: 'Starts fast with preset voices. About 1 sentence in 100 ends with a few seconds of invented speech, which the player cannot detect. Can fall behind above 1.25x.',
+    description: 'Starts fast with preset voices. About 1 sentence in 100 ends with a few seconds of invented speech, which the player cannot detect.',
     speed: '1.5x to 2x real time, first audio about 0.5 s',
     voices: [
       en('neutral_female', 'Neutral (woman)', 'recommended'),
@@ -85,6 +87,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 1.5,
+    keepsUpTo: 1,
     loudness: -34,
   },
   {
@@ -92,7 +95,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     id: 'lab-qwen3',
     name: 'Qwen3 TTS 1.7B CustomVoice',
     maker: 'Alibaba Cloud (Qwen)',
-    description: 'Expressive and quick to start. About 2 sentences in 100 come out as laughter or babble; the player retries those that run long, but not those of normal length. Can fall behind above 1x.',
+    description: 'Expressive and quick to start. About 2 sentences in 100 come out as laughter or babble; the player retries those that run long, but not those of normal length.',
     speed: '1.2x to 1.8x real time, first audio about 0.5 s',
     voices: [
       en('Ryan', 'Ryan', 'recommended'),
@@ -102,6 +105,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 1.2,
+    keepsUpTo: 1.4,
     loudness: -23,
   },
   {
@@ -121,6 +125,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 15,
+    keepsUpTo: 3,
     loudness: -23,
   },
   {
@@ -140,6 +145,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 16,
+    keepsUpTo: 3,
     loudness: -26,
   },
 ];
