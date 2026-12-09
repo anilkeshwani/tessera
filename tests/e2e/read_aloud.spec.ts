@@ -140,7 +140,7 @@ test.describe('read aloud', () => {
     await expect(player(page)).toBeVisible({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Rate this voice' }).click();
     await page.getByRole('radio', { name: '4 of 5' }).click();
-    await page.locator('.ra-rate-note').fill('Clear on numbers.');
+    await page.locator('.ra-rating-note').fill('Clear on numbers.');
     await page.getByRole('button', { name: 'Save rating' }).click();
     await run(page, 'read-aloud:export-ratings');
     await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toMatch(/^Read aloud trial \d{4}-\d{2}-\d{2}\.md$/);

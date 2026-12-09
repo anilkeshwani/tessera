@@ -76,6 +76,13 @@
 .ra-player .icon-btn { color: var(--ra-text); }
 .ra-player .icon-btn:hover:not(:disabled) { color: var(--ra-text-strong); background: var(--ra-hover); }
 
+/* The base stylesheet keeps the browser's button border and fill; these buttons draw their own. */
+:where(.ra-player button, button.ra-status) {
+  margin: 0;
+  border: 0;
+  background: none;
+}
+
 .ra-title {
   display: flex;
   align-items: center;
@@ -292,13 +299,13 @@
 .ra-files :is(th, td) { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--border); }
 .ra-files td:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.ra-rate { display: flex; flex-direction: column; gap: var(--space-3); }
-.ra-rate-what { margin: 0; color: var(--text-muted); }
+.ra-rating { display: flex; flex-direction: column; gap: var(--space-3); }
+.ra-rating-what { margin: 0; color: var(--text-muted); }
 .ra-stars { display: flex; gap: var(--space-1); }
 .ra-stars button { font-size: 22px; line-height: 1; padding: var(--space-1); color: var(--text-faint); border-radius: var(--radius-s); }
 .ra-stars button.is-on { color: var(--accent); }
 .ra-stars button:focus-visible { box-shadow: var(--focus-ring); outline: none; }
-.ra-rate-note {
+.ra-rating-note {
   width: 100%;
   resize: vertical;
   padding: var(--space-2);
@@ -308,4 +315,4 @@
   color: var(--text-normal);
   font: inherit;
 }
-.ra-rate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.ra-rating-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

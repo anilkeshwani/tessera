@@ -1,7 +1,9 @@
+import { FastForward, FileDown, Locate, MicVocal, Pause, Rewind, SkipBack, SkipForward } from 'lucide';
 import { createComponent, createSignal, lazy, Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { Command } from '@/core/commands';
 import { isMarkdown } from '@/core/path';
+import { ICONS } from '@/ui/icons';
 import type { ReadAloudRuntime } from './runtime';
 
 /**
@@ -11,6 +13,10 @@ import type { ReadAloudRuntime } from './runtime';
  */
 
 export const READ_ALOUD_ID = 'read-aloud';
+
+// Icons only read aloud uses join the registry here, so they stay out of the entry chunk.
+const OWN_ICONS = { pause: Pause, 'skip-back': SkipBack, 'skip-forward': SkipForward, 'fast-forward': FastForward, rewind: Rewind, locate: Locate, 'mic-vocal': MicVocal, 'file-down': FileDown };
+for (const [name, node] of Object.entries(OWN_ICONS)) ICONS[name] ??= node;
 
 const SettingsTab = lazy(() => import('./ui/SettingsTab'));
 const StatusItem = lazy(() => import('./ui/StatusItem'));

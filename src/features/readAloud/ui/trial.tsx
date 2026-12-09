@@ -81,10 +81,10 @@ export function openRatingDialog(app: App, ctx: { engine: string; voice: string;
   const engineName = infoOf(ctx.engine)?.name ?? ctx.engine;
   app.ui.modal({
     title: 'Rate this voice',
-    class: 'ra-rate-dialog',
+    class: 'ra-rating-dialog',
     content: (close) => (
       <form
-        class="ra-rate"
+        class="ra-rating"
         onSubmit={(e) => {
           e.preventDefault();
           if (!score()) return;
@@ -93,7 +93,7 @@ export function openRatingDialog(app: App, ctx: { engine: string; voice: string;
           close();
         }}
       >
-        <p class="ra-rate-what">
+        <p class="ra-rating-what">
           {engineName}, {ctx.voiceName}
         </p>
         <div class="ra-stars" role="radiogroup" aria-label="Rating">
@@ -105,8 +105,8 @@ export function openRatingDialog(app: App, ctx: { engine: string; voice: string;
             )}
           </For>
         </div>
-        <textarea class="ra-rate-note" rows={3} placeholder="What stood out: inflection, pacing, names, numbers" value={comment()} onInput={(e) => setComment(e.currentTarget.value)} />
-        <div class="ra-rate-actions">
+        <textarea class="ra-rating-note" rows={3} placeholder="What stood out: inflection, pacing, names, numbers" value={comment()} onInput={(e) => setComment(e.currentTarget.value)} />
+        <div class="ra-rating-actions">
           <Button type="button" onClick={close}>
             Cancel
           </Button>
