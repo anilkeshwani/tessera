@@ -216,7 +216,11 @@ describe('encryption service', { timeout: 30_000 }, () => {
     const { lock, recoveryKey } = await svc.createLock('folder', 'Vault/Diary', 'old', { hint: '', names: 'visible', logN: FAST });
     await svc.encryptAll(lock);
     const before = await fs.readBinary('Vault/Diary/Day 0.md.age');
-    await svc.changePassword(lock.id, 'new');
+    // The worker checks the current password: a caller without it gets nothing.
+    await expect(svc.changePassword(lock.id, 'new')).rejects.toMatchObject({ kind: 'wrong-key' });
+    await expect(svc.changePassword(lock.id, 'new', 'not it')).rejects.toMatchObject({ kind: 'wrong-key' });
+    await svc.changePassword(lock.id, 'new', 'old');
+    expect(await fs.stat('Vault/Diary/.tessera-key.age.previous')).toBeNull();
     expect(await fs.readBinary('Vault/Diary/Day 0.md.age')).toBe(before);
     const { svc: s2 } = await restart(fs, 'new');
     expect(await s2.readText('Vault/Diary/Day 0.md.age')).toContain(SECRET);
@@ -247,7 +251,9 @@ describe('encryption service', { timeout: 30_000 }, () => {
     // A device that never saw the new key file saves with the old key.
     const offline = await restart(fs, 'old');
     await offline.svc.readText('Vault/Diary/Day 1.md.age');
-    const { recoveryKey, results } = await svc.changePasswordAndReencrypt(lock.id, 'new');
+    const changed = await svc.changePasswordAndReencrypt(lock.id, 'new', { current: 'old' });
+    const recoveryKey = changed.recoveryKey;
+    const results = await changed.results;
     expect(results.filter((r) => r.state === 'encrypted').length).toBe(3);
     expect(recoveryKey).not.toBe(oldRecovery);
     await offline.svc.writeText('Vault/Diary/Day 1.md.age', 'written offline');

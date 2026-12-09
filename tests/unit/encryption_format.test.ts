@@ -7,7 +7,6 @@ import {
   EncryptionError,
   type FileHeader,
   keyFilePlaintext,
-  keyFileWorkFactor,
   parseHeaderLine,
   parseKeyFilePlaintext,
   parseLockFile,
@@ -194,6 +193,8 @@ describe('encryption format', () => {
   });
 
   it('uses scrypt logN 18 by default', async () => {
+    // The scrypt stanza of the key file's age header names the work factor in clear.
+    const keyFileWorkFactor = (keyFile: string) => Number(/^-> scrypt \S+ (\d+)$/m.exec(new TextDecoder().decode(armor.decode(keyFile).subarray(0, 200)))?.[1]);
     const lock = await createLock('pw');
     expect(keyFileWorkFactor(lock.keyFile)).toBe(18);
   });

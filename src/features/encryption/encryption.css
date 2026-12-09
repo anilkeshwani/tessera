@@ -431,7 +431,12 @@
 }
 
 .enc-banner > span {
+  flex: 1;
   color: var(--text-muted);
+}
+
+.enc-banner > .btn {
+  flex: none;
 }
 
 .enc-suggest {

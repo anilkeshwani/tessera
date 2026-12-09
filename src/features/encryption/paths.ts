@@ -33,3 +33,24 @@ export function noteLockFiles(encrypted: string) {
 export function partialPath(target: string): string {
   return joinPath(dirname(target), `.${basename(target)}.partial`);
 }
+
+/**
+ * The encrypted notes `path` may be a copy of, most likely first: sync conflict copies (Syncthing,
+ * Dropbox, Tessera's own " (conflict ...)"), and the " 2" and " (1)" copies of iCloud, Google
+ * Drive and file managers. A copy of a note with its own lock shares that lock.
+ */
+export function copyOrigin(path: string): string[] {
+  if (!isEncrypted(path)) return [];
+  const dir = dirname(path);
+  const name = basename(plainPath(path));
+  const out: string[] = [];
+  const add = (n: string) => n && n !== name && out.push(joinPath(dir, encryptedPath(n)));
+  add(name.replace(/\.sync-conflict-[^/]*$/i, ''));
+  const m = /^(.*?)(\.[^.]+)?$/.exec(name)!;
+  const [stem, ext = ''] = [m[1], m[2]];
+  for (const re of [/ \(conflict[^)]*\)$/i, / \([^)]*conflicted copy[^)]*\)$/i, / \(\d+\)$/, / \d+$/]) {
+    const base = stem.replace(re, '');
+    if (base !== stem) add(base + ext);
+  }
+  return out;
+}

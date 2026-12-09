@@ -13,6 +13,9 @@ describe('password strength estimate', () => {
     ['violet anchor mosaic thunder', 'strong'],
     ['violet anchor mosaic thunder 42', 'strong'],
     ['q8#Vf2!xLm9@Tz4w', 'strong'],
+    ['the the the the', 'weak'],
+    ['cat dog cat dog', 'weak'],
+    ['abababababababababab', 'weak'],
   ])('%j is %s', (pw, expected) => {
     expect(strengthOf(pw)).toBe(expected);
   });

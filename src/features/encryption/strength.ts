@@ -15,6 +15,8 @@ function charBits(pw: string): number {
   if (/[A-Z]/.test(pw)) pool += 26;
   if (/[0-9]/.test(pw)) pool += 10;
   if (/[^a-zA-Z0-9]/.test(pw)) pool += 33;
+  // A password drawn from a handful of characters ("abab...") gains little from its classes.
+  pool = Math.min(pool, 2 * new Set(pw).size);
   // A run of repeated or consecutive characters counts as little more than one.
   let effective = 0;
   for (let i = 0; i < pw.length; i++) {
@@ -24,11 +26,15 @@ function charBits(pw: string): number {
   return effective * Math.log2(Math.max(pool, 2));
 }
 
-/** Words of three or more letters at about 13 bits each, digits at 3.3 and other characters at 5. */
+/**
+ * Distinct words of three or more letters at about 13 bits each (a repeated word adds 1 bit),
+ * digits at 3.3 and other characters at 5.
+ */
 function wordBits(pw: string): number {
-  const words = pw.match(/\p{L}{3,}/gu) ?? [];
+  const words = (pw.match(/\p{L}{3,}/gu) ?? []).map((w) => w.toLowerCase());
+  const distinct = new Set(words).size;
   const rest = pw.replace(/\p{L}{3,}/gu, '').replace(/[\s\-_.]/g, '');
-  let bits = words.length * WORD_BITS;
+  let bits = distinct * WORD_BITS + (words.length - distinct);
   for (const c of rest) bits += /[0-9]/.test(c) ? 3.3 : /\p{L}/u.test(c) ? 4.7 : 5;
   return bits;
 }

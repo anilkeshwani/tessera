@@ -41,7 +41,7 @@ abstract class NativeFS implements VaultFS {
   }
   writeText(path: string, data: string, opts?: WriteTextOptions): Promise<FileStat> {
     const p = normalizePath(path);
-    return opts?.expect && this.kind === 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { expect: opts.expect }) : this.api.fs.writeText(this.vault.id, p, data);
+    return opts?.expect && this.kind === 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { expect: opts.expect }) : opts?.durable && this.kind !== 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { durable: true }) : this.api.fs.writeText(this.vault.id, p, data);
   }
   writeBinary(path: string, data: Uint8Array): Promise<FileStat> {
     return this.api.fs.writeBinary(this.vault.id, normalizePath(path), data);

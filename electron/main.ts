@@ -509,7 +509,7 @@ function registerIpc(): void {
   handle('fs:write-text', (e, id: string, p: string, d: string, o?: unknown) => {
     const rel = str(p, 'path');
     const data = str(d, 'data');
-    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data, o), (root) => ops.writeAtomic(root, rel, data)));
+    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data, o), (root) => ops.writeAtomic(root, rel, data, { fsync: (o as { durable?: unknown } | undefined)?.durable === true })));
   });
   handle('fs:write-binary', (e, id: string, p: string, d: Uint8Array) => {
     if (!(d instanceof Uint8Array)) throw new TypeError('data must be a Uint8Array');

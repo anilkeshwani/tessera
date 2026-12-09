@@ -8,6 +8,8 @@ export interface FileDecor {
   badge?: string;
   tone?: string;
   tip?: string;
+  /** Encrypted and locked: views offer no editing controls. */
+  locked?: boolean;
 }
 
 export type FileDecorator = (path: string, isFolder: boolean) => FileDecor | undefined;

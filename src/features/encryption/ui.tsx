@@ -18,7 +18,7 @@ export function lockLabel(lock: LockInfo): string {
 function errorText(err: unknown, recovery = false): string {
   if (err instanceof EncryptionError) {
     if (err.kind === 'wrong-key') return recovery ? 'That recovery key does not open this lock.' : 'Wrong password.';
-    if (err.kind === 'unsupported') return err.message;
+    if (err.kind === 'unsupported' || err.kind === 'untrusted') return err.message;
     return `The lock files are damaged: ${err.message}`;
   }
   return err instanceof Error ? err.message : String(err);
@@ -109,7 +109,7 @@ export function UnlockForm(props: { svc: EncryptionService; lock: LockInfo; onUn
 /** What an encrypted note shows while its lock is locked. */
 export function LockedView(props: { svc: EncryptionService; lock: LockInfo | undefined; path: string; onUnlocked: (w: string[]) => void }) {
   return (
-    <div class="enc-locked" data-testid="encrypted-locked-view">
+    <div class="enc-locked" data-testid="encrypted-locked-view" data-lock={props.lock?.id}>
       <div class="enc-locked-card">
         <div class="enc-locked-mark" aria-hidden="true">
           <Icon name="lock" size={18} strokeWidth={1.75} />
@@ -339,77 +339,114 @@ export function useJob<T>() {
   return { progress, setProgress, result, setResult, controller };
 }
 
-export function ChangePasswordForm(props: { app: App; svc: EncryptionService; lock: LockInfo; onDone: (recoveryKey: string | null, results: FileResult[]) => void; onCancel: () => void }) {
+/**
+ * Changes the password of a lock. The current password (or the recovery key) is always asked for:
+ * the worker checks it before it writes anything. Re-encryption shows the new recovery key, and
+ * waits for the user to store it, before the new keys are written or any file is rewritten.
+ */
+export function ChangePasswordForm(props: { app: App; svc: EncryptionService; lock: LockInfo; onDone: (results: FileResult[] | null) => void; onCancel: () => void; reencryptOnly?: boolean }) {
   const [current, setCurrent] = createSignal('');
   const [next, setNext] = createSignal('');
   const [confirm, setConfirm] = createSignal('');
+  const [acceptWeak, setAcceptWeak] = createSignal(false);
   const [mode, setMode] = createSignal<'reencrypt' | 'rewrap'>('reencrypt');
   const [error, setError] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
+  const [key, setKey] = createSignal<string | null>(null);
   const [progress, setProgress] = createSignal<Progress | null>(null);
-  const unlocked = () => props.svc.isUnlocked(props.lock.id);
-  const ready = () => next() !== '' && next() === confirm() && (unlocked() || current() !== '');
+  const weak = () => !props.reencryptOnly && strengthOf(next()) === 'weak';
+  const ready = () => current() !== '' && (props.reencryptOnly || (next() !== '' && next() === confirm() && (!weak() || acceptWeak())));
+  onCleanup(() => {
+    if (key() && !progress()) void props.svc.cancelKeyChange(props.lock.id);
+  });
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (!ready() || progress()) return;
+    if (!ready() || busy()) return;
+    setBusy(true);
     setError('');
+    const pw = props.reencryptOnly ? current() : next();
     try {
-      if (!unlocked()) await props.svc.unlock(props.lock.id, current());
-      if (mode() === 'rewrap') {
-        await props.svc.changePassword(props.lock.id, next());
-        props.onDone(null, []);
-      } else {
-        setProgress({ done: 0, total: 0 });
-        const r = await props.svc.changePasswordAndReencrypt(props.lock.id, next(), { onProgress: setProgress });
-        props.onDone(r.recoveryKey, r.results);
-      }
+      if (!props.svc.isUnlocked(props.lock.id)) await props.svc.unlock(props.lock.id, current());
+      if (mode() === 'rewrap' && !props.reencryptOnly) {
+        await props.svc.changePassword(props.lock.id, pw, current());
+        props.onDone(null);
+      } else setKey(await props.svc.beginKeyChange(props.lock.id, pw, current()));
     } catch (err) {
-      setProgress(null);
-      setError(errorText(err));
+      setError(err instanceof EncryptionError && err.kind === 'wrong-key' ? 'The current password is wrong.' : errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const commit = async () => {
+    setProgress({ done: 0, total: 0 });
+    try {
+      await props.svc.commitKeys(props.lock.id);
+      props.onDone(await props.svc.reencryptRetired(props.lock, { onProgress: setProgress }));
+    } catch (err) {
+      props.onDone([{ path: '', state: 'failed', error: errorText(err) }]);
     }
   };
   return (
-    <Show when={!progress()} fallback={<ProgressPanel progress={progress()!} verb="Re-encrypting" />}>
-      <form class="enc-setup" onSubmit={submit}>
-        <Show when={!unlocked()}>
+    <Switch>
+      <Match when={progress()}>
+        <ProgressPanel progress={progress()!} verb="Re-encrypting" />
+      </Match>
+      <Match when={key()}>
+        <RecoveryKeyPanel title={lockLabel(props.lock)} recoveryKey={key()!} confirmLabel="Re-encrypt" onConfirm={() => void commit()} onCancel={() => props.onCancel()} />
+      </Match>
+      <Match when={true}>
+        <form class="enc-setup" onSubmit={submit}>
+          <Show when={props.reencryptOnly}>
+            <p class="dialog-message">Tessera makes new keys and re-encrypts every file, so the old recovery key stops opening anything saved from now on. Copies in sync history and backups still open with the old key.</p>
+          </Show>
           <label class="enc-field">
-            <span class="enc-label">Current password</span>
-            <PasswordInput value={current()} onInput={setCurrent} label="Current password" autofocus autocomplete="current-password" />
+            <span class="enc-label">{props.reencryptOnly ? 'Password' : 'Current password'}</span>
+            <PasswordInput value={current()} onInput={setCurrent} label={props.reencryptOnly ? 'Password' : 'Current password'} autofocus autocomplete="current-password" />
+            <span class="enc-faint">Or paste the recovery key.</span>
           </label>
-        </Show>
-        <label class="enc-field">
-          <span class="enc-label">New password</span>
-          <PasswordInput value={next()} onInput={setNext} label="New password" autofocus={unlocked()} autocomplete="new-password" />
-          <StrengthMeter password={next()} />
-        </label>
-        <label class="enc-field">
-          <span class="enc-label">Repeat new password</span>
-          <PasswordInput value={confirm()} onInput={setConfirm} label="Repeat new password" autocomplete="new-password" />
-        </label>
-        <div class="enc-choice" role="radiogroup" aria-label="How to change the password">
-          <label classList={{ 'is-on': mode() === 'reencrypt' }}>
-            <input type="radio" name="enc-mode" checked={mode() === 'reencrypt'} onChange={() => setMode('reencrypt')} />
-            <span>
-              <strong>Change password and re-encrypt</strong>
-              <span class="enc-faint">New keys and a new recovery key. Old passwords and the old recovery key stop working for everything saved from now on.</span>
-            </span>
-          </label>
-          <label classList={{ 'is-on': mode() === 'rewrap' }}>
-            <input type="radio" name="enc-mode" checked={mode() === 'rewrap'} onChange={() => setMode('rewrap')} />
-            <span>
-              <strong>Change password only</strong>
-              <span class="enc-faint">Faster. Does not revoke old passwords or old copies in sync history.</span>
-            </span>
-          </label>
-        </div>
-        <Show when={error()}>
-          <p class="enc-error" role="alert">{error()}</p>
-        </Show>
-        <div class="dialog-actions">
-          <Button onClick={() => props.onCancel()}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!ready()}>Change password</Button>
-        </div>
-      </form>
-    </Show>
+          <Show when={!props.reencryptOnly}>
+            <label class="enc-field">
+              <span class="enc-label">New password</span>
+              <PasswordInput value={next()} onInput={setNext} label="New password" autocomplete="new-password" />
+              <StrengthMeter password={next()} />
+            </label>
+            <label class="enc-field">
+              <span class="enc-label">Repeat new password</span>
+              <PasswordInput value={confirm()} onInput={setConfirm} label="Repeat new password" autocomplete="new-password" />
+            </label>
+            <Show when={weak() && next() !== ''}>
+              <label class="enc-check">
+                <input type="checkbox" checked={acceptWeak()} onChange={(e) => setAcceptWeak(e.currentTarget.checked)} />
+                <span>Use this password anyway. A longer one, such as four unrelated words, is much harder to guess.</span>
+              </label>
+            </Show>
+            <div class="enc-choice" role="radiogroup" aria-label="How to change the password">
+              <label classList={{ 'is-on': mode() === 'reencrypt' }}>
+                <input type="radio" name="enc-mode" checked={mode() === 'reencrypt'} onChange={() => setMode('reencrypt')} />
+                <span>
+                  <strong>Change password and re-encrypt</strong>
+                  <span class="enc-faint">New keys and a new recovery key. Old passwords and the old recovery key stop working for everything saved from now on.</span>
+                </span>
+              </label>
+              <label classList={{ 'is-on': mode() === 'rewrap' }}>
+                <input type="radio" name="enc-mode" checked={mode() === 'rewrap'} onChange={() => setMode('rewrap')} />
+                <span>
+                  <strong>Change password only</strong>
+                  <span class="enc-faint">Faster. Does not revoke old passwords or old copies in sync history.</span>
+                </span>
+              </label>
+            </div>
+          </Show>
+          <Show when={error()}>
+            <p class="enc-error" role="alert">{error()}</p>
+          </Show>
+          <div class="dialog-actions">
+            <Button onClick={() => props.onCancel()}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={!ready() || busy()}>{props.reencryptOnly ? 'Make new key' : 'Change password'}</Button>
+          </div>
+        </form>
+      </Match>
+    </Switch>
   );
 }
 

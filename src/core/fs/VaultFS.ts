@@ -32,6 +32,8 @@ export interface WriteTextOptions {
    * expects (or already holds `data`). Other adapters ignore it.
    */
   expect?: WriteExpect;
+  /** Local desktop vaults flush the data and its folder to disk before returning. */
+  durable?: boolean;
 }
 
 export interface VaultFS {

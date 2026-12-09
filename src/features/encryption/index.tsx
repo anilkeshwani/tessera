@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createResource, createRoot, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { encryptedReader, setEncryptedReader } from '@/core/encryptedReader';
 import { AutoEncrypter } from './autoEncrypt';
@@ -90,6 +90,24 @@ class Controller {
   /** Asks for the password when the lock is locked. Resolves true once unlocked. */
   ensureUnlocked(lock: LockInfo): Promise<boolean> {
     if (this.svc.isUnlocked(lock.id)) return Promise.resolve(true);
+    // The open tab already asks for this password: use it, so the prompt never shows twice.
+    const leaf = this.app.workspace.activeLeaf();
+    const inline = leaf && document.querySelector<HTMLElement>(`[data-leaf="${CSS.escape(leaf.id)}"] [data-testid="encrypted-locked-view"][data-lock="${CSS.escape(lock.id)}"]`);
+    if (inline) {
+      inline.querySelector<HTMLInputElement>('input')?.focus();
+      return new Promise((resolve) =>
+        createRoot((dispose) => {
+          createEffect(() => {
+            this.svc.version();
+            const gone = !inline.isConnected;
+            if (this.svc.isUnlocked(lock.id) || gone) {
+              resolve(!gone || this.svc.isUnlocked(lock.id));
+              dispose();
+            }
+          });
+        }),
+      );
+    }
     return new Promise((resolve) => {
       let done = false;
       this.app.ui.modal({
@@ -106,8 +124,7 @@ class Controller {
                 onUnlocked={(w) => {
                   done = true;
                   close();
-                  this.warn(w);
-                  resolve(true);
+                  void this.afterUnlock(lock, w).then(resolve);
                 }}
               />
             </div>
@@ -119,6 +136,26 @@ class Controller {
 
   warn(warnings: string[]): void {
     for (const w of warnings) this.app.ui.notice(w, { kind: 'error', timeout: 12_000 });
+  }
+
+  /**
+   * Shows unlock warnings. A lock whose keys look replaced stays read-only until the user says the
+   * new keys are theirs; otherwise it locks again. Resolves true when the lock may be written.
+   */
+  async afterUnlock(lock: LockInfo, warnings: string[]): Promise<boolean> {
+    if (!this.svc.isUntrusted(lock.id)) {
+      this.warn(warnings);
+      return true;
+    }
+    const ok = await this.app.ui.confirm({
+      title: `The lock of “${lockLabel(lock)}” changed`,
+      message: `${warnings.join(' ')} If you did not change this lock on another device, someone with access to your vault folder may have swapped in their own lock, with a hint of their choosing, to read what you write next. Continue only if these are your keys.`,
+      confirmLabel: 'These are my keys',
+      danger: true,
+    });
+    if (ok) await this.svc.trust(lock.id);
+    else await this.lock(lock.id);
+    return ok;
   }
 
   /** Password, recovery key, then conversion with progress. One modal, several steps. */
@@ -209,11 +246,30 @@ class Controller {
   async removeLock(lock: LockInfo): Promise<void> {
     if (!(await this.ensureUnlocked(lock))) return;
     const n = this.svc.filesOf(lock).filter(isEncrypted).length;
-    const ok = await this.app.ui.confirm({
-      title: lock.kind === 'folder' ? `Remove the lock from “${lockLabel(lock)}”?` : `Remove encryption from “${lockLabel(lock)}”?`,
-      message: `${n} ${n === 1 ? 'file is' : 'files are'} written back as plain files, readable by anyone with access to the vault folder, sync or backups.`,
-      confirmLabel: 'Remove encryption',
-      danger: true,
+    const ok = await new Promise<boolean>((resolve) => {
+      let done = false;
+      this.app.ui.modal({
+        title: lock.kind === 'folder' ? `Remove the lock from “${lockLabel(lock)}”?` : `Remove encryption from “${lockLabel(lock)}”?`,
+        class: 'modal-dialog enc-modal',
+        content: (close) => {
+          onCleanup(() => !done && resolve(false));
+          return (
+            <div class="dialog-body">
+              <ConfirmPasswordForm
+                message={`${n} ${n === 1 ? 'file is' : 'files are'} written back as plain files, readable by anyone with access to the vault folder, sync or backups. Enter the password (or the recovery key) to continue.`}
+                submitLabel="Remove encryption"
+                onCancel={close}
+                onSubmit={async (pw) => {
+                  await this.svc.authorize(lock.id, pw);
+                  done = true;
+                  close();
+                  resolve(true);
+                }}
+              />
+            </div>
+          );
+        },
+      });
     });
     if (!ok) return;
     this.runJob(lock.kind === 'folder' ? `Unlocking “${lockLabel(lock)}”` : `Decrypting “${lockLabel(lock)}”`, 'Decrypting', 'decrypted', (opts) => this.svc.decryptAll(lock, opts));
@@ -242,26 +298,20 @@ class Controller {
     });
   }
 
-  async changePassword(lock: LockInfo, title = 'Change password'): Promise<void> {
+  async changePassword(lock: LockInfo, title = 'Change password', reencryptOnly = false): Promise<void> {
     this.app.ui.modal({
       title: `${title} for “${lockLabel(lock)}”`,
       class: 'modal-dialog enc-modal',
       content: (close) => {
-        const [done, setDone] = createSignal<{ key: string | null; results: FileResult[] } | null>(null);
-        const [stored, setStored] = createSignal(false);
+        const [results, setResults] = createSignal<FileResult[] | null>(null);
         return (
           <div class="dialog-body">
-            <Switch>
-              <Match when={!done()}>
-                <ChangePasswordForm app={this.app} svc={this.svc} lock={lock} onCancel={close} onDone={(key, results) => (key ? setDone({ key, results }) : (this.app.ui.notice('Password changed.'), close()))} />
-              </Match>
-              <Match when={done() && !stored()}>
-                <RecoveryKeyPanel title={lockLabel(lock)} recoveryKey={done()!.key!} confirmLabel="Done" onConfirm={() => setStored(true)} />
-              </Match>
-              <Match when={stored()}>
-                <ResultSummary results={done()!.results} verb="re-encrypted" onClose={close} />
-              </Match>
-            </Switch>
+            <Show
+              when={results()}
+              fallback={<ChangePasswordForm app={this.app} svc={this.svc} lock={lock} reencryptOnly={reencryptOnly} onCancel={close} onDone={(r) => (r ? setResults(r) : (this.app.ui.notice('Password changed.'), close()))} />}
+            >
+              {(r) => <ResultSummary results={r()} verb="re-encrypted" onClose={close} />}
+            </Show>
           </div>
         );
       },
@@ -290,50 +340,7 @@ class Controller {
 
   /** Re-encrypts under new keys with the same password, which is the only way to replace the recovery key. */
   newRecoveryKey(lock: LockInfo): void {
-    this.app.ui.modal({
-      title: `New recovery key for “${lockLabel(lock)}”`,
-      class: 'modal-dialog enc-modal',
-      content: (close) => {
-        const [key, setKey] = createSignal<string | null>(null);
-        const [progress, setProgress] = createSignal<Progress | null>(null);
-        const [results, setResults] = createSignal<FileResult[] | null>(null);
-        let converted: FileResult[] = [];
-        return (
-          <div class="dialog-body">
-            <Switch>
-              <Match when={results()}>
-                <ResultSummary results={results()!} verb="re-encrypted" onClose={close} />
-              </Match>
-              <Match when={key()}>
-                <RecoveryKeyPanel title={lockLabel(lock)} recoveryKey={key()!} confirmLabel="Done" onConfirm={() => setResults(converted)} />
-              </Match>
-              <Match when={progress()}>
-                <ProgressPanel progress={progress()!} verb="Re-encrypting" />
-              </Match>
-              <Match when={true}>
-                <ConfirmPasswordForm
-                  message="Tessera makes new keys and re-encrypts every file, so the old recovery key stops opening anything saved from now on. Copies in sync history and backups still open with the old key."
-                  submitLabel="Make new key"
-                  onCancel={close}
-                  onSubmit={async (pw) => {
-                    await this.svc.unlock(lock.id, pw);
-                    setProgress({ done: 0, total: 0 });
-                    try {
-                      const r = await this.svc.changePasswordAndReencrypt(lock.id, pw, { onProgress: setProgress });
-                      converted = r.results;
-                      setKey(r.recoveryKey);
-                    } catch (err) {
-                      setProgress(null);
-                      throw err;
-                    }
-                  }}
-                />
-              </Match>
-            </Switch>
-          </div>
-        );
-      },
-    });
+    void this.changePassword(lock, 'New recovery key', true);
   }
 
   /** A new note inside an unlocked folder lock, encrypted from the first byte. */
@@ -359,17 +366,30 @@ class Controller {
   }
 }
 
-function NoticeBar(props: { notices: OpenNotice[] }) {
+function NoticeBar(props: { notices: OpenNotice[]; svc: EncryptionService; path: string }) {
+  const [accepted, setAccepted] = createSignal(false);
   return (
-    <For each={props.notices.filter((n) => n.kind !== 'retired')}>
+    <For each={props.notices.filter((n) => n.kind !== 'retired' && !(n.kind === 'moved' && accepted()))}>
       {(n) => (
         <div class="enc-banner" role="status">
           <Icon name="triangle-alert" size={14} />
           <span>{n.message}</span>
+          <Show when={n.kind === 'moved'}>
+            <Button variant="ghost" onClick={() => void props.svc.acceptPlace(props.path).then(() => setAccepted(true))}>Keep it here</Button>
+          </Show>
         </div>
       )}
     </For>
   );
+}
+
+/** A hidden-names file's name with the subfolders its header records: "Trips / Lisbon". */
+function hiddenName(svc: EncryptionService, lock: LockInfo, path: string): string {
+  return svc
+    .relPath(lock, svc.logicalPath(path))
+    .split('/')
+    .map((seg, i, all) => (i === all.length - 1 ? displayName(seg) : seg))
+    .join(' / ');
 }
 
 /** An encrypted file: the Markdown editor while unlocked, the unlock prompt while locked. */
@@ -396,7 +416,7 @@ function EncryptedView(props: { leaf: Leaf; ctl: Controller }) {
     <div class="enc-view">
       <Show
         when={unlocked()}
-        fallback={<LockedView svc={svc} lock={lock()} path={path()} onUnlocked={(w) => props.ctl.warn(w)} />}
+        fallback={<LockedView svc={svc} lock={lock()} path={path()} onUnlocked={(w) => void props.ctl.afterUnlock(lock()!, w)} />}
       >
         <Show when={opened()}>
           {(o) => (
@@ -414,7 +434,7 @@ function EncryptedView(props: { leaf: Leaf; ctl: Controller }) {
                 </div>
               </Match>
               <Match when={o().ok && (o() as { markdown: boolean }).markdown && fx()}>
-                <NoticeBar notices={(o() as { notices: OpenNotice[] }).notices} />
+                <NoticeBar notices={(o() as { notices: OpenNotice[] }).notices} svc={svc} path={path()} />
                 <MarkdownView leaf={props.leaf} fx={fx()!} />
               </Match>
               <Match when={o().ok}>
@@ -572,6 +592,12 @@ export const encryptionFeature: Feature = {
         flush: async (path) => {
           await openDocs(app)?.get(path)?.flush();
         },
+        hold: (path) => {
+          const m = openDocs(app)?.get(path);
+          if (!m) return undefined;
+          m.holdSaves(true);
+          return { text: () => m.text(), release: () => m.holdSaves(false) };
+        },
         moved: async (from, to, direction) => {
           for (const leaf of app.workspace.leavesForFile(from)) leaf.setViewState({ ...leaf.viewState(), type: direction === 'encrypt' ? 'encrypted-note' : 'markdown', file: to }, { replace: true });
           if (direction !== 'encrypt') return;
@@ -590,8 +616,8 @@ export const encryptionFeature: Feature = {
       async (header, data, to) => (await import('./format')).encryptToRecipients(to, header, data),
     );
     services.set(app, svc);
-    // Tests and benchmarks drive the service directly. Renderer code can reach it anyway (see the threat model).
-    (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption = svc;
+    // Test builds only (VITE_E2E_HOOKS=1): browser tests and benchmarks drive the service directly.
+    if (import.meta.env.DEV || import.meta.env.VITE_E2E_HOOKS) (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption = svc;
     const ctl = new Controller(app, svc);
     const offs: (() => void)[] = [];
 
@@ -644,6 +670,7 @@ export const encryptionFeature: Feature = {
           matches: isEncrypted,
           read: (p) => svc.readText(p),
           write: (p, t) => svc.writeText(p, t),
+          // A copy of a note with its own lock finds that lock by its name (see `copyOrigin`).
           writeCopy: (p, t) => svc.createText(svc.logicalPath(p).replace(/(\.[^./]+)?$/, ' (conflict)$1'), t),
         }),
       );
@@ -664,17 +691,18 @@ export const encryptionFeature: Feature = {
         const open = svc.isUnlocked(l.id);
         const plain = svc.unencrypted(l).length;
         if (l.missing) return { ...WARN, tip: 'Lock files missing' };
+        if (l.replaced || svc.isUntrusted(l.id)) return { ...WARN, tip: 'Lock changed since this device last opened it' };
         if (plain) return { ...WARN, tip: `${plain} unencrypted ${plain === 1 ? 'file' : 'files'}` };
         return open ? { ...OPEN, tip: 'Unlocked' } : { ...LOCKED, tip: 'Locked' };
       }
       const l = svc.lockOf(path);
       const open = !!l && svc.isUnlocked(l.id);
-      const name = l && svc.hidden(l) ? (open && svc.headers.has(path) ? displayName(basename(svc.logicalPath(path))) : 'Locked file') : displayName(path);
+      const name = l && svc.hidden(l) ? (open && svc.headers.has(path) ? hiddenName(svc, l, path) : 'Locked file') : displayName(path);
       const icon = isEncryptedNote(path) || (open && isMarkdown(svc.logicalPath(path))) ? 'file-text' : 'file';
       if (svc.damaged.has(path)) return { name, icon, ...WARN, tip: 'Damaged' };
       // Inside a folder lock the folder carries the state; a note lock shows its own.
-      if (l?.kind === 'folder') return { name, icon, tip: open ? 'Unlocked' : 'Encrypted' };
-      return { name, icon, ...(open ? OPEN : LOCKED), tip: open ? 'Unlocked' : 'Encrypted' };
+      if (l?.kind === 'folder') return { name, icon, locked: !open, tip: open ? 'Unlocked' : 'Encrypted' };
+      return { name, icon, locked: !open, ...(open ? OPEN : LOCKED), tip: open ? 'Unlocked' : 'Encrypted' };
     });
     setEncryptedReader(app, async (path) => {
       const l = svc.lockOf(path);
@@ -690,7 +718,7 @@ export const encryptionFeature: Feature = {
         title: (s) => {
           const f = s.file ?? '';
           const l = svc.lockOf(f);
-          if (l && svc.hidden(l)) return svc.isUnlocked(l.id) && svc.headers.has(f) ? displayName(basename(svc.logicalPath(f))) : 'Locked file';
+          if (l && svc.hidden(l)) return svc.isUnlocked(l.id) && svc.headers.has(f) ? hiddenName(svc, l, f) : 'Locked file';
           return basename(f).replace(/(\.(md|markdown))?\.age$/i, '') || 'Locked note';
         },
         component: (props) => <EncryptedView leaf={props.leaf} ctl={ctl} />,
@@ -735,6 +763,7 @@ export const encryptionFeature: Feature = {
       if (encryptedReader(app)) setEncryptedReader(app, undefined);
       services.delete(app);
       delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;
+      svc.dispose();
       void auto.flush().finally(() => svc.lockAll().finally(() => crypto.dispose()));
     };
   },

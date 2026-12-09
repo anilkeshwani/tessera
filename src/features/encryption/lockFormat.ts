@@ -54,7 +54,7 @@ export type DecryptFailure = 'wrong-key' | 'damaged';
 /** An age operation failed. `kind` separates "this key does not open it" from a corrupt file. */
 export class EncryptionError extends Error {
   constructor(
-    readonly kind: DecryptFailure | 'unsupported',
+    readonly kind: DecryptFailure | 'unsupported' | 'untrusted',
     message: string,
   ) {
     super(message);

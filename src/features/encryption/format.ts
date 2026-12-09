@@ -232,14 +232,3 @@ export function fromUtf8(data: Uint8Array): string {
   }
 }
 
-/** scrypt work factor written in a key file's header, read without decrypting. */
-export function keyFileWorkFactor(keyFile: string): number | null {
-  try {
-    const head = new TextDecoder().decode(armor.decode(keyFile).subarray(0, 200));
-    const m = /^-> scrypt \S+ (\d+)$/m.exec(head);
-    return m ? Number(m[1]) : null;
-  } catch {
-    return null;
-  }
-}
-
