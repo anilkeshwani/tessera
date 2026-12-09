@@ -6,13 +6,15 @@
  *
  *   npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder> --out <folder> \
  *     [--engines lab-ming,lab-phonon] [--passages 01_news_feature,02_company_briefing or /path/to/text.txt] \
- *     [--chunking default|sentence|pair|paragraph] [--words N] [--tag name]
+ *     [--chunking default|sentence|pair|paragraph] [--words N] [--tag name] [--raw <folder>]
  *
  * Writes <out>/<engine>/<passage>[_<tag>].wav, a .chunks.json beside it in the lab's analysis format
- * and <out>/summary[_<tag>].json. Passages come from <lab>/texts/<name>.txt.
+ * and <out>/summary[_<tag>].json. Passages come from <lab>/texts/<name>.txt. With --raw, every attempt's
+ * untrimmed audio goes to <raw>/<engine>/<passage>/<chunk>_a<attempt>.wav, for offline analysis.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_ENGINES } from '../electron/readAloud/voiceLab';
 import { catalogEntry } from '../src/features/readAloud/engines/catalog';
@@ -37,6 +39,7 @@ const passages = (arg('passages') ?? '01_news_feature,02_company_briefing').spli
 const chunking = (arg('chunking') ?? 'default') as ChunkMode | 'default';
 const maxWords = Number(arg('words') ?? 0);
 const tag = arg('tag') ? `_${arg('tag')}` : '';
+const rawDir = arg('raw');
 const helperDir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'electron', 'readAloud', 'voiceLab');
 
 function wav16(samples: Float32Array, sampleRate: number): Buffer {
@@ -125,13 +128,39 @@ for (const id of engines) {
       const readingStart = Date.now();
       for (const [i, chunk] of chunks.entries()) {
         const started = Date.now();
+        const load1 = os.loadavg()[0];
+        const doneBefore = infos.length;
+        const attempts: { attempt: number; parts: Float32Array[]; rate: number }[] = [];
         const synth = (text: string, attempt: number, signal: AbortSignal): AsyncIterable<SynthEvent> => {
           const h = host.synthesize(`s${++seq}`, text, voice, undefined, attempt);
           signal.addEventListener('abort', () => h.cancel());
-          return h.events;
+          if (!rawDir) return h.events;
+          const rec = { attempt, parts: [] as Float32Array[], rate };
+          attempts.push(rec);
+          return (async function* () {
+            for await (const ev of h.events) {
+              if (ev.type === 'audio') {
+                rec.parts.push(ev.samples);
+                rec.rate = ev.sampleRate;
+              }
+              yield ev;
+            }
+          })();
         };
-        const r = await renderChunk(synth, chunk.text, new AbortController().signal, rate);
+        const r = await renderChunk(synth, chunk.text, new AbortController().signal, rate, undefined, info.realTimeFactor);
         const wall = Date.now() - started;
+        const helperWall = infos.slice(doneBefore).filter((h) => typeof h.wallSeconds === 'number').map((h) => h.wallSeconds as number);
+        if (rawDir) {
+          const dirRaw = path.join(rawDir, id.replace(/^lab-/, ''), path.basename(passage, '.txt'));
+          mkdirSync(dirRaw, { recursive: true });
+          for (const a of attempts) {
+            const n = a.parts.reduce((k, p) => k + p.length, 0);
+            const buf = new Float32Array(n);
+            let k = 0;
+            for (const p of a.parts) { buf.set(p, k); k += p.length; }
+            writeFileSync(path.join(dirRaw, `${String(i).padStart(3, '0')}_a${a.attempt}.wav`), wav16(buf, a.rate));
+          }
+        }
         if (i === 0) {
           firstBlockMs = r.firstAudioMs;
           firstChunkMs = Date.now() - readingStart;
@@ -147,7 +176,7 @@ for (const id of engines) {
         rows.push({
           i, text: chunk.text, start: pos, end: pos + speech.length, gap_after: gap.length, units: chunk.units.length,
           sentences: chunk.units.map((u) => speechText(units[u], info.normalize)), guard: r.guard,
-          tail_cut_s: r.tailCutSeconds, first_ms: r.firstAudioMs, wall_ms: wall, raw_s: r.rawSeconds, gain: Number(gain.toFixed(3)),
+          tail_cut_s: r.tailCutSeconds, first_ms: r.firstAudioMs, wall_ms: wall, helper_wall_s: helperWall, load1: Number(load1.toFixed(2)), raw_s: r.rawSeconds, gain: Number(gain.toFixed(3)),
         });
         parts.push(speech, gap);
         pos += speech.length + gap.length;
