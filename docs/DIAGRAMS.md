@@ -76,6 +76,18 @@ Opening a file never writes it. A real change marks the tab dirty and saves 500 
 
 Keys go first to the app's keymap, evaluated with the `diagramFocus` context, and the frame forwards only the keys the keymap claims; everything else (arrows, Delete inside labels, copy and paste) stays with the engine. The shortcut editor lists every diagram command under Diagrams, also before the first diagram opens.
 
+## Diagram diff
+
+A diff of one `.drawio` or `.dio` file opens as two read-only canvases with the changes listed beside them. Clicking the file in source control, "Git: Open changes of current file", the staged and commit diffs of one file and the "Open diagram diff" button on a diagram in a multi-file diff all open it; "Diagram: compare with file" compares the open diagram with another one in the vault and also works without Git. "Show XML" opens the text diff of the same file.
+
+- `model/diff.ts` matches pages by id (two single-page files match whatever their ids) and cells by id within a page. It reports additions, removals, relabels, formatting, restyles per style key, reconnections, regrouping, property and child XML changes, moves, resizes, reroutes, restacking, visibility and folding. Edge labels count as part of their connector.
+- Layout changes (moves, resizes, reroutes, restacking) are hidden by default; the toolbar says how many are hidden and a toggle shows them.
+- The canvases pan and zoom together. Removed cells are outlined on the old side, added cells on the new side and changed cells on both, each with a sign badge. Selecting a row reveals the cell on both sides without changing either file; F7 and Shift+F7 step through the changes.
+- A file that the reader cannot parse, that is over the reader's limits or that has repeated page or cell ids shows the reason and a button for the text diff.
+- `diagrams_roundtrip.spec.ts` checks that a file and the engine's save of it diff as unchanged; `diagram_diff.test.ts` covers the change model; `diagrams_diff.spec.ts` covers the view.
+
+Not built: the summary line in multi-file diffs ("Diagram: 2 added, 1 removed") and the moved-shape line from old to new center. A renamed file is read from its new path on both sides.
+
 ## Status and parity
 
 What works today, measured against the draw.io desktop and web editor. "Built" means implemented and covered by a test or a screenshot; "partial" names what is missing.
@@ -99,5 +111,6 @@ What works today, measured against the draw.io desktop and web editor. "Built" m
 | Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid and PlantUML import | Yes | No: `extensions.min.js` is not shipped (license decision) | Missing |
 | Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
+| Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side by side with a change list, from Git or two vault files | Built; see Diagram diff |
 | Embeds in notes, backlinks, search, rename, graph | n/a | Not yet | Missing |
 | Demo diagrams | n/a | Not yet | Missing |

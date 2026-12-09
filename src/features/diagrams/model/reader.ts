@@ -192,7 +192,8 @@ function readCell(el: XmlElement, wrapper: XmlElement | undefined, siblingCounts
     labelRaw, labelText: styleMap.html === '1' ? htmlLabelText(labelRaw) : labelRaw,
     wrapperName: wrapper?.name,
     attrs: wrapper ? attributes(wrapper) : {},
-    wrapperChildrenXml: wrapper?.children.filter((node) => node !== el).map(serialize).join('') ?? '',
+    // Indentation between child elements is formatting: the engine drops it in compressed pages.
+    wrapperChildrenXml: wrapper?.children.filter((node) => node !== el && !('text' in node && !node.text.trim())).map(serialize).join('') ?? '',
     style, styleTokens, styleMap, styleAmbiguous,
     geometry: readGeometry(el),
     sourceId: attr(el, 'source'), targetId: attr(el, 'target'),

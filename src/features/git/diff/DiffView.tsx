@@ -12,7 +12,8 @@ import { codeHtml, highlightFile, type FileSpans } from './highlight';
 import { describeSides, diffSides, emptyDiff } from './labels';
 import { buildRows, changeStarts, displayPath, hunkEmphasis, type HunkEmphasis, type Layout, type Row } from './model';
 import { registerDiffNav } from './navigation';
-import { specOf } from './open';
+import { isDiagramDiff } from './diagramDiffCheck';
+import { openDiff, specOf } from './open';
 import { layoutValue, watchLayout } from '@/core/skin/layout';
 
 type CardsModule = typeof import('@/features/skin/editor/diffCards');
@@ -570,6 +571,18 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
   };
 
   const vaultPathOf = (f: FileDiff) => (f.newPath ? store.toVaultPath(f.newPath) : null);
+  /** A diagram in a multi-file diff opens its own shape-level diff, for the same two sides. */
+  const diagramPath = (file: { newPath?: string | null; oldPath?: string | null; status: string }) => {
+    const sp = spec();
+    const path = file.newPath ?? file.oldPath;
+    if (!sp || !path || (sp.request.paths?.length === 1 && !sp.text)) return null;
+    return isDiagramDiff(app, { ...sp, text: false, request: { ...sp.request, paths: [path] } }) ? path : null;
+  };
+  const openDiagramDiff = (path: string) => {
+    const sp = spec();
+    if (sp) openDiff(app, { request: { ...sp.request, paths: [path] }, title: `${sp.title}: ${path.slice(path.lastIndexOf('/') + 1)}` }, { target: 'tab' });
+  };
+
   const openFileAt = (f: number, line?: number | null) => {
     const file = files()[f];
     if (!file) return;
@@ -727,6 +740,13 @@ export function DiffView(props: { app: App; store: GitStoreImpl; leaf: Leaf }): 
             <span class="gd-count-del">−{file().deletions}</span>
           </span>
           <Bar add={file().additions} del={file().deletions} />
+        </Show>
+        <Show when={diagramPath(file())}>
+          {(dp) => (
+            <button type="button" class="gd-hunk-btn" onClick={() => openDiagramDiff(dp())}>
+              Open diagram diff
+            </button>
+          )}
         </Show>
         <IconButton icon="file-text" label={outside() ? 'Outside the vault' : 'Open file'} size={14} class="gd-file-open" disabled={!file().newPath || outside()} onClick={() => openFileAt(p.f)} />
       </div>

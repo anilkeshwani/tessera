@@ -271,7 +271,7 @@ export const diagramsLazyFeature = lazyFeature(
     commands: [
       { id: 'diagrams:new', name: 'Create new diagram', icon: 'workflow' },
     ],
-    views: [{ type: 'diagram', extensions: ['drawio', 'dio', 'drawio.xml', 'drawio.svg', 'drawio.png'], icon: 'workflow' }],
+    views: [{ type: 'diagram', extensions: ['drawio', 'dio', 'drawio.xml', 'drawio.svg', 'drawio.png'], icon: 'workflow' }, { type: 'diagram-compare', icon: 'git-compare', title: () => 'Compare diagrams' }],
   },
 );
 

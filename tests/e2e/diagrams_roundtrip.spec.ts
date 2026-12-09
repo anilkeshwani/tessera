@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { diffDiagrams } from '../../src/features/diagrams/model/diff';
 import { readDiagram, type DiagramCell, type DiagramDoc } from '../../src/features/diagrams/model/reader';
 import { boot, expect, test } from './panes_harness';
 
@@ -62,6 +63,9 @@ test.describe('diagram round trip', () => {
       const after = model(readDiagram(saved));
       expect(after, name).toEqual(before);
       expect(saved, name).toContain('host="Tessera"');
+      // The differ sees no change between a file and the engine's save of it.
+      const d = diffDiagrams(readDiagram(xml) as DiagramDoc, readDiagram(saved) as DiagramDoc);
+      expect(d.summary, name).toEqual({ added: 0, removed: 0, changed: 0, layout: 0 });
     }
   });
 });

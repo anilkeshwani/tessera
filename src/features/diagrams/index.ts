@@ -3,6 +3,7 @@ import type { App, Feature } from '@/core/app';
 import type { DiagramContext, DiagramUiHandle } from './context';
 import { diagramCommands } from './commandTable';
 import { disposeSpareEngine } from './engine';
+import { compareViewDefinition, compareWithFile } from './diff/compare';
 import type { DiagramSession } from './session';
 
 /** The XML of a new, empty diagram: one page, stored uncompressed so Git diffs stay readable. */
@@ -16,6 +17,7 @@ const action = (name: string): Act => call('action', name);
 
 /** What each diagram command does; ids and names come from `commandTable.ts`. */
 const ACTS: Record<string, Act> = {
+  'compare-with-file': (s) => compareWithFile(s.app, s.path),
   undo: action('undo'),
   redo: action('redo'),
   'select-all': action('selectAll'),
@@ -73,6 +75,7 @@ export const diagramsFeature: Feature = {
         icon: 'workflow',
         component: (props) => createComponent(View, { app, ctx, leaf: props.leaf }),
       }),
+      app.workspace.registerView(compareViewDefinition(app)),
       app.commands.register({
         id: 'diagrams:new',
         name: 'Create new diagram',

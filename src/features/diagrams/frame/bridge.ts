@@ -5,14 +5,15 @@
  * here; everything the user picks from a panel arrives as a call.
  */
 import { eventToSequenceString } from '@/core/keybindings/keys';
-import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameTheme, LayerInfo, LibraryEntry, LibraryPalette, PageInfo, SelectionInfo } from '../protocol';
+import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameTheme, LayerInfo, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
 import { sanitizeLabelHtml, safeLink } from './sanitize';
 
 /* The engine is untyped global script. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const EditorUi: any, Editor: any, Graph: any, mxUtils: any, mxEvent: any, mxConstants: any, mxCodec: any, mxGraphModel: any,
   mxCell: any, mxGeometry: any, mxRectangle: any, mxPoint: any, mxOutline: any, mxResources: any, mxEventObject: any, mxClient: any,
-  Sidebar: any, SelectPage: any, mxStencilRegistry: any, mxGraphHandler: any, mxCellRenderer: any, mxSvgCanvas2D: any, HoverIcons: any;
+  Sidebar: any, SelectPage: any, mxStencilRegistry: any, mxGraphHandler: any, mxCellRenderer: any, mxSvgCanvas2D: any, HoverIcons: any,
+  mxCellHighlight: any, mxCellOverlay: any, mxImage: any;
 
 const g = window as any;
 let port: MessagePort | null = null;
@@ -118,6 +119,10 @@ function createEditor(): void {
   graph.view.addListener(mxEvent.SCALE, emitView);
   graph.view.addListener(mxEvent.TRANSLATE, emitView);
   graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, emitView);
+  let scrollFrame = 0;
+  graph.container.addEventListener('scroll', () => {
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(() => ((scrollFrame = 0), emitView()));
+  }, { passive: true });
   graph.addListener(mxEvent.EDITING_STARTED, () => emit('editing', { active: true }));
   graph.addListener(mxEvent.EDITING_STOPPED, () => emit('editing', { active: false }));
   ui.addListener('pageSelected', () => {
@@ -143,7 +148,7 @@ function emitChanged(): void {
 
 function emitView(): void {
   const v = graph.view;
-  emit('view', { scale: v.scale, tx: v.translate.x, ty: v.translate.y });
+  emit('view', { scale: v.scale, tx: v.translate.x, ty: v.translate.y, sx: graph.container.scrollLeft, sy: graph.container.scrollTop });
   scheduleSelection();
 }
 
@@ -963,6 +968,10 @@ const api: BridgeApi = {
   },
   openStockDialog: (name) => action(name),
   focus: () => graph.container.focus(),
+  marks: setMarks,
+  reveal,
+  setView,
+  view: () => ({ scale: graph.view.scale, tx: graph.view.translate.x, ty: graph.view.translate.y, sx: graph.container.scrollLeft, sy: graph.container.scrollTop }),
   // Resolves asynchronously; the reply carries the data URL.
   exportPng: exportPng as unknown as BridgeApi['exportPng'],
 };
@@ -994,6 +1003,104 @@ function installPainter(): void {
     painter = null;
     emit('painter', { active: false });
   });
+}
+
+
+// ---------------------------------------------------------------- marks and reveal
+
+/*
+ * Marks and the reveal flash are view-only: highlights and overlays live in the view's overlay
+ * pane, never in the model, so they leave the file, its modified state and undo history alone.
+ */
+let markHighlights: any[] = [];
+let markedCells: any[] = [];
+let currentMarks: Mark[] = [];
+
+function badgeImage(sign: string, color: string): any {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7.5" fill="${color}"/><text x="8" y="12" font-size="12" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="#fff">${sign}</text></svg>`;
+  return new mxImage('data:image/svg+xml,' + encodeURIComponent(svg), 16, 16);
+}
+
+function clearMarks(): void {
+  for (const h of markHighlights) h.destroy();
+  markHighlights = [];
+  for (const c of markedCells) graph.removeCellOverlays(c);
+  markedCells = [];
+}
+
+function drawMarks(): void {
+  clearMarks();
+  const signs = { added: '+', removed: '−', changed: '~' } as const;
+  for (const m of currentMarks) {
+    const cell = graph.model.getCell(m.id);
+    if (!cell) continue;
+    const h = new mxCellHighlight(graph, m.color, 3, false);
+    h.highlight(graph.view.getState(cell));
+    markHighlights.push(h);
+    const o = new mxCellOverlay(badgeImage(signs[m.kind], m.color), signs[m.kind] === '~' ? 'Changed' : m.kind === 'added' ? 'Added' : 'Removed', mxConstants.ALIGN_LEFT, mxConstants.ALIGN_TOP);
+    o.cursor = 'default';
+    graph.addCellOverlay(cell, o);
+    markedCells.push(cell);
+  }
+}
+
+function setMarks(marks: Mark[]): void {
+  currentMarks = marks;
+  drawMarks();
+}
+
+function flash(cell: any): void {
+  const h = new mxCellHighlight(graph, readAccent(), 4, false);
+  h.highlight(graph.view.getState(cell));
+  setTimeout(() => h.destroy(), 1100);
+}
+
+function readAccent(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue('--dg-accent').trim() || '#3b82f6';
+}
+
+function labelOf(cell: any): string {
+  const v = graph.convertValueToString(cell) ?? '';
+  return String(v).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+}
+
+/** Opens a page and centers a cell without changing the model; see `RevealResult`. */
+function reveal(cellId: string, page?: { id?: string; index?: number }, opts: { select?: boolean; flash?: boolean } = {}): RevealResult {
+  const pages: any[] = ui.pages ?? [];
+  let target = -1;
+  if (page?.id) target = pages.findIndex((p) => p.getId() === page.id);
+  if (target < 0 && typeof page?.index === 'number' && page.index < pages.length) target = page.index;
+  const pageMissing = !!page && (page.id !== undefined || page.index !== undefined) && target < 0;
+  if (target < 0) target = Math.max(0, pages.indexOf(ui.currentPage));
+  if (pages[target] && pages[target] !== ui.currentPage) ui.selectPage(pages[target], true);
+  if (pageMissing) return { status: 'missing' };
+  const cell = graph.model.getCell(cellId);
+  if (!cell) return { status: 'missing' };
+  const model = graph.model;
+  // The layer is the ancestor whose parent is the root.
+  let layer = cell;
+  while (layer && model.getParent(layer) && model.getParent(layer) !== model.getRoot()) layer = model.getParent(layer);
+  if (layer && layer !== cell && !model.isVisible(layer)) return { status: 'hidden-layer', layer: labelOf(layer) || 'Unnamed layer' };
+  let shown = cell;
+  let group: any = null;
+  for (let a = model.getParent(cell); a && a !== layer; a = model.getParent(a)) {
+    if (graph.isCellCollapsed(a)) {
+      shown = a;
+      group = a;
+    }
+  }
+  if (opts.select !== false) graph.setSelectionCell(shown);
+  graph.scrollCellToVisible(shown, true);
+  if (opts.flash !== false) flash(shown);
+  return group ? { status: 'collapsed', group: labelOf(group) || 'Unnamed group' } : { status: 'shown' };
+}
+
+function setView(scale: number, tx: number, ty: number, sx?: number, sy?: number): void {
+  const v = graph.view;
+  if (v.scale !== scale || v.translate.x !== tx || v.translate.y !== ty) v.scaleAndTranslate(scale, tx, ty);
+  // Scroll last: the engine resizes the scroll area when the view changes.
+  if (sx !== undefined) graph.container.scrollLeft = sx;
+  if (sy !== undefined) graph.container.scrollTop = sy;
 }
 
 // ---------------------------------------------------------------- start

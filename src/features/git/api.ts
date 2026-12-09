@@ -33,6 +33,8 @@ export interface OpenDiffSpec {
   title: string;
   /** Lets the view offer stage, unstage and discard per hunk and per line. Only for 'worktree' and 'staged'. */
   actions?: boolean;
+  /** Shows the text diff even for a file that has a visual diff (diagrams). */
+  text?: boolean;
 }
 
 export type GitStoreFactory = (app: App) => GitStore;

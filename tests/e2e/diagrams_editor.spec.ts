@@ -111,7 +111,7 @@ test.describe('diagram editor', () => {
     // gesture, so the script goes through CDP with `userGesture: false`, as a file's script would run.
     const cdp = await page.context().newCDPSession(page);
     const contexts: { id: number; frameId: string; isDefault: boolean }[] = [];
-    cdp.on('Runtime.executionContextCreated', (e) => contexts.push({ id: e.context.id, frameId: e.context.auxData?.frameId, isDefault: !!e.context.auxData?.isDefault }));
+    cdp.on('Runtime.executionContextCreated', (e) => contexts.push({ id: e.context.id, frameId: String(e.context.auxData?.frameId ?? ''), isDefault: !!e.context.auxData?.isDefault }));
     await cdp.send('Runtime.enable');
     const { frameTree } = await cdp.send('Page.getFrameTree');
     const child = frameTree.childFrames?.find((c) => c.frame.url.endsWith('/diagrams/frame.html'));

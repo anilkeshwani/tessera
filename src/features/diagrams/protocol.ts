@@ -170,7 +170,28 @@ export interface BridgeApi {
   setClaimedKeys(keys: string[], pendingChord: boolean): void;
   openStockDialog(name: string): boolean;
   focus(): void;
+  /** Outlines and badges cells on the current page, for the diagram diff. Replaces earlier marks. */
+  marks(marks: Mark[]): void;
+  /** Opens the page and centers, selects and flashes the cell, without changing the model. */
+  reveal(cellId: string, page?: { id?: string; index?: number }, opts?: { select?: boolean; flash?: boolean }): RevealResult;
+  /** Sets scale and translation, for views kept in step with another frame. */
+  setView(scale: number, tx: number, ty: number, sx?: number, sy?: number): void;
+  view(): { scale: number; tx: number; ty: number; sx: number; sy: number };
 }
+
+export interface Mark {
+  id: string;
+  kind: 'added' | 'removed' | 'changed';
+  /** CSS color of the outline and badge. */
+  color: string;
+}
+
+/** Where a revealed cell ended up. A collapsed group or hidden layer is reported, never changed. */
+export type RevealResult =
+  | { status: 'shown' }
+  | { status: 'collapsed'; group: string }
+  | { status: 'hidden-layer'; layer: string }
+  | { status: 'missing' };
 
 export interface FrameEvents {
   hello: { version: string };
@@ -180,7 +201,7 @@ export interface FrameEvents {
   pages: { list: PageInfo[]; current: number };
   layers: { list: LayerInfo[]; current: string };
   zoom: { scale: number };
-  view: { scale: number; tx: number; ty: number };
+  view: { scale: number; tx: number; ty: number; sx: number; sy: number };
   key: { key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean; repeat: boolean };
   link: { href: string; newTab: boolean };
   contextmenu: { x: number; y: number; target: 'canvas' | 'cell' | 'edge' };
