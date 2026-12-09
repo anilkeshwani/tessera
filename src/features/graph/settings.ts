@@ -13,6 +13,7 @@ export interface GraphOptions {
   showAttachments: boolean;
   /** Absent means shown, so stored options and presets from before the toggle keep canvases. */
   showCanvases?: boolean;
+  showDiagrams?: boolean;
   existingOnly: boolean;
   showOrphans: boolean;
   groups: GraphGroup[];
@@ -42,6 +43,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   search: '',
   showTags: false,
   showAttachments: false,
+  showDiagrams: true,
   existingOnly: true,
   showOrphans: false,
   groups: [],

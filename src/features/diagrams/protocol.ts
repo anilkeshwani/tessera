@@ -189,6 +189,14 @@ export interface Mark {
   color: string;
 }
 
+/** View state a backlink to a shape opens the diagram with. `at` makes each click a new request. */
+export interface DiagramReveal {
+  cellId: string;
+  pageId?: string;
+  pageIndex?: number;
+  at: number;
+}
+
 /** Where a revealed cell ended up. A collapsed group or hidden layer is reported, never changed. */
 export type RevealResult =
   | { status: 'shown' }

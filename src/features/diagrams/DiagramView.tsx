@@ -4,7 +4,7 @@ import { openExternalUrl } from '@/core/urls';
 import type { Leaf, MenuItem } from '@/ui/api';
 import { hideTooltip, showTooltip } from '@/ui/primitives';
 import type { DiagramContext } from './context';
-import type { LibraryEntry } from './protocol';
+import type { LibraryEntry, DiagramReveal } from './protocol';
 import { safeLink } from './frame/sanitize';
 import { DiagramSession } from './session';
 import { DgIcon } from './ui/icons';
@@ -57,6 +57,19 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-skin'] });
     onCleanup(() => mo.disconnect());
   });
+
+  // A backlink to a shape opens the diagram with `state.reveal`; each click carries a new `at`.
+  createEffect(
+    on([() => props.leaf.viewState().state?.reveal as DiagramReveal | undefined, () => ready()?.loaded()], ([rv, loaded]) => {
+      const s = ready();
+      if (!rv || !loaded || !s) return;
+      void s.engine.call('reveal', rv.cellId, { id: rv.pageId, index: rv.pageIndex }).then((r) => {
+        if (r.status === 'missing') app.ui.notice('The linked shape is no longer in this diagram');
+        else if (r.status === 'collapsed') app.ui.notice(`Inside the collapsed group ${r.group}`);
+        else if (r.status === 'hidden-layer') app.ui.notice(`On the hidden layer ${r.layer}`);
+      });
+    }),
+  );
 
   onCleanup(() => {
     props.ctx.sessions.delete(props.leaf.id);

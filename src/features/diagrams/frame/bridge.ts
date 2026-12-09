@@ -781,7 +781,8 @@ function renderSvg(xml: string, opts: { page?: string | number; dark: boolean; m
   let idx = 0;
   if (typeof opts.page === 'number') idx = opts.page;
   else if (typeof opts.page === 'string') idx = Math.max(0, pages.findIndex((p) => p.name === opts.page || p.id === opts.page));
-  const modelNode = diagrams.length ? ui.editor.extractGraphModel(diagrams[Math.min(idx, diagrams.length - 1)], true) : file;
+  // With allowMxFile false the engine parses the page (inline or compressed) into its mxGraphModel.
+  const modelNode = diagrams.length ? ui.editor.extractGraphModel(diagrams[Math.min(idx, diagrams.length - 1)], false) : file;
   const was = Editor.isDarkMode();
   if (was !== opts.dark) Editor.darkMode = opts.dark;
   const div = document.createElement('div');

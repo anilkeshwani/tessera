@@ -37,8 +37,10 @@ export function pack(c: FileCache): PackedCache {
     n[H_FMPOS + 3] = c.frontmatterPos.line;
   }
   for (let g = 0; g < GROUPS; g++) n[H_COUNTS + g] = counts[g];
+  let diagramLinks: PackedCache['diagramLinks'];
   const links = (list: LinkRef[]) => {
-    for (const l of list) {
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i];
       pos(l.pos);
       const derived = !l.markdown && l.original === wikiOriginal(l);
       n[k++] = (l.embed ? L_EMBED : 0) | (l.markdown ? L_MARKDOWN : 0) | ('display' in l ? L_DISPLAY : 0) | ('frontmatterKey' in l ? L_FMKEY : 0)
@@ -49,6 +51,7 @@ export function pack(c: FileCache): PackedCache {
       n[k++] = derived ? 0 : opt(l.original);
       n[k++] = 'frontmatterKey' in l ? opt(l.frontmatterKey) : 0;
       n[k++] = 'type' in l ? opt(l.type) : 0;
+      if (l.diagram && list === c.links) (diagramLinks ??= {})[i] = l.diagram;
     }
   };
   n[H_STR + G_LINKS] = so;
@@ -69,6 +72,8 @@ export function pack(c: FileCache): PackedCache {
   for (const f of c.footnotes) (pos(f.pos), (n[k++] = str(f.id)));
   const out: PackedCache = { b: encode(n), s: parts.join('') };
   if (c.frontmatter !== undefined) out.fm = c.frontmatter;
+  if (diagramLinks) out.diagramLinks = diagramLinks;
+  if (c.diagramIncomplete) out.diagramIncomplete = true;
   return out;
 }
 

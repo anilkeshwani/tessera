@@ -1,14 +1,15 @@
 import type { App } from './app';
 import { encodeMarkdownLinkPath, linkPathSpan } from './links';
-import { metadataEventsApplied, metadataIdle } from './metadata';
+import { metadataEventsApplied, metadataFileIndex, metadataIdle } from './metadata';
 import { applyCanvasEdits, isCanvasFileRef } from './metadata/canvasRewrite';
+import { isCanvasPath, isDiagramPath } from './metadata/sourceFormat';
 import type { LinkRef } from './metadata/types';
 import { basename, dirname, isInside, isMarkdown, joinPath, normalizePath, relativePath, stripExt } from './path';
 import { mapLimit } from '@/platform/concurrency';
 import { yieldTask } from './yieldTask';
 import { folderNotePath, folderNote, folderForNote } from './folderNotes';
 
-const REWRITE_CONCURRENCY = 8;
+export const REWRITE_CONCURRENCY = 8;
 const SLICE_MS = 12;
 
 interface PendingLink {
@@ -33,7 +34,7 @@ function sameFile(candidate: string, target: string): boolean {
  * New link target text for `ref`, written in the style the link already uses: a bare name stays a
  * bare name when that still resolves, a relative path stays relative, a vault path stays a vault path.
  */
-function newLinkpath(
+export function newLinkpath(
   ref: LinkRef,
   oldSource: string,
   oldTarget: string,
@@ -66,7 +67,7 @@ function newLinkpath(
   return strip(newTarget);
 }
 
-function linkEdit(ref: LinkRef, linkpath: string): { from: string; to: string } | null {
+export function linkEdit(ref: LinkRef, linkpath: string): { from: string; to: string } | null {
   const span = linkPathSpan(ref.original, ref.markdown);
   if (!span) return null;
   const raw = ref.markdown && !span.angle ? encodeMarkdownLinkPath(linkpath) : linkpath;
@@ -107,15 +108,28 @@ function applyEdits(text: string, items: { ref: LinkRef; from: string; to: strin
 
 export type FileApp = Pick<App, 'vault' | 'metadata' | 'settings' | 'ui'>;
 
-/** `forceLinks` rewrites links even when the setting is off; `process` replaces the vault write so a caller can record each change. */
-export async function renameFile(app: FileApp, path: string, newPath: string, detach = false, forceLinks = false, process = app.vault.process.bind(app.vault)): Promise<number> {
+export interface RenameResult {
+  changed: number;
+  skipped: string[];
+}
+
+type Process = FileApp['vault']['process'];
+
+export async function renameFile(app: FileApp, path: string, newPath: string, detach = false, forceLinks = false, process?: Process): Promise<number> {
+  const { changed, skipped } = await renameFileWithResult(app, path, newPath, detach, forceLinks, process);
+  if (skipped.length) app.ui.notice(`Could not update diagram links in ${skipped.join(', ')}.`, { timeout: 10000 });
+  return changed;
+}
+
+/** `forceLinks` overrides the link setting. A custom `process` lets callers record changes for undo. */
+export async function renameFileWithResult(app: FileApp, path: string, newPath: string, detach = false, forceLinks = false, process = app.vault.process.bind(app.vault)): Promise<RenameResult> {
   const { vault, metadata, settings } = app;
   const files = () => settings.store.files;
 
   newPath = normalizePath(newPath);
   const entry = vault.get(path);
   if (!entry) throw new Error(`"${path}" does not exist`);
-  if (path === newPath) return 0;
+  if (path === newPath) return { changed: 0, skipped: [] };
   const attached = !entry.isFolder && !detach ? folderForNote(vault, files(), path) : null;
   if (attached && dirname(path) === dirname(newPath) && isMarkdown(newPath)) {
     const nextFolder = joinPath(dirname(attached), stripExt(basename(newPath)));
@@ -123,7 +137,7 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
       title: 'Rename folder too?',
       message: `Rename "${basename(attached)}" to "${basename(nextFolder)}" and keep its folder note attached? Choosing Cancel renames only the note.`,
       confirmLabel: 'Rename folder',
-    })) return renameFile(app, attached, nextFolder);
+    })) return renameFileWithResult(app, attached, nextFolder, false, forceLinks, process);
   }
   const note = entry.isFolder ? folderNote(vault, files(), path) : null;
   const carried = note ? newPath + note.slice(path.length) : null;
@@ -144,7 +158,7 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
   };
   if (!forceLinks && !files().alwaysUpdateLinks) {
     await move();
-    return 0;
+    return { changed: 0, skipped: [] };
   }
   await metadataIdle(metadata);
   const moved = new Map<string, string>();
@@ -171,8 +185,9 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
   };
   for (const oldTarget of moved.keys()) {
     await pause();
-    for (const bl of metadata.backlinks(oldTarget)) for (const ref of bl.refs) {
-      add(bl.source, ref, metadata.resolve(ref.path, bl.source) ?? oldTarget);
+    for (const { source, refs } of metadata.backlinks(oldTarget)) {
+      if (isDiagramPath(source)) continue;
+      for (const ref of refs) add(source, ref, metadata.resolve(ref.path, source) ?? oldTarget);
     }
   }
   for (const oldSource of moved.keys()) {
@@ -186,22 +201,25 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
     }
   }
 
+  const index = metadataFileIndex(metadata);
+  const rewrite = index?.diagrams.size && await (await import('./metadata/diagramRewrite')).prepareDiagramRename(app, index, moved, process, pause);
   await move();
   await metadataEventsApplied(metadata);
 
-  let count = 0;
-  let failure: { error: unknown } | undefined;
-  // Each source file is rewritten once, so the writes can overlap.
-  if (typeof window !== 'undefined' && [...work.keys()].some((s) => s.toLowerCase().endsWith('.canvas'))) {
+  if (!rewrite && typeof window !== 'undefined' && [...work.keys()].some(isCanvasPath)) {
     const pending: Promise<unknown>[] = [];
     window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
     await Promise.all(pending);
   }
+
+  let count = 0;
+  let failure: { error: unknown } | undefined;
+  // Each source file is rewritten once, so the writes can overlap.
   await mapLimit([...work], REWRITE_CONCURRENCY, async ([oldSource, items]) => {
     const source = moved.get(oldSource) ?? oldSource;
     const edits: { ref: LinkRef; from: string; to: string }[] = [];
     // Canvas links have no text positions; they are rewritten through the parsed JSON instead.
-    const canvas = source.toLowerCase().endsWith('.canvas');
+    const canvas = isCanvasPath(source);
     for (const { ref, target } of items) {
       const newTarget = moved.get(target) ?? target;
       if (canvas && isCanvasFileRef(ref)) {
@@ -226,6 +244,7 @@ export async function renameFile(app: FileApp, path: string, newPath: string, de
     }).catch((error: unknown) => { failure ??= { error }; });
     if (changed) count++;
   });
+  const diagrams = rewrite ? await rewrite() : { changed: 0, skipped: [] };
   if (failure) throw failure.error;
-  return count;
+  return { changed: count + diagrams.changed, skipped: diagrams.skipped };
 }

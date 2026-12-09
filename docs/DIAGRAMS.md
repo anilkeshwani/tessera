@@ -127,5 +127,8 @@ What works today, measured against the draw.io desktop and web editor. "Built" m
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
 | Copy as Mermaid with a report | No (imports Mermaid only) | Selection or page, eight shapes, subgraphs, edge styles | Built; see Copy as Mermaid |
 | Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side by side with a change list, from Git or two vault files | Built; see Diagram diff |
-| Embeds in notes, backlinks, search, rename, graph | n/a | Not yet | Missing |
-| Demo diagrams | n/a | Not yet | Missing |
+| Embeds in notes | n/a | `![[x.drawio]]` and `![[x.drawio#Page]]` render read-only as images through one hidden engine frame; clicking opens the diagram | Built |
+| Shape backlinks, rename repair, graph | n/a | See `DIAGRAM_LINKS.md` | Built |
+| Shape text in vault search | n/a | Not indexed | Missing |
+| Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
+| Demo diagrams | n/a | `Diagrams/Garden workflow.drawio` in the demo vault, embedded in the diagrams guide, with shapes linking to project notes | Built |

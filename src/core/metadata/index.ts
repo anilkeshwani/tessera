@@ -1,15 +1,17 @@
-import { createStore, delMany, promisifyRequest, setMany, type UseStore } from 'idb-keyval';
+import type { UseStore } from 'idb-keyval';
 import { Emitter } from '../events';
 import { formatLink } from '../links';
 import { folderForNote } from '../folderNotes';
 import { basename, dirname, isMarkdown, joinPath, normalizePath, relativePath } from '../path';
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
-import type { ParseRequest, ParseResponse } from './indexer.worker';
+import type { ParsePool } from './parsePool';
 import { yieldTask } from '../yieldTask';
 import { isCurrentPack, lazyCache, linkPaths, tagNames, type PackedCache } from './packed';
 import { PARSER_VERSION } from './parserVersion';
+import type { Persisted } from './persist';
 import { nestedPaths } from './propertyPath';
+import { CANVAS_MARKER, DIAGRAM_MARKER, isCanvasPath, isDiagramPath } from './sourceFormat';
 import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, MetadataEvents, PropertyType } from './types';
 
 export { PARSER_VERSION } from './parserVersion';
@@ -20,8 +22,6 @@ const VIEW_CACHE = 64;
 const PARSE_DEBOUNCE_MS = 30;
 const RESOLVE_DEBOUNCE_MS = 100;
 const PERSIST_DEBOUNCE_MS = 1000;
-/** Persisted entries read per IndexedDB request; each read is deserialized in one task. */
-const LOAD_CHUNK = 1000;
 /** Longest stretch of synchronous index work before yielding to input and rendering. */
 const SLICE_MS = 12;
 
@@ -39,19 +39,14 @@ export interface IndexedText {
 
 type TextListener = (items: IndexedText[]) => void;
 
-const textListeners = new WeakMap<MetadataCache, Set<TextListener>>();
-
-const idleWaiters = new WeakMap<MetadataCache, () => Promise<void>>();
-const drainWaiters = new WeakMap<MetadataCache, () => Promise<void>>();
-
 /**
  * Receives the text of every Markdown file the cache reads (initial pass and incremental), so the
  * search index can skip a second read. Files restored from the persisted cache are not delivered.
  * Returns null when `cache` was not created by `createMetadataCache`.
  */
 export function subscribeIndexedText(cache: MetadataCache, fn: TextListener): (() => void) | null {
-  const set = textListeners.get(cache);
-  if (!set) return null;
+  if (!(cache instanceof MetadataCacheImpl)) return null;
+  const set = cache.textListeners;
   set.add(fn);
   return () => set.delete(fn);
 }
@@ -67,32 +62,33 @@ export async function metadataSettled(cache: MetadataCache): Promise<void> {
 }
 
 /** Resolves once queued reparses and the debounced link resolution have run. For tests and link rewriting. */
-export function metadataIdle(cache: MetadataCache): Promise<void> {
-  return idleWaiters.get(cache)?.() ?? Promise.resolve();
+export async function metadataIdle(cache: MetadataCache): Promise<void> {
+  if (cache instanceof MetadataCacheImpl) await cache.idle();
 }
 
 /**
  * Resolves once vault events that arrived in a burst (a folder move) are applied to the path and name
  * indexes. Nothing else is awaited, so link lookups by path are current afterwards.
  */
-export function metadataEventsApplied(cache: MetadataCache): Promise<void> {
-  return drainWaiters.get(cache)?.() ?? Promise.resolve();
+export async function metadataEventsApplied(cache: MetadataCache): Promise<void> {
+  if (cache instanceof MetadataCacheImpl) await cache.eventsApplied();
+}
+
+interface FileIndex {
+  paths: ReadonlyMap<string, string>;
+  names: ReadonlyMap<string, readonly string[]>;
+  diagrams: ReadonlySet<string>;
+}
+
+export function metadataFileIndex(cache: MetadataCache): FileIndex | undefined {
+  return cache instanceof MetadataCacheImpl ? cache.fileIndex : undefined;
 }
 
 // ---- parsing pool ----
 
-const isCanvas = (p: string) => p.toLowerCase().endsWith('.canvas');
-/** Markdown notes and canvases are parsed for links; other files are only indexed by path. */
-const isIndexed = (p: string) => isMarkdown(p) || isCanvas(p);
-/** Must match `CANVAS_MARKER` in canvasLinks.ts, which stays out of the startup bundle. */
-const forParse = (path: string, text: string) => (isCanvas(path) ? '\u0000tessera-canvas\u0000' + text : text);
-
-interface ParsePool {
-  parse(texts: string[]): Promise<PackedCache[]>;
-  /** Ends the worker once its queue is empty; the next parse starts a new one. */
-  release(): void;
-  dispose(): void;
-}
+const marker = (path: string) => isCanvasPath(path) ? CANVAS_MARKER : isDiagramPath(path) ? DIAGRAM_MARKER : '';
+const isIndexed = (path: string) => isMarkdown(path) || !!marker(path);
+const forParse = (path: string, text: string) => marker(path) + text;
 
 /** Where notes were parsed and how many came from the persisted cache. Read by the perf test. */
 export interface IndexStats {
@@ -101,123 +97,6 @@ export interface IndexStats {
   restored: number;
   /** Indexer workers started so far. */
   workersStarted?: number;
-}
-
-/** A worker idle this long after an incremental parse is ended, so its heap goes back to the OS. */
-const WORKER_IDLE_MS = 60_000;
-
-async function parseInThread(stats: IndexStats, texts: string[]): Promise<PackedCache[]> {
-  stats.mainThreadParsed += texts.length;
-  // The parser and its YAML library stay out of the startup bundle; workers parse normally.
-  const [{ parseSource }, { pack }] = await Promise.all([import('./canvasLinks'), import('./packWrite')]);
-  return texts.map((t) => pack(parseSource(t)));
-}
-
-function inThreadPool(stats: IndexStats): ParsePool {
-  return {
-    parse: (texts) => parseInThread(stats, texts),
-    release() {},
-    dispose() {},
-  };
-}
-
-function createParsePool(stats: IndexStats): ParsePool {
-  if (typeof Worker === 'undefined') return inThreadPool(stats);
-  const inThread = (texts: string[]) => parseInThread(stats, texts);
-  let worker: Worker | null = null;
-  let broken = false;
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  let releaseWhenIdle = false;
-  let seq = 0;
-  const pending = new Map<number, { texts: string[]; resolve: (c: PackedCache[]) => void }>();
-  const stop = () => {
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
-    releaseWhenIdle = false;
-    worker?.terminate();
-    worker = null;
-  };
-  const fallBack = () => {
-    // A broken worker must not stall indexing; finish everything on this thread instead.
-    broken = true;
-    stop();
-    for (const [id, p] of pending) {
-      pending.delete(id);
-      void inThread(p.texts).then(p.resolve);
-    }
-  };
-  const settle = () => {
-    if (pending.size || !worker) return;
-    if (releaseWhenIdle) stop();
-    else {
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(stop, WORKER_IDLE_MS);
-    }
-  };
-  const start = (): Worker | null => {
-    if (worker || broken) return worker;
-    try {
-      worker = new Worker(new URL('./indexer.worker.ts', import.meta.url), { type: 'module' });
-    } catch {
-      broken = true;
-      return null;
-    }
-    stats.workersStarted = (stats.workersStarted ?? 0) + 1;
-    worker.onmessage = (ev: MessageEvent<ParseResponse>) => {
-      const p = pending.get(ev.data.id);
-      if (!p) return;
-      pending.delete(ev.data.id);
-      if ('packed' in ev.data) {
-        stats.workerParsed += ev.data.packed.length;
-        p.resolve(ev.data.packed);
-      } else if ('caches' in ev.data) {
-        stats.workerParsed += ev.data.caches.length;
-        const { caches } = ev.data;
-        void import('./packWrite').then(({ pack }) => p.resolve(caches.map(pack)));
-      } else void inThread(p.texts).then(p.resolve);
-      settle();
-    };
-    worker.onerror = fallBack;
-    return worker;
-  };
-  return {
-    parse(texts) {
-      const w = start();
-      if (!w) return inThread(texts);
-      clearTimeout(idleTimer);
-      idleTimer = undefined;
-      releaseWhenIdle = false;
-      const id = ++seq;
-      return new Promise((resolve) => {
-        pending.set(id, { texts, resolve });
-        w.postMessage({ id, texts } satisfies ParseRequest);
-      });
-    },
-    release() {
-      releaseWhenIdle = true;
-      settle();
-    },
-    dispose: stop,
-  };
-}
-
-// ---- persistence ----
-
-/** `c` carries its layout version (`PACK_FORMAT`) in `c.b[0]`; records of an older layout (or plain FileCaches) are parsed again. */
-interface Persisted {
-  m: number;
-  s: number;
-  v: number;
-  c: PackedCache;
-}
-
-function openPersistStore(vaultName: string): UseStore | null {
-  if (typeof indexedDB === 'undefined') return null;
-  try {
-    return createStore(`tessera-metadata:${vaultName}`, 'files');
-  } catch {
-    return null;
-  }
 }
 
 // ---- helpers ----
@@ -244,6 +123,53 @@ function folderDistance(a: string, b: string): number {
   let i = 0;
   while (i < x.length && i < y.length && x[i] === y[i]) i++;
   return x.length - i + (y.length - i);
+}
+
+function closest(list: readonly string[], sourcePath: string): string | null {
+  if (!list.length) return null;
+  if (list.length === 1) return list[0];
+  const from = dirname(sourcePath);
+  let best = list[0];
+  let bestD = Infinity;
+  let bestDepth = Infinity;
+  for (const c of list) {
+    const d = folderDistance(from, dirname(c));
+    const depth = c.split('/').length;
+    if (d < bestD || (d === bestD && (depth < bestDepth || (depth === bestDepth && c < best)))) {
+      best = c;
+      bestD = d;
+      bestDepth = depth;
+    }
+  }
+  return best;
+}
+
+export function resolveFile({ paths, names }: Pick<FileIndex, 'paths' | 'names'>, linkpath: string, sourcePath: string): string | null {
+  let lp = linkpath.trim().replace(/\\/g, '/');
+  if (!lp) return null;
+  lp = lp.normalize('NFC');
+  const exact = (path: string) => {
+    const lower = normalizePath(path).toLowerCase();
+    return lower ? paths.get(lower) ?? paths.get(lower + '.md') ?? null : null;
+  };
+  if (lp.startsWith('/')) return exact(lp);
+  if (lp.startsWith('./') || lp.startsWith('../')) return exact(joinPath(dirname(sourcePath), lp));
+  const direct = exact(lp);
+  if (direct) return direct;
+  const hasSlash = lp.includes('/');
+  if (hasSlash) {
+    const rel = exact(joinPath(dirname(sourcePath), lp));
+    if (rel) return rel;
+  }
+  const candidates = names.get(linkKey(lp));
+  if (!candidates) return null;
+  if (!hasSlash) return closest(candidates, sourcePath);
+  const lower = normalizePath(lp).toLowerCase();
+  return closest(candidates.filter((c) => {
+    const cl = c.toLowerCase();
+    const bare = stripMdExt(cl);
+    return cl === lower || bare === lower || cl.endsWith('/' + lower) || bare.endsWith('/' + lower);
+  }), sourcePath);
 }
 
 function bump(map: Map<string, Map<string, number>>, a: string, b: string, by: number): void {
@@ -342,7 +268,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private started: Promise<void> | null = null;
   private unsubs: (() => void)[] = [];
   private pool: ParsePool | null = null;
-  private store: UseStore | null;
+  private store?: UseStore | null;
   readonly textListeners = new Set<TextListener>();
 
   readonly stats: IndexStats = { workerParsed: 0, mainThreadParsed: 0, restored: 0 };
@@ -350,8 +276,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private caches = new Map<string, PackedCache>();
   /** Decoded views of recently read notes, oldest first. */
   private views = new Map<string, FileCache>();
-  private pathIndex = new Map<string, string>();
-  private nameIndex = new Map<string, string[]>();
+  readonly fileIndex = { paths: new Map<string, string>(), names: new Map<string, string[]>(), diagrams: new Set<string>() };
   private keySources = new Map<string, Set<string>>();
   readonly resolvedLinks = new Map<string, Map<string, number>>();
   readonly unresolvedLinks = new Map<string, Map<string, number>>();
@@ -383,7 +308,6 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   constructor(private vault: Vault, private settings: SettingsStore) {
     super();
     this.ready = new Promise((r) => (this.markReady = r));
-    this.store = openPersistStore(vault.cacheName);
   }
 
   start(onProgress?: (p: IndexProgress) => void): Promise<void> {
@@ -396,7 +320,6 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private async init(onProgress?: (p: IndexProgress) => void): Promise<void> {
-    this.pool = createParsePool(this.stats);
     const v = this.vault;
     const handle = (ev: QueuedEvent) => (this.initializing ? this.queued.push(ev) : this.enqueue(ev));
     this.unsubs.push(
@@ -420,6 +343,16 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     this.pool?.dispose();
   }
 
+  private async parse(texts: string[]): Promise<PackedCache[]> {
+    if (!texts.length) return [];
+    if (!this.pool) {
+      const { createParsePool } = await import('./parsePool');
+      if (this.disposed) return [];
+      this.pool ??= createParsePool(this.stats);
+    }
+    return this.pool.parse(texts);
+  }
+
   // ---- initial index ----
 
   private async fullIndex(onProgress?: (p: IndexProgress) => void): Promise<void> {
@@ -429,10 +362,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       this.clear();
       this.backlog = [];
       this.backlogPos = 0;
+      const loading = this.loadPersisted();
       const files = this.vault.files();
       for (const f of files) this.addFile(f.path, false);
       const md = files.filter((f) => isIndexed(f.path));
-      const persisted = await this.loadPersisted();
+      const persisted = await loading;
       if (this.disposed) return;
       const toParse: VaultEntry[] = [];
       let slice = performance.now();
@@ -463,7 +397,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
           }
         });
         this.deliverText(ok.map((f, k) => ({ path: f.path, text: okTexts[k] })));
-        const caches = await this.pool!.parse(ok.map((f, k) => forParse(f.path, okTexts[k])));
+        const caches = await this.parse(ok.map((f, k) => forParse(f.path, okTexts[k])));
         if (this.disposed) return;
         ok.forEach((f, k) => {
           this.setCache(f.path, caches[k], true);
@@ -494,7 +428,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private clear(): void {
-    for (const m of [this.caches, this.pathIndex, this.nameIndex, this.keySources, this.resolvedLinks,
+    for (const m of [this.caches, this.fileIndex.diagrams, this.fileIndex.paths, this.fileIndex.names, this.keySources, this.resolvedLinks,
       this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.tagFiles, this.propStats, this.pathStats,
       this.views]) m.clear();
     this.pathSummary = null;
@@ -503,24 +437,14 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private async loadPersisted(): Promise<Map<string, Persisted>> {
     const out = new Map<string, Persisted>();
-    if (!this.store) return out;
-    try {
-      // Chunked so no single task deserializes the whole cache.
-      let after: IDBValidKey | null = null;
-      for (;;) {
-        const range: IDBKeyRange | null = after === null ? null : IDBKeyRange.lowerBound(after, true);
-        const [keys, values]: [IDBValidKey[], unknown[]] = await this.store('readonly', (s): Promise<[IDBValidKey[], unknown[]]> =>
-          Promise.all([promisifyRequest(s.getAllKeys(range, LOAD_CHUNK)), promisifyRequest(s.getAll(range, LOAD_CHUNK))]),
-        );
-        keys.forEach((k, i) => {
-          const v = values[i] as Persisted;
-          if (v && typeof v === 'object' && v.c) out.set(k as string, v);
-        });
-        if (keys.length < LOAD_CHUNK) break;
-        after = keys[keys.length - 1];
+    if (this.store !== null && typeof indexedDB !== 'undefined') {
+      try {
+        const { openPersistStore, readPersisted } = await import('./persist');
+        const store = this.store ??= openPersistStore(this.vault.cacheName);
+        await readPersisted(store, out);
+      } catch {
+        this.store = null;
       }
-    } catch {
-      this.store = null;
     }
     return out;
   }
@@ -534,29 +458,21 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   persisted: Promise<void> = Promise.resolve();
 
   private flushPersist(): Promise<void> {
-    const run = this.persistNow();
-    this.persisted = run;
-    return run;
-  }
-
-  private async persistNow(): Promise<void> {
     clearTimeout(this.persistTimer);
     this.persistTimer = undefined;
     const q = this.persistQueue;
     this.persistQueue = new Map();
-    if (!this.store || !q.size) return;
-    const sets: [string, Persisted][] = [];
-    const dels: string[] = [];
-    for (const [k, v] of q) (v ? sets.push([k, v]) : dels.push(k));
-    try {
-      for (let i = 0; i < sets.length; i += 500) await setMany(sets.slice(i, i + 500), this.store);
-      if (dels.length) await delMany(dels, this.store);
-    } catch (err) {
-      console.warn('metadata cache could not be persisted', err);
-    }
+    const store = this.store;
+    if (store && q.size) this.persisted = this.persisted.then(async () => {
+      const { writePersisted } = await import('./persist');
+      await writePersisted(store, q);
+    }).catch((err) => console.warn('metadata cache could not be persisted', err));
+    return this.persisted;
   }
 
   private deliverText(items: IndexedText[]): void {
+    if (!this.textListeners.size) return;
+    items = items.filter(({ path }) => !isDiagramPath(path));
     if (!items.length) return;
     for (const fn of this.textListeners) {
       try {
@@ -648,7 +564,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       this.dropCache(old);
       this.persistQueue.set(old, null);
       this.emit('deleted', old);
-      if (isIndexed(path) && isCanvas(path) === isCanvas(old)) {
+      if (isIndexed(path) && marker(path) === marker(old)) {
         this.setCache(path, cache, true, view);
         this.persistQueue.set(path, { m: entry.stat.mtime, s: entry.stat.size, v: PARSER_VERSION, c: cache });
       } else if (isIndexed(path)) this.queueParse(path);
@@ -677,7 +593,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       const ok: number[] = [];
       for (let i = 0; i < paths.length; i++) if (texts[i] !== null) ok.push(i);
       this.deliverText(ok.map((i) => ({ path: paths[i], text: texts[i]! })));
-      const caches = await this.pool!.parse(ok.map((i) => forParse(paths[i], texts[i]!)));
+      const caches = await this.parse(ok.map((i) => forParse(paths[i], texts[i]!)));
       if (this.disposed) return;
       ok.forEach((i, k) => {
         const path = paths[i];
@@ -750,23 +666,23 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   // ---- file name indexes ----
 
   private addFile(path: string, markDirty: boolean): void {
-    this.pathIndex.set(path.toLowerCase(), path);
+    this.fileIndex.paths.set(path.toLowerCase(), path);
     const key = fileKey(path);
-    const list = this.nameIndex.get(key);
+    const list = this.fileIndex.names.get(key);
     if (list) {
       if (!list.includes(path)) list.push(path);
-    } else this.nameIndex.set(key, [path]);
+    } else this.fileIndex.names.set(key, [path]);
     if (markDirty) this.markKeyDirty(key);
   }
 
   private removeFile(path: string): void {
-    if (this.pathIndex.get(path.toLowerCase()) === path) this.pathIndex.delete(path.toLowerCase());
+    if (this.fileIndex.paths.get(path.toLowerCase()) === path) this.fileIndex.paths.delete(path.toLowerCase());
     const key = fileKey(path);
-    const list = this.nameIndex.get(key);
+    const list = this.fileIndex.names.get(key);
     if (list) {
       const i = list.indexOf(path);
       if (i >= 0) list.splice(i, 1);
-      if (!list.length) this.nameIndex.delete(key);
+      if (!list.length) this.fileIndex.names.delete(key);
     }
     this.markKeyDirty(key);
     for (const source of this.backIndex.get(path)?.keys() ?? []) this.dirty.add(source);
@@ -832,6 +748,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     if (this.caches.has(path)) this.removeContributions(path);
     this.views.delete(path);
     this.caches.set(path, cache);
+    if (isDiagramPath(path)) this.fileIndex.diagrams.add(path);
     const { keys, tags, props, paths } = this.contributions(cache);
     for (const k of keys) {
       let set = this.keySources.get(k);
@@ -902,6 +819,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   private dropCache(path: string): void {
     this.removeContributions(path);
     this.caches.delete(path);
+    this.fileIndex.diagrams.delete(path);
     this.views.delete(path);
     this.clearResolution(path);
     this.dirty.delete(path);
@@ -922,9 +840,11 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     if (!cache) return;
     const resolved = new Map<string, number>();
     const unresolved = new Map<string, number>();
-    for (const lp of linkPaths(cache)) {
+    const links = (cache.diagramLinks && this.view(source)?.links) || linkPaths(cache);
+    for (const link of links) {
+      const lp = typeof link === 'string' ? link : link.path;
       if (!lp) continue;
-      const t = this.resolve(lp, source);
+      const t = typeof link === 'string' ? this.resolve(lp, source) : this.resolveRef(link, source);
       if (t) resolved.set(t, (resolved.get(t) ?? 0) + 1);
       else unresolved.set(lp, (unresolved.get(lp) ?? 0) + 1);
     }
@@ -934,15 +854,9 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     for (const [name, n] of unresolved) bump(this.unresolvedBack, name.toLowerCase(), source, n);
   }
 
-  private exact(p: string): string | null {
-    const l = normalizePath(p).toLowerCase();
-    if (!l) return null;
-    return this.pathIndex.get(l) ?? this.pathIndex.get(l + '.md') ?? null;
-  }
-
   resolve(linkpath: string, sourcePath: string): string | null {
     if (!linkpath.trim().endsWith('/')) {
-      const file = this.resolveFile(linkpath, sourcePath);
+      const file = resolveFile(this.fileIndex, linkpath, sourcePath);
       if (file) return file;
     }
     const lp = linkpath.trim().replace(/\\/g, '/');
@@ -959,54 +873,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     const direct = exact(lp) ?? exact(joinPath(dirname(sourcePath), lp));
     if (direct) return direct;
     const candidates = [...folders].filter((p) => p.toLowerCase() === lower || p.toLowerCase().endsWith('/' + lower));
-    return this.closest(candidates, sourcePath);
-  }
-
-  private resolveFile(linkpath: string, sourcePath: string): string | null {
-    let lp = linkpath.trim().replace(/\\/g, '/');
-    if (!lp) return null;
-    lp = lp.normalize('NFC');
-    if (lp.startsWith('/')) return this.exact(lp);
-    if (lp.startsWith('./') || lp.startsWith('../')) return this.exact(joinPath(dirname(sourcePath), lp));
-    const direct = this.exact(lp);
-    if (direct) return direct;
-    const hasSlash = lp.includes('/');
-    if (hasSlash) {
-      const rel = this.exact(joinPath(dirname(sourcePath), lp));
-      if (rel) return rel;
-    }
-    const cands = this.nameIndex.get(linkKey(lp));
-    if (!cands?.length) return null;
-    let list = cands;
-    if (hasSlash) {
-      const lower = normalizePath(lp).toLowerCase();
-      list = cands.filter((c) => {
-        const cl = c.toLowerCase();
-        const bare = stripMdExt(cl);
-        return cl === lower || bare === lower || cl.endsWith('/' + lower) || bare.endsWith('/' + lower);
-      });
-      if (!list.length) return null;
-    }
-    return this.closest(list, sourcePath);
-  }
-
-  private closest(list: string[], sourcePath: string): string | null {
-    if (!list.length) return null;
-    if (list.length === 1) return list[0];
-    const from = dirname(sourcePath);
-    let best = list[0];
-    let bestD = Infinity;
-    let bestDepth = Infinity;
-    for (const c of list) {
-      const d = folderDistance(from, dirname(c));
-      const depth = c.split('/').length;
-      if (d < bestD || (d === bestD && (depth < bestDepth || (depth === bestDepth && c < best)))) {
-        best = c;
-        bestD = d;
-        bestDepth = depth;
-      }
-    }
-    return best;
+    return closest(candidates, sourcePath);
   }
 
   backlinks(path: string): Backlink[] {
@@ -1038,7 +905,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   /** Each link and embed of a note with the path it resolves to (null when unresolved or empty). */
   private refsOf(cache: FileCache, source: string): [LinkRef, string | null][] {
-    return [...cache.links, ...cache.embeds].map((ref) => [ref, ref.path ? this.resolve(ref.path, source) : null]);
+    return [...cache.links, ...cache.embeds].map((ref) => [ref, this.resolveRef(ref, source)]);
+  }
+
+  private resolveRef(ref: LinkRef, source: string): string | null {
+    if (!ref.path) return null;
+    return ref.diagram && !ref.original.startsWith('[[') ? resolveFile(this.fileIndex, ref.path, source) : this.resolve(ref.path, source);
   }
 
   // ---- queries ----
@@ -1047,12 +919,12 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     return this.view(path);
   }
 
-  indexedNotes(): IterableIterator<string> {
-    return this.caches.keys();
+  *indexedNotes(): IterableIterator<string> {
+    for (const path of this.caches.keys()) if (!this.fileIndex.diagrams.has(path)) yield path;
   }
 
   noteCounts(): { notes: number; tags: number } {
-    return { notes: this.caches.size, tags: this.tagFiles.size };
+    return { notes: this.caches.size - this.fileIndex.diagrams.size, tags: this.tagFiles.size };
   }
 
   allTags(path: string): string[] {
@@ -1115,13 +987,13 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
       }
       return formatLink(path, sourcePath, { useWikilinks: f.useWikilinks, newLinkFormat: 'absolute' }, false, subpath, alias ?? (f.useWikilinks ? undefined : basename(folder)));
     }
-    const unique = (this.nameIndex.get(fileKey(targetPath))?.length ?? 0) <= 1;
+    const unique = this.isNameUnique(targetPath);
     return formatLink(targetPath, sourcePath, { useWikilinks: f.useWikilinks, newLinkFormat: f.newLinkFormat }, unique, subpath, alias);
   }
 
   /** True when `targetPath`'s link name is shared by no other file. */
   isNameUnique(targetPath: string): boolean {
-    return (this.nameIndex.get(fileKey(targetPath))?.length ?? 0) <= 1;
+    return (this.fileIndex.names.get(fileKey(targetPath))?.length ?? 0) <= 1;
   }
 }
 
@@ -1139,10 +1011,5 @@ export function isLinkNameUnique(cache: MetadataCache, targetPath: string): bool
 }
 
 export function createMetadataCache(vault: Vault, settings: SettingsStore): MetadataCache {
-  const cache = new MetadataCacheImpl(vault, settings);
-  textListeners.set(cache, cache.textListeners);
-
-  idleWaiters.set(cache, () => cache.idle());
-  drainWaiters.set(cache, () => cache.eventsApplied());
-  return cache;
+  return new MetadataCacheImpl(vault, settings);
 }

@@ -1,4 +1,4 @@
-import { LINK_PALETTE_SLOTS, SCREEN_RADIUS_GLSL, SQUARE_HALF, type Camera, type DrawOptions, type GraphRenderer } from './types';
+import { DIAMOND_HALF, FLAG_DIAGRAM, LINK_PALETTE_SLOTS, SCREEN_RADIUS_GLSL, SQUARE_HALF, type Camera, type DrawOptions, type GraphRenderer } from './types';
 
 /**
  * Hand-written WebGL2 renderer. Node positions live in an RG32F texture and node style (radius,
@@ -62,6 +62,7 @@ uniform float u_square;
 uniform float u_hollow;
 uniform float u_accentSel;
 out float v_solid;
+out float v_diamond;
 out vec2 v_local;
 out float v_r;
 out vec4 v_color;
@@ -76,10 +77,12 @@ void main() {
   bool hovered = gl_InstanceID == u_hover;
   bool selected = gl_InstanceID == u_selected;
   bool solid = selected && u_accentSel > 0.5;
+  bool diamond = hasFlag(st.y, ${FLAG_DIAGRAM});
   float r = radiusPx(st.x) * grow * (solid && u_hollow > 0.5 ? 1.2 : 1.0);
   bool pinned = hasFlag(st.y, 8);
   float ring = hovered ? 2.0 : selected ? (u_hollow > 0.5 ? 0.0 : 1.6) : pinned ? 1.0 : 0.0;
-  float extent = r * (1.0 + 0.13 * max(u_square, solid ? 1.0 : 0.0)) + (ring > 0.0 ? 6.0 : 1.5);
+  float shapeExtent = diamond ? ${DIAMOND_HALF.toFixed(4)} : 1.0 + 0.13 * max(u_square, solid ? 1.0 : 0.0);
+  float extent = r * shapeExtent + (ring > 0.0 ? 6.0 : 1.5);
   vec2 local = a_corner * extent;
   vec2 s = toScreen(nodePos(i));
   if (s.x + extent < 0.0 || s.y + extent < 0.0 || s.x - extent > u_view.x || s.y - extent > u_view.y) { ${OFFSCREEN}; return; }
@@ -88,6 +91,7 @@ void main() {
   v_r = r;
   v_ring = ring;
   v_solid = solid ? 1.0 : 0.0;
+  v_diamond = diamond ? 1.0 : 0.0;
   v_ringColor = pinned && !hovered && !selected ? u_pinColor : u_ringColor;
   if (hovered) v_ringColor.a *= max(u_dim, 0.35);
   float a = a_color.a * e;
@@ -102,6 +106,7 @@ in float v_r;
 in vec4 v_color;
 in float v_ring;
 in float v_solid;
+in float v_diamond;
 in vec4 v_ringColor;
 uniform float u_dpr;
 uniform float u_square;
@@ -113,7 +118,9 @@ void main() {
   // Squares use the Chebyshev distance, scaled so a square has its circle's area.
   float sq = max(u_square, v_solid);
   float d = mix(length(v_local), max(abs(v_local.x), abs(v_local.y)) / ${SQUARE_HALF.toFixed(4)}, sq);
-  if (sq > 0.5 && u_corner > 0.0) {
+  if (v_diamond > 0.5) {
+    d = (abs(v_local.x) + abs(v_local.y)) / ${DIAMOND_HALF.toFixed(4)};
+  } else if (sq > 0.5 && u_corner > 0.0) {
     float half_ = v_r * ${SQUARE_HALF.toFixed(4)};
     float rad = min(u_corner, half_ * 0.6);
     vec2 q = abs(v_local) - (half_ - rad);

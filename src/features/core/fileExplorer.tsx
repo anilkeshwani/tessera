@@ -37,6 +37,7 @@ function iconOf(e: VaultEntry, open: boolean): string {
   if (e.isFolder) return open ? 'folder-open' : 'folder';
   const ext = e.ext.toLowerCase();
   if (ext === 'md' || ext === 'txt') return 'file-text';
+  if (ext === 'drawio' || ext === 'dio' || /\.drawio\.\w+$/i.test(e.path)) return 'workflow';
   if (IMAGE_EXTS.has(ext)) return 'file-image';
   if (AUDIO.has(ext)) return 'file-audio';
   if (VIDEO.has(ext)) return 'file-video';

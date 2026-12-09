@@ -1,15 +1,11 @@
 import { parseMarkdown } from './parse';
+import { CANVAS_MARKER } from './sourceFormat';
 import type { FileCache, LinkRef } from './types';
 
-/** Marks a text sent to the parser as canvas JSON, so the worker protocol stays a plain string list. */
-export const CANVAS_MARKER = '\u0000tessera-canvas\u0000';
+export { CANVAS_MARKER, isCanvasPath } from './sourceFormat';
 /** Canvases longer than this many UTF-16 units are indexed as having no links. */
 export const MAX_CANVAS_CHARS = 4 * 1024 * 1024;
 const MAX_CANVAS_NODES = 20_000;
-
-export function isCanvasPath(path: string): boolean {
-  return path.toLowerCase().endsWith('.canvas');
-}
 
 function emptyCache(): FileCache {
   return { links: [], embeds: [], headings: [], tags: [], blocks: {}, tasks: [], sections: [], footnotes: [], wordCount: 0, charCount: 0 };

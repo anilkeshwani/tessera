@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
-import { DEFAULT_LOCAL_OPTIONS, type LocalGraphOptions } from '@/features/graph/settings';
+import { DEFAULT_LOCAL_OPTIONS, loadOptions, type LocalGraphOptions } from '@/features/graph/settings';
 import { builtinGraphPresets, defaultGraphOptions, exportGraphPreset, GRAPH_PRESETS_FILE, GraphPresetStore, importGraphPreset, parseGraphOptions, parseGraphTabSnapshot, parseSnapshot, presetModified, type GraphPreset } from '@/features/graph/presets';
 import { LayoutEngine } from '@/features/graph/layoutCore';
 
 const changed: LocalGraphOptions = {
-  search: 'path:Ideas', showTags: true, showAttachments: true, existingOnly: false, showOrphans: true,
+  search: 'path:Ideas', showTags: true, showAttachments: true, showDiagrams: false, existingOnly: false, showOrphans: true,
   groups: [{ query: 'tag:#science', color: '#aabbcc' }, { query: 'path:Ideas', color: '#ccbb00' }],
   hiddenLinkTypes: ['supports'], showArrows: true, pinDragged: false, textFade: 2,
   nodeSize: 3, linkThickness: 5, centerForce: .2, repelForce: 20, linkForce: .8, linkDistance: 300,
@@ -21,6 +21,13 @@ function env() {
 }
 
 describe('graph preset snapshots', () => {
+  it('shows diagrams in existing presets and honors a stored setting', () => {
+    expect(parseGraphOptions({}, 'global').showDiagrams).toBe(true);
+    const app = { settings: { data: () => ({ global: { showDiagrams: false } }) } } as unknown as App;
+    expect(loadOptions(app, 'global').showDiagrams).toBe(false);
+    expect(loadOptions(app, 'local').showDiagrams).toBe(true);
+  });
+
   it('covers every graph setting with a non-default round trip', () => {
     expect(Object.keys(changed).sort()).toEqual(Object.keys(DEFAULT_LOCAL_OPTIONS).sort());
     for (const scope of ['global', 'local'] as const) {

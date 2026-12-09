@@ -307,3 +307,16 @@ describe('XML tokenizer', () => {
     expect(() => parseXml(xml)).toThrow(expect.objectContaining({ offset }));
   });
 });
+
+describe('demo vault diagram', () => {
+  it('parses with two pages and the note links its shapes carry', async () => {
+    const { demoVaultFiles } = await import('../../src/platform/demoVault');
+    const doc = readDiagram(demoVaultFiles()['Diagrams/Garden workflow.drawio'] as string);
+    if ('error' in doc) throw new Error(doc.message);
+    expect(doc.ambiguous).toBe(false);
+    expect(doc.pages.map((p) => p.name)).toEqual(['Build plan', 'Library kiosk']);
+    expect(doc.pages.flatMap((p) => p.cells.map((c) => c.link).filter(Boolean))).toEqual([
+      '[[Tool shed inventory]]', '[[Rooftop garden build]]', '[[Rain barrel install]]', '[[Seed swap event]]', '[[Community library kiosk]]', '[[Neighborhood map zine]]',
+    ]);
+  });
+});
