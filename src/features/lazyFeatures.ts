@@ -31,10 +31,31 @@ export const homeLazyFeature = lazyFeature(
   },
 );
 
+// The reader's commands act on an open PDF tab, and opening one loads the reader.
+const pdfTab = (id: string, icon: string): CommandSpec => ({ id: `pdf:${id}`, icon, available: never });
+
 export const pdfLazyFeature = lazyFeature(
-  { id: 'pdf', name: 'PDF reader', description: 'Reads, searches and annotates PDF files.', core: true },
+  { id: 'pdf', name: 'PDF reader', core: true },
   () => import('./pdf').then((m) => m.pdfFeature),
-  { views: [{ type: 'pdf', extensions: ['pdf'], icon: 'file-text' }], background: (app) => !!app.settings.data<{ indexText?: boolean }>('pdf', {}).indexText },
+  {
+    commands: [
+      { id: 'pdf:toggle-vault-search', icon: 'search' },
+      pdfTab('find', 'search'),
+      pdfTab('toggle-dark-pages', 'moon'),
+      pdfTab('rotate-clockwise', 'rotate-cw'),
+      pdfTab('rotate-counterclockwise', 'rotate-ccw'),
+      pdfTab('toggle-pages', 'panel-left'),
+      pdfTab('toggle-annotations', 'panel-right'),
+      pdfTab('extract-highlights', 'file-plus'),
+      pdfTab('undo', 'undo-2'),
+      pdfTab('redo', 'redo-2'),
+      pdfTab('copy-page-link', 'link'),
+    ],
+    views: [{ type: 'pdf', extensions: ['pdf'], icon: 'file-text' }],
+    tabs: [{ id: 'pdf', icon: 'file-text', section: 'features', order: 55 }],
+    // Vault search over PDF text runs without a trigger while the setting is on.
+    background: (app) => !!app.settings.data<{ indexText?: boolean }>('pdf', {}).indexText,
+  },
 );
 
 export const attachmentsLazyFeature = lazyFeature(

@@ -2,6 +2,7 @@ import type { App, Feature } from '@/core/app';
 import { PdfView } from './PdfView';
 import { activeTab, type PdfTab } from './registry';
 import { PdfSearchFeed, searchEnabled, setSearchEnabled } from './searchFeed';
+import { PdfSettings } from './settings';
 import './pdf.css';
 
 // Embeds and the demo vault load the reader through this module too, so every PDF import shares
@@ -47,7 +48,11 @@ export const pdfFeature: Feature = {
   description: 'Reads, searches and annotates PDF files.',
   core: true,
   setup(app) {
-    const offs = [app.workspace.registerView({ type: 'pdf', icon: 'file-text', extensions: ['pdf'], component: (p) => <PdfView {...p} app={app} /> }), ...commands(app)];
+    const offs = [
+      app.workspace.registerView({ type: 'pdf', icon: 'file-text', extensions: ['pdf'], component: (p) => <PdfView {...p} app={app} /> }),
+      app.workspace.registerSettingsTab({ id: 'pdf', title: 'PDF reader', icon: 'file-text', section: 'features', order: 55, component: () => <PdfSettings app={app} /> }),
+      ...commands(app),
+    ];
     // Vault search over PDF text, while the setting is on.
     let feed: PdfSearchFeed | null = null;
     const sync = () => {
