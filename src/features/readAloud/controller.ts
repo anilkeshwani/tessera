@@ -178,7 +178,7 @@ export class ReadAloudController {
   /** Loads the chosen engine (falling back to the system voices) and starts a session at `unit`. */
   private async begin(unit: number, gen = this.startGen): Promise<void> {
     const settings = readSettings(this.app);
-    let id = this.engineId() || settings.engine;
+    let id = settings.engine || this.engineId();
     const usable = visibleEngines();
     if (!usable.some((e) => e.info.id === id)) {
       const fallback = usable.find((e) => e.info.id === 'system') ?? usable[0];
