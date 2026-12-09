@@ -23,6 +23,7 @@
 
 .pdf-view.is-dark-pages {
   --pdf-paper: var(--bg-primary);
+  --pdf-page-shadow: 0 0 0 var(--border-width) color-mix(in srgb, var(--text-normal) 16%, transparent), var(--shadow-s);
   --pdf-mark-alpha: 30%;
 }
 
@@ -165,12 +166,6 @@
   box-shadow: var(--focus-ring);
 }
 
-.c-yellow { --c: var(--color-yellow); }
-.c-green { --c: var(--color-green); }
-.c-blue { --c: var(--color-blue); }
-.c-pink { --c: var(--color-pink); }
-.c-purple { --c: var(--color-purple); }
-.c-red { --c: var(--color-red); }
 
 /* Layout */
 
@@ -256,13 +251,15 @@
   --c: var(--color-yellow);
 }
 
+/* On paper, a light tint of the color multiplied in, so deep skin palettes still leave text legible. */
 .pdf-mark.is-highlight {
-  background: color-mix(in srgb, var(--c) var(--pdf-mark-alpha), transparent);
+  background: color-mix(in oklab, var(--c) 42%, white);
   border-radius: 2px;
   mix-blend-mode: multiply;
 }
 
 .is-dark-pages .pdf-mark.is-highlight {
+  background: color-mix(in srgb, var(--c) var(--pdf-mark-alpha), transparent);
   mix-blend-mode: normal;
 }
 
@@ -976,3 +973,12 @@
   padding: var(--space-3);
   color: var(--text-muted);
 }
+
+/* Annotation colors last, so they win over each component's default. */
+
+.c-yellow { --c: var(--color-yellow); }
+.c-green { --c: var(--color-green); }
+.c-blue { --c: var(--color-blue); }
+.c-pink { --c: var(--color-pink); }
+.c-purple { --c: var(--color-purple); }
+.c-red { --c: var(--color-red); }

@@ -7,7 +7,7 @@ import { openPdf } from './engine';
 /** Off by default: extraction costs about a second of worker time per hundred pages. */
 export const SEARCH_KEY = 'pdf';
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
-export const MAX_TEXT_CHARS = 200_000;
+export const MAX_TEXT_CHARS = 500_000;
 const MAX_CACHED = 2000;
 
 interface PdfSettings {
