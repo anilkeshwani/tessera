@@ -1,6 +1,8 @@
 // Synthetic demo vault used for first-run onboarding. Pure data: no I/O.
 // Notes are written with the `md` tag, where the broken bar character stands in for a backtick.
 
+import { demoDiagramFiles } from './demoDiagrams';
+
 export const DEMO_VAULT_NAME = 'Tessera demo';
 
 type VaultFiles = Record<string, string | Uint8Array>;
@@ -247,9 +249,9 @@ ${shape('garden', 'Rooftop garden', '[[Rooftop garden build]]', 'build', 30, 50,
 ${shape('water', 'Rain barrels', '[[Rain barrel install]]', 'build', 30, 160, card)}
 ${shape('swap', 'Seed swap', '[[Seed swap event]]', '1', 560, 70, 'ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;', 120, 120)}
 ${edge('e1', 'idea', 'tools')}
-${edge('e2', 'tools', 'garden', 'tools ready')}
+${edge('e2', 'tools', 'garden', 'tools ready', 'exitX=1;exitY=0.5;entryX=0;entryY=0.5;labelBackgroundColor=default;')}
 ${edge('e3', 'garden', 'water')}
-${edge('e4', 'garden', 'swap', 'first harvest', 'dashed=1;')}
+${edge('e4', 'garden', 'swap', 'first harvest', 'dashed=1;labelBackgroundColor=default;')}
       </root>
     </mxGraphModel>
   </diagram>
@@ -815,6 +817,14 @@ Open [[Garden workflow.drawio|Garden workflow]] to edit it. Its second page show
 
 ![[Garden workflow.drawio#Library kiosk]]
 
+More diagrams live in the Diagrams folder, each embedded in the note it explains:
+
+- [[Volunteer app architecture.drawio|Volunteer app architecture]]: a system architecture with a Notes layer you can hide.
+- [[Seed swap day.drawio|Seed swap day]]: a swimlane process.
+- [[Community roadmap.drawio|Community roadmap]]: a roadmap, with an org chart on its Crew page.
+- [[Tool library data.drawio|Tool library data]]: an entity relationship model.
+- [[Garden sensor network.drawio|Garden sensor network]]: a network layout.
+
 Next: [[Writing tips]]. Earlier: [[Tables and math]].
 `;
 
@@ -945,6 +955,12 @@ Six sample projects live in this folder. Each carries properties such as status,
 - Priority is a number from 1 to 3, where 3 is the most urgent.
 - Add your own project from the [[Project template]].
 
+## Roadmap
+
+![[Community roadmap.drawio]]
+
+The [[Community roadmap.drawio#Crew|Crew]] page shows who owns each project.
+
 Return to [[Start here]] or open the [[Canvas and databases]] guide.
 `;
 
@@ -978,6 +994,8 @@ Turn a bare flat roof into a small vegetable garden with raised beds.
 
 ## Notes
 
+![[Garden sensor network.drawio]]
+
 Water comes from the [[Rain barrel install]] project. Volunteers sign up through the [[Seed swap event]]. A planting schedule, [[Garden planting calendar]], is still to be written.
 
 Owner: [[Mira Okafor]].
@@ -1005,6 +1023,10 @@ A weatherproof box on the corner where neighbors leave and take books.
 - [ ] Draft a short lending guide
 
 Pair the launch day with the [[Seed swap event]]. For reading ideas see [[Sample reading list]].
+
+The kiosk tablet also takes volunteer sign-ups:
+
+![[Volunteer app architecture.drawio]]
 `;
 
   files['Projects/Neighborhood map zine.md'] = md`---
@@ -1054,6 +1076,10 @@ Counted and labeled every tool in the shared shed.
 | Wheelbarrows | 1 | good |
 
 Feeds the [[Rooftop garden build]] shopping list. Status: all done.
+
+The paper sign-out sheet is moving to this model:
+
+![[Tool library data.drawio]]
 `;
 
   files['Projects/Seed swap event.md'] = md`---
@@ -1080,6 +1106,10 @@ A Saturday table where neighbors trade seeds and cuttings.
 > - [ ] Collect envelopes and pens
 
 Volunteers help set up the [[Rooftop garden build]]. See also [[Community library kiosk]].
+
+## On the day
+
+![[Seed swap day.drawio]]
 `;
 
   files['Projects/Rain barrel install.md'] = md`---
@@ -1310,6 +1340,7 @@ Part of [[Projects Overview]].
   files['Attachments/tessera-mosaic.svg'] = mosaicSvg();
   files['Canvases/Tessera map.canvas'] = canvasJson();
   files['Diagrams/Garden workflow.drawio'] = gardenDiagram();
+  Object.assign(files, demoDiagramFiles());
   files['Projects/Projects.base'] = projectsBase();
 
   return files;

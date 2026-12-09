@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { diffDiagrams } from '../../src/features/diagrams/model/diff';
 import { readDiagram, type DiagramCell, type DiagramDoc } from '../../src/features/diagrams/model/reader';
-import { boot, expect, test } from './panes_harness';
+import { demoVaultFiles } from '../../src/platform/demoVault';
+import { boot, expect, seed, test } from './panes_harness';
 
 /**
  * Round trip through the engine: a file loaded and saved without edits keeps every page, cell,
@@ -67,5 +68,38 @@ test.describe('diagram round trip', () => {
       const d = diffDiagrams(readDiagram(xml) as DiagramDoc, readDiagram(saved) as DiagramDoc);
       expect(d.summary, name).toEqual({ added: 0, removed: 0, changed: 0, layout: 0 });
     }
+  });
+
+  test('each demo diagram opens, renders without console errors and round trips', async ({ app: page }) => {
+    const demo = demoVaultFiles(new Date('2026-12-01T10:00:00Z'));
+    const files = Object.fromEntries(Object.entries(demo).filter(([p]) => p.endsWith('.drawio')).map(([p, x]) => [p, x as string]));
+    expect(Object.keys(files).length).toBeGreaterThanOrEqual(6);
+    const errors: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (err) => errors.push(err.message));
+    await boot(page);
+    await seed(page, files);
+    for (const [path, xml] of Object.entries(files)) {
+      const doc = readDiagram(xml);
+      if ('error' in doc) throw new Error(`${path}: ${doc.error}`);
+      // Every linked shape points at a note the demo vault has.
+      for (const c of doc.pages.flatMap((p) => p.cells)) {
+        const m = /^\[\[([^\]#|]+)/.exec(c.link ?? '');
+        if (m) expect(Object.keys(demo).some((p) => p.endsWith(`/${m[1]}.md`)), `${path} links ${m[1]}`).toBe(true);
+      }
+      await page.evaluate((p) => window.__tessera!.workspace.openFile(p), path);
+      await expect(page.locator('.dg-stage:visible')).toHaveCount(1, { timeout: 30_000 });
+      const res = await page.evaluate(async () => {
+        const st = [...document.querySelectorAll<HTMLElement>('.dg-stage')].find((el) => el.offsetParent) as HTMLElement & { dgSession: { loaded(): boolean; engine: { call(m: string, ...a: unknown[]): Promise<unknown> } } };
+        for (let i = 0; i < 100 && !st.dgSession.loaded(); i++) await new Promise((r) => setTimeout(r, 100));
+        const saved = (await st.dgSession.engine.call('getXml')) as string;
+        const out = (await st.dgSession.engine.call('renderSvg', saved, { page: 0, dark: false })) as { svg: string; width: number };
+        return { saved, svg: out.svg, width: out.width };
+      });
+      expect(res.svg.length, path).toBeGreaterThan(2000);
+      expect(res.width, path).toBeGreaterThan(300);
+      expect(model(readDiagram(res.saved)), path).toEqual(model(doc));
+    }
+    expect(errors).toEqual([]);
   });
 });
