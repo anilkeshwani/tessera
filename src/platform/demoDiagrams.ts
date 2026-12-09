@@ -1,17 +1,37 @@
 /**
  * Demo `.drawio` files for the demo vault, and the small kit that draws them (also used by the
- * Northlight diagrams in `scripts/northlight_diagrams`). Colors come from the Mosaic palette and
- * neutrals in `presets.ts` as `light-dark()` pairs, which draw.io reads natively. Each diagram has
- * one accent hue; everything else is neutral, and group washes are the text color at a low opacity
- * so they sit on any skin's canvas. Shapes link to demo notes with `[[Note]]`.
+ * Northlight diagrams in `scripts/northlight_diagrams`). Colors are the Mosaic palette and neutrals
+ * of `presets.ts` as `light-dark()` pairs, which draw.io reads natively. Each diagram has one
+ * accent hue; everything else is neutral, and group washes are the text color at a low opacity so
+ * they sit on any skin's canvas. Shapes link to demo notes with `[[Note]]`.
  */
-import { NEUTRALS, PALETTES, TEXT, type Swatch } from '../features/diagrams/presets';
 
 type Pair = readonly [string, string];
+
+// The Mosaic inks and tints from `presets.ts`, derived the same way. They are copied because an
+// import would add a shared chunk to the startup preload list; a unit test keeps them equal.
+const MOSAIC_INKS = {
+  Cobalt: ['#2f55b4', '#e3e9f7'], Celadon: ['#4f8a6d', '#e3efe8'], Verdigris: ['#1c7e79', '#dcefed'],
+  Ochre: ['#a26f12', '#f6ecd6'], Oxblood: ['#a2393f', '#f6e2e2'], Aubergine: ['#6f4c8f', '#ece4f3'],
+  Slate: ['#56677a', '#e6eaef'], Rose: ['#b0506f', '#f6e3ea'], Sienna: ['#a85a25', '#f6e6da'],
+} as const;
+const mix = (a: string, b: string, amount: number): string => {
+  const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const x = rgb(a);
+  const y = rgb(b);
+  return '#' + x.map((n, i) => Math.round(Math.max(0, Math.min(255, n * amount + y[i] * (1 - amount)))).toString(16).padStart(2, '0')).join('');
+};
+/** Ink and tint pairs (light, dark) for one accent, as `presets.ts` builds its swatches. */
+export function demoAccent(name: AccentName): { ink: Pair; tint: Pair } {
+  const [ink, tint] = MOSAIC_INKS[name];
+  return { ink: [ink, mix(ink, '#ffffff', 0.62)], tint: [tint, mix(ink, '#1d1d1c', 0.24)] };
+}
+const TEXT: Pair = ['#1f1f1d', '#ecebe8'];
+const PAPER: Pair = ['#ffffff', '#262624'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const ld = (p: Pair) => `light-dark(${p[0]},${p[1]})`;
 
-export type AccentName = 'Cobalt' | 'Celadon' | 'Verdigris' | 'Ochre' | 'Oxblood' | 'Aubergine' | 'Slate' | 'Rose' | 'Sienna';
+export type AccentName = keyof typeof MOSAIC_INKS;
 
 export interface CellSpec {
   id: string;
@@ -39,12 +59,12 @@ export interface EdgeOptions {
 
 /** Shapes, connectors and text for one diagram with one accent. */
 export function diagramKit(accent: AccentName) {
-  const sw = PALETTES.mosaic.find((s) => s.name === accent) as Swatch;
+  const sw = demoAccent(accent);
   const INK = ld(TEXT);
   const MUTED = ld(['#6b6a65', '#a8a7a1']);
   const LINE = ld(['#9a9994', '#7f7e78']);
   const HAIR = ld(['#d9d8d3', '#44433f']);
-  const CARD = ld(NEUTRALS[0].pair);
+  const CARD = ld(PAPER);
   const MIST = ld(['#f1f0ec', '#2b2b29']);
   const A = ld(sw.ink);
   const AT = ld(sw.tint);
