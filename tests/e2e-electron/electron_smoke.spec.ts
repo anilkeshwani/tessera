@@ -231,7 +231,7 @@ test('window.tesseraNative exposes no Node primitives', async () => {
     };
   });
   expect(probe.globals).toEqual([]);
-  expect(probe.keys.sort()).toEqual(['fs', 'git', 'obsidianLinks', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'pendingUrls', 'platform', 'releaseMemory', 'remote', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'stopUrls', 'sync', 'vaults']);
+  expect(probe.keys.sort()).toEqual(['fs', 'git', 'obsidianLinks', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'pendingUrls', 'platform', 'printDiagramPdf', 'releaseMemory', 'remote', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'stopUrls', 'sync', 'vaults']);
   expect(probe.shape.every((s) => /:(function|string)$/.test(s))).toBe(true);
   // Path traversal through the IPC surface is refused in the main process.
   const escape = await page.evaluate(async () => {
@@ -269,9 +269,9 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
   expect(used.length).toBeGreaterThan(10);
   expect(used.filter((id) => !ids.includes(id))).toEqual([]);
   // Natively registered accelerators must not collide with the resolved web keymap.
-  // Canvas undo, redo and select all share the native Edit keys on purpose: they apply only while a canvas has focus.
+  // Canvas and diagram undo, redo and select all share the native Edit keys on purpose: they apply only while a canvas or diagram has focus.
   console.log('native accelerators:', missing.join(', '));
-  const webKeys = await page.evaluate(() => window.__tessera!.commands.resolved().filter((b) => b.command && b.chords.length === 1 && !b.command.startsWith('canvas:')).map((b) => b.key));
+  const webKeys = await page.evaluate(() => window.__tessera!.commands.resolved().filter((b) => b.command && b.chords.length === 1 && !b.command.startsWith('canvas:') && !['diagrams:undo', 'diagrams:redo', 'diagrams:select-all'].includes(b.command)).map((b) => b.key));
   const MOD: Record<string, string> = { cmdorctrl: 'meta', commandorcontrol: 'meta', cmd: 'meta', command: 'meta', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', option: 'alt', shift: 'shift' };
   const canonical = (acc: string) => {
     const parts = acc.toLowerCase().split('+');
@@ -279,7 +279,9 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
     const mods = new Set(parts.map((p) => MOD[p] ?? p));
     return [...['ctrl', 'shift', 'alt', 'meta'].filter((m) => mods.has(m)), key === 'plus' ? '=' : key].join('+');
   };
-  const clashes = missing.filter((m) => webKeys.includes(canonical(m.slice(m.indexOf('=') + 1))));
+  const owners = await page.evaluate(() => window.__tessera!.commands.resolved().filter((b) => b.chords.length === 1).map((b) => `${b.key}:${b.command}`));
+  const clashes = missing.filter((m) => webKeys.includes(canonical(m.slice(m.indexOf('=') + 1))))
+    .map((m) => `${m} (${owners.filter((o) => o.startsWith(canonical(m.slice(m.indexOf('=') + 1)) + ':')).join(' ')})`);
   // Cmd+H stays macOS "Hide". Paste and Match Style is the native half of editor:paste-plain, which
   // lets the event through. Close Window (Shift+Cmd+W) is the role's own key.
   expect(clashes.filter((c) => !/^(hide|pasteAndMatchStyle|close)=/.test(c))).toEqual([]);
