@@ -3,7 +3,7 @@ import { makeChunks, type SpeechChunk } from '../text/chunks';
 import type { SpokenUnit } from '../text/types';
 import type { AudioOut, PlayHandle } from './audioOut';
 import { applyGain, frameLevels, LoudnessMatcher, NORMAL_CPS } from './polish';
-import { gapSeconds, insertedGapSeconds, renderChunk, type GuardOutcome } from './renderChunk';
+import { gapSeconds, insertedGapSeconds, renderChunk, type ChunkCheck, type GuardOutcome } from './renderChunk';
 import { timeStretch } from './stretch';
 
 /** The error text the main process sends when a helper process died; the session restarts the engine. */
@@ -39,6 +39,8 @@ export interface SessionOptions {
   speechOf(unit: SpokenUnit): string;
   /** Overrides the engine's chunk policy (the developer setting of the trial). */
   policy?: ChunkPolicy;
+  /** Looks for failures a length guard misses; a suspect chunk not yet heard is synthesized again. */
+  check?: ChunkCheck;
   events: SessionEvents;
 }
 
@@ -347,7 +349,9 @@ export class PcmSession implements Session {
     };
     for (let restarts = 0; ; restarts++) {
       try {
-        const r = await renderChunk(synth, text, signal, this.engine.info.sampleRate ?? 24000, onBlock, this.engine.info.realTimeFactor);
+        // A chunk already partly heard cannot be taken back, so it is not checked.
+        const check = this.opts.check && ((s: Float32Array, sr: number, t: string) => (job?.streamed?.started ? Promise.resolve(null) : this.opts.check!(s, sr, t)));
+        const r = await renderChunk(synth, text, signal, this.engine.info.sampleRate ?? 24000, onBlock, this.engine.info.realTimeFactor, check || undefined);
         if ((r.guard === 'skipped' || r.guard === 'timedOut') && job) job.live = undefined;
         if (restarts) this.opts.events.notice?.(null);
         if (r.guard !== 'ok') this.opts.events.guard?.(r.guard, text);

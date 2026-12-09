@@ -134,4 +134,28 @@ describe('render guard', () => {
     expect(result.samples).toHaveLength(0);
     expect(result).toMatchObject({ sampleRate: SR, words: [], guard: 'ok', rawSeconds: 0 });
   });
+
+  const tone = (seconds: number, amp: number) => Float32Array.from({ length: Math.round(seconds * SR) }, (_, i) => amp * Math.sin((2 * Math.PI * 220 * i) / SR));
+  const engineOf = (takes: Float32Array[]) => {
+    let n = 0;
+    return async function* (_text: string, attempt: number) {
+      n++;
+      yield { type: 'audio' as const, samples: takes[Math.min(attempt, takes.length - 1)], sampleRate: SR };
+    };
+  };
+
+  it('synthesizes again when a chunk check finds the first take suspect, and keeps a clean second take', async () => {
+    const check = vi.fn(async (samples: Float32Array) => (samples.some((v) => v > 0.3) ? 'laughter' : null));
+    const result = await renderChunk(engineOf([tone(1, 0.5), tone(1, 0.2)]), 'One two three four.', new AbortController().signal, SR, undefined, 1, check);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(result.guard).toBe('retried');
+    expect(result.suspect).toBe('laughter');
+  });
+
+  it('keeps the second take when both are suspect and reports it', async () => {
+    const check = vi.fn(async () => 'invented');
+    const result = await renderChunk(engineOf([tone(1, 0.5), tone(1, 0.2)]), 'One two three four.', new AbortController().signal, SR, undefined, 1, check);
+    expect(result.guard).toBe('suspect');
+    expect(result.samples.length).toBeGreaterThan(0.9 * SR);
+  });
 });

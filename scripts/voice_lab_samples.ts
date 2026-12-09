@@ -122,7 +122,7 @@ for (const id of engines) {
       let rate = info.sampleRate ?? 24000;
       let synthMs = 0;
       let rawSeconds = 0;
-      const guards = { retried: 0, skipped: 0, tailCuts: 0 };
+      const guards = { retried: 0, skipped: 0, timedOut: 0, suspect: 0, tailCuts: 0 };
       let firstBlockMs: number | null = null;
       let firstChunkMs: number | null = null;
       const readingStart = Date.now();

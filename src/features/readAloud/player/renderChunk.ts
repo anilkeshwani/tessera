@@ -2,7 +2,13 @@ import type { SynthEvent, WordTiming } from '../engines/types';
 import { chunkTimeLimitSeconds, polishChunk, SENTENCE_GAP_MS, skipCue, stallSeconds, streamLimitSeconds } from './polish';
 
 /** What happened to a chunk on its way to the speakers. */
-export type GuardOutcome = 'ok' | 'retried' | 'skipped' | 'timedOut';
+export type GuardOutcome = 'ok' | 'retried' | 'skipped' | 'timedOut' | 'suspect';
+
+/**
+ * Looks at a cleaned chunk and names a likely failure (laughter, invented speech), or returns null.
+ * A suspect first take is synthesized again; a suspect second take is played and reported.
+ */
+export type ChunkCheck = (samples: Float32Array, sampleRate: number, text: string) => Promise<string | null>;
 
 export interface RenderedChunk {
   samples: Float32Array;
@@ -17,6 +23,8 @@ export interface RenderedChunk {
   firstAudioMs: number | null;
   /** Raw seconds the engine produced, before trimming, over all attempts. */
   rawSeconds: number;
+  /** What a chunk check found in the first take (or both), when it found something. */
+  suspect?: string;
 }
 
 /** Runs one synthesis attempt. `attempt` is 0, then 1 for the retry after a runaway chunk. */
@@ -119,9 +127,10 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
  * runs out of time (see `chunkTimeLimitSeconds`) is skipped at once with the chime: a stalled engine
  * does not recover with a new random draw. `realTimeFactor` is the engine's typical speed.
  */
-export async function renderChunk(synth: Synthesize, text: string, signal: AbortSignal, defaultRate = 24000, onBlock?: OnBlock, realTimeFactor = 1): Promise<RenderedChunk> {
+export async function renderChunk(synth: Synthesize, text: string, signal: AbortSignal, defaultRate = 24000, onBlock?: OnBlock, realTimeFactor = 1, check?: ChunkCheck): Promise<RenderedChunk> {
   if (!/[\p{L}\p{N}]/u.test(text)) return { samples: new Float32Array(0), sampleRate: defaultRate, words: [], edges: NO_EDGES, guard: 'ok', tailCutSeconds: 0, firstAudioMs: null, rawSeconds: 0 };
   let rawSeconds = 0;
+  let suspect: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const a = await attemptOnce(synth, text, attempt, signal, defaultRate, onBlock, realTimeFactor);
     rawSeconds += a.samples.length / a.sampleRate;
@@ -130,9 +139,16 @@ export async function renderChunk(synth: Synthesize, text: string, signal: Abort
     }
     if (!a.runaway) {
       const p = polishChunk(a.samples, a.sampleRate, text);
-      if (!p.runaway) {
+      const found = !p.runaway && check ? await check(p.samples, a.sampleRate, text) : null;
+      if (signal.aborted) throw abortError();
+      if (!p.runaway && (!found || attempt === 1)) {
         // Word timings point into the untrimmed audio; trimming moves them by at most the lead silence, which the sentence highlight tolerates.
-        return { samples: p.samples, sampleRate: a.sampleRate, words: a.words, edges: p.edges, guard: attempt ? 'retried' : 'ok', tailCutSeconds: p.tailCutSeconds, firstAudioMs: a.firstAudioMs, rawSeconds };
+        const guard: GuardOutcome = found ? 'suspect' : attempt ? 'retried' : 'ok';
+        return { samples: p.samples, sampleRate: a.sampleRate, words: a.words, edges: p.edges, guard, tailCutSeconds: p.tailCutSeconds, firstAudioMs: a.firstAudioMs, rawSeconds, suspect: found ?? suspect };
+      }
+      if (found) {
+        suspect = found;
+        continue;
       }
     }
     if (attempt === 1) {
