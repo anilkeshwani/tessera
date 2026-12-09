@@ -14,7 +14,7 @@ export interface PackedCache {
 }
 
 /** Bump when the layout below changes; persisted packs carry it in their first byte. */
-export const PACK_FORMAT = 2;
+export const PACK_FORMAT = 3;
 
 // Header slots. The layout is shared with `packWrite.ts`, which builds packs.
 export const H_FORMAT = 0;
@@ -36,7 +36,7 @@ export const G_FOOTNOTES = 7;
 export const GROUPS = 8;
 
 // Ints per record: three for the position, then the fields named below.
-export const SIZE = [10, 10, 5, 4, 4, 5, 5, 4];
+export const SIZE = [10, 10, 5, 4, 4, 6, 5, 4];
 // Link: flags, then lengths of path, subpath, display, original, frontmatterKey, type. Optional strings
 // store length + 1, with 0 for absent, so no value is negative.
 export const L_EMBED = 1;
@@ -195,8 +195,9 @@ export function decodeBlocks(p: PackedCache): Record<string, BlockRef> {
 export function decodeTasks(p: PackedCache): TaskRef[] {
   const out: TaskRef[] = [];
   walk(p, G_TASKS, (k, read) => {
-    const status = read(nums(p)[k + 3]);
-    out.push({ status, text: read(nums(p)[k + 4]), pos: posAt(nums(p), k) });
+    const t: TaskRef = { status: read(nums(p)[k + 3]), text: read(nums(p)[k + 4]), pos: posAt(nums(p), k) };
+    if (nums(p)[k + 5]) t.parent = nums(p)[k + 5] - 1;
+    out.push(t);
   });
   return out;
 }
