@@ -154,10 +154,10 @@ Links to a PDF use the ordinary link syntax with a subpath. Tessera understands 
 
 ## Vault search
 
-PDF text can feed the vault search index. It is off by default; turn it on from the zoom menu ("Include PDFs in vault search") or the command palette. When it is on:
+PDF text can feed the vault search index. It is off by default; turn it on in Settings, PDF reader, from the zoom menu ("Include PDFs in vault search") or with the palette command. When it is on:
 
 - Each PDF's text is extracted page by page on a PDF.js worker of its own, one file at a time in idle time, so an open reader never waits behind it. One page may take 3 seconds and one file 30 seconds; past that the file's text stops at the last page read.
-- The text goes to the search engine through the same channel as note text, as one line per page, so a result's line number is its page and opening a result scrolls to the match. Ranking and the query engine are unchanged.
+- The text goes to the search engine through `feedIndexedText`, the same channel as note text, as one line per page, so a result's line number is its page and opening a result scrolls to the match. Ranking and the query engine are unchanged.
 - Extracted text is cached in IndexedDB (`tessera-pdf-text:<vault>`) by the file's SHA-256 hash, and each path remembers its size and modification time, so unchanged files are not read again. The cache keeps the 2,000 most recently used texts, tracked in a small `lru` record so pruning reads no text. Deleting or renaming a PDF drops or moves its path record. A file that cannot be read (encrypted or damaged) is remembered by hash and not parsed again until it changes.
 - Files over 50 MB are skipped, and text stops at 500,000 characters per file, on a page boundary.
 - Turning it off removes PDF text from the index.
@@ -166,7 +166,7 @@ While the setting is on, the reader's code loads in the background at startup, f
 
 ## Performance and loading
 
-Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/` (embeds and the demo vault import the reader's module, so the startup bundle names one PDF chunk), which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`.
+Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/` (the `pdf` group in `CHUNK_GROUPS` puts the reader, embeds, the demo generator and PDF.js in one chunk, so the startup bundle names one PDF chunk), which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`.
 
 | Chunk | Raw | Gzip |
 | --- | --- | --- |
@@ -199,6 +199,7 @@ First-page time includes loading the reader chunks and starting the worker. Page
 
 - PDF.js runs with scripting off: Tessera never loads the PDF.js scripting sandbox, so JavaScript inside a PDF does not run. PDF.js 6.5 contains no `eval` path.
 - The PDF bytes are passed to PDF.js directly. PDF.js never fetches the document by URL, and the worker, character maps, standard fonts and image decoders are bundled with the app. The reader makes no network request.
-- Links inside a PDF to `http`, `https` and `mailto` open in the system browser with `noopener`; other schemes, `javascript:` and `file:` included, are ignored with a notice. Links to another page of the PDF scroll the reader.
+- Links and outline entries inside a PDF open only `http`, `https` and `mailto` addresses, in the system browser with `noopener` (`openPdfLink` in `controller.ts`). Every other scheme is ignored with a notice: `tessera://` and `obsidian://` app links, which could create or change notes, and `file:`, `javascript:` and `data:` among them. A link element on the page carries no other address in its `href`. Links to another page of the PDF scroll the reader. Embeds draw the page as an image and follow no link inside it.
+- Back and forward in a PDF tab step through jumps inside the document first, through `Leaf.setViewHistory`, then through the tab's file history.
 - Encrypted PDFs show "This PDF is protected with a password" instead of a password prompt. Damaged or truncated files show "This file is damaged or is not a PDF".
 - Pages render one at a time, nearest the viewport first, and only the visible pages and a small cache keep canvases, so a 1,000-page file does not hold 1,000 bitmaps.
