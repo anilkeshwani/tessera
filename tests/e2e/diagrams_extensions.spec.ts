@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { STOCK_ACTIONS } from '../../src/features/diagrams/commandTable';
+import { STOCK_ACTIONS } from '../../src/features/diagrams/stockActions';
 import { boot, expect, seed, test } from './panes_harness';
 
 /*

@@ -1,7 +1,9 @@
 import { createComponent, lazy } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { DiagramContext, DiagramUiHandle } from './context';
-import { diagramCommands, STOCK_ACTIONS } from './commandTable';
+import { DIAGRAM_COMMANDS } from './commandTable';
+import { STOCK_ACTIONS } from './stockActions';
+import { COMMAND_NAMES } from '../featureText';
 import { disposeSpareEngine } from './engine';
 import { compareViewDefinition, compareWithFile } from './diff/compare';
 import type { DiagramSession } from './session';
@@ -121,7 +123,7 @@ const table = (op: string): Act => async (s) => {
   if (!(await s.engine.call('tableOp', op as never))) throw new Error('Select a table cell first.');
 };
 
-/** What each diagram command does; ids and names come from `commandTable.ts`. */
+/** What each diagram command does; ids come from `commandTable.ts` and names from `featureText.ts`. */
 const ACTS: Record<string, Act> = {
   ...Object.fromEntries(Object.entries(STOCK_ACTIONS).map(([id, name]) => [id, action(name)])),
   'compare-with-file': (s) => compareWithFile(s.app, s.path),
@@ -264,7 +266,7 @@ export const diagramsFeature: Feature = {
       app.workspace.registerView(compareViewDefinition(app)),
       app.commands.register({
         id: 'diagrams:new',
-        name: 'Create new diagram',
+        name: COMMAND_NAMES['diagrams:new'],
         icon: 'workflow',
         run: async () => {
           const folder = app.files.newNoteFolder(app.workspace.activeFile());
@@ -273,10 +275,10 @@ export const diagramsFeature: Feature = {
           await app.workspace.openFile(path);
         },
       }),
-      ...diagramCommands().map(({ id, name, icon }) =>
+      ...DIAGRAM_COMMANDS.map(({ id, icon }) =>
         app.commands.register({
           id,
-          name,
+          name: COMMAND_NAMES[id],
           icon,
           check: (checking) => {
             const leafId = focused();

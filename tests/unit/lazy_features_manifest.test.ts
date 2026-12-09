@@ -156,13 +156,6 @@ describe('lazy feature stubs', () => {
         expect(s.tabs).toEqual([{ id: 'plugins', title: 'Plugins', icon: 'puzzle', section: 'options', order: 33 }]);
         return;
       }
-      if (id === 'diagrams') {
-        // The editor's key commands act only on an open diagram, which loads the feature; the shortcut
-        // editor lists them from the same table before that.
-        const { diagramCommands } = await import('@/features/diagrams/commandTable');
-        const later = diagramCommands().map((c) => ({ ...c, hotkeys: undefined, hidden: undefined, conditional: true }));
-        s.commands = [...s.commands, ...later].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-      }
       expect(s.commands).toEqual(r.commands);
       expect(s.views).toEqual(r.views);
       expect(s.panes).toEqual(r.panes);

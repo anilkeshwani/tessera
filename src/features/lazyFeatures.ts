@@ -1,6 +1,7 @@
 import type { App, Feature } from '@/core/app';
 import { isMarkdown } from '@/core/path';
 import { canOpenFolder } from './customize/shared';
+import { DIAGRAM_COMMANDS } from './diagrams/commandTable';
 import { lazyFeature, type CommandSpec } from './lazyFeature';
 import { isHttpUrl } from './workflow/webviewer/url';
 import '@/styles/panes.css';
@@ -269,18 +270,11 @@ export const diagramsLazyFeature = lazyFeature(
   () => import('./diagrams').then((m) => m.diagramsFeature),
   {
     commands: [
-      { id: 'diagrams:new', name: 'Create new diagram', icon: 'workflow' },
+      { id: 'diagrams:new', icon: 'workflow' },
+      // A diagram tab loads the feature, so before it loads no diagram is active.
+      ...DIAGRAM_COMMANDS.map((c) => ({ ...c, available: never })),
     ],
     views: [{ type: 'diagram', extensions: ['drawio', 'dio', 'drawio.xml', 'drawio.svg', 'drawio.png'], icon: 'workflow' }, { type: 'diagram-compare', icon: 'git-compare', title: () => 'Compare diagrams' }],
-    // The editor's keys act only in an open diagram, which loads the feature. Until then each bound
-    // id has a placeholder that never runs, so the keymap points at known commands; the real
-    // registrations replace them. Ids come from the keymap to keep the startup bundle small.
-    eager(app) {
-      const c = app.commands;
-      const ids = new Set(c.resolved().map((b) => b.command).filter((id) => id?.startsWith('diagrams:') && !c.get(id)));
-      const offs = [...ids].map((id) => c.register({ id, name: 'Diagram: ' + id.slice(9).replace(/-/g, ' '), check: () => false }));
-      return () => offs.forEach((off) => off());
-    },
   },
 );
 

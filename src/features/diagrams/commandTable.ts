@@ -1,7 +1,7 @@
 /**
- * Ids and icons of the diagram editor's commands, shared by the eager stub and the feature. The
- * default name is derived from the id ("zoom-to-fit" is "Diagram: zoom to fit"), which keeps the stub small
- * in the startup bundle. Order is command-palette order.
+ * Ids and icons of the diagram editor's commands, in command-palette order. The lazy manifest
+ * registers a stub for each, so this module is in the startup bundle; names live in
+ * `featureText.ts` and actions in the feature.
  */
 const TABLE =
   'undo undo-2,redo redo-2,select-all text-select,duplicate copy,group layout-grid,ungroup grid-2x2,delete trash-2,edit-label pencil,' +
@@ -35,44 +35,7 @@ const TABLE =
   'enter-group folder-input,exit-group log-out,home-group house,add-to-scratchpad bookmark-plus,new-library library,open-library library,' +
   'style-rules wand-2,page-animation video,text-outline text,clear-default-style ban';
 
-/** Commands that run a stock draw.io action of the same purpose, by its action name. */
-export const STOCK_ACTIONS: Record<string, string> = {
-  'edit-layout': 'editLayout', 'edit-shape': 'editShape', 'remove-from-group': 'removeFromGroup', 'clear-anchors': 'clearAnchors',
-  'clear-waypoints': 'clearWaypoints', 'lock-unlock': 'lockUnlock', autosize: 'autosize', 'word-wrap': 'wordWrap',
-  'copy-text-style': 'copyTextStyle', 'paste-text-style': 'pasteTextStyle', 'remove-format': 'removeFormat',
-  'vertical-text': 'vertical', 'formatted-text': 'formattedText', 'set-as-default-style': 'setAsDefaultStyle',
-  'fit-page-width': 'fitPageWidth', 'toggle-ruler': 'ruler', 'toggle-tooltips': 'tooltips',
-  'collapse-expand': 'collapseExpand', 'read-only': 'readOnly', 'run-layout': 'runLayout',
-  'explore-mode': 'exploreMode', explore: 'explore', 'select-vertices': 'selectVertices', 'select-edges': 'selectEdges',
-  'select-none': 'selectNone', 'copy-size': 'copySize', 'paste-size': 'pasteSize', 'copy-data': 'copyData', 'paste-data': 'pasteData',
-  'toggle-grid': 'grid', 'toggle-page-view': 'pageView', 'fit-page': 'fitPage', 'fit-two-pages': 'fitTwoPages', 'reset-view': 'resetView',
-  'insert-link': 'insertLink', 'bring-forward': 'bringForward', 'send-backward': 'sendBackward', turn: 'turn', 'rotate-edge': 'rotateEdge',
-  swap: 'swap', 'run-last-layout': 'runLastLayout', 'balloon-tree-layout': 'balloonTree', 'mindmap-layout': 'mindmap',
-  'edit-outline': 'editOutline', 'snap-to-grid': 'snapToGrid', 'enter-group': 'enterGroup', 'exit-group': 'exitGroup', 'home-group': 'home',
-  'style-rules': 'styleRules', 'page-animation': 'animation', 'text-outline': 'textOutline', 'clear-default-style': 'clearDefaultStyle',
-};
-
-const names: Record<string, string> = {
-  'import-foreign': 'Import Visio, Gliffy or Lucidchart file…',
-  'insert-mermaid': 'Insert from Mermaid…',
-  'arrange-layout': 'Arrange layout…',
-  'route-around': 'Route around shapes',
-  'tidy-connectors': 'Tidy connectors',
-  'tidy-up': 'Tidy up…',
-  'save-copy': 'Diagram: save a copy as…',
-  'new-from-template': 'Create diagram from template…',
-  'page-setup': 'Diagram: page setup…',
-  print: 'Diagram: print or save as PDF…',
-  'export-again': 'Diagram: export again with the last settings',
-  'insert-template': 'Diagram: insert template…',
-  'editor-settings': 'Diagram: editor settings…',
-  'toggle-text-panel': 'Diagram: toggle Mermaid text panel',
-  'focus-style-panel': 'Diagram: focus the style panel',
-  'shape-search': 'Diagram: search shapes',
-};
-
-export const diagramCommands = (): { id: string; name: string; icon: string }[] =>
-  TABLE.split(',').map((e) => {
-    const [k, icon] = e.split(' ');
-    return { id: 'diagrams:' + k, name: names[k] ?? 'Diagram: ' + k.replace(/-/g, ' '), icon };
-  });
+export const DIAGRAM_COMMANDS: { id: string; icon: string }[] = TABLE.split(',').map((e) => {
+  const [k, icon] = e.split(' ');
+  return { id: 'diagrams:' + k, icon };
+});
