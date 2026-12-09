@@ -496,7 +496,7 @@ describe('buffering for slow engines', () => {
       info: { ...base.info, realTimeFactor: 0.5 },
       async *synthesize(req) {
         requests.push(req.text);
-        let all = new Float32Array(0);
+        let all: Float32Array = new Float32Array(0);
         for await (const ev of base.synthesize(req)) if (ev.type === 'audio') all = ev.samples;
         const block = Math.round(0.25 * TEST_SAMPLE_RATE);
         for (let o = 0; o < all.length; o += block) {
