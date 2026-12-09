@@ -107,6 +107,8 @@ export default defineConfig(({ mode }) => {
       target: 'es2022',
       sourcemap: mode !== 'production' ? true : false,
       chunkSizeWarningLimit: 1600,
+      // Electron's Chromium supports modulepreload, so its bundle skips the polyfill.
+      modulePreload: mode === 'electron' ? { polyfill: false } : undefined,
       rollupOptions: {
         output: {
           onlyExplicitManualChunks: true,
