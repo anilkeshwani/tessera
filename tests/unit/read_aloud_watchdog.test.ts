@@ -78,7 +78,7 @@ it('gives up on an engine stuck loading with a message, and play tries again', a
   void ctl.start({ kind: 'note', path: 'note.md' });
   await vi.waitFor(() => expect(ctl.status()).toBe('loading'));
   await vi.waitFor(() => expect(ctl.status()).toBe('paused'), { timeout: 1000, interval: 5 });
-  expect(ctl.notice()).toMatch(/did not respond.*Press play to try again/);
+  expect(ctl.notice()).toMatch(/^Press play to try again\. The voice engine did not respond/);
   // The stuck helper is released, so the retry starts a fresh one.
   expect(calls).toEqual(['load lab-phonon', 'unload lab-phonon']);
   ctl.toggle();
@@ -109,7 +109,7 @@ it('turns a failed engine load into the same retry in the player', async () => {
   const ctl = new ReadAloudController(app, () => new ClockOut());
   await ctl.start({ kind: 'note', path: 'note.md' });
   expect(ctl.status()).toBe('paused');
-  expect(ctl.notice()).toMatch(/Timed out loading the voice model.*Press play to try again/);
+  expect(ctl.notice()).toMatch(/^Press play to try again\. Could not start .*Timed out loading the voice model/);
   ctl.toggle();
   await vi.waitFor(() => expect(ctl.status()).toBe('playing'), { timeout: 1000, interval: 5 });
   await ctl.dispose();

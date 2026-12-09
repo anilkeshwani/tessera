@@ -132,7 +132,8 @@ export class ReadAloudController {
     this.retryAt = Math.max(0, this.index());
     void this.slot.abandon();
     this.set.loadMessage(null);
-    this.set.notice(`${message} Press play to try again.`);
+    // The player truncates long text, so the action comes before the reason.
+    this.set.notice(`Press play to try again. ${message}`);
     this.setStatus('paused');
   }
 
