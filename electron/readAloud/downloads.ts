@@ -48,13 +48,14 @@ function checkedUrl(value: string, allowHttpLoopback?: boolean, base?: URL): URL
   return url;
 }
 
-function diskName(name: string): string {
+/** How a name compares on a case-insensitive disk; for clash checks only, never as a path. */
+function nameKey(name: string): string {
   const lower = name.toLowerCase();
   return process.platform === 'win32' ? lower.replace(/\.+$/, '') : lower;
 }
 
 export function checkDeclaredFile(f: ModelFile, allowHttpLoopback?: boolean): string | null {
-  if (typeof f.name !== 'string' || !FILE_NAME.test(f.name) || diskName(f.name) === MANIFEST) {
+  if (typeof f.name !== 'string' || !FILE_NAME.test(f.name) || nameKey(f.name) === MANIFEST) {
     return 'Invalid model file name';
   }
   if (typeof f.sha256 !== 'string' || !SHA256.test(f.sha256)) return 'Invalid model SHA-256';
@@ -171,7 +172,7 @@ export class ModelDownloads {
     const file = status.files.find((f) => f.name === name);
     if (!file) throw new Error('Not a declared model file');
     if (!file.present) throw new Error('The model file is not downloaded');
-    return readFile(path.join(this.dir(engineId), diskName(name)));
+    return readFile(path.join(this.dir(engineId), file.name));
   }
 
   download(engineId: string, onProgress: (p: DownloadProgress) => void, signal?: AbortSignal): Promise<void> {
@@ -203,7 +204,7 @@ export class ModelDownloads {
       const installed = await Promise.all(engines.filter((e) => e.isDirectory() && ENGINE_ID.test(e.name)).map(async (e) => {
         try {
           const files = await readdir(path.join(this.root, e.name), { withFileTypes: true });
-          return files.some((f) => f.isFile() && FILE_NAME.test(f.name) && diskName(f.name) !== MANIFEST) ? e.name : null;
+          return files.some((f) => f.isFile() && FILE_NAME.test(f.name) && nameKey(f.name) !== MANIFEST) ? e.name : null;
         } catch (err) {
           if (!isMissing(err)) throw err;
           return null;
@@ -223,7 +224,7 @@ export class ModelDownloads {
     return declared.map((f) => {
       const problem = checkDeclaredFile(f, this.opts.allowHttpLoopback);
       if (problem) throw new Error(problem);
-      for (const name of [diskName(f.name), diskName(f.name + '.part')]) {
+      for (const name of [nameKey(f.name), nameKey(f.name + '.part')]) {
         if (names.has(name)) throw new Error(`Conflicting model file name: ${f.name}`);
         names.add(name);
       }
