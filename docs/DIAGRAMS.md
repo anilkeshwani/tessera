@@ -166,7 +166,7 @@ What works today, measured against the draw.io desktop and web editor. `DIAGRAM_
 | Minimap | Outline | Yes | Built |
 | Export SVG, PNG | Yes | Yes, with scale, transparency, dark version, editable embed; save to vault or download | Built (`tests/e2e/diagrams_export.spec.ts`) |
 | Export PDF | Vector with links | Raster pages (one JPEG per page) with clickable web and mail links on linked shapes | Partial: text and shapes are not vector, and links inside label text are not clickable |
-| Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid import | Yes | Import command for Visio, Gliffy and Lucidchart files; Insert from Mermaid; ten layouts with a preview before applying; Route around shapes and Tidy connectors; all from the lazily loaded extension, with no network | Built, pending the owner's license confirmation; PlantUML left out |
+| Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid import | Yes | Import command for Visio, Gliffy and Lucidchart files; Insert from Mermaid; ten layouts with a preview before applying; Route around shapes, Tidy connectors and stock's Tidy up window; all from the lazily loaded extension, with no network | Built, pending the owner's license confirmation; PlantUML left out |
 | Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
 | Copy as Mermaid with a report | No (imports Mermaid only) | Selection or page, eight shapes, subgraphs, edge styles | Built; see Copy as Mermaid |

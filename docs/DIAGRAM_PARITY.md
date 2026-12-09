@@ -1,6 +1,6 @@
 # Diagram parity
 
-The 628 rows for stock draw.io 32.8.3 include 391 Built, 182 Stock dialog, 44 Not applicable, 8 Missing and 3 Out of scope. Not applicable rows give the reason the stock function has no place in a vault editor. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
+The 628 rows for stock draw.io 32.8.3 include 391 Built, 183 Stock dialog, 44 Not applicable, 7 Missing and 3 Out of scope. Not applicable rows give the reason the stock function has no place in a vault editor. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
 
 ## File
 
@@ -238,14 +238,14 @@ The 628 rows for stock draw.io 32.8.3 include 391 Built, 182 Stock dialog, 44 No
 | Layout > Horizontal Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Tree right. |
 | Layout > Radial Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers ELK radial. This uses the ELK radial layout. |
 | Layout > Organic | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Organic. |
-| Layout > Org Chart | Missing | Not built: the stock org chart layout loads a separate script outside the vendored files. |
+| Layout > Org Chart | Missing | Not built: the layout is `js/orgchart.min.js` in the same pinned archive (556,653 bytes, SHA-256 `68e069779f6a9e345f25bfe610e0f2a05690e747602ea8ea55469d06ca92f5f5`). It bundles the Bridge.NET runtime and an OrgChart.Layout assembly whose license texts the archive does not include, so it is not vendored until their licenses are checked. |
 | Layout > Circle | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Circle. |
 | Layout > Balloon Tree | Built | `diagrams:balloon-tree-layout`. |
 | Layout > Mindmap | Built | `diagrams:mindmap-layout`. |
 | Layout > Orthogonal Routing | Built | `index.ts: ACTS` exposes Route around shapes, using `frame/bridge.ts: route` and libavoid. Applies one pass. |
 | Layout > Parallels | Built | `diagrams:parallels-layout`. |
 | Layout > Custom | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:run-layout` to stock `runLayout` through `index.ts: ACTS`. |
-| Tidy Up | Missing | Not built: stock Tidy Up runs from the extensions bundle's layout code, and Tessera exposes "Tidy connectors" for routes only. |
+| Tidy Up | Stock dialog | `diagrams:tidy-up` (More > Arrange menu, `ui/menus.ts`) loads the extension bundle and opens stock's Tidy Up window in the frame (`frame/bridge.ts: tidyUp`), placed inside the app's toolbar and zoom insets. Picking a result is one undo step; nothing reaches the network (`diagrams_extensions.spec.ts`). |
 | Group | Built | `ui/Inspector.tsx: Inspector` has the Group control. `index.ts: ACTS` also exposes `diagrams:group`. |
 | Ungroup | Built | `ui/Inspector.tsx: Inspector` has the Ungroup control. `index.ts: ACTS` also exposes `diagrams:ungroup`. |
 | Remove from Group | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:remove-from-group` to stock `removeFromGroup` through `index.ts: ACTS`. |
@@ -680,6 +680,6 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 ## Not built
 
 - Export: animation and VSDX. Stock 32.8.3 ships neither writer in the vendored files.
-- Arrange: the org chart layout, which loads a separate stock script, and stock Tidy Up.
+- Arrange: the org chart layout, whose script bundles code with licenses still to check.
 - Style: recoloring parts of an SVG image by CSS selector (four rows).
 - Stock dialogs Tessera opens unchanged apart from its stylesheet: style rules, outline editing and page animation.

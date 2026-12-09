@@ -87,6 +87,35 @@ test.describe('diagram extensions', () => {
     expect(errors).toEqual([]);
   });
 
+  test('Tidy up opens the engine window, applies locally in one undo step and reaches no network', async ({ app: page }) => {
+    test.setTimeout(120_000);
+    const external: string[] = [];
+    page.context().on('request', (r) => {
+      const u = r.url();
+      if (!u.startsWith('http://localhost:4173/') && !u.startsWith('data:') && !u.startsWith('blob:')) external.push(u);
+    });
+    await boot(page);
+    await seed(page, { 'Tidy.drawio': FILE });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Tidy.drawio'));
+    await expect.poll(() => page.evaluate(() => (document.querySelector('.dg-stage') as unknown as { dgSession?: { loaded(): boolean } })?.dgSession?.loaded() ?? false), { timeout: 30_000 }).toBe(true);
+    const xml0 = (await call(page, 'getXml')) as string;
+    await page.evaluate(() => window.__tessera!.commands.execute('diagrams:tidy-up'));
+    const frame = page.frameLocator('.dg-stage iframe').first();
+    const win = frame.locator('.geTidyPanel');
+    await expect(win).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.dg-inspector')).toHaveCount(0);
+    // Opening the window changes nothing until the user picks a result.
+    expect(await call(page, 'getXml')).toBe(xml0);
+    const tile = win.locator('.geTidyPanelTiles > *').first();
+    await expect(tile).toBeVisible({ timeout: 30_000 });
+    await tile.click();
+    await win.locator('.geTidyPrimary').click();
+    await expect.poll(async () => (await call(page, 'getXml')) !== xml0, { timeout: 30_000 }).toBe(true);
+    await call(page, 'action', 'undo');
+    await expect.poll(() => call(page, 'getXml'), { timeout: 10_000 }).toBe(xml0);
+    expect(external).toEqual([]);
+  });
+
   test('every command that wraps a stock action runs it', async ({ app: page }) => {
     test.setTimeout(90_000);
     const errors: string[] = [];

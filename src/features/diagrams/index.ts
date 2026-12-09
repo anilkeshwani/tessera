@@ -155,6 +155,8 @@ const ACTS: Record<string, Act> = {
   'arrange-layout': (s) => import('./ui/ArrangeDialogs').then((m) => m.openArrangeLayout(s)),
   'route-around': (s) => s.engine.call('route', 'around-shapes'),
   'tidy-connectors': (s) => s.engine.call('route', 'tidy'),
+  // The engine's window sits at the frame's right edge, under the style panel.
+  'tidy-up': (s, ui) => (ui?.hideInspector(), s.engine.call('tidyUp')),
   'toggle-library': (_s, ui) => ui?.toggleLibrary(),
   find: (_s, ui) => ui?.toggleFind(true),
   'toggle-layers': (_s, ui) => ui?.toggleLayers(),

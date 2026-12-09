@@ -9,7 +9,7 @@ const TABLE =
   'zoom-in zoom-in,zoom-out zoom-out,zoom-to-fit maximize-2,zoom-to-selection locate-fixed,reset-zoom search,select-tool move-right,' +
   'hand-tool grip-vertical,insert-rectangle square,insert-ellipse circle,insert-text type,insert-note message-square,insert-container folder,insert-table table,' +
   'toggle-library shapes,find search,toggle-layers layers,toggle-minimap map,toggle-style-panel panel-right,export download,edit-source code,compare-with-file git-compare,copy-as-mermaid code,' +
-  'import-foreign file-up,insert-mermaid code,arrange-layout layout-grid,route-around route,tidy-connectors workflow,' +
+  'import-foreign file-up,insert-mermaid code,arrange-layout layout-grid,route-around route,tidy-connectors workflow,tidy-up wand-2,' +
   'edit-geometry sliders-horizontal,edit-data file-json,edit-tooltip message-square,edit-layout layout-grid,edit-shape square-pen,' +
   'remove-from-group grid-2x2,clear-anchors ban,clear-waypoints rotate-ccw,lock-unlock pin-off,autosize maximize,word-wrap text,' +
   'copy-text-style clipboard-copy,paste-text-style clipboard-paste,remove-format ban,vertical-text text,formatted-text text-quote,' +
@@ -58,6 +58,7 @@ const names: Record<string, string> = {
   'arrange-layout': 'Arrange layout…',
   'route-around': 'Route around shapes',
   'tidy-connectors': 'Tidy connectors',
+  'tidy-up': 'Tidy up…',
   'save-copy': 'Diagram: save a copy as…',
   'new-from-template': 'Create diagram from template…',
   'page-setup': 'Diagram: page setup…',

@@ -55,7 +55,7 @@ const ARRANGE: Row[] = [
   ['Rotate connector', 'rotate-edge', 'rotate-cw'], ['Swap shapes', 'swap', 'shuffle'], '-',
   ['Arrange layout…', 'arrange-layout', 'layout-grid'], ['Run last layout', 'run-last-layout', 'play'], ['Balloon tree', 'balloon-tree-layout', 'network'],
   ['Mind map', 'mindmap-layout', 'network'], ['Parallel connectors', 'parallels-layout', 'minus'], ['Edit layout…', 'edit-layout', 'layout-grid'],
-  ['Edit outline…', 'edit-outline', 'list-tree'], ['Route around shapes', 'route-around', 'route'], ['Tidy connectors', 'tidy-connectors', 'workflow'], '-',
+  ['Edit outline…', 'edit-outline', 'list-tree'], ['Route around shapes', 'route-around', 'route'], ['Tidy connectors', 'tidy-connectors', 'workflow'], ['Tidy up…', 'tidy-up', 'wand-2'], '-',
   ['Enter group', 'enter-group', 'folder-input'], ['Exit group', 'exit-group', 'log-out'], ['Top level', 'home-group', 'house'],
   ['Remove from group', 'remove-from-group', 'grid-2x2'], ['Collapse or expand', 'collapse-expand', 'fold-vertical'], ['Snap to grid', 'snap-to-grid', 'grid-2x2'],
   ['Clear waypoints', 'clear-waypoints', 'rotate-ccw'], ['Clear anchors', 'clear-anchors', 'ban'], ['Autosize', 'autosize', 'maximize'],

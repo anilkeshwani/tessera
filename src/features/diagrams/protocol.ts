@@ -183,6 +183,8 @@ export interface BridgeApi extends AreaApis {
   layout(kind: LayoutKind, apply: boolean): Promise<{ svg?: string }>;
   /** Routes selected connectors or all connectors when none are selected. */
   route(mode: 'around-shapes' | 'tidy'): Promise<void>;
+  /** Opens the engine's Tidy up window (from the extension bundle) for the selection or the page. */
+  tidyUp(): Promise<void>;
   editLabel(): void;
   /** Styles new shapes and connectors take, as style key maps. */
   setDefaultStyles(vertex: Record<string, string>, edge: Record<string, string>): void;

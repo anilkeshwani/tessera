@@ -75,6 +75,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
       toggleLayers: (v) => setLayers(v ?? !layers()),
       toggleMinimap: (v) => setMinimapPersist(v ?? !minimap()),
       toggleInspector: (v) => setInspectorPersist(v ?? !inspector()),
+      hideInspector: () => setInspector(false),
       openExport: () => setExporting(true),
       openMermaid: () => setMermaid(true),
       toggleRail: (v) => persist('diagrams:rail', setRailShown, v ?? !railShown()),

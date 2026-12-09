@@ -734,6 +734,26 @@ async function layout(kind: LayoutKind, apply: boolean): Promise<{ svg?: string 
   }
 }
 
+async function tidyUp(): Promise<void> {
+  if (!graph.isEnabled()) throw new Error('The diagram is read-only.');
+  await loadExtensions(ui, 'core');
+  if (typeof g.TidyWindow?.show !== 'function') throw new Error('Tidy up is unavailable.');
+  const proto = g.TidyWindow.prototype;
+  if (!proto.tesseraInsets) {
+    // Stock places the window against the frame's edges; the app's toolbar and zoom controls float there.
+    const place = proto.updatePosition;
+    proto.updatePosition = function (this: { container?: HTMLElement }) {
+      place.call(this);
+      const s = this.container?.style;
+      if (!s) return;
+      for (const side of ['top', 'right', 'bottom'] as const) s[side] = `${(parseFloat(s[side]) || 0) + insets[side]}px`;
+    };
+    proto.tesseraInsets = true;
+  }
+  if (graph.isEditing()) graph.stopEditing(false);
+  g.TidyWindow.show(ui, 'tidy');
+}
+
 async function route(mode: Parameters<BridgeApi['route']>[0]): Promise<void> {
   if (!graph.isEnabled()) throw new Error('The diagram is read-only.');
   if (mode === 'around-shapes') {
@@ -1337,6 +1357,7 @@ const api: BridgeApi = {
   insertMermaid: async (text) => insertXml(await parseMermaid(ui, text)),
   layout,
   route,
+  tidyUp,
   setDefaultStyles: (vertex, edge) => {
     graph.currentVertexStyle = { ...vertex };
     graph.currentEdgeStyle = { ...edge };

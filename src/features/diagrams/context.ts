@@ -16,6 +16,8 @@ export interface DiagramUiHandle {
   toggleLayers(open?: boolean): void;
   toggleMinimap(open?: boolean): void;
   toggleInspector(open?: boolean): void;
+  /** Hides the style panel for this view only, without changing the saved preference. */
+  hideInspector(): void;
   openExport(): void;
   openMermaid(): void;
   toggleRail(open?: boolean): void;
