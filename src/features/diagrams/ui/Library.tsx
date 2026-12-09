@@ -11,7 +11,7 @@ import './templates.css';
 const RECENT_KEY = 'diagrams:recent-shapes';
 const FAVORITE_KEY = 'diagrams:favorite-shapes';
 const OPEN_KEY = 'diagrams:open-palettes';
-const PREVIEW = 40;
+const PREVIEW = 52;
 const CUSTOM_PAGE_SIZE = 60;
 
 /** Palettes shown first; the rest follow in the engine's order under "More libraries". */

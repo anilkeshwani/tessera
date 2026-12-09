@@ -25,8 +25,15 @@ export const mix = (a: string, b: string, amount: number): string => {
 };
 
 const DARK_BASE = '#1d1d1c';
-/** Light ink and tint; the dark pair is a lifted ink and a deep, low tint. */
-const sw = (name: string, ink: string, tint: string): Swatch => ({ name, ink: [ink, mix(ink, '#ffffff', 0.62)], tint: [tint, mix(ink, DARK_BASE, 0.24)] });
+const luminance = (c: string) => hex(c).reduce((sum, v, i) => sum + [0.2126, 0.7152, 0.0722][i] * (v / 255) ** 2.2, 0);
+/**
+ * Light ink and tint; the dark pair is a lifted ink and a deep, low tint. Near-black inks (Ink,
+ * Graphite) lift further, or their lines would sit at about 2:1 on a dark canvas.
+ */
+const sw = (name: string, ink: string, tint: string): Swatch => {
+  const lifted = mix(ink, '#ffffff', 0.62);
+  return { name, ink: [ink, luminance(lifted) < 0.22 ? mix(ink, '#ffffff', 0.3) : lifted], tint: [tint, mix(ink, DARK_BASE, 0.24)] };
+};
 
 export const ld = (pair: readonly [string, string]): string => `light-dark(${pair[0]}, ${pair[1]})`;
 

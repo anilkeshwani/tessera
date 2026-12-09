@@ -15,6 +15,8 @@
   font: var(--font-size-ui-small) / 1.5 var(--font-mono);
 }
 
+.dg-insert-mermaid-text::placeholder { color: var(--text-muted); opacity: 1; }
+
 .dg-insert-mermaid-text:focus-visible,
 .dg-arrange-choice:focus-visible { outline: var(--focus-ring); }
 
