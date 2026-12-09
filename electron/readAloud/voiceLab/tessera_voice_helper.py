@@ -51,11 +51,13 @@ def read_frames(stream):
         if hlen > (1 << 20) or plen > (64 << 20):
             raise ValueError("frame too large")
         data = stream.read(hlen)
-        if plen:
-            stream.read(plen)
-        if len(data) < hlen:
+        payload = stream.read(plen) if plen else b""
+        if len(data) < hlen or len(payload) < plen:
             return
-        yield json.loads(data)
+        cmd = json.loads(data)
+        if payload:
+            cmd["_payload"] = payload
+        yield cmd
 
 
 def mlx_active_gb():
@@ -70,7 +72,7 @@ def mlx_active_gb():
 class Helper:
     def __init__(self, engine_name: str, model_dir: Path, app_id: str):
         self.app_id = app_id
-        self.engine = engines.ENGINES[engine_name](model_dir)
+        self.engine = (engines.ENGINES.get(engine_name) or engines.CHECKERS[engine_name])(model_dir)
         self.model_dir = model_dir
         self.cmds: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
@@ -86,7 +88,7 @@ class Helper:
                 elif t == "shutdown":
                     os._exit(0)
                 else:
-                    if t == "synth" and isinstance(cmd.get("id"), str):
+                    if t in ("synth", "check") and isinstance(cmd.get("id"), str):
                         with self.lock:
                             self.live.add(cmd["id"])
                     self.cmds.put(cmd)
@@ -123,6 +125,8 @@ class Helper:
                     self.do_load(cmd)
                 elif t == "synth":
                     self.do_synth(cmd)
+                elif t == "check":
+                    self.do_check(cmd)
                 else:
                     send({"t": "log", "message": f"unknown message {t!r}"})
             except Exception as e:  # noqa: BLE001
@@ -148,11 +152,24 @@ class Helper:
         t0 = time.perf_counter()
         self.engine.load()
         # The first synthesis compiles kernels and reads voice files; do it now so the first sentence starts fast.
-        voice = cmd.get("voice") if cmd.get("voice") in self.engine.voices() else self.engine.default_voice
-        for _ in self.engine.synth("Ready.", voice):
-            pass
+        if hasattr(self.engine, "synth"):
+            voice = cmd.get("voice") if cmd.get("voice") in self.engine.voices() else self.engine.default_voice
+            for _ in self.engine.synth("Ready.", voice):
+                pass
         send({"t": "loaded", "loadSeconds": round(time.perf_counter() - t0, 3), "mlxActiveGb": mlx_active_gb(),
               "netAttempts": len(netguard.ATTEMPTS)})
+
+    def do_check(self, cmd):
+        """Transcribes one chunk for the optional recognition check; the app compares it with the text."""
+        import numpy as np
+
+        if not hasattr(self.engine, "transcribe") or self.engine.model is None:
+            raise RuntimeError("not a recognition helper")
+        audio = np.frombuffer(cmd.get("_payload") or b"", dtype="<f4")
+        t0 = time.perf_counter()
+        text = self.engine.transcribe(audio.astype("float32"), int(cmd.get("sampleRate") or 16000))
+        send({"t": "checked", "id": cmd["id"], "text": text, "seconds": round(time.perf_counter() - t0, 3)})
+        self.forget(cmd["id"])
 
     def do_synth(self, cmd):
         id_ = cmd["id"]
@@ -190,7 +207,7 @@ class Helper:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--engine", required=True, choices=sorted(engines.ENGINES))
+    ap.add_argument("--engine", required=True, choices=sorted([*engines.ENGINES, *engines.CHECKERS]))
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--id", help="engine id the app uses, echoed in ready")
     args = ap.parse_args()

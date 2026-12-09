@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gc
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -50,13 +51,29 @@ class Engine:
     def gen_kwargs(self, voice: str, attempt: int) -> dict:
         return {}
 
+    def frames_per_second(self):
+        """Codec frames per second of audio, for engines whose generate takes max_tokens; None otherwise."""
+        return None
+
+    def max_tokens(self, text: str):
+        """A token budget matching the app's stream limit (polish.ts streamLimitSeconds): 3 times the text
+        at 15 characters per second, plus 3 s. A runaway then ends inside the model, not only by cancel."""
+        fps = self.frames_per_second()
+        if not fps:
+            return None
+        return max(40, math.ceil(fps * (3 * len(text) / 15 + 3)))
+
     def synth(self, text: str, voice: str, attempt: int = 0):
         if attempt > 0:
             # A retry after a runaway chunk draws different samples.
             import mlx.core as mx
 
             mx.random.seed(7919 * attempt + 17)
-        for r in self.model.generate(text=text, **self.gen_kwargs(voice, attempt)):
+        kwargs = self.gen_kwargs(voice, attempt)
+        cap = self.max_tokens(text)
+        if cap is not None:
+            kwargs["max_tokens"] = cap
+        for r in self.model.generate(text=text, **kwargs):
             a = np.asarray(r.audio, dtype=np.float32).reshape(-1)
             sr = getattr(r, "sample_rate", None)
             if isinstance(sr, int) and sr > 0:
@@ -79,6 +96,11 @@ class Breeze(Engine):
     def gen_kwargs(self, voice, attempt):
         return dict(voice="S0", instruct=self.DESIGNS[voice], cfg_scale=4, stream=True,
                     streaming_interval=self.streaming_interval, seed=1234 + attempt)
+
+    def frames_per_second(self):
+        tok = getattr(self.model, "audio_tokenizer", None)
+        rate = getattr(tok, "decode_upsample_rate", None) or getattr(getattr(tok, "decoder", None), "decode_upsample_rate", None)
+        return self.sample_rate / rate if rate else None
 
 
 class Ming(Engine):
@@ -103,6 +125,9 @@ class Voxtral(Engine):
     def gen_kwargs(self, voice, attempt):
         return dict(voice=voice, stream=True, streaming_interval=self.streaming_interval)
 
+    def frames_per_second(self):
+        return 12.5
+
 
 class Qwen3(Engine):
     name = "qwen3"
@@ -111,6 +136,9 @@ class Qwen3(Engine):
 
     def gen_kwargs(self, voice, attempt):
         return dict(voice=voice, lang_code="english", stream=True, streaming_interval=self.streaming_interval)
+
+    def frames_per_second(self):
+        return 12.5
 
 
 class Phonon(Engine):
@@ -143,4 +171,37 @@ class Kokoro(Engine):
         return dict(voice=voice, lang_code="a" if voice.startswith("a") else "b", speed=1.0)
 
 
+class WhisperCheck:
+    """Speech recognition for the optional per-chunk check: the lab's local Whisper, no network."""
+
+    name = "whisper-check"
+    sample_rate = 16000
+    default_voice = ""
+
+    def __init__(self, model_dir: Path, streaming_interval: float = 0.5):
+        self.model_dir = model_dir
+        self.model = None
+
+    def voices(self) -> list[str]:
+        return []
+
+    def load(self):
+        import mlx_whisper  # noqa: F401  (env/mlx only)
+
+        self.model = str(self.model_dir)
+        self.transcribe(np.zeros(16000, dtype=np.float32), 16000)
+
+    def transcribe(self, audio: np.ndarray, sr: int) -> str:
+        import mlx_whisper
+
+        if sr != 16000:
+            import soxr
+
+            audio = soxr.resample(audio, sr, 16000).astype(np.float32)
+        r = mlx_whisper.transcribe(audio, path_or_hf_repo=self.model, language="en", temperature=0.0,
+                                   condition_on_previous_text=False, verbose=None)
+        return r["text"].strip()
+
+
 ENGINES = {c.name: c for c in (Breeze, Ming, Voxtral, Qwen3, Phonon, Kokoro)}
+CHECKERS = {WhisperCheck.name: WhisperCheck}
