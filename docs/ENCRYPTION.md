@@ -26,7 +26,7 @@ The setup step has one more choice, **Hide file names**. With it, files on disk 
 Inside an unlocked folder:
 
 - **New encrypted note** on the folder's menu creates a note that is encrypted from its first byte.
-- A note you create in the folder is written encrypted from its first byte. A file you paste or move into it in Tessera is encrypted a moment later, so its plain copy exists briefly; with hidden names its plain name does too.
+- A note you create in the folder with **New note** or a link is written encrypted from its first byte. Any other file you paste or move into it in Tessera is encrypted a moment later, so its plain copy exists briefly; with hidden names its plain name does too. Locking waits for that encryption to finish. A file that cannot be encrypted (the folder was locked, or the write failed) stays plain, is marked in the file list and raises a notice that stays until you close it.
 - Files that appear from outside Tessera (a sync, another app) stay as they are. The folder shows a warning badge, and **Encrypt N unencrypted files** on its menu encrypts them.
 
 Locked folders cannot be nested, and a note inside a locked folder cannot have its own lock.
@@ -128,7 +128,7 @@ Measured in Chromium (Playwright, Apple silicon) by `tests/e2e/encryption_perf.s
 | Lock again (drop keys) | 4 ms |
 | Typing in a 9 KB note, keystroke to next frame | plain 16.7 ms median, 16.8 ms 95th percentile; encrypted the same (one frame at 60 Hz) |
 
-The encryption code loads only when a vault holds a lock or the user starts encrypting: the crypto worker is 60.6 KB gzipped and the in-page part 1.7 KB, with the feature's UI in its own lazy chunk. The startup chunk carries about 690 bytes (gzipped) for the feature's commands, explorer badges and locked embed placeholder.
+The encryption code loads only when a vault holds a lock or the user starts encrypting: the crypto worker is 60.6 KB gzipped and the in-page part 1.7 KB, with the feature's UI in its own lazy chunk. The startup chunk carries about 700 bytes (gzipped) for the feature's commands, explorer badges and locked embed placeholder.
 
 Saves pause typing for less than a frame, because encrypting a note of a few kilobytes takes about 2 ms.
 

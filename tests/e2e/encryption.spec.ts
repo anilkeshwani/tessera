@@ -293,6 +293,8 @@ test.describe('encryption', () => {
 
   test('a new note made in an unlocked folder is encrypted from its first byte', async ({ app: page }) => {
     test.setTimeout(90_000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
     await boot(page);
     await ready(page);
     await seed(page, { 'Vaulted/First.md': 'first\n' });
@@ -316,6 +318,7 @@ test.describe('encryption', () => {
     await expect.poll(() => page.evaluate(() => [...window.__tessera!.vault.all()].filter((e) => !e.isFolder && e.path.startsWith('Vaulted/') && !e.path.endsWith('.age')).map((e) => e.path)), { timeout: 10_000 }).toEqual([]);
     await page.waitForTimeout(2_500);
     expect(await scanOpfs(page, [SECRET])).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
   test('a reload after the autosave keeps the edit and restores the encrypted tab locked', async ({ app: page }) => {

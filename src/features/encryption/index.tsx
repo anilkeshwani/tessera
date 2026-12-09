@@ -1,6 +1,7 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import { encryptedReader, setEncryptedReader } from '@/core/encryptedReader';
+import { AutoEncrypter } from './autoEncrypt';
 import { setEncryptedCreator } from '@/core/encryptedCreate';
 import { setFileDecorator } from '@/core/fileDecor';
 import { purgePlaintext } from '@/core/plaintextPurge';
@@ -57,20 +58,24 @@ function lazyRecords(cacheName: string): DeviceRecords {
 const failed = (results: FileResult[]) => results.filter((r) => r.state === 'failed').length;
 
 class Controller {
+  auto?: AutoEncrypter;
+
   constructor(
     readonly app: App,
     readonly svc: EncryptionService,
   ) {}
 
-  /** Saves open editors of a lock, then drops its key. */
+  /** Saves open editors of a lock and finishes pending encryptions, then drops its key. */
   async lock(id: string): Promise<void> {
     await this.flushLock(id);
+    await this.auto?.flush(id);
     await this.svc.lock(id);
   }
 
   async lockAll(): Promise<void> {
     if (!this.svc.anyUnlocked()) return;
     for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.flushLock(id);
+    await this.auto?.flush();
     await this.svc.lockAll();
   }
 
@@ -604,30 +609,30 @@ export const encryptionFeature: Feature = {
       const lock = svc.lockOf(path);
       return lock?.kind === 'folder' && svc.isUnlocked(lock.id) ? svc.createText(path, text) : null;
     });
-    const autoEncrypt = (path: string, attempt = 0) => {
-      const lock = svc.lockOf(path);
-      if (!lock || lock.kind !== 'folder' || !svc.isUnlocked(lock.id) || isEncrypted(path)) return;
-      setTimeout(() => {
-        if (!app.vault.exists(path) || !svc.isUnlocked(lock.id)) return;
-        svc.encryptFile(lock, path).then(
-          (r) => r.state === 'failed' && app.ui.notice(`“${basename(path)}” was not encrypted: ${r.error}`, { kind: 'error' }),
-          // Edited while it was being encrypted: try again.
-          (err) => (attempt < 3 ? autoEncrypt(path, attempt + 1) : app.ui.notice(`“${basename(path)}” was not encrypted: ${(err as Error).message}`, { kind: 'error' })),
-        );
-      }, 300);
-    };
+    const auto = (ctl.auto = new AutoEncrypter({
+      lockOf: (p) => svc.lockOf(p),
+      isUnlocked: (id) => svc.isUnlocked(id),
+      isEncrypted,
+      exists: (p) => app.vault.exists(p),
+      encryptFile: (l, p) => svc.encryptFile(l, p),
+      warn: (p, why) => {
+        svc.changed();
+        app.ui.notice(`“${basename(p)}” is not encrypted (${why}). It is marked in the file list; encrypt it from the folder's menu.`, { kind: 'error', timeout: 0 });
+      },
+    }));
 
     offs.push(
       app.vault.on('create', (e, external) => {
         if (isEncrypted(e.path) && !svc.lockOf(e.path)) discover();
-        else if (!e.isFolder && !external) autoEncrypt(e.path);
+        else if (!e.isFolder && !external) auto.created(e.path);
         else if (external) svc.changed();
       }),
       app.vault.on('rename', (e, old) => {
         if ([...svc.locks.values()].some((l) => isInside(l.root, old))) void svc.renameRoot(old, e.path);
-        else if (!e.isFolder && !isEncrypted(e.path)) autoEncrypt(e.path);
+        else if (!e.isFolder && !isEncrypted(e.path)) auto.renamed(old, e.path);
       }),
       app.vault.on('delete', (e) => {
+        auto.removed(e.path);
         if ([...svc.locks.values()].some((l) => isInside(l.root, e.path))) discover();
       }),
     );
@@ -647,7 +652,11 @@ export const encryptionFeature: Feature = {
     const OPEN = { badge: 'lock-open', tone: 'is-unlocked' };
     const WARN = { badge: 'triangle-alert', tone: 'is-warning' };
     setFileDecorator((path, isFolder) => {
-      if (!isFolder && !isEncrypted(path)) return undefined;
+      if (!isFolder && !isEncrypted(path)) {
+        // A plain file inside a folder lock is flagged where it sits.
+        svc.version();
+        return svc.lockOf(path)?.kind === 'folder' ? { ...WARN, tip: 'Not encrypted' } : undefined;
+      }
       svc.version();
       if (isFolder) {
         const l = svc.folderLock(path);
@@ -726,7 +735,7 @@ export const encryptionFeature: Feature = {
       if (encryptedReader(app)) setEncryptedReader(app, undefined);
       services.delete(app);
       delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;
-      void svc.lockAll().finally(() => crypto.dispose());
+      void auto.flush().finally(() => svc.lockAll().finally(() => crypto.dispose()));
     };
   },
 };
