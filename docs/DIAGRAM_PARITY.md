@@ -1,56 +1,56 @@
 # Diagram parity
 
-The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 Missing and 3 Out of scope. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
+The 628 rows for stock draw.io 32.8.3 include 330 Built, 243 Stock dialog, 44 Not applicable, 8 Missing and 3 Out of scope. Not applicable rows give the reason the stock function has no place in a vault editor. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
 
 ## File
 
 | Stock function | Tessera | How |
 |---|---|---|
 | New | Built | `index.ts: diagramsFeature.setup` registers `diagrams:new` to create and open a vault diagram. |
-| Open from | Missing | Tessera opens files through the vault. There is no source picker that switches between device, browser storage and URL. |
-| Open from > Browser | Missing | `frame/boot.ts: configure` disables stock browser file storage. |
+| Open from | Not applicable | Tessera opens diagrams from the vault through the file list, the quick switcher and links. |
+| Open from > Browser | Not applicable | Tessera opens and saves diagrams in the vault; the frame has no browser storage. |
 | Open from > Device | Built | Drop the file into the vault through `src/features/core/fileExplorer.tsx: FileExplorerPane.onDrop` and `src/features/core/fileActions.ts: importFiles`, then open the copy through the diagram view registered by `index.ts: diagramsFeature.setup`. |
-| Open from > URL | Missing | The frame cannot fetch a URL and the app supplies no URL import route. |
+| Open from > URL | Not applicable | Loading from a URL is a network request; the editor makes none. |
 | Open Recent | Built | The new-tab view lists and opens recent vault files, including diagrams, in `src/features/core/viewers.tsx: EmptyView`. |
 | Open Recent > Recent diagram | Built | The new-tab view lists and opens recent vault files, including diagrams, in `src/features/core/viewers.tsx: EmptyView`. |
-| Open Recent > Reset | Missing | No clear-recents action for the vault history. |
-| Synchronize / Refresh | Missing | `session.ts: DiagramSession.onExternalModify` reloads external edits automatically for supported formats. There is no manual refresh or reconciliation command. |
-| Save | Missing | `session.ts: DiagramSession.flush` writes vault edits on autosave or close. No manual Tessera save command. |
-| Save As | Missing | `ui/ExportDialog.tsx: ExportDialog` exports a copy. There is no Save As command that changes the editor's file. |
-| Autosave | Missing | `session.ts: DiagramSession.scheduleSave` always schedules a vault save. There is no autosave toggle. |
+| Open Recent > Reset | Not applicable | Recent files are the app's own list in the quick switcher. |
+| Synchronize / Refresh | Not applicable | The editor reloads a diagram when the vault reports a change on disk. |
+| Save | Built | `diagrams:save-now` (Mod+S) writes at once; every edit also saves 500 ms after the last change. |
+| Save As | Built | `diagrams:save-copy` writes a copy under a new vault name; the editor stays on the original. |
+| Autosave | Not applicable | Every edit saves to the vault, so search, links and sync never see a stale file. |
 | Rename | Built | `src/features/core/coreCommands.ts: coreCommandsFeature` registers `app:rename-file`. |
 | Make a Copy | Built | `src/features/core/coreCommands.ts: coreCommandsFeature` registers `app:duplicate-file`, which duplicates the saved vault file and opens the copy. |
 | Upload | Out of scope | Publishes or shares the diagram through the stock web editor. |
-| Presentation Mode | Missing | No presentation control. The frame denies fullscreen. |
-| Explore | Missing | Stock Explore Mode has no Tessera entry point. |
+| Presentation Mode | Built | `diagrams:present` (Mod+Alt+Enter): the app container goes fullscreen with page controls; the frame stays without the fullscreen permission. |
+| Explore | Built | `diagrams:explore-mode` runs stock `exploreMode`. |
 | Import from | Built | `DiagramView.tsx: moreMenu` opens Tessera's device picker through `index.ts: importForeign`, with Visio, Gliffy and Lucidchart inputs. |
-| Import from > Browser | Missing | `frame/boot.ts: configure` disables stock browser file storage. |
+| Import from > Browser | Not applicable | Tessera opens and saves diagrams in the vault; the frame has no browser storage. |
 | Import from > Device | Built | `index.ts: importForeign` inserts a picked Visio, Gliffy or Lucidchart file through `frame/extensions.ts: importForeign`. The file picker covers these converters. |
-| Import from > URL | Missing | The frame cannot fetch a URL and the app supplies no URL import route. |
+| Import from > URL | Not applicable | Loading from a URL is a network request; the editor makes none. |
 | Export (`simpleExport`) | Built | More → Export in `DiagramView.tsx: moreMenu` opens `ui/ExportDialog.tsx: ExportDialog`. |
-| Export (`lastExport`) | Missing | `ui/ExportDialog.tsx: ExportDialog` remembers the format. Other options reopen at their defaults. |
+| Export (`lastExport`) | Built | `diagrams:export-again` repeats the last export with its remembered options. |
 | Export as | Built | More → Export in `DiagramView.tsx: moreMenu` opens `ui/ExportDialog.tsx: ExportDialog`. |
 | Export as > PNG | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports PNG. |
-| Export as > JPEG | Missing | Tessera exposes no route to stock `exportJpg`. |
-| Export as > WebP | Missing | Tessera exposes no route to stock `exportWebp`. |
-| Export as > Animation | Missing | Tessera exposes no route to stock `exportAnimatedGif`. |
+| Export as > JPEG | Built | The export dialog writes JPEG with quality and scale, remembered per format. |
+| Export as > WebP | Built | The export dialog writes WebP with quality and scale, remembered per format. |
+| Export as > Animation | Missing | Not built: an animated export needs a frame recorder for stock page animations. Still images export in every format. |
 | Export as > SVG | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports SVG. |
 | Export as > PDF | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports PDF with raster pages; `pdf.ts: buildPdf` adds a link area over each shape with a web or mail link. Pages are not vector. |
-| Export as > VSDX | Missing | Tessera exposes no route to stock `exportVsdx`. |
-| Export as > HTML | Missing | Tessera exposes no route to stock `exportHtml`. |
+| Export as > VSDX | Missing | Not built: stock 32.8.3 ships no VSDX writer in the files Tessera vendors, and a writer is a separate project. |
+| Export as > HTML | Built | The export dialog writes an offline HTML page with the diagram and its web links. |
 | Export as > XML | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports Diagram, which exports XML with the .drawio extension. |
 | Export as > URL | Out of scope | Publishes or shares the diagram through the stock web editor. |
-| Export as > JSON | Missing | Tessera exposes no route to stock `exportJson`. |
-| New Library | Missing | Tessera exposes no route to stock `newLibrary`. |
-| New Library > Browser | Missing | `frame/boot.ts: configure` disables stock browser file storage. |
-| New Library > Device | Missing | Tessera exposes no route to stock `newLibrary`. |
-| Open Library from | Missing | Tessera exposes no route to stock `openLibraryFrom`. |
-| Open Library from > Browser | Missing | `frame/boot.ts: configure` disables stock browser file storage. |
-| Open Library from > Device | Missing | Tessera exposes no route to stock `openLibraryFrom`. |
-| Open Library from > URL | Missing | The frame cannot fetch a URL and the app supplies no URL import route. |
-| Properties | Missing | Stock file properties need a draw.io file controller. Tessera loads the drawing model into the frame and manages the file in the vault. |
-| Page Setup | Missing | Stock disables `pageSetup` in this embedding; the page view toggle and page settings in the file remain. |
-| Print | Missing | Cmd+P goes to the app's quick switcher in `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS`. Tessera exposes no print options. Export → PDF is available in `ui/ExportDialog.tsx: ExportDialog`. |
+| Export as > JSON | Not applicable | The `.drawio` file is the data. Stock JSON export serves stock embed hosts. |
+| New Library | Built | `diagrams:new-library` and "New library…" in the shape panel create a `.drawiolib` file in the vault. |
+| New Library > Browser | Not applicable | Tessera opens and saves diagrams in the vault; the frame has no browser storage. |
+| New Library > Device | Not applicable | Libraries are vault files, and the vault is the device storage. |
+| Open Library from | Built | `diagrams:open-library` lists `.drawiolib` files and library `.xml` files in the vault. |
+| Open Library from > Browser | Not applicable | Tessera opens and saves diagrams in the vault; the frame has no browser storage. |
+| Open Library from > Device | Not applicable | Libraries are vault files, and the vault is the device storage. |
+| Open Library from > URL | Not applicable | Loading from a URL is a network request; the editor makes none. |
+| Properties | Built | `diagrams:properties` shows the file, its format and contents and the compression setting. |
+| Page Setup | Built | `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Print | Built | `diagrams:print` (Mod+Alt+P) opens print options: pages, selection, paper, fit and background. Electron prints vector PDF; the web uses the browser print dialog. |
 | Close | Built | `src/features/core/coreCommands.ts: coreCommandsFeature` registers `workspace:close` to close the diagram tab. |
 | Save and Exit | Built | Closing the diagram tab runs `session.ts: DiagramSession.dispose`, which calls `flush` before disposing the frame. |
 | Exit | Built | `src/features/core/coreCommands.ts: coreCommandsFeature` registers `workspace:close` to close the diagram tab. |
@@ -63,8 +63,8 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Redo | Built | `index.ts: ACTS` exposes `diagrams:redo`. |
 | Cut | Built | `DiagramView.tsx: contextMenu` runs stock `cut` from Tessera's canvas menu. |
 | Copy | Built | `DiagramView.tsx: contextMenu` runs stock `copy` from Tessera's canvas menu. |
-| Copy as Image | Missing | The stock shortcut stays in the frame, whose clipboard-write permission is denied. Tessera exposes no app-side image clipboard route. |
-| Copy as SVG | Missing | The stock shortcut stays in the frame, whose clipboard-write permission is denied. Tessera exposes no app-side image clipboard route. |
+| Copy as Image | Built | `diagrams:copy-as-image` writes a PNG of the selection, or the page, to the clipboard from the app. |
+| Copy as SVG | Built | `diagrams:copy-as-svg` writes the SVG of the selection, or the page, to the clipboard from the app. |
 | Paste | Built | `DiagramView.tsx: contextMenu` runs stock `paste` from Tessera's canvas menu. |
 | Delete | Built | `index.ts: ACTS` exposes `diagrams:delete`. |
 | Duplicate | Built | `index.ts: ACTS` exposes `diagrams:duplicate`. |
@@ -93,31 +93,31 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Outline | Built | `DiagramView.tsx: moreMenu` toggles the minimap through `frame/bridge.ts: minimap`. |
 | Text Outline | Stock dialog | Focus the canvas and press Option+Shift+U to run stock `textOutline`. |
 | Layers | Built | `DiagramView.tsx: moreMenu` opens `ui/LayersPanel.tsx: LayersPanel`. |
-| Tags | Missing | Cmd+K starts a Tessera chord. |
+| Tags | Built | `diagrams:toggle-tags` shows the tags panel: filter by tag and tag the selection. |
 | Find/Replace | Built | `DiagramView.tsx: moreMenu` opens `ui/FindBar.tsx: FindBar`. The Replace controls call `frame/bridge.ts: api.replace`, which uses `frame/findReplace.ts: replaceLabels` on the current page. |
-| Data | Missing | Tessera exposes no route to stock `dataPanel`. |
-| Action | Missing | Tessera exposes no route to stock `actionPanel`. |
-| Animation | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Data | Built | `diagrams:edit-data` (Mod+Alt+M) opens Tessera's data dialog: properties, tags, tooltip and placeholders. |
+| Action | Built | `diagrams:edit-link` (Alt+Shift+L) edits links and link actions (`ui/LinkDialog.tsx`, `linkActions.ts`). |
+| Animation | Stock dialog | `diagrams:page-animation` opens the stock animation dialog. |
 | Search Shapes | Built | Search in `ui/Library.tsx: Library` calls `librarySearch`. There is no separate toggle for its search field. |
-| Scratchpad | Missing | Tessera exposes no route to stock `scratchpad`. |
-| In This Diagram | Missing | Tessera exposes no route to stock `inThisDiagram`. |
+| Scratchpad | Built | The shape panel's Scratchpad, stored in `.tessera/diagram-scratchpad.drawiolib`; `diagrams:add-to-scratchpad` adds the selection. |
+| In This Diagram | Built | The shape panel's "In this diagram" section lists the shapes on the page. |
 | Shapes | Built | `DiagramView.tsx: rail` toggles `Library`. |
-| Tool Rail | Missing | `DiagramView.tsx: DiagramView` renders the rail without a visibility toggle. |
+| Tool Rail | Built | `diagrams:toggle-rail` shows or hides the tool rail; the choice persists. |
 | Page View | Built | `DiagramView.tsx: moreMenu` runs the matching stock toggle. The Page group of `ui/Inspector.tsx: Inspector` also has it. |
-| Page Scale | Missing | There is no entry point for stock `pageScale`, which sets the page scale as a percentage. Page Setup offers a separate drawing scale. |
-| Units | Missing | Tessera exposes no route to stock `units`. |
-| Units > Points | Missing | Tessera exposes no route to stock `points`. |
-| Units > Inches | Missing | Tessera exposes no route to stock `inches`. |
-| Units > Millimeters | Missing | Tessera exposes no route to stock `millimeters`. |
-| Units > Centimeters | Missing | Tessera exposes no route to stock `centimeters`. |
-| Units > Meters | Missing | Tessera exposes no route to stock `meters`. |
-| Page Tabs | Missing | `DiagramView.tsx: PageStrip` displays pages. There is no page strip toggle. |
+| Page Scale | Built | Page scale is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Units | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Points | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Inches | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Millimeters | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Centimeters | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Meters | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Page Tabs | Built | `diagrams:toggle-pages` shows or hides the page strip; the choice persists. |
 | Ruler | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:toggle-ruler` to stock `ruler` through `index.ts: ACTS`. |
 | Tooltips | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:toggle-tooltips` to stock `tooltips` through `index.ts: ACTS`. |
-| Animations | Missing | Tessera exposes no route to stock `animations`. |
-| Zoom with Mouse Wheel | Missing | Tessera exposes no route to stock `zoomWheel`. |
+| Animations | Built | Animations is a switch in `diagrams:editor-settings`. |
+| Zoom with Mouse Wheel | Built | Zoom with mouse wheel is a switch in `diagrams:editor-settings`. |
 | Grid | Built | `DiagramView.tsx: moreMenu` runs the matching stock toggle. The Page group of `ui/Inspector.tsx: Inspector` also has it. |
-| Guides | Missing | Stock disables the `guides` toggle in this embedding; guides stay on. |
+| Guides | Built | `diagrams:toggle-guides`, also a switch in `diagrams:editor-settings`. |
 | Connection Arrows | Stock dialog | Focus the canvas and press Option+Shift+A to run stock `connectionArrows`. |
 | Connection Points | Stock dialog | Focus the canvas and press Option+Shift+O to run stock `connectionPoints`. |
 | Reset View | Stock dialog | Focus the canvas and press Home to run stock `resetView`. Tessera's Reset zoom command sets the scale to 100%. |
@@ -126,24 +126,24 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Select | Built | `DiagramView.tsx: rail` supplies Select and Hand. |
 | Interact / Hand | Built | `DiagramView.tsx: rail` supplies Select and Hand. |
 | Read-only | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:read-only` to stock `readOnly` through `index.ts: ACTS`. |
-| Fullscreen | Missing | No diagram fullscreen action in Tessera. `engine.ts` denies fullscreen to the frame. |
+| Fullscreen | Built | `diagrams:focus-mode` hides the app around the editor and makes the app container fullscreen. |
 | Zoom toolbar > Reset View | Stock dialog | Focus the canvas and press Home to run stock `resetView`. Tessera's Reset zoom command sets the scale to 100%. |
 | Zoom toolbar > Fit Window | Built | `DiagramView.tsx: zoomMenu` calls `zoom("fit")` once. Press Cmd+Shift+H in the frame for stock Fit Window mode. |
-| Zoom toolbar > 25% | Missing | Tessera's zoom menu offers 50%, 100% and 200%. No preset for this percentage. |
+| Zoom toolbar > 25% | Built | The zoom menu on the zoom control lists 25% to 400%. |
 | Zoom toolbar > 50% | Built | `DiagramView.tsx: zoomMenu` sets the canvas to this percentage. |
-| Zoom toolbar > 75% | Missing | Tessera's zoom menu offers 50%, 100% and 200%. No preset for this percentage. |
+| Zoom toolbar > 75% | Built | The zoom menu lists 75%. |
 | Zoom toolbar > 100% | Built | `DiagramView.tsx: zoomMenu` sets the canvas to this percentage. |
-| Zoom toolbar > 125% | Missing | Tessera's zoom menu offers 50%, 100% and 200%. No preset for this percentage. |
-| Zoom toolbar > 150% | Missing | Tessera's zoom menu offers 50%, 100% and 200%. No preset for this percentage. |
+| Zoom toolbar > 125% | Built | The zoom menu lists 125%. |
+| Zoom toolbar > 150% | Built | The zoom menu lists 150%. |
 | Zoom toolbar > 200% | Built | `DiagramView.tsx: zoomMenu` sets the canvas to this percentage. |
-| Zoom toolbar > 300% | Missing | Tessera's zoom menu offers 50%, 100% and 200%. No preset for this percentage. |
-| Zoom toolbar > 400% | Missing | Tessera's zoom menu offers 50%, 100% and 200%. No preset for this percentage. |
+| Zoom toolbar > 300% | Built | The zoom menu lists 300%. |
+| Zoom toolbar > 400% | Built | The zoom menu lists 400%. |
 | Zoom toolbar > Fit Page Width | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:fit-page-width` to stock `fitPageWidth` through `index.ts: ACTS`. |
 | Zoom toolbar > Fit Page | Stock dialog | Focus the canvas and press Cmd+J to run stock `fitPage`. With page view off, stock first toggles it on. |
 | Zoom toolbar > Two Pages | Stock dialog | Focus the canvas and press Cmd+Shift+J to run stock `fitTwoPages`. With page view off, stock first toggles it on. |
-| Zoom toolbar > Custom Zoom | Missing | Cmd+0 goes to the app's window zoom reset. No canvas percentage input. |
+| Zoom toolbar > Custom Zoom | Built | `diagrams:custom-zoom` and "Custom…" in the zoom menu take a percentage from 5 to 1600. |
 | Zoom toolbar > Outline | Built | `DiagramView.tsx: moreMenu` toggles the minimap through `frame/bridge.ts: minimap`. |
-| Zoom toolbar > Fullscreen | Missing | No diagram fullscreen action in Tessera. `engine.ts` denies fullscreen to the frame. |
+| Zoom toolbar > Fullscreen | Built | `diagrams:focus-mode`. |
 
 ## Arrange
 
@@ -192,7 +192,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Insert > Image | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Image for the stock image dialog. The frame allows local image data and blocks remote loads. |
 | Insert > Shape | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Shape to open the stock stencil editor. |
 | Insert > Polygon | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Polygon. |
-| Insert > Template | Missing | No diagram template chooser. Some reusable layouts are in the shape library. |
+| Insert > Template | Built | `diagrams:insert-template` opens the template chooser with the stock templates (CC BY 4.0) and Tessera's own; `diagrams:new-from-template` starts a new file from one. |
 | Insert > Mermaid | Built | `ui/ArrangeDialogs.tsx: openInsertMermaid` accepts source and calls the lazy Mermaid importer through the frame. |
 | Insert > Choose Layout | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` lays out existing cells. |
 | Insert > Layout | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` lays out existing cells. |
@@ -207,17 +207,17 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Insert > Layout or Insert > Organic | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Layout → Organic to insert a live layout container. |
 | Insert > Layout or Insert > Circle | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Layout → Circle to insert a live layout container. |
 | Insert > Table | Built | `DiagramView.tsx: rail` inserts a fixed 3 × 3 graph table. |
-| Insert > Table > Rows × columns | Missing | The rail inserts a fixed 3 × 3 table. No row and column picker. |
-| Insert > Table > Title | Missing | Tessera exposes no route to stock `addInsertTableItem`. |
-| Insert > Table > Container | Missing | The rail has a generic Container tool. It does not create a table with the stock container option. |
-| Insert > Table > Insert Column Before | Missing | Tessera exposes no route to stock `insertColumnBefore`. |
-| Insert > Table > Insert Column After | Missing | Tessera exposes no route to stock `insertColumnAfter`. |
-| Insert > Table > Delete Column | Missing | Tessera exposes no route to stock `deleteColumn`. |
-| Insert > Table > Insert Row Before | Missing | Tessera exposes no route to stock `insertRowBefore`. |
-| Insert > Table > Insert Row After | Missing | Tessera exposes no route to stock `insertRowAfter`. |
-| Insert > Table > Delete Row | Missing | Tessera exposes no route to stock `deleteRow`. |
-| Insert > Table > Merge Cells | Missing | Tessera exposes no route to stock `mergeCells`. |
-| Insert > Table > Unmerge Cells | Missing | Tessera exposes no route to stock `unmergeCells`. |
+| Insert > Table > Rows × columns | Built | `diagrams:insert-table` opens a rows by columns picker (`ui/TablePicker.tsx`). |
+| Insert > Table > Title | Built | The table picker's "Title row" switch. |
+| Insert > Table > Container | Built | The table picker's "Container" switch. |
+| Insert > Table > Insert Column Before | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Insert Column After | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Delete Column | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Insert Row Before | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Insert Row After | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Delete Row | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Merge Cells | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Insert > Table > Unmerge Cells | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
 | Insert > Advanced | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Advanced. |
 | Insert > Advanced > From Text | Stock dialog | In the frame, press Shift+F10 or Menu with an empty selection, then choose Insert → Advanced → From Text. |
 | Insert > Advanced > PlantUML | Out of scope | PlantUML import is outside scope. |
@@ -227,25 +227,25 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Insert > Advanced > Edit Diagram | Stock dialog | More → Edit diagram source in `DiagramView.tsx: moreMenu` or Diagram: edit source in `index.ts: ACTS` runs stock `editDiagram`. |
 | Layout | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers a layout picker with preview and apply. |
 | Layout > Arrange My Diagram / Choose Layout | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers a layout picker with preview and apply. |
-| Layout > Style My Diagram | Missing | Tessera exposes no route to stock `styleMyDiagram`. |
-| Layout > Layout Settings | Missing | Tessera exposes no route to stock `layoutSettings`. |
-| Layout > Run Last Layout | Missing | Cmd+Option+T closes other app tabs. The Tessera layout picker also keeps no last-layout action. |
+| Layout > Style My Diagram | Built | With nothing selected, the style panel's Diagram style group applies a style preset to every shape on the page in one undo step. |
+| Layout > Layout Settings | Built | `diagrams:arrange-layout` opens the layout dialog with each layout's settings. |
+| Layout > Run Last Layout | Built | `diagrams:run-last-layout` runs stock `runLastLayout`. |
 | Layout > Edit Layout | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-layout` to stock `editLayout` through `index.ts: ACTS`. |
-| Layout > Edit Outline | Missing | No outline editor for existing cells. |
+| Layout > Edit Outline | Stock dialog | `diagrams:edit-outline` opens the stock outline editor. |
 | Layout > Vertical Flow | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Flow down. |
 | Layout > Horizontal Flow | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Flow right. |
 | Layout > Vertical Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Tree down. |
 | Layout > Horizontal Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Tree right. |
 | Layout > Radial Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers ELK radial. This uses the ELK radial layout. |
 | Layout > Organic | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Organic. |
-| Layout > Org Chart | Missing | Tessera exposes no route to stock `orgChart`. |
+| Layout > Org Chart | Missing | Not built: the stock org chart layout loads a separate script outside the vendored files. |
 | Layout > Circle | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Circle. |
-| Layout > Balloon Tree | Missing | Tessera exposes no route to stock `balloonTree`. |
-| Layout > Mindmap | Missing | Tessera exposes no route to stock `mindmap`. |
+| Layout > Balloon Tree | Built | `diagrams:balloon-tree-layout`. |
+| Layout > Mindmap | Built | `diagrams:mindmap-layout`. |
 | Layout > Orthogonal Routing | Built | `index.ts: ACTS` exposes Route around shapes, using `frame/bridge.ts: route` and libavoid. Applies one pass. |
-| Layout > Parallels | Missing | Tessera exposes no route to stock `parallels`. |
+| Layout > Parallels | Built | `diagrams:parallels-layout`. |
 | Layout > Custom | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:run-layout` to stock `runLayout` through `index.ts: ACTS`. |
-| Tidy Up | Missing | `index.ts: ACTS` exposes Tidy connectors. It clears waypoints and switches routing to orthogonal. Stock Tidy Up is broader. |
+| Tidy Up | Missing | Not built: stock Tidy Up runs from the extensions bundle's layout code, and Tessera exposes "Tidy connectors" for routes only. |
 | Group | Built | `ui/Inspector.tsx: Inspector` has the Group control. `index.ts: ACTS` also exposes `diagrams:group`. |
 | Ungroup | Built | `ui/Inspector.tsx: Inspector` has the Ungroup control. `index.ts: ACTS` also exposes `diagrams:ungroup`. |
 | Remove from Group | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:remove-from-group` to stock `removeFromGroup` through `index.ts: ACTS`. |
@@ -264,52 +264,52 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Appearance > Automatic | Built | Settings → Appearance → System in `src/features/core/settings/appearanceTab.tsx: AppearanceTab`. `theme.ts: readFrameTheme` passes the scheme to the frame. |
 | Appearance > Light | Built | Settings → Appearance → Light in `src/features/core/settings/appearanceTab.tsx: AppearanceTab`. `theme.ts: readFrameTheme` passes the scheme to the frame. |
 | Appearance > Dark | Built | Settings → Appearance → Dark in `src/features/core/settings/appearanceTab.tsx: AppearanceTab`. `theme.ts: readFrameTheme` passes the scheme to the frame. |
-| Appearance > High Contrast | Missing | Tessera exposes no route to stock `highContrast`. |
+| Appearance > High Contrast | Not applicable | Tessera skins and the system contrast setting set the interface; the canvas follows the skin. |
 | Theme | Built | Settings → Appearance opens `src/features/core/settings/appearanceTab.tsx: AppearanceTab` and its `ThemePicker`. `theme.ts: readFrameTheme` passes that skin's colors to the frame. |
-| Theme > Automatic | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Theme > Classic | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Theme > Simple | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Theme > Fusion | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Theme > Sketch | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Theme > Atlas | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Theme > Minimal | Missing | Stock editor UI theme. Tessera applies its own skins. |
-| Units | Missing | Tessera exposes no route to stock `units`. |
-| Units > Points | Missing | Tessera exposes no route to stock `points`. |
-| Units > Inches | Missing | Tessera exposes no route to stock `inches`. |
-| Units > Millimeters | Missing | Tessera exposes no route to stock `millimeters`. |
-| Units > Centimeters | Missing | Tessera exposes no route to stock `centimeters`. |
-| Units > Meters | Missing | Tessera exposes no route to stock `meters`. |
-| Units > Page Scale | Missing | There is no entry point for stock `pageScale`. Page Setup offers a separate drawing scale. |
-| Mathematical Typesetting | Missing | Tessera exposes no route to stock `mathematicalTypesetting`. |
-| Autosave | Missing | `session.ts: DiagramSession.scheduleSave` always schedules a vault save. There is no autosave toggle. |
+| Theme > Automatic | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Theme > Classic | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Theme > Simple | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Theme > Fusion | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Theme > Sketch | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Theme > Atlas | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Theme > Minimal | Not applicable | The stock interface theme does not apply: Tessera draws the interface and its skins set the canvas colors. |
+| Units | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Points | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Inches | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Millimeters | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Centimeters | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Meters | Built | `diagrams:editor-settings` sets units (pixels, points, inches, millimeters, centimeters, meters) for rulers and dialogs. |
+| Units > Page Scale | Built | Page scale is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Mathematical Typesetting | Built | Mathematical typesetting is a switch in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Autosave | Not applicable | Every edit saves to the vault, so search, links and sync never see a stale file. |
 | Collapse/Expand | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:collapse-expand` to stock `collapseExpand` through `index.ts: ACTS`. |
-| Animations | Missing | Tessera exposes no route to stock `animations`. |
+| Animations | Built | Animations is a switch in `diagrams:editor-settings`. |
 | Tooltips | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:toggle-tooltips` to stock `tooltips` through `index.ts: ACTS`. |
-| Zoom with Mouse Wheel | Missing | Tessera exposes no route to stock `zoomWheel`. |
+| Zoom with Mouse Wheel | Built | Zoom with mouse wheel is a switch in `diagrams:editor-settings`. |
 | Ruler | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:toggle-ruler` to stock `ruler` through `index.ts: ACTS`. |
 | Edit Diagram | Stock dialog | More → Edit diagram source in `DiagramView.tsx: moreMenu` or Diagram: edit source in `index.ts: ACTS` runs stock `editDiagram`. |
-| Configuration | Missing | Tessera exposes no route to stock `configuration`. |
-| All Settings | Missing | The app's settings screen has no equivalent collection of stock diagram settings. |
+| Configuration | Not applicable | Stock configuration JSON changes the stock interface, which Tessera replaces; skins and editor settings cover its effect on the canvas. |
+| All Settings | Built | `diagrams:editor-settings` collects the editor preferences. |
 
 ## Format: style
 
 | Stock function | Tessera | How |
 |---|---|---|
-| Panel header > Search Format | Missing | Tessera exposes no control for this setting. |
-| Section headers > Expand or collapse a section | Missing | The Text spacing disclosure in `ui/Inspector.tsx: Inspector` is collapsible. The other inspector sections have fixed headers. |
-| Presets > Apply a color scheme or reset to Default | Missing | `ui/Inspector.tsx: Inspector` offers individual swatches and presets for new shapes. No preset chooser for the selected cells. |
-| Presets > Previous and next color schemes | Missing | Tessera exposes no control for this setting. |
-| SVG image > Fill color by CSS selector | Missing | No SVG property editor or linked-image conversion control. |
-| SVG image > Stroke color by CSS selector | Missing | No SVG property editor or linked-image conversion control. |
-| SVG image > Gradient-stop color by CSS selector | Missing | No SVG property editor or linked-image conversion control. |
-| SVG image > Declared CSS variable color | Missing | No SVG property editor or linked-image conversion control. |
+| Panel header > Search Format | Not applicable | The command palette finds every formatting command by name. |
+| Section headers > Expand or collapse a section | Not applicable | The style panel shows only the groups that apply to the selection, so its groups stay open. |
+| Presets > Apply a color scheme or reset to Default | Built | The style panel's palette swatches set a matching fill, stroke and font color; "Default" resets them. |
+| Presets > Previous and next color schemes | Not applicable | The palette shows every scheme at once, so there is nothing to page through. |
+| SVG image > Fill color by CSS selector | Missing | Not built: recoloring parts of an SVG image needs an SVG parser in the frame that Tessera does not ship. |
+| SVG image > Stroke color by CSS selector | Missing | Not built: as for fill color by CSS selector. |
+| SVG image > Gradient-stop color by CSS selector | Missing | Not built: as for fill color by CSS selector. |
+| SVG image > Declared CSS variable color | Missing | Not built: as for fill color by CSS selector. |
 | Fill > Fill toggle and color | Built | `ui/Inspector.tsx: Inspector` sets `fillColor` via `Swatches`. Special fills have separate style keys. |
 | Fill > Fill pattern | Stock dialog | Use Tessera's context menu → Edit style source for `fillStyle`. |
 | Fill > Gradient toggle and color | Built | `ui/Inspector.tsx: Inspector` edits `gradientColor` and `gradientDirection` for eligible shapes. |
 | Fill > Gradient direction | Built | `ui/Inspector.tsx: Inspector` edits `gradientColor` and `gradientDirection` for eligible shapes. |
 | Fill > Lane color | Stock dialog | Use Tessera's context menu → Edit style source for `swimlaneFillColor`. |
-| Fill > Shape-specific primary colors | Missing | Tessera exposes no control for this setting. |
-| Fill > Additional fill or stroke colors | Missing | Tessera exposes no control for this setting. |
+| Fill > Shape-specific primary colors | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. |
+| Fill > Additional fill or stroke colors | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. |
 | Line > Line or border toggle and color | Built | `ui/Inspector.tsx: Inspector` sets `strokeColor` and has per-side rectangle border controls. |
 | Line > Line style, sharp, rounded or curved | Built | `ui/Inspector.tsx: Inspector` uses Rounded and the curved connector mode. |
 | Line > Stroke pattern, solid, dashed, dotted or custom | Built | `ui/Inspector.tsx: Inspector` offers solid and dashed, plus dotted for shapes. For a custom pattern, use the stock Edit style source dialog and set `dashPattern`. |
@@ -326,7 +326,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Line > Line jump style | Built | `ui/Inspector.tsx: Inspector` sets `jumpStyle` for connectors. |
 | Line > Line jump size | Stock dialog | Use Tessera's context menu → Edit style source for `jumpSize`. |
 | Line > Automatic routing spacing | Stock dialog | Use Tessera's context menu → Edit style source for `libavoidSpacing`. |
-| Fill, Line > Style rule indicator and editor | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Fill, Line > Style rule indicator and editor | Stock dialog | `diagrams:style-rules` opens the stock style rules dialog. |
 | Opacity > Object opacity | Built | `ui/Inspector.tsx: Inspector` sets `opacity` and offers separate fill and stroke opacity sliders. Use Edit style source for `opacityGroup`. |
 | Effects > Rounded | Built | `ui/Inspector.tsx: Inspector` sets the named style from its Effects controls. |
 | Effects > Divider | Stock dialog | Use Tessera's context menu → Edit style source for `swimlaneLine`. |
@@ -337,7 +337,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Effects > Orthogonal Ends | Stock dialog | Use Tessera's context menu → Edit style source for `orthogonal`. |
 | Effects > Follow Terminals | Stock dialog | Use Tessera's context menu → Edit style source for `followTerminals`. |
 | Effects > Auto Label Placement | Stock dialog | Use Tessera's context menu → Edit style source for `labelPlacement`. |
-| Effects > Shape-specific toggle | Missing | Tessera exposes no control for this setting. |
+| Effects > Shape-specific toggle | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. |
 | Flow animation > Flow Animation | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimation`. |
 | Flow animation > Type, Off, Dashes, Dots or Rings | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimation` / `flowAnimationType` / `flowAnimationDuration`. |
 | Flow animation > Speed | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationDuration`. |
@@ -346,7 +346,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Flow animation > Count, Dots or Rings | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationCount`. |
 | Flow animation > Size | Stock dialog | Use Tessera's context menu → Edit style source for `flowAnimationSize`. |
 | Edit > Edit label | Built | `index.ts: ACTS` exposes `diagrams:edit-label`. |
-| Edit > Copy as Text | Missing | Stock `copyAsText` needs native clipboard writes. The frame denies clipboard-write and the app supplies no equivalent. |
+| Edit > Copy as Text | Built | `diagrams:copy-as-text` writes the labels of the selection to the clipboard from the app. |
 | Edit > Edit Link | Built | `ui/Inspector.tsx: Inspector` renders `LinkField`, which calls `setLink`. |
 | Edit > Edit Shape | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-shape` to stock `editShape` through `index.ts: ACTS`. |
 | Edit > Edit Image | Stock dialog | Select an image and press Shift+F10 or Menu for stock Edit Image in the keyboard context menu. |
@@ -359,7 +359,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Edit > Edit Tooltip | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-tooltip` to stock `editTooltip` through `index.ts: ACTS`. |
 | Edit > Edit Note | Stock dialog | Focus the canvas and press Option+Shift+N to run stock `editNote`. |
 | Edit > Edit Style | Stock dialog | Selected cell → Tessera context menu → Edit style source in `DiagramView.tsx: contextMenu` or Cmd+E in the frame. Both run stock `editStyle`. |
-| Edit > Open Library | Missing | The stock Open Library action concerns a custom library. Tessera's built-in shape library is separate. |
+| Edit > Open Library | Built | `diagrams:open-library`. |
 | Edit > Crop | Stock dialog | Select an image eligible for cropping and press Shift+F10 or Menu for stock Crop. |
 | Style actions > Copy Style | Built | `DiagramView.tsx: contextMenu` exposes Copy style and Paste style. `index.ts: ACTS` also registers both commands. |
 | Style actions > Paste Style | Built | `DiagramView.tsx: contextMenu` exposes Copy style and Paste style. `index.ts: ACTS` also registers both commands. |
@@ -367,38 +367,38 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Style actions > Set as Default Style | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:set-as-default-style` to stock `setAsDefaultStyle` through `index.ts: ACTS`. |
 | Style actions > Set as Default for New Connections | Stock dialog | Press Shift+F10 or Menu in the canvas for the stock selection menu on a shape with an eligible connection style. |
 | Style actions > Clear Default for New Connections | Stock dialog | Press Shift+F10 or Menu in the canvas for the stock selection menu on a shape with an eligible connection style. |
-| Properties > Shape-specific color, checkbox, list, text, number and array editors | Missing | Tessera exposes no control for this setting. |
+| Properties > Shape-specific color, checkbox, list, text, number and array editors | Stock dialog | `diagrams:edit-style` (Mod+Alt+E) opens the stock style editor, which edits every style key the shape defines. Custom properties use `diagrams:edit-data`. |
 | Diagram settings > View > Grid toggle | Built | `DiagramView.tsx: moreMenu`. |
-| Diagram settings > View > Grid color | Missing | Tessera exposes no control for this setting. |
-| Diagram settings > View > Grid size and stepper | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > View > Grid color | Built | Grid color is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > View > Grid size and stepper | Built | Grid size is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
 | Diagram settings > View > Page View | Built | `DiagramView.tsx: moreMenu`. |
-| Diagram settings > View > Background toggle | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
-| Diagram settings > View > Change Background | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > View > Background toggle | Built | Background is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > View > Change Background | Built | Background color is a field in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
 | Diagram settings > Options > Connection Arrows | Stock dialog | Focus the canvas and press Option+Shift+A to run stock `connectionArrows`. |
 | Diagram settings > Options > Connection Points | Stock dialog | Focus the canvas and press Option+Shift+O to run stock `connectionPoints`. |
-| Diagram settings > Options > Guides | Missing | Stock disables the `guides` toggle in this embedding; guides stay on. |
-| Diagram settings > Options > Autosave | Missing | `session.ts: DiagramSession.scheduleSave` always schedules a vault save. There is no autosave toggle. |
-| Diagram settings > Options > Mathematical Typesetting | Missing | Tessera exposes no control for this setting. |
-| Diagram settings > Paper Size > Paper preset or Custom | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
-| Diagram settings > Paper Size > Portrait | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
-| Diagram settings > Paper Size > Landscape | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
-| Diagram settings > Paper Size > Custom width | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
-| Diagram settings > Paper Size > Custom height | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
-| Diagram settings > Paper Size > Custom units | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > Options > Guides | Built | `diagrams:toggle-guides`. |
+| Diagram settings > Options > Autosave | Not applicable | Every edit saves to the vault, so search, links and sync never see a stale file. |
+| Diagram settings > Options > Mathematical Typesetting | Built | Mathematical typesetting is a switch in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > Paper Size > Paper preset or Custom | Built | Paper size presets are in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > Paper Size > Portrait | Built | Portrait is in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > Paper Size > Landscape | Built | Landscape is in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > Paper Size > Custom width | Built | Custom width is in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > Paper Size > Custom height | Built | Custom height is in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
+| Diagram settings > Paper Size > Custom units | Built | Paper units are in `diagrams:page-setup` opens Tessera's page setup dialog (`ui/PageSetupDialog.tsx`). |
 | Diagram settings > Diagram actions > Edit Data | Built | With an empty selection, `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-data` to stock `editData` on the model root. |
 | Diagram settings > Diagram actions > Clear Default Style | Stock dialog | In the frame, Cmd+Shift+R runs the stock action. |
-| No selection > Diagram style > Rounded | Missing | Tessera exposes no control for this setting. |
-| No selection > Diagram style > Sketch | Missing | Tessera exposes no control for this setting. |
-| No selection > Diagram style > Shadow | Missing | Tessera exposes no control for this setting. |
+| No selection > Diagram style > Rounded | Built | The style panel's Diagram style group, shown with nothing selected (`ui/DiagramStyleGroup.tsx`). |
+| No selection > Diagram style > Sketch | Built | The style panel's Diagram style group. |
+| No selection > Diagram style > Shadow | Built | The style panel's Diagram style group. |
 | No selection > Diagram style > Light/Dark | Built | `src/features/core/settings/appearanceTab.tsx: AppearanceTab` selects the app scheme. `theme.ts: readFrameTheme` passes it to the frame. |
-| No selection > Style presets > Preview and apply a diagram style | Missing | `ui/Inspector.tsx: Inspector` previews presets. `session.ts: DiagramSession.applyPreset` sets defaults for future insertions only. |
-| No selection > Style presets > Previous page, next page and page dots | Missing | Tessera exposes no control for this setting. |
+| No selection > Style presets > Preview and apply a diagram style | Built | The Diagram style group previews each preset and applies it to the page. |
+| No selection > Style presets > Previous page, next page and page dots | Not applicable | The presets show in one scrolling grid, so there are no pages to step through. |
 
 ## Format: text
 
 | Stock function | Tessera | How |
 |---|---|---|
-| Font > Block style, Normal, Heading 1 to 6, Formatted or Blockquote | Missing | Tessera exposes no control for this setting. |
+| Font > Block style, Normal, Heading 1 to 6, Formatted or Blockquote | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Font > Font family picker, including custom fonts | Built | `ui/Inspector.tsx: Inspector` uses `chooseFont` for theme fonts and bundled choices. For a custom font name on an eligible connector label, use Text → Font family → Custom in the stock inline toolbar. |
 | Font > Remove a custom font or reset the font list | Stock dialog | On an eligible connector label, open Text → Font family → Reset in the stock inline toolbar. The stock font menu offers Reset when custom fonts exist. |
 | Font > Font size and stepper | Built | `ui/Inspector.tsx: Inspector` sets `fontSize` for selected shapes. |
@@ -410,18 +410,18 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Font > Align Left | Built | `ui/Inspector.tsx: Inspector` sets the selected shape's `align` style. |
 | Font > Align Center | Built | `ui/Inspector.tsx: Inspector` sets the selected shape's `align` style. |
 | Font > Align Right | Built | `ui/Inspector.tsx: Inspector` sets the selected shape's `align` style. |
-| Font > Justify | Missing | Tessera exposes no control for this setting. |
+| Font > Justify | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Font > Align Top | Built | `ui/Inspector.tsx: Inspector` sets the selected shape's `verticalAlign` style. |
 | Font > Align Middle | Built | `ui/Inspector.tsx: Inspector` sets the selected shape's `verticalAlign` style. |
 | Font > Align Bottom | Built | `ui/Inspector.tsx: Inspector` sets the selected shape's `verticalAlign` style. |
-| Font > Subscript | Missing | Cmd+, opens app settings. No label subscript control. |
+| Font > Subscript | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Font > Superscript | Stock dialog | Cmd+. runs stock superscript in the frame while editing a formatted label. |
-| Font > Numbered List | Missing | Tessera exposes no control for this setting. |
-| Font > Bulleted List | Missing | Tessera exposes no control for this setting. |
+| Font > Numbered List | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Font > Bulleted List | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Font > Increase Indent | Stock dialog | Press Tab while editing a formatted list in the frame. Stock label editing handles the indent. |
 | Font > Decrease Indent | Stock dialog | Press Shift+Tab while editing a formatted list in the frame. Stock label editing handles the outdent. |
-| Font > Remove Format while editing | Missing | `diagrams:remove-format` calls stock `removeFormat` on selected cells outside label editing. Tessera exposes no remove-format control for a text selection in a label. |
-| Font > HTML source toggle | Missing | Tessera exposes no control for this setting. |
+| Font > Remove Format while editing | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Font > HTML source toggle | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Font > Label position, nine placements | Stock dialog | Use Tessera's context menu → Edit style source for `labelPosition` / `verticalLabelPosition` / `align` / `verticalAlign` / `labelPerimeter`. |
 | Font > Writing direction, automatic, horizontal or vertical | Stock dialog | Use Tessera's context menu → Edit style source for `textDirection`. |
 | Font > Background mode, None, Solid or Transparent | Stock dialog | Use Tessera's context menu → Edit style source for `labelBackgroundColor` and `defaultLabelBackgroundColor`. |
@@ -429,7 +429,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Font > Font color and visibility | Built | `ui/Inspector.tsx: Inspector` sets `fontColor`. Use Edit style source for `noLabel`. |
 | Font > Border color | Stock dialog | Use Tessera's context menu → Edit style source for `labelBorderColor`. |
 | Font > Shadow | Stock dialog | Use Tessera's context menu → Edit style source for `textShadow`. |
-| Font > Style rule indicator and editor | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Font > Style rule indicator and editor | Stock dialog | `diagrams:style-rules` opens the stock style rules dialog. |
 | Advanced > Word Wrap | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:word-wrap` to stock `wordWrap` through `index.ts: ACTS`. |
 | Advanced > Formatted Text | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:formatted-text` to stock `formattedText` through `index.ts: ACTS`. |
 | Advanced > Convert Labels to SVG | Stock dialog | Use Tessera's context menu → Edit style source for `convertToSvg` / `whiteSpace` / `svgWhiteSpace`. |
@@ -445,25 +445,25 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Spacing > Right | Built | `ui/Inspector.tsx: Inspector` uses `SPACING` in the Text spacing disclosure. |
 | Spacing > Bottom | Built | `ui/Inspector.tsx: Inspector` uses `SPACING` in the Text spacing disclosure. |
 | Spacing > Left | Built | `ui/Inspector.tsx: Inspector` uses `SPACING` in the Text spacing disclosure. |
-| Rich text > Line height | Missing | Tessera exposes no control for this setting. |
-| Insert > Link | Missing | `ui/Inspector.tsx: LinkField` edits a cell link. No link insertion control for the text inside a label. |
+| Rich text > Line height | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Insert > Link | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). Links take web, mail and wiki links. |
 | Insert > Image | Stock dialog | Drop a local image onto a formatted label while editing it or paste an image into the label. Stock `EditorUi.installCellEditorDropHandler` and `installImagePasteHandler` handle those routes. |
-| Insert > Horizontal Rule | Missing | Tessera exposes no control for this setting. |
-| Insert > Table size picker | Missing | Tessera exposes no control for this setting. |
-| Table > Insert Column Before | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Insert Column After | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Delete Column | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Insert Row Before | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Insert Row After | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Delete Row | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Border Color | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Background Color | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Spacing | Missing | No HTML label-table controls. The rail inserts a graph table. |
-| Table > Align Left | Missing | `ui/Inspector.tsx: Inspector` aligns a cell's label. Tessera lacks alignment controls for the HTML table inside the label. |
-| Table > Align Center | Missing | `ui/Inspector.tsx: Inspector` aligns a cell's label. Tessera lacks alignment controls for the HTML table inside the label. |
-| Table > Align Right | Missing | `ui/Inspector.tsx: Inspector` aligns a cell's label. Tessera lacks alignment controls for the HTML table inside the label. |
-| Rich-text block properties > Top, right, bottom and left padding | Missing | Tessera exposes no control for this setting. |
-| Rich-text block properties > Top, right, bottom and left margins | Missing | Tessera exposes no control for this setting. |
+| Insert > Horizontal Rule | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Insert > Table size picker | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Insert Column Before | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Insert Column After | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Delete Column | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Insert Row Before | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Insert Row After | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Delete Row | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Border Color | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Background Color | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Spacing | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Align Left | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Align Center | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Table > Align Right | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Rich-text block properties > Top, right, bottom and left padding | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
+| Rich-text block properties > Top, right, bottom and left margins | Built | The text toolbar shown while a label is edited (`ui/TextToolbar.tsx`, `frame/richText.ts`). |
 | Text actions > Copy Text Style | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:copy-text-style` to stock `copyTextStyle` through `index.ts: ACTS`. |
 | Text actions > Paste Text Style | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:paste-text-style` to stock `pasteTextStyle` through `index.ts: ACTS`. |
 | Text actions > Remove Format | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:remove-format` to stock `removeFormat` through `index.ts: ACTS`. |
@@ -485,7 +485,7 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Size / Position > Top / Orthogonal | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit Top for a vertex. The dialog covers vertices. |
 | Size / Position > Relative toggle | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and set Relative for a vertex. |
 | Size / Position > Relative and orthogonal offsets | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and edit dX and dY for a vertex. The dialog covers vertices. |
-| Size / Position > Move to Line Start, Center or Line End | Missing | Tessera exposes no control for this setting. |
+| Size / Position > Move to Line Start, Center or Line End | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). Its label presets are Start, Center and End. |
 | Size / Position > Automatic bounds | Stock dialog | Use Tessera's context menu → Edit style source for `transparentBounds`. |
 | Group Padding > Global | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set a single `groupPadding` value. The stock Arrange panel also fits the group to its children on change. |
 | Group Padding > Top | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set the top slot in `groupPadding`. The four-value order is top, right, bottom and left. |
@@ -495,18 +495,18 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Arrow > Width | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `width` on an eligible arrow. |
 | Arrow > Tapered arrow start width | Stock dialog | Use Tessera's context menu → Edit style source for `startWidth`. |
 | Arrow > Tapered arrow end width | Stock dialog | Use Tessera's context menu → Edit style source for `endWidth`. |
-| Line Start > Left | Missing | Tessera exposes no control for this setting. |
-| Line Start > Top | Missing | Tessera exposes no control for this setting. |
-| Line End > Left | Missing | Tessera exposes no control for this setting. |
-| Line End > Top | Missing | Tessera exposes no control for this setting. |
-| Waypoints > Left coordinate per waypoint | Missing | Tessera exposes no control for this setting. |
-| Waypoints > Top coordinate per waypoint | Missing | Tessera exposes no control for this setting. |
+| Line Start > Left | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
+| Line Start > Top | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
+| Line End > Left | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
+| Line End > Top | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
+| Waypoints > Left coordinate per waypoint | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
+| Waypoints > Top coordinate per waypoint | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). |
 | Direction > Reverse connector | Stock dialog | With an eligible connector selected, press Cmd+R in the frame or choose Reverse from the stock keyboard context menu. Both run stock `turn`. |
-| Direction > Turn unconnected connector | Missing | `rotateEdge` is a distinct stock action. Cmd+R runs `turn`. |
-| Direction > Self-loop side | Missing | Tessera exposes no control for this setting. |
+| Direction > Turn unconnected connector | Built | `diagrams:rotate-edge` runs stock `rotateEdge`. |
+| Direction > Self-loop side | Built | `diagrams:edit-geometry` opens Tessera's geometry dialog (`ui/GeometryDialog.tsx`). It has a loop side field. |
 | Rotation > Angle | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and set Rotation in the stock dialog. |
 | Rotation > Turn shape | Stock dialog | Select a resizable shape and press Cmd+R in the frame to run stock `turn`. |
-| Rotation > Style rule indicator and editor | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Rotation > Style rule indicator and editor | Stock dialog | `diagrams:style-rules` opens the stock style rules dialog. |
 | Flip > Horizontal | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipH`. |
 | Flip > Vertical | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipV`. |
 | Align > Left | Built | `ui/Inspector.tsx: Inspector` calls the frame's `align` method for left alignment. |
@@ -519,14 +519,14 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Distribute > Horizontal | Built | `ui/Inspector.tsx: Inspector` calls the frame's `distribute` method for horizontal distribution. |
 | Distribute > Vertical | Built | `ui/Inspector.tsx: Inspector` calls the frame's `distribute` method for vertical distribution. |
 | Distribute > Spacing | Stock dialog | Focus the canvas and press Shift+F10 or Menu for stock Distribute → Spacing with multiple editable cells. |
-| Table > Insert Column Before | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Insert Column After | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Delete Column | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Insert Row Before | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Insert Row After | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Delete Row | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Merge Cells | Missing | The rail inserts a graph table. The table structure controls are absent. |
-| Table > Unmerge Cells | Missing | The rail inserts a graph table. The table structure controls are absent. |
+| Table > Insert Column Before | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Insert Column After | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Delete Column | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Insert Row Before | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Insert Row After | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Delete Row | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Merge Cells | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
+| Table > Unmerge Cells | Built | The More menu Table submenu and the style panel for a selected table cell (`frame/tables.ts`). |
 | Table > Collapsed Borders | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `tableRender=collapsed`. The stock toggle also converts the existing border sides. |
 | Table > Row Stripes and color | Stock dialog | Use Tessera's context menu → Edit style source for `evenRowColor`. |
 | Table > Column Stripes and color | Stock dialog | Use Tessera's context menu → Edit style source for `evenColumnColor`. |
@@ -534,15 +534,15 @@ The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 M
 | Selection actions > Ungroup | Built | `ui/Inspector.tsx: Inspector` has the Ungroup control. `index.ts: ACTS` also exposes `diagrams:ungroup`. |
 | Selection actions > Remove from Group | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:remove-from-group` to stock `removeFromGroup` through `index.ts: ACTS`. |
 | Selection actions > Edit Layout | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-layout` to stock `editLayout` through `index.ts: ACTS`. |
-| Selection actions > Edit Outline | Missing | No outline editor for existing cells. |
+| Selection actions > Edit Outline | Stock dialog | `diagrams:edit-outline` opens the stock outline editor. |
 | Selection actions > Copy Size | Stock dialog | In the frame, Option+Shift+F copies size and Option+Shift+V pastes it. |
 | Selection actions > Paste Size | Stock dialog | In the frame, Option+Shift+F copies size and Option+Shift+V pastes it. |
-| Selection actions > Swap | Missing | Tessera exposes no control for this setting. |
+| Selection actions > Swap | Built | `diagrams:swap` runs stock `swap`. |
 | Reset > Waypoints | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:clear-waypoints` to stock `clearWaypoints` through `index.ts: ACTS`. |
 | Reset > Label Positions | Stock dialog | Select an eligible connector or connector label and choose Reset Label Positions in the stock inline toolbar. |
 | Reset > Connection Points | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:clear-anchors` to stock `clearAnchors` through `index.ts: ACTS`. |
 | Selection actions > Lock/Unlock | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:lock-unlock` to stock `lockUnlock` through `index.ts: ACTS`. |
-| Selection actions > Explore | Missing | No equivalent selection viewer. Tessera has zoom to selection. |
+| Selection actions > Explore | Built | `diagrams:explore` runs stock `explore`. |
 
 ## Shortcuts
 
@@ -550,17 +550,17 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 
 | Stock function | Tessera | How |
 |---|---|---|
-| ⌥⇧Y · `synchronize` | Missing | Stays in the frame. Stock `synchronize` expects a stock file. Tessera listens for vault changes. |
-| ⌘S · `save` | Missing | Stays in the frame. The stock file flow has no vault writer. `session.ts: DiagramSession.flush` saves the vault file on autosave or close. |
-| ⌘⇧S · `saveAs` | Missing | Stays in the frame. The stock file flow has no vault writer. `session.ts: DiagramSession.flush` saves the vault file on autosave or close. |
-| ⌘P · `print` | Missing | The app handles Cmd+P through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `switcher:open`. Stock print receives no key. |
-| ⌘S in save-and-exit mode · `saveAndExit` | Missing | Stays in the frame. Tessera leaves stock embed save-and-exit mode off. Closing the diagram tab calls `session.ts: DiagramSession.dispose` and flushes edits. |
+| ⌥⇧Y · `synchronize` | Not applicable | The editor reloads a diagram when the vault reports a change on disk. |
+| ⌘S · `save` | Built | Mod+S runs `diagrams:save-now`. |
+| ⌘⇧S · `saveAs` | Not applicable | The key belongs to the app (none by default); `diagrams:save-copy` runs from the More menu and the command palette, and the shortcut editor can bind it. |
+| ⌘P · `print` | Built | Mod+Alt+P runs `diagrams:print`; Mod+P opens the quick switcher. |
+| ⌘S in save-and-exit mode · `saveAndExit` | Not applicable | Stock save-and-exit mode is off; closing the tab saves. |
 | ⌘Z · `undo` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:undo`. `index.ts: ACTS` runs the diagram command. |
 | ⌘⇧Z or ⌘Y · `redo` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:redo`. `index.ts: ACTS` runs the diagram command. |
 | ⌘X · `cut` | Stock dialog | Stays in the frame for stock `cut`. Tessera also has a pointer context-menu entry. |
 | ⌘C · `copy` | Stock dialog | Stays in the frame for stock `copy`. Tessera also has a pointer context-menu entry. |
-| ⌘⌥X · `copyAsImage` | Missing | Stays in the frame. Native clipboard write is denied by `engine.ts`. |
-| ⌘⌥⇧X · `copyAsSvg` | Missing | Stays in the frame. Native clipboard write is denied by `engine.ts`. |
+| ⌘⌥X · `copyAsImage` | Not applicable | The key belongs to the app (none by default); `diagrams:copy-as-image` runs from the More menu and the command palette, and the shortcut editor can bind it. |
+| ⌘⌥⇧X · `copyAsSvg` | Not applicable | The key belongs to the app (none by default); `diagrams:copy-as-svg` runs from the More menu and the command palette, and the shortcut editor can bind it. |
 | ⌘V · `paste` | Stock dialog | Stays in the frame for stock `paste`. Tessera also has a pointer context-menu entry. |
 | ⌫ or ⌦ · `delete` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:delete`. `index.ts: ACTS` runs the diagram command. |
 | ⌘D · `duplicate` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:duplicate`. `index.ts: ACTS` runs the diagram command. |
@@ -569,38 +569,38 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 | ⌥⇧T · `editTooltip` | Stock dialog | Stays in the frame for stock `editTooltip`. |
 | ⌥⇧N · `editNote` | Stock dialog | Stays in the frame for stock `editNote`. |
 | ⌘E · `editStyle` | Stock dialog | Stays in the frame for stock `editStyle`. |
-| ⌘⇧M · `editGeometry` | Missing | The app handles Cmd+Shift+M through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:toggle-minimap`. The palette command `diagrams:edit-geometry` opens Edit Geometry. |
+| ⌘⇧M · `editGeometry` | Built | Mod+Alt+Shift+M runs `diagrams:edit-geometry`; Mod+Shift+M shows the minimap. |
 | ⌥⇧K · `editConnectionPoints` | Stock dialog | Stays in the frame for stock `editConnectionPoints`. |
-| F2 · `edit` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `app:rename-file`. For the label, use Enter on a selected cell or the app's Edit label command. |
+| F2 · `edit` | Not applicable | The key belongs to the app (F2 renames the file); `diagrams:edit-label` runs from the More menu and the command palette, and the shortcut editor can bind it. Enter and typing also start editing. |
 | ⌥⇧L · `editLink` | Stock dialog | Stays in the frame for stock `editLink`. |
 | ⌘⇧I · `selectVertices` | Stock dialog | Stays in the frame for stock `selectVertices`. |
-| ⌘⇧E · `selectEdges` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `file-explorer:open`. Use the stock keyboard context menu on an empty canvas to select edges. |
+| ⌘⇧E · `selectEdges` | Built | Mod+Alt+Shift+E runs `diagrams:select-edges`; Mod+Shift+E opens the file explorer. |
 | ⌘A · `selectAll` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:select-all`. `index.ts: ACTS` runs the diagram command. |
 | ⌘⇧A · `selectNone` | Stock dialog | Stays in the frame for stock `selectNone`. |
 | ⌘L · `lockUnlock` | Stock dialog | Stays in the frame for stock `lockUnlock`. |
-| ⌘⇧P · `format` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `command-palette:open`. The app style panel has its own toggle command. |
+| ⌘⇧P · `format` | Not applicable | The key belongs to the app (Mod+Shift+P opens the command palette); `diagrams:focus-style-panel` runs from the More menu and the command palette, and the shortcut editor can bind it. |
 | ⌘⇧O · `outline` | Stock dialog | Stays in the frame for stock `outline`. |
 | ⌥⇧U · `textOutline` | Stock dialog | Stays in the frame for stock `textOutline`. |
 | ⌘⇧L · `layers` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:toggle-layers`. `index.ts: ACTS` runs the diagram command. |
-| ⌘K · `tags` | Missing | App claims Cmd+K as a chord prefix. The stock Tags action does not receive it. |
+| ⌘K · `tags` | Not applicable | The key belongs to the app (Mod+K starts app chords); `diagrams:toggle-tags` runs from the More menu and the command palette, and the shortcut editor can bind it. |
 | ⌘⇧K · `toggleShapes` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:toggle-library`. `index.ts: ACTS` runs the diagram command. |
 | ⌘⇧G · `grid` | Stock dialog | Stays in the frame for stock `grid`. |
 | ⌥⇧A · `connectionArrows` | Stock dialog | Stays in the frame for stock `connectionArrows`. |
 | ⌥⇧O · `connectionPoints` | Stock dialog | Stays in the frame for stock `connectionPoints`. |
 | Home · `resetView` | Stock dialog | Stays in the frame for stock `resetView`. |
-| ⌘+ or ⌘= · `zoomIn` | Missing | The app claims Cmd+= and Cmd+Shift+= for `window:zoom-in`. |
-| ⌘ with keypad + · `zoomIn` | Missing | The app handles a keypad event whose key is `+` through `window:zoom-in`. `src/core/keybindings/keys.ts: eventToChord` normalizes that character to the app's zoom binding. Unrecognized key values stay in the frame. |
-| ⌘− · `zoomOut` | Missing | The app claims Cmd+- for `window:zoom-out`. |
-| ⌘ with keypad − · `zoomOut` | Missing | The app handles a keypad event whose key is `-` through `window:zoom-out`. `src/core/keybindings/keys.ts: eventToChord` normalizes that character to the app's zoom binding. Unrecognized key values stay in the frame. |
+| ⌘+ or ⌘= · `zoomIn` | Built | = zooms in on the canvas; Mod+= zooms the app window. |
+| ⌘ with keypad + · `zoomIn` | Built | Keypad + zooms in on the canvas. |
+| ⌘− · `zoomOut` | Built | - zooms out on the canvas; Mod+- zooms the app window. |
+| ⌘ with keypad − · `zoomOut` | Built | Keypad - zooms out on the canvas. |
 | V · `selectTool` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:select-tool`. `index.ts: ACTS` runs the diagram command. |
 | H · `handTool` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:hand-tool`. `index.ts: ACTS` runs the diagram command. |
 | ⌘⇧H · `fitWindow` | Stock dialog | Stays in the frame for stock `fitWindow`. |
 | ⌘J · `fitPage` | Stock dialog | Stays in the frame for stock `fitPage`. |
 | ⌘⇧J · `fitTwoPages` | Stock dialog | Stays in the frame for stock `fitTwoPages`. |
-| ⌘0 · `customZoom` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `window:reset-zoom`. |
-| ⌘⇧F · `toFront` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `global-search:open`. |
-| ⌘⇧B · `toBack` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `backlinks:open`. |
-| ⌘⌥⇧F · `bringForward` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `global-search:replace`. |
+| ⌘0 · `customZoom` | Not applicable | The key belongs to the app (Mod+0 resets the window zoom); `diagrams:custom-zoom` runs from the More menu and the command palette, and the shortcut editor can bind it. |
+| ⌘⇧F · `toFront` | Built | Mod+Alt+Shift+] runs `diagrams:bring-to-front`; Mod+Shift+F opens search. |
+| ⌘⇧B · `toBack` | Built | Mod+Alt+Shift+[ runs `diagrams:send-to-back`; Mod+Shift+B opens backlinks. |
+| ⌘⌥⇧F · `bringForward` | Built | Mod+] runs `diagrams:bring-forward`; Mod+Alt+Shift+F replaces in search. |
 | ⌘⌥⇧B · `sendBackward` | Stock dialog | Stays in the frame for stock `sendBackward`. |
 | ⌘R · `turn` | Stock dialog | Stays in the frame for stock `turn`. |
 | ⇧Home · `home` | Stock dialog | Stays in the frame for stock `home`. |
@@ -611,19 +611,19 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 | ⌘↩ with an empty selection · `showShapePicker` | Stock dialog | Stays in the frame for stock `showShapePicker`. |
 | D · `insertRectangle` | Stock dialog | Stays in the frame for stock `insertRectangle`. |
 | F · `insertEllipse` | Stock dialog | Stays in the frame for stock `insertEllipse`. |
-| R · `insertRhombus` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:insert-rectangle`. Use the app's shape library for a diamond. |
+| R · `insertRhombus` | Not applicable | The key belongs to the app (R inserts a rectangle); `diagrams:insert-rhombus` runs from the More menu and the command palette, and the shortcut editor can bind it. |
 | C · `insertEdge` | Stock dialog | Stays in the frame for stock `insertEdge`. |
 | S · `insertNote` | Stock dialog | Stays in the frame for stock `insertNote`. |
 | A · `insertText` | Stock dialog | Stays in the frame for stock `insertText`. |
 | L · `insertLink` | Stock dialog | Stays in the frame for stock `insertLink`. |
-| ⌘⌥T · `runLastLayout` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `workspace:close-others`. |
+| ⌘⌥T · `runLastLayout` | Not applicable | The key belongs to the app (Mod+Alt+T closes other tabs); `diagrams:run-last-layout` runs from the More menu and the command palette, and the shortcut editor can bind it. |
 | ⌘G · `group` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:group`. `index.ts: ACTS` runs the diagram command. |
 | ⌘⇧U · `ungroup` | Built | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:ungroup`. `index.ts: ACTS` runs the diagram command. |
 | ⌥⇧R · `clearWaypoints` | Stock dialog | Stays in the frame for stock `clearWaypoints`. |
 | ⌘⇧Y · `autosize` | Stock dialog | Stays in the frame for stock `autosize`. |
 | ↩ · `keyPressEnter` (edit selected label or fit diagram) | Stock dialog | Stays in the frame for stock `keyPressEnter`. |
 | ⌘↩ with a selection · `ctrlEnter` (duplicate cells or table rows) | Stock dialog | Stays in the frame for stock `ctrlEnter`. |
-| ⇧↩ · `focusFormatPanel` | Missing | Stays in the frame. The stock format panel is hidden by `frame/frame.css` and the key cannot focus the app inspector. |
+| ⇧↩ · `focusFormatPanel` | Not applicable | The key belongs to the app (Shift+Enter stays with the canvas); `diagrams:focus-style-panel` runs from the More menu and the command palette, and the shortcut editor can bind it. |
 | ⌘⇧↩ in a tree · `addChild` | Stock dialog | Stays in the frame for stock `addChild`. |
 | ⌘⌥↩ in a tree · `addParent` | Stock dialog | Stays in the frame for stock `addParent`. |
 | ⌘↩ in a tree · `addSibling` (after) | Stock dialog | Stays in the frame for stock `addSibling`. |
@@ -633,17 +633,17 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 | ⌥Tab · `selectParentCell` (`stopEditing` while editing) | Stock dialog | Stays in the frame for stock parent selection or ending label editing. |
 | Esc · `escape` (cancel or clear selection) | Stock dialog | Stays in the frame for stock `escape`. |
 | ⇧F10 or Menu key · `showContextMenu` | Stock dialog | Stays in the frame. Stock `EditorUi.showContextMenu` calls `popupMenuHandler.popup` directly, bypassing the bridge's pointer-trigger override. |
-| / · `openSearch` | Missing | Stays in the frame. The stock Omnibox is disabled for the frame's Kennedy theme. |
-| ⌘⌥P · `searchActions` | Missing | Stays in the frame. The stock Omnibox is disabled for the frame's Kennedy theme. |
+| / · `openSearch` | Not applicable | The key belongs to the app (/ types into labels); `diagrams:shape-search` runs from the More menu and the command palette, and the shortcut editor can bind it. |
+| ⌘⌥P · `searchActions` | Not applicable | The app's command palette lists every diagram command. |
 | End · `refresh` | Stock dialog | Stays in the frame for stock graph refresh. This refreshes the stock graph. |
 | ⌘⌫ or ⌘⌦ · `deleteAll` | Stock dialog | Stays in the frame for stock `deleteAll`. |
 | ⇧⌫ or ⇧⌦ · `deleteLabels` | Stock dialog | Stays in the frame for stock `deleteLabels`. |
 | ⌘⇧V · Plain-text paste handler | Stock dialog | Stays in the frame. The app's Cmd+Shift+V applies only in Markdown view. |
-| ⌘B · `bold` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `app:toggle-left-sidebar`. Plain Cmd+B stays in the frame inside a label and can format its text. |
+| ⌘B · `bold` | Built | Mod+Alt+Shift+B runs `diagrams:toggle-bold`; Mod+B toggles the sidebar. |
 | ⌘I · `italic` | Stock dialog | Stays in the frame for stock label formatting. |
 | ⌘U · `underline` | Stock dialog | Stays in the frame for stock label formatting. |
 | ⌘. · `superscript` | Stock dialog | Stays in the frame for stock label formatting. |
-| ⌘, · `subscript` | Missing | App handles it through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `app:open-settings`. Cmd+, has no label-editing exemption in `frame/bridge.ts: onKeyDown`. |
+| ⌘, · `subscript` | Not applicable | Mod+, opens settings. Subscript is in the text toolbar while a label is edited. |
 | ⌘⇧[ or ⌘⇧keypad − · `decreaseFontSize` | Stock dialog | Stays in the frame for stock `decreaseFontSize`. |
 | ⌘⇧] or ⌘⇧keypad + · `increaseFontSize` | Stock dialog | Cmd+Shift+] stays in the frame and runs stock `increaseFontSize`. If the keypad event reports `+`, `src/core/keybindings/keys.ts: eventToChord` normalizes it to Cmd+Shift+= and the app runs `window:zoom-in`. |
 | ⌘⇧D · `setAsDefaultStyle` | Stock dialog | Stays in the frame for stock `setAsDefaultStyle`. |
@@ -651,8 +651,8 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 | ⌘⇧6 · `adaptiveColors` | Stock dialog | Stays in the frame and opens the stock Adaptive Colors window. |
 | ⌥C or ⌥⇧Q · `copyStyle` | Stock dialog | Stays in the frame. Stock binds the Option+Shift variant in its editor initialization. Tessera also gives whole-style copy and paste its own Cmd+Option bindings. Plain Option+C depends on stock platform handling. |
 | ⌥V or ⌥⇧W · `pasteStyle` | Stock dialog | Stays in the frame. Stock binds the Option+Shift variant in its editor initialization. Tessera also gives whole-style copy and paste its own Cmd+Option bindings. Plain Option+V depends on stock platform handling. |
-| ⌘⌥C · `copyTextStyle` | Missing | The app handles the canvas key through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:copy-style` for the whole cell style. The key stays in the frame while editing if the event reports lowercase `c`. |
-| ⌘⌥V · `pasteTextStyle` | Missing | The app handles the canvas key through `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS` → `diagrams:paste-style` for the whole cell style. The key stays in the frame while editing if the event reports lowercase `v`. |
+| ⌘⌥C · `copyTextStyle` | Built | Mod+Alt+Shift+C runs `diagrams:copy-text-style`. |
+| ⌘⌥V · `pasteTextStyle` | Built | Mod+Alt+Shift+V runs `diagrams:paste-text-style`. |
 | ⌥⇧F · `copySize` | Stock dialog | Stays in the frame for stock `copySize`. |
 | ⌥⇧V · `pasteSize` | Stock dialog | Stays in the frame for stock `pasteSize`. |
 | ⌥⇧B · `copyData` | Stock dialog | Stays in the frame for stock `copyData`. |
@@ -679,10 +679,7 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 
 ## Not built
 
-- File operations and export. Source picker, browser storage, URL open and import, recent-list reset, manual sync, Save, Save As and the autosave toggle, custom libraries, file properties, presentation, Explore and print. Export gaps include last-used settings, JPEG, WebP, animation, VSDX, HTML and JSON.
-- View and Extras. Tags, Data, Action, Scratchpad and In This Diagram panels. Tool rail and page tab visibility, page scale, measurement units, animation and wheel-zoom toggles, fullscreen, six zoom presets and custom zoom. High contrast, stock theme choices, math typesetting, Configuration and All Settings.
-- Arrange. Diagram templates, table size and title options, table containers, row and column editing, merge and unmerge. Diagram styling, layout settings, repeat layout, outline editing, org chart, balloon tree, mind map, parallel connector spacing and stock Tidy Up.
-- Style. Format search, general section toggles, selection presets, SVG recoloring, shape-specific fills and effects, copy as text, custom libraries, shape property editors, grid color and whole-diagram presets, rounding, sketch and shadow.
-- Text. Rich-text block styles, justification, subscript, lists, remove format during editing, HTML source, line height, link and horizontal rule insertion, HTML table insertion and editing, block padding and margins.
-- Geometry. Exact line endpoint and waypoint coordinates, line-label positioning presets, turning disconnected connectors, self-loop placement, swapping geometry and selection Explore.
-- Shortcuts. Stock file keys, image and SVG copy, the keys that the app claims for a different command and the shortcuts for focusing the stock format panel or opening its search. The Shortcuts table lists each affected key.
+- Export: animation and VSDX. Stock 32.8.3 ships neither writer in the vendored files.
+- Arrange: the org chart layout, which loads a separate stock script, and stock Tidy Up.
+- Style: recoloring parts of an SVG image by CSS selector (four rows).
+- Stock dialogs Tessera opens unchanged apart from its stylesheet: the style editor (`diagrams:edit-style`), connection points (`diagrams:edit-connection-points`), style rules, outline editing and page animation.
