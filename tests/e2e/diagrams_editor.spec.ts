@@ -65,6 +65,13 @@ test.describe('diagram editor', () => {
     await page.evaluate(() => window.__tessera!.workspace.openFile('Synthetic.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.dg-zoom-label')).toHaveText(/\d+%/);
+    // The minimap is a second rendering of the graph, so it exists only while shown.
+    const minimap = page.frameLocator('.dg-stage iframe').locator('.dg-minimap');
+    await expect(minimap).toHaveCount(0);
+    await page.evaluate(() => window.__tessera!.commands.execute('diagrams:toggle-minimap'));
+    await expect(minimap.locator('svg')).toBeVisible();
+    await page.evaluate(() => window.__tessera!.commands.execute('diagrams:toggle-minimap'));
+    await expect(minimap).toHaveCount(0);
   });
 
   test('keeps keyboard focus on the canvas after a tool click', async ({ app: page }) => {

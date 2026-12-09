@@ -883,17 +883,29 @@ function formatPainter(on: boolean): void {
 }
 
 function minimap(width: number, height: number): string {
+  // The outline is a second rendering of the whole graph that repaints on every change, so it
+  // exists only while shown.
+  if (!width) {
+    if (outline) {
+      const div = outline.container as HTMLElement;
+      outline.destroy();
+      div.remove();
+      outline = null;
+    }
+    return '';
+  }
   if (!outline) {
     const div = document.createElement('div');
     div.className = 'dg-minimap';
     document.body.appendChild(div);
+    div.style.width = `${width}px`;
+    div.style.height = `${height}px`;
     outline = new mxOutline(graph, div);
     outline.border = 8;
   }
   const div = outline.container as HTMLElement;
   div.style.width = `${width}px`;
   div.style.height = `${height}px`;
-  div.hidden = !width;
   outline.update?.(true);
   return '';
 }

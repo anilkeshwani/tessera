@@ -33,6 +33,23 @@ Headless Chromium 159 on an Apple Silicon laptop, fresh browser context per run,
 
 The engine frame is faster cold and saves an order of magnitude faster, because it skips the stock app's startup and serializes the model directly. It is slower warm: a frame without `allow-same-origin` has an opaque origin, and Chromium does not reuse its compiled-code cache across loads (engine ready in 263 to 295 ms sandboxed against 49 to 97 ms unsandboxed). Tessera hides most of that cost by keeping one spare frame loaded after the first diagram opens and moving it into the next tab with `Element.moveBefore`, which keeps the frame's state.
 
+### Measured in the finished editor
+
+Tessera opens large diagrams about 20 to 30 percent faster than stock draw.io and holds 40 percent less JS heap. Dragging and zooming match stock because both run the same engine; panning 10,000 shapes has a worst frame two to four frames longer than stock (133 to 167 ms against 100 ms). Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off: open a synthetic file, drag 200 selected shapes with 30 real mouse moves, pan with 20 wheel steps, zoom with 10 Ctrl+wheel steps, then read the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app in embed mode with every request to another host aborted; its script needs the full upstream checkout, so it stays outside the repo.
+
+| Measure | Stock, 1,000 shapes | Tessera, 1,000 shapes | Stock, 10,000 shapes | Tessera, 10,000 shapes |
+|---|---|---|---|---|
+| Open to drawn | 784 ms | 561 to 565 ms | 2,202 ms | 1,743 to 1,800 ms |
+| Drag 200 shapes, worst frame | 33 ms | 33 ms | 133 ms | 117 ms |
+| Pan 20 steps, worst frame | 17 ms | 17 ms | 100 ms | 133 to 167 ms |
+| Zoom 10 steps, worst frame | 17 ms | 17 ms | 100 ms | 100 to 117 ms |
+| JS heap | 57 MB | 34 MB | 199 MB | 122 MB |
+| DOM nodes | 32,602 | 19,895 | 262,635 | 177,930 |
+
+The stock open time includes booting its app; Tessera's open uses the spare frame, which is already loaded. Wall time for the drag, pan and zoom steps is the same on both sides (about 0.6 s and 1.7 s for the drag), because Playwright paces the input events. The worst frame during each step is the useful number. With tracing on, Playwright snapshots the whole DOM after every input and the Tessera numbers triple, so the spec turns it off.
+
+The first run found the minimap's outline (a second rendering of the whole graph) built and hidden in every editor, even with the minimap off. It repainted on every change and held a third of the frame's DOM. The outline now exists only while the minimap is shown.
+
 ### Getting the engine
 
 `scripts/fetch_drawio.mjs` downloads the pinned release archive once, checks its SHA-256 and extracts only the files listed in `scripts/drawio_vendor.json` into `vendor/drawio/<version>/` (ignored by Git). `vite build` and `vite dev` run it through `scripts/vite_drawio_plugin.mjs` and copy the files into the build as `drawio/<version>/`. The app never downloads anything at run time.
@@ -132,3 +149,4 @@ What works today, measured against the draw.io desktop and web editor. "Built" m
 | Shape text in vault search | n/a | Not indexed | Missing |
 | Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
 | Demo diagrams | n/a | `Diagrams/Garden workflow.drawio` in the demo vault, embedded in the diagrams guide, with shapes linking to project notes | Built |
+| Speed against stock | n/a | Opens 20 to 30 percent faster with 40 percent less heap; drag and zoom match; panning 10,000 shapes is slightly slower | Built; see Measured in the finished editor |
