@@ -630,22 +630,42 @@ async function syncFolder(dir: string): Promise<void> {
   }
 }
 
+const pinnedLockRoots = new Map<string, ReadonlySet<string>>();
+
 /**
- * Refuses a write that a symlink sends into a locked folder (one holding `.tessera-lock`). The
- * renderer guards locks by vault path and cannot see where a symlinked folder leads, so a path that
- * looks outside every lock could otherwise put plaintext inside one. `real` is the resolved target.
+ * Vault paths of the lock roots the renderer knows, pinned ones included, for `refuseLinkIntoLock`.
+ * A folder whose lock files were deleted stays locked for that check.
  */
-export async function refuseLinkIntoLock(root: string, rel: string, real: string): Promise<void> {
-  const realRoot = await fs.promises.realpath(root);
+export function setPinnedLockRoots(root: string, roots: readonly string[]): void {
+  pinnedLockRoots.set(path.resolve(root), new Set(roots));
+}
+
+/**
+ * The main-process half of the write guard (docs/ENCRYPTION_FORMAT.md, "The write guard"). The
+ * renderer guards locks by vault path and has already chosen the vault's own spelling, so when the
+ * resolved `real` target differs from the requested path, a symlink or a differently spelled name
+ * lies on the way and the renderer could not judge it. Such a write is refused when the real
+ * target is inside a lock. Any error but "not found" while looking refuses it too.
+ */
+export async function refuseLinkIntoLock(root: string, rel: string, real: string, io: Pick<ResolveIO, 'realpath' | 'lstat'> = realIO): Promise<void> {
+  const realRoot = await io.realpath(root);
   if (real === path.join(realRoot, rel)) return;
+  const refuse = () => new Error(`EACCES: ${rel} leads through a symlink or another spelling into a locked folder or note`);
+  const exists = (p: string) =>
+    io.lstat(p).then(
+      () => true,
+      (err: NodeJS.ErrnoException) => {
+        if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') return false;
+        throw err;
+      },
+    );
+  const name = path.basename(real);
+  if (/\.age$/i.test(name)) throw refuse();
+  if ((await exists(path.join(path.dirname(real), `.${name}.tessera-lock`))) || (await exists(path.join(path.dirname(real), `.${name}.age.tessera-lock`)))) throw refuse();
+  const pinned = pinnedLockRoots.get(path.resolve(root));
   for (let d = path.dirname(real); d === realRoot || d.startsWith(realRoot + path.sep); d = path.dirname(d)) {
-    if (await fs.promises.lstat(path.join(d, '.tessera-lock')).then(() => true, () => false)) {
-      // The locked folder on the requested path itself (in any spelling) is the renderer's to guard.
-      const fold = (p: string) => p.split(path.sep).join('/').normalize('NFC').toLowerCase();
-      const lockRel = fold(path.relative(realRoot, d));
-      if (!lockRel || fold(rel).startsWith(`${lockRel}/`)) return;
-      throw new Error(`EACCES: ${rel} leads through a symlink into a locked folder`);
-    }
+    const vaultRel = path.relative(realRoot, d).split(path.sep).join('/');
+    if (pinned?.has(vaultRel) || (await exists(path.join(d, '.tessera-lock'))) || (await exists(path.join(d, '.tessera-key.age')))) throw refuse();
     if (d === realRoot) break;
   }
 }

@@ -41,6 +41,7 @@ const api: TesseraNative = {
     mkdir: (id, p) => invoke('fs:mkdir', id, p),
     rename: (id, a, b) => invoke('fs:rename', id, a, b),
     remove: (id, p) => invoke('fs:remove', id, p),
+    lockRoots: (id, roots) => invoke('fs:lock-roots', id, roots),
     trash: (id, p) => invoke('fs:trash', id, p),
     reveal: (id, p) => invoke('fs:reveal', id, p),
     watchStart: (id) => invoke('fs:watch-start', id),

@@ -518,6 +518,10 @@ function registerIpc(): void {
   });
   handle('fs:mkdir', (e, id: string, p: string) => byKind(id, (vid) => remotes.mkdir(e.sender.id, vid, str(p, 'path')), (root) => ops.mkdir(root, str(p, 'path'))));
   handle('fs:rename', (e, id: string, a: string, b: string) => byKind(id, (vid) => remotes.rename(e.sender.id, vid, str(a, 'from'), str(b, 'to')), (root) => ops.rename(root, str(a, 'from'), str(b, 'to'))));
+  handle('fs:lock-roots', (_e, id: string, roots: unknown) => {
+    if (!Array.isArray(roots) || !roots.every((r) => typeof r === 'string')) throw new Error('EINVAL: lock roots');
+    ops.setPinnedLockRoots(localRoot(id), roots);
+  });
   handle('fs:remove', (e, id: string, p: string) => byKind(id, (vid) => remotes.remove(e.sender.id, vid, str(p, 'path')), (root) => ops.remove(root, str(p, 'path'))));
   handle('fs:trash', async (_e, id: string, p: string) => {
     if (vaultOf(id).remote) throw new Error('ENOTSUP: a remote vault has no system trash; deleted files go to its .trash folder');

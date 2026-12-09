@@ -157,7 +157,10 @@ export class EncryptionService {
     [this.unlockedSet, this.setUnlocked] = createSignal<ReadonlySet<string>>(new Set(), { equals: false });
     const [v, setV] = createSignal(0);
     this.versionSig = v;
-    this.bump = () => setV((n) => n + 1);
+    this.bump = () => {
+      setV((n) => n + 1);
+      this.sendLockRoots();
+    };
     this.prevGuard = vault.guard;
     vault.guard = this.guardFn;
     this.unguardStorage = this.guardStorage();
@@ -165,6 +168,18 @@ export class EncryptionService {
     this.offRename = vault.on('rename', (e, old) => {
       if ([...this.locks.values()].some((l) => isInside(l.root, old))) void this.renameRoot(old, e.path);
     });
+  }
+
+  private sentRoots = '';
+
+  /** The main process refuses symlinked writes into these folders, even after their lock files are deleted. */
+  private sendLockRoots(): void {
+    if (!this.fs.setLockRoots) return;
+    const roots = [...this.locks.values()].filter((l) => l.kind === 'folder').map((l) => l.root).sort();
+    const key = roots.join('\0');
+    if (key === this.sentRoots) return;
+    this.sentRoots = key;
+    this.fs.setLockRoots(roots).catch((err) => console.warn('sending lock roots failed', err));
   }
 
   private readonly guardFn: NonNullable<Vault['guard']> = (op, path, data, from) => this.guard(op, path, data, from);
@@ -315,6 +330,7 @@ export class EncryptionService {
   }
 
   private markUnlocked(id: string, on: boolean): void {
+    this.sendLockRoots();
     if (on) void this.crypto.recipients(id).then((r) => this.recipients.set(id, r), () => this.recipients.delete(id));
     else this.recipients.delete(id);
     const next = new Set(this.unlockedSet());

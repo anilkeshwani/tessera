@@ -104,6 +104,8 @@ export interface TesseraNative {
     mkdir(id: string, path: string): Promise<void>;
     rename(id: string, from: string, to: string): Promise<void>;
     remove(id: string, path: string): Promise<void>;
+    /** Lock roots the main process treats as locked when a symlink leads into them (local vaults). */
+    lockRoots(id: string, roots: string[]): Promise<void>;
     trash(id: string, path: string): Promise<void>;
     reveal(id: string, path: string): Promise<void>;
     watchStart(id: string): Promise<void>;

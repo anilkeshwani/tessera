@@ -55,6 +55,9 @@ abstract class NativeFS implements VaultFS {
   remove(path: string): Promise<void> {
     return this.api.fs.remove(this.vault.id, normalizePath(path));
   }
+  async setLockRoots(roots: string[]): Promise<void> {
+    if (this.kind !== 'remote') await this.api.fs.lockRoots(this.vault.id, roots.map(normalizePath));
+  }
 
   /** Served by the main process through the `vault://` scheme, with range support for audio and video. */
   async resourceUrl(path: string): Promise<string> {
