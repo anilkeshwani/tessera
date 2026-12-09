@@ -6,11 +6,13 @@
 
 Build a hybrid by construct class, in this order:
 
-1. **Links fold their target into a chip.** When the caret enters a Markdown link or a wikilink, the label stays as it is and the hidden part (`](url)`, `[[target|`, `]]`) becomes one small chip after the label. Clicking the chip or pressing a key opens the target for editing, ideally in the visual-mode link popover. This cuts the largest shifts (Markdown link 170.6 px, aliased wikilink 104.8 px, a long URL that rewraps the paragraph) to the chip's width, 16.4 px, and it never rewraps. It is what users of other hide-and-reveal editors ask for most often.
-2. **Short paired marks keep their place at reduced size.** `**`, `*`, `` ` ``, `==` and `~~` stay in the text flow at half size: invisible (or faint, as a setting) at rest and faint when revealed. The reveal moves nothing because the width never changes. The price is a small gap around formatted words at rest (16.4 px around a bold word at 16 px text).
+1. **Links fold their target into a chip.** When the caret enters a Markdown link or a wikilink, the label stays as it is and the hidden part (`](url)`, `[[target|`, `]]`) becomes one small chip after the label. Clicking the chip or pressing a key opens the target for editing, ideally in the visual-mode link popover. This cuts the largest shifts (Markdown link 170.6 px, aliased wikilink 104.8 px, a long URL that rewraps the paragraph) to the chip's width, 16.4 px, and it never rewraps. Link expansion is the most common complaint about shifting that I found in other editors' forums. The prototype has one serious flaw to fix first: Delete at the end of a label silently removes the whole folded `](url)`, and Backspace at the start of an alias removes `[[target|`.
+2. **Short paired marks keep their place at reduced size.** `**`, `*`, `` ` ``, `==` and `~~` stay in the text flow at half size: invisible (or faint, as a setting) at rest and faint when revealed. The reveal moves nothing because the width never changes. The price is a small gap around formatted words at rest (16.4 px around a bold word at 16 px text), and revealed marks are small: `**` and `==` read clearly at half size, `*` and `` ` `` barely, and `__` and `~~` look like a single character.
 3. **Block prefixes hang in the margin, as headings already do**, and block reveals swap in rows of equal height.
 
-Together, items 1 and 2 bring the share of reveals that rewrap a paragraph from 48% to 3% at readable line length, and from 55% to 13% on a phone-width column. Every horizontal shift of paired marks goes to zero, including headings, list items, right-to-left text and every font size tested. I would not build overlay ("floating") marks, line freezing or delayed reveal; the reasons are below. Estimated effort for items 1 to 3 with tests: 6 to 9 working days.
+Together, items 1 and 2 bring the share of reveals that rewrap a paragraph from 48% to 3% at readable line length, and from 55% to 13% on a phone-width column. Every horizontal shift of paired marks goes to zero, including headings, list items, right-to-left text and every font size tested. I would not build overlay ("floating") marks, line freezing or delayed reveal; the reasons are below. Estimated effort for items 1 to 3 with tests: 5 to 8 working days, plus 2 days for table cells, which need their own change.
+
+Narrow plus chip leaves these inline shifts in place: inline HTML tags (61.1 px for `<u>`), footnote references (21.4), autolinks (19.5), inline math (19.1, a rendered widget swapped for source) and escapes (4.6). Autolinks and footnote references can take the chip or narrow treatment; inline HTML and math need the swap-for-source pattern replaced, which I did not prototype.
 
 ## Comparison of mechanisms
 
@@ -23,8 +25,8 @@ Shift numbers are from the spec at 16 px text, 1440 by 900, default theme. "Rewr
 | Dim: marks always faint, full width | `dim` | 0 | unchanged | 23% | Syntax always visible; same layout as reserve | 1 day |
 | Narrow: marks at half size | `narrow`, `dim,narrow` | 0 | unchanged | 26% | Gaps half as wide (16.4 px around bold); faint dots in the `dim,narrow` variant | 1 to 2 days |
 | Float: revealed marks drawn outside the flow | `float` | 0 | 0 | 0% | Marks overlap neighboring text; a link at a visual line start strands its `[` at the end of the previous line; the URL overlay covers the next line | 3 to 5 days, and still awkward |
-| Chip: link targets fold into a chip | `chip` | unchanged | 16.4 px | 32% | Editing a URL takes a click or key; caret skips the folded part | 2 to 3 days with popover |
-| Narrow plus chip (recommended) | `narrow,chip` | 0 | 16.4 px | 3% | Both costs above, each small | 4 to 6 days |
+| Chip: link targets fold into a chip | `chip` | unchanged | 16.4 px | 32% | Editing a URL takes a click or key; caret skips the folded part; expanding shifts as today (195.1 px), but on request; delete keys must not swallow the folded part | 3 to 4 days with popover |
+| Narrow plus chip (recommended) | `narrow,chip` | 0 | 16.4 px | 3% | Both costs above | 4 to 6 days |
 | Hang block prefixes in the margin | (exists for headings) | n/a | n/a | n/a | Marks can be cut off in narrow panes | 1 to 2 days |
 | Delay or animate the reveal | not built | unchanged | unchanged | unchanged | Same shift, later; adds lag to typing | |
 | Line freeze | not built | unchanged | unchanged | lower | Needs manual line layout; CodeMirror has no hook for it | weeks |
@@ -32,7 +34,7 @@ Shift numbers are from the spec at 16 px text, 1440 by 900, default theme. "Rewr
 
 ## The problem, measured
 
-The spec records, for each construct, the position of a marker word later on the same line and of a word on the following line, before and after the caret enters. All coordinates are relative to the editor's content element, so scrolling cannot read as shift, and each value is checked against a DOM range rectangle as well as `coordsAtPos`.
+The spec records, for each construct, the position of a marker word later on the same line and of a word on the following line, before and after the caret enters. All coordinates are relative to the editor's content element, so scrolling cannot read as shift. In the construct matrix, each marker position is also read from a DOM range rectangle as a cross-check on `coordsAtPos`; the two agreed everywhere except the callout, where the marker sits inside a widget.
 
 ### Shift per construct
 
@@ -70,11 +72,11 @@ The spec records, for each construct, the position of a marker word later on the
 | Fenced code block | n/a | 28.0 |
 | Setext heading | 0 | 20.4 |
 | Block math | n/a | 12.9 |
-| Callout | -511.3 | -22.8 |
+| Callout | n/a (inside a widget) | -22.8 |
 | Image | -182.4 | 55.2 (the line grows 189.6) |
 | Horizontal rule | n/a | 0 |
 
-`docs/LIVE_PREVIEW_STABILITY.md` says no construct shifts text vertically. That holds for the twelve inline constructs it measures and is false for blocks: revealing a fenced code block pushes what follows down 28 px, a setext heading 20.4 px, block math 12.9 px. Callouts and images swap a rendered widget for source and move everything.
+`docs/LIVE_PREVIEW_STABILITY.md` says no construct shifts text vertically. That holds for the twelve inline constructs it measures and is false for blocks: revealing a fenced code block pushes what follows down 28 px, because hidden fence lines shrink to `--space-3` and grow back to full code lines; a setext heading pushes it 20.4 px and block math 12.9 px. Callouts and images swap a rendered widget for source and move everything.
 
 ### Fonts and sizes
 
@@ -125,27 +127,27 @@ Visual mode, run through the same matrix, measured 0 for every construct, entry 
 
 ## How other editors handle it
 
-From public behavior, documentation and forum threads. Where a claim comes from memory, it says so.
+From public behavior, documentation and forum threads, gathered by a research pass that read some pages in full and saw others only as search-result snippets. "Snippet" marks a source seen only that way; "from memory" marks a claim with no source found.
 
 | Editor | What it does | What the user pays | Source |
 | --- | --- | --- | --- |
 | Obsidian live preview | Hides syntax, reveals the construct at the caret; also reveals links during a selection | Long URLs expand and rewrap; users report hesitating to add links, cursor jumps and punctuation wrapping alone after hidden markup | [link expansion](https://forum.obsidian.md/t/live-preview-inhibit-disable-automatic-link-address-expansion/85279), [lines shift](https://forum.obsidian.md/t/to-hide-markdown-syntax-in-live-preview-so-it-doesn-t-show-formatting-markers/109155), [punctuation wraps](https://forum.obsidian.md/t/live-preview-punctuation-marks-parenthesis-and-spaces-after-words-that-are-bold-highlighted-math-or-after-links-gets-pushed-to-next-line/33544) |
 | Typora | Expands a span to source when the caret enters | Same class of shift; no first-party write-up found | from memory |
-| Bear 2 | "Markdown hiding" option hides markers outside the caret or selection; no always-show mode | Shift not documented; users report missing `#` reveals | [changelog](https://community.bear.app/t/bear-2-beta-changelog-apr-21-2023/10127) |
+| Bear 2 | "Markdown hiding" option hides markers outside the caret or selection; no always-show mode | Shift not documented; users report missing `#` reveals | [changelog](https://community.bear.app/t/bear-2-beta-changelog-apr-21-2023/10127) (snippet) |
 | iA Writer | Never hides; Markdown is dimmed | No shift; syntax always visible. iA names reflow from show-near-cursor as the reason | [iA essay](https://ia.net/topics/markdown-and-the-slow-fade-of-the-formatting-fetish) |
-| Ulysses | Markup stays visible, styled by theme; links edit in a popover | No shift; visual clutter | [Ulysses help](https://help.ulysses.app/editor/markup) |
-| Notion, Craft | Rich text with Markdown input shortcuts; links edit in a popover | No shift; syntax is gone after typing | [Notion shortcuts](https://www.notion.com/help/keyboard-shortcuts); popover detail from memory |
-| Zettlr | Setting to show syntax when the caret is inside or adjacent | Shift as in Obsidian | [Zettlr forum](https://forum.zettlr.com/d/175-show-markdown-syntax-setting-doesnt-work) |
-| Logseq | Whole block switches to raw text while edited | Block-level jump; users report jitter | [Logseq forum](https://discuss.logseq.com/t/about-the-text-jitter-problem-when-editing-label-content/2120) |
-| HedgeDoc | Source editor with a separate preview pane | No shift; no inline rendering | [feature page](https://pad.stuve.uni-ulm.de/s/features) |
-| Milkdown, Lexical | ProseMirror or Lexical rich text with input rules; Milkdown edits links in a tooltip | No shift; no syntax editing | [Lexical shortcuts](https://lexical.dev/docs/api/modules/lexical_react_LexicalMarkdownShortcutPlugin) |
+| Ulysses | Markup stays visible, styled by theme; links edit in a popover | No shift; visual clutter | [Ulysses help](https://help.ulysses.app/editor/markup) (snippet) |
+| Notion, Craft | Rich text with Markdown input shortcuts; links edit in a popover | No shift; syntax is gone after typing | [Notion shortcuts](https://www.notion.com/help/keyboard-shortcuts); Craft and the popover detail from memory |
+| Zettlr | Setting to show syntax when the caret is inside or adjacent | Shift as in Obsidian, by description; the cited thread reports the setting not working | [Zettlr forum](https://forum.zettlr.com/d/175-show-markdown-syntax-setting-doesnt-work) |
+| Logseq | Whole block switches to raw text while edited | Block-level jump; users report jitter | [Logseq forum](https://discuss.logseq.com/t/about-the-text-jitter-problem-when-editing-label-content/2120) (snippet) |
+| HedgeDoc | Source editor with a separate preview pane | No shift; no inline rendering (inferred) | [feature page](https://pad.stuve.uni-ulm.de/s/features) (snippet) |
+| Milkdown, Lexical | ProseMirror or Lexical rich text with input rules; Milkdown edits links in a tooltip | No shift; no syntax editing | [Lexical shortcuts](https://lexical.dev/docs/api/modules/lexical_react_LexicalMarkdownShortcutPlugin); Milkdown tooltip from a snippet |
 | SilverBullet | Reveal at caret, plus Alt-click reveal and a toggle for raw view | Shift, with an escape hatch | [SilverBullet](https://silverbullet.md/Live%20Preview) |
 | VS Code inline-preview extensions | Hide syntax with decorations; `markless` reveals near the cursor and has a show-all toggle | Shift near the cursor | [markless](https://github.com/MartinMarwad/markless) |
 | Obsidian plugin "Link Hover Reveal" | Links stay collapsed; raw source only when the caret is strictly inside; hover popup edits the URL | Its stated purpose is avoiding jumps when arrowing through links | [plugin page](https://community.obsidian.md/plugins/link-hover-reveal) |
 
 The CodeMirror forum discusses hiding syntax in terms of cursor motion (`atomicRanges`, keeping the caret out of replaced ranges) and does not treat layout shift ([hide markdown syntax](https://discuss.codemirror.net/t/hide-markdown-syntax/7602), [replace and cursor motion](https://discuss.codemirror.net/t/decorations-replace-and-cursor-motion/9330)). One thread reports a stuck cursor when hiding with transparent text and negative margins, fixed by `drawSelection` ([thread](https://discuss.codemirror.net/t/regarding-the-issue-of-cursor-misalignment-when-using-decoration-mark-to-hide-symbols/9354)); Tessera already draws its own selection.
 
-Across editors there are four answers: reveal and accept the shift (Obsidian, Typora, Zettlr), never hide (iA Writer, Ulysses), never show (Notion, Milkdown, Tessera's visual mode), and collapse links with a popover editor (Ulysses, Milkdown, the Link Hover Reveal plugin). The users asking for change mostly ask about links. I found no editor that keeps reveal-at-caret and removes the shift for paired marks; the reduced-size marks proposed here are, as far as I can tell, new.
+Across editors there are four answers: reveal and accept the shift (Obsidian, Typora, Zettlr), never hide (iA Writer, Ulysses), never show (Notion, Milkdown, Tessera's visual mode), and collapse links with a popover editor (Ulysses, Milkdown, the Link Hover Reveal plugin). Of the change requests found, most concern links. The survey found no editor that keeps reveal-at-caret and removes the shift for paired marks, but it was not exhaustive.
 
 ## Candidate mechanisms
 
@@ -170,7 +172,7 @@ Reserve, with the marks set at `font-size: 0.5em`. Revealed marks keep the same 
 
 - Shift: 0 for paired marks. Rest cost halves: 16.4 px around bold instead of 29.8 px, 7.8 px around italic.
 - With `dim,narrow` the marks at rest are small faint dots (`dim+narrow-rest.png`), which reads as deliberate typography. With `narrow` alone the gap is empty (`narrow-rest.png`).
-- Revealed marks at half size are still legible as `**` (`narrow-bold.png`), but small; at 12 px text they are 6 px tall. A smaller size (0.35em) would shrink the gap further and make revealed marks hard to read; 0.5em is the compromise I would test with users.
+- Revealed marks at half size are small (`narrow-marks-2x.png`, at 2x): `**` and `==` read clearly, `*` and `` ` `` barely, and `__` and `~~` look like one underscore and one dash. At 12 px text they are 6 px tall. Drawing them larger with a transform keeps the layout but makes them collide with the neighboring letters (`bigreveal`). A compromise is to reveal at 0.65em over a 0.5em rest size, which brings back a 2 to 4 px shift per construct; not measured. A smaller size (0.35em) would shrink the gap further and make revealed marks hard to read; 0.5em is the compromise I would test with users.
 - Letter-spacing and condensed fonts do not help much: `**` is two narrow glyphs whose width is mostly side bearing, and font-stretch needs a variable font with a width axis, which the default text font does not have.
 
 ### Out-of-flow marks (measured: `float`)
@@ -179,7 +181,7 @@ Revealed marks get `position: absolute` with no offsets, so they keep their stat
 
 - Shift: 0 for everything it covers, including links, and 0% rewrap.
 - What the user sees is the problem (`float-bold.png`, `float-link.png`). Raised `**` sit over the previous line's descenders. When a link starts a visual line, its `[` is stranded at the end of the line above, because that is where its static position falls. The URL overlay covers the start of the following line. Marks at a line start hang into the margin (9 px left of the text column in the spec).
-- Editing: the caret is drawn inside the floating spans, so moving through `**` shows the caret jump up and back. Arrow down from a link label lands on the next line as expected, and a click on text near the overlay landed correctly in the spec, but only because the overlay did not cover the clicked word; clicks on covered text hit the overlay. In RTL text the fixed left-pointing transform puts opening marks on the wrong side (layout measured, placement not checked by eye).
+- Editing, as measured: arrow down from a link label lands on the next line, and a click on the following line landed correctly, but the overlay did not cover the clicked word, so the spec proves little. Expected and not observed: the caret is drawn inside the floating spans, so moving through `**` should show it jump up and back, and clicks on text under the URL overlay hit the overlay. In RTL text the fixed left-pointing transform puts opening marks on the wrong side (layout measured, placement not checked by eye).
 - Verdict: it trades movement for overlap. The heading hang works because the left margin is empty; nowhere inside a paragraph is.
 
 ### Link chip (measured: `chip`)
@@ -189,6 +191,8 @@ When the caret enters a Markdown link, the `[` is hidden and `](url)` is replace
 - Shift: 16.4 px for every link, whatever the URL length (12.4 px at 12 px text, 24.1 px at 24 px). No rewraps from long URLs.
 - Arrow keys cross a link in 11 presses instead of 37. A drag across a link ends 1 character off instead of 26.
 - Typing a link: the URL stays visible while being typed and folds into the chip on the closing `)` (a 148.5 px jump), the same moment visual mode collapses it.
+- Measured on expand: Alt+Enter and a click on the chip both show the source; the click puts the caret in the URL. Expanding shifts the line as today (195.1 px for the Markdown link, 88.5 px for the aliased wikilink), but only on request.
+- Measured breakage: CodeMirror's delete commands treat an atomic range as one unit. Delete at the end of a label removed the whole `](https://example.com/page)`, leaving `[label`; Backspace at the start of an alias removed `[[Other note|`, leaving `alias]]`. Shipped behavior removes one character in both cases. The real feature needs a delete handler: either step into the folded part (expand it and delete one character) or remove the link syntax as a whole and keep the label, in one undo step.
 - Cost: changing a URL needs an explicit action. That is the trade users ask for, but it must be discoverable: the chip needs a hover state and a keyboard command named in the command palette. The visual-mode popover (`src/editor/visual/popover.ts`) already edits link text and target with suggestions; reusing it is the main work.
 - Search: a match inside a folded URL is invisible until expanded. Find should expand the link holding the current match.
 
@@ -196,7 +200,7 @@ When the caret enters a Markdown link, the `[` is hidden and `](url)` is replace
 
 Headings already hang their `#` marks in the left padding. The same applies to quote markers (14.0 px), headings inside lists and quotes (14.8 and 26.1 px) and the `>` reveal under bold in a quote. Lists are already stable (bullet -2.8 px, checkbox 4.0 px), because their hanging indent is measured per line.
 
-Block reveals need equal-height swaps. The fenced code header widget is 28 px taller than a fence line, a hidden setext underline is set to `line-height: 0.6` and block math renders 12.9 px shorter than its source. Making the rendered header exactly one line high and keeping the setext underline line at full height removes those jumps for code and setext headings. Callouts and images cannot swap in place; there the better answer is visual mode's pattern, an edit control or a source popover.
+Block reveals need equal-height swaps. Hidden fence lines shrink to `--space-3` (the reading view's padding) and the revealed fences are full code lines, so the block grows 28 px; a hidden setext underline is set to `line-height: 0.6`; block math renders 12.9 px shorter than its source. Keeping hidden fence lines and the setext underline at full line height removes those jumps, at the cost of a taller code block at rest (the language label has room in the fence line). Callouts and images cannot swap in place; there the better answer is visual mode's pattern, an edit control or a source popover.
 
 ### Compensate width (not built)
 
@@ -241,9 +245,70 @@ Shift and reflow per prototype, from the same spec. Paired marks are bold, itali
 | Hebrew bold, first word dx | 29.8 | 0 | 0 | 0 | 29.8 | 0 | |
 | Table cell, row below dy | 76.8 | 76.8 | 76.8 | 76.8 | 76.8 | 76.8 | |
 
+### Shift per construct and prototype
+
+Horizontal shift of the marker word in px; "next" is the vertical push on the following line where it is not zero. Reserve and dim give the same numbers as narrow.
+
+| Construct | Shipped | Narrow | Float | Chip | Narrow plus chip | Visual mode |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bold | 29.8 | 0 | 0 | 29.8 | 0 | 0 |
+| Italic | 14.1 | 0 | 0 | 14.1 | 0 | 0 |
+| Bold italic | 43.4 | 0 | 0 | 43.4 | 0 | 0 |
+| Bold as `__bold__` | 37.7 | 0 | 0 | 37.7 | 0 | 0 |
+| Inline code | 15.4 | 0 | 0 | 15.4 | 0 | 0 |
+| Highlight | 39.1 | 0 | 0 | 39.1 | 0 | 0 |
+| Strikethrough | 39.1 | 0 | 0 | 39.1 | 0 | 0 |
+| Inline html u | 61.1 | 61.1 | 61.1 | 61.1 | 61.1 | 0 |
+| Inline html span | 0 | 0 | 0 | 0 | 0 | 0 |
+| Escape | 4.6 | 4.6 | 4.6 | 4.6 | 4.6 | 0 |
+| Wikilink | 23.2 | 23.2 | 0 | 16.4 | 16.4 | 0 |
+| Wikilink with alias | 104.8 | 104.8 | 0 | 16.4 | 16.4 | 0 |
+| Wikilink heading | 14.8 | 14.8 | -8.4 | 8 | 8 | 0 |
+| Markdown link | 170.6 | 170.6 | 0 | 16.4 | 16.4 | 0 |
+| Long markdown link | -84.2 (next 25.6) | -84.2 (next 25.6) | 0 | 16.4 | 16.4 | 0 |
+| Autolink | 19.5 | 19.5 | 19.5 | 19.5 | 19.5 | 0 |
+| Footnote reference | 21.4 | 21.4 | 21.4 | 21.4 | 21.4 | 0 |
+| Inline math | 19.1 | 19.1 | 19.1 | 19.1 | 19.1 | 0 |
+| Tag | 0 | 0 | 0 | 0 | 0 | 0 |
+| Heading | 0 | 0 | 0 | 0 | 0 | 0 |
+| Level 6 heading | 0 | 0 | 0 | 0 | 0 | 0 |
+| Bold in heading | 21.3 | 0 | 0 | 21.3 | 0 | 0 |
+| Bold in list item | 29.8 | 0 | 0 | 29.8 | 0 | 0 |
+| Bold in nested list item | 29.8 | 0 | 0 | 29.8 | 0 | 0 |
+| Bold in quote | 43.7 | 14 | 14 | 43.7 | 14 | 0 |
+| Bullet marker | -2.8 | -2.8 | -2.8 | -2.8 | -2.8 | 0 |
+| Task marker | 4 | 4 | 4 | 4 | 4 | 0 |
+| Quote marker | 14 | 14 | 14 | 14 | 14 | 0 |
+| Heading in list | 14.8 | 14.8 | 14.8 | 14.8 | 14.8 | 0 |
+| Heading in quote | 26.1 | 26.1 | 26.1 | 26.1 | 26.1 | 0 |
+| Fenced code | n/a (next 28) | n/a (next 28) | n/a (next 28) | n/a (next 28) | n/a (next 28) | n/a |
+| Horizontal rule | n/a | n/a | n/a | n/a | n/a | n/a |
+| Setext heading | 0 (next 20.4) | 0 (next 20.4) | 0 (next 20.4) | 0 (next 20.4) | 0 (next 20.4) | 0 |
+| Block math | n/a (next 12.9) | n/a (next 12.9) | n/a (next 12.9) | n/a (next 12.9) | n/a (next 12.9) | n/a |
+| Callout | n/a (next -22.8) | n/a (next -22.8) | n/a (next -22.8) | n/a (next -22.8) | n/a (next -22.8) | n/a |
+| Image | -182.4 (next 55.2) | -182.4 (next 55.2) | -182.4 (next 55.2) | -182.4 (next 55.2) | -182.4 (next 55.2) | 0 |
+
+### Editing concerns per mechanism
+
+M is measured in the spec, R is reasoned from how the mechanism works, U is unverified.
+
+| Concern | Narrow (and reserve, dim) | Float | Chip | Block hang and equal-height swaps |
+| --- | --- | --- | --- | --- |
+| Caret by arrow keys | M: same presses as shipped (12 across bold), no dead presses | M: same presses; R: caret drawn up in raised marks | M: 11 presses across a link instead of 37 | R: as headings today |
+| Click and drag selection | M: click and drag land exactly | M: exact in the spec | M: drag 1 character off across a link | R: unchanged |
+| Typing past a closing mark | M: no caret jump | M: 2 to 7 px jumps | M: 148.5 px jump on the closing `)` as the URL folds | n/a |
+| Copy and undo | R: document text unchanged, copy gives source | R: same | M: Delete and Backspace swallow the folded part; R: undo restores it | R: unchanged |
+| IME | M (CDP only): correct | M (CDP only): correct | M (CDP only): correct | U |
+| Find highlights | R: matches inside invisible marks highlight a gap | R: highlights on raised marks | R: matches in a folded URL are hidden until expanded | R: unchanged |
+| Spell check | R: marks are punctuation; U | R: same | R: URL leaves the DOM while folded | R: unchanged |
+| Screen readers | U: transparent marks are in the DOM and may be read | U | R: chip has an aria-label | U |
+| Right-to-left text | M: 0 shift in Hebrew and Arabic | M: 0 shift; R: marks drawn on the wrong side | M: 16.4 px | U |
+| Mobile and touch | U: half-size marks are small | U: overlays on small screens | U: chip is a small tap target | U: marks cut off in narrow panes |
+| Long notes | R: decorations cover the viewport only, as today; one mark decoration replaces each hidden range | R: same as narrow | R: widgets only for revealed links | R: unchanged |
+
 IME composition through Chromium's composition API (`Input.imeSetComposition`) inserted the composed text correctly inside bold and inside a link label in the shipped build and in the narrow, float and chip prototypes; no reveal flipped during composition. This is not a test with a real OS input method.
 
-Breakage seen: in the float prototype the caret moves up and down through raised marks and the `[` of a line-initial link strands at the previous line end. In the chip prototype the first version used the same class name for the editor flag and the widget, so every click was taken for a chip click; renaming fixed it, but the real feature needs a click test on each construct class. No breakage of caret movement or selection was seen in reserve, dim or narrow.
+Breakage seen: in the float prototype the `[` of a link at a visual line start strands at the previous line end. In the chip prototype, Delete and Backspace next to the folded part remove all of it (above), and the first version used the same class name for the editor flag and the widget, so every click was taken for a chip click; renaming fixed it, but the real feature needs a click test on each construct class. No breakage of caret movement or selection was seen in reserve, dim or narrow.
 
 ### Screenshots
 
@@ -261,6 +326,9 @@ Each image is one paragraph at 16 px with readable line length: at rest, with th
 | Narrow, caret in bold | ![](stable_live_preview/narrow-bold.png) |
 | Narrow plus chip, caret in link | ![](stable_live_preview/narrow+chip-link.png) |
 | Chip, caret in link | ![](stable_live_preview/chip-link.png) |
+| Narrow, six marks revealed at once, at 2x | ![](stable_live_preview/narrow-marks-2x.png) |
+| Shipped, the same six revealed, at 2x | ![](stable_live_preview/current-marks-2x.png) |
+| Narrow with revealed marks scaled up by a transform (`bigreveal`): they collide with neighbors | ![](stable_live_preview/narrow+bigreveal-marks-2x.png) |
 | Float, caret in bold | ![](stable_live_preview/float-bold.png) |
 | Float, caret in link: stranded `[` and URL overlay | ![](stable_live_preview/float-link.png) |
 
@@ -268,7 +336,7 @@ Each image is one paragraph at 16 px with readable line length: at rest, with th
 
 ### Build first
 
-1. **Link chip with the popover** (2 to 3 days). It removes the largest shifts and most of the reflow, it matches what users of other editors request, and Tessera already has the popover. Keyboard: Cmd+K on a link opens the popover, as in visual mode; Right Arrow at the label end steps over the chip. The chip needs a visible focus and hover state in all four skins.
+1. **Link chip with the popover** (3 to 4 days, including a delete handler that never removes a folded part silently). It removes the largest shifts and most of the reflow, it matches what users of other editors request, and Tessera already has the popover. Keyboard: Cmd+K on a link opens the popover, as in visual mode; Right Arrow at the label end steps over the chip. The chip needs a visible focus and hover state in all four skins.
 2. **Narrow paired marks** (1 to 2 days), with a setting for the rest state: hidden gap (default) or faint dots. This is the item where the owner should look at `narrow-rest.png` and `dim+narrow-rest.png` and decide whether the gap is acceptable; if it is not, the honest fallback is shipped behavior for paired marks, since their shift is small (14 to 43 px) and never rewraps more than a word or two once links are folded.
 3. **Hang quote markers and headings in lists and quotes; equal-height block swaps** for fenced code and setext headings (1 to 2 days).
 4. **Table cells** (2 days, separate): run the live-preview inline extension with the same mechanisms inside the cell editor instead of raw source, so entering a cell stops growing the row.
@@ -314,4 +382,4 @@ SLP_MODE=visual SLP_OUT=shift.jsonl TESSERA_DIST=$PWD/dist-slp npx playwright te
 SLP_SHOTS=docs/spikes/stable_live_preview SLP_PROTO=float TESSERA_DIST=$PWD/dist-slp npx playwright test --project=desktop tests/e2e/editor_live_preview_shift_matrix.spec.ts -g "G\."
 ```
 
-In the app, open `/?lpProto=narrow,chip` (or `reserve`, `dim`, `dim,narrow`, `float`, `chip`) in a web build. The flag is read once at startup. Adding the prototypes grows the web entry chunk by 4 gzip bytes (113,442 to 113,446); the editor code itself loads lazily.
+In the app, open `/?lpProto=narrow,chip` (or `reserve`, `dim`, `dim,narrow`, `narrow,bigreveal`, `float`, `chip`) in a web build. The flag is read once at startup. Adding the prototypes grows the web entry chunk by 4 gzip bytes (113,442 to 113,446); the editor code itself loads lazily.
