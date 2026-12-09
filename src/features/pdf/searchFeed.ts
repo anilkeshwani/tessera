@@ -1,5 +1,6 @@
 import { createStore, del, get, set, type UseStore } from 'idb-keyval';
 import type { App } from '@/core/app';
+import { feedIndexedText } from '@/core/metadata';
 import type { VaultEntry } from '@/core/vault';
 import { buildPageText } from './anchor';
 import { newWorker, openPdf } from './engine';
@@ -99,8 +100,6 @@ function idbStore(name: string): FeedStore {
   return { get: (k) => get(k, s), set: (k, v) => set(k, v, s), del: (k) => del(k, s) };
 }
 
-type Listener = (items: { path: string; text: string }[]) => void;
-
 export interface FeedOptions {
   store?: FeedStore;
   extract?: (bytes: Uint8Array) => Promise<{ text: string; pages: number; truncated: boolean }>;
@@ -108,7 +107,7 @@ export interface FeedOptions {
 }
 
 /**
- * Feeds PDF text into the vault search index through the metadata cache's indexed-text channel,
+ * Feeds PDF text into the vault search index through `feedIndexedText`,
  * the same path note text takes, so ranking and the query engine are untouched. Text is cached by
  * content hash; unchanged files are not read again. The cache keeps the most recently used texts,
  * tracked in one small `lru` record so pruning never loads the texts themselves.
@@ -149,14 +148,8 @@ export class PdfSearchFeed {
     this.enqueueAll();
   }
 
-  private listeners(): Set<Listener> | null {
-    // MetadataCache exposes `subscribeIndexedText` to listen to this channel but no way to add
-    // to it; the cache keeps its listeners in this public field, which the search engine joins.
-    return (this.app.metadata as unknown as { textListeners?: Set<Listener> }).textListeners ?? null;
-  }
-
   private emit(path: string, text: string): void {
-    for (const fn of this.listeners() ?? []) fn([{ path, text }]);
+    feedIndexedText(this.app.metadata, [{ path, text }]);
   }
 
   enqueueAll(): void {

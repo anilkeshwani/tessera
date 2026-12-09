@@ -57,6 +57,23 @@ export function subscribeIndexedText(cache: MetadataCache, fn: TextListener): ((
 }
 
 /**
+ * Adds text from outside the Markdown pass, such as PDF text, to every indexed-text subscriber
+ * (the search index). An empty `text` removes the path's text. Does nothing for a cache not
+ * created by `createMetadataCache`.
+ */
+export function feedIndexedText(cache: MetadataCache, items: IndexedText[]): void {
+  const set = textListeners.get(cache);
+  if (!set || !items.length) return;
+  for (const fn of set) {
+    try {
+      fn(items);
+    } catch (err) {
+      console.error('indexed text listener threw', err);
+    }
+  }
+}
+
+/**
  * Resolves after the initial index is ready and the persist flush it started has finished, which is
  * when indexing stops allocating. Resolves at once for caches not made by `createMetadataCache`.
  */

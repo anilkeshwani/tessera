@@ -9,6 +9,10 @@ vi.mock('pdfjs-dist', () => ({
   getDocument: () => ({ promise: Promise.resolve({ numPages: 1 }) }),
 }));
 
+// The feed hands text to the search index through `feedIndexedText`; record what it sends.
+const fed = vi.hoisted(() => [] as { path: string; text: string }[]);
+vi.mock('@/core/metadata', () => ({ feedIndexedText: (_cache: unknown, items: { path: string; text: string }[]) => fed.push(...items) }));
+
 import { escapePdfText } from '@/features/pdf/escape';
 import { capScale, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from '@/features/pdf/reader';
 import { generatedLines, isSidecarText, parseSidecar, serializeSidecar, upsertAnnotation, type PdfAnnotation } from '@/features/pdf/sidecar';
@@ -190,9 +194,8 @@ describe('search feed cache', () => {
 
   function feedApp(files: { path: string; bytes: Uint8Array; mtime: number }[]) {
     const handlers: Record<string, ((...a: unknown[]) => void)[]> = {};
-    const listeners = new Set<(items: { path: string; text: string }[]) => void>();
-    const emitted: { path: string; text: string }[] = [];
-    listeners.add((items) => emitted.push(...items));
+    fed.length = 0;
+    const emitted = fed;
     const entry = (f: (typeof files)[number]) => ({ path: f.path, isFolder: false, stat: { mtime: f.mtime, ctime: 0, size: f.bytes.length } });
     const reads: string[] = [];
     const app = {
@@ -212,7 +215,7 @@ describe('search feed cache', () => {
           return () => {};
         },
       },
-      metadata: { textListeners: listeners },
+      metadata: {},
     } as never;
     const fire = (ev: string, ...a: unknown[]) => handlers[ev]?.forEach((h) => h(...a));
     return { app, emitted, reads, fire };
@@ -229,6 +232,7 @@ describe('search feed cache', () => {
     const env = feedApp(files);
     let feed = new PdfSearchFeed(env.app, { store, maxCached: 2, extract: async (b) => ({ text: new TextDecoder().decode(b), pages: 1, truncated: false }) });
     await feed.idle;
+    expect(env.emitted.map((e) => e.text).sort()).toEqual(['A', 'B']);
     feed.dispose();
     // A later session uses a.pdf again, then a third file arrives.
     await new Promise((r) => setTimeout(r, 5));
