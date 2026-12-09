@@ -1,7 +1,7 @@
 import { ENGINE_CATALOG } from './catalog';
 import { createNativeEngine } from './native';
 import { createTestEngine } from './testEngine';
-import type { Engine, EngineEntry, EngineInfo, LoadProgress } from './types';
+import { SupersededError, type Engine, type EngineEntry, type EngineInfo, type LoadProgress } from './types';
 import { createSystemEngine, hasWebSpeech } from './webSpeech';
 
 /** Turns on the hidden test engine. Set by automated tests only. */
@@ -54,6 +54,8 @@ export class EngineSlot {
   private current: { id: string; engine: Engine } | null = null;
   private pending: Promise<Engine> | null = null;
   private pendingId: string | null = null;
+  /** Counts acquires, so a load that a later choice replaced never becomes the current engine. */
+  private gen = 0;
 
   get loadedId(): string | null {
     return this.current?.id ?? null;
@@ -64,18 +66,22 @@ export class EngineSlot {
     if (this.pending && this.pendingId === id) return this.pending;
     const entry = engineEntries().find((e) => e.info.id === id);
     if (!entry || !entry.available()) throw new Error(`The engine "${id}" is not available here.`);
-    this.pendingId = id;
-    this.pending = (async () => {
+    const gen = ++this.gen;
+    const pending = (async () => {
       await this.release();
+      if (gen !== this.gen) throw new SupersededError();
       const engine = await entry.create();
       await engine.load(onProgress);
+      if (gen !== this.gen) throw new SupersededError();
       this.current = { id, engine };
       return engine;
     })();
+    this.pendingId = id;
+    this.pending = pending;
     try {
-      return await this.pending;
+      return await pending;
     } finally {
-      if (this.pendingId === id) {
+      if (this.pending === pending) {
         this.pending = null;
         this.pendingId = null;
       }

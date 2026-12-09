@@ -244,11 +244,13 @@ export class ReadAloudController {
       engine = await this.slot.acquire(id, (p) => this.set.loadMessage(p.message ?? null));
     } catch (err) {
       if (gen !== this.startGen) return;
+      // Another load (settings preloading a newer choice) replaced this one: start with the engine now chosen.
+      if ((err as Error).name === 'SupersededError') return this.begin(unit, gen);
       this.stop();
       this.app.ui.notice(`Could not start ${infoOf(id)?.name ?? id}: ${(err as Error).message}`, { kind: 'error' });
       return;
     } finally {
-      this.set.loadMessage(null);
+      if (gen === this.startGen) this.set.loadMessage(null);
     }
     if (gen !== this.startGen) return;
     this.engine = engine;
@@ -369,10 +371,12 @@ export class ReadAloudController {
     this.set.engineId(id);
     if (!this.active()) return;
     const at = Math.max(0, this.index());
+    // A newer choice wins: the load of the engine left behind ends without a notice.
+    const gen = ++this.startGen;
     this.measureCps();
     this.session?.stop();
     this.session = null;
-    await this.begin(at);
+    await this.begin(at, gen);
   }
 
   setVoice(id: string): void {

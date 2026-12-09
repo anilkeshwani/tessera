@@ -1,5 +1,5 @@
 import type { NativeReadAloud, NativeReadAloudEvent } from '@/platform/tesseraNative';
-import type { EngineInfo, PcmEngine, SynthEvent, SynthRequest, VoiceInfo } from './types';
+import { SupersededError, type EngineInfo, type PcmEngine, type SynthEvent, type SynthRequest, type VoiceInfo } from './types';
 
 let seq = 0;
 
@@ -15,10 +15,11 @@ export function createNativeEngine(info: EngineInfo, native: NativeReadAloud): P
     info,
     async load() {
       const r = await native.load(info.id, voice);
+      if (r.superseded) throw new SupersededError();
       if (r.voices.length) voices = r.voices;
     },
     async unload() {
-      await native.unload();
+      await native.unload(info.id);
     },
     async voices() {
       return voices;

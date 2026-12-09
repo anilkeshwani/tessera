@@ -160,3 +160,11 @@ export interface EngineEntry {
   available(): boolean;
   create(): Promise<Engine>;
 }
+
+/** A load that a later engine choice replaced before it finished. Callers drop it without a notice. */
+export class SupersededError extends Error {
+  override name = 'SupersededError';
+  constructor() {
+    super('A later engine choice replaced this load');
+  }
+}

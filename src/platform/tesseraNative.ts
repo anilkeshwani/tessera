@@ -220,9 +220,13 @@ export interface NativeReadAloud {
   /** The bytes of one downloaded, checksum-verified file of the engine, by its declared name. */
   modelFile(engineId: string, name: string): Promise<ArrayBuffer>;
   onProgress(cb: (p: NativeReadAloudProgress) => void): () => void;
-  /** Starts the engine, stopping any other one first. `voice` lets a helper warm up with the voice that will read. */
-  load(engineId: string, voice?: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[] }>;
-  unload(): Promise<void>;
+  /**
+   * Starts the engine, stopping any other one first. `voice` lets a helper warm up with the voice that
+   * will read. Resolves `{ superseded: true }` when a later load replaced this one before it finished.
+   */
+  load(engineId: string, voice?: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[]; superseded?: undefined } | { superseded: true }>;
+  /** Stops the engine, or with `engineId` only when that engine is the one running. */
+  unload(engineId?: string): Promise<void>;
   /** Starts a request; its events arrive through `onEvent` under `requestId`. */
   synthesize(requestId: string, engineId: string, text: string, voice: string, context?: { before?: string; after?: string }, attempt?: number): Promise<void>;
   /** The voice lab trial folder and which of its engines can run (desktop only). */
