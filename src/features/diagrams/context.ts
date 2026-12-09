@@ -17,4 +17,5 @@ export interface DiagramUiHandle {
   toggleMinimap(open?: boolean): void;
   toggleInspector(open?: boolean): void;
   openExport(): void;
+  openMermaid(): void;
 }

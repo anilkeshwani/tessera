@@ -49,6 +49,7 @@ const ACTS: Record<string, Act> = {
   'toggle-minimap': (_s, ui) => ui?.toggleMinimap(),
   'toggle-style-panel': (_s, ui) => ui?.toggleInspector(),
   export: (_s, ui) => ui?.openExport(),
+  'copy-as-mermaid': (_s, ui) => ui?.openMermaid(),
   'edit-source': action('editDiagram'),
 };
 

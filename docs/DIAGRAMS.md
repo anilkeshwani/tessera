@@ -88,6 +88,20 @@ A diff of one `.drawio` or `.dio` file opens as two read-only canvases with the 
 
 Not built: the summary line in multi-file diffs ("Diagram: 2 added, 1 removed") and the moved-shape line from old to new center. A renamed file is read from its new path on both sides.
 
+## Copy as Mermaid
+
+"Diagram: copy as mermaid" (also in the editor's more menu) writes the selection, or the current page when nothing is selected, as a Mermaid flowchart. The dialog shows the text beside a report and copies it as a fenced code block or as plain source. The `.drawio` file stays the source of truth; nothing is written to it.
+
+- The frame classifies cells with the engine's own predicates and resolved styles (`frame/mermaidInput.ts`): layers, containers and swimlanes, tables, edges, edge labels, parts of composite shapes and nodes. `mermaid/export.ts` writes the text and is unit tested.
+- Node shapes map to eight Mermaid forms (rectangle, rounded, circle, stadium, rhombus, hexagon, cylinder, parallelogram). Edges keep their arrowheads and, where Mermaid has a matching operator, their dashed or thick stroke. Containers become nested subgraphs and every edge is written after the last `end`.
+- Ids are `n_` or `g_` plus a slug of the label, unique in model order, so they never collide with Mermaid's reserved words.
+- The report lists what was simplified (formatting, approximated shapes, reversed arrows, folded tables, collapsed groups, joined labels) and what was left out (hidden layers, invisible cells, unlabeled images, connectors with a missing, hidden or unselected endpoint). It opens with a warning when a connector is missing from the text, and clicking a row selects that cell.
+- Positions, sizes, colors, fonts and waypoints are never exported.
+
+The Mermaid 12.4.1 parser in the app rejects an empty quoted label (`a[""]`), an empty subgraph title, a `%%` comment at the end of a statement and the bare ids `end` and `interpolate`; `"#160;"`, standalone comments and prefixed ids all parse. The exporter relies on each of these, and `diagram_mermaid.test.ts` runs its output through that parser.
+
+The text panel that edits the drawing from Mermaid (milestone 2 of the enhancement plan) is not built.
+
 ## Status and parity
 
 What works today, measured against the draw.io desktop and web editor. "Built" means implemented and covered by a test or a screenshot; "partial" names what is missing.
@@ -111,6 +125,7 @@ What works today, measured against the draw.io desktop and web editor. "Built" m
 | Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid and PlantUML import | Yes | No: `extensions.min.js` is not shipped (license decision) | Missing |
 | Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
+| Copy as Mermaid with a report | No (imports Mermaid only) | Selection or page, eight shapes, subgraphs, edge styles | Built; see Copy as Mermaid |
 | Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side by side with a change list, from Git or two vault files | Built; see Diagram diff |
 | Embeds in notes, backlinks, search, rename, graph | n/a | Not yet | Missing |
 | Demo diagrams | n/a | Not yet | Missing |

@@ -3,6 +3,7 @@
  * the view hands to the frame after the frame says hello, so no other window can join in.
  * Calls carry an id and get one reply; events flow from the frame on their own.
  */
+import type { MermaidInput } from './mermaid/export';
 
 /** Colors and type the frame uses for selection handles, guides, the canvas and the label editor. */
 export interface FrameTheme {
@@ -174,6 +175,8 @@ export interface BridgeApi {
   marks(marks: Mark[]): void;
   /** Opens the page and centers, selects and flashes the cell, without changing the model. */
   reveal(cellId: string, page?: { id?: string; index?: number }, opts?: { select?: boolean; flash?: boolean }): RevealResult;
+  /** Classifies the selection, or the current page, for the Mermaid export. */
+  mermaid(selectionOnly: boolean): MermaidInput;
   /** Sets scale and translation, for views kept in step with another frame. */
   setView(scale: number, tx: number, ty: number, sx?: number, sy?: number): void;
   view(): { scale: number; tx: number; ty: number; sx: number; sy: number };

@@ -388,6 +388,35 @@
 .dg-format[aria-checked='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .dg-modal-actions { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }
 
+/* ---------- Mermaid export ---------- */
+
+.dg-modal.dg-mm { width: min(880px, calc(100% - 2 * var(--space-4))); }
+.dg-mm-body { display: grid; grid-template-columns: 3fr 2fr; gap: var(--space-3); padding: var(--space-3) var(--space-4) 0; min-height: 320px; }
+.dg-mm-text {
+  min-height: 320px;
+  resize: vertical;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-secondary);
+  color: var(--text-normal);
+  font: var(--font-size-ui-small) / 1.5 var(--font-mono);
+  white-space: pre;
+}
+.dg-mm-text:focus-visible { outline: var(--focus-ring); }
+.dg-mm-report { min-width: 0; max-height: 420px; overflow-y: auto; font-size: var(--font-size-ui-small); }
+.dg-mm-warn { margin-bottom: var(--space-2); padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-s); background: color-mix(in srgb, var(--color-orange) 14%, var(--bg-primary)); color: var(--text-normal); font-weight: var(--font-weight-strong); }
+.dg-mm-note { margin: 0 0 var(--space-2); color: var(--text-muted); }
+.dg-mm-group { margin-bottom: var(--space-2); }
+.dg-mm-group-title { margin-bottom: var(--space-1); color: var(--text-muted); font-weight: var(--font-weight-strong); }
+.dg-mm-row { display: flex; flex-direction: column; width: 100%; padding: var(--space-1) var(--space-1-5); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text-normal); font: inherit; text-align: left; cursor: pointer; }
+.dg-mm-row:hover { background: var(--bg-hover); }
+.dg-mm-row:focus-visible { outline: var(--focus-ring); }
+.dg-mm-row-reason { color: var(--text-muted); }
+.dg-mm-wait { padding: var(--space-4); color: var(--text-muted); }
+.dg-mm-copied { flex: 1; align-self: center; color: var(--text-muted); font-size: var(--font-size-ui-small); }
+@container (max-width: 620px) { .dg-mm-body { grid-template-columns: 1fr; } }
+
 /* ---------- states ---------- */
 
 .dg-loading, .dg-error {

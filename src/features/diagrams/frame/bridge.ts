@@ -5,6 +5,7 @@
  * here; everything the user picks from a panel arrives as a call.
  */
 import { eventToSequenceString } from '@/core/keybindings/keys';
+import { mermaidInput } from './mermaidInput';
 import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameTheme, LayerInfo, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
 import { sanitizeLabelHtml, safeLink } from './sanitize';
 
@@ -969,6 +970,7 @@ const api: BridgeApi = {
   openStockDialog: (name) => action(name),
   focus: () => graph.container.focus(),
   marks: setMarks,
+  mermaid: (selectionOnly) => mermaidInput(graph, selectionOnly),
   reveal,
   setView,
   view: () => ({ scale: graph.view.scale, tx: graph.view.translate.x, ty: graph.view.translate.y, sx: graph.container.scrollLeft, sy: graph.container.scrollTop }),

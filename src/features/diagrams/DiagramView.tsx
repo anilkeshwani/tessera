@@ -12,6 +12,7 @@ import { Inspector } from './ui/Inspector';
 import { Library } from './ui/Library';
 import { ToolRail, type RailTool } from './ui/ToolRail';
 import { ExportDialog } from './ui/ExportDialog';
+import { MermaidDialog } from './ui/MermaidDialog';
 import { FindBar } from './ui/FindBar';
 import { LayersPanel } from './ui/LayersPanel';
 import './diagrams.css';
@@ -29,6 +30,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
   const [layers, setLayers] = createSignal(false);
   const [minimap, setMinimap] = createSignal(app.settings.data('diagrams:minimap', false));
   const [exporting, setExporting] = createSignal(false);
+  const [mermaid, setMermaid] = createSignal(false);
   const [dragging, setDragging] = createSignal(false);
 
   onMount(() => {
@@ -43,6 +45,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
       toggleMinimap: (v) => setMinimapPersist(v ?? !minimap()),
       toggleInspector: (v) => setInspectorPersist(v ?? !inspector()),
       openExport: () => setExporting(true),
+      openMermaid: () => setMermaid(true),
     });
     session.onContextMenu = (x, y, target) => app.ui.menu(contextMenu(target), { x, y });
     session.onLink = (href, newTab) => followLink(href, newTab);
@@ -193,6 +196,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
         { label: 'Style panel', icon: 'panel-right', checked: inspector(), onClick: () => setInspectorPersist(!inspector()) },
         { type: 'separator' },
         { label: 'Export', icon: 'download', onClick: () => setExporting(true) },
+        { label: 'Copy as Mermaid', icon: 'code', onClick: () => setMermaid(true) },
         { label: 'Edit diagram source', icon: 'code', onClick: () => action('editDiagram') },
         { type: 'separator' },
         { label: 'Grid', icon: 'grid-2x2', onClick: () => action('grid') },
@@ -275,6 +279,9 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
               </Show>
               <Show when={exporting()}>
                 <ExportDialog app={app} session={s()} onClose={() => setExporting(false)} />
+              </Show>
+              <Show when={mermaid()}>
+                <MermaidDialog app={app} session={s()} onClose={() => setMermaid(false)} />
               </Show>
               <PageStrip app={app} session={s()} />
               <div class="dg-zoom dg-float" role="toolbar" aria-label="Zoom">
