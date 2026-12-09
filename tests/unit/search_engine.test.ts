@@ -7,6 +7,10 @@ import { createSearchEngine } from '@/core/search';
 import type { SearchEngine } from '@/core/search/types';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
+import { readFileSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
+import { join } from 'node:path';
+import { diagramSearchText } from '@/core/search/diagramText';
 import { budgetMs } from '../timingBudget';
 
 const FILES: Record<string, string> = {
@@ -154,6 +158,36 @@ describe('search engine', () => {
     await metadata.start();
     expect((await engine.search('alpha')).map((r) => r.path).sort()).toEqual(['a.md', 'b.canvas']);
     expect(spy.mock.calls.flatMap((c) => c[0]).sort()).toEqual(['a.md', 'b.canvas']);
+  });
+});
+
+describe('diagram search text', () => {
+  const plain = readFileSync(join(process.cwd(), 'tests/fixtures/diagrams/roundtrip.drawio'), 'utf8');
+  // The first page in draw.io's compressed form: deflate-raw of the URI-encoded model, in base64.
+  const roundtrip = plain.replace(/(<diagram id="rt-1" name="Services">)\s*(<mxGraphModel[\s\S]*?<\/mxGraphModel>)\s*/, (_m, open: string, model: string) =>
+    open + Buffer.from(deflateRawSync(Buffer.from(encodeURIComponent(model)))).toString('base64'));
+
+  it('lists page names and plain shape labels, including compressed pages, and no markup', () => {
+    const text = diagramSearchText(roundtrip)!;
+    const lines = text.split('\n');
+    expect(lines).toContain('Services');
+    expect(lines).toContain('Second page');
+    expect(lines).toContain('API & gateway');
+    expect(roundtrip).not.toContain('Worker &lt;b&gt;A');
+    expect(lines).toContain('Worker A');
+    expect(text).not.toMatch(/mxCell|style=|<b>|fillColor/);
+    // Layer names are structure, not content.
+    expect(lines).not.toContain('Notes');
+  });
+
+  it('gives no text for a file the reader rejects', () => {
+    expect(diagramSearchText('<mxfile><diagram>')).toBeNull();
+  });
+
+  it('finds a diagram by a shape label and not by its XML', async () => {
+    const { engine } = await setup({ 'Plan.md': 'nothing here', 'Map.drawio': roundtrip });
+    expect((await engine.search('gateway')).map((r) => r.path)).toEqual(['Map.drawio']);
+    expect(await engine.search('fillColor')).toEqual([]);
   });
 });
 

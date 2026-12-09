@@ -45,14 +45,24 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
     root.replaceChildren(m);
   };
 
+  // Each render goes through the one hidden renderer frame, so an embed renders only while it is on
+  // screen or close to it (an editor kept hidden behind reading view never does), and again when the
+  // file or the theme it was drawn with changes.
+  let drawnWith = '';
+  let stale = true;
+  let visible = typeof IntersectionObserver === 'undefined';
+  const themeKey = () => JSON.stringify([isDark(), readFrameTheme(container)]);
   const render = () => {
+    stale = false;
     queue = queue.then(async () => {
       if (disposed) return;
       try {
         const xml = await app.vault.read(opts.path);
         const e = engine();
         await e.ready;
-        await e.call('setTheme', readFrameTheme(container));
+        const theme = readFrameTheme(container);
+        drawnWith = themeKey();
+        await e.call('setTheme', theme);
         const out = await e.call('renderSvg', xml, { page: opts.page || undefined, dark: isDark() });
         if (disposed) return;
         if (opts.page && !out.pages.some((p) => p.name === opts.page || p.id === opts.page)) return show(`"${opts.page}" is not a page of "${basename(opts.path)}".`);
@@ -69,13 +79,25 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
       }
     });
   };
-  render();
-  const off = app.vault.on('modify', (entry) => entry.path === opts.path && render());
-  const mo = new MutationObserver(() => render());
+  const request = () => {
+    stale = true;
+    if (visible) render();
+  };
+  const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+    visible = entries.some((en) => en.isIntersecting);
+    if (visible && stale) render();
+  }, { rootMargin: '600px 0px' });
+  io?.observe(root);
+  if (visible) render();
+  const off = app.vault.on('modify', (entry) => entry.path === opts.path && request());
+  const mo = new MutationObserver(() => {
+    if (drawnWith && themeKey() !== drawnWith) request();
+  });
   mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   return () => {
     disposed = true;
     off();
     mo.disconnect();
+    io?.disconnect();
   };
 }

@@ -14,8 +14,11 @@ test.describe('diagram embeds', () => {
     const diagram = await readFile(join(process.cwd(), 'tests/fixtures/diagrams/compare_old.drawio'), 'utf8');
     await seed(page, { 'Shore.drawio': diagram, 'Plan.md': '# Plan\n\n![[Shore.drawio]]\n\n![[Shore.drawio#Notes]]\n\n![[Shore.drawio#Nope]]\n' });
     await page.evaluate(() => window.__tessera!.workspace.openFile('Plan.md', { state: { mode: 'reading' } }));
-    const imgs = page.locator('.dg-embed-img:visible');
+    // The live preview editor stays in the DOM, hidden behind reading view; its embeds do not render.
+    const imgs = page.locator('.dg-embed-img');
     await expect(imgs).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.locator('.cm-editor .dg-embed')).not.toHaveCount(0);
+    await expect(page.locator('.cm-editor .dg-embed-img')).toHaveCount(0);
     await expect(imgs.first()).toHaveAttribute('src', /^data:image\/svg\+xml/);
     await expect(imgs.nth(1)).toHaveAttribute('alt', 'Diagram Shore.drawio, page Notes');
     // The first embed draws the first page's labels; the second draws only the Notes page.
@@ -23,7 +26,12 @@ test.describe('diagram embeds', () => {
     expect(await svg(0)).toContain('Legacy job');
     expect(await svg(1)).toContain('Draft');
     expect(await svg(1)).not.toContain('Legacy job');
-    await expect(page.locator('.dg-embed-message:visible')).toHaveText('"Nope" is not a page of "Shore.drawio".');
+    await expect(page.locator('.dg-embed-message')).toHaveText('"Nope" is not a page of "Shore.drawio".');
+    // A theme change redraws the visible embeds with the new colors.
+    const before = await imgs.first().getAttribute('src');
+    await page.evaluate(() => document.body.classList.toggle('theme-dark'));
+    await expect.poll(() => imgs.first().getAttribute('src'), { timeout: 15_000 }).not.toBe(before);
+    await page.evaluate(() => document.body.classList.toggle('theme-dark'));
     // Clicking the preview opens the diagram.
     await imgs.first().click();
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
