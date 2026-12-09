@@ -9,7 +9,15 @@ import type { ReadAloudRuntime } from '../runtime';
 import { RATE_STEPS, readSettings, writeSettings, type ReadAloudSettings } from '../settings';
 import { CHUNK_MODES, chunkModeOf, type ChunkMode } from '../text/chunkModes';
 import type { PrepOptions, TableMode } from '../text/types';
+import { formatRate } from './format';
 import { loadRatings } from './trial';
+
+/** The engine's speed phrase plus the playback speed it keeps up with, when measured. */
+function speedHint(info: EngineInfo): string {
+  if (info.keepsUpTo === undefined) return info.speed ?? '';
+  const keeps = info.keepsUpTo >= 3 ? 'keeps up at any speed' : `keeps up to ${formatRate(info.keepsUpTo)}`;
+  return info.speed ? `${info.speed}, ${keeps}` : keeps;
+}
 
 export function formatBytes(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
@@ -131,7 +139,7 @@ function EngineRow(props: { app: App; info: EngineInfo; selected: boolean; onSel
       <div class="ra-engine-meta">
         <span>{props.info.description}</span>
         <span class="ra-engine-figures">
-          {props.info.voiceLab ? `${props.info.maker} · ${props.info.speed}` : size()} · {props.info.license.id}
+          {props.info.voiceLab ? `${props.info.maker} · ${speedHint(props.info)}` : size()} · {props.info.license.id}
         </span>
       </div>
       <div class="ra-engine-actions">
@@ -266,7 +274,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
                         {info.name}
                         <Show when={info.trialOnly}><span class="sg-badge">Trial only</span></Show>
                       </div>
-                      <span>{info.maker} · {info.speed}</span>
+                      <span>{info.maker} · {speedHint(info)}</span>
                       <span class="ra-engine-figures">
                         <Show when={status()}>{(engine) => <>{formatBytes(engine().bytes)} on disk · </>}</Show>
                         {info.license.id}

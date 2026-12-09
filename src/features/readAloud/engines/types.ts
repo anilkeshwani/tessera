@@ -75,6 +75,11 @@ export interface EngineInfo {
   speed?: string;
   /** Seconds of audio made per second of synthesis; playback faster than this can outrun the engine. */
   realTimeFactor?: number;
+  /**
+   * Highest playback speed the engine kept up with on the reference Mac, measured by replaying its
+   * synthesis times through the player's buffer; shown as a hint in settings.
+   */
+  keepsUpTo?: number;
   /** Typical integrated loudness of the engine's speech in LUFS, so the first sentence plays at the matched level. */
   loudness?: number;
   /** The license does not allow commercial use, so the engine is offered for a personal trial only. */
