@@ -13,7 +13,13 @@ const APP_VERSION: string = process.env.TESSERA_VERSION || JSON.parse(readFileSy
 const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer|@capacitor)\//;
 const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
-    || /\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id));
+    || /\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id)
+    || isEngineOnly(id));
+// The diagram editor, its dialogs, embeds and diff canvases do nothing without the engine, which is
+// cached when a diagram first opens (see docs/DIAGRAMS.md), so they are cached then too. The file
+// reader and the command names serve search, links and the shortcut editor offline.
+const isEngineOnly = (id: string) => /\/src\/features\/diagrams\/|\/scripts\/drawio_vendor\.json/.test(id)
+  && !/\/src\/features\/diagrams\/(model\/(?!openLimits)|commandTable\.ts)/.test(id);
 
 // Lazy modules that load on the same trigger share one chunk, so the service worker precaches
 // fewer files (tests/e2e/pwa_service_worker.spec.ts). Only the listed modules move; what they

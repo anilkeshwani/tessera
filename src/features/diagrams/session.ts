@@ -13,7 +13,7 @@ import { engineStrings, fontFaces } from './frameAssets';
 import { defaultPresetId, designPresets, labelFont, skinOf, type DesignPreset, type Skin } from './presets';
 import type { FrameTheme, LayerInfo, PageInfo, SelectionInfo } from './protocol';
 import { diagramTooLarge } from './model/openLimits';
-import { readFrameTheme } from './theme';
+import { readFrameTheme } from './frameTheme';
 import { loadViewSettings } from './viewSettings';
 
 const SAVE_DELAY = 500;

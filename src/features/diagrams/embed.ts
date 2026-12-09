@@ -2,7 +2,7 @@ import type { App } from '@/core/app';
 import { basename } from '@/core/path';
 import { EngineFrame } from './engine';
 import { diagramTooLarge } from './model/openLimits';
-import { readFrameTheme } from './theme';
+import { readFrameTheme } from './frameTheme';
 import './embed.css';
 
 /**

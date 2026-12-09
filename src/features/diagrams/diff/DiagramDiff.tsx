@@ -4,7 +4,7 @@ import { EngineFrame } from '../engine';
 import { describeCell, describeChange, diffDiagrams, filterLayout, type CellDiff, type DiagramDiff as Diff, type PageDiff } from '../model/diff';
 import { readDiagram, type DiagramCell, type DiagramDoc } from '../model/reader';
 import type { FrameEvents, Mark } from '../protocol';
-import { readFrameTheme } from '../theme';
+import { readFrameTheme } from '../frameTheme';
 import '../diagrams.css';
 import './diff.css';
 

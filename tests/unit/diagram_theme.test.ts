@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toRgb } from '@/features/diagrams/theme';
+import { toRgb } from '@/features/diagrams/frameTheme';
 
 describe('frame theme colors', () => {
   it('turns color(srgb) from color-mix into rgb or rgba for the engine', () => {
