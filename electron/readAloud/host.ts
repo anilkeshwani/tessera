@@ -107,8 +107,9 @@ function wordTiming(value: unknown): value is WordTiming {
     && typeof value.start === 'number' && typeof value.end === 'number';
 }
 
+/** Rates outside this range are a broken or hostile helper; they would stall or flood resampling. */
 function sampleRate(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 3000 && value <= 768_000;
 }
 
 function asError(value: unknown): Error {
