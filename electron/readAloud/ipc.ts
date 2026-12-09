@@ -29,11 +29,11 @@ export interface ReadAloudIpcDeps {
   log?: (line: string) => void;
 }
 
-export function testHelperHosts(env: NodeJS.ProcessEnv, packaged: boolean, execPath: string): Record<string, HostFactory> {
+export function testHelperHosts(env: NodeJS.ProcessEnv, packaged: boolean, execPath: string, log?: (line: string) => void): Record<string, HostFactory> {
   const script = env[TEST_HELPER_ENV];
   if (!script || packaged) return {};
   return {
-    'test-helper': () => new HelperHost({ engineId: 'test-helper', command: execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } }),
+    'test-helper': () => new HelperHost({ engineId: 'test-helper', command: execPath, args: [script, 'test-helper'], env: { ELECTRON_RUN_AS_NODE: '1' } }, { log }),
   };
 }
 

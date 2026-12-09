@@ -793,7 +793,7 @@ void app.whenReady().then(async () => {
       if (trusted(e)) fn(e, ...args);
     }),
     userData,
-    hosts: testHelperHosts(process.env, app.isPackaged, process.execPath),
+    hosts: testHelperHosts(process.env, app.isPackaged, process.execPath, (line) => console.log(`[read-aloud] ${line}`)),
   });
   registerGitIpc({
     handle,

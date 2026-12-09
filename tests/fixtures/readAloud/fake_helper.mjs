@@ -108,7 +108,7 @@ function receive(header) {
   }
 }
 
-send({ t: 'ready', protocol: 1, engine: 'fake', sampleRate: SAMPLE_RATE, voices });
+send({ t: 'ready', protocol: 1, engine: process.argv[2] ?? 'fake', sampleRate: SAMPLE_RATE, voices });
 
 let pending = Buffer.alloc(0);
 process.stdin.on('data', (chunk) => {
