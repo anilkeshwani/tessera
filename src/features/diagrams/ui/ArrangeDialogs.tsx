@@ -45,6 +45,7 @@ export function openInsertMermaid(session: DiagramSession): void {
             autofocus
             class="dg-insert-mermaid-text"
             aria-label="Mermaid source"
+            placeholder={'Paste Mermaid source, for example:\n\nflowchart LR\n  Idea --> Draft --> Review'}
             spellcheck={false}
             rows={8}
             value={text()}

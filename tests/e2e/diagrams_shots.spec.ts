@@ -85,6 +85,35 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.waitForTimeout(400);
       await shot('selected');
 
+      // The style panel for a shape and for a connector, the replace row and the arrange dialogs.
+      const run = (id: string) => page.evaluate((c) => window.__tessera!.commands.execute(c), id);
+      const settle = () => page.waitForTimeout(500);
+      await call(page, 'action', 'selectVertices');
+      if (!(await page.locator('.dg-inspector').isVisible())) await run('diagrams:toggle-style-panel');
+      await call(page, 'action', 'selectNone');
+      await call(page, 'action', 'selectVertices');
+      await settle();
+      await shot('style-shape');
+      await call(page, 'action', 'selectEdges');
+      await settle();
+      await shot('style-connector');
+      await call(page, 'action', 'selectNone');
+      await run('diagrams:find');
+      await page.getByLabel('Find in diagram').fill('Collect');
+      await page.getByLabel('Toggle replace').click();
+      await page.getByLabel('Replace with').fill('Gather');
+      await settle();
+      await shot('replace');
+      await page.getByLabel('Close find').click();
+      await run('diagrams:arrange-layout');
+      await page.waitForTimeout(1500);
+      await shot('layout');
+      await page.keyboard.press('Escape');
+      await run('diagrams:insert-mermaid');
+      await page.waitForTimeout(800);
+      await shot('mermaid');
+      await page.keyboard.press('Escape');
+
       for (const p of diagrams) {
         await openDiagram(page, p);
         await shot(`demo-${p.replace(/^.*\//, '').replace(/\.drawio$/, '').replace(/\W+/g, '-').toLowerCase()}`);

@@ -596,7 +596,9 @@ const layoutPresets = {
 
 function arrange(target: any, kind: LayoutKind): void {
   const model = target.model;
-  const selection: any[] = target.getSelectionCells();
+  // One selected shape has nothing to arrange against, so the layout covers the page.
+  const picked: any[] = target.getSelectionCells();
+  const selection = picked.filter((cell) => model.isVertex(cell)).length > 1 ? picked : [];
   const selected = new Set(selection);
   const parents: any[] = selection.length
     ? Array.from(new Set(model.getTopmostCells(selection).map((cell: any) => model.getParent(cell))))

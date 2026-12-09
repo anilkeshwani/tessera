@@ -62,6 +62,12 @@ test.describe('diagram extensions', () => {
       await call(page, 'action', 'undo');
       expect(await call(page, 'getXml'), `${kind} undo`).toBe(xml0);
     }
+    // One selected shape does not narrow the layout to itself.
+    await call(page, 'find', 'A', {});
+    await call(page, 'layout', 'tree-down', true);
+    expect(await call(page, 'getXml'), 'single selection').not.toBe(xml0);
+    await call(page, 'action', 'undo');
+    await call(page, 'action', 'selectNone');
 
     // Routing around shapes adds waypoints to the connector that crosses C.
     await call(page, 'route', 'around-shapes');
