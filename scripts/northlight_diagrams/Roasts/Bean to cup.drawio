@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="Tessera">
+  <diagram id="flow" name="Flow">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="start" value="Green coffee arrives" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="200" y="40" width="160" height="60" as="geometry"/></mxCell>
+        <mxCell id="recv" value="Receive green coffee" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="140" width="160" height="60" as="geometry"/></mxCell>
+        <mxCell id="samp" value="Sample roast" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="240" width="160" height="60" as="geometry"/></mxCell>
+        <mxCell id="dec" value="Cupping score at least 84?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="180" y="340" width="200" height="100" as="geometry"/></mxCell>
+        <mxCell id="rej" value="Reject lot" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="480" y="360" width="140" height="60" as="geometry"/></mxCell>
+        <UserObject id="plan" label="Plan roast" link="[[Roasts/Roast plan Q1]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="480" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="roast" value="Roast batch" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="580" width="160" height="60" as="geometry"/></mxCell>
+        <mxCell id="rest" value="Rest 48 hours" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="680" width="160" height="60" as="geometry"/></mxCell>
+        <UserObject id="pack" label="Pack" link="[[Projects/Compostable bags]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="780" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="ship" value="Ship to wholesale" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="880" width="160" height="60" as="geometry"/></mxCell>
+        <mxCell id="end" value="Brew and serve" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="200" y="980" width="160" height="60" as="geometry"/></mxCell>
+        <mxCell id="e_start_recv" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="start" target="recv"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_recv_samp" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="recv" target="samp"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_samp_dec" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="samp" target="dec"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_dec_rej" value="no" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="dec" target="rej"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_dec_plan" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="dec" target="plan"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_plan_roast" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="plan" target="roast"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_roast_rest" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="roast" target="rest"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_rest_pack" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="rest" target="pack"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_pack_ship" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="pack" target="ship"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e_ship_end" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="ship" target="end"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="owners" name="Owners">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <UserObject id="lane_buy" label="Buying (Jonas)" link="[[People/Jonas Lindqvist]]"><mxCell style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="200" height="1110" as="geometry"/></mxCell></UserObject>
+        <UserObject id="lane_roa" label="Roasting (Mara)" link="[[People/Mara Okafor]]"><mxCell style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="280" y="40" width="200" height="1110" as="geometry"/></mxCell></UserObject>
+        <UserObject id="lane_qc" label="Quality (Priya)" link="[[People/Priya Nair]]"><mxCell style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="520" y="40" width="200" height="1110" as="geometry"/></mxCell></UserObject>
+        <UserObject id="lane_whl" label="Wholesale (Wei)" link="[[People/Wei Chen]]"><mxCell style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="760" y="40" width="200" height="1110" as="geometry"/></mxCell></UserObject>
+        <mxCell id="o_recv" value="Receive green coffee" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_buy"><mxGeometry x="30" y="50" width="140" height="60" as="geometry"/></mxCell>
+        <mxCell id="o_samp" value="Sample roast" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_qc"><mxGeometry x="30" y="170" width="140" height="60" as="geometry"/></mxCell>
+        <mxCell id="o_dec" value="Cupping score at least 84?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="lane_qc"><mxGeometry x="10" y="290" width="180" height="80" as="geometry"/></mxCell>
+        <mxCell id="o_rej" value="Reject lot" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="lane_qc"><mxGeometry x="30" y="410" width="140" height="60" as="geometry"/></mxCell>
+        <UserObject id="o_plan" label="Plan roast" link="[[Roasts/Roast plan Q1]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_roa"><mxGeometry x="30" y="410" width="140" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="o_roast" value="Roast batch" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_roa"><mxGeometry x="30" y="530" width="140" height="60" as="geometry"/></mxCell>
+        <mxCell id="o_rest" value="Rest 48 hours" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_roa"><mxGeometry x="30" y="650" width="140" height="60" as="geometry"/></mxCell>
+        <UserObject id="o_pack" label="Pack" link="[[Projects/Compostable bags]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_roa"><mxGeometry x="30" y="770" width="140" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="o_ship" value="Ship to wholesale" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="lane_whl"><mxGeometry x="30" y="890" width="140" height="60" as="geometry"/></mxCell>
+        <mxCell id="o_end" value="Brew and serve" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="lane_whl"><mxGeometry x="30" y="1010" width="140" height="60" as="geometry"/></mxCell>
+        <mxCell id="oe_recv_samp" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_recv" target="o_samp"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_samp_dec" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_samp" target="o_dec"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_dec_rej" value="no" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_dec" target="o_rej"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_dec_plan" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_dec" target="o_plan"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_plan_roast" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_plan" target="o_roast"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_roast_rest" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_roast" target="o_rest"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_rest_pack" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_rest" target="o_pack"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_pack_ship" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_pack" target="o_ship"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="oe_ship_end" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="o_ship" target="o_end"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

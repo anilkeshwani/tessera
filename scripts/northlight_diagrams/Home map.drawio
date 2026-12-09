@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="Tessera">
+  <diagram id="home" name="Home map">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <UserObject id="home" label="Home" link="[[Home]]"><mxCell style="ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="420" y="290" width="160" height="80" as="geometry"/></mxCell></UserObject>
+        <UserObject id="origin" label="Origin guide" link="[[Reference/Origin guide]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_origin" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="origin"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="plan" label="Roast plan Q1" link="[[Roasts/Roast plan Q1]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="420" y="40" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_plan" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="plan"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="sup" label="Suppliers" link="[[Suppliers/Index]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="800" y="40" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_sup" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="sup"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="team" label="Team" link="[[People/Mara Okafor]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="300" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_team" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="team"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="whl" label="Wholesale accounts" link="[[Wholesale/Accounts/Harbor Lane Cafe]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="800" y="300" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_whl" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="whl"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="tasting" label="Tasting notes" link="[[Tasting notes/Q&amp;A with growers]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="580" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_tasting" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="tasting"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="m1" label="Supplier sync 2026-03-03" link="[[Meetings/2026/Q1/Supplier sync 2026-03-03]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="420" y="580" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_m1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="m1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <UserObject id="m2" label="Cupping session 2026-03-16" link="[[Meetings/2026/Q1/Cupping session 2026-03-16]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="800" y="580" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="he_m2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="home" target="m2"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="Tessera">
+  <diagram id="team" name="Team">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <UserObject id="mara" label="Mara Okafor&lt;br&gt;Head roaster" link="[[People/Mara Okafor]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="540" y="40" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="jonas" label="Jonas Lindqvist&lt;br&gt;Green coffee buyer" link="[[People/Jonas Lindqvist]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="160" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="priya" label="Priya Nair&lt;br&gt;Quality control" link="[[People/Priya Nair]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="240" y="160" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="tomas" label="Tomas Reyes&lt;br&gt;Barista trainer" link="[[People/Tomas Reyes]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="440" y="160" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="elin" label="Elin Haugen&lt;br&gt;Logistics" link="[[People/Elin Haugen]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="640" y="160" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="samir" label="Samir Haddad&lt;br&gt;Accounts" link="[[People/Samir Haddad]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="840" y="160" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="wei" label="Wei Chen&lt;br&gt;Wholesale sales" link="[[People/Wei Chen]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="1040" y="160" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="lucia" label="Lucia Ferreira&lt;br&gt;Producer liaison" link="[[People/Lucia Ferreira]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="240" y="280" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="noah" label="Noah Bennett&lt;br&gt;Packaging" link="[[People/Noah Bennett]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="640" y="280" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <UserObject id="ines" label="Ines Duarte&lt;br&gt;Events" link="[[People/Ines Duarte]]"><mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="1040" y="280" width="160" height="60" as="geometry"/></mxCell></UserObject>
+        <mxCell id="te_mara_jonas" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mara" target="jonas"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_mara_priya" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mara" target="priya"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_mara_tomas" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mara" target="tomas"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_mara_elin" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mara" target="elin"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_mara_samir" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mara" target="samir"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_mara_wei" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mara" target="wei"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_jonas_lucia" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="jonas" target="lucia"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_elin_noah" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="elin" target="noah"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="te_wei_ines" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="wei" target="ines"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
