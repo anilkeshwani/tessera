@@ -55,10 +55,10 @@ export class ReminderService {
   }
 
   private storeKey(): string {
-    // Folder names repeat across vaults, so the key uses the registry id: Electron exposes it as
-    // `vault.id`, the web OPFS adapter keeps it as the last segment of its root (`vaults/<id>`).
-    const fs = this.app.fs as unknown as { kind: string; name: string; vault?: { id?: unknown }; rootSegments?: unknown };
-    const id = typeof fs.vault?.id === 'string' ? fs.vault.id : Array.isArray(fs.rootSegments) && typeof fs.rootSegments[1] === 'string' ? fs.rootSegments[1] : null;
+    // Folder names repeat across vaults, so the key uses the registry id: `vault.id` in Electron,
+    // `vaultId` on the web OPFS adapter.
+    const fs = this.app.fs as unknown as { kind: string; name: string; vault?: { id?: unknown }; vaultId?: unknown };
+    const id = typeof fs.vault?.id === 'string' ? fs.vault.id : typeof fs.vaultId === 'string' ? fs.vaultId : null;
     return `tessera:tasks-reminders:${fs.kind}:${id ? 'id:' + id : fs.name}`;
   }
 
