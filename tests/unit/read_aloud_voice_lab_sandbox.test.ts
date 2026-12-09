@@ -157,6 +157,13 @@ describe('interpreter folders the helper may read', () => {
     await expect(resolveEnv(lab, 'notorch', { home: path.join(root, 'fake-home'), vaults: [prefix] })).rejects.toThrow(/vault/);
     await expect(resolveEnv(lab, 'notorch', { home: path.join(root, 'fake-home'), vaults: [path.join(prefix, 'lib')] })).rejects.toThrow(/vault/);
   });
+
+  it('reads an interpreter folder inside a vault, which exposes nothing else of it', async () => {
+    const vault = path.join(root, 'vault-above');
+    const prefix = path.join(vault, '.venv-python');
+    const lab = await env('lab-in-vault', prefix);
+    await expect(resolveEnv(lab, 'notorch', { home: path.join(root, 'fake-home'), vaults: [vault] })).resolves.toMatchObject({ readRoots: expect.arrayContaining([prefix]) });
+  });
 });
 
 describe('the test runtime seam', () => {

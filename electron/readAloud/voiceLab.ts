@@ -129,7 +129,7 @@ export async function resolveEnv(folder: string, env: string, guard?: ReadGuard)
 export function checkReadRoot(dir: string, g: ReadGuard): void {
   if (contains(dir, g.home)) throw new Error(`${dir} is or holds the home folder, so the helper may not read it`);
   for (const vault of g.vaults) {
-    if (contains(dir, vault) || contains(vault, dir)) throw new Error(`${dir} is or holds a vault, so the helper may not read it`);
+    if (contains(dir, vault)) throw new Error(`${dir} is or holds a vault, so the helper may not read it`);
   }
 }
 
