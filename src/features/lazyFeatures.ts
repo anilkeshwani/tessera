@@ -272,6 +272,15 @@ export const diagramsLazyFeature = lazyFeature(
       { id: 'diagrams:new', name: 'Create new diagram', icon: 'workflow' },
     ],
     views: [{ type: 'diagram', extensions: ['drawio', 'dio', 'drawio.xml', 'drawio.svg', 'drawio.png'], icon: 'workflow' }, { type: 'diagram-compare', icon: 'git-compare', title: () => 'Compare diagrams' }],
+    // The editor's keys act only in an open diagram, which loads the feature. Until then each bound
+    // id has a placeholder that never runs, so the keymap points at known commands; the real
+    // registrations replace them. Ids come from the keymap to keep the startup bundle small.
+    eager(app) {
+      const c = app.commands;
+      const ids = new Set(c.resolved().map((b) => b.command).filter((id) => id?.startsWith('diagrams:') && !c.get(id)));
+      const offs = [...ids].map((id) => c.register({ id, name: 'Diagram: ' + id.slice(9).replace(/-/g, ' '), check: () => false }));
+      return () => offs.forEach((off) => off());
+    },
   },
 );
 

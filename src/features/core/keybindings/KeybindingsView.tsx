@@ -97,9 +97,10 @@ function KeybindingsTable(props: { app: App; setMode: (m: KeybindingsMode) => vo
     const conflictsOf = (b: ResolvedBinding) => (byFirst.get(b.chords[0]) ?? []).filter((o) => bindingsConflict(b, o, os));
     const rows: Row[] = [];
     const seen = new Set<string>();
-    // Diagram commands register when the first diagram opens; until then their names come from the table.
+    // Diagram commands register when the first diagram opens; until then their names come from the
+    // table, also over the placeholders that stand in for bound ones.
     const pending = new Map(diagramCommands().map((c) => [c.id, c.name]));
-    const nameOf = (id: string) => cmds.get(id)?.name ?? pending.get(id) ?? id;
+    const nameOf = (id: string) => pending.get(id) ?? cmds.get(id)?.name ?? id;
     const counts = new Map<string, number>();
     for (const b of bindings) {
       if (!b.command) continue;
