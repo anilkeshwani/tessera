@@ -90,6 +90,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   bases: async () => (await import('@/features/bases')).basesLazyImpl,
   canvas: async () => (await import('@/features/canvas')).canvasFeature,
   graph: async () => (await import('@/features/graph/feature')).graphFeature,
+  diagrams: async () => (await import('@/features/diagrams')).diagramsFeature,
   sync: async () => (await import('@/features/sync')).syncFeature,
   'daily-notes': async () => (await import('@/features/workflow/daily')).dailyNotesFeature,
   templates: async () => (await import('@/features/workflow/templates')).templatesFeature,
@@ -154,6 +155,12 @@ describe('lazy feature stubs', () => {
         expect(s.commands.map((c) => c.id)).toEqual(['plugins:open-folder', 'plugins:reload']);
         expect(s.tabs).toEqual([{ id: 'plugins', title: 'Plugins', icon: 'puzzle', section: 'options', order: 33 }]);
         return;
+      }
+      if (id === 'diagrams') {
+        // The stub lists the editor's key commands after startup from the same table the feature uses.
+        const { diagramCommands } = await import('@/features/diagrams/commandTable');
+        const later = diagramCommands().map((c) => ({ ...c, hotkeys: undefined, hidden: undefined, conditional: true }));
+        s.commands = [...s.commands, ...later].sort((a, b) => String(a.id).localeCompare(String(b.id)));
       }
       expect(s.commands).toEqual(r.commands);
       expect(s.views).toEqual(r.views);

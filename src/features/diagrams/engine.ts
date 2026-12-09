@@ -1,0 +1,149 @@
+import type { BridgeApi, FrameEvents, Reply } from './protocol';
+
+/**
+ * One draw.io engine running in a sandboxed frame. The frame has an opaque origin (no
+ * `allow-same-origin`), so it cannot read the app's storage, cookies or DOM; it reaches the app
+ * only through the MessageChannel set up here.
+ */
+
+type Listener<K extends keyof FrameEvents> = (data: FrameEvents[K]) => void;
+type Method = keyof BridgeApi;
+type Args<M extends Method> = Parameters<BridgeApi[M]>;
+type Result<M extends Method> = ReturnType<BridgeApi[M]>;
+
+export function frameUrl(): string {
+  return new URL('diagrams/frame.html', document.baseURI).href;
+}
+
+let nextId = 0;
+
+export class EngineFrame {
+  readonly element: HTMLIFrameElement;
+  readonly ready: Promise<void>;
+  private port: MessagePort | null = null;
+  private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private listeners = new Map<string, Set<(data: unknown) => void>>();
+  private onWindowMessage: (ev: MessageEvent) => void;
+  private disposed = false;
+  readonly createdAt = performance.now();
+
+  constructor(parent: HTMLElement, opts: { title?: string; className?: string } = {}) {
+    const f = document.createElement('iframe');
+    f.className = opts.className ?? 'dg-frame';
+    f.title = opts.title ?? 'Diagram canvas';
+    // Scripts only: no same-origin access, no popups, forms, top navigation, downloads or modals.
+    f.setAttribute('sandbox', 'allow-scripts');
+    f.setAttribute('referrerpolicy', 'no-referrer');
+    f.setAttribute('allow', "clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'");
+    this.element = f;
+    let resolveReady!: () => void;
+    let rejectReady!: (e: Error) => void;
+    this.ready = new Promise((res, rej) => {
+      resolveReady = res;
+      rejectReady = rej;
+    });
+    const timeout = setTimeout(() => rejectReady(new Error('The diagram engine did not start.')), 30_000);
+    this.onWindowMessage = (ev) => {
+      if (ev.source !== f.contentWindow || this.port || ev.data?.t !== 'hello') return;
+      const channel = new MessageChannel();
+      this.port = channel.port1;
+      this.port.onmessage = (e) => this.onPortMessage(e.data);
+      f.contentWindow!.postMessage({ t: 'connect' }, '*', [channel.port2]);
+    };
+    window.addEventListener('message', this.onWindowMessage);
+    this.on('ready', () => {
+      clearTimeout(timeout);
+      resolveReady();
+    });
+    f.src = frameUrl();
+    parent.appendChild(f);
+  }
+
+  private onPortMessage(m: Reply | { t: 'event'; name: string; data: unknown }): void {
+    if (m.t === 'reply') {
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.ok) p.resolve(m.value);
+      else p.reject(new Error(m.error ?? 'diagram engine error'));
+    } else if (m.t === 'event') {
+      for (const fn of this.listeners.get(m.name) ?? []) fn(m.data);
+    }
+  }
+
+  on<K extends keyof FrameEvents>(name: K, fn: Listener<K>): () => void {
+    let set = this.listeners.get(name);
+    if (!set) this.listeners.set(name, (set = new Set()));
+    set.add(fn as (d: unknown) => void);
+    return () => set!.delete(fn as (d: unknown) => void);
+  }
+
+  call<M extends Method>(method: M, ...args: Args<M>): Promise<Result<M>> {
+    if (this.disposed) return Promise.reject(new Error('The diagram was closed.'));
+    return this.ready.then(
+      () =>
+        new Promise<Result<M>>((resolve, reject) => {
+          const id = ++nextId;
+          this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+          this.port!.postMessage({ t: 'call', id, method, args });
+        }),
+    );
+  }
+
+  /** Moves the frame to another parent without reloading it, where the browser supports that. */
+  moveTo(parent: HTMLElement): boolean {
+    const move = (parent as unknown as { moveBefore?: (n: Node, ref: Node | null) => void }).moveBefore;
+    if (typeof move !== 'function') return false;
+    try {
+      move.call(parent, this.element, null);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('message', this.onWindowMessage);
+    for (const p of this.pending.values()) p.reject(new Error('The diagram was closed.'));
+    this.pending.clear();
+    this.port?.close();
+    this.element.remove();
+  }
+}
+
+/**
+ * A started engine kept off screen so the next diagram opens without starting one. Created after
+ * the first diagram opens, when the browser is idle, and moved into the next view that needs it.
+ */
+let spare: EngineFrame | null = null;
+let spareHost: HTMLElement | null = null;
+
+export function takeSpareEngine(parent: HTMLElement): EngineFrame | null {
+  const s = spare;
+  if (!s || !s.moveTo(parent)) return null;
+  spare = null;
+  return s;
+}
+
+export function prewarmEngine(): void {
+  if (spare || typeof document === 'undefined') return;
+  const host = (spareHost ??= Object.assign(document.createElement('div'), { className: 'dg-spare' }));
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1200px;height:800px;visibility:hidden;pointer-events:none';
+  if (!host.isConnected) document.body.appendChild(host);
+  if (typeof (host as unknown as { moveBefore?: unknown }).moveBefore !== 'function') return;
+  const run = () => {
+    if (!spare) spare = new EngineFrame(host, { title: 'Diagram canvas' });
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 4000 });
+  else setTimeout(run, 500);
+}
+
+export function disposeSpareEngine(): void {
+  spare?.dispose();
+  spare = null;
+  spareHost?.remove();
+  spareHost = null;
+}

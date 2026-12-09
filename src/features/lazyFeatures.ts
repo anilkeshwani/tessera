@@ -264,6 +264,29 @@ export const canvasLazyFeature = lazyFeature(
   },
 );
 
+export const diagramsLazyFeature = lazyFeature(
+  { id: 'diagrams', name: 'Diagrams', description: 'Draw diagrams in .drawio files.', defaultOn: true },
+  () => import('./diagrams').then((m) => m.diagramsFeature),
+  {
+    commands: [
+      { id: 'diagrams:new', name: 'Create new diagram', icon: 'workflow' },
+    ],
+    views: [{ type: 'diagram', extensions: ['drawio', 'dio'], icon: 'workflow' }],
+    // The editor's key commands act only on an open diagram, which loads the feature. They are
+    // listed here after startup, off the startup bundle, so the shortcut editor shows them.
+    eager(app, lazy) {
+      let offs: (() => void)[] = [];
+      const t = setTimeout(() => void import('./diagrams/commandTable').then((m) => {
+        if (!lazy.ready()) offs = m.diagramCommands().map((c) => app.commands.register({ ...c, check: () => false }));
+      }), 3000);
+      return () => {
+        clearTimeout(t);
+        for (const off of offs) off();
+      };
+    },
+  },
+);
+
 const syncStub = lazyFeature(
   { id: 'sync', name: 'Sync', defaultOn: false },
   () => import('./sync').then((m) => m.syncFeature),

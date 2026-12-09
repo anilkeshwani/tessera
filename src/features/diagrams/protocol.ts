@@ -1,0 +1,192 @@
+/**
+ * Messages between a diagram view and its engine frame. The two talk over a MessageChannel that
+ * the view hands to the frame after the frame says hello, so no other window can join in.
+ * Calls carry an id and get one reply; events flow from the frame on their own.
+ */
+
+/** Colors and type the frame uses for selection handles, guides, the canvas and the label editor. */
+export interface FrameTheme {
+  dark: boolean;
+  /** Canvas background behind the page. */
+  canvas: string;
+  /** The page sheet, when the diagram shows pages. */
+  page: string;
+  grid: string;
+  accent: string;
+  accentSoft: string;
+  text: string;
+  muted: string;
+  border: string;
+  font: string;
+  mono: string;
+  radius: string;
+  reducedMotion: boolean;
+}
+
+export interface Call {
+  t: 'call';
+  id: number;
+  method: keyof BridgeApi;
+  args: unknown[];
+}
+
+export interface Reply {
+  t: 'reply';
+  id: number;
+  ok: boolean;
+  value?: unknown;
+  error?: string;
+}
+
+export interface FrameEvent<K extends keyof FrameEvents = keyof FrameEvents> {
+  t: 'event';
+  name: K;
+  data: FrameEvents[K];
+}
+
+export interface PageInfo {
+  id: string;
+  name: string;
+}
+
+export interface LayerInfo {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+}
+
+/** What the style inspector needs to know about the selection. */
+export interface SelectionInfo {
+  count: number;
+  vertices: number;
+  edges: number;
+  /** Ids of the selected cells, at most 50. */
+  ids: string[];
+  /** The style of the first selected cell, parsed into keys. */
+  style: Record<string, string>;
+  /** Style keys whose values differ across the selection. */
+  mixed: string[];
+  shape: string | null;
+  label: string;
+  link: string | null;
+  /** Screen bounds of the selection in frame CSS pixels, for floating quick actions. */
+  bounds: { x: number; y: number; width: number; height: number } | null;
+  /** True when every selected cell is a container (group, swimlane or table). */
+  containers: boolean;
+  tables: boolean;
+  text: boolean;
+  image: boolean;
+  locked: boolean;
+}
+
+export interface LoadResult {
+  pages: PageInfo[];
+  current: number;
+  compressed: boolean;
+  cells: number;
+}
+
+/** One shape in the library. `xml` is an encoded `mxGraphModel` of the cells to insert. */
+export interface LibraryEntry {
+  id: string;
+  title: string;
+  tags: string;
+  xml: string;
+  width: number;
+  height: number;
+  edge?: boolean;
+}
+
+export interface LibraryPalette {
+  id: string;
+  title: string;
+  entries: LibraryEntry[];
+}
+
+export interface ExportOptions {
+  format: 'svg' | 'png' | 'xml';
+  /** Export the selection instead of the current page. */
+  selection?: boolean;
+  /** All pages (PNG and SVG export the current page only; the caller asks per page). */
+  allPages?: boolean;
+  page?: number;
+  scale?: number;
+  border?: number;
+  transparent?: boolean;
+  /** Embed the diagram XML so the file opens in a diagram editor again. */
+  embed?: boolean;
+  /** Theme of the exported image. */
+  theme?: 'light' | 'dark' | 'auto';
+  /** Embed web fonts used by labels. */
+  fonts?: boolean;
+  shadow?: boolean;
+}
+
+/** Methods the frame exposes. All arguments and results are structured-clone friendly. */
+export interface BridgeApi {
+  load(xml: string, opts?: { page?: string | number; keepView?: boolean; readOnly?: boolean }): LoadResult;
+  getXml(): string;
+  isModified(): boolean;
+  action(name: string): boolean;
+  actionState(names: string[]): Record<string, { enabled: boolean; selected?: boolean }>;
+  setStyle(key: string, value: string | null): void;
+  setStyles(patch: Record<string, string | null>): void;
+  setLink(link: string | null): void;
+  setLabel(label: string): void;
+  insert(entry: LibraryEntry, at?: { x: number; y: number } | null): void;
+  insertText(at?: { x: number; y: number } | null): void;
+  insertTable(rows: number, cols: number, at?: { x: number; y: number } | null): void;
+  editLabel(): void;
+  /** Styles new shapes and connectors take, as style key maps. */
+  setDefaultStyles(vertex: Record<string, string>, edge: Record<string, string>): void;
+  connect(direction: 'up' | 'down' | 'left' | 'right', entry?: LibraryEntry | null): void;
+  setTool(tool: string): void;
+  zoom(op: 'in' | 'out' | 'fit' | 'reset' | 'selection' | 'set', value?: number): number;
+  pages(): { list: PageInfo[]; current: number };
+  page(op: 'select' | 'add' | 'rename' | 'remove' | 'duplicate' | 'move', index: number, value?: string | number): void;
+  layers(): { list: LayerInfo[]; current: string };
+  layer(op: 'select' | 'add' | 'rename' | 'remove' | 'visible' | 'lock' | 'move' | 'moveSelection', id: string, value?: string | number | boolean): void;
+  /** Palette ids and titles, without entries. */
+  library(): LibraryPalette[];
+  libraryGroups(): { title: string; ids: string[] }[];
+  libraryEntries(paletteId: string): LibraryEntry[];
+  librarySearch(query: string, limit: number): LibraryEntry[];
+  preview(entries: LibraryEntry[], size: number): string[];
+  find(query: string, opts: { regex?: boolean; caseSensitive?: boolean; allPages?: boolean; step?: 1 | -1 }): { total: number; index: number };
+  exportDiagram(opts: ExportOptions): string;
+  exportPages(opts: ExportOptions): string[];
+  /** A PNG data URL. Runs asynchronously in the frame. */
+  exportPng(opts: ExportOptions): string;
+  renderSvg(xml: string, opts: { page?: string | number; dark: boolean; maxSize?: number }): { svg: string; width: number; height: number; pages: PageInfo[] };
+  copyStyle(): void;
+  pasteStyle(): void;
+  formatPainter(on: boolean): void;
+  align(mode: string): void;
+  distribute(horizontal: boolean): void;
+  minimap(width: number, height: number): string;
+  scrollTo(x: number, y: number): void;
+  setTheme(theme: FrameTheme): void;
+  setClaimedKeys(keys: string[], pendingChord: boolean): void;
+  openStockDialog(name: string): boolean;
+  focus(): void;
+}
+
+export interface FrameEvents {
+  hello: { version: string };
+  ready: { boot: number };
+  changed: { undo: boolean; redo: boolean };
+  selection: SelectionInfo;
+  pages: { list: PageInfo[]; current: number };
+  layers: { list: LayerInfo[]; current: string };
+  zoom: { scale: number };
+  view: { scale: number; tx: number; ty: number };
+  key: { key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean; repeat: boolean };
+  link: { href: string; newTab: boolean };
+  contextmenu: { x: number; y: number; target: 'canvas' | 'cell' | 'edge' };
+  editing: { active: boolean };
+  pointer: { down: boolean };
+  error: { message: string };
+  tool: { tool: string };
+  painter: { active: boolean };
+}

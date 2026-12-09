@@ -12,6 +12,7 @@ const ED = 'editorTextFocus';
 const MD = "activeViewType == 'markdown'";
 const PANEL = 'searchPanelFocus';
 const CV = 'canvasFocus';
+const DG = 'diagramFocus';
 
 const r = (command: string, key: string | { mac?: string; win?: string; linux?: string; key?: string }, when?: string): KeybindingRule => {
   if (typeof key === 'string' && key.startsWith('mod+k ')) when = when ? `(${when}) && !visualEditorTextFocus` : '!visualEditorTextFocus';
@@ -33,7 +34,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('switcher:open', 'mod+o'),
   r('switcher:open', 'mod+p'),
   r('editor:go-to-heading', 'mod+shift+o', MD),
-  r('editor:go-to-line', 'ctrl+g', `${MD} && !${CV}`),
+  r('editor:go-to-line', 'ctrl+g', `${MD} && !${CV} && !${DG}`),
   r('app:go-back', { mac: 'ctrl+-', win: 'alt+left', linux: 'ctrl+alt+-' }),
   r('app:go-forward', { mac: 'ctrl+shift+-', win: 'alt+right', linux: 'ctrl+shift+-' }),
   r('editor:follow-link', 'f12', ED),
@@ -137,11 +138,11 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('global-search:open', 'mod+shift+f'),
   // Cmd+Shift+H, the usual replace-in-files key, is Highlight here (docs/KEYBOARD_SHORTCUTS.md, D6).
   r('global-search:replace', 'mod+alt+shift+f'),
-  r('editor:find', 'mod+f'),
+  r('editor:find', 'mod+f', `!${DG}`),
   r('editor:replace', 'mod+alt+f'),
   r('editor:replace', { win: 'ctrl+h' }),
   // Reading view has no CodeMirror ancestor, so `editorFocus` alone would leave these keys dead there.
-  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || (${MD} && !${CV})`),
+  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || (${MD} && !${CV} && !${DG})`),
   r('editor:find-previous', { mac: 'meta+shift+g', win: 'shift+f3' }, `editorFocus || ${MD}`),
   r('editor:find-toggle-case', { mac: 'meta+alt+c', win: 'alt+c' }, PANEL),
   r('editor:find-toggle-regex', { mac: 'meta+alt+r', win: 'alt+r' }, PANEL),
@@ -168,6 +169,34 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('canvas:zoom-in', '=', CV),
   r('canvas:zoom-in', 'shift+=', CV),
   r('canvas:zoom-out', '-', CV),
+
+  // Diagram view keys, active while a diagram (not a label being edited) has focus
+  r('diagrams:new', 'mod+k a'),
+  r('diagrams:undo', 'mod+z', DG),
+  r('diagrams:redo', 'mod+shift+z', DG),
+  r('diagrams:redo', 'mod+y', DG),
+  r('diagrams:select-all', 'mod+a', DG),
+  r('diagrams:duplicate', 'mod+d', DG),
+  r('diagrams:group', 'mod+g', DG),
+  r('diagrams:ungroup', 'mod+shift+u', DG),
+  r('diagrams:delete', 'delete', DG),
+  r('diagrams:delete', 'backspace', DG),
+  r('diagrams:find', 'mod+f', DG),
+  r('diagrams:zoom-in', '=', DG),
+  r('diagrams:zoom-out', '-', DG),
+  r('diagrams:zoom-to-fit', 'shift+1', DG),
+  r('diagrams:zoom-to-selection', 'shift+2', DG),
+  r('diagrams:reset-zoom', 'shift+0', DG),
+  r('diagrams:select-tool', 'v', DG),
+  r('diagrams:hand-tool', 'h', DG),
+  r('diagrams:toggle-library', 'mod+shift+k', DG),
+  r('diagrams:insert-rectangle', 'r', DG),
+  r('diagrams:insert-text', 't', DG),
+  r('diagrams:insert-note', 'n', DG),
+  r('diagrams:toggle-layers', 'mod+shift+l', DG),
+  r('diagrams:toggle-minimap', 'mod+shift+m', DG),
+  r('diagrams:copy-style', 'mod+alt+c', DG),
+  r('diagrams:paste-style', 'mod+alt+v', DG),
 
   // Notes workflow
   r('daily-notes:open-today', 'mod+k d'),

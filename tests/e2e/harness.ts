@@ -34,7 +34,8 @@ export const test = base.extend<{ app: Page; themeSeed: string | null }>({
     });
     if (themeSeed !== null) {
       await context.addInitScript(({ origin, theme }) => {
-        if (location.origin !== origin) return;
+        // `self.origin` is "null" in sandboxed frames (the diagram engine), where storage throws.
+        if (location.origin !== origin || self.origin !== origin) return;
         if (localStorage.getItem('tessera:last-theme') === null && localStorage.getItem('tessera:layout:last') === null) {
           localStorage.setItem('tessera:last-theme', JSON.stringify(theme.startsWith('builtin:') ? theme.slice(8) : 'vanilla'));
         }
