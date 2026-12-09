@@ -244,3 +244,30 @@ test('disabling a lazy feature in settings removes its commands and views after 
   expect(await has('slides:start')).toBe(false);
   expect(await has('canvas:new')).toBe(true);
 });
+
+test('the first frame needs no icon from the deferred icon chunk', async ({ app: page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one form factor is enough');
+  await boot(page);
+  await seedLazyFiles(page);
+  await page.evaluate(async () => {
+    const app = window.__tessera!;
+    await app.workspace.openFile('Lazy start.md');
+    for (const p of ['search', 'bookmarks', 'tags', 'outline', 'backlinks', 'file-properties']) app.workspace.revealPane(p);
+  });
+  await flush(page);
+  // Hold the deferred icons back so any icon the restored layout needs from them would show up empty.
+  let held = 0;
+  await page.route(/\/assets\/iconsMore-[^/]+\.js$/, async (route) => {
+    held++;
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.fallback();
+  });
+  await page.reload();
+  await page.waitForFunction(() => performance.getEntriesByName('tessera:restored').length > 0, null, { timeout: 20_000 });
+  await page.waitForTimeout(500);
+  const empty = await page.evaluate(() => [...document.querySelectorAll('svg.icon')].filter((s) => s.innerHTML === '').map((s) => s.closest('[class]')?.className ?? '?'));
+  expect(held).toBe(1);
+  expect(empty).toEqual([]);
+  // Once the chunk arrives, icons outside the startup set render too.
+  await page.waitForFunction(() => document.querySelectorAll('svg.icon').length > 0 && [...document.querySelectorAll('svg.icon')].every((s) => s.innerHTML !== ''), null, { timeout: 10_000 });
+});

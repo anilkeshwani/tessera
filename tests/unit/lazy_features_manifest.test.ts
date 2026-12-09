@@ -6,7 +6,10 @@ import { createRoot } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { FEATURES } from '@/features';
 import { FEATURE_DESCRIPTIONS } from '@/features/featureDescriptions';
-import { hasIcon, iconMarkup } from '@/ui/icons';
+import { hasIcon, iconMarkup, ICONS, loadIcons } from '@/ui/icons';
+
+// The startup icon set, before anything calls `loadIcons`.
+const STARTUP_ICONS = new Set(Object.keys(ICONS));
 
 /**
  * Every lazy feature in `src/features/lazyFeatures.ts` stands in for a real feature until the user
@@ -139,7 +142,31 @@ describe('lazy feature stubs', () => {
 });
 
 describe('pane icons', () => {
-  test('uses distinct registered icons for the four panes and all properties', () => {
+  test('every sidebar, tab and ribbon icon a feature declares is in the startup set', () => {
+    // These show in the first frame, before the rest of the icons load.
+    const missing: string[] = [];
+    for (const f of FEATURES) {
+      const r = createRoot((dispose) => {
+        try {
+          return record(f, {
+            fs: { stat: async () => null },
+            settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback },
+            workspace: { activeFile: () => null },
+          });
+        } finally {
+          dispose();
+        }
+      });
+      for (const d of [...r.panes, ...r.views, ...r.ribbon]) {
+        const icon = d.icon as string | undefined;
+        if (icon && !STARTUP_ICONS.has(icon)) missing.push(`${f.id}: ${icon}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  test('uses distinct registered icons for the four panes and all properties', async () => {
+    await loadIcons();
     const features = FEATURES.filter((f) => ['file-explorer', 'graph', 'outline', 'properties-view'].includes(f.id));
     const expected: Record<string, string> = {
       'file-explorer': 'files',
@@ -177,7 +204,7 @@ describe('pane icons', () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) scan(path);
-        else if (/\.tsx?$/.test(path) && !path.startsWith('src/features/git/') && path !== 'src/ui/icons.ts') {
+        else if (/\.tsx?$/.test(path) && !path.startsWith('src/features/git/') && path !== 'src/ui/icons.ts' && path !== 'src/ui/iconsMore.ts') {
           const source = readFileSync(path, 'utf8');
           for (const line of source.split('\n')) {
             if (!/['"]git-(?:branch|fork)['"]/.test(line)) continue;

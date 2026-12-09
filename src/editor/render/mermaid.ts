@@ -1,4 +1,4 @@
-import { iconMarkup } from '@/ui/icons';
+import { iconMarkup, loadIcons } from '@/ui/icons';
 import { deriveMermaidTheme, MERMAID_TOKENS, parseColor, type MermaidTheme, type MermaidToken, type Rgba } from '@/ui/mermaidTheme';
 
 type Mermaid = typeof import('mermaid').default;
@@ -138,7 +138,7 @@ function watchTheme(doc: Document): void {
 function loadMermaid(): Promise<Mermaid> {
   // Mermaid imports d3 through a side-effect-free entry, so the bundle drops d3-transition's
   // selection patch and flowchart node mouseout throws "transition is not a function".
-  mermaidLoad ??= Promise.all([import('mermaid'), import('d3-transition')])
+  mermaidLoad ??= Promise.all([import('mermaid'), import('d3-transition'), loadIcons()])
     .then(([m]) => m.default)
     .catch((err) => {
       mermaidLoad = null;
