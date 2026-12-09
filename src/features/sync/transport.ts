@@ -1,7 +1,7 @@
 import { basicAuth, bodyIterator, collectBody, filterRequestHeaders, lowerHeaders, restrictToRemote } from '@/core/sync/http';
 import { isGitRequestFor } from '@/core/sync/remoteUrl';
 import type { GitHttpClient, GitHttpRequest, GitHttpResponse, SyncConfig } from '@/core/sync/types';
-import type { Platform } from '@/platform/platform';
+import { SHELL, type Platform } from '@/platform/platform';
 import type { CredentialStore } from './credentials';
 
 const MAX_REDIRECTS = 5;
@@ -136,7 +136,7 @@ export function makeHttp(platform: Platform, config: SyncConfig, store: Credenti
   };
   let inner: GitHttpClient;
   if (platform.shell === 'electron') inner = electronHttp(config.credentialId);
-  else if (platform.shell === 'capacitor') inner = capacitorHttp(config.remoteUrl, auth);
+  else if (SHELL === 'capacitor' && platform.shell === 'capacitor') inner = capacitorHttp(config.remoteUrl, auth);
   else {
     if (!config.corsProxy) throw new Error('Sync in a browser needs a CORS proxy. Add one in sync settings, or use the desktop or mobile app.');
     inner = webHttp(config.remoteUrl, config.corsProxy, auth);

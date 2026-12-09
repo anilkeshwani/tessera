@@ -4,6 +4,7 @@ import type { FsEvent } from '@/core/fs/VaultFS';
 import { CONFIG_DIR } from '@/core/settings';
 import type { SyncEngine } from '@/core/sync/engine';
 import type { SyncConfig, SyncProgress, SyncResult } from '@/core/sync/types';
+import { SHELL } from '@/platform/platform';
 import { credentialStore, type CredentialStore } from './credentials';
 
 /** Triggers and their defaults. Stored per device next to the connection settings. */
@@ -91,7 +92,7 @@ export class SyncController {
     );
     this.armTimers();
     if (cfg && this.triggers().onStart) this.startTimer = setTimeout(() => void this.run('start'), START_DELAY_MS);
-    if (this.app.platform.shell === 'capacitor') void this.listenAppState();
+    if (SHELL === 'capacitor') void this.listenAppState();
   }
 
   private noteEdit(): void {
@@ -108,6 +109,7 @@ export class SyncController {
   }
 
   private async listenAppState(): Promise<void> {
+    if (SHELL !== 'capacitor') return;
     try {
       const { App } = await import('@capacitor/app');
       const handle = await App.addListener('appStateChange', ({ isActive }) => {
@@ -147,7 +149,7 @@ export class SyncController {
   async getEngine(cfg: DeviceConfig | null = this.config()): Promise<SyncEngine> {
     if (!cfg) throw new Error('Sync is not set up for this vault.');
     if (this.engine && this.engineFor === cfg) return this.engine;
-    const [{ SyncEngine }, { loadGit }, { makeHttp, secretsFor }] = await Promise.all([import('@/core/sync/engine'), import('@/core/sync/gitApi'), import('./transport')]);
+    const [{ SyncEngine }, { loadGit }, { makeHttp, secretsFor }] = await Promise.all([import('@/core/sync/engine'), import('@/core/sync/gitApi'), import('./transport').then(({ makeHttp, secretsFor }) => ({ makeHttp, secretsFor }))]);
     const store = await this.credentials();
     const engine = new SyncEngine({
       git: await loadGit(),
