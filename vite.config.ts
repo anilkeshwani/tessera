@@ -3,6 +3,7 @@ import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { drawioPlugin } from './scripts/vite_drawio_plugin.mjs';
 
 // TESSERA_VERSION labels a build that package.json does not describe, such as a release candidate.
 const APP_VERSION: string = process.env.TESSERA_VERSION || JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -55,6 +56,8 @@ export default defineConfig(({ mode }) => {
     base: shell ? './' : '/',
     plugins: [
       solid(),
+      // The diagram editor's engine frame, built outside Rollup (see docs/DIAGRAMS.md).
+      drawioPlugin(),
       // The service worker belongs to the web shell only. Updates wait until the next launch unless the UI applies them.
       ...(shell
         ? []
@@ -65,11 +68,17 @@ export default defineConfig(({ mode }) => {
               manifest: false,
               workbox: {
                 globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm,webmanifest}'],
-                globIgnores: ['assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4,newsreader,instrument-sans,figtree,bricolage-grotesque,commit-mono}-*'],
+                globIgnores: ['drawio/**', 'diagrams/**', 'assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4,newsreader,instrument-sans,figtree,bricolage-grotesque,commit-mono}-*'],
                 navigateFallback: '/index.html',
                 cleanupOutdatedCaches: true,
                 maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
                 runtimeCaching: [
+                  {
+                    // The diagram engine is large and versioned by folder, so it is cached when a diagram first opens.
+                    urlPattern: ({ url }) => url.pathname.startsWith('/drawio/') || url.pathname.startsWith('/diagrams/'),
+                    handler: 'StaleWhileRevalidate',
+                    options: { cacheName: 'tessera-diagrams', expiration: { maxEntries: 2000 } },
+                  },
                   {
                     // Hashed file names never change content, so the first fetched copy is kept.
                     urlPattern: ({ url }) => url.pathname.startsWith('/assets/lazy/') || url.pathname.startsWith('/assets/KaTeX_') || /^\/assets\/(inter|fira-code|jetbrains-mono|source-serif-4|newsreader|instrument-sans|figtree|bricolage-grotesque|commit-mono)-/.test(url.pathname),
