@@ -13,11 +13,8 @@
 /* ---------- pane ---------- */
 .tk-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
 .tk-views {
-  display: flex; gap: 2px; padding: var(--space-2) var(--space-2) 0; overflow-x: auto; scrollbar-width: none; flex: none;
+  display: flex; flex-wrap: wrap; gap: 2px; padding: var(--space-2) var(--space-2) 0; flex: none;
 }
-.tk-views::-webkit-scrollbar { display: none; }
-/* Tabs that do not fit scroll; the fade says there is more. */
-.tk-views.is-clipped { mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
 .tk-view {
   flex: none; display: inline-flex; align-items: baseline; gap: 4px; height: var(--control-height-s); padding: 0 6px;
   border: 0; border-radius: var(--radius-s); background: none; color: var(--text-muted); cursor: pointer;
@@ -45,7 +42,7 @@
 }
 .tk-row:hover { background: var(--row-hover); }
 .tk-row.is-cursor { background: var(--row-selected); }
-.tk-row.is-selected { background: var(--row-active); }
+.tk-row.is-selected { background: var(--row-active); box-shadow: inset calc(var(--border-width) * 2) 0 0 var(--accent); }
 .tk-check.task-list-item-checkbox { flex: none; margin: 2px 0 0; cursor: pointer; }
 .tk-row[data-priority='highest'] .tk-check:not(:checked) { border-color: var(--tk-prio-highest); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tk-prio-highest) 35%, transparent); }
 .tk-row[data-priority='high'] .tk-check:not(:checked) { border-color: var(--tk-prio-high); }
@@ -79,11 +76,11 @@
 
 .tk-bulk {
   position: absolute; left: var(--space-2); right: var(--space-2); bottom: var(--space-2); z-index: var(--z-raised);
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-1); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 2px var(--space-1); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   background: var(--bg-elevated); border: var(--border-width) solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow-m);
   font-size: var(--font-size-ui-small);
 }
-.tk-bulk-count { flex: 1; color: var(--text-muted); white-space: nowrap; }
+.tk-bulk-count { color: var(--text-muted); white-space: nowrap; }
 .tk-bulk button:not(.icon-button) {
   height: var(--control-height-s); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-s); background: none;
   color: var(--text-normal); font: inherit; cursor: pointer;
@@ -95,7 +92,7 @@
   position: fixed; z-index: var(--z-menu); display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box;
   overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2);
   background: var(--bg-elevated); color: var(--text-normal); border: var(--border-width) solid var(--border); border-radius: var(--radius-m);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-normal) 3%, transparent), var(--shadow-l);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-normal) 3%, transparent), var(--shadow-m);
   font: var(--font-size-ui) var(--font-interface);
 }
 .tk-pop:focus { outline: none; }
@@ -206,10 +203,11 @@
 .tk-inbox-item:hover { background: var(--bg-hover); }
 .tk-inbox-text { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; border: 0; background: none; padding: 0; text-align: start; }
 .tk-inbox-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-inbox-when { font-size: var(--font-size-ui-xs); color: var(--text-faint); }
+.tk-inbox-when { font-size: var(--font-size-ui-xs); color: var(--text-muted); }
 .tk-inbox-item .tk-mini { border: 0; background: var(--bg-hover); border-radius: var(--radius-s); height: 22px; padding: 0 6px; cursor: pointer; font-size: var(--font-size-ui-xs); color: var(--text-muted); }
 .tk-inbox-item .tk-mini:hover { color: var(--text-normal); background: var(--bg-active); }
 .tk-status-dot { display: inline-flex; align-items: center; gap: 4px; color: var(--text-accent); cursor: pointer; }
 
 .is-mobile .tk-row { padding-top: 11px; }
 .is-mobile .tk-view { height: var(--hit-target-l); }
+.tk-bulk .icon-button { justify-self: end; }

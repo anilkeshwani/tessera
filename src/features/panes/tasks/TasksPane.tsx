@@ -296,13 +296,7 @@ export function TasksPane(props: { app: App; index: TaskIndex }) {
 
   return (
     <div class="tasks-pane tk-pane" classList={{ 'is-dragging': !!dropKey() }}>
-      <div class="tk-views" role="tablist" aria-label="Task views" ref={(el) => {
-        const sync = () => el.classList.toggle('is-clipped', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
-        const ro = new ResizeObserver(sync);
-        ro.observe(el);
-        el.addEventListener('scroll', sync, { passive: true });
-        onCleanup(() => ro.disconnect());
-      }}>
+      <div class="tk-views" role="tablist" aria-label="Task views">
         <For each={VIEWS}>{(v) => {
           const drop = v.id === 'today' ? dropOn('tab:today', today()) : v.id === 'nodate' ? dropOn('tab:nodate', null) : null;
           return (
