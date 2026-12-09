@@ -3,6 +3,7 @@
 //   reserve  paired marks stay in the flow at full width, invisible until revealed
 //   dim      paired marks stay in the flow at full width, faint at rest
 //   narrow   paired marks stay in the flow at reduced size, invisible until revealed
+//   bigreveal  with narrow, revealed marks draw at full size without changing layout
 //   float    revealed marks and link payloads draw outside the text flow
 //   chip     links and wikilinks fold their hidden payload into a small chip; Alt+Enter or a click expands it
 import { Facet, StateEffect, StateField, type Extension } from '@codemirror/state';

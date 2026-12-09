@@ -177,6 +177,8 @@
 .lp-proto-dim :is(.lp-proto-mark, .lp-proto-mark *) { color: var(--text-faint); }
 .is-live-preview :is(.lp-proto-mark.is-shown, .lp-proto-mark.is-shown *) { color: var(--text-faint); }
 .lp-proto-narrow .lp-proto-mark { font-size: 0.5em; }
+/* bigreveal: revealed half-size marks draw at full size without changing their advance, overlapping neighbors. */
+.lp-proto-bigreveal .lp-proto-mark.is-shown { display: inline-block; transform: scale(2); transform-origin: 50% 70%; }
 .is-live-preview .lp-proto-float-open, .is-live-preview .lp-proto-float-close {
   position: absolute;
   font-size: 0.7em;

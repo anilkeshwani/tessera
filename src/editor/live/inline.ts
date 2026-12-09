@@ -11,7 +11,7 @@ import { blockWidgetShown } from './blocks';
 import { footnoteNumbers } from './footnoteNumbers';
 import { editInPlaceEnabled, isEditingEmbedAt } from '../embed/host';
 import { displayLinkTitle } from '../displayLink';
-import { ChipWidget, expandedLink, liveProto } from './proto';
+import { ChipWidget, expandLink, expandedLink, liveProto } from './proto';
 
 const hidden = Decoration.replace({});
 
@@ -574,7 +574,7 @@ class InlinePlugin {
 
   update(u: ViewUpdate): void {
     const treeChanged = syntaxTree(u.startState) !== syntaxTree(u.state);
-    const refreshed = u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLive) || e.is(codeLabelsChanged)));
+    const refreshed = u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLive) || e.is(codeLabelsChanged) || e.is(expandLink)));
     if (u.docChanged || u.viewportChanged || u.selectionSet || treeChanged || refreshed) {
       const r = buildInline(u.state, u.view.visibleRanges, textMeasurer(u.view));
       this.decorations = Decoration.set(r.decorations, true);
