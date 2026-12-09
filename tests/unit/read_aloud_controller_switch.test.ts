@@ -129,3 +129,41 @@ describe('switching engines while one loads', () => {
     expect(r.statuses[r.statuses.length - 1]).toBe('playing');
   });
 });
+
+describe('media session', () => {
+  const g = globalThis as unknown as { window?: unknown };
+  afterEach(() => {
+    delete g.window;
+    vi.unstubAllGlobals();
+  });
+
+  it('maps media keys to the player, reports play state and clears on stop', async () => {
+    const handlers = new Map<string, (() => void) | null>();
+    const ms = { metadata: null as unknown, playbackState: 'none', setActionHandler: (a: string, fn: (() => void) | null) => handlers.set(a, fn) };
+    vi.stubGlobal('navigator', { mediaSession: ms });
+    vi.stubGlobal('MediaMetadata', class { constructor(public init: Record<string, string>) {} });
+    g.window = {};
+    const { native } = fakeNative({ 'lab-phonon': 1 });
+    (g.window as { tesseraNative: unknown }).tesseraNative = { readAloud: native };
+    await refreshNativeEngines();
+    const { app } = fakeApp('lab-phonon');
+    const ctl = new ReadAloudController(app, () => new ClockOut());
+    await ctl.start({ kind: 'note', path: 'note.md' });
+    await vi.waitFor(() => expect(ctl.status()).toBe('playing'), { timeout: 3000, interval: 5 });
+    expect([...handlers.keys()].sort()).toEqual(['nexttrack', 'pause', 'play', 'previoustrack', 'seekbackward', 'seekforward', 'stop']);
+    expect(ms.playbackState).toBe('playing');
+    expect((ms.metadata as { init: Record<string, string> }).init).toMatchObject({ title: 'note', artist: 'Tessera' });
+    handlers.get('nexttrack')!();
+    expect(ctl.index()).toBe(1);
+    handlers.get('pause')!();
+    await vi.waitFor(() => expect(ms.playbackState).toBe('paused'));
+    handlers.get('play')!();
+    await vi.waitFor(() => expect(ctl.status()).not.toBe('paused'));
+    handlers.get('stop')!();
+    expect(ctl.status()).toBe('idle');
+    expect([...handlers.values()].every((fn) => fn === null)).toBe(true);
+    expect(ms.playbackState).toBe('none');
+    expect(ms.metadata).toBeNull();
+    await ctl.dispose();
+  });
+});
