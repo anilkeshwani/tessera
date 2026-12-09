@@ -68,7 +68,23 @@ The note is read again 250 ms after each change (from the open editor when there
 
 ### Playback
 
-Synthesis runs at most two chunks ahead of the chunk being heard, one at a time, in the order they will play. Audio of `pcm` engines plays through Web Audio: each chunk becomes an `AudioBufferSourceNode` started at the exact end time of the previous one, so there is no gap. Pause suspends the audio context and resumes mid-word. Pauses after headings, paragraphs and list items are silence added to the chunk and scale with the speed.
+Synthesis runs at most two chunks ahead of the chunk being heard (six for an engine whose `realTimeFactor` is below 1.5 times the playback speed, so a slow engine builds a buffer), one at a time, in the order they will play. Audio of `pcm` engines plays through Web Audio: each chunk becomes an `AudioBufferSourceNode` started at the exact end time of the previous one. Pause suspends the audio context and resumes mid-word.
+
+When nothing is queued and the next chunk is still being synthesized (the first sentence of a reading, or a slow engine that fell behind), the player plays its audio blocks as they arrive: it skips the leading silence, holds back the newest 0.3 s so the end can still be trimmed, and plays the rest once the chunk is complete. Otherwise it waits for whole chunks, which lets the cleanup below see each chunk entire. While it waits, the player says "Preparing voice" before any audio has played and "Catching up" after.
+
+### Chunk cleanup
+
+Every chunk of every `pcm` engine goes through the same steps (`player/polish.ts`, `player/renderChunk.ts`), so a trial compares voices and not levels or pauses:
+
+| Step | Rule |
+| --- | --- |
+| Edges | Leading and trailing silence is cut to 20 ms before and 50 ms after the speech (frames within 40 dB of the chunk's loudest 10 ms frame and above -60 dBFS), with 5 ms fades. Engines left 10 to 650 ms of silence at sentence edges in the lab. |
+| Pauses | After the cut, each chunk is followed by 220 ms plus the unit's own pause (350 ms after a paragraph, 250 ms after a list item, 600 ms after a heading), divided by the speed. |
+| Trailing fragment | A burst of at most 0.45 s that follows at least 0.3 s of silence and is 10 dB or more below the speech before it is cut. Some models add a stray syllable after a sentence end. A real last word is louder or closer, so it stays. |
+| Loudness | One gain per reading brings the running K-weighted, gated loudness (ITU-R BS.1770, as pyloudnorm computes it) to -18 LUFS, with peaks kept under 0.95. One running gain keeps the natural level differences between sentences that a per-chunk gain would flatten. |
+| Runaway guard | A chunk whose speech runs longer than 3 times its length at 15 characters per second plus 1 s is synthesized again with `attempt: 1` (a different random draw); if it runs away again, a soft 0.35 s chime replaces it. Synthesis stops early once raw audio passes that limit plus 2 s. In the lab's 1,800 measured chunks, normal speech of 20 or more characters stayed under 2.9 times that rate, while laughter and invented speech ran 3.4 to 8 times. |
+
+A streamed chunk is heard before it is complete, so the runaway guard can only stop it partway and play the chime.
 
 Speed runs from 0.75x to 3x with the pitch kept. The time stretch is WSOLA (waveform-similarity overlap-add, `player/stretch.ts`): 30 ms Hann-windowed frames overlapped by half, each shifted by up to 10 ms to line up with the waveform already written. Speech is mostly periodic, so this keeps voices clear at 1.25x to 2x without the phasiness of a phase vocoder, and it costs a few milliseconds per sentence. Chromium's `preservesPitch` uses the same family of algorithm, but only on media elements, which cannot play a gapless queue of PCM chunks. A rate change mid-sentence continues from the same sample at the new speed. A higher-quality stretcher is a candidate upgrade (see "Not built").
 
@@ -87,6 +103,7 @@ Only one engine holds memory at a time: choosing another releases the first (a h
 | System voices (`system`) | Renderer, Web Speech | The voices installed in macOS System Settings, Enhanced and Premium voices first. Only voices with `localService` are offered: browsers also list network voices, which would send text to a server. |
 | Test tones (`test-tones`) | Renderer | A tone per word with exact durations and word timings. Hidden unless `localStorage['tessera:read-aloud-test-engine']` is `'1'`. |
 | Test helper (`test-helper`) | Helper process | The fake helper of the Electron tests (`tests/fixtures/readAloud/fake_helper.mjs`). Offered only by an unpackaged build started with `TESSERA_READ_ALOUD_TEST_HELPER` set to the script. |
+| Voice lab engines (`lab-ming`, `lab-breeze`, `lab-voxtral`, `lab-qwen3`, `lab-phonon`, `lab-kokoro`) | Helper process | Neural engines for the listening trial, run from a voice lab folder the user chooses. See "Voice lab trial". |
 
 The system voices are a `speaker` engine. Of the routes to macOS voices with no new dependency, `speechSynthesis` in the renderer is the only one that works: `AVSpeechSynthesizer` hands out buffers only to native code, and `say` writes audio only to a file (it refuses a pipe), which would put audio on disk. The trade-off: Tessera cannot time-stretch, mix or schedule that audio, so the system voices get the same controls but pause restarts the sentence, and Now Playing may not appear. A small Swift helper on `AVSpeechSynthesizer.write` would bring them into the PCM pipeline as a `helper` engine; it needs a Swift toolchain in the build.
 
@@ -146,7 +163,7 @@ Fields that shape behavior:
 
 The renderer reaches `main` and `helper` engines through `window.tesseraNative.readAloud` (`engines/native.ts`): `load`, `synthesize` with a request id, events back under that id, and `cancel`. The main process (`electron/readAloud/ipc.ts`) keeps one engine running at a time and takes only an engine id, text and a voice id from the renderer.
 
-A helper is any program that speaks the framed protocol of `electron/readAloud/protocol.ts` on stdin and stdout: each frame is a 4-byte little-endian header length, a 4-byte payload length, a JSON header with a string `t`, then the payload (Float32 little-endian samples for audio). The helper sends `ready` (protocol version, sample rate, voices), answers `load` with `loaded`, streams `audio`, `words` and `done` for each `synth`, stops on `cancel` and exits on `shutdown`. Its stderr goes to the log. The main process starts it with a minimal environment (no proxy variables) and, on macOS, under `sandbox-exec` with a profile that denies all networking, so a helper cannot open a socket even by mistake. `sandbox-exec` is deprecated by Apple but still ships with macOS.
+A helper is any program that speaks the framed protocol of `electron/readAloud/protocol.ts` on stdin and stdout: each frame is a 4-byte little-endian header length, a 4-byte payload length, a JSON header with a string `t`, then the payload (Float32 little-endian samples for audio). The helper sends `ready` (protocol version, engine id, sample rate, voices; an empty voice list keeps the catalog's), answers `load` with `loaded` (which may carry `loadSeconds`, `mlxActiveGb` and `netAttempts`), streams `audio`, `words` and `done` for each `synth`, answers `cancel` with `cancelled` or `done` (both end the request), and exits on `shutdown` or when stdin closes. A `synth` may carry `attempt: 1` for the retry of a runaway chunk. The full message list is at the top of `electron/readAloud/protocol.ts`; it is the one protocol document for helpers. Its stderr goes to the log. The main process starts it with a minimal environment (no proxy variables) and, on macOS, under `sandbox-exec` with a profile that denies all networking, so a helper cannot open a socket even by mistake. `sandbox-exec` is deprecated by Apple but still ships with macOS.
 
 `electron/readAloud/utilityHost.ts` is the same host over an Electron utility process message port, for JavaScript or WebAssembly engines that should not block the main process. It is tested with an in-memory channel; no engine uses it yet.
 
@@ -172,6 +189,77 @@ Model files live in the app's data folder (`read-aloud/models/<engine id>/` unde
 4. Test it the way `tests/unit/read_aloud_helper.test.ts` tests the fake helper: ready, load, a request with a known sample count, cancel, crash.
 
 Everything else (queue, speed, highlight, settings rows, downloads, ratings) works without engine code.
+
+## Voice lab trial
+
+The trial runs five neural engines and one reference engine in the desktop app on macOS, from a voice lab folder the user picks in Settings > Read aloud > Voice lab trial. The folder supplies a Python environment and the model weights; the app carries the helper code it runs. Nothing is downloaded and no Python is bundled. This is a trial setup: the regular download path in "Model files" stays the way to ship an engine.
+
+### Engines
+
+| Engine | Maker | Voices (first is the default) | License | Normalization | Chunks |
+| --- | --- | --- | --- | --- | --- |
+| Ming 3.0 TTS 0.5B | inclusionAI | US_Emma, UK_George, US_James, UK_Charlotte, US_Stella | MIT | Tessera's (Ming has none and misreads raw numbers) | Sentence |
+| Breeze TTS 2 | BreezeBlue | narrator_f, narrator_m (voices designed from a text description) | BreezeBlue Research and Non-Commercial License, trial only | Tessera's | Sentence |
+| Voxtral TTS 4B | Mistral AI | neutral_female, neutral_male, casual_female, casual_male, cheerful_female | CC BY-NC 4.0 per model card, trial only | Tessera's (mlx-audio's own Voxtral cleanup then sees no digits) | Sentence |
+| Qwen3 TTS 1.7B CustomVoice | Alibaba Cloud (Qwen) | Ryan, Aiden | Apache-2.0 per model card | Tessera's | Sentence |
+| Phonon 31M English | Gradium | Hadley, Preston, Everly, Hugh | Apache-2.0 | Tessera's (the runtime has none in mlx-audio) | Sentence |
+| Kokoro 82M (reference) | hexgrad | af_heart, bm_george, af_bella, am_michael | Apache-2.0 per model card | Tessera's (its G2P reads digits, but spelled-out text scored better in the lab) | Sentence |
+
+Text is normalized exactly once, by `text/normalize.ts` in the renderer, for every engine; the helper never normalizes. The lab's `normalize_text.py` is not used: the TypeScript normalizer matches its spelled-out reference passages word for word apart from style (`tests/unit/read_aloud_normalize_reference.test.ts`) and covers more cases. The license lines in settings quote the lab's reading of each license file, or of the model card where the repository has none; Breeze and Voxtral carry a "Trial only" mark because their terms forbid commercial use.
+
+Every engine gets one sentence per call by default (`chunking` in `engines/voiceLabCatalog.ts`), which keeps Ming within its prompt limit and Breeze within a paragraph. The choice rests on a measurement of five engines on two fictional lab passages (260 words each, 13 to 15 sentences) in three modes, through the app's own pipeline (`runs/app_chunking/` in the lab), scored with the lab's local Whisper for word errors and with its join analysis for pauses and pitch:
+
+| Engine | WER sentence / pair / paragraph | First audio, sentence | Notes |
+| --- | --- | --- | --- |
+| Breeze | 4.0-5.0% / 4.0-5.8% / 4.7-5.0% | 0.45-0.51 s | Its own pause between sentences inside a chunk runs 0.7 to 1.5 s, much longer than the app's gap. |
+| Voxtral | 2.0-5.4% / 2.3-4.0% / 1.3-5.0% | 0.33-0.34 s | Paragraph mode was best on one passage and worst on the other. |
+| Qwen3 | 3.0-8.3% / 3.3-7.5% / 5.0-9.3% | 0.23-0.31 s | Pair mode triggered the only runaway retry; paragraph mode had the most errors. |
+| Kokoro | 2.0-4.3% / 2.0-4.3% / 1.7-4.7% | 0.17-0.21 s | No difference. |
+| Ming | 1.7-8.6% / 3.0-7.9% / 2.7-7.2% | 2.9-4.0 s | Ming splits long text into its own pieces of about 24 words, so modes differ little. |
+
+The lab puts the noise floor of this Whisper measure at 1 to 2 points, and no mode won on both passages for any engine. Pitch reset across chunk joins showed no consistent gain from longer chunks either. Longer chunks cost buffer for Breeze, which runs near real time, and give the runaway guard and the cleanup less to work with, so sentences stay the default. Phonon was left out because its runtime splits text into sentences itself. The developer "Chunks" choice keeps the other modes available for listening.
+
+Multi-sentence modes keep the first sentence alone. Breeze, Voxtral and Qwen3 stream, and their first block came 0.24 to 0.67 s after the request whatever the chunk length; Kokoro and Ming return a chunk whole, and their first audio grew with length (Kokoro's median 0.18 s under 80 characters, 0.99 s over 200).
+
+### The folder
+
+`electron/readAloud/voiceLab.ts` checks the chosen folder before offering any engine:
+
+- `helper/tts_helper.py` exists (the lab's own helper, as a sign that this is the lab folder);
+- `env/notorch` (and `env/mlx` for Kokoro, which needs spaCy and misaki that only that environment has) has `bin/python` and a `pyvenv.cfg` whose `home` names the base interpreter;
+- each engine's folder under `models/` exists and every file in `models/<folder>.manifest.json` is present with its recorded size (sizes only; hashing 12 GB on every check would take minutes).
+
+An engine is listed when its folder passes. The chosen path is stored in the app's data folder (`read-aloud/voice-lab.json` under Electron's `userData`), never in the vault. Problems show in settings in plain words, such as "Model folder missing: models/phonon-31m-en".
+
+### The helper
+
+`electron/readAloud/voiceLab/` holds the Python helper the app runs: `tessera_voice_helper.py` (the framed protocol), `voice_lab_engines.py` (adapters over mlx-audio, adapted from the lab's `engines.py`) and `netguard.py` (refuses and counts network connections inside the process). The build copies the folder to `dist-electron/voice-lab/`, which electron-builder unpacks from the asar because Python cannot read inside it. The helper:
+
+- runs one engine per process, so switching engine ends the process and frees all of its memory; the lab found that an in-process unload leaves an unexplained footprint of two to three times the MLX memory;
+- warms the model up during `load` with one short sentence, which moves 1 to 2 s of first-call cost out of the first sentence;
+- sends `cancelled` from its reader thread as soon as it reads a cancel, so the reply never waits for the model; the main process reads stdout continuously, so audio writes never block it;
+- exits at once when stdin closes, so it cannot outlive the app even if the app is killed;
+- receives text, a voice id and the model folder it was started with, never a vault path.
+
+The main process starts it as `<lab>/env/<env>/bin/python -u <helper>/tessera_voice_helper.py --engine NAME --model-dir DIR --id ENGINE_ID` under `sandbox-exec` with this profile: everything denied on the network; writes denied except its own temporary folder; reads of file contents denied under the home folder and `/Volumes` except the lab folder, the real paths of the environment and the base interpreter (`uv` keeps it in `~/.local/share/uv/python`) and the helper folder. System folders stay readable because the dynamic loader and Metal need them. The environment sets `HOME`, `TMPDIR`, `HF_HOME` and `XDG_CACHE_HOME` to the temporary folder, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` to 1 and `PYTHONDONTWRITEBYTECODE` to 1, and drops proxy variables.
+
+### Lifecycle
+
+- Opening the voice menu, picking an engine in settings or starting to read loads the engine. After reading stops, the engine stays loaded for 5 minutes, then the renderer releases it and the helper exits.
+- Closing the window that loaded the engine stops the helper; quitting the app stops it with `shutdown`, and after 2 s with SIGKILL.
+- If the helper dies, the request in flight ends with "Voice engine stopped; restarting", the player shows that text, loads the engine again and retries the chunk. The main process waits 0.5, 1, 2 then 4 s before successive restarts within two minutes; at the fifth crash in that window it gives up with "The voice engine keeps stopping".
+
+### Trying chunk sizes
+
+The command "Read aloud: toggle developer options" shows a "Chunks" choice per lab engine in settings: one sentence per call, up to two sentences (at most 320 characters), or a paragraph (at most 600 characters, 400 for Ming). Multi-sentence choices still send the first sentence of a reading alone, so the first audio comes as quickly as with sentences. A rating records the choice in effect.
+
+### Listening samples
+
+`scripts/voice_lab_samples.ts` renders passages through the same `HelperHost`, sandbox, text preparation and cleanup as the player and writes the joined audio as WAV files, with per-chunk timing and guard results in the lab's analysis format. It runs on the host with Node, without Electron:
+
+```
+npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder> --out <folder> [--engines lab-ming,lab-phonon] [--passages 01_news_feature] [--chunking sentence|pair|paragraph] [--words N] [--tag name]
+```
 
 ## Text preparation
 
@@ -203,6 +291,8 @@ Every engine gets the same text, so a trial compares voices and not preprocessin
 
 Sentence splitting (`text/sentences.ts`) does not break after abbreviations and titles, inside decimals, versions, domains and email addresses, after initials, on an ellipsis followed by a lowercase word, or inside a quotation that continues the sentence.
 
+The last step before an engine is `text/sanitize.ts`, applied to every unit after normalization: no engine receives list bullets, heading or quote marks, Markdown leftovers (emphasis, code, highlight and link marks, table pipes), emoji, invisible characters, symbols outside letters, digits and `. , ; : ! ? ' " ( ) - / & % $ € £ ¥ + = @ #`, or letters outside Latin-1. Accented Latin outside Latin-1 keeps its base letter ("Nguyễn" becomes "Nguyen", "Łódź" becomes "Lodz"); other scripts are dropped. Curly quotes become straight, a dash between words becomes a comma, and a unit without an end mark ("Agenda:", a heading) gets a period. In the voice lab, Qwen3 laughed on bullet lines and garbled unpunctuated headings, Voxtral repeated "Agenda:" and Kokoro read characters outside its dictionary as "letter 1ec5".
+
 Normalization (`text/normalize.ts`) is a pure function applied per sentence just before synthesis, with a per-engine switch. It expands numbers, currencies with scale suffixes ("$4.2M" as "four point two million dollars"), percentages and basis points, ordinals, ranges, dates, times, units, versions ("v0.5.0" as "version zero point five point zero"), fractions, symbols, file paths and common abbreviations and initialisms ("e.g.", "Inc.", "Q3", "FY25", "YoY", "M&A", "CEO" spelled as letters). It is English only.
 
 ## Settings
@@ -211,11 +301,11 @@ Settings > Read aloud lists each engine with its description, size ("Built in" o
 
 ### Engine trial
 
-"Rate voices while listening" adds a star button to the player. It opens a small dialog for a rating from 1 to 5 and an optional comment; the rating records the engine, voice, the title of the note being read and the time. Ratings stay in this device's local storage, outside the vault, until "Export as note" (or the command "Read aloud: export engine trial notes") writes a note with a summary table per engine and voice, sorted by average, followed by every entry.
+"Rate voices while listening" adds a star button to the player. It opens a small dialog for a rating from 1 to 5, an optional kind of content (article, briefing, meeting notes, profile, other) and an optional comment; the rating records the engine, voice, chunk size, playback speed and time. It never records the note's title or text; ratings saved by older builds lose their note title when next loaded. Ratings stay in this device's local storage, outside the vault, until "Export as note" (or the command "Read aloud: export engine trial notes") writes a note with a summary per engine sorted by average (ratings, voices, chunk sizes and speeds used), a section per engine with tables by voice and by kind of content, then every entry.
 
 ## Privacy
 
-- Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS.
+- Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS, and voice lab helpers cannot read files under the home folder outside the lab folder.
 - Audio exists only in memory: synthesized chunks sit in a cache of at most 48 chunks for the current reading and are dropped when it stops.
 - The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog.
 - Ratings stay in local storage until the user exports them into the vault.
@@ -226,15 +316,17 @@ The entry chunk holds only the feature's id, name and description, a `background
 
 ## Not verified
 
+- How the voice lab engines sound, and whether the cleanup sounds natural: the trailing-fragment cut, the 220 ms sentence gap and the loudness match were checked by measurement and speech recognition only.
+- Passing the previous sentence as context: no engine in mlx-audio 0.6.10 takes text context (their `generate` functions accept no such argument), so `usesContext` stays false for all six.
+
 - How any voice sounds, including the stretch quality at 1.25x to 2x. Tests check sample counts, pitch by zero crossings and continuity, never sound.
 - Whether macOS shows Now Playing and routes the media keys for Web Audio output through the silent media element, and for the system voices at all.
 - Pause and rate behavior of `speechSynthesis` with Premium voices on macOS; the player restarts the sentence and does not call `pause()`.
 
 ## Not built
 
-- Neural engines. A separate trial picks five; each is an adapter as described above.
+- A shipped neural engine. The voice lab trial runs engines from a folder on the owner's Mac; shipping one needs either a bundled Python and MLX (about 590 MB) or a native runtime.
 - Word-level highlight. Engines may return word timings and the player uses them for sentence timing; the highlight stays per sentence.
 - A higher-quality time stretch. Signalsmith Stretch (MIT, about 100 KB of WebAssembly) is the candidate if WSOLA sounds rough at 2x and above; it would be a new dependency.
-- Starting playback of the first chunk while it is still being synthesized. The interface allows streamed blocks; the player waits for the whole chunk.
 - A sleep timer.
 - Languages other than English in normalization.
