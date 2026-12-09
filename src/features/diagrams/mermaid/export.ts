@@ -5,8 +5,15 @@
  */
 
 export type MermaidShape = 'rect' | 'round' | 'circle' | 'stadium' | 'rhombus' | 'hexagon' | 'cylinder' | 'parallelogram';
+export type MermaidOperator = '-->' | '---' | '<-->' | '-.->' | '-.-' | '==>' | '===';
 
-export interface MermaidNode {
+interface MermaidLabelFacts {
+  formatted?: boolean;
+  placeholders?: boolean;
+  translated?: boolean;
+}
+
+export interface MermaidNode extends MermaidLabelFacts {
   cellId: string;
   label: string;
   shape: MermaidShape;
@@ -18,7 +25,7 @@ export interface MermaidNode {
   order: number;
 }
 
-export interface MermaidContainer {
+export interface MermaidContainer extends MermaidLabelFacts {
   cellId: string;
   label: string;
   parent: string | null;
@@ -27,7 +34,7 @@ export interface MermaidContainer {
   order: number;
 }
 
-export interface MermaidEdge {
+export interface MermaidEdge extends MermaidLabelFacts {
   cellId: string;
   /** Cell ids of exported nodes or containers. */
   source: string;
@@ -40,6 +47,11 @@ export interface MermaidEdge {
   labels: string[];
   /** Name for the report, such as "Auth to Cache". */
   name: string;
+  /** The cell to relabel when a single child supplies the entire connector label. */
+  labelCellId?: string;
+  multipleLabelCells?: boolean;
+  parallel?: boolean;
+  folded?: boolean;
 }
 
 export interface MermaidReportRow {
@@ -56,6 +68,8 @@ export interface MermaidInput {
   edges: MermaidEdge[];
   simplified: MermaidReportRow[];
   leftOut: MermaidReportRow[];
+  /** Actual omitted cells, even when the export combines them into one report row. */
+  omitted?: { shapes: number; connectors: number };
 }
 
 export interface MermaidOutput {
@@ -64,6 +78,35 @@ export interface MermaidOutput {
   leftOut: MermaidReportRow[];
   /** Connectors in the drawing that the text does not have. */
   connectorsLeftOut: number;
+}
+
+export interface MermaidDeclarationLine {
+  line: number;
+  text: string;
+  cellId: string;
+  parent: string | null;
+  form: MermaidShape | 'subgraph';
+  label: string;
+}
+
+export interface MermaidEdgeLine {
+  line: number;
+  cellId: string;
+  text: string;
+  source: string;
+  target: string;
+  operator: MermaidOperator;
+  label: string | null;
+  labelCellId: string;
+  name: string;
+}
+
+export interface MermaidProjection extends MermaidOutput {
+  flow: 'TD' | 'LR';
+  declarations: Map<string, MermaidDeclarationLine>;
+  edges: Map<number, MermaidEdgeLine>;
+  readOnly: Map<number, string[]>;
+  summaryComment: string | null;
 }
 
 export const NOT_EXPORTED = 'Positions, sizes, colors, fonts and waypoints are never exported.';
@@ -93,8 +136,7 @@ export function slug(label: string): string {
     .replace(/_+$/, '');
 }
 
-function shapeText(shape: MermaidShape, label: string): string {
-  const l = encodeLabel(label);
+function shapeText(shape: MermaidShape, l: string): string {
   switch (shape) {
     case 'round':
       return `(${l})`;
@@ -115,7 +157,32 @@ function shapeText(shape: MermaidShape, label: string): string {
   }
 }
 
-export function toMermaid(input: MermaidInput): MermaidOutput {
+export function mermaidFlow(input: MermaidInput): 'TD' | 'LR' {
+  const center = new Map([...input.containers, ...input.nodes].map((c) => [c.cellId, c]));
+  let across = 0;
+  for (const e of input.edges) {
+    const a = center.get(e.source);
+    const b = center.get(e.target);
+    if (a && b && Math.abs(b.cx - a.cx) > Math.abs(b.cy - a.cy)) across++;
+  }
+  return across * 2 > input.edges.length ? 'LR' : 'TD';
+}
+
+export function endpointPair(a: string, b: string): string {
+  return JSON.stringify(a < b ? [a, b] : [b, a]);
+}
+
+function labelReasons(label: MermaidLabelFacts): string[] {
+  const reasons: string[] = [];
+  if (label.formatted) reasons.push('formatted label');
+  if (label.placeholders) reasons.push('label uses placeholders');
+  if (label.translated) reasons.push('translated label');
+  return reasons;
+}
+
+type ProjectionMap = Pick<MermaidProjection, 'declarations' | 'edges' | 'readOnly'>;
+
+function writeMermaid(input: MermaidInput, flow: 'TD' | 'LR', projection?: ProjectionMap): MermaidOutput {
   const simplified = [...input.simplified];
   const leftOut = [...input.leftOut];
 
@@ -132,16 +199,12 @@ export function toMermaid(input: MermaidInput): MermaidOutput {
     used.add(id);
     ids.set(cellId, id);
   };
-  // Header: LR when most edges run more across than down.
-  const center = new Map<string, { cx: number; cy: number }>();
-  for (const c of [...input.containers, ...input.nodes]) center.set(c.cellId, c);
-  let across = 0;
-  for (const e of input.edges) {
-    const a = center.get(e.source);
-    const b = center.get(e.target);
-    if (a && b && Math.abs(b.cx - a.cx) > Math.abs(b.cy - a.cy)) across++;
-  }
-  const lines = [across * 2 > input.edges.length ? 'flowchart LR' : 'flowchart TD'];
+  const lines = [`flowchart ${flow}`];
+  const markReadOnly = (pad: string, reasons: string[]) => {
+    if (!projection || !reasons.length) return;
+    lines.push(`${pad}%% read-only: edit on the canvas`);
+    projection.readOnly.set(lines.length + 1, reasons);
+  };
 
   // Declarations, nested as in the drawing.
   const childrenOf = new Map<string | null, { kind: 'node' | 'container'; cellId: string }[]>();
@@ -161,13 +224,21 @@ export function toMermaid(input: MermaidInput): MermaidOutput {
   const emit = (parent: string | null, depth: number) => {
     const pad = '  '.repeat(depth);
     for (const item of childrenOf.get(parent) ?? []) {
-      if (item.kind === 'node') {
-        const n = nodeBy.get(item.cellId)!;
-        lines.push(`${pad}${ids.get(n.cellId)}${shapeText(n.shape, n.label)}`);
-      } else {
-        const c = containerBy.get(item.cellId)!;
-        lines.push(`${pad}subgraph ${ids.get(c.cellId)}[${encodeLabel(c.label)}]`);
-        emit(c.cellId, depth + 1);
+      const id = ids.get(item.cellId)!;
+      const node = item.kind === 'node' ? nodeBy.get(item.cellId)! : undefined;
+      const cell = node ?? containerBy.get(item.cellId)!;
+      const label = encodeLabel(cell.label);
+      const form = node?.shape ?? 'subgraph';
+      const text = form === 'subgraph' ? `subgraph ${id}[${label}]` : `${id}${shapeText(form, label)}`;
+      if (projection) {
+        markReadOnly(pad, labelReasons(cell));
+        projection.declarations.set(id, {
+          line: lines.length + 1, text, cellId: cell.cellId, parent: parent === null ? null : ids.get(parent)!, form, label: label.slice(1, -1),
+        });
+      }
+      lines.push(pad + text);
+      if (form === 'subgraph') {
+        emit(cell.cellId, depth + 1);
         lines.push(`${pad}end`);
       }
     }
@@ -175,6 +246,13 @@ export function toMermaid(input: MermaidInput): MermaidOutput {
   emit(null, 1);
 
   // Edges after the last `end`: an edge inside a subgraph would pull its endpoints into it.
+  const pairs = new Map<string, number>();
+  if (projection) {
+    for (const e of input.edges) {
+      const key = endpointPair(e.source, e.target);
+      pairs.set(key, (pairs.get(key) ?? 0) + 1);
+    }
+  }
   for (const e of input.edges) {
     let a = ids.get(e.source);
     let b = ids.get(e.target);
@@ -188,7 +266,7 @@ export function toMermaid(input: MermaidInput): MermaidOutput {
       [start, end] = [false, true];
       simplified.push({ cellId: e.cellId, label: `Connector ${e.name}`, reason: 'arrowhead at the start, written reversed' });
     }
-    let op: string;
+    let op: MermaidOperator;
     if (start && end) {
       op = '<-->';
       if (e.dashed || e.thick) simplified.push({ cellId: e.cellId, label: `Connector ${e.name}`, reason: `${e.dashed ? 'dashed' : 'thick'} line drawn as a plain line` });
@@ -201,9 +279,39 @@ export function toMermaid(input: MermaidInput): MermaidOutput {
     }
     const labels = e.labels.map((l) => l.trim()).filter(Boolean);
     if (labels.length > 1) simplified.push({ cellId: e.cellId, label: `Connector ${e.name}`, reason: `${labels.length} labels joined into one` });
-    const label = labels.length ? `|${encodeLabel(labels.join(' / '))}|` : '';
-    lines.push(`  ${a} ${op}${label} ${b}`);
+    const label = labels.length ? encodeLabel(labels.join(' / ')) : null;
+    const text = `${a} ${op}${label === null ? '' : `|${label}|`} ${b}`;
+    if (projection) {
+      const reasons = labelReasons(e);
+      if (labels.length > 1 || e.multipleLabelCells) reasons.push('connector has several labels');
+      if (e.parallel || (pairs.get(endpointPair(e.source, e.target)) ?? 0) > 1) reasons.push('parallel connector');
+      if (e.start && !e.end) reasons.push('connector was written reversed');
+      if (e.folded) reasons.push('connector has a folded endpoint');
+      markReadOnly('  ', reasons);
+      const line = lines.length + 1;
+      projection.edges.set(line, {
+        line, cellId: e.cellId, text, source: a, target: b, operator: op, label: label?.slice(1, -1) ?? null,
+        labelCellId: e.labelCellId ?? e.cellId, name: e.name,
+      });
+    }
+    lines.push(`  ${text}`);
   }
 
   return { text: lines.join('\n') + '\n', simplified, leftOut, connectorsLeftOut: leftOut.filter((r) => r.connector).length };
+}
+
+export function toMermaid(input: MermaidInput): MermaidOutput {
+  return writeMermaid(input, mermaidFlow(input));
+}
+
+export function toMermaidProjection(input: MermaidInput): MermaidProjection {
+  const maps: ProjectionMap = { declarations: new Map(), edges: new Map(), readOnly: new Map() };
+  const flow = mermaidFlow(input);
+  const out = writeMermaid(input, flow, maps);
+  const shapes = input.omitted?.shapes ?? out.leftOut.length - out.connectorsLeftOut;
+  const connectors = (input.omitted?.connectors ?? out.connectorsLeftOut) + (input.omitted ? out.leftOut.length - input.leftOut.length : 0);
+  const summaryComment = shapes || connectors
+    ? `%% Not in this text: ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}, ${connectors} ${connectors === 1 ? 'connector' : 'connectors'}`
+    : null;
+  return { ...out, ...maps, flow, summaryComment, text: summaryComment ? out.text + summaryComment + '\n' : out.text };
 }

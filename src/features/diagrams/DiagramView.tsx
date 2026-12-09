@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 's
 import type { App } from '@/core/app';
 import { openExternalUrl } from '@/core/urls';
 import type { Leaf, MenuItem } from '@/ui/api';
-import { hideTooltip, showTooltip } from '@/ui/primitives';
+import { Button, hideTooltip, showTooltip } from '@/ui/primitives';
 import type { DiagramContext } from './context';
 import type { LibraryEntry, DiagramReveal } from './protocol';
 import { safeLink } from './frame/sanitize';
@@ -15,6 +15,11 @@ import { ExportDialog } from './ui/ExportDialog';
 import { MermaidDialog } from './ui/MermaidDialog';
 import { FindBar } from './ui/FindBar';
 import { LayersPanel } from './ui/LayersPanel';
+import { moreMenu as buildMoreMenu } from './ui/menus';
+import { PresentBar } from './ui/PresentBar';
+import { TagsPanel } from './ui/TagsPanel';
+import { TextToolbar } from './ui/TextToolbar';
+import { MermaidPanel } from './ui/MermaidPanel';
 import './diagrams.css';
 
 const SHAPE_MIME = 'application/x-tessera-diagram-shape';
@@ -32,6 +37,13 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
   const [exporting, setExporting] = createSignal(false);
   const [mermaid, setMermaid] = createSignal(false);
   const [dragging, setDragging] = createSignal(false);
+  const [railShown, setRailShown] = createSignal(app.settings.data('diagrams:rail', true));
+  const [pagesShown, setPagesShown] = createSignal(app.settings.data('diagrams:pages', true));
+  const [tags, setTags] = createSignal(false);
+  const [textPanel, setTextPanel] = createSignal(false);
+  const [focusMode, setFocusMode] = createSignal(false);
+  const [presenting, setPresenting] = createSignal(false);
+  let moreBtn: HTMLButtonElement | undefined;
 
   let root!: HTMLDivElement;
   /** How far the floating panels reach into the canvas, measured, so fitting centers in the rest. */
@@ -65,13 +77,38 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
       toggleInspector: (v) => setInspectorPersist(v ?? !inspector()),
       openExport: () => setExporting(true),
       openMermaid: () => setMermaid(true),
+      toggleRail: (v) => persist('diagrams:rail', setRailShown, v ?? !railShown()),
+      togglePages: (v) => persist('diagrams:pages', setPagesShown, v ?? !pagesShown()),
+      toggleTags: (v) => setTags(v ?? !tags()),
+      toggleTextPanel: (v) => setTextPanel(v ?? !textPanel()),
+      toggleFocus: (v) => void setFocus(v ?? !focusMode()),
+      present: (v) => void setPresent(v ?? !presenting()),
+      openPrint: () => void import('./ui/PrintDialog').then((m) => m.openPrintDialog(app, session)),
+      focusStylePanel: () => {
+        setInspectorPersist(true);
+        queueMicrotask(() => root.querySelector<HTMLElement>('.dg-inspector button, .dg-inspector input')?.focus());
+      },
+      focusShapeSearch: () => {
+        setLibrary(true);
+        queueMicrotask(() => root.querySelector<HTMLInputElement>('.dg-library input[type="search"], .dg-library input')?.focus());
+      },
+      anchor: () => moreBtn ?? null,
     });
     session.onContextMenu = (x, y, target) => app.ui.menu(contextMenu(target), { x, y });
     session.onLink = (href, newTab) => followLink(href, newTab);
     setReady(session);
     void session.start();
     // The theme can change while the tab is open (scheme, skin, accent).
-    const mo = new MutationObserver(() => session.applyTheme());
+    // Unrelated class changes are frequent (pane resizes, tab drags); one check per frame, and
+    // `applyTheme` sends nothing when no theme token changed.
+    let themeFrame = 0;
+    const mo = new MutationObserver(() => {
+      if (!themeFrame) themeFrame = requestAnimationFrame(() => {
+        themeFrame = 0;
+        session.applyTheme();
+      });
+    });
+    onCleanup(() => cancelAnimationFrame(themeFrame));
     mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-skin'] });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-skin'] });
     onCleanup(() => mo.disconnect());
@@ -94,6 +131,47 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
     props.ctx.sessions.delete(props.leaf.id);
     props.ctx.ui.delete(props.leaf.id);
     session?.dispose();
+  });
+
+  const persist = (key: string, set: (v: boolean) => void, v: boolean) => {
+    set(v);
+    app.settings.setData(key, v);
+  };
+
+  /** The app's page goes fullscreen for focus and presentation; the engine's frame never may. */
+  const fullscreen = async (on: boolean) => {
+    try {
+      if (on && !document.fullscreenElement && root.requestFullscreen && !app.workspace.isMobile()) await root.requestFullscreen();
+      else if (!on && document.fullscreenElement === root) await document.exitFullscreen();
+    } catch {
+      // Fullscreen is a nicety; the modes work in the window too.
+    }
+  };
+  const setFocus = async (on: boolean) => {
+    if (on === focusMode()) return;
+    if (on && presenting()) await setPresent(false);
+    setFocusMode(on);
+    await fullscreen(on);
+  };
+  const setPresent = async (on: boolean) => {
+    if (on === presenting()) return;
+    if (on && focusMode()) setFocusMode(false);
+    if (on && !(await session.engine.call('presentation', true))) return;
+    if (!on) await session.engine.call('presentation', false).catch(() => {});
+    setPresenting(on);
+    await fullscreen(on);
+    if (on) root.focus();
+    else session.engine.focus();
+  };
+  onMount(() => {
+    // Leaving fullscreen with the system's own key ends the mode that asked for it.
+    const onFs = () => {
+      if (document.fullscreenElement) return;
+      if (presenting()) void setPresent(false);
+      if (focusMode()) setFocusMode(false);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    onCleanup(() => document.removeEventListener('fullscreenchange', onFs));
   });
 
   const setMinimapPersist = (v: boolean) => {
@@ -127,7 +205,8 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
         return v;
       })
       .catch((err: Error) => app.ui.notice(err.message, { kind: 'error' }));
-  const action = (name: string) => void call('action', name);
+  const action = (name: string) =>
+    void call('action', name).then((ok) => ok === false && app.ui.notice('That command does not apply to the current selection.'));
   const tool = (t: string) => void call('setTool', t);
 
   function followLink(raw: string, newTab: boolean): void {
@@ -136,6 +215,12 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
     if (!href || href.startsWith('data:')) return;
     const wiki = /^\[\[([^\]]+)\]\]$/.exec(href);
     const target = wiki ? wiki[1].split('|')[0] : href;
+    // App links go through the URI handler, which asks before acting; they never name a note.
+    if (/^(?:tessera|obsidian):/i.test(target)) {
+      if (!/^(?:tessera|obsidian):\/\//i.test(target)) return;
+      openExternalUrl(target);
+      return;
+    }
     if (/^https?:|^mailto:/i.test(target)) {
       openExternalUrl(target);
       return;
@@ -226,40 +311,24 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
         { label: 'Zoom to fit', icon: 'maximize-2', onClick: () => void call('zoom', 'fit') },
         { label: 'Zoom to selection', icon: 'locate-fixed', disabled: !session.selection().count, onClick: () => void call('zoom', 'selection') },
         { type: 'separator' },
-        ...[50, 100, 200].map((p) => ({ label: `${p}%`, onClick: () => void call('zoom', 'set', p / 100) })),
+        ...[25, 50, 75, 100, 125, 150, 200, 300, 400].map((p) => ({ label: `${p}%`, onClick: () => void call('zoom', 'set', p / 100) })),
+        { type: 'separator' },
+        { label: 'Custom…', icon: 'search', onClick: () => void app.commands.execute('diagrams:custom-zoom') },
       ] as MenuItem[],
       e,
     );
+  const checks: Record<string, () => boolean> = {
+    'toggle-rail': railShown, 'toggle-pages': pagesShown, 'toggle-style-panel': inspector, 'toggle-layers': layers,
+    'toggle-tags': tags, 'toggle-text-panel': textPanel, 'toggle-minimap': minimap, 'focus-mode': focusMode, present: presenting,
+  };
   const moreMenu = (e: MouseEvent) =>
-    app.ui.menu(
-      [
-        { label: 'Find', icon: 'search', onClick: () => setFind(true) },
-        { label: 'Layers', icon: 'layers', checked: layers(), onClick: () => setLayers(!layers()) },
-        { label: 'Minimap', icon: 'map', checked: minimap(), onClick: () => setMinimapPersist(!minimap()) },
-        { label: 'Style panel', icon: 'panel-right', checked: inspector(), onClick: () => setInspectorPersist(!inspector()) },
-        { type: 'separator' },
-        { label: 'Export', icon: 'download', onClick: () => setExporting(true) },
-        { label: 'Copy as Mermaid', icon: 'code', onClick: () => setMermaid(true) },
-        { label: 'Edit diagram source', icon: 'code', onClick: () => action('editDiagram') },
-        { type: 'separator' },
-        { label: 'Import Visio, Gliffy or Lucidchart file…', icon: 'file-up', onClick: () => app.commands.execute('diagrams:import-foreign') },
-        { label: 'Insert from Mermaid…', icon: 'code', onClick: () => app.commands.execute('diagrams:insert-mermaid') },
-        { label: 'Arrange layout…', icon: 'layout-grid', onClick: () => app.commands.execute('diagrams:arrange-layout') },
-        { label: 'Route around shapes', icon: 'route', onClick: () => app.commands.execute('diagrams:route-around') },
-        { label: 'Tidy connectors', icon: 'workflow', onClick: () => app.commands.execute('diagrams:tidy-connectors') },
-        { type: 'separator' },
-        { label: 'Grid', icon: 'grid-2x2', onClick: () => action('grid') },
-        { label: 'Page view', icon: 'file', onClick: () => action('pageView') },
-        { label: 'Background', icon: 'palette', onClick: () => action('editPage') },
-      ] as MenuItem[],
-      e,
-    );
-
+    app.ui.menu(buildMoreMenu(app, { selection: session.selection(), checked: (id) => checks[id]?.() }), e);
   return (
     <div
       ref={root}
       class="dg-root"
-      classList={{ 'is-mobile': app.workspace.isMobile() }}
+      tabIndex={-1}
+      classList={{ 'is-mobile': app.workspace.isMobile(), 'is-focus-mode': focusMode(), 'is-presenting': presenting() }}
       data-leaf={props.leaf.id}
       onPointerOver={(e) => {
         const el = (e.target as Element).closest<HTMLElement>('[data-tip]');
@@ -286,11 +355,21 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
               <div class="dg-error" role="alert">
                 <DgIcon name="diagram" size={28} />
                 <p>{s().error()}</p>
-                <p class="dg-hint">The file was not changed.</p>
+                <p class="dg-hint">The file was not changed, and nothing is saved until it opens.</p>
+                <div class="dg-error-actions">
+                  <Show when={s().errorKind() === 'too-large'} fallback={
+                    <Button variant="primary" onClick={() => void s().reload()}>Reload</Button>
+                  }>
+                    <Button onClick={() => void s().reload(true)}>Open anyway</Button>
+                  </Show>
+                  <Button variant="ghost" onClick={() => props.leaf.setViewState({ ...props.leaf.viewState(), type: 'markdown' })}>Open as text</Button>
+                </div>
               </div>
             </Show>
             <Show when={s().loaded()}>
-              <ToolRail app={app} session={s()} tools={rail()} groups={[2, 3, 9]} />
+              <Show when={railShown()}>
+                <ToolRail app={app} session={s()} tools={rail()} groups={[2, 3, 9]} />
+              </Show>
               <Show when={s().empty() && !s().editing()}>
                 <EmptyState app={app} onShape={() => void call('insert', BASIC.rect, null)} onLibrary={() => setLibrary(true)} />
               </Show>
@@ -314,7 +393,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
                 <button type="button" class="dg-icon-btn" aria-label="Export" data-tip="Export" onClick={() => setExporting(true)}>
                   <DgIcon name="export" size={17} />
                 </button>
-                <button type="button" class="dg-icon-btn" aria-label="More" data-tip="More" onClick={moreMenu}>
+                <button ref={moreBtn} type="button" class="dg-icon-btn" aria-label="More" data-tip="More" onClick={moreMenu}>
                   <DgIcon name="more" size={17} />
                 </button>
               </div>
@@ -330,13 +409,32 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
               <Show when={layers()}>
                 <LayersPanel app={app} session={s()} onClose={() => setLayers(false)} />
               </Show>
+              <Show when={tags()}>
+                <TagsPanel session={s()} onClose={() => setTags(false)} />
+              </Show>
+              <Show when={textPanel() && !presenting()}>
+                <MermaidPanel session={s()} onClose={() => setTextPanel(false)} />
+              </Show>
+              <Show when={s().editing() && !presenting()}>
+                <TextToolbar session={s()} />
+              </Show>
               <Show when={exporting()}>
                 <ExportDialog app={app} session={s()} onClose={() => setExporting(false)} />
               </Show>
               <Show when={mermaid()}>
                 <MermaidDialog app={app} session={s()} onClose={() => setMermaid(false)} />
               </Show>
-              <PageStrip app={app} session={s()} />
+              <Show when={pagesShown()}>
+                <PageStrip app={app} session={s()} />
+              </Show>
+              <Show when={presenting()}>
+                <PresentBar session={s()} onExit={() => void setPresent(false)} />
+              </Show>
+              <Show when={focusMode()}>
+                <button type="button" class="dg-focus-exit dg-float dg-icon-btn" aria-label="Leave focus mode" data-tip="Leave focus mode" onClick={() => void setFocus(false)}>
+                  <DgIcon name="close" size={16} />
+                </button>
+              </Show>
               <div class="dg-zoom dg-float" role="toolbar" aria-label="Zoom">
                 <button type="button" class="dg-icon-btn" aria-label="Zoom out" data-tip="Zoom out" onClick={() => void call('zoom', 'out')}>
                   <DgIcon name="minus" size={16} />
@@ -448,6 +546,7 @@ const BASIC = {
   rect: vertex('rect', 'Rectangle', 'rounded=1;whiteSpace=wrap;html=1;', 140, 64),
   ellipse: vertex('ellipse', 'Ellipse', 'ellipse;whiteSpace=wrap;html=1;', 120, 72),
   note: vertex('note', 'Note', 'shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fbf2d2;strokeColor=#b38a00;align=left;spacingLeft=10;verticalAlign=top;spacingTop=6;', 160, 110),
+  rhombus: vertex('rhombus', 'Rhombus', 'rhombus;whiteSpace=wrap;html=1;', 120, 90),
   container: vertex('container', 'Container', 'swimlane;whiteSpace=wrap;html=1;rounded=1;arcSize=6;startSize=28;container=1;collapsible=0;', 280, 200, 'Group'),
 };
 

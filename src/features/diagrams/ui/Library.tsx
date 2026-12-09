@@ -1,13 +1,18 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
+import { basename, dirname } from '@/core/path';
+import { Button, fuzzy } from '@/ui/primitives';
+import { addToScratchpad, createLibrary, editLibraryFile, libraryEntryCount, listLibraries, MAX_LIBRARY_ENTRIES, OPEN_LIBRARIES_KEY, openLibraryPaths, readLibrary, SCRATCHPAD_PATH, writeLibrary } from '../libraries';
 import type { LibraryEntry, LibraryPalette } from '../protocol';
 import type { DiagramSession } from '../session';
 import { DgIcon } from './icons';
+import './templates.css';
 
 const RECENT_KEY = 'diagrams:recent-shapes';
 const FAVORITE_KEY = 'diagrams:favorite-shapes';
 const OPEN_KEY = 'diagrams:open-palettes';
 const PREVIEW = 40;
+const CUSTOM_PAGE_SIZE = 60;
 
 /** Palettes shown first; the rest follow in the engine's order under "More libraries". */
 const CORE = ['general', 'misc', 'advanced', 'basic', 'arrows2', 'flowchart', 'uml', 'er', 'bpmn', 'mockups', 'aws4', 'azure2', 'gcp2', 'network', 'cisco19', 'kubernetes'];
@@ -56,6 +61,13 @@ export function Library(props: { app: App; session: DiagramSession; onClose: () 
   const [favorites, setFavorites] = createSignal<LibraryEntry[]>(readList(props.app, FAVORITE_KEY));
   const [openIds, setOpenIds] = createSignal<string[]>(props.app.settings.data<string[]>(OPEN_KEY, ['general', 'flowchart']));
   const [showAll, setShowAll] = createSignal(false);
+  const files = createMemo(() => openLibraryPaths(props.app));
+  const [activeFile, setActiveFile] = createSignal(files().at(-1));
+  const [diagramOpen, setDiagramOpen] = createSignal(false);
+  const [diagramShapes] = createResource(
+    () => diagramOpen() && s.pages().current + 1,
+    () => s.engine.call('diagramShapes', 60).catch(() => []),
+  );
   const [palettes] = createResource(() => (paletteCache ??= s.engine.call('library')));
   const ordered = createMemo(() => {
     const list = palettes() ?? [];
@@ -86,7 +98,46 @@ export function Library(props: { app: App; session: DiagramSession; onClose: () 
   };
   const insert = (e: LibraryEntry, at?: { x: number; y: number }) => {
     remember(e);
-    void s.engine.call('insert', e, at ?? null).then(() => s.engine.focus());
+    void s.engine.call('insert', e, at ?? null).then(() => s.engine.focus(), report);
+  };
+  const report = (error: unknown) => props.app.ui.notice((error as Error).message, { kind: 'error' });
+  const openPath = (path: string) => {
+    if (files().includes(path)) return;
+    if (files().length >= 250) throw new Error('Close a library before opening another.');
+    props.app.settings.setData(OPEN_LIBRARIES_KEY, [...files(), path]);
+    setActiveFile(path);
+    setQuery('');
+  };
+  const newLibrary = async () => {
+    try {
+      const name = await props.app.ui.prompt({ title: 'New library', placeholder: 'Library name', confirmLabel: 'Create' });
+      if (name === null) return;
+      if (files().length >= 250) throw new Error('Close a library before creating another.');
+      const entries = await s.engine.call('entriesFromSelection', false);
+      const path = await createLibrary(props.app, dirname(s.path), name, entries);
+      openPath(path);
+    } catch (error) {
+      report(error);
+    }
+  };
+  const openLibrary = () => {
+    const paths = listLibraries(props.app).catch((error) => {
+      report(error);
+      return [];
+    });
+    props.app.ui.suggest({
+      placeholder: 'Find a library file',
+      items: async (text) => (await paths).filter((path) => !files().includes(path) && (!text.trim() || fuzzy(text, path))),
+      render: (path) => <span>{path}</span>,
+      onChoose: (path) => {
+        try {
+          openPath(path);
+        } catch (error) {
+          report(error);
+        }
+      },
+      emptyText: 'No libraries found.',
+    });
   };
   const togglePalette = (id: string) => {
     const next = openIds().includes(id) ? openIds().filter((x) => x !== id) : [...openIds(), id];
@@ -138,6 +189,19 @@ export function Library(props: { app: App; session: DiagramSession; onClose: () 
               <ShapeGrid session={s} entries={recent().slice(0, 8)} onInsert={insert} favorites={favorites()} onFavorite={toggleFavorite} />
             </Section>
           </Show>
+          <FileSection session={s} path={SCRATCHPAD_PATH} onInsert={insert} favorites={favorites()} onFavorite={toggleFavorite} />
+          <For each={files()}>
+            {(path) => <FileSection session={s} path={path} open={activeFile() === path}
+              onToggle={() => setActiveFile(activeFile() === path ? undefined : path)}
+              onOpen={() => setActiveFile(path)}
+              onInsert={insert} favorites={favorites()} onFavorite={toggleFavorite}
+              onClose={() => props.app.settings.setData(OPEN_LIBRARIES_KEY, files().filter((file) => file !== path))} />}
+          </For>
+          <Section title="In this diagram" icon="shapes" open={diagramOpen()} onToggle={() => setDiagramOpen(!diagramOpen())}>
+            <Show when={diagramShapes()?.length} fallback={<p class="dg-hint">{diagramShapes.loading ? 'Loading shapes' : 'No shapes on this page.'}</p>}>
+              <ShapeGrid session={s} entries={diagramShapes() ?? []} onInsert={insert} favorites={favorites()} onFavorite={toggleFavorite} />
+            </Show>
+          </Section>
           <Show when={palettes.loading}>
             <p class="dg-hint">Loading shapes</p>
           </Show>
@@ -157,22 +221,131 @@ export function Library(props: { app: App; session: DiagramSession; onClose: () 
           </Show>
         </Show>
       </div>
+      <footer class="dg-library-footer">
+        <Button variant="ghost" onClick={() => void newLibrary()}>New library…</Button>
+        <Button variant="ghost" onClick={openLibrary}>Open library…</Button>
+      </footer>
     </aside>
   );
 }
 
-function Section(props: { title: string; icon: string; open: boolean; onToggle?: () => void; children: unknown }) {
+function Section(props: { title: string; icon: string; open: boolean; onToggle?: () => void; actions?: unknown; children: unknown }) {
   return (
     <section class="dg-lib-section">
-      <button type="button" class="dg-lib-head" aria-expanded={props.open} onClick={() => props.onToggle?.()}>
-        <span class="dg-lib-cat"><DgIcon name={props.icon} size={14} /></span>
-        <span class="dg-lib-title">{props.title}</span>
-        <Show when={props.onToggle}>
-          <DgIcon name={props.open ? 'chevronDown' : 'chevronRight'} size={14} class="dg-lib-chev" />
-        </Show>
-      </button>
+      <div class="dg-library-section-head">
+        <button type="button" class="dg-lib-head" aria-expanded={props.open} onClick={() => props.onToggle?.()}>
+          <span class="dg-lib-cat"><DgIcon name={props.icon} size={14} /></span>
+          <span class="dg-lib-title">{props.title}</span>
+          <Show when={props.onToggle}>
+            <DgIcon name={props.open ? 'chevronDown' : 'chevronRight'} size={14} class="dg-lib-chev" />
+          </Show>
+        </button>
+        {props.actions as never}
+      </div>
       <Show when={props.open}>{props.children as never}</Show>
     </section>
+  );
+}
+
+type GridActions = {
+  session: DiagramSession;
+  onInsert: (e: LibraryEntry, at?: { x: number; y: number }) => void;
+  favorites: LibraryEntry[];
+  onFavorite: (e: LibraryEntry) => void;
+};
+
+type LibraryFile = { text: string; entries: LibraryEntry[]; lossy: boolean; error?: never }
+  | { error: string; text?: never; entries?: never; lossy?: never };
+
+function FileSection(props: GridActions & { path: string; open?: boolean; onToggle?: () => void; onOpen?: () => void; onClose?: () => void }) {
+  const { app, engine } = props.session;
+  const scratchpad = props.path === SCRATCHPAD_PATH;
+  const title = scratchpad ? 'Scratchpad' : basename(props.path);
+  const [scratchpadOpen, setScratchpadOpen] = createSignal(true);
+  const open = () => scratchpad ? scratchpadOpen() : !!props.open;
+  const [busy, setBusy] = createSignal(false);
+  const [count, setCount] = createSignal(CUSTOM_PAGE_SIZE);
+  const load = async () => {
+    const text = await readLibrary(app, props.path);
+    const entries = await engine.call('parseLibrary', text);
+    return { text, entries, lossy: entries.length !== libraryEntryCount(text) };
+  };
+  const [file, { mutate, refetch }] = createResource(open, async (): Promise<LibraryFile> => {
+    try {
+      return await load();
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  });
+  if (scratchpad) {
+    const refresh = (entry: { path: string }) => {
+      if (entry.path === props.path && open() && !busy()) void refetch();
+    };
+    onCleanup(app.vault.on('create', refresh));
+    onCleanup(app.vault.on('modify', refresh));
+    onCleanup(app.vault.on('delete', refresh));
+  }
+  const entries = () => file()?.entries ?? [];
+  const run = async (task: () => Promise<void>) => {
+    if (busy()) return;
+    setBusy(true);
+    try {
+      await task();
+    } catch (error) {
+      app.ui.notice((error as Error).message, { kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async (remove: number[], add: LibraryEntry[], previous = file()?.text, lossy = !!file()?.lossy) => {
+    if (previous === undefined) return;
+    // Indexes match the file only when the panel read every entry (not over 1,000 or refused as unsafe).
+    if (lossy) throw new Error('This library has shapes Tessera cannot show, so it is read-only here. Edit it in draw.io.');
+    const text = editLibraryFile(previous, remove, add);
+    await writeLibrary(app, props.path, text, previous);
+    const entries = await engine.call('parseLibrary', text);
+    mutate({ text, entries, lossy: entries.length !== libraryEntryCount(text) });
+  };
+  const add = () => void run(async () => {
+    if (scratchpad) {
+      if (await addToScratchpad(props.session)) await refetch();
+      else app.ui.notice('Select shapes to add to the scratchpad.');
+      return;
+    }
+    const added = await engine.call('entriesFromSelection', false);
+    if (!added.length) {
+      app.ui.notice('Select shapes to add to this library.');
+      return;
+    }
+    const source = open() && !file.loading ? file() : undefined;
+    const prior = source?.text === undefined ? await load() : { text: source.text, entries: source.entries ?? [], lossy: !!source.lossy };
+    if (prior.entries.length + added.length > MAX_LIBRARY_ENTRIES) throw new Error('A shape library can hold up to 1,000 entries.');
+    await save([], added, prior.text, prior.lossy);
+    props.onOpen?.();
+  });
+
+  return (
+    <Section title={title} icon={scratchpad ? 'note' : 'library'} open={open()}
+      onToggle={scratchpad ? () => setScratchpadOpen(!scratchpadOpen()) : props.onToggle} actions={
+      scratchpad
+        ? <Button variant="ghost" disabled={busy()} onClick={add}>Add selection</Button>
+        : <button type="button" class="dg-icon-btn" aria-label={`Options for ${title}`} onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          app.ui.menu([
+            { label: 'Add selection', disabled: busy(), onClick: add },
+            { label: 'Close library', disabled: busy(), onClick: props.onClose },
+          ], { x: rect.left, y: rect.bottom });
+        }}><DgIcon name="more" size={16} /></button>
+    }>
+      <Show when={entries().length} fallback={<p class="dg-hint">{file.loading ? 'Loading shapes' : file()?.error ?? 'No shapes yet.'}</p>}>
+        <ShapeGrid session={props.session} entries={entries().slice(0, count())}
+          onInsert={props.onInsert} favorites={props.favorites} onFavorite={props.onFavorite}
+          onRemove={(entry) => void run(() => save([entries().indexOf(entry)], []))} removing={busy() || file.loading} />
+        <Show when={entries().length > count()}>
+          <Button variant="ghost" onClick={() => setCount((n) => n + CUSTOM_PAGE_SIZE)}>Show more</Button>
+        </Show>
+      </Show>
+    </Section>
   );
 }
 
@@ -190,19 +363,17 @@ function PaletteSection(props: {
   );
 }
 
-function ShapeGrid(props: {
-  session: DiagramSession; entries: LibraryEntry[]; onInsert: (e: LibraryEntry, at?: { x: number; y: number }) => void;
-  favorites: LibraryEntry[]; onFavorite: (e: LibraryEntry) => void;
-}) {
+function ShapeGrid(props: GridActions & { entries: LibraryEntry[]; onRemove?: (entry: LibraryEntry) => void; removing?: boolean }) {
   const [tick, setTick] = createSignal(0);
   // Previews render in the frame in one batch per grid, then come back as SVG markup.
   const dark = () => document.body.classList.contains('theme-dark');
   const key = (e: LibraryEntry) => `${dark() ? 'd' : 'l'}:${e.id}`;
   createEffect(on(() => props.entries, (list) => {
+    const isDark = dark();
     const missing = list.filter((e) => !previewCache.has(key(e)));
     if (!missing.length) return;
-    void props.session.engine.call('preview', missing, PREVIEW, dark()).then((svgs) => {
-      missing.forEach((e, i) => previewCache.set(key(e), svgToUrl(svgs[i])));
+    void props.session.engine.call('preview', missing, PREVIEW, isDark).then((svgs) => {
+      missing.forEach((e, i) => previewCache.set(`${isDark ? 'd' : 'l'}:${e.id}`, svgToUrl(svgs[i])));
       setTick((t) => t + 1);
     }, () => {});
   }));
@@ -210,10 +381,10 @@ function ShapeGrid(props: {
   return (
     <div class="dg-shape-grid" role="list">
       <For each={props.entries}>
-        {(e) => (
-          <button
+        {(e) => {
+          const shape = (listItem: boolean) => <button
             type="button"
-            role="listitem"
+            role={listItem ? 'listitem' : undefined}
             class="dg-shape"
             aria-label={e.title || 'Shape'}
             data-tip={e.title || undefined}
@@ -224,8 +395,10 @@ function ShapeGrid(props: {
               props.onFavorite(e);
             }}
             onDragStart={(ev) => {
-              ev.dataTransfer?.setData('application/x-tessera-diagram-shape', JSON.stringify(e));
-              ev.dataTransfer!.effectAllowed = 'copy';
+              if (ev.dataTransfer) {
+                ev.dataTransfer.setData('application/x-tessera-diagram-shape', JSON.stringify(e));
+                ev.dataTransfer.effectAllowed = 'copy';
+              }
             }}
           >
             {(() => {
@@ -236,8 +409,16 @@ function ShapeGrid(props: {
             <Show when={isFav(e)}>
               <span class="dg-shape-fav"><DgIcon name="starFilled" size={10} /></span>
             </Show>
-          </button>
-        )}
+          </button>;
+          if (!props.onRemove) return shape(true);
+          return <div class="dg-library-shape-item" role="listitem">
+            {shape(false)}
+            <button type="button" class="dg-library-remove dg-icon-btn" aria-label={`Remove ${e.title || 'shape'} from library`}
+              disabled={props.removing} onClick={() => props.onRemove?.(e)}>
+              <DgIcon name="close" size={12} />
+            </button>
+          </div>;
+        }}
       </For>
     </div>
   );

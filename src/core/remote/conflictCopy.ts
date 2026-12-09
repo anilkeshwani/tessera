@@ -10,7 +10,7 @@ export const MAX_COPY_NAMES = 20;
  * has, so on a remote vault the create is exclusive (`{ absent: true }`) and a name the server
  * refuses with `ECONFLICT` counts as taken for the next pick.
  */
-export async function createConflictCopy(vault: Vault, pick: (exists: (p: string) => boolean) => string, text: string): Promise<string> {
+export async function createConflictCopy(vault: Vault, pick: (exists: (p: string) => boolean) => string, text: string | Uint8Array): Promise<string> {
   if (vault.fs.kind !== 'remote') {
     const path = pick((p) => !!vault.findCaseInsensitive(p));
     await vault.create(path, text);

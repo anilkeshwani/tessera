@@ -13,7 +13,11 @@ export const NEW_DIAGRAM =
 type Act = (s: DiagramSession, ui: DiagramUiHandle | undefined) => unknown;
 
 const call = (method: string, ...args: unknown[]): Act => (s) => (s.engine.call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args);
-const action = (name: string): Act => call('action', name);
+/** Runs a stock action; a disabled one reports why nothing happened instead of failing silently. */
+const action = (name: string): Act => async (s) => {
+  if (!(await s.engine.call('action', name))) throw new Error(UNAVAILABLE);
+};
+export const UNAVAILABLE = 'That command does not apply to the current selection.';
 
 async function importForeign(session: DiagramSession): Promise<void> {
   const file = await new Promise<File | null>((resolve) => {
@@ -39,6 +43,83 @@ async function importForeign(session: DiagramSession): Promise<void> {
   const { xml } = await session.engine.call('importForeign', kind, file.name, data);
   await session.engine.call('insertXml', xml);
 }
+
+/** A template's XML as a whole file: a bare `<mxGraphModel>` gets an `<mxfile>` around it. */
+export function templateFile(xml: string): string {
+  if (/^\s*<mxfile[\s>]/.test(xml)) return xml;
+  return `<mxfile host="Tessera">\n  <diagram id="page-1" name="Page 1">${xml.trim()}</diagram>\n</mxfile>\n`;
+}
+
+async function saveCopy(s: DiagramSession): Promise<void> {
+  const name = s.path.replace(/^.*\//, '').replace(/\.(drawio|dio)(\.(svg|png|xml))?$/i, '');
+  const folder = s.path.includes('/') ? s.path.slice(0, s.path.lastIndexOf('/')) : '';
+  const value = await s.app.ui.prompt({ title: 'Save a copy as', value: `${name} copy` });
+  if (!value?.trim()) return;
+  const base = value.trim().replace(/[\\/:*?"<>|#^[\]]/g, '-');
+  const path = s.app.vault.availablePath(folder, base, 'drawio');
+  await s.app.vault.create(path, await s.engine.call('getXml'));
+  s.app.ui.notice(`Saved a copy as ${path}`);
+}
+
+async function customZoom(s: DiagramSession): Promise<void> {
+  const value = await s.app.ui.prompt({ title: 'Zoom to percent', value: String(Math.round(s.scale() * 100)) });
+  const pct = Number(value?.replace('%', '').trim());
+  if (!value) return;
+  if (!Number.isFinite(pct) || pct < 5 || pct > 1600) throw new Error('Enter a zoom between 5 and 1600 percent.');
+  await s.engine.call('zoom', 'set', pct / 100);
+}
+
+async function insertImage(s: DiagramSession): Promise<void> {
+  const file = await pickFile('image/png,image/jpeg,image/gif,image/webp,image/svg+xml');
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) throw new Error('Choose an image under 8 MB.');
+  const url = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('Could not read the image.'));
+    r.readAsDataURL(file);
+  });
+  const size = await new Promise<{ w: number; h: number }>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth || 160, h: img.naturalHeight || 120 });
+    img.onerror = () => resolve({ w: 160, h: 120 });
+    img.src = url;
+  });
+  const k = Math.min(1, 400 / Math.max(size.w, size.h));
+  const w = Math.round(size.w * k);
+  const h = Math.round(size.h * k);
+  // The style separator is `;`, so the data URL's own `;base64` is escaped the way the engine reads it.
+  const style = `shape=image;html=1;verticalLabelPosition=bottom;verticalAlign=top;imageAspect=1;aspect=fixed;image=${url.replace(';base64', ',')};`;
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const xml = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="" style="${esc(style)}" vertex="1" parent="1"><mxGeometry width="${w}" height="${h}" as="geometry"/></mxCell></root></mxGraphModel>`;
+  await s.engine.call('insert', { id: 'tessera:image', title: file.name, tags: '', width: w, height: h, xml }, null);
+}
+
+function pickFile(accept: string): Promise<File | null> {
+  return new Promise<File | null>((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.hidden = true;
+    const finish = () => {
+      input.remove();
+      resolve(input.files?.[0] ?? null);
+    };
+    input.addEventListener('change', finish, { once: true });
+    input.addEventListener('cancel', finish, { once: true });
+    document.body.append(input);
+    input.click();
+  });
+}
+
+const view = (key: 'guides' | 'connectionArrows' | 'connectionPoints' | 'tooltips' | 'ruler'): Act => async (s) => {
+  const { loadViewSettings, saveViewSettings } = await import('./viewSettings');
+  const next = saveViewSettings(s.app, { [key]: !loadViewSettings(s.app)[key] });
+  await s.engine.call('setViewSettings', next);
+};
+const table = (op: string): Act => async (s) => {
+  if (!(await s.engine.call('tableOp', op as never))) throw new Error('Select a table cell first.');
+};
 
 /** What each diagram command does; ids and names come from `commandTable.ts`. */
 const ACTS: Record<string, Act> = {
@@ -69,7 +150,6 @@ const ACTS: Record<string, Act> = {
   'insert-text': call('insertText', null),
   'insert-note': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.note, null)),
   'insert-container': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.container, null)),
-  'insert-table': call('insertTable', 3, 3, null),
   'import-foreign': importForeign,
   'insert-mermaid': (s) => import('./ui/ArrangeDialogs').then((m) => m.openInsertMermaid(s)),
   'arrange-layout': (s) => import('./ui/ArrangeDialogs').then((m) => m.openArrangeLayout(s)),
@@ -83,7 +163,78 @@ const ACTS: Record<string, Act> = {
   export: (_s, ui) => ui?.openExport(),
   'copy-as-mermaid': (_s, ui) => ui?.openMermaid(),
   'edit-source': action('editDiagram'),
+  // File
+  'save-now': async (s) => {
+    await s.flush();
+    s.app.ui.notice('Saved');
+  },
+  'save-copy': saveCopy,
+  'new-from-template': (s) => import('./ui/TemplateChooser').then((m) => m.openTemplateChooser(s, s.app, 'new', (xml, title) => {
+    const folder = s.app.files.newNoteFolder(s.path);
+    const path = s.app.vault.availablePath(folder, title, 'drawio');
+    void s.app.vault.create(path, templateFile(xml)).then(() => s.app.workspace.openFile(path));
+  })),
+  properties: (s) => import('./ui/PropertiesDialog').then((m) => m.openProperties(s)),
+  'export-again': (s) => import('./ui/ExportDialog').then((m) => m.exportAgain(s.app, s)),
+  'page-setup': (s) => import('./ui/PageSetupDialog').then((m) => m.openPageSetup(s)),
+  print: (_s, ui) => ui?.openPrint(),
+  present: (_s, ui) => ui?.present(),
+  // Edit
+  'copy-as-image': (s) => import('./ui/clipboardExport').then((m) => m.copyAs(s, 'png')),
+  'copy-as-svg': (s) => import('./ui/clipboardExport').then((m) => m.copyAs(s, 'svg')),
+  'copy-as-text': (s) => import('./ui/clipboardExport').then((m) => m.copyAs(s, 'text')),
+  'edit-link': (s) => import('./ui/LinkDialog').then((m) => m.openLinkDialog(s)),
+  'edit-data': (s) => import('./ui/EditDataDialog').then((m) => m.openEditData(s)),
+  'edit-geometry': (s) => Promise.all([import('./ui/GeometryDialog'), import('./viewSettings')]).then(([m, v]) => m.openGeometry(s, v.loadViewSettings(s.app).units)),
+  'edit-tooltip': action('editTooltip'),
+  'edit-style': action('editStyle'),
+  'edit-connection-points': action('editConnectionPoints'),
+  'toggle-bold': call('toggleFontStyle', 'bold'),
+  'toggle-italic': call('toggleFontStyle', 'italic'),
+  'toggle-underline': call('toggleFontStyle', 'underline'),
+  // View
+  'toggle-tags': (_s, ui) => ui?.toggleTags(),
+  'toggle-text-panel': (_s, ui) => ui?.toggleTextPanel(),
+  'toggle-rail': (_s, ui) => ui?.toggleRail(),
+  'toggle-pages': (_s, ui) => ui?.togglePages(),
+  'focus-mode': (_s, ui) => ui?.toggleFocus(),
+  'toggle-guides': view('guides'),
+  'toggle-connection-arrows': view('connectionArrows'),
+  'toggle-connection-points': view('connectionPoints'),
+  'toggle-tooltips': view('tooltips'),
+  'toggle-ruler': view('ruler'),
+  'custom-zoom': customZoom,
+  'editor-settings': (s) => import('./ui/EditorSettingsDialog').then((m) => m.openEditorSettings(s, (v) => void s.engine.call('setViewSettings', v))),
+  'focus-style-panel': (_s, ui) => ui?.focusStylePanel(),
+  'shape-search': (_s, ui) => ui?.focusShapeSearch(),
+  // Insert and arrange
+  'insert-rhombus': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.rhombus, null)),
+  'insert-image': insertImage,
+  'insert-template': (s) => import('./ui/TemplateChooser').then((m) => m.openTemplateChooser(s, s.app, 'insert', (xml) => void s.engine.call('insertXml', xml))),
+  'insert-table': (s, ui) => import('./ui/TablePicker').then((m) => {
+    const r = ui?.anchor()?.getBoundingClientRect();
+    m.openTablePicker(s, r ? { x: r.left, y: r.bottom } : null, null);
+  }),
+  'table-insert-row-before': table('insertRowBefore'),
+  'table-insert-row-after': table('insertRowAfter'),
+  'table-delete-row': table('deleteRow'),
+  'table-insert-column-before': table('insertColumnBefore'),
+  'table-insert-column-after': table('insertColumnAfter'),
+  'table-delete-column': table('deleteColumn'),
+  'table-merge-cells': table('merge'),
+  'table-unmerge-cells': table('unmerge'),
+  'flip-horizontal': call('flip', 'h'),
+  'flip-vertical': call('flip', 'v'),
+  'parallels-layout': call('parallels'),
+  'add-to-scratchpad': (s) => import('./libraries').then(async (m) => {
+    if (await m.addToScratchpad(s)) s.app.ui.notice('Added to the scratchpad library');
+  }),
+  'new-library': (_s, ui) => ui?.toggleLibrary(true),
+  'open-library': (_s, ui) => ui?.toggleLibrary(true),
 };
+
+/** Command ids with an action, for the test that every listed command does something. */
+export const ACT_IDS = Object.keys(ACTS);
 
 export const diagramsFeature: Feature = {
   id: 'diagrams',

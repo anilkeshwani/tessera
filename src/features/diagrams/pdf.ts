@@ -13,7 +13,8 @@ export interface PdfImage {
 
 const pdfString = (text: string) => '(' + text.replace(/[\\()]/g, (c) => '\\' + c).replace(/[^\x20-\x7e]/g, (c) => encodeURI(c)) + ')';
 
-export function buildPdf(images: PdfImage[]): Uint8Array {
+export function buildPdf(input: PdfImage[]): Uint8Array {
+  const images = input.map((img) => ({ ...img, links: (img.links ?? []).filter((l) => pdfLinkAllowed(l.href)) }));
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -77,6 +78,8 @@ export function buildPdf(images: PdfImage[]): Uint8Array {
 
 /** Converts a PNG data URL to JPEG bytes over a white background (JPEG has no alpha). */
 export async function pngToJpeg(dataUrl: string, quality = 0.92): Promise<PdfImage> {
+  // The URL comes from the frame: only an inline PNG may become an image in the app.
+  if (typeof dataUrl !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]*$/.test(dataUrl)) throw new Error('The page image is not a PNG.');
   const img = new Image();
   img.src = dataUrl;
   await img.decode();
@@ -89,4 +92,14 @@ export async function pngToJpeg(dataUrl: string, quality = 0.92): Promise<PdfIma
   ctx.drawImage(img, 0, 0);
   const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode the page.'))), 'image/jpeg', quality));
   return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
+}
+
+/** Links the PDF may carry: web and mail addresses only, checked again here because the frame supplied them. */
+export function pdfLinkAllowed(href: unknown): boolean {
+  if (typeof href !== 'string') return false;
+  try {
+    return ['http:', 'https:', 'mailto:'].includes(new URL(href.trim()).protocol);
+  } catch {
+    return false;
+  }
 }

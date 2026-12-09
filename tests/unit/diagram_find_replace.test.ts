@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { replaceHtmlLabel, replaceLabels } from '@/features/diagrams/frame/findReplace';
+import { labelMatches, replaceHtmlLabel, replaceLabels } from '@/features/diagrams/frame/findReplace';
 
 describe('HTML label replacement', () => {
   it('changes text in nested elements while preserving attributes and comments', () => {
@@ -71,7 +71,7 @@ describe('diagram label replacement', () => {
     const plain = { id: 'plain', value: 'Cat cat', children: [wrapped] };
     const graph = graphWith(plain);
 
-    expect(replaceLabels(graph, 'cat', 'dog', { all: true })).toEqual({ replaced: 3 });
+    expect(replaceLabels(graph, 'cat', 'dog', { all: true })).toEqual({ replaced: 3, skipped: 0 });
     expect(graph.model.beginUpdate).toHaveBeenCalledTimes(1);
     expect(graph.model.endUpdate).toHaveBeenCalledTimes(1);
     expect(graph.model.setValue).toHaveBeenCalledTimes(2);
@@ -86,7 +86,7 @@ describe('diagram label replacement', () => {
     const second = { id: 'second', value: 'CAT C.T cat c.t c.t' };
     const graph = graphWith(first, second);
 
-    expect(replaceLabels(graph, 'c.t', '$&', { all: false, currentId: 'second', caseSensitive: true })).toEqual({ replaced: 1 });
+    expect(replaceLabels(graph, 'c.t', '$&', { all: false, currentId: 'second', caseSensitive: true })).toEqual({ replaced: 1, skipped: 0 });
     expect(first.value).toBe('c.t');
     expect(second.value).toBe('CAT C.T cat $& c.t');
   });
@@ -96,15 +96,40 @@ describe('diagram label replacement', () => {
     const selected = { id: 'selected', value: 'cat' };
     const graph = { ...graphWith(first, selected), getSelectionCell: () => selected };
 
-    expect(replaceLabels(graph, 'cat', 'dog', { all: false })).toEqual({ replaced: 1 });
+    expect(replaceLabels(graph, 'cat', 'dog', { all: false })).toEqual({ replaced: 1, skipped: 0 });
     expect(first.value).toBe('cat');
     expect(selected.value).toBe('dog');
   });
 
   it('skips invalid queries and missing current cells without opening an edit', () => {
     const graph = graphWith({ id: 'first', value: 'cat' });
-    expect(replaceLabels(graph, '[', 'dog', { all: true, regex: true })).toEqual({ replaced: 0 });
-    expect(replaceLabels(graph, 'cat', 'dog', { all: false, currentId: 'missing' })).toEqual({ replaced: 0 });
+    expect(replaceLabels(graph, '[', 'dog', { all: true, regex: true })).toEqual({ replaced: 0, skipped: 0 });
+    expect(replaceLabels(graph, 'cat', 'dog', { all: false, currentId: 'missing' })).toEqual({ replaced: 0, skipped: 0 });
     expect(graph.model.beginUpdate).not.toHaveBeenCalled();
+  });
+
+  it('finds what replace changes: entities decode in HTML labels and stay literal in plain ones', () => {
+    const html = { id: 'html', value: '<b>A&amp;B</b> x&nbsp;y', html: true };
+    const plain = { id: 'plain', value: 'A&amp;B' };
+    const split = { id: 'split', value: '<b>c</b>at', html: true };
+    const graph = graphWith(html, plain, split);
+    expect(labelMatches(graph, html, /A&B/i)).toBe(true);
+    expect(labelMatches(graph, html, /x\u00a0y/)).toBe(true);
+    expect(labelMatches(graph, plain, /A&B/i)).toBe(false);
+    expect(labelMatches(graph, plain, /A&amp;B/i)).toBe(true);
+    // Replace works inside one text node, so find does not match across elements either.
+    expect(labelMatches(graph, split, /cat/)).toBe(false);
+    expect(replaceLabels(graph, 'A&B', 'C', { all: true })).toEqual({ replaced: 1, skipped: 0 });
+    expect(html.value).toBe('<b>C</b> x&nbsp;y');
+    expect(plain.value).toBe('A&amp;B');
+  });
+
+  it('leaves locked cells and cells on locked layers alone and counts them', () => {
+    const open = { id: 'open', value: 'cat' };
+    const locked = { id: 'locked', value: 'cat' };
+    const graph = { ...graphWith(open, locked), isCellLocked: (cell: Cell) => cell === locked };
+    expect(replaceLabels(graph, 'cat', 'dog', { all: true })).toEqual({ replaced: 1, skipped: 1 });
+    expect(open.value).toBe('dog');
+    expect(locked.value).toBe('cat');
   });
 });

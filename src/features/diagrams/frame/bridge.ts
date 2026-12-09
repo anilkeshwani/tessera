@@ -4,12 +4,17 @@
  * over a MessageChannel. Pointer-driven work (dragging, guides, handles, the label editor) stays in
  * here; everything the user picks from a panel arrives as a call.
  */
-import { replaceLabels } from './findReplace';
+import { labelMatches, replaceLabels } from './findReplace';
 import { eventToSequenceString } from '@/core/keybindings/keys';
 import { diagramPageModel, diagramXml, importForeign, loadExtensions, parseMermaid } from './extensions';
 import { mermaidInput } from './mermaidInput';
 import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameFont, FrameTheme, LayerInfo, LayoutKind, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
 import { sanitizeLabelHtml, safeLink } from './sanitize';
+import { ctx, emit, flushQueue, selectPageFor } from './ctx';
+import { toggleFontFlag } from './fontFlags';
+import { installInflateLimit, setInflateLimit } from './inflateLimit';
+import { compression, reapplyGridColor } from './document';
+import { areaApis } from './areas';
 
 /* The engine is untyped global script. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -19,14 +24,6 @@ declare const EditorUi: any, Editor: any, Graph: any, mxUtils: any, mxEvent: any
   mxCellHighlight: any, mxCellOverlay: any, mxImage: any, mxVertexHandler: any, mxEdgeHandler: any, mxCircleLayout: any;
 
 const g = window as any;
-let port: MessagePort | null = null;
-const queue: unknown[] = [];
-
-function emit<K extends keyof FrameEvents>(name: K, data: FrameEvents[K]): void {
-  const msg = { t: 'event', name, data };
-  if (port) port.postMessage(msg);
-  else queue.push(msg);
-}
 
 // ---------------------------------------------------------------- engine hardening
 
@@ -40,7 +37,15 @@ function harden(): void {
     if (link) emit('link', { href: link, newTab: target === '_blank' });
     return window;
   };
-  EditorUi.prototype.openLink = function (href: string, target: string) {
+  // The engine strips `javascript:` from a cell's link, which leaves a relative-looking path that
+  // would pass as a vault file. A link the app would refuse is no link at all for the engine.
+  const getLinkForCell = Graph.prototype.getLinkForCell;
+  Graph.prototype.getLinkForCell = function (cell: unknown, raw?: boolean) {
+    const link = getLinkForCell.call(this, cell, true);
+    if (link != null && !safeLink(link)) return null;
+    return raw ? link : getLinkForCell.call(this, cell, raw);
+  };
+    EditorUi.prototype.openLink = function (href: string, target: string) {
     return Graph.prototype.openLink.call(this.editor.graph, href, target);
   };
   // No logging, telemetry, update checks or service calls leave the frame.
@@ -63,11 +68,18 @@ function harden(): void {
   document.addEventListener('click', (e) => {
     const a = (e.target as Element | null)?.closest?.('a[href]');
     if (!a) return;
-    const href = a.getAttribute('href') ?? '';
+    let href = a.getAttribute('href') ?? '';
+    // The link hint under a selected shape shows the link after the engine's own clean-up, which
+    // turns `javascript:x` into the relative-looking `x`. The cell's stored link is what gets checked.
+    const cell = a.closest('.geHint') ? ctx.graph?.getSelectionCell?.() : null;
+    if (cell) href = ctx.graph.getLinkForCell(cell) ?? '';
     if (href.startsWith('javascript:') || !href.startsWith('#')) {
       e.preventDefault();
+      if (a.closest('.geDialog')) return;
+      // Handled here alone: the engine's own anchor handler would pass on the cleaned-up href.
+      e.stopImmediatePropagation();
       const link = safeLink(href);
-      if (link && !a.closest('.geDialog')) emit('link', { href: link, newTab: true });
+      if (link) emit('link', { href: link, newTab: true });
     }
   }, true);
   document.addEventListener('submit', (e) => e.preventDefault(), true);
@@ -77,8 +89,13 @@ function harden(): void {
 
 let ui: any;
 let graph: any;
-let loading = false;
 let compressed = false;
+// Properties' "Compressed" switch: every page saves in one form from then on.
+compression.get = () => compressed;
+compression.set = (on) => {
+  compressed = on;
+  compressedPages = new Set();
+};
 let compressedPages = new Set<string>();
 let claimed = new Set<string>();
 let pendingChord = false;
@@ -91,6 +108,11 @@ function createEditor(): void {
   ui = new EditorUi(new Editor(false, null, null, null, true), document.body);
   Sidebar.prototype.init = init;
   graph = ui.editor.graph;
+  ctx.ui = ui;
+  ctx.graph = graph;
+  // Stock enables page setup, guides, style copying, the source editor and more only for an open
+  // stock file or its embed mode. Tessera owns the file, so the diagram is active whenever editable.
+  ui.isDiagramActive = () => graph.isEnabled();
   ui.loadGliffy = (success: () => void, error: (reason: unknown) => void) => {
     void loadExtensions(ui, 'gliffy').then(success).catch(error);
   };
@@ -109,7 +131,7 @@ function createEditor(): void {
   });
 
   graph.model.addListener(mxEvent.CHANGE, (_sender: unknown, evt: any) => {
-    if (loading) return;
+    if (ctx.loading) return;
     const edit = evt.getProperty('edit');
     const changes: any[] = edit?.changes ?? [];
     // Switching pages swaps the model root but changes nothing in the file.
@@ -225,6 +247,7 @@ function selectionInfo(): SelectionInfo {
     bounds,
     containers: cells.length > 0 && cells.every((c) => graph.isContainer?.(c) || graph.isSwimlane(c)),
     tables: cells.length > 0 && cells.every((c) => graph.isTable?.(c)),
+    inTable: cells.length > 0 && cells.every((c) => graph.isTableCell?.(c) || graph.isTableRow?.(c)),
     text: cells.length > 0 && cells.every((c) => raw.text !== undefined || style.shape === 'text' || (graph.getCurrentCellStyle(c).text != null)),
     image: cells.length > 0 && cells.every((c) => graph.getCurrentCellStyle(c).shape === 'image'),
     locked: cells.length > 0 && cells.every((c) => graph.isCellLocked(c)),
@@ -253,7 +276,7 @@ const emitLayers = () => emit('layers', layerList());
 // ---------------------------------------------------------------- keys
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (!port) return;
+  if (!ctx.port) return;
   const editingText = graph.isEditing() || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], .geDialog');
   if (editingText && !pendingChord) {
     // Inside a label, only modifier chords the app claims leave the frame (Cmd+S, Cmd+P).
@@ -332,7 +355,7 @@ function applyTheme(t: FrameTheme): void {
   const fixed = (c: string) => `light-dark(${c}, ${c})`;
   graph.defaultPageBackgroundColor = fixed(t.page);
   graph.defaultPageBorderColor = fixed(t.border);
-  graph.view.gridColor = fixed(t.grid);
+  reapplyGridColor(t.grid);
   graph.refresh?.();
   ui.editor.graph.sizeDidChange?.();
 }
@@ -342,14 +365,24 @@ function applyTheme(t: FrameTheme): void {
 function load(xml: string, opts: { page?: string | number; keepView?: boolean; readOnly?: boolean } = {}) {
   const prevPage = ui.currentPage ? ui.pages.indexOf(ui.currentPage) : -1;
   const view = opts.keepView ? { s: graph.view.scale, x: graph.container.scrollLeft, y: graph.container.scrollTop } : null;
-  loading = true;
+  ctx.loading = true;
   try {
     xml = unwrapImage(xml);
-    compressed = isCompressed(xml);
-    ui.editor.graph.model.clear?.();
-    ui.setFileData(xml);
-    ui.editor.undoManager.clear();
-    ui.editor.setModified(false);
+    // Checked before the model is touched: a file that cannot be read leaves the diagram as it was.
+    const pagesCompressed = compressedPageIds(xml);
+    try {
+      ui.editor.graph.model.clear?.();
+      ui.setFileData(xml);
+    } catch (err) {
+      // The model may be half replaced; nothing of it may be undone into or saved.
+      graph.setEnabled(false);
+      throw err;
+    } finally {
+      ui.editor.undoManager.clear();
+      ui.editor.setModified(false);
+    }
+    compressedPages = pagesCompressed.ids;
+    compressed = pagesCompressed.all;
     const pages: any[] = ui.pages ?? [];
     let target = -1;
     if (typeof opts.page === 'number') target = opts.page;
@@ -366,7 +399,7 @@ function load(xml: string, opts: { page?: string | number; keepView?: boolean; r
       fitWindow();
     }
   } finally {
-    loading = false;
+    ctx.loading = false;
   }
   emitPages();
   emitLayers();
@@ -397,16 +430,19 @@ function unwrapImage(data: string): string {
  * Records which pages hold compressed text instead of an `mxGraphModel` element. Saving keeps each
  * page's form; a page added later is compressed only when every page of the file was.
  */
-function isCompressed(xml: string): boolean {
+function compressedPageIds(xml: string): { ids: Set<string>; all: boolean } {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('The file is not valid diagram XML.');
+  const root = doc.documentElement?.nodeName;
+  if (root !== 'mxfile' && root !== 'mxGraphModel') throw new Error('The file is not a diagram.');
   const pages = Array.from(doc.getElementsByTagName('diagram'));
-  compressedPages = new Set();
+  const ids = new Set<string>();
+  // A page without an id gets its index as id from the engine, so that is the key saving looks up.
   pages.forEach((d, i) => {
-    if (!d.getElementsByTagName('mxGraphModel').length && (d.textContent ?? '').trim()) compressedPages.add(d.getAttribute('id') ?? `#${i}`);
+    if (!d.getElementsByTagName('mxGraphModel').length && (d.textContent ?? '').trim()) ids.add(d.getAttribute('id') ?? String(i));
   });
-  return pages.length > 0 && compressedPages.size === pages.length;
+  return { ids, all: pages.length > 0 && ids.size === pages.length };
 }
-
 /** Space the app's floating panels cover on each side of the canvas, in frame pixels. */
 let insets = { left: 0, right: 0, top: 0, bottom: 0 };
 
@@ -436,6 +472,24 @@ function fitBounds(b: any, maxScale = 1): void {
   c.scrollTop = cy - (insets.top + ah / 2);
 }
 
+let presenting: { enabled: boolean } | null = null;
+function presentation(on: boolean): boolean {
+  if (on === !!presenting) return true;
+  if (on) {
+    if (graph.isEditing()) graph.stopEditing(false);
+    presenting = { enabled: graph.isEnabled() };
+    graph.clearSelection();
+    graph.setEnabled(false);
+    graph.container.classList.add('dg-presenting');
+    fitWindow();
+  } else {
+    graph.setEnabled(presenting!.enabled);
+    presenting = null;
+    graph.container.classList.remove('dg-presenting');
+  }
+  return true;
+}
+
 function fitWindow(): void {
   fitBounds(graph.getGraphBounds());
 }
@@ -454,7 +508,7 @@ function getXml(): string {
     const doc = mxUtils.parseXml(xml);
     Array.from(doc.getElementsByTagName('diagram') as HTMLCollectionOf<Element>).forEach((d, i) => {
       const model = d.getElementsByTagName('mxGraphModel')[0];
-      if (!model || !compressedPages.has(d.getAttribute('id') ?? `#${i}`)) return;
+      if (!model || !compressedPages.has(d.getAttribute('id') ?? String(i))) return;
       const text = Graph.compress(mxUtils.getXml(model));
       while (d.firstChild) d.removeChild(d.firstChild);
       d.appendChild(doc.createTextNode(text));
@@ -961,9 +1015,7 @@ function find(query: string, opts: { regex?: boolean; caseSensitive?: boolean; s
     const cells: any[] = [];
     const model = graph.model;
     const visit = (cell: any) => {
-      const text = graph.convertValueToString(cell);
-      const plain = text ? String(text).replace(/<[^>]+>/g, ' ') : '';
-      if (cell !== model.root && !model.isLayer?.(cell) && plain && re.test(plain)) cells.push(cell);
+      if (cell !== model.root && !model.isLayer?.(cell) && labelMatches(graph, cell, re)) cells.push(cell);
       for (let i = 0; i < model.getChildCount(cell); i++) visit(model.getChildAt(cell, i));
     };
     visit(model.getRoot());
@@ -991,20 +1043,6 @@ function exportDiagram(opts: ExportOptions): string {
   }
 }
 
-function selectPageFor(page?: number): () => void {
-  const pages: any[] = ui.pages ?? [];
-  if (page === undefined || !pages[page] || pages[page] === ui.currentPage) return () => {};
-  const prev = ui.currentPage;
-  loading = true;
-  ui.selectPage(pages[page], true);
-  loading = false;
-  return () => {
-    loading = true;
-    ui.selectPage(prev, true);
-    loading = false;
-  };
-}
-
 function withTheme<T>(theme: ExportOptions['theme'], fn: () => T): T {
   const was = Editor.isDarkMode();
   const want = theme === 'dark' ? true : theme === 'light' ? false : was;
@@ -1024,7 +1062,16 @@ function embeddedXml(opts: ExportOptions): string {
 function exportSvg(opts: ExportOptions): string {
   return withTheme(opts.theme, () => {
     const bg = opts.transparent ? null : graph.background && graph.background !== mxConstants.NONE ? graph.background : (Editor.isDarkMode() ? '#121212' : '#ffffff');
-    const svg = graph.getSvg(bg, opts.scale ?? 1, opts.border ?? 10, !opts.selection, null, true, true, null, null, false, null, Editor.isDarkMode() ? 'dark' : 'light');
+    // A selection export draws only the selected cells (ignoreSelection false), not just embeds them.
+    const selection = !!opts.selection && !graph.isSelectionEmpty();
+    const svg = graph.getSvg(bg, opts.scale ?? 1, opts.border ?? 10, !selection, null, !selection, true, null, null, false, null, Editor.isDarkMode() ? 'dark' : 'light');
+    if (selection) {
+      // getSvg leaves an empty group per unselected cell, which would still name it.
+      const keep = new Set(graph.getSelectionCells().map((c: { id: string }) => String(c.id)));
+      for (const g of Array.from(svg.querySelectorAll('g[data-cell-id]')) as Element[]) {
+        if (!keep.has(g.getAttribute('data-cell-id') ?? '') && !g.querySelector('[data-cell-id]') && !g.childElementCount) g.remove();
+      }
+    }
     if (opts.embed) svg.setAttribute('content', embeddedXml(opts));
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + mxUtils.getXml(svg);
   });
@@ -1043,7 +1090,8 @@ async function exportPng(opts: ExportOptions): Promise<string> {
         } catch (err) {
           reject(err);
         }
-      }, null, null, bg, (err: unknown) => reject(err instanceof Error ? err : new Error(String(err))), null, null, opts.scale ?? 1, opts.transparent, false, null, null, opts.border ?? 10, !opts.selection);
+        // ignoreSelection false draws only the selected cells for a selection export.
+      }, null, null, bg, (err: unknown) => reject(err instanceof Error ? err : new Error(String(err))), null, !(opts.selection && !graph.isSelectionEmpty()), opts.scale ?? 1, opts.transparent, false, null, null, opts.border ?? 10, !opts.selection);
     }));
   } finally {
     restorePage();
@@ -1253,6 +1301,22 @@ const api: BridgeApi = {
   actionState,
   setStyle: (key, value) => setStyles({ [key]: value }),
   setStyles,
+  toggleFontStyle: (flag) => toggleFontFlag(graph, flag),
+  flip: (axis) => {
+    const cells = graph.getEditableCells?.(graph.getSelectionCells()) ?? graph.getSelectionCells();
+    if (cells.length) graph.toggleCellStyles(axis === 'h' ? 'flipH' : 'flipV', false, cells);
+  },
+  parallels: () => {
+    const model = graph.getModel();
+    model.beginUpdate();
+    try {
+      new (window as any).mxParallelEdgeLayout(graph).execute(graph.getDefaultParent());
+    } finally {
+      model.endUpdate();
+    }
+  },
+  presentation,
+  setInflateLimit,
   setLink: (link) => {
     const cell = graph.getSelectionCell();
     if (cell) graph.setLinkForCell(cell, link && link.length ? link : null);
@@ -1334,6 +1398,7 @@ const api: BridgeApi = {
   // Resolves asynchronously; the reply carries the data URL.
   exportPng: exportPng as unknown as BridgeApi['exportPng'],
   exportLinks,
+  ...areaApis,
 };
 
 function textEntryXml(): string {
@@ -1347,9 +1412,9 @@ async function onCall(msg: Call): Promise<void> {
     const fn = (api as any)[msg.method] as ((...args: unknown[]) => unknown) | undefined;
     if (!fn) throw new Error(`unknown method ${msg.method}`);
     const value = await fn(...msg.args);
-    port?.postMessage({ t: 'reply', id: msg.id, ok: true, value });
+    ctx.port?.postMessage({ t: 'reply', id: msg.id, ok: true, value });
   } catch (err) {
-    port?.postMessage({ t: 'reply', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+    ctx.port?.postMessage({ t: 'reply', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -1468,17 +1533,18 @@ function setView(scale: number, tx: number, ty: number, sx?: number, sy?: number
 const t0 = performance.now();
 function start(): void {
   harden();
+  installInflateLimit();
   createEditor();
   installPainter();
   window.addEventListener('message', (ev) => {
     // The view sends the channel port once; later window messages are ignored.
-    if (ev.source !== window.parent || port || !ev.data || ev.data.t !== 'connect' || !ev.ports[0]) return;
-    port = ev.ports[0];
+    if (ev.source !== window.parent || ctx.port || !ev.data || ev.data.t !== 'connect' || !ev.ports[0]) return;
+    const port = (ctx.port = ev.ports[0]);
     port.onmessage = (e) => {
       const m = e.data as Call;
       if (m && m.t === 'call') void onCall(m);
     };
-    for (const q of queue.splice(0)) port.postMessage(q);
+    flushQueue();
     emit('ready', { boot: performance.now() - t0 });
   });
   window.parent.postMessage({ t: 'hello', version: String(mxClient?.VERSION ?? '') }, '*');

@@ -1,6 +1,7 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
 import { EngineFrame } from './engine';
+import { diagramTooLarge } from './model/openLimits';
 import { readFrameTheme } from './theme';
 import './embed.css';
 
@@ -14,8 +15,41 @@ let host: HTMLElement | null = null;
 /** Renders run one at a time; the engine draws into one off-screen graph. */
 let queue: Promise<unknown> = Promise.resolve();
 
+/** How long one render may take before the renderer frame is replaced. */
+export const RENDER_TIMEOUT = 20_000;
+/** The renderer frame is released after this long with no embed on screen. */
+const IDLE_RELEASE = 60_000;
+let live = 0;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Drops the renderer frame; the next render starts a new one. */
+function release(): void {
+  clearTimeout(idleTimer);
+  renderer?.dispose();
+  renderer = null;
+  host?.remove();
+  host = null;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new TimeoutError()), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+class TimeoutError extends Error {
+  constructor() {
+    super('The diagram took too long to draw.');
+  }
+}
+
 function engine(): EngineFrame {
   if (renderer) return renderer;
+  clearTimeout(idleTimer);
   host = Object.assign(document.createElement('div'), { className: 'dg-embed-renderer' });
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;visibility:hidden;pointer-events:none';
@@ -41,6 +75,8 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
   root.className = 'dg-embed';
   container.replaceChildren(root);
   let disposed = false;
+  live++;
+  clearTimeout(idleTimer);
   const show = (msg: string) => {
     const m = document.createElement('div');
     m.className = 'dg-embed-message';
@@ -63,12 +99,22 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
       if (disposed) return;
       try {
         const xml = await app.vault.read(opts.path);
+        // Checked before the engine sees it: a small compressed page can expand without bound.
+        const tooLarge = diagramTooLarge(xml);
+        if (tooLarge) return show(`"${basename(opts.path)}" is too large to show here. ${tooLarge}`);
         const e = engine();
-        await e.ready;
-        const theme = readFrameTheme(container);
-        drawnWith = themeKey();
-        await e.call('setTheme', theme);
-        const out = await e.call('renderSvg', xml, { page: opts.page || undefined, dark: isDark() });
+        let out;
+        try {
+          await withTimeout(e.ready, RENDER_TIMEOUT);
+          const theme = readFrameTheme(container);
+          drawnWith = themeKey();
+          await withTimeout(e.call('setTheme', theme), RENDER_TIMEOUT);
+          out = await withTimeout(e.call('renderSvg', xml, { page: opts.page || undefined, dark: isDark() }), RENDER_TIMEOUT);
+        } catch (err) {
+          // A renderer that hung or never started is replaced, so later embeds still draw.
+          if (renderer === e) release();
+          throw err;
+        }
         if (disposed) return;
         if (opts.page && !out.pages.some((p) => p.name === opts.page || p.id === opts.page)) return show(`"${opts.page}" is not a page of "${basename(opts.path)}".`);
         const img = document.createElement('img');
@@ -105,6 +151,7 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
   return {
     ready,
     dispose: () => {
+      if (!disposed && --live === 0) idleTimer = setTimeout(() => live === 0 && release(), IDLE_RELEASE);
       disposed = true;
       firstRender?.();
       off();

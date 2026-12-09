@@ -18,4 +18,17 @@ export interface DiagramUiHandle {
   toggleInspector(open?: boolean): void;
   openExport(): void;
   openMermaid(): void;
+  toggleRail(open?: boolean): void;
+  togglePages(open?: boolean): void;
+  toggleTags(open?: boolean): void;
+  toggleTextPanel(open?: boolean): void;
+  /** Hides every panel and bar; the app's own page goes fullscreen where the platform allows. */
+  toggleFocus(on?: boolean): void;
+  /** Read-only, fullscreen page-by-page view with its own bar. */
+  present(on?: boolean): void;
+  openPrint(): void;
+  focusStylePanel(): void;
+  focusShapeSearch(): void;
+  /** The More button, for pickers that pop from it. */
+  anchor(): HTMLElement | null;
 }

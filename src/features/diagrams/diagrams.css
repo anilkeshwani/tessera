@@ -569,3 +569,23 @@ button.dg-empty-step:focus-visible { outline: var(--focus-ring); }
   min-height: max(40px, var(--hit-target-l));
 }
 .is-mobile .dg-root :is(.dg-inspector, .dg-find) .dg-seg-btn { min-width: max(40px, var(--hit-target-l)); }
+
+/* Focus mode and presentation hide every bar and panel; presentation keeps only its own bar. */
+.dg-root.is-focus-mode .dg-float:not(.dg-focus-exit),
+.dg-root.is-focus-mode .dg-panel,
+.dg-root.is-presenting .dg-float:not(.dg-present-bar),
+.dg-root.is-presenting .dg-panel { display: none !important; }
+.dg-root:focus { outline: none; }
+.dg-focus-exit { position: absolute; top: var(--dg-gap); right: var(--dg-gap); z-index: 5; }
+.dg-present-bar {
+  position: absolute; left: 50%; bottom: var(--dg-gap); transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1);
+}
+.dg-present-count { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.dg-flip-x { transform: scaleX(-1); }
+.dg-error-actions { display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-2); }
+.dg-link-btn {
+  margin-top: var(--space-1-5); padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--text-accent); font: inherit; font-size: var(--font-ui-small);
+}
+.dg-link-btn:hover { text-decoration: underline; }

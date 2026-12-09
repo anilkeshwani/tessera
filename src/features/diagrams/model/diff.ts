@@ -338,11 +338,12 @@ export function diagramSummaryLine(diff: DiagramDiff): string | null {
     const hasLayout = layout || diff.pages.some((page) => page.moved || page.changes.length);
     return hasLayout ? 'Diagram: layout only' : 'Diagram: no shape changes';
   }
-  const moved = diff.pages.reduce((count, page) => count + page.cells.filter(
-    (cell) => cell.changes.some((change) => change.type === 'moved'),
-  ).length, 0);
-  const counts = { added, removed, changed, moved };
-  return `Diagram: ${Object.entries(counts).filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label}`).join(', ')}`;
+  // Each cell counts once: a cell with content changes is "changed" even if it also moved, and
+  // layout-only cells are "moved" when every one of them moved, otherwise "rearranged".
+  const layoutCells = diff.pages.flatMap((page) => page.cells.filter((cell) => cell.layoutOnly));
+  const allMoves = layoutCells.every((cell) => cell.changes.some((change) => change.type === 'moved'));
+  const counts: [string, number][] = [['added', added], ['removed', removed], ['changed', changed], [allMoves ? 'moved' : 'rearranged', layout]];
+  return `Diagram: ${counts.filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label}`).join(', ')}`;
 }
 
 export function filterLayout(diff: DiagramDiff, hide: boolean): { pages: PageDiff[]; hidden: number } {

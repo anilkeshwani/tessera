@@ -70,6 +70,8 @@ export default defineConfig(({ mode }) => {
                 globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm,webmanifest}'],
                 globIgnores: ['drawio/**', 'diagrams/**', 'assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4,newsreader,instrument-sans,figtree,bricolage-grotesque,commit-mono}-*'],
                 navigateFallback: '/index.html',
+                // The diagram frame must get its own page and policy header, never the app shell.
+                navigateFallbackDenylist: [/^\/diagrams\//, /^\/drawio\//],
                 cleanupOutdatedCaches: true,
                 maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
                 runtimeCaching: [

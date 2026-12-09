@@ -4,6 +4,7 @@ import { fontFaces } from '../frameAssets';
 import { ld, NEUTRALS, PALETTES, schemeColor, skinOf, type Skin } from '../presets';
 import type { DiagramSession } from '../session';
 import { DgIcon } from './icons';
+import { DiagramStyleGroup } from './DiagramStyleGroup';
 
 type Patch = Record<string, string | null>;
 
@@ -116,7 +117,9 @@ export function Inspector(props: { app: App; session: DiagramSession; onClose: (
               <ToggleChip icon="grid" label="Grid" pressed={page().grid} onClick={() => toggle('grid')} />
               <ToggleChip icon="ruler" label="Page view" pressed={page().pageView} onClick={() => toggle('pageView')} />
             </div>
+            <button type="button" class="dg-link-btn" onClick={() => void props.app.commands.execute('diagrams:page-setup')}>Page setup…</button>
           </Group>
+          <DiagramStyleGroup session={s} />
         </Show>
 
         <Show when={hasVertices()}>
@@ -174,7 +177,7 @@ export function Inspector(props: { app: App; session: DiagramSession; onClose: (
                 multi
                 value={fontFlags(style().fontStyle)}
                 options={[['bold', 'bold'], ['italic', 'italic'], ['underline', 'underline']]}
-                onPick={(v) => apply({ fontStyle: String(toggleFlag(style().fontStyle, v)) })}
+                onPick={(v) => void props.session.engine.call('toggleFontStyle', v as 'bold' | 'italic' | 'underline')}
               />
               <NumberField label="Size" value={style().fontSize ?? '12'} min={4} max={200} step={1} onChange={(v) => apply({ fontSize: v })} />
             </div>
@@ -596,10 +599,4 @@ function ArrowPicker(props: { end: 'start' | 'end'; arrow: string; fill?: string
 function fontFlags(fs: string | undefined): string[] {
   const n = Number(fs) || 0;
   return [n & 1 ? 'bold' : '', n & 2 ? 'italic' : '', n & 4 ? 'underline' : ''].filter(Boolean);
-}
-
-function toggleFlag(fs: string | undefined, flag: string): number {
-  const n = Number(fs) || 0;
-  const bit = flag === 'bold' ? 1 : flag === 'italic' ? 2 : 4;
-  return n ^ bit;
 }

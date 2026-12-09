@@ -25,6 +25,8 @@ export class EngineFrame {
   private listeners = new Map<string, Set<(data: unknown) => void>>();
   private onWindowMessage: (ev: MessageEvent) => void;
   private disposed = false;
+  /** Called when the frame's document is replaced after the engine started (it navigated itself). */
+  onLost: (() => void) | null = null;
   readonly createdAt = performance.now();
 
   /** Gives the canvas keyboard focus, so arrows, typing and copy and paste reach the engine. */
@@ -63,6 +65,14 @@ export class EngineFrame {
     this.on('ready', () => {
       clearTimeout(timeout);
       resolveReady();
+    });
+    // The sandbox cannot stop a frame from navigating itself, and Electron blocks it only in the
+    // main process. A second document in the frame is not the engine: it is cut off at once.
+    let loads = 0;
+    f.addEventListener('load', () => {
+      if (++loads < 2 || this.disposed) return;
+      this.dispose();
+      this.onLost?.();
     });
     f.src = frameUrl();
     parent.appendChild(f);

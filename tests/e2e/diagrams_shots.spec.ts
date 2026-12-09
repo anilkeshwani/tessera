@@ -114,6 +114,45 @@ for (const scheme of ['light', 'dark'] as const) {
       await shot('mermaid');
       await page.keyboard.press('Escape');
 
+      // Tessera's own dialogs and panels.
+      for (const [id, what] of [['diagrams:page-setup', 'page-setup'], ['diagrams:editor-settings', 'editor-settings'],
+        ['diagrams:insert-template', 'templates'], ['diagrams:print', 'print'], ['diagrams:properties', 'properties']] as const) {
+        await run(id);
+        await page.waitForTimeout(1200);
+        await shot(what);
+        await page.keyboard.press('Escape');
+        await settle();
+      }
+      const firstShape = (await call(page, 'getXml') as string).match(/<mxCell id="([^"]+)"[^>]*vertex="1"/)?.[1] ?? '';
+      const selectFirst = () => call(page, 'reveal', firstShape, undefined, { select: true, flash: false });
+      await selectFirst();
+      for (const [id, what] of [['diagrams:edit-data', 'edit-data'], ['diagrams:edit-geometry', 'geometry'], ['diagrams:edit-link', 'edit-link']] as const) {
+        await selectFirst();
+        await run(id);
+        await page.waitForTimeout(800);
+        await shot(what);
+        await page.keyboard.press('Escape');
+        await settle();
+      }
+      await run('diagrams:toggle-tags');
+      await settle();
+      await shot('tags');
+      await run('diagrams:toggle-tags');
+      await run('diagrams:toggle-text-panel');
+      await page.waitForTimeout(800);
+      await shot('text-panel');
+      await run('diagrams:toggle-text-panel');
+      await selectFirst();
+      await call(page, 'editLabel');
+      await page.waitForTimeout(800);
+      await shot('text-toolbar');
+      await page.keyboard.press('Escape');
+      await settle();
+      await page.locator('.dg-top button[aria-label="More"]:visible').click();
+      await page.waitForTimeout(400);
+      await shot('more-menu');
+      await page.keyboard.press('Escape');
+
       for (const p of diagrams) {
         await openDiagram(page, p);
         await shot(`demo-${p.replace(/^.*\//, '').replace(/\.drawio$/, '').replace(/\W+/g, '-').toLowerCase()}`);

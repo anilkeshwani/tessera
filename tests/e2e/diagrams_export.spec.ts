@@ -138,15 +138,24 @@ test.describe('diagram export of a selection', () => {
       const sel = { selection: true, border: 12, scale: 1, embed: true, theme: 'light' } as const;
       const png = await e.call('exportPng', { ...sel, format: 'png' });
       const chunk = atob(png.slice(png.indexOf(',') + 1));
-      const at = chunk.indexOf('mxfile');
+      // Read the tEXt chunk by its length field: its CRC bytes can be printable and must not join the text.
+      const tag = chunk.indexOf('tEXtmxfile');
+      const size = [0, 1, 2, 3].reduce((n, i) => n * 256 + chunk.charCodeAt(tag - 4 + i), 0);
+      const text = chunk.slice(tag + 4 + 'mxfile'.length + 1, tag + 4 + size);
       return {
         selectionLinks: (await e.call('exportLinks', { ...sel, format: 'png' })).map((l) => l.href),
         pageLinks: (await e.call('exportLinks', { format: 'png', border: 12, scale: 1 })).map((l) => l.href),
+        svgDrawn: (await e.call('exportDiagram', { ...sel, embed: false, format: 'svg' })).replace(/ content="[^"]*"/, ''),
+        pngWidth: await new Promise<number>((resolve) => { const i = new Image(); i.onload = () => resolve(i.naturalWidth); i.src = png; }),
         svgContent: new DOMParser().parseFromString(await e.call('exportDiagram', { ...sel, format: 'svg' }), 'image/svg+xml').documentElement.getAttribute('content')!,
-        pngText: decodeURIComponent(chunk.slice(at + 7, chunk.indexOf('IEND') > 0 ? chunk.lastIndexOf('IEND') : undefined).replace(/[^\x20-\x7e]+.*$/s, '')),
+        pngText: decodeURIComponent(text),
       };
     });
     expect(out.selectionLinks).toEqual(['https://example.org/picked']);
+    // The drawing itself, not only the embedded copy, holds the selection alone.
+    expect(out.svgDrawn).toContain('Picked');
+    expect(out.svgDrawn.match(/.{0,80}(Outside|Secret|outside).{0,30}/g)).toBeNull();
+    expect(out.pngWidth).toBeLessThan(200);
     expect(out.pageLinks).toEqual(['https://example.org/picked', 'https://example.org/outside']);
     for (const embedded of [out.svgContent, out.pngText]) {
       const doc = readDiagram(embedded);

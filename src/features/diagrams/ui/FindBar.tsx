@@ -29,10 +29,10 @@ export function FindBar(props: { session: DiagramSession; onClose: () => void })
     setReplacing(true);
     try {
       const engine = props.session.engine as unknown as {
-        call(method: 'replace', query: string, replacement: string, opts: ReplaceOptions): Promise<{ replaced: number }>;
+        call(method: 'replace', query: string, replacement: string, opts: ReplaceOptions): Promise<{ replaced: number; skipped: number }>;
       };
-      const { replaced } = await engine.call('replace', query(), replacement(), { regex: regex(), all });
-      setReplaceStatus(`${replaced} replaced`);
+      const { replaced, skipped } = await engine.call('replace', query(), replacement(), { regex: regex(), all });
+      setReplaceStatus(skipped ? `${replaced} replaced, ${skipped} locked skipped` : `${replaced} replaced`);
       if (replaced) await run(1);
     } catch {
       setReplaceStatus('Replace failed');

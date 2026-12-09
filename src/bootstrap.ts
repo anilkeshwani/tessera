@@ -156,6 +156,10 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
   // Registered before the shell mounts, so a failure later in startup can still be torn down.
   teardowns.set(app, async () => {
     window.removeEventListener('keydown', onKeydown, true);
+    // Editors with pending writes (diagrams serialize through their frame) finish before the vault goes.
+    const pending: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
+    await Promise.allSettled(pending);
     keybindingsFile.dispose();
     commands.setPersister(null);
     if (__SHELL__ !== 'electron') window.removeEventListener('pagehide', onUnload);

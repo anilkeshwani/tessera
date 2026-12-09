@@ -12,9 +12,13 @@ import { dataUrlToBytes, fileFormat, type DiagramFileFormat } from './fileFormat
 import { engineStrings, fontFaces } from './frameAssets';
 import { defaultPresetId, designPresets, labelFont, skinOf, type DesignPreset, type Skin } from './presets';
 import type { FrameTheme, LayerInfo, PageInfo, SelectionInfo } from './protocol';
+import { diagramTooLarge } from './model/openLimits';
 import { readFrameTheme } from './theme';
+import { loadViewSettings } from './viewSettings';
 
 const SAVE_DELAY = 500;
+/** Commands a key from the diagram frame never runs: they sync, close many tabs or leave the vault. */
+const NOT_FROM_FRAME = /^(sync|git):|^workspace:close-(all|group|others)$|^app:(switch-vault|rename-file|reveal-in-finder|import-obsidian-hotkeys|open-hotkeys-json)$/;
 /** What an empty file opens as. */
 const NEW_DIAGRAM = '<mxfile host="Tessera"><diagram id="page-1" name="Page 1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
 const SAVE_QUIET = 800;
@@ -22,7 +26,7 @@ const SAVE_MAX_WAIT = 10_000;
 
 const EMPTY_SELECTION: SelectionInfo = {
   count: 0, vertices: 0, edges: 0, ids: [], style: {}, mixed: [], shape: null, label: '', link: null, bounds: null,
-  containers: false, tables: false, text: false, image: false, locked: false,
+  containers: false, tables: false, inTable: false, text: false, image: false, locked: false,
 };
 
 /**
@@ -35,6 +39,11 @@ export class DiagramSession {
   readonly engine: EngineFrame;
   readonly loaded: Accessor<boolean>;
   readonly error: Accessor<string | null>;
+  /**
+   * Why the diagram is not editable: 'too-large' before a first open the user can still ask for,
+   * 'unreadable' after a file that failed to load. Either way nothing is saved until a good load.
+   */
+  readonly errorKind: Accessor<'too-large' | 'unreadable' | null>;
   readonly pages: Accessor<{ list: PageInfo[]; current: number }>;
   readonly layers: Accessor<{ list: LayerInfo[]; current: string }>;
   readonly selection: Accessor<SelectionInfo>;
@@ -49,6 +58,7 @@ export class DiagramSession {
   /** The look new shapes take, from the design presets of the active skin. */
   readonly preset: Accessor<string>;
   private readonly setPresetId: (v: string) => void;
+  private readonly setErrorKind: (v: 'too-large' | 'unreadable' | null) => void;
   private readonly set: {
     loaded: (v: boolean) => void; error: (v: string | null) => void; pages: (v: { list: PageInfo[]; current: number }) => void;
     layers: (v: { list: LayerInfo[]; current: string }) => void; selection: (v: SelectionInfo) => void; scale: (v: number) => void;
@@ -69,6 +79,14 @@ export class DiagramSession {
   /** When the oldest unsaved edit was made; bounds how long quiet-waiting can postpone a save. */
   private pendingSince = 0;
   private saving: Promise<void> = Promise.resolve();
+  /** Flushes between their start and their write; a save counts as pending from its first moment. */
+  private inflight = 0;
+  /** A remote write that found the server offline, kept with its text so a retry needs no engine. */
+  private pendingWrite: { path: string; data: string | Uint8Array; base: string | null } | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private themeKey = '';
+  /** Set by "Open anyway": the size gate is skipped for this session. */
+  private sizeAllowed = false;
   private disposers: (() => void)[] = [];
   private stopRetry: (() => void) | null = null;
   private theme: FrameTheme | null = null;
@@ -77,6 +95,9 @@ export class DiagramSession {
   /** Texts this session wrote recently, so their change events are not taken for outside edits. */
   private written = new Set<string>();
   private pendingChord = false;
+  private chordPrefix: string | null = null;
+  /** Second keys of the chords the frame may complete, by first key. */
+  private chordSeconds = new Map<string, Set<string>>();
   private disposed = false;
   readonly opened = performance.now();
   /** Milliseconds from creating the session to the first paint of the diagram. */
@@ -87,6 +108,9 @@ export class DiagramSession {
     const signal = <T,>(v: T) => createSignal<T>(v);
     const [loaded, setLoaded] = signal(false);
     const [error, setError] = signal<string | null>(null);
+    const [errorKind, setErrorKind] = signal<'too-large' | 'unreadable' | null>(null);
+    this.errorKind = errorKind;
+    this.setErrorKind = setErrorKind;
     const [pages, setPages] = signal<{ list: PageInfo[]; current: number }>({ list: [], current: 0 });
     const [layers, setLayers] = signal<{ list: LayerInfo[]; current: string }>({ list: [], current: '' });
     const [selection, setSelection] = signal<SelectionInfo>(EMPTY_SELECTION);
@@ -116,6 +140,7 @@ export class DiagramSession {
 
     this.engine = takeSpareEngine(host) ?? new EngineFrame(host);
     const e = this.engine;
+    e.onLost = () => this.fail('The diagram engine stopped. Close and reopen the diagram.', 'unreadable');
     this.disposers.push(
       e.on('changed', (h) => {
         this.set.history({ undo: h.undo, redo: h.redo });
@@ -140,8 +165,8 @@ export class DiagramSession {
         const r = e.element.getBoundingClientRect();
         this.onContextMenu(m.x + r.left, m.y + r.top, m.target);
       }),
-      e.on('link', (l) => this.onLink(l.href, l.newTab)),
-      e.on('key', (k) => this.forwardKey(k)),
+      e.on('link', (l) => this.fromUser() && this.onLink(l.href, l.newTab)),
+      e.on('key', (k) => this.fromUser() && this.forwardKey(k)),
       app.vault.on('modify', (entry) => {
         if (entry.path === this.path) void this.onExternalModify();
       }),
@@ -149,12 +174,26 @@ export class DiagramSession {
         if (oldPath === this.path) this.path = entry.path;
       }),
       app.commands.on('keymap', () => this.pushKeys()),
-      app.commands.on('chord', (c) => this.pushKeys(!!c && !c.failed && c.prefix !== null)),
+      app.commands.on('chord', (c) => {
+        this.chordPrefix = c && !c.failed ? c.prefix : null;
+        this.pushKeys(this.chordPrefix !== null);
+      }),
     );
     // A rename rewrites links on disk; pending edits must land first or the next save reverts it.
     const onFlushRequest = (ev: Event) => (ev as CustomEvent<Promise<unknown>[]>).detail.push(this.flush());
     window.addEventListener('tessera:flush', onFlushRequest);
     this.disposers.push(() => window.removeEventListener('tessera:flush', onFlushRequest));
+    // Leaving the page or hiding it starts the save at once instead of after the quiet wait; the
+    // web app has no close handshake, so `visibilitychange` is the last dependable moment.
+    const onHide = (e: Event) => {
+      if (e.type === 'pagehide' || document.visibilityState === 'hidden') void this.flush();
+    };
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    this.disposers.push(() => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onHide);
+    });
   }
 
   async start(): Promise<void> {
@@ -165,19 +204,74 @@ export class DiagramSession {
       this.applyTheme();
       this.pushKeys();
       void this.engine.call('setInsets', this.insets).catch(() => {});
-      this.lastSaved = raw;
-      const res = await this.engine.call('load', raw, {});
-      batch(() => {
-        this.set.pages({ list: res.pages, current: res.current });
-        this.set.loaded(true);
-        this.set.error(null);
-      });
+      // View preferences (units, wheel zoom, guides) are the user's, not the file's, and never write it.
+      void this.engine.call('setViewSettings', loadViewSettings(this.app)).catch(() => {});
+      if (!(await this.loadText(raw, {}, 'Could not open this diagram'))) return;
       this.openMs = performance.now() - this.opened;
       performance.mark('tessera:diagram-open', { detail: { ms: this.openMs, path: this.path } });
       prewarmEngine();
     } catch (err) {
-      this.set.error(`Could not open this diagram: ${(err as Error).message}`);
+      this.fail(`Could not open this diagram: ${(err as Error).message}`, 'unreadable');
     }
+  }
+
+  /**
+   * Loads `raw` into the engine after the size check. On success the diagram is editable and
+   * `raw` is the saved baseline; on failure the session is read-only and saves nothing.
+   */
+  private async loadText(raw: string, opts: { keepView?: boolean }, what: string): Promise<boolean> {
+    const tooLarge = this.sizeAllowed || this.format !== 'xml' ? null : diagramTooLarge(raw);
+    if (tooLarge) {
+      this.fail(`This diagram is too large to open. ${tooLarge}`, 'too-large');
+      return false;
+    }
+    try {
+      const res = await this.engine.call('load', raw, opts);
+      this.lastSaved = this.keyOf(raw);
+      batch(() => {
+        this.set.pages({ list: res.pages, current: res.current });
+        this.set.loaded(true);
+        this.set.error(null);
+        this.setErrorKind(null);
+      });
+      return true;
+    } catch (err) {
+      this.fail(`${what}: ${(err as Error).message}`, 'unreadable');
+      return false;
+    }
+  }
+
+  /** Read-only until a good load: commands, the rail and saving all check `loaded`. */
+  private fail(message: string, kind: 'too-large' | 'unreadable'): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    batch(() => {
+      this.set.loaded(false);
+      this.set.dirty(false);
+      this.set.error(message);
+      this.setErrorKind(kind);
+    });
+  }
+
+  /** Reads the file again and opens it; "Open anyway" passes `force` to skip the size check. */
+  async reload(force = false): Promise<void> {
+    if (force) {
+      this.sizeAllowed = true;
+      await this.engine.call('setInflateLimit', 0).catch(() => {});
+    }
+    let raw: string;
+    try {
+      raw = await this.readFile();
+    } catch (err) {
+      this.fail(`Could not read the file: ${(err as Error).message}`, 'unreadable');
+      return;
+    }
+    await this.loadText(raw, {}, 'Could not open this diagram');
+  }
+
+  /** The text compared with the disk: the file text, or for PNG a digest of its bytes. */
+  private keyOf(raw: string): string {
+    return this.format === 'png' ? `png:${raw.length}:${hashString(raw)}` : raw;
   }
 
   private async readFile(): Promise<string> {
@@ -193,8 +287,13 @@ export class DiagramSession {
     return text.trim() ? text : NEW_DIAGRAM;
   }
 
+  /** Sends the theme and the skin's preset, skipping the full redraw when neither changed. */
   applyTheme(): void {
-    this.theme = readFrameTheme(this.engine.element);
+    const theme = readFrameTheme(this.engine.element);
+    const key = JSON.stringify([theme, this.skin(), this.app.settings.data(`diagrams:preset:${this.skin()}`, '')]);
+    if (key === this.themeKey) return;
+    this.themeKey = key;
+    this.theme = theme;
     void this.engine.call('setTheme', this.theme).catch(() => {});
     this.applyPreset();
   }
@@ -238,8 +337,17 @@ export class DiagramSession {
       }
     };
     const keys = new Set<string>();
-    for (const b of this.app.commands.resolved()) if (b.command && bindingApplies(b, get as never)) keys.add(b.chords[0]);
+    const seconds = new Map<string, Set<string>>();
+    for (const b of this.app.commands.resolved()) {
+      if (!b.command || NOT_FROM_FRAME.test(b.command) || !bindingApplies(b, get as never)) continue;
+      keys.add(b.chords[0]);
+      if (b.chords[1]) {
+        if (!seconds.has(b.chords[0])) seconds.set(b.chords[0], new Set());
+        seconds.get(b.chords[0])!.add(b.chords[1]);
+      }
+    }
     this.claimed = keys;
+    this.chordSeconds = seconds;
     this.pendingChord = pending;
     void this.engine.call('setClaimedKeys', [...keys], pending).catch(() => {});
   }
@@ -251,9 +359,24 @@ export class DiagramSession {
   private forwardKey(k: { key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean; repeat: boolean }): void {
     const init = { key: String(k.key), code: String(k.code), ctrlKey: !!k.ctrlKey, shiftKey: !!k.shiftKey, altKey: !!k.altKey, metaKey: !!k.metaKey, repeat: !!k.repeat };
     const seq = eventToSequenceString(init);
-    if (!seq || (!this.pendingChord && !this.claimed.has(seq))) return;
+    if (!seq) return;
+    const allowed = this.pendingChord
+      ? seq === 'escape' || (this.chordPrefix !== null && !!this.chordSeconds.get(this.chordPrefix)?.has(seq))
+      : this.claimed.has(seq);
+    if (!allowed) return;
     const ev = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true, composed: true });
     this.engine.element.dispatchEvent(ev);
+  }
+
+  /**
+   * Links and keys from the frame act only right after the user did something in it: the frame
+   * has focus and the page has transient user activation. A compromised frame cannot open links,
+   * create notes or run commands on its own.
+   */
+  private fromUser(): boolean {
+    if (document.activeElement !== this.engine.element) return false;
+    const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+    return ua ? ua.isActive : true;
   }
 
   // ---------------------------------------------------------------- saving
@@ -285,45 +408,66 @@ export class DiagramSession {
   }
 
 
+  /** True from the first moment of a save until its write lands, and while an offline write waits. */
   isDirty(): boolean {
-    return this.saveTimer !== undefined;
+    return this.saveTimer !== undefined || this.inflight > 0 || this.pendingWrite !== null;
   }
 
-  async flush(): Promise<void> {
+  /**
+   * Writes pending edits. `saving` is replaced at once, before any await, so close, quit, rename and
+   * outside-change handling that wait on it also wait for this serialization.
+   */
+  flush(): Promise<void> {
     if (this.saveTimer === undefined) return this.saving;
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    let text: string | Uint8Array;
-    try {
-      const xml = await this.engine.call('getXml');
-      text = await this.encode(xml);
-    } catch (err) {
-      this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' });
-      return this.saving;
-    }
-    const key = typeof text === 'string' ? text : null;
-    if (key !== null && key === this.lastSaved) {
-      this.set.dirty(false);
-      return this.saving;
-    }
-    const base = this.lastSaved;
-    this.lastSaved = key;
-    if (key !== null) {
-      this.written.add(key);
-      // Only the last few writes can still be on their way back as change events.
-      if (this.written.size > 4) this.written.delete(this.written.values().next().value!);
-    }
-    const path = this.path;
-    const remote = this.app.vault.fs.kind === 'remote';
-    this.saving = this.saving
-      .then((): Promise<unknown> => (remote && typeof text === 'string' ? this.writeRemote(path, text, base) : this.app.vault.modify(path, text)))
-      .then(
-        () => {
+    // A failed load leaves nothing that may be written.
+    if (!this.loaded()) return this.saving;
+    this.inflight++;
+    const prev = this.saving;
+    const run = (async () => {
+      try {
+        let data: string | Uint8Array;
+        try {
+          data = await this.encode(await this.engine.call('getXml'));
+        } catch (err) {
+          this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' });
+          return;
+        }
+        await prev;
+        const key = typeof data === 'string' ? data : this.keyOfBytes(data);
+        if (key === this.lastSaved) {
           if (this.saveTimer === undefined) this.set.dirty(false);
-        },
-        (err) => this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' }),
-      );
-    return this.saving;
+          return;
+        }
+        const base = this.lastSaved;
+        this.lastSaved = key;
+        this.written.add(key);
+        // Only the last few writes can still be on their way back as change events.
+        if (this.written.size > 4) this.written.delete(this.written.values().next().value!);
+        // A newer text replaces one still waiting for the server.
+        this.pendingWrite = null;
+        await this.write(this.path, data, base);
+        if (this.saveTimer === undefined && !this.pendingWrite) this.set.dirty(false);
+      } catch (err) {
+        this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' });
+      } finally {
+        this.inflight--;
+      }
+    })();
+    this.saving = run;
+    return run;
+  }
+
+  private write(path: string, data: string | Uint8Array, base: string | null): Promise<void> {
+    if (this.app.vault.fs.kind === 'remote') return this.writeRemote(path, data, base);
+    return this.app.vault.modify(path, data).then(() => {});
+  }
+
+  private keyOfBytes(bytes: Uint8Array): string {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return this.keyOf('data:image/png;base64,' + btoa(s));
   }
 
   private async encode(xml: string): Promise<string | Uint8Array> {
@@ -336,31 +480,77 @@ export class DiagramSession {
     return dataUrlToBytes(data);
   }
 
-  /** Same policy as canvases on a remote vault: the server's newer copy is kept beside ours. */
-  private async writeRemote(path: string, text: string, base: string | null): Promise<void> {
+  /** Reads what is on disk in the form `lastSaved` keeps. */
+  private async diskKey(path: string): Promise<{ key: string; data: string | Uint8Array } | null> {
     const { vault } = this.app;
+    try {
+      if (this.format === 'png') {
+        const bytes = await vault.readBinary(path);
+        return { key: this.keyOfBytes(bytes), data: bytes };
+      }
+      const text = await vault.read(path);
+      return { key: text, data: text };
+    } catch (e) {
+      if (fsErrorCode(e) === 'ENOENT') return null;
+      throw e;
+    }
+  }
+
+  /** Same policy as canvases on a remote vault: the server's newer copy is kept beside ours. */
+  private async writeRemote(path: string, data: string | Uint8Array, base: string | null): Promise<void> {
+    const { vault } = this.app;
+    const key = typeof data === 'string' ? data : this.keyOfBytes(data);
     for (let retry = 0; ; retry++) {
       try {
-        const disk = await vault.read(path).catch((e) => (fsErrorCode(e) === 'ENOENT' ? null : Promise.reject(e)));
-        if (disk !== null && disk !== base && disk !== text) {
-          const copy = await createConflictCopy(vault, (exists) => editorConflictPath(path, new Date(), exists), disk);
+        const disk = await this.diskKey(path);
+        if (disk !== null && disk.key !== base && disk.key !== key) {
+          const copy = await createConflictCopy(vault, (exists) => diagramConflictPath(path, new Date(), exists), disk.data);
           this.app.ui.notice(`"${path}" changed on the server while you were editing. Your version is saved; the server's version was kept as "${copy}".`, { timeout: 10000 });
-          base = disk;
+          base = disk.key;
         }
-        await vault.modify(path, text, { expect: await writeExpect(disk) });
+        // Binary files have no text the server can hash, so they are written without the check.
+        await vault.modify(path, data, typeof data === 'string' && disk && typeof disk.data === 'string' ? { expect: await writeExpect(disk.data) } : typeof data === 'string' && !disk ? { expect: await writeExpect(null) } : undefined);
         return;
       } catch (err) {
         const code = fsErrorCode(err);
         if (code === 'ECONFLICT' && retry < 3) continue;
         if (code !== 'ECONFLICT' && !isOfflineCode(code)) throw err;
-        if (this.lastSaved === text) this.lastSaved = base;
-        clearTimeout(this.saveTimer);
-        this.saveTimer = setTimeout(() => void this.flush(), 30_000);
-        this.stopRetry?.();
-        this.stopRetry = whenRemoteConnects(this.app, () => void this.flush());
+        if (this.lastSaved === key) this.lastSaved = base;
+        // Kept with its text: the retry works after the tab closes and the engine is gone.
+        this.pendingWrite = { path, data, base };
+        this.armRetry();
         return;
       }
     }
+  }
+
+  private armRetry(): void {
+    clearTimeout(this.retryTimer);
+    this.stopRetry?.();
+    const retry = () => {
+      clearTimeout(this.retryTimer);
+      this.stopRetry?.();
+      this.stopRetry = null;
+      const w = this.pendingWrite;
+      if (!w) return;
+      this.pendingWrite = null;
+      this.inflight++;
+      const prev = this.saving;
+      this.saving = (async () => {
+        try {
+          await prev;
+          if (!this.disposed) this.lastSaved = typeof w.data === 'string' ? w.data : this.keyOfBytes(w.data);
+          await this.writeRemote(w.path, w.data, w.base);
+          if (!this.pendingWrite && this.saveTimer === undefined) this.set.dirty(false);
+        } catch (err) {
+          this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' });
+        } finally {
+          this.inflight--;
+        }
+      })();
+    };
+    this.retryTimer = setTimeout(retry, 30_000);
+    this.stopRetry = whenRemoteConnects(this.app, retry);
   }
 
   /**
@@ -374,28 +564,28 @@ export class DiagramSession {
       await s;
       if (s === this.saving) break;
     }
-    if (this.format === 'png') return;
-    let text: string;
+    let disk: { key: string; data: string | Uint8Array } | null;
     try {
-      text = await this.app.vault.read(this.path);
+      disk = await this.diskKey(this.path);
     } catch {
       return;
     }
-    if (text === this.lastSaved || this.written.has(text)) return;
-    if (this.isDirty() || this.pointerDown || this.editing()) {
-      const copy = await createConflictCopy(this.app.vault, (exists) => editorConflictPath(this.path, new Date(), exists), text);
+    if (!disk || disk.key === this.lastSaved || this.written.has(disk.key)) return;
+    if (this.loaded() && (this.isDirty() || this.pointerDown || this.editing())) {
+      const copy = await createConflictCopy(this.app.vault, (exists) => diagramConflictPath(this.path, new Date(), exists), disk.data);
       this.app.ui.notice(`"${this.path}" changed on disk while you were editing. Your version stays open; the other version was kept as "${copy}".`, { timeout: 10000 });
       this.lastSaved = null;
       this.scheduleSave();
       return;
     }
-    this.lastSaved = text;
-    try {
-      const res = await this.engine.call('load', text, { keepView: true });
-      this.set.pages({ list: res.pages, current: res.current });
-    } catch (err) {
-      this.set.error(`The diagram changed on disk and could not be read: ${(err as Error).message}`);
-    }
+    const raw = typeof disk.data === 'string' ? disk.data : this.keyOfBytesRaw(disk.data);
+    await this.loadText(raw, { keepView: this.loaded() }, 'The diagram changed on disk and could not be read');
+  }
+
+  private keyOfBytesRaw(bytes: Uint8Array): string {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return 'data:image/png;base64,' + btoa(s);
   }
 
   dispose(): void {
@@ -403,9 +593,26 @@ export class DiagramSession {
     this.disposed = true;
     for (const d of this.disposers) d();
     this.disposers = [];
-    this.stopRetry?.();
+    // An offline write keeps its retry; it holds its own text and needs no engine.
+    if (!this.pendingWrite) this.stopRetry?.();
     // The last edits are saved before the frame goes away; the view is about to remove it.
-    if (this.saveTimer !== undefined) parkEngine(this.engine);
+    if (this.saveTimer !== undefined || this.inflight > 0) parkEngine(this.engine);
     void this.flush().finally(() => this.engine.dispose());
   }
+}
+
+/** djb2 over a string, for comparing PNG files without keeping two copies of their bytes around. */
+function hashString(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+/** `Name (conflict …).drawio.png` keeps the compound extension, so the copy opens as a diagram. */
+export function diagramConflictPath(path: string, when: Date, exists: (p: string) => boolean): string {
+  const m = /\.drawio\.(png|svg|xml)$/i.exec(path);
+  if (!m) return editorConflictPath(path, when, exists);
+  const ext = m[0];
+  const stem = path.slice(0, -ext.length);
+  return editorConflictPath(`${stem}.drawio`, when, (p) => exists(p.replace(/\.drawio$/, ext))).replace(/\.drawio$/, ext);
 }

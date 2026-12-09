@@ -4,6 +4,7 @@
  * Calls carry an id and get one reply; events flow from the frame on their own.
  */
 import type { MermaidInput } from './mermaid/export';
+import type { AreaApis } from './protocolAreas';
 
 /** Colors and type the frame uses for selection handles, guides, the canvas and the label editor. */
 export interface FrameTheme {
@@ -88,6 +89,8 @@ export interface SelectionInfo {
   /** True when every selected cell is a container (group, swimlane or table). */
   containers: boolean;
   tables: boolean;
+  /** True when the selection is a cell or row inside a table. */
+  inTable: boolean;
   text: boolean;
   image: boolean;
   locked: boolean;
@@ -140,7 +143,7 @@ export type LayoutKind = 'tree-down' | 'tree-right' | 'organic' | 'circle' | 'fl
   | 'elk-layered' | 'elk-mrtree' | 'elk-radial' | 'elk-force';
 
 /** Methods the frame exposes. All arguments and results are structured-clone friendly. */
-export interface BridgeApi {
+export interface BridgeApi extends AreaApis {
   load(xml: string, opts?: { page?: string | number; keepView?: boolean; readOnly?: boolean }): LoadResult;
   getXml(): string;
   /** Milliseconds since the last wheel, pointer or key input in the canvas. */
@@ -150,6 +153,19 @@ export interface BridgeApi {
   actionState(names: string[]): Record<string, { enabled: boolean; selected?: boolean }>;
   setStyle(key: string, value: string | null): void;
   setStyles(patch: Record<string, string | null>): void;
+  /** Flips one font flag on each selected cell and keeps the cell's other flags. */
+  toggleFontStyle(flag: 'bold' | 'italic' | 'underline' | 'strikethrough'): void;
+  /** Mirrors the selected shapes; one undo step. */
+  flip(axis: 'h' | 'v'): void;
+  /** Spreads parallel connectors apart on the current layer; one undo step. */
+  parallels(): void;
+  /**
+   * Presentation: the canvas goes read-only with no selection or handles and fits the page. Links
+   * still click through. Returns false when the diagram is mid-edit.
+   */
+  presentation(on: boolean): boolean;
+  /** Bytes a compressed page may inflate to; 0 lifts the limit for a file the user opens anyway. */
+  setInflateLimit(bytes: number): void;
   setLink(link: string | null): void;
   setLabel(label: string): void;
   insert(entry: LibraryEntry, at?: { x: number; y: number } | null): void;
@@ -200,7 +216,7 @@ export interface BridgeApi {
   scrollTo(x: number, y: number): void;
   setTheme(theme: FrameTheme): void;
   /** Replaces label text on the current page as one undoable edit. */
-  replace(query: string, replacement: string, opts: { regex?: boolean; caseSensitive?: boolean; all: boolean; currentId?: string }): { replaced: number };
+  replace(query: string, replacement: string, opts: { regex?: boolean; caseSensitive?: boolean; all: boolean; currentId?: string }): { replaced: number; skipped: number };
   /** Canvas space covered by the app's floating panels, so fitting centers in what stays visible. */
   setInsets(insets: { left: number; right: number; top: number; bottom: number }): void;
   /** Registers fonts by their bytes; the frame's policy allows no font requests. */

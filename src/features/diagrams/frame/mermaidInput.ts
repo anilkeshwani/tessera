@@ -3,6 +3,7 @@
  * predicates and resolved styles. The text itself is written outside the frame by `toMermaid`.
  */
 import type { MermaidContainer, MermaidEdge, MermaidInput, MermaidNode, MermaidReportRow, MermaidShape } from '../mermaid/export';
+import { endpointPair } from '../mermaid/export';
 
 /* The engine is untyped global script. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -18,6 +19,17 @@ function textOf(graph: any, cell: any): { text: string; formatted: boolean } {
   const text = new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
   const formatted = /<(?!br\b|\/?(div|p)\b)[a-z]/i.test(raw);
   return { text: text.replace(/ /g, ' ').replace(/\n{2,}/g, '\n').trim(), formatted };
+}
+
+function labelFacts(graph: any, cell: any) {
+  const value = graph.model.getValue(cell);
+  const wrapper: Element | null = value?.nodeType === 1 ? value : null;
+  const html = graph.isHtmlLabelShown(cell) ? String(graph.getLabel(cell) ?? '') : '';
+  return {
+    formatted: /<[a-z!/]/i.test(html.replace(/<\/?(?:div|p)>|<br\s*\/?>/gi, '')),
+    placeholders: wrapper?.getAttribute('placeholders') === '1',
+    translated: wrapper?.getAttributeNames().some((name) => name.startsWith('label_')),
+  };
 }
 
 function shapeOf(graph: any, cell: any, style: any): { shape: MermaidShape; note?: string } {
@@ -48,6 +60,8 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
   /** Exported node or container cell id for each cell an edge may end on. */
   const target = new Map<any, string>();
   const edges: any[] = [];
+  const transparentGroups = new Set<any>();
+  const collapsedGroups = new Set<any>();
   let order = 0;
 
   // A selection takes in the descendants of selected groups.
@@ -114,12 +128,13 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
       return;
     }
     if (transparent) {
+      transparentGroups.add(cell);
       for (let i = 0; i < model.getChildCount(cell); i++) visit(model.getChildAt(cell, i), container, null);
       return;
     }
     if (isTable) {
       if (!included) return;
-      nodes.push({ cellId: cell.id, label: label.text || 'Table', shape: 'rect', parent: container, order: order++, ...center(cell) });
+      nodes.push({ cellId: cell.id, label: label.text || 'Table', shape: 'rect', parent: container, order: order++, ...center(cell), ...labelFacts(graph, cell) });
       target.set(cell, cell.id);
       mapDescendants(cell, cell.id);
       simplified.push({ cellId: cell.id, label: `Table ${nameOf(cell)}`, reason: 'table folded into one node' });
@@ -127,7 +142,8 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
     }
     if (isContainer && graph.isCellCollapsed(cell)) {
       if (!included) return;
-      nodes.push({ cellId: cell.id, label: label.text, shape: 'rect', parent: container, order: order++, ...center(cell) });
+      collapsedGroups.add(cell);
+      nodes.push({ cellId: cell.id, label: label.text, shape: 'rect', parent: container, order: order++, ...center(cell), ...labelFacts(graph, cell) });
       target.set(cell, cell.id);
       mapDescendants(cell, cell.id);
       simplified.push({ cellId: cell.id, label: `Group ${nameOf(cell)}`, reason: `collapsed; the ${countVertices(cell)} shapes inside are left out` });
@@ -135,7 +151,7 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
     }
     if (isContainer) {
       if (included) {
-        containers.push({ cellId: cell.id, label: label.text, parent: container, order: order++, ...center(cell) });
+        containers.push({ cellId: cell.id, label: label.text, parent: container, order: order++, ...center(cell), ...labelFacts(graph, cell) });
         target.set(cell, cell.id);
         if (label.formatted) simplified.push({ cellId: cell.id, label: `Group ${nameOf(cell)}`, reason: 'label formatting dropped' });
       }
@@ -148,7 +164,7 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
       return;
     }
     const sh = shapeOf(graph, cell, style);
-    nodes.push({ cellId: cell.id, label: label.text, shape: sh.shape, parent: container, order: order++, ...center(cell) });
+    nodes.push({ cellId: cell.id, label: label.text, shape: sh.shape, parent: container, order: order++, ...center(cell), ...labelFacts(graph, cell) });
     target.set(cell, cell.id);
     if (sh.note) simplified.push({ cellId: cell.id, label: `Shape ${nameOf(cell)}`, reason: sh.note });
     if (label.formatted) simplified.push({ cellId: cell.id, label: `Shape ${nameOf(cell)}`, reason: 'label formatting dropped' });
@@ -168,6 +184,9 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
   }
 
   const out: MermaidEdge[] = [];
+  const actualPairs = new Map<string, number>();
+  const exportedEdges = new Map<any, MermaidEdge>();
+  const hasPort = (id: unknown) => typeof id === 'string' && !!model.getCell(id);
   for (const e of edges) {
     const s = model.getTerminal(e, true);
     const t = model.getTerminal(e, false);
@@ -191,11 +210,18 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
     }
     const style = graph.getCellStyle(e);
     const labels = [textOf(graph, e).text];
+    const labelCells = [e];
     for (let i = 0; i < model.getChildCount(e); i++) {
       const ch = model.getChildAt(e, i);
-      if (model.isVertex(ch) && model.isVisible(ch)) labels.push(textOf(graph, ch).text);
+      if (model.isVertex(ch) && model.isVisible(ch)) {
+        labels.push(textOf(graph, ch).text);
+        labelCells.push(ch);
+      }
     }
-    out.push({
+    const facts = labelCells.map((cell) => labelFacts(graph, cell));
+    const contributors = labelCells.filter((_cell, i) => labels[i].trim());
+    const labelCell = contributors.length === 1 ? contributors[0] : e;
+    const edge: MermaidEdge = {
       cellId: e.id,
       source: a,
       target: b,
@@ -205,7 +231,37 @@ export function mermaidInput(graph: any, selectionOnly: boolean): MermaidInput {
       thick: Number(style.strokeWidth ?? 1) >= 3,
       labels,
       name,
-    });
+      formatted: facts.some((f) => f.formatted),
+      placeholders: facts.some((f) => f.placeholders),
+      translated: facts.some((f) => f.translated),
+      labelCellId: labelCell.id === e.id ? undefined : labelCell.id,
+      multipleLabelCells: contributors.length > 1,
+      folded: a !== s.id || b !== t.id || hasPort(style.sourcePort) || hasPort(style.targetPort),
+    };
+    out.push(edge);
+    exportedEdges.set(e, edge);
   }
-  return { nodes, containers, edges: out, simplified, leftOut };
+  const omitted = { shapes: 0, connectors: 0 };
+  const countOmitted = (cell: any, insideCollapsed: boolean) => {
+    if (model.isEdge(cell)) {
+      const source = model.getTerminal(cell, true);
+      const dest = model.getTerminal(cell, false);
+      if (source && dest) {
+        const key = endpointPair(source.id, dest.id);
+        actualPairs.set(key, (actualPairs.get(key) ?? 0) + 1);
+      }
+      if (!exportedEdges.has(cell) && (inScope(cell) || (source && inScope(source)) || (dest && inScope(dest)))) omitted.connectors++;
+      return;
+    }
+    if (model.isVertex(cell) && inScope(cell) && (insideCollapsed || (!target.has(cell) && !transparentGroups.has(cell)))) omitted.shapes++;
+    for (let i = 0; i < model.getChildCount(cell); i++) {
+      countOmitted(model.getChildAt(cell, i), insideCollapsed || collapsedGroups.has(cell));
+    }
+  };
+  countOmitted(root, false);
+  for (const [cell, edge] of exportedEdges) {
+    const key = endpointPair(model.getTerminal(cell, true).id, model.getTerminal(cell, false).id);
+    edge.parallel = (actualPairs.get(key) ?? 0) > 1;
+  }
+  return { nodes, containers, edges: out, simplified, leftOut, omitted };
 }

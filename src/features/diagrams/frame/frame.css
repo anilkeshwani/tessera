@@ -13,7 +13,7 @@ body.dg-frame {
   display: block !important;
 }
 .dg-frame .geMenubarContainer,
-.dg-frame .geToolbarContainer,
+.dg-frame .geToolbarContainer:not(.geDialogToolbar),
 .dg-frame .geSidebarContainer,
 .dg-frame .geFormatContainer,
 .dg-frame .geHsplit,
@@ -91,10 +91,109 @@ body.dg-frame {
 }
 .dg-frame .dg-minimap[hidden] { display: none; }
 
-/* The engine's dialogs, reached only from "More options" for features the app has no panel for. */
-.dg-frame .geDialog {
-  border-radius: 10px !important;
-  font-family: var(--dg-font, system-ui) !important;
+.dg-frame :is(.geDialog, .picker-dialog) {
+  --dialog-color: var(--dg-page);
+  --dark-dialog-color: var(--dg-page);
+  --field-color: var(--dg-page);
+  --dark-field-color: var(--dg-page);
+  --focus-color: var(--dg-accent);
+  --dark-focus-color: var(--dg-accent);
+  --strong-text-color: var(--dg-text);
+  --dark-strong-text-color: var(--dg-text);
+  background: var(--dg-page);
+  color: var(--dg-text);
+  border: 1px solid var(--dg-border);
+  border-radius: var(--dg-radius);
+  font: 13px/1.4 var(--dg-font);
+  scrollbar-color: var(--dg-muted) transparent;
+  scrollbar-width: thin;
+}
+
+html body.dg-frame :is(.geBackground, .picker-dialog-bg) {
+  background: light-dark(
+    color-mix(in srgb, var(--dg-text) 24%, transparent),
+    color-mix(in srgb, var(--dg-page) 72%, transparent)
+  );
+  backdrop-filter: none;
+}
+
+.dg-frame .geDialog :is(h3, .geDialogTitle) {
+  color: var(--dg-text);
+  font: 600 15px/1.35 var(--dg-font);
+}
+
+.dg-frame .geDialog :is(label, .geDialogFormLabel) {
+  color: var(--dg-text);
+}
+
+.dg-frame .geDialog :is(.geDialogHint, .geCodeSubtitle, .geCodeNote),
+.dg-frame .geDialog :is(input, textarea)::placeholder {
+  color: var(--dg-muted);
+}
+
+.dg-frame :is(.geDialog, .picker-dialog) :is(input:not([type]), input[type="text"], input[type="number"], input[type="url"], input[type="search"], select, textarea, .geMarkupWysiwyg) {
+  border: 1px solid var(--dg-border);
+  border-radius: var(--dg-radius);
+  background: var(--dg-page);
+  color: var(--dg-text);
+  font: inherit;
+}
+
+.dg-frame .geDialog :is(textarea, code, pre, .geEditShapeDlgCode, .geFormMarkup .geMarkupWysiwyg) {
+  font-family: var(--dg-mono);
+}
+
+.dg-frame .geDialog :is(.geDialogSection, .geFormProps, .geFormColorAdvanced, .geFormColorPalettes) {
+  background: var(--dg-page);
+  border-color: var(--dg-border);
+  border-radius: var(--dg-radius);
+}
+
+html body.dg-frame :is(.geDialog, .picker-dialog) :is(button.geBtn, a.geBtn, .geTab, .geFormTab) {
+  background: var(--dg-page);
+  color: var(--dg-text);
+  border: 1px solid var(--dg-border);
+  border-radius: var(--dg-radius);
+  box-shadow: none;
+  text-shadow: none;
+  font: 500 13px/1.4 var(--dg-font);
+}
+
+html body.dg-frame :is(.geDialog, .picker-dialog) :is(button.geBtn, a.geBtn, .geTab, .geFormTab):hover:not([disabled]),
+html body.dg-frame .geDialog :is(.geTab, .geFormTab):is([aria-selected="true"], .geActive, .geTabSelected) {
+  background: var(--dg-accent-soft);
+  color: var(--dg-text);
+  border-color: var(--dg-accent);
+}
+
+html body.dg-frame :is(.geDialog, .picker-dialog) :is(button, a).gePrimaryBtn,
+html body.dg-frame :is(.geDialog, .picker-dialog) :is(button, a).gePrimaryBtn:hover:not([disabled]) {
+  background: var(--dg-accent);
+  color: var(--dg-page);
+  border-color: var(--dg-accent);
+}
+
+html body.dg-frame :is(.geDialog, .picker-dialog) :is(button, a).gePrimaryBtn:hover:not([disabled]) {
+  background: color-mix(in srgb, var(--dg-accent) 88%, var(--dg-text));
+}
+
+.dg-frame .geDialog :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--dg-accent);
+}
+
+html body.dg-frame :is(.geDialog, .picker-dialog) :is(button, input, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--dg-accent);
+  outline-offset: 1px;
+}
+
+.dg-frame .geDialog > .geButton {
+  border-radius: var(--dg-radius);
+  opacity: 0.72;
+}
+
+.dg-frame .geDialog > .geButton:hover {
+  background-color: var(--dg-accent-soft);
+  opacity: 1;
 }
 
 .dg-reduced-motion *,

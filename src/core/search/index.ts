@@ -18,13 +18,6 @@ function hasText(path: string): boolean {
   return isMarkdown(path) || path.toLowerCase().endsWith('.canvas') || isDiagramPath(path);
 }
 
-/** Diagram files are searched by their page names and labels; the converter loads on first use. */
-async function searchTexts(entries: VaultEntry[], texts: (string | null)[]): Promise<(string | null)[]> {
-  if (!entries.some((e) => isDiagramPath(e.path))) return texts;
-  const { diagramSearchText } = await import('./diagramText');
-  return texts.map((t, i) => (t !== null && isDiagramPath(entries[i].path) ? diagramSearchText(t) : t));
-}
-
 interface Backend {
   kind: 'worker' | 'thread';
   send: (m: SearchRequest) => void;
@@ -191,7 +184,7 @@ class SearchEngineImpl implements SearchEngine {
   }
 
   private async readInto(entries: VaultEntry[]): Promise<void> {
-    this.sendTexts(entries, await searchTexts(entries, await this.vault.fs.readTextMany(entries.map((e) => e.path))));
+    this.sendTexts(entries, await this.vault.fs.readTextMany(entries.map((e) => e.path)));
   }
 
   private sendTexts(entries: VaultEntry[], texts: (string | null)[]): void {
@@ -248,7 +241,7 @@ class SearchEngineImpl implements SearchEngine {
     for (let i = 0; i < entries.length; i += BATCH) {
       const texts = await next!;
       next = read(i + BATCH);
-      this.sendTexts(entries.slice(i, i + BATCH), await searchTexts(entries.slice(i, i + BATCH), texts));
+      this.sendTexts(entries.slice(i, i + BATCH), texts);
     }
   }
 

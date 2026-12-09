@@ -118,8 +118,12 @@ test.describe('diagram extensions', () => {
       if (before !== after) await call(page, 'action', 'undo');
     }
     expect(enabledCount).toBeGreaterThanOrEqual(15);
-    // These act on state the fixture lacks (no anchors, no rich text) or on defaults outside the file.
-    expect(silent.sort()).toEqual(['clearAnchors', 'removeFormat', 'setAsDefaultStyle']);
+    // These act on state the fixture lacks (no anchors, rich text, tree, second shape or default
+    // style), keep what they copy inside the engine, or switch a mode that leaves the file alone.
+    expect(silent.sort()).toEqual([
+      'balloonTree', 'clearAnchors', 'clearDefaultStyle', 'copyData', 'copySize', 'copyTextStyle', 'exploreMode', 'mindmap',
+      'removeFormat', 'rotateEdge', 'runLastLayout', 'sendBackward', 'setAsDefaultStyle', 'snapToGrid',
+    ]);
     expect(errors).toEqual([]);
   });
 
@@ -129,7 +133,7 @@ test.describe('diagram extensions', () => {
     await page.evaluate(() => window.__tessera!.workspace.openFile('Ext.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
     expect(await call(page, 'find', 'A', {})).toMatchObject({ total: 2 });
-    expect(await call(page, 'replace', 'A', 'Z', { all: true })).toEqual({ replaced: 3 });
+    expect(await call(page, 'replace', 'A', 'Z', { all: true })).toEqual({ replaced: 3, skipped: 0 });
     // Find forgets matches that the replace used up.
     expect(await call(page, 'find', 'A', {})).toMatchObject({ total: 0 });
     const xml = (await call(page, 'getXml')) as string;
