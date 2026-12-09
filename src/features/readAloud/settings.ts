@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import type { ChunkMode } from './text/chunkModes';
 import { DEFAULT_PREP, type PrepOptions } from './text/types';
 
 /** Stored under `settings.data['read-aloud']` in the vault's `.tessera/settings.json`. */
@@ -14,6 +15,8 @@ export interface ReadAloudSettings {
   normalize: Record<string, boolean>;
   /** Shows the rating control in the player while comparing engines. */
   trial: boolean;
+  /** Developer override of each engine's chunk size during the trial; missing means the engine's default. */
+  chunking: Record<string, ChunkMode>;
   /** The player shrinks to its status bar item. */
   compact: boolean;
   prep: PrepOptions;
@@ -28,6 +31,7 @@ export const DEFAULT_SETTINGS: ReadAloudSettings = {
   followScroll: true,
   normalize: {},
   trial: false,
+  chunking: {},
   compact: false,
   prep: DEFAULT_PREP,
 };
@@ -47,6 +51,7 @@ export function readSettings(app: App): ReadAloudSettings {
     ...raw,
     voices: { ...(raw.voices ?? {}) },
     normalize: { ...(raw.normalize ?? {}) },
+    chunking: { ...(raw.chunking ?? {}) },
     prep: { ...DEFAULT_PREP, ...(raw.prep ?? {}) },
     rate: clampRate(typeof raw.rate === 'number' ? raw.rate : 1),
   };

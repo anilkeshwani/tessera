@@ -8,7 +8,9 @@ import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
 import { PcmSession, SpeakerSession, type Session } from './player/session';
 import { clampRate, readSettings, writeSettings } from './settings';
-import { normalizeForSpeech } from './text/normalize';
+import type { ChunkPolicy } from './engines/types';
+import { chunkModeOf, chunkPolicyFor, type ChunkMode } from './text/chunkModes';
+import { speechText } from './text/sanitize';
 import { prepareNote, sectionRange, unitAt, unitsInRange } from './text/prepare';
 import type { SpokenUnit } from './text/types';
 
@@ -23,6 +25,8 @@ export type ReadTarget =
 /** Characters per second at 1x before any audio has been measured. */
 const DEFAULT_CPS = 15;
 const EDIT_DEBOUNCE_MS = 250;
+/** A loaded engine stays in memory this long after reading stops, so the next start is quick. */
+export const KEEP_WARM_MS = 5 * 60_000;
 
 /**
  * One reader per app: the note being read, the engine, the session and the state the player UI
@@ -39,6 +43,12 @@ export class ReadAloudController {
   readonly voiceId!: Accessor<string>;
   readonly voices!: Accessor<VoiceInfo[]>;
   readonly loadMessage!: Accessor<string | null>;
+  /** A short state from the session, such as "Voice engine stopped; restarting". */
+  readonly notice!: Accessor<string | null>;
+  /** True once this reading has played audio; waiting after that is "catching up". */
+  readonly played!: Accessor<boolean>;
+  /** Chunks retried or skipped by the runaway guard in this reading. */
+  readonly guards!: Accessor<number>;
   private set!: {
     status: (s: ReadStatus) => void;
     path: (p: string | null) => void;
@@ -50,6 +60,9 @@ export class ReadAloudController {
     voiceId: (id: string) => void;
     voices: (v: VoiceInfo[]) => void;
     loadMessage: (m: string | null) => void;
+    notice: (m: string | null) => void;
+    played: (v: boolean) => void;
+    guards: (n: number) => void;
   };
 
   private slot = new EngineSlot();
@@ -63,6 +76,7 @@ export class ReadAloudController {
   private editTimer: ReturnType<typeof setTimeout> | undefined;
   private cps = DEFAULT_CPS;
   private startGen = 0;
+  private warmTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private app: App, private makeOut: () => AudioOut = () => new WebAudioOut()) {
     const s = readSettings(app);
@@ -76,8 +90,11 @@ export class ReadAloudController {
     const [voiceId, setVoiceId] = createSignal(s.voices[s.engine] ?? '');
     const [voices, setVoices] = createSignal<VoiceInfo[]>([]);
     const [loadMessage, setLoadMessage] = createSignal<string | null>(null);
-    Object.assign(this, { status, path, units, index, end, rate, engineId, voiceId, voices, loadMessage });
-    this.set = { status: setStatus, path: setPath, units: setUnits, index: setIndex, end: setEnd, rate: setRate, engineId: setEngineId, voiceId: setVoiceId, voices: setVoices, loadMessage: setLoadMessage };
+    const [notice, setNotice] = createSignal<string | null>(null);
+    const [played, setPlayed] = createSignal(false);
+    const [guards, setGuards] = createSignal(0);
+    Object.assign(this, { status, path, units, index, end, rate, engineId, voiceId, voices, loadMessage, notice, played, guards });
+    this.set = { status: setStatus, path: setPath, units: setUnits, index: setIndex, end: setEnd, rate: setRate, engineId: setEngineId, voiceId: setVoiceId, voices: setVoices, loadMessage: setLoadMessage, notice: setNotice, played: setPlayed, guards: setGuards };
   }
 
   /** The note text the units were prepared from. */
@@ -109,16 +126,46 @@ export class ReadAloudController {
     return doc ? doc.text() : this.app.vault.read(path);
   }
 
+  /** Normalized once when the engine wants it, then cleaned of anything an engine might read aloud. */
   private speechOf = (u: SpokenUnit): string => {
     const s = readSettings(this.app);
     const info = infoOf(this.engineId());
     const on = s.normalize[this.engineId()] ?? info?.normalize ?? true;
-    return on ? normalizeForSpeech(u.speech) : u.speech;
+    return speechText(u, on);
   };
+
+  /** The chunk policy in effect for an engine: the developer override, else the engine's own. */
+  chunkPolicy(id = this.engineId()): ChunkPolicy {
+    const mode: ChunkMode | undefined = readSettings(this.app).chunking[id];
+    return mode ? chunkPolicyFor(mode, id) : infoOf(id)?.chunking ?? { kind: 'sentence' };
+  }
+
+  chunkLabel(): ChunkMode {
+    return chunkModeOf(this.chunkPolicy());
+  }
+
+  /** Loads the chosen engine ahead of reading (voice menu opened, engine picked), so play starts quickly. */
+  preload(id = readSettings(this.app).engine || this.engineId()): void {
+    if (!visibleEngines().some((e) => e.info.id === id && e.info.output === 'pcm')) return;
+    clearTimeout(this.warmTimer);
+    if (!this.active()) this.scheduleRelease();
+    void this.slot.acquire(id).catch(() => {});
+  }
+
+  private scheduleRelease(): void {
+    clearTimeout(this.warmTimer);
+    this.warmTimer = setTimeout(() => {
+      if (!this.active()) void this.slot.release();
+    }, KEEP_WARM_MS);
+  }
 
   async start(target: ReadTarget): Promise<void> {
     const gen = ++this.startGen;
     this.teardownSession();
+    clearTimeout(this.warmTimer);
+    this.set.played(false);
+    this.set.notice(null);
+    this.set.guards(0);
     this.set.status('starting');
     let text: string;
     try {
@@ -220,16 +267,19 @@ export class ReadAloudController {
     const events = {
       unit: (i: number) => this.set.index(i),
       status: (s: 'loading' | 'playing' | 'paused') => {
+        if (s === 'playing') this.set.played(true);
         this.set.status(s);
         this.updateMediaSession();
       },
+      notice: (m: string | null) => this.set.notice(m),
+      guard: () => this.set.guards(this.guards() + 1),
       ended: () => this.stop(),
       error: (err: Error) => {
         this.app.ui.notice(`Reading stopped: ${err.message}`, { kind: 'error' });
         this.stop();
       },
     };
-    const opts = { units: this.units(), end: this.end(), voice: this.voiceId(), rate: this.rate(), volume: settings.volume, speechOf: this.speechOf, events };
+    const opts = { units: this.units(), end: this.end(), voice: this.voiceId(), rate: this.rate(), volume: settings.volume, speechOf: this.speechOf, policy: this.chunkPolicy(engine.info.id), events };
     if (engine.kind === 'pcm') {
       this.out ??= this.makeOut();
       this.session = new PcmSession(engine, this.out, opts);
@@ -274,11 +324,15 @@ export class ReadAloudController {
     this.clearMediaSession();
     this.out?.close();
     this.out = null;
+    this.set.notice(null);
+    // Keep the engine loaded for a while, then free its memory.
+    if (this.slot.loadedId) this.scheduleRelease();
   }
 
   /** Releases the engine's memory. The next start loads it again. */
   async dispose(): Promise<void> {
     this.stop();
+    clearTimeout(this.warmTimer);
     await this.slot.release();
   }
 

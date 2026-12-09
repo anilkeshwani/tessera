@@ -1,8 +1,14 @@
-import type { PcmEngine, SpeakerEngine, WordTiming } from '../engines/types';
+import type { ChunkPolicy, PcmEngine, SpeakerEngine, WordTiming } from '../engines/types';
 import { makeChunks, type SpeechChunk } from '../text/chunks';
 import type { SpokenUnit } from '../text/types';
 import type { AudioOut, PlayHandle } from './audioOut';
+import { frameLevels, LoudnessMatcher } from './polish';
+import { gapSeconds, renderChunk, withGain, type GuardOutcome } from './renderChunk';
 import { timeStretch } from './stretch';
+
+/** The error text the main process sends when a helper process died; the session restarts the engine. */
+export const ENGINE_STOPPED = 'Voice engine stopped; restarting';
+const MAX_RESTARTS = 3;
 
 export type SessionStatus = 'loading' | 'playing' | 'paused';
 
@@ -13,6 +19,10 @@ export interface SessionEvents {
   /** Reached the end of the range. */
   ended(): void;
   error(err: Error): void;
+  /** A short state for the player, such as "Voice engine stopped; restarting", or null to clear it. */
+  notice?(message: string | null): void;
+  /** A chunk ran far too long and was retried or skipped. */
+  guard?(outcome: Exclude<GuardOutcome, 'ok'>, text: string): void;
 }
 
 export interface SessionOptions {
@@ -24,6 +34,8 @@ export interface SessionOptions {
   volume: number;
   /** The text an engine receives for a unit (normalized or not). */
   speechOf(unit: SpokenUnit): string;
+  /** Overrides the engine's chunk policy (the developer setting of the trial). */
+  policy?: ChunkPolicy;
   events: SessionEvents;
 }
 
@@ -49,6 +61,7 @@ export interface Session {
 const AHEAD = 1.2;
 /** Chunks synthesized ahead of the one playing. */
 const LOOKAHEAD = 2;
+const SLOW_LOOKAHEAD = 6;
 const TICK_MS = 50;
 const CACHE_LIMIT = 48;
 
@@ -70,6 +83,8 @@ interface Piece {
   /** Output time each unit of the chunk starts. */
   unitStarts: number[];
   handle: PlayHandle;
+  /** A streamed part of a chunk still being synthesized. */
+  partial?: boolean;
 }
 
 interface Job {
@@ -78,7 +93,16 @@ interface Job {
   done: boolean;
   value?: Rendered;
   error?: Error;
+  /** Raw blocks of the attempt in progress, for playback before the chunk is complete. */
+  live?: { parts: Float32Array[]; total: number; sampleRate: number; attempt: number };
+  /** Set once playback of this chunk started from its live blocks. */
+  streamed?: { rawUsed: number; attempt: number; gain: number; started: boolean };
 }
+
+/** Raw audio held back while streaming, so the chunk's trailing silence can still be trimmed. */
+const STREAM_HOLD_SECONDS = 0.3;
+/** Level that counts as speech when the chunk's loudest frame is not known yet. */
+const STREAM_SPEECH_DB = -45;
 
 /** Source time (seconds) at which each unit of `chunk` starts in its rendered audio. */
 export function unitSourceTimes(chunk: SpeechChunk, rendered: Rendered): number[] {
@@ -94,6 +118,17 @@ export function unitSourceTimes(chunk: SpeechChunk, rendered: Rendered): number[
 }
 
 const PAUSE_SECONDS = (ms: number, rate: number) => ms / 1000 / rate;
+
+function concat(parts: Float32Array[]): Float32Array {
+  if (parts.length === 1) return parts[0];
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
 
 export class PcmSession implements Session {
   private units: SpokenUnit[];
@@ -112,6 +147,17 @@ export class PcmSession implements Session {
   private stopped = false;
   private ended = false;
   private measured = { chars: 0, seconds: 0 };
+  private matcher = new LoudnessMatcher();
+
+  private get policy() {
+    return this.opts.policy ?? this.engine.info.chunking;
+  }
+
+  /** Engines that run near real time synthesize further ahead, so a pause in the player builds a buffer. */
+  private get lookahead(): number {
+    const rtf = this.engine.info.realTimeFactor;
+    return rtf !== undefined && rtf < 1.5 * this.rate ? SLOW_LOOKAHEAD : LOOKAHEAD;
+  }
 
   constructor(private engine: PcmEngine, private out: AudioOut, private opts: SessionOptions) {
     this.units = opts.units;
@@ -143,7 +189,7 @@ export class PcmSession implements Session {
 
   private rebuild(unit: number): void {
     this.clearPieces();
-    this.chunks = makeChunks(this.units.slice(0, this.end), this.engine.info.chunking, this.opts.speechOf, unit);
+    this.chunks = makeChunks(this.units.slice(0, this.end), this.policy, this.opts.speechOf, unit);
     this.next = 0;
     this.current = -1;
     this.dropUnneededJobs();
@@ -156,7 +202,7 @@ export class PcmSession implements Session {
 
   /** Aborts synthesis for chunks outside the window that is about to play. */
   private dropUnneededJobs(): void {
-    const wanted = new Set(this.chunks.slice(this.next, this.next + LOOKAHEAD + 1).map((c) => this.key(c.text)));
+    const wanted = new Set(this.chunks.slice(this.next, this.next + this.lookahead + 1).map((c) => this.key(c.text)));
     for (const p of this.pieces) wanted.add(this.key(p.chunk.text));
     for (const [k, job] of this.jobs) {
       if (!job.done && !wanted.has(k)) {
@@ -188,7 +234,7 @@ export class PcmSession implements Session {
     const j = job;
     (j as Job & { run: () => Promise<void> }).run = async () => {
       try {
-        const r = await this.render(chunk.text, ctrl.signal);
+        const r = await this.render(chunk.text, ctrl.signal, j);
         j.done = true;
         j.value = r;
         resolve(r);
@@ -230,44 +276,98 @@ export class PcmSession implements Session {
     }
   }
 
-  private async render(text: string, signal: AbortSignal): Promise<Rendered> {
-    const parts: Float32Array[] = [];
-    let sampleRate = this.engine.info.sampleRate ?? 24000;
-    const words: WordTiming[] = [];
-    for await (const ev of this.engine.synthesize({ text, voice: this.opts.voice, signal })) {
-      if (signal.aborted) break;
-      if (ev.type === 'audio') {
-        parts.push(ev.samples);
-        sampleRate = ev.sampleRate;
-      } else words.push(...ev.words);
+  private async render(text: string, signal: AbortSignal, job?: Job): Promise<Rendered> {
+    const synth = (t: string, attempt: number, sig: AbortSignal) => this.engine.synthesize({ text: t, voice: this.opts.voice, signal: sig, attempt });
+    const onBlock = (samples: Float32Array, sampleRate: number, attempt: number) => {
+      if (!job) return;
+      if (!job.live || job.live.attempt !== attempt) job.live = { parts: [], total: 0, sampleRate, attempt };
+      job.live.parts.push(samples);
+      job.live.total += samples.length;
+      if (!this.paused && !this.stopped) this.tick();
+    };
+    for (let restarts = 0; ; restarts++) {
+      try {
+        const r = await renderChunk(synth, text, signal, this.engine.info.sampleRate ?? 24000, onBlock);
+        if (restarts) this.opts.events.notice?.(null);
+        if (r.guard !== 'ok') this.opts.events.guard?.(r.guard, text);
+        if (r.samples.length) {
+          this.measured.chars += text.length;
+          this.measured.seconds += r.samples.length / r.sampleRate;
+        }
+        const gain = r.guard === 'skipped' ? 1 : this.matcher.gainFor(r.samples, r.sampleRate);
+        return { samples: withGain(r.samples, gain), sampleRate: r.sampleRate, words: r.words };
+      } catch (err) {
+        if (signal.aborted || !(err instanceof Error) || !err.message.includes(ENGINE_STOPPED) || restarts >= MAX_RESTARTS) throw err;
+        // The helper died: say so in the player, start it again (the main process backs off) and retry this chunk.
+        this.opts.events.notice?.(ENGINE_STOPPED);
+        if (job) job.live = undefined;
+        await this.engine.load();
+        if (signal.aborted) throw err;
+      }
     }
-    if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-    const total = parts.reduce((n, p) => n + p.length, 0);
-    const samples = new Float32Array(total);
-    let o = 0;
-    for (const p of parts) {
-      samples.set(p, o);
-      o += p.length;
-    }
-    if (total) {
-      this.measured.chars += text.length;
-      this.measured.seconds += total / sampleRate;
-    }
-    return { samples, sampleRate, words };
   }
 
-  private schedule(chunk: SpeechChunk, rendered: Rendered, at: number, srcOffset = 0): Piece {
+  /**
+   * Plays the live blocks of a chunk that is still being synthesized, when nothing else is queued:
+   * the first sentence of a reading, or when a slow engine falls behind. Leading silence is skipped
+   * and the newest 0.3 s is held back, so the end can still be trimmed once the chunk is complete.
+   */
+  private streamLive(chunk: SpeechChunk, job: Job, at: number): Piece | null {
+    const live = job.live;
+    if (!live || (job.streamed && job.streamed.attempt !== live.attempt)) return null;
+    const st = (job.streamed ??= { rawUsed: 0, attempt: live.attempt, gain: this.matcher.currentGain(), started: false });
+    const hold = Math.round(STREAM_HOLD_SECONDS * live.sampleRate);
+    const available = live.total - hold;
+    if (available <= st.rawUsed) return null;
+    let raw = concat(live.parts).subarray(st.rawUsed, available);
+    if (!st.started) {
+      const levels = frameLevels(raw, live.sampleRate);
+      const first = levels.findIndex((l) => l >= STREAM_SPEECH_DB);
+      if (first < 0) {
+        st.rawUsed = available;
+        return null;
+      }
+      const frame = Math.round(live.sampleRate * 0.01);
+      const lead = Math.max(0, first * frame - Math.round(0.02 * live.sampleRate));
+      raw = raw.subarray(lead);
+    }
+    const consumed = available;
+    const piece = this.schedule(chunk, { samples: withGain(raw, st.gain), sampleRate: live.sampleRate, words: [] }, at, 0, !st.started, true);
+    st.started = true;
+    st.rawUsed = consumed;
+    return piece;
+  }
+
+  /** A `partial` piece is a streamed part of a chunk and gets no pause; `first` false means it carries no unit times. */
+  private schedule(chunk: SpeechChunk, rendered: Rendered, at: number, srcOffset = 0, first = true, partial = false): Piece {
     const { sampleRate } = rendered;
     const src = srcOffset > 0 ? rendered.samples.subarray(Math.min(srcOffset, rendered.samples.length)) : rendered.samples;
     const speech = timeStretch(src, sampleRate, this.rate);
-    const pause = Math.round(PAUSE_SECONDS(chunk.pauseAfter, this.rate) * sampleRate);
+    const pause = partial ? 0 : Math.round(gapSeconds(chunk.pauseAfter, this.rate) * sampleRate);
     const buf = new Float32Array(speech.length + pause);
     buf.set(speech);
     const handle = this.out.play(buf, sampleRate, at);
     const offsetSec = srcOffset / sampleRate;
-    const unitStarts = unitSourceTimes(chunk, rendered).map((t) => at + (t - offsetSec) / this.rate);
+    const unitStarts = first ? unitSourceTimes(chunk, rendered).map((t) => at + (t - offsetSec) / this.rate) : [];
     const speechEnd = at + speech.length / sampleRate;
-    return { chunk, rendered, start: at, srcOffset, rate: this.rate, speechEnd, end: speechEnd + pause / sampleRate, unitStarts, handle };
+    return { chunk, rendered, start: at, srcOffset, rate: this.rate, speechEnd, end: speechEnd + pause / sampleRate, unitStarts, handle, partial };
+  }
+
+  /** Schedules the rest of a streamed chunk: the remaining raw audio with its end trimmed, or the retry or chime that replaced it. */
+  private finishStream(chunk: SpeechChunk, job: Job, at: number): Piece {
+    const st = job.streamed!;
+    const live = job.live;
+    const value = job.value!;
+    if (!live || live.attempt !== st.attempt) return this.schedule(chunk, value, at, 0, false);
+    const rest = concat(live.parts).subarray(st.rawUsed);
+    const levels = frameLevels(rest, live.sampleRate);
+    let last = levels.length - 1;
+    while (last >= 0 && levels[last] < STREAM_SPEECH_DB) last--;
+    const frame = Math.round(live.sampleRate * 0.01);
+    const end = last < 0 ? 0 : Math.min(rest.length, (last + 1) * frame + Math.round(0.05 * live.sampleRate));
+    const tail = withGain(rest.slice(0, end), st.gain);
+    for (let i = 0, n = Math.min(tail.length, Math.round(0.005 * live.sampleRate)); i < n; i++) tail[tail.length - 1 - i] *= i / n;
+    return this.schedule(chunk, { samples: tail, sampleRate: live.sampleRate, words: [] }, at, 0, false);
   }
 
   private tick(): void {
@@ -278,11 +378,21 @@ export class PcmSession implements Session {
     const audible = this.pieces.find((p) => p.end > now);
     const playingIdx = audible ? Math.max(0, this.chunks.indexOf(audible.chunk)) : this.next;
     // Synthesis runs at most LOOKAHEAD chunks ahead of the one being heard.
-    const limit = playingIdx + LOOKAHEAD + 1;
+    const limit = playingIdx + this.lookahead + 1;
     while (this.next < Math.min(limit, this.chunks.length) && lastEnd - now < AHEAD) {
       const chunk = this.chunks[this.next];
       const job = this.request(chunk);
-      if (!job.done) break;
+      if (!job.done) {
+        // Nothing queued and this chunk is on its way: play what has arrived.
+        if (job.streamed || lastEnd - now < 0.15) {
+          const part = this.streamLive(chunk, job, Math.max(lastEnd, now + 0.03));
+          if (part) {
+            this.pieces.push(part);
+            lastEnd = part.end;
+          }
+        }
+        break;
+      }
       if (job.error) {
         if (job.error.name === 'AbortError') {
           this.jobs.delete(this.key(chunk.text));
@@ -291,7 +401,7 @@ export class PcmSession implements Session {
         this.fail(job.error);
         return;
       }
-      const piece = this.schedule(chunk, job.value!, Math.max(lastEnd, now + 0.03));
+      const piece = job.streamed?.started ? this.finishStream(chunk, job, Math.max(lastEnd, now + 0.03)) : this.schedule(chunk, job.value!, Math.max(lastEnd, now + 0.03));
       this.pieces.push(piece);
       lastEnd = piece.end;
       this.next++;
@@ -300,9 +410,11 @@ export class PcmSession implements Session {
 
     const playing = this.pieces.find((p) => p.start <= now && now < p.end);
     if (playing) {
+      // A streamed chunk's later parts carry no unit times; the first part's times still apply.
+      const timed = playing.unitStarts.length ? playing : this.pieces.find((p) => p.chunk === playing.chunk && p.unitStarts.length) ?? playing;
       let u = playing.chunk.units[0];
-      playing.unitStarts.forEach((t, i) => {
-        if (t <= now + 0.01) u = playing.chunk.units[i];
+      timed.unitStarts.forEach((t, i) => {
+        if (t <= now + 0.01) u = timed.chunk.units[i];
       });
       if (u !== this.current) {
         this.current = u;
@@ -375,6 +487,11 @@ export class PcmSession implements Session {
   setRate(rate: number): void {
     if (rate === this.rate) return;
     const now = this.out.now();
+    if (this.pieces.some((p) => p.partial && p.end > now)) {
+      // A chunk is streaming: its parts keep their speed and the next chunk starts at the new one.
+      this.rate = rate;
+      return;
+    }
     const playing = this.pieces.find((p) => p.start <= now && now < p.speechEnd);
     this.rate = rate;
     if (!playing) {
@@ -419,7 +536,7 @@ export class PcmSession implements Session {
     const valid = playing.chunk.units.filter((u) => u >= 0);
     if (!valid.length) playing.chunk.units = [Math.max(0, next - 1)];
     else playing.chunk.units = playing.chunk.units.map((u) => (u >= 0 ? u : valid[0]));
-    this.chunks = [playing.chunk, ...(next < end ? makeChunks(units.slice(0, end), this.engine.info.chunking, this.opts.speechOf, next) : [])];
+    this.chunks = [playing.chunk, ...(next < end ? makeChunks(units.slice(0, end), this.policy, this.opts.speechOf, next) : [])];
     this.next = 1;
     this.current = -1;
     this.dropUnneededJobs();

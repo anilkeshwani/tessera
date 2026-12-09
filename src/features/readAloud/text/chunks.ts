@@ -1,6 +1,7 @@
 import type { SpokenUnit } from './types';
 
-export type ChunkPolicy = { kind: 'sentence' } | { kind: 'paragraph'; maxChars: number } | { kind: 'chars'; maxChars: number };
+export type { ChunkPolicy } from '../engines/types';
+import type { ChunkPolicy } from '../engines/types';
 
 export interface SpeechChunk {
   units: number[];
@@ -22,8 +23,12 @@ export function makeChunks(
     const unit = units[i];
     const speech = speechOf(unit);
     const previous = units[i - 1];
+    if (!speech) continue;
     const canJoin = chunk && policy.kind !== 'sentence' &&
       chunk.text.length + 1 + speech.length <= policy.maxChars &&
+      chunk.units.length < (policy.maxUnits ?? Infinity) &&
+      // A short first chunk keeps the time to first audio at one sentence.
+      !(policy.shortFirst && chunks.length === 1) &&
       (previous.block === unit.block || (policy.kind === 'chars' && previous.pauseAfter <= 350));
 
     if (chunk && canJoin) {
