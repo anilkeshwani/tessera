@@ -54,6 +54,9 @@ export async function buildFrame({ minify = true } = {}) {
     `<meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`,
     '<meta name="referrer" content="no-referrer">',
     `<link rel="stylesheet" href="${engine}/styles/grapheditor.css">`,
+    // Stock mxClient adds this sheet itself; boot.ts turns that off, so the frame links it. Without
+    // it the label editor is not positioned and scrolling it into view jumps the canvas.
+    `<link rel="stylesheet" href="${engine}/mxgraph/css/common.css">`,
     `<link rel="stylesheet" href="${cssFile}">`,
     `<script src="${bootFile}"></script>`,
     ...ENGINE_SCRIPTS.map((s) => `<script src="${engine}/${s}"></script>`),
