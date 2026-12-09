@@ -3,7 +3,8 @@ import type { App } from '@/core/app';
 import { dayLabel } from '../model/query';
 import { formatClock, todayDay } from '../model/days';
 import { reminderTime, type Task } from '../model/task';
-import { toggleTasks } from '../actions';
+import { setStatusOf } from '../actions';
+import { isClosed } from '../model/status';
 import { defaultMinutes, taskSettings } from '../settings';
 import type { TaskIndex } from '../taskIndex';
 import { notifierFor } from './permission';
@@ -14,6 +15,8 @@ import { check, parseRecord, reminderKey, type ReminderEntry, type ReminderRecor
  * clock when the window wakes or regains focus, and stores what it has shown per vault in local
  * storage so a second window on the same vault does not show a reminder twice. No network.
  */
+const isOpen = (t: Task) => !isClosed(t.status);
+
 export class ReminderService {
   private record: ReminderRecord;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,7 +55,11 @@ export class ReminderService {
   }
 
   private storeKey(): string {
-    return `tessera:tasks-reminders:${this.app.fs.kind}:${this.app.fs.name}`;
+    // Folder names repeat across vaults, so the key uses the registry id: Electron exposes it as
+    // `vault.id`, the web OPFS adapter keeps it as the last segment of its root (`vaults/<id>`).
+    const fs = this.app.fs as unknown as { kind: string; name: string; vault?: { id?: unknown }; rootSegments?: unknown };
+    const id = typeof fs.vault?.id === 'string' ? fs.vault.id : Array.isArray(fs.rootSegments) && typeof fs.rootSegments[1] === 'string' ? fs.rootSegments[1] : null;
+    return `tessera:tasks-reminders:${fs.kind}:${id ? 'id:' + id : fs.name}`;
   }
 
   private read(): string | null {
@@ -101,6 +108,7 @@ export class ReminderService {
       this.write();
       this.setMissed(this.record.missed);
       for (const e of r.fire) void this.show(e);
+      if (r.overflow) void this.summarize(r.overflow);
       this.timer = setTimeout(this.tick, r.wait);
     };
     const locks = (navigator as Navigator & { locks?: { request(name: string, fn: () => void): Promise<unknown> } }).locks;
@@ -119,6 +127,12 @@ export class ReminderService {
     });
     // Without system notifications the reminder still shows, inside the app.
     if (!ok) this.app.ui.notice(`Reminder: ${e.text} (${name})`, { timeout: 15_000 });
+  }
+
+  private async summarize(n: number): Promise<void> {
+    const title = `${n} more ${n === 1 ? 'reminder' : 'reminders'}`;
+    const ok = await notifierFor(this.app).show({ id: 'tessera-reminders-more', title, body: 'Listed under missed reminders in the status bar.' });
+    if (!ok) this.app.ui.notice(`${title}, listed under missed reminders in the status bar.`, { timeout: 15_000 });
   }
 
   private idOf(e: ReminderEntry): string {
@@ -150,9 +164,19 @@ export class ReminderService {
     void this.app.workspace.openFile(e.path, { state: { line: t?.line ?? e.line } });
   }
 
+  /**
+   * Completes the open task this reminder was for: same note, same text, and a reminder that still
+   * falls at the original time. A task already completed, or a repeating task's next occurrence,
+   * is left alone; the reminder is cleared either way.
+   */
   async done(e: ReminderEntry): Promise<void> {
-    const t = this.find(e);
-    if (t) await toggleTasks(this.app, this.index, [t]);
+    const original = Number(e.key.split('\u0000')[2]);
+    const at = Number.isFinite(original) ? original : e.at;
+    const s = taskSettings(this.app);
+    const opts = { defaultTime: defaultMinutes(s), allDue: s.remindAllDue };
+    const same = this.index.tasksIn(e.path).filter((t) => t.description === e.text && isOpen(t) && reminderTime(t, opts) === at);
+    const t = same.find((x) => x.line === e.line) ?? same[0];
+    if (t) await setStatusOf(this.app, this.index, [t], 'x');
     this.dismiss(e);
   }
 

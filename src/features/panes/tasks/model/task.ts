@@ -1,6 +1,6 @@
-import { formatDay, localTime, parseClock, parseDay } from './days';
+import { formatDay, localTime, parseClock, parseDay, ymd } from './days';
 import { describe, fieldValues, parseLine, readFields, setField, setStatus, type DateKey, type FieldFormat, type FieldToken, type Priority, PRIORITIES } from './fields';
-import { nextOccurrence, parseRule } from './recurrence';
+import { nextOccurrence, parseRule, ruleText } from './recurrence';
 import { isClosed, statusType, type StatusType } from './status';
 
 /** One task as the views see it. Dates are day numbers (see `days.ts`). */
@@ -164,6 +164,12 @@ function nextLine(line: string, tokens: FieldToken[], rule: NonNullable<ReturnTy
     if (dates[k] !== undefined) out = setField(out, k, formatDay(dates[k]! + delta));
   }
   out = setField(setField(out, 'done', null), 'cancelled', null);
+  // A month or year step that had to clamp (Jan 31 to Feb 28, Feb 29 to Feb 28) writes the day it
+  // came from into the rule, so later steps return to the 31st or to Feb 29.
+  if (base !== undefined && !rule.whenDone && !rule.nth && rule.monthDay === undefined && (rule.unit === 'month' || rule.unit === 'year')) {
+    const from = ymd(base), to = ymd(next);
+    if (to.d < from.d) out = setField(out, 'recurrence', ruleText({ ...rule, monthDay: from.d, month: rule.unit === 'year' ? from.m : rule.month }));
+  }
   if (value(tokens, 'created') !== undefined) out = setField(out, 'created', formatDay(opts.today));
   const rem = value(tokens, 'reminder');
   if (rem && rem.length >= 10) {

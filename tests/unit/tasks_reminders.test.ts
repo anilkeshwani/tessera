@@ -162,9 +162,11 @@ describe('check: clock moved backward', () => {
 });
 
 describe('check: snoozed entries', () => {
+  // A snooze fires only while its task is still open with a reminder: the task's own entry, long past.
+  const task = (text: string) => entry(NOW - 5 * HOUR, text);
   it('fires a due snoozed entry and removes it from snoozed', () => {
     const s = entry(NOW - MIN, 'snoozed');
-    const r = check([], rec(NOW - 5 * MIN, { snoozed: [s] }), NOW);
+    const r = check([task('snoozed')], rec(NOW - 5 * MIN, { snoozed: [s] }), NOW);
     expect(r.fire).toEqual([s]);
     expect(r.record.snoozed).toEqual([]);
   });
@@ -180,7 +182,7 @@ describe('check: snoozed entries', () => {
   it('handles a due and a future snoozed entry together', () => {
     const due = entry(NOW - MIN, 'due');
     const later = entry(NOW + HOUR, 'later');
-    const r = check([], rec(NOW - 5 * MIN, { snoozed: [due, later] }), NOW);
+    const r = check([task('due'), task('later')], rec(NOW - 5 * MIN, { snoozed: [due, later] }), NOW);
     expect(r.fire).toEqual([due]);
     expect(r.record.snoozed).toEqual([later]);
   });
@@ -190,7 +192,7 @@ describe('check: snoozed entries', () => {
   it('does not lose a snoozed entry that came due before the first check', () => {
     const s = entry(NOW - MIN, 'snoozed');
     const r = check([], emptyRecord(), NOW);
-    const withSnooze = check([], { ...r.record, lastCheck: null, snoozed: [s] }, NOW);
+    const withSnooze = check([task('snoozed')], { ...r.record, lastCheck: null, snoozed: [s] }, NOW);
     expect(withSnooze.fire.length + withSnooze.record.snoozed.length).toBeGreaterThan(0);
   });
 });

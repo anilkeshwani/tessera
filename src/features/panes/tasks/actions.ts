@@ -54,6 +54,51 @@ function enqueue<T>(app: App, path: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Lines without their endings, and each line's own ending ("" for a last line without one). */
+function splitLines(text: string): { lines: string[]; eols: string[] } {
+  const parts = text.split(/(\r?\n)/);
+  const lines: string[] = [], eols: string[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    lines.push(parts[i]);
+    eols.push(parts[i + 1] ?? '');
+  }
+  return { lines, eols };
+}
+
+interface EditorLike {
+  cm: { state: { doc: { toString(): string; length: number } }; dispatch(spec: { changes: { from: number; to: number; insert: string }; userEvent: string }): void };
+}
+
+/**
+ * Writes one note. A note open in an editor is changed through the editor, so unsaved typing and
+ * undo history stay intact and the editor saves it. Otherwise the file is read, edited, and written
+ * only if it still holds what was read; a save in between makes it try again.
+ */
+async function writeNote<R extends { text: string }>(app: App, path: string, transform: (text: string) => R, commit: (r: R) => void): Promise<void> {
+  const editor = app.workspace?.leavesForFile?.(path).find((leaf) => leaf.editor)?.editor as EditorLike | undefined;
+  if (editor) {
+    const before = editor.cm.state.doc.toString();
+    const r = transform(before);
+    commit(r);
+    if (r.text === before) return;
+    // One change spanning what differs keeps the cursor and folds elsewhere in place.
+    let a = 0, b = before.length, c = r.text.length;
+    while (a < b && a < c && before[a] === r.text[a]) a++;
+    while (b > a && c > a && before[b - 1] === r.text[c - 1]) { b--; c--; }
+    editor.cm.dispatch({ changes: { from: a, to: b, insert: r.text.slice(a, c) }, userEvent: 'input.tasks' });
+    return;
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const text = await app.vault.read(path);
+    const r = transform(text);
+    if (r.text === text) return commit(r);
+    if ((await app.vault.read(path)) !== text) continue;
+    await app.vault.modify(path, r.text);
+    return commit(r);
+  }
+  throw new Error('the note kept changing while saving');
+}
+
 /** What the edit does to the task's text, computed on a stand-in line for the optimistic view. */
 function preview(t: Task, edit: LineEdit): { status: string; text: string } | null {
   const fake = `- [${t.status}] ${t.text}`;
@@ -87,13 +132,14 @@ export async function editTasks(app: App, index: TaskIndex | null, tasks: Task[]
       }
       index.patch(path, patches);
     }
-    return enqueue(app, path, () => app.vault.process(path, (text) => {
-      const eol = text.includes('\r\n') ? '\r\n' : '\n';
-      const lines = text.split(/\r?\n/);
+    const transform = (text: string) => {
+      const { lines, eols } = splitLines(text);
+      let n = 0, lost = 0;
+      const rules: string[] = [];
       const targets: { at: number; t: Task }[] = [];
       for (const { t, exp } of expected) {
         const at = locateTaskLine(lines, t.line, exp);
-        if (at === -1) missed++;
+        if (at === -1) lost++;
         else targets.push({ at, t });
       }
       // Bottom up, so inserted lines do not shift the ones still to edit.
@@ -101,12 +147,21 @@ export async function editTasks(app: App, index: TaskIndex | null, tasks: Task[]
       for (const { at } of targets) {
         const r = edit(lines[at]);
         const out = typeof r === 'string' ? { lines: [r], self: 0 } : r;
-        if (typeof r !== 'string' && r.badRule) badRules.add(r.badRule);
+        if (typeof r !== 'string' && r.badRule) rules.push(r.badRule);
+        // New lines take the ending of the line they replace, so other lines keep their bytes.
+        const end = eols[at], sep = end || eols[at - 1] || '\n';
         lines.splice(at, 1, ...out.lines);
-        written++;
+        eols.splice(at, 1, ...out.lines.map((_, k) => (k === out.lines.length - 1 ? end : sep)));
+        n++;
       }
-      return targets.length ? lines.join(eol) : text;
-    })).catch((err) => {
+      return { text: targets.length ? lines.map((l, i) => l + eols[i]).join('') : text, n, lost, rules };
+    };
+    const commit = (r: ReturnType<typeof transform>) => {
+      written += r.n;
+      missed += r.lost;
+      for (const b of r.rules) badRules.add(b);
+    };
+    return enqueue(app, path, () => writeNote(app, path, transform, commit)).catch((err) => {
       console.error('tasks: write failed', err);
       app.ui.notice(`Could not save the task: ${(err as Error).message}`, { kind: 'error' });
     });

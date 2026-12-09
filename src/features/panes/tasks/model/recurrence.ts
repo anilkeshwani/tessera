@@ -147,6 +147,8 @@ export function parseRule(text: string): Rule | null {
         const next = peek();
         const wd = next ? weekdayIndex(next) : -1;
         if (wd >= 0 && rule.unit === 'month') {
+          // A month has at most five of any weekday; "6th Friday" never occurs.
+          if (n > 5) return null;
           rule.nth = { n, weekday: wd };
           i++;
         } else {

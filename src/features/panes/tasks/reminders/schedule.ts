@@ -44,7 +44,12 @@ export interface CheckResult {
   record: ReminderRecord;
   /** Milliseconds until the next check. */
   wait: number;
+  /** Fresh reminders past MAX_FIRE, filed in `missed`; the caller shows one summary for them. */
+  overflow: number;
 }
+
+/** At most this many system notifications per check; the rest go to the missed list. */
+export const MAX_FIRE = 5;
 
 /**
  * Reminders due in (lastCheck, now], widened to the last FRESH_MS: recent ones fire, older ones go
@@ -74,8 +79,12 @@ export function check(entries: readonly ReminderEntry[], rec: ReminderRecord, no
       take(e);
     }
   }
-  // A snooze the user asked for is never dropped, whatever happened to the clock or the record.
-  for (const e of rec.snoozed) if (e.at <= now && !seen.has(e.key)) take(e);
+  // A snooze survives clock changes and a lost record, but not its task: a snoozed reminder whose
+  // task was completed, deleted or lost its reminder is dropped.
+  const live = new Set(entries.map((e) => `${e.path}\u0000${e.text}`));
+  for (const e of rec.snoozed) if (e.at <= now && !seen.has(e.key) && live.has(`${e.path}\u0000${e.text}`)) take(e);
+  const overflow = Math.max(0, fire.length - MAX_FIRE);
+  if (overflow) missed.push(...fire.splice(MAX_FIRE));
   for (const e of [...fire, ...missed]) record.fired.push(e.key);
   if (record.fired.length > KEEP_FIRED) record.fired.splice(0, record.fired.length - KEEP_FIRED);
   record.missed.push(...missed);
@@ -84,7 +93,7 @@ export function check(entries: readonly ReminderEntry[], rec: ReminderRecord, no
   let next = Infinity;
   for (const e of all) if (e.at > now && e.at < next) next = e.at;
   const wait = Math.max(250, Math.min(MAX_WAIT_MS, next - now));
-  return { fire, missed, record, wait };
+  return { fire, missed, record, wait, overflow };
 }
 
 export function parseRecord(raw: string | null): ReminderRecord {

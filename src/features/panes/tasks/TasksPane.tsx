@@ -351,7 +351,7 @@ export function TasksPane(props: { app: App; index: TaskIndex }) {
       <Show when={selected().size > 1}>
         <div class="tk-bulk" role="toolbar" aria-label="Selected tasks">
           <span class="tk-bulk-count">{selected().size} selected</span>
-          <button type="button" onClick={() => toggle(selectedTasks())}>Done</button>
+          <button type="button" onClick={() => void setStatusOf(app, index, selectedTasks().filter((t) => !isClosed(t.status)), 'x')}>Done</button>
           <button type="button" onClick={() => moveTo(selectedTasks(), today())}>Today</button>
           <button type="button" onClick={() => moveTo(selectedTasks(), today() + 1)}>Tomorrow</button>
           <button type="button" onClick={(e) => pickDate(selectedTasks(), e.currentTarget)}>Date…</button>
