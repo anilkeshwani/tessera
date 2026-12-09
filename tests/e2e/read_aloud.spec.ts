@@ -121,6 +121,22 @@ test.describe('read aloud', () => {
     await expect(page.locator('.cm-content .ra-sentence')).toHaveText('The board meets on Tuesday.');
   });
 
+  test('keeps reading in another tab and jumps back to the note', async ({ app: page }) => {
+    await start(page);
+    await seed(page, { 'Other.md': '# Other\n\nUnrelated text.\n' });
+    await run(page, 'read-aloud:read-note');
+    await expect(player(page)).toHaveAttribute('data-status', 'playing', { timeout: 10_000 });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Other.md', { target: 'tab' }));
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Other.md');
+    const at = await count(page).textContent();
+    await expect(count(page)).not.toHaveText(at!, { timeout: 5_000 });
+    await expect(player(page)).toHaveAttribute('data-status', 'playing');
+    await expect(page.locator('.ra-title')).toContainText('Briefing');
+    await page.locator('.ra-title').click();
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Briefing.md');
+    await expect(page.locator('.cm-content .ra-sentence')).toHaveCount(1);
+  });
+
   test('settings list engines and save choices', async ({ app: page }) => {
     await start(page);
     await page.evaluate(() => window.__tessera!.ui.openSettings('read-aloud'));
@@ -129,8 +145,10 @@ test.describe('read aloud', () => {
     await expect(page.locator('.ra-engine.is-selected')).toContainText('Test tones');
     await page.getByRole('switch', { name: 'Highlight the sentence' }).click();
     await page.getByRole('switch', { name: 'Rate voices while listening' }).click();
-    const saved = await page.evaluate(() => window.__tessera!.settings.data<{ highlight: boolean; trial: boolean }>('read-aloud', { highlight: true, trial: false }));
-    expect(saved).toMatchObject({ highlight: false, trial: true });
+    await page.getByRole('slider', { name: 'Volume' }).focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowLeft');
+    const saved = await page.evaluate(() => window.__tessera!.settings.data<{ highlight: boolean; trial: boolean; volume: number }>('read-aloud', { highlight: true, trial: false, volume: 1 }));
+    expect(saved).toMatchObject({ highlight: false, trial: true, volume: 0.6 });
   });
 
   test('engine trial: rate a voice and export the ratings as a note', async ({ app: page }) => {

@@ -1,7 +1,7 @@
 import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import type { NativeReadAloudFiles } from '@/platform/tesseraNative';
-import { Button, Select, SettingHeading, SettingRow, Toggle } from '@/ui/primitives';
+import { Button, Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives';
 import { engineEntries, refreshNativeEngines, visibleEngines } from '../engines/registry';
 import type { EngineInfo } from '../engines/types';
 import type { ReadAloudRuntime } from '../runtime';
@@ -211,6 +211,21 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       </SettingRow>
       <SettingRow name="Speed" description="Faster speeds keep the voice's pitch.">
         <Select aria-label="Speed" value={String(s().rate)} options={RATE_STEPS.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(v) => { save({ rate: Number(v) }); ctl()?.setRate(Number(v)); }} />
+      </SettingRow>
+      <SettingRow name="Volume" description="Relative to the system volume.">
+        <Slider
+          aria-label="Volume"
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(s().volume * 100)}
+          format={(v) => `${v}%`}
+          onInput={(v) => {
+            save({ volume: v / 100 });
+            ctl()?.setVolume(v / 100);
+          }}
+          onChange={(v) => save({ volume: v / 100 })}
+        />
       </SettingRow>
       <SettingRow name="Expand numbers and abbreviations" description="Says $4.2M as 4.2 million dollars and Q3 as Q three before the engine reads it. Turn off for engines that handle this better themselves.">
         <Toggle label="Expand numbers and abbreviations" value={normalizeOn()} onChange={(v) => save({ normalize: { ...s().normalize, [s().engine]: v } })} />
