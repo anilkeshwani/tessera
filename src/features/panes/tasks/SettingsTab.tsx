@@ -21,8 +21,11 @@ export function TaskSettingsTab(props: { app: App }) {
       <SettingRow name="Field style" description="How Tessera writes dates and other fields it adds. Fields already in a line keep their style.">
         <Select value={s().format} aria-label="Field style" options={[{ value: 'emoji', label: 'Emoji (📅 2026-12-24)' }, { value: 'dataview', label: 'Inline fields ([due:: 2026-12-24])' }]} onChange={(v) => setTaskSettings(app, { format: v })} />
       </SettingRow>
-      <SettingRow name="Add the done date" description="Write today's date when a task is completed or cancelled.">
+      <SettingRow name="Add the done date" description="Write today's date when a task with a date, repeat, priority or other field is completed or cancelled.">
         <Toggle value={s().stampDone} label="Add the done date" onChange={(v) => setTaskSettings(app, { stampDone: v })} />
+      </SettingRow>
+      <SettingRow name="Date plain checklist items too" description="Also add the done date to checklist items that have no task fields.">
+        <Toggle value={s().stampPlain} label="Date plain checklist items too" onChange={(v) => setTaskSettings(app, { stampPlain: v })} />
       </SettingRow>
       <SettingRow name="Date suggestions" description="Typing these characters on a task line suggests dates, times, repeats and priorities. Leave empty to turn suggestions off.">
         <TextInput value={s().trigger} aria-label="Date suggestion trigger" placeholder="@" onChange={(v) => setTaskSettings(app, { trigger: v.trim().slice(0, 3) })} />

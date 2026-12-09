@@ -58,6 +58,7 @@ class Parser {
   };
   private block: Block | null = null;
   private items: Item[] = [];
+  private quoteItems: { indent: number; line: number }[] = [];
   private opaque: Opaque | null = null;
   private blankPending = false;
   private lastClosed: SectionRef | null = null;
@@ -258,6 +259,7 @@ class Parser {
         if (!b || (b.type !== 'blockquote' && b.type !== 'callout')) {
           const isCallout = text.startsWith('[!', cs) && text.indexOf(']', cs) > cs + 2;
           b = this.open(isCallout ? 'callout' : 'blockquote', s, e, ln);
+          this.quoteItems = [];
         } else {
           this.extend(e);
         }
@@ -482,7 +484,11 @@ class Parser {
     while (k < e && isSpace(text.charCodeAt(k))) k++;
     const m = RE_LIST.exec(text.slice(k, Math.min(e, k + 12)));
     if (m) {
-      this.taskAndInline(k + m[0].length, k, e, ln);
+      // List items inside a quote nest by indent like any list, so quoted subtasks get a parent.
+      const q = this.quoteItems, indent = k - cs;
+      while (q.length && q[q.length - 1].indent >= indent) q.pop();
+      this.taskAndInline(k + m[0].length, k, e, ln, q.length ? q[q.length - 1].line : -1);
+      q.push({ indent, line: ln });
       return;
     }
     this.inlineWithId(cs, e, ln);

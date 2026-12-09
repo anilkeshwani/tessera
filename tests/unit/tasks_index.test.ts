@@ -151,3 +151,12 @@ describe('performance on 10,000 notes with 50,000 tasks', () => {
     expect(queryMs).toBeLessThan(100);
   }, 120_000);
 });
+
+describe('quoted subtasks', () => {
+  it('records the parent of a nested task inside a callout', async () => {
+    const { parseMarkdown } = await import('@/core/metadata/parse');
+    const out = parseMarkdown('> [!todo] Plan\n> - [ ] Parent\n>   - [ ] Child\n> - [ ] Sibling\n');
+    const tasks = out.tasks.map((t) => [t.text, t.parent]);
+    expect(tasks).toEqual([['Parent', undefined], ['Child', 1], ['Sibling', undefined]]);
+  });
+});

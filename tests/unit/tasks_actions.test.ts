@@ -68,10 +68,20 @@ describe('locateTaskLine', () => {
 
 describe('toggleTasks', () => {
   it('completes an open task and stamps today in local time', async () => {
-    const { app, index, read } = await setup({ 'a.md': '- [ ] Write report\n' });
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Write report 🔼\n' });
     const n = await toggleTasks(app, index, index.tasksIn('a.md'));
     expect(n).toBe(1);
-    expect(await read('a.md')).toBe(`- [x] Write report ✅ ${formatDay(todayDay())}\n`);
+    expect(await read('a.md')).toBe(`- [x] Write report 🔼 ✅ ${formatDay(todayDay())}\n`);
+  });
+
+  it('leaves a plain checklist item undated by default and dates it when asked', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Buy milk\n' });
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(await read('a.md')).toBe('- [x] Buy milk\n');
+    setTaskSettings(app, { stampPlain: true });
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(await read('a.md')).toBe(`- [x] Buy milk ✅ ${formatDay(todayDay())}\n`);
   });
 
   it('reopens a done task and removes its done date', async () => {
@@ -168,5 +178,13 @@ describe('reschedule', () => {
     const { app, index, read } = await setup({ 'a.md': '- [ ] Both ⏳ 2026-01-05 📅 2026-01-10\n' });
     await reschedule(app, index, index.tasksIn('a.md'), D('2026-02-01'));
     expect(await read('a.md')).toBe('- [ ] Both ⏳ 2026-01-05 📅 2026-02-01\n');
+  });
+});
+
+describe('reschedule with a dated reminder', () => {
+  it('moves the reminder with the due date and keeps its offset', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Pay rent ⏰ 2026-01-09 18:00 📅 2026-01-10\n' });
+    await reschedule(app, index, index.tasksIn('a.md'), parseDay('2026-01-20')!);
+    expect(await read('a.md')).toBe('- [ ] Pay rent ⏰ 2026-01-19 18:00 📅 2026-01-20\n');
   });
 });

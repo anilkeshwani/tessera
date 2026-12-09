@@ -5,7 +5,7 @@ import { TasksPane } from './TasksPane';
 import { editorTaskCommands } from './editorCommands';
 import { lateSetup } from './late';
 
-const DESCRIPTION = 'Task views, natural dates, repeats and reminders.';
+const DESCRIPTION = 'Due dates, repeats and reminders.';
 
 export const tasksFeature: Feature = {
   id: 'tasks',

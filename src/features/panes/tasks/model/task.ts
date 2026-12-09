@@ -87,6 +87,8 @@ export interface CompleteOptions {
   format: FieldFormat;
   /** Write the done date (and cancelled date). */
   stamp: boolean;
+  /** With `stamp`, also date lines that carry no field. Undefined counts as true. */
+  stampPlain?: boolean;
   /** Where the next occurrence of a repeating task goes. */
   placement: 'above' | 'below';
   /** Move a late repeating task's next date past today instead of keeping the schedule's next slot. */
@@ -115,6 +117,8 @@ export function setTaskStatus(line: string, status: string, opts: CompleteOption
   const p = parseLine(line);
   if (!p || p.status === status) return { lines: [line], self: 0 };
   const was = statusType(p.status), to = statusType(status);
+  // A plain checklist item is not a tracked task, so it gets no date unless the user asked for one.
+  if (opts.stamp && opts.stampPlain === false && !p.tokens.length) opts = { ...opts, stamp: false };
   let out = setStatus(line, status);
   if (!isClosed(status)) {
     if (isClosed(p.status)) out = setField(setField(out, 'done', null), 'cancelled', null);

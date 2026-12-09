@@ -4,8 +4,10 @@ import type { FieldFormat } from './model/fields';
 
 /** Stored in the vault settings under `data.tasks`. */
 export interface TaskSettings {
-  /** Write the done date (and cancelled date) when a task closes. */
+  /** Write the done date (and cancelled date) when a task with fields closes. */
   stampDone: boolean;
+  /** Also date plain checklist items, lines with no task field. */
+  stampPlain: boolean;
   /** Convention for fields Tessera adds to a line. */
   format: FieldFormat;
   /** Where the next occurrence of a repeating task goes. */
@@ -26,6 +28,7 @@ export interface TaskSettings {
 
 export const DEFAULT_SETTINGS: TaskSettings = {
   stampDone: true,
+  stampPlain: false,
   format: 'emoji',
   placement: 'above',
   skipPast: false,

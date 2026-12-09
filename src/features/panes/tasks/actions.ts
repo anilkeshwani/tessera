@@ -1,5 +1,5 @@
 import type { App } from '@/core/app';
-import { formatDay, todayDay } from './model/days';
+import { formatDay, parseDay, todayDay } from './model/days';
 import { parseLine, setField, type FieldKey } from './model/fields';
 import { setTaskStatus, type CompleteOptions, type StatusResult, type Task } from './model/task';
 import { taskSettings } from './settings';
@@ -34,7 +34,7 @@ export function locateTaskLine(lines: string[], line: number, expected: Expected
 
 export function completeOptions(app: App, today = todayDay()): CompleteOptions {
   const s = taskSettings(app);
-  return { today, format: s.format, stamp: s.stampDone, placement: s.placement, skipPast: s.skipPast };
+  return { today, format: s.format, stamp: s.stampDone, stampPlain: s.stampPlain, placement: s.placement, skipPast: s.skipPast };
 }
 
 type LineEdit = (line: string) => StatusResult | string;
@@ -198,6 +198,13 @@ export function reschedule(app: App, index: TaskIndex | null, tasks: Task[], day
   return editTasks(app, index, tasks, (l) => {
     const p = parseLine(l);
     const hasScheduledOnly = p && !p.tokens.some((t) => t.key === 'due') && p.tokens.some((t) => t.key === 'scheduled');
-    return setField(l, hasScheduledOnly ? 'scheduled' : 'due', value, { format });
+    const key = hasScheduledOnly ? 'scheduled' : 'due';
+    let out = setField(l, key, value, { format });
+    // A reminder with its own date moves with the task and keeps its distance from it.
+    const old = p?.tokens.find((t) => t.key === key)?.value;
+    const rem = p?.tokens.find((t) => t.key === 'reminder' && t.format !== 'reminder')?.value;
+    const from = old ? parseDay(old) : null, remDay = rem && rem.length >= 10 ? parseDay(rem.slice(0, 10)) : null;
+    if (day !== null && from !== null && remDay !== null) out = setField(out, 'reminder', formatDay(remDay + day - from) + rem!.slice(10));
+    return out;
   });
 }
