@@ -22,11 +22,11 @@ async function launch(root: string): Promise<{ app: ElectronApplication; stdout:
   const stdout: string[] = [];
   app.process().stdout?.on('data', (d: Buffer) => stdout.push(...d.toString().split('\n')));
   const requests: string[] = [];
-  const page = await app.firstWindow();
-  // Every request the window makes over the network is recorded; the app serves itself over app: and vault:.
-  page.on('request', (r) => {
+  // Every request any window makes over the network is recorded from launch on; the app serves itself over app: and vault:.
+  app.context().on('request', (r) => {
     if (/^(https?|wss?):/.test(r.url())) requests.push(r.url());
   });
+  const page = await app.firstWindow();
   await waitForWorkspace(page);
   return { app, stdout, requests };
 }
@@ -106,6 +106,23 @@ test('reads a note with the test engine and the helper process, with no network 
     await expect(page.locator('.ra-count')).not.toHaveText('1/5', { timeout: 10_000 });
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(player).toHaveAttribute('data-status', 'paused');
+    await page.getByRole('button', { name: 'Stop reading' }).click();
+    await expect(player).toHaveCount(0);
+
+    // The macOS system voices through Web Speech, on-device voices only.
+    const local = await page.evaluate(async () => {
+      let voices = speechSynthesis.getVoices();
+      for (let i = 0; i < 50 && !voices.length; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        voices = speechSynthesis.getVoices();
+      }
+      return voices.filter((v) => v.localService).length;
+    });
+    expect(local).toBeGreaterThan(0);
+    await page.evaluate(() => window.__tessera!.settings.setData('read-aloud', { engine: 'system', rate: 3 }));
+    await page.evaluate(() => window.__tessera!.commands.execute('read-aloud:read-note'));
+    await expect(player).toHaveAttribute('data-status', 'playing', { timeout: 15_000 });
+    await expect(page.locator('.ra-count')).not.toHaveText('1/5', { timeout: 20_000 });
     await page.getByRole('button', { name: 'Stop reading' }).click();
     await expect(player).toHaveCount(0);
 
