@@ -8,7 +8,7 @@ import { createApp, disposeApp } from './bootstrap';
 import { applyPlatformClasses, applySystemTheme } from './ui/appearance';
 import { loadFeatureText } from './features/lazyFeature';
 import { loadIcons } from './ui/icons';
-import { UiImpl, UiLayer } from './ui/primitives/ui';
+import { preloadUi, UiImpl, UiLayer } from './ui/primitives/ui';
 import { Shell } from './ui/shell/Shell';
 import type { WorkspaceImpl } from './ui/workspace/workspace';
 import './styles/index.css';
@@ -116,6 +116,7 @@ render(() => <Root />, document.getElementById('app')!);
 requestAnimationFrame(() => setTimeout(() => {
   void loadIcons().catch(() => {});
   void loadFeatureText().catch(() => {});
+  preloadUi();
 }, 0));
 
 // Web shell only (registerServiceWorker checks); after load, so installing never competes with startup.
