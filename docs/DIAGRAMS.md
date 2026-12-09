@@ -35,22 +35,22 @@ The engine frame is faster cold and saves an order of magnitude faster, because 
 
 ### Measured in the finished editor
 
-Tessera opens diagrams faster than stock draw.io and holds about 40 percent less JS heap; dragging matches stock, and panning and zooming 10,000 shapes are slower. Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app in embed mode with every request to another host aborted; its script needs the full upstream checkout, so it stays outside the repo. Each figure is the range of two runs.
+Tessera opens diagrams faster than stock draw.io (warm opens of small files are within a few milliseconds of it), holds about 40 percent less JS heap and pans 10,000 shapes with shorter worst frames; dragging matches stock and zooming falls inside stock's range. Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app in embed mode with every request to another host aborted; its script needs the full upstream checkout, so it stays outside the repo. Each figure is the range of three runs on 2026-12-09.
 
 | Measure | Stock, 1,000 shapes | Tessera, 1,000 shapes | Stock, 10,000 shapes | Tessera, 10,000 shapes |
 |---|---|---|---|---|
-| Cold open | 764 to 797 ms | 573 to 582 ms | 2,158 to 2,209 ms | 1,844 to 1,848 ms |
-| Warm open | 208 to 219 ms | 195 to 197 ms | 1,805 to 1,825 ms | 1,530 to 1,558 ms |
-| Shapes inside the visible canvas | 315 | 360 | 3,283 | 3,762 |
-| Drag 200 shapes, worst frame | 33 ms | 33 ms | 117 to 133 ms | 100 to 117 ms |
-| Pan 20 steps, worst frame | 17 ms | 17 ms | 100 ms | 133 to 167 ms |
-| Zoom 10 steps, worst frame | 17 ms | 17 ms | 83 ms | 117 to 133 ms |
-| JS heap | 57 MB | 34 MB | 198 MB | 122 to 124 MB |
-| DOM nodes | 32,606 | 19,907 | 262,639 | 177,942 |
+| Cold open | 786 to 882 ms | 588 to 594 ms | 2,195 to 2,422 ms | 1,849 to 1,948 ms |
+| Warm open | 195 to 260 ms | 216 to 226 ms | 1,692 to 1,914 ms | 1,561 to 1,627 ms |
+| Shapes inside the visible canvas | 315 | 460 | 3,283 | 3,762 |
+| Drag 200 shapes, worst frame | 33 to 50 ms | 17 to 33 ms | 117 to 133 ms | 117 to 133 ms |
+| Pan 20 steps, worst frame | 17 ms | 17 ms | 100 to 117 ms | 50 ms |
+| Zoom 10 steps, worst frame | 17 to 33 ms | 17 ms | 67 to 217 ms | 133 ms |
+| JS heap | 57 to 59 MB | 35 MB | 198 to 201 MB | 118 to 119 MB |
+| DOM nodes | 32,606 to 33,033 | 20,107 to 20,337 | 262,639 | 178,142 |
 
-Cold open is not a like-for-like figure. Stock's includes loading its whole web app, served from disk through Playwright request routing; Tessera's starts with the app loaded and includes booting the first engine frame. Warm open compares the same step: stock loads a second file into its running editor, and Tessera opens a second file in a new tab, which takes the spare frame loaded after the first open. Tessera's canvas is wider (1,082 against 928 pixels, because its panels are narrower), so at the same scale it shows about 15 percent more shapes. The cause of the slower pan and zoom at 10,000 shapes is not established. A CPU profile of 30 pan and zoom steps puts Tessera's own code (the bridge and the app) at about 1 ms a step; the rest is the browser's style, layout and paint, and removing the page shadow changed nothing. The worst frame also varies by up to 100 ms between identical runs at this size. Wall time for the drag, pan and zoom steps is the same on both sides, because Playwright paces the input events, so the worst frame during each step is the number to compare. With tracing on, Playwright snapshots the whole DOM after every input and the Tessera numbers triple, so the spec turns it off.
+Cold open is not a like-for-like figure. Stock's includes loading its whole web app, served from disk through Playwright request routing; Tessera's starts with the app loaded and includes booting the first engine frame. Warm open compares the same step: stock loads a second file into its running editor, and Tessera opens a second file in a new tab, which takes the spare frame loaded after the first open. Tessera's canvas is wider (1,082 against 928 pixels, because its panels float over the canvas), so at the same scale it draws about 15 percent more shapes.
 
-The first run found the minimap's outline (a second rendering of the whole graph) built and hidden in every editor, even with the minimap off. It repainted on every change and held a third of the frame's DOM. The outline now exists only while the minimap is shown.
+Pan and zoom used to be slower at 10,000 shapes (worst frames of 167 to 300 ms). The cause was autosave, not the frame's CSS or DOM: the benchmark edits by dragging, and 500 ms later the save serialized all 10,000 shapes in one long task in the middle of the pan, and once that was deferred, in the middle of the Ctrl+wheel zoom, which reports no view change until it settles. Stock's embed benchmark never saves, so it never paid that cost. Bisecting confirmed it: narrowing Tessera's canvas to stock's width, hiding every floating panel, dropping Tessera's frame stylesheet, silencing the frame's messages and turning off Chromium's isolation of sandboxed frames each changed the worst frames by less than the run-to-run noise (up to 100 ms at this size), while turning off the save cut pan from 217 to 300 ms to 50 ms. A save now waits until the pointer is up and both the view and the frame's own wheel, pointer and key input have been quiet for 800 ms (`armSave` in `session.ts`, `inputAge` in the bridge), for at most 10 seconds; a save that a rename or close asks for still runs at once. Wall time for the drag, pan and zoom steps is the same on both sides, because Playwright paces the input events, so the worst frame during each step is the number to compare. With tracing on, Playwright snapshots the whole DOM after every input and the Tessera numbers triple, so the spec turns it off.
 
 ### Getting the engine
 
@@ -65,7 +65,7 @@ The first run found the minimap's outline (a second rendering of the whole graph
 
 The alternatives were a Git submodule (the repository is over 1 GB with history, and CI would clone it) and committing the subset (30 MB of minified code in Tessera's history at every engine update). A pinned, checksummed fetch keeps the repository small and makes an update one line.
 
-`extensions.min.js` is not shipped. It holds the Visio, Gliffy and Lucidchart importers, Mermaid and PlantUML import, ELK layouts and the `libavoid` router, and bundles libavoid under LGPL-2.1 and ELK under EPL-2.0 alongside Apache-2.0 code. Shipping it is an owner decision; without it those importers and the ELK layouts are missing (see the parity table).
+`extensions.min.js` (4.8 MB) and `gliffy/drawio-gliffy.min.js` (0.6 MB) ship as separate files that the frame loads the first time an import, Mermaid insert, layout or routing command runs; opening the editor loads neither (`frame/extensions.ts`, `tests/e2e/diagrams_extensions.spec.ts`). They bundle libavoid under LGPL-2.1 and ELK under EPL-2.0 alongside Apache-2.0 code, so including them is pending the owner's confirmation. `"extensions": false` in `scripts/drawio_vendor.json` removes them from the vendor folder and the build; the commands then report that the extension is unavailable. `THIRD_PARTY_DIAGRAMS.md` lists the files, their notices and the license texts. PlantUML import is left out: it adds 1.9 MB for a text format Tessera does not otherwise read.
 
 ### Security
 
@@ -91,21 +91,33 @@ A static web host must send the `_headers` rule for `/diagrams/frame.html` (Netl
 
 Opening a file never writes it. A real change marks the tab dirty and saves 500 ms after the last edit, after the pointer is released, through the vault like every other file. Before a rename the app asks open diagrams to save (`tessera:flush`). On a remote vault a save that finds a newer server copy keeps that copy beside the diagram as a conflict copy. When the file changes on disk with no local edits, the editor reloads it and keeps the page and view; with local edits it keeps the user's version and saves the other as a conflict copy. Each page keeps the encoding it had: compressed pages stay compressed and plain pages stay plain, a page added to a fully compressed file is compressed, and new files are plain XML so Git diffs stay readable. `diagrams_roundtrip.spec.ts` loads plain, compressed and mixed files in the engine, saves them without edits and compares every page and cell (labels, styles, links, wrapper properties, geometry and sibling order) with the shared reader.
 
+## Look and color
+
+New shapes and connectors take a design preset that follows the active skin (`presets.ts`). Each skin has a default (Tile for Mosaic and Vanilla, Print for Editorial, Blueprint for Instrument) and the style panel offers the rest: Tile, Outline, Solid, Mono and Sketch in every skin. A preset sets the label font from the theme (Editorial uses its reading serif, the others their interface face), corner radius, line weight, arrowheads, label size and fill and line colors. The colors are `light-dark()` pairs, which draw.io reads natively, so a shape drawn in one scheme reads well in the other and in other draw.io editors. Presets apply only to new cells; a file opened from elsewhere keeps its styles. The frame cannot fetch the app's fonts, so the app sends the font bytes and the frame registers them (`frameAssets.ts`). The swatches in the style panel are each skin's named palette, nine hues with tint and ink pairs plus six neutrals.
+
+The dark scheme never rewrites a file to display it. Three cases:
+
+- A file with explicit colors keeps them in both schemes, as stock does.
+- A file whose shapes leave fill or line unset draws them with the theme's shape colors in dark: the bridge sets draw.io's `--ge-dark-color` and `--ge-light-color` variables on the frame. `diagrams_skins.spec.ts` opens such a file in dark mode, checks the fill is dark and checks the file is never written.
+- A file that uses `light-dark()` colors, such as everything Tessera draws, shows each scheme's half.
+
+Selection handles, guides and the rubber band take the skin's accent. A new empty diagram shows three getting-started cards (add a shape, grow it with the hover arrows, browse the library) that disappear with the first shape.
+
 ## Keyboard
 
 Keys go first to the app's keymap, evaluated with the `diagramFocus` context, and the frame forwards only the keys the keymap claims; everything else (arrows, Delete inside labels, copy and paste) stays with the engine. The shortcut editor lists every diagram command under Diagrams, also before the first diagram opens.
 
 ## Diagram diff
 
-A diff of one `.drawio` or `.dio` file opens as two read-only canvases with the changes listed beside them. Clicking the file in source control, "Git: Open changes of current file", the staged and commit diffs of one file and the "Open diagram diff" button on a diagram in a multi-file diff all open it; "Diagram: compare with file" compares the open diagram with another one in the vault and also works without Git. "Show XML" opens the text diff of the same file.
+A diff of one `.drawio` or `.dio` file opens as two read-only canvases with a change list. Open it from Source control, commit history, "Git: Open changes of current file" or the "Open diagram diff" button in a multi-file diff. Git reads each side of a rename from the path it had at that revision. "Diagram: compare with file" compares two vault files without Git. "Show XML" opens the text diff.
 
 - `model/diff.ts` matches pages by id (two single-page files match whatever their ids) and cells by id within a page. It reports additions, removals, relabels, formatting, restyles per style key, reconnections, regrouping, property and child XML changes, moves, resizes, reroutes, restacking, visibility and folding. Edge labels count as part of their connector.
 - Layout changes (moves, resizes, reroutes, restacking) are hidden by default; the toolbar says how many are hidden and a toggle shows them.
 - The canvases pan and zoom together. Removed cells are outlined on the old side, added cells on the new side and changed cells on both, each with a sign badge. Selecting a row reveals the cell on both sides without changing either file; F7 and Shift+F7 step through the changes.
+- Selecting or hovering over a moved shape's row draws a dashed arrow from its old center to its new center on the new canvas. "Show moves" displays all move arrows on the page, including moves hidden from the change list.
+- In a multi-file diff, visible diagram sections show shape counts next to "Open diagram diff". The summary omits zero counts and shows "Diagram: layout only" for layout changes alone or "Diagram: no shape changes" for unchanged shapes. An added or deleted file compares against an empty side. The summary requires readable diagram data and unambiguous IDs.
 - A file that the reader cannot parse, that is over the reader's limits or that has repeated page or cell ids shows the reason and a button for the text diff.
 - `diagrams_roundtrip.spec.ts` checks that a file and the engine's save of it diff as unchanged; `diagram_diff.test.ts` covers the change model; `diagrams_diff.spec.ts` covers the view.
-
-Not built: the summary line in multi-file diffs ("Diagram: 2 added, 1 removed") and the moved-shape line from old to new center. A renamed file is read from its new path on both sides.
 
 ## Copy as Mermaid
 
@@ -123,35 +135,35 @@ The text panel that edits the drawing from Mermaid (milestone 2 of the enhanceme
 
 ## Status and parity
 
-What works today, measured against the draw.io desktop and web editor. "Built" means implemented and covered by a test or a screenshot; "partial" names what is missing.
+What works today, measured against the draw.io desktop and web editor. `DIAGRAM_PARITY.md` goes function by function through stock's menus and shortcuts. "Built" means implemented and covered by a test or a screenshot; "partial" names what is missing.
 
 | Area | draw.io | Tessera | State |
 |---|---|---|---|
 | Open and save `.drawio`, `.dio` | Yes | Yes, no write on open, per-page encoding kept | Built |
-| `.drawio.xml`, `.drawio.svg`, `.drawio.png` | Yes | Routed to the editor and saved back in the same form | Partial: no browser test yet |
+| `.drawio.xml`, `.drawio.svg`, `.drawio.png` | Yes | Routed to the editor and saved back in the same form; an empty file opens as a new diagram | Built (`tests/e2e/diagrams_formats.spec.ts`) |
 | Multi-page files | Yes | Page strip: add, rename, duplicate, reorder, delete | Built |
 | Undo and redo per file | Yes | Yes | Built |
-| External change and conflicts | Desktop reloads | Reload without local edits, conflict copy with them, remote vaults as canvases | Partial: no browser test for the conflict path |
+| External change and conflicts | Desktop reloads | Reload without local edits, conflict copy with them, remote vaults as canvases | Built (`tests/e2e/diagrams_formats.spec.ts`) |
 | Shapes | Full libraries | All libraries in `app.min.js` and the stencils, searchable, with recents and favorites | Built |
-| Style editing | Format panel | Contextual style panel with skin palettes and custom color; stock style source dialog | Partial: gradients, fonts, spacing and per-side borders only through the style source |
+| Style editing | Format panel | Contextual style panel with skin palettes and custom color, gradients, font family, vertical alignment, text spacing, per-side borders, fill and line opacity, glass, shadow, line styles, line jumps and arrowhead pickers; stock style source dialog | Built; label position only through the style source |
 | Arrange | Align, distribute, order, group, lock | Same, in the style panel and menus | Built |
 | Layers | Yes | Layers panel: add, rename, hide, lock, reorder, move selection | Built |
-| Find | Find and replace | Find with regular expressions | Partial: no replace |
+| Find | Find and replace | Find and replace in labels, with regular expressions, one undo step (HTML labels change only in their text) | Built |
 | Format painter, copy and paste style | Yes | Yes | Built |
 | Minimap | Outline | Yes | Built |
-| Export SVG, PNG | Yes | Yes, with scale, transparency, dark version, editable embed; save to vault or download | Built, no automated test yet |
-| Export PDF | Vector | Raster pages (one JPEG per page) | Partial |
-| Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid and PlantUML import | Yes | No: `extensions.min.js` is not shipped (license decision) | Missing |
+| Export SVG, PNG | Yes | Yes, with scale, transparency, dark version, editable embed; save to vault or download | Built (`tests/e2e/diagrams_export.spec.ts`) |
+| Export PDF | Vector with links | Raster pages (one JPEG per page) | Partial: vector PDF with working links is not built |
+| Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid import | Yes | Import command for Visio, Gliffy and Lucidchart files; Insert from Mermaid; ten layouts with a preview before applying; Route around shapes and Tidy connectors; all from the lazily loaded extension, with no network | Built, pending the owner's license confirmation; PlantUML left out |
 | Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
 | Copy as Mermaid with a report | No (imports Mermaid only) | Selection or page, eight shapes, subgraphs, edge styles | Built; see Copy as Mermaid |
-| Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side by side with a change list, from Git or two vault files | Partial: no summary line or moved-shape line; see Diagram diff |
-| Mermaid text panel that applies edits to the drawing | No | Not built | Missing |
+| Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side-by-side canvases with a change list and move arrows for Git and vault comparisons | Built. Git handles renames and shows shape counts in multi-file diffs. |
+| Mermaid text panel that applies edits to the drawing | No | Not built: left out of this round rather than shipped without its strict grammar and red-team tests | Missing |
 | Embeds in notes | n/a | `![[x.drawio]]` and `![[x.drawio#Page]]` render read-only as images through one hidden engine frame, only while on screen; clicking opens the diagram | Built |
 | Shape backlinks, rename repair, graph | n/a | See `DIAGRAM_LINKS.md` | Built |
 | Shape text in vault search | n/a | Vault search matches page names, shape labels (as plain text, compressed pages included) and tooltips; it never matches the XML itself | Built |
 | Themes | Light, dark, sketch | The canvas, page, grid, selection and panels take Tessera's theme tokens in all four skins, light and dark (`tests/e2e/diagrams_skins.spec.ts`) | Built |
 | Desktop app | Electron app | Same editor under the `app://` protocol, which sends the frame policy header (`tests/e2e-electron/diagrams_electron.spec.ts`, run in the test VM) | Built |
 | Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
-| Demo diagrams | n/a | `Diagrams/Garden workflow.drawio` in the demo vault, embedded in the diagrams guide, with shapes linking to project notes | Built |
-| Speed against stock | n/a | Opens 7 to 15 percent faster warm with about 40 percent less heap; drag matches; panning and zooming 10,000 shapes have worst frames 30 to 70 ms longer | Partial; see Measured in the finished editor |
+| Demo diagrams | n/a | Six files in the demo vault's `Diagrams` folder: a workflow, an architecture with a Notes layer, a swimlane process, a roadmap with a Crew org chart page, an entity relationship model and a network layout. Each is embedded in the note it explains, colors are `light-dark()` pairs, and shapes link to demo notes (`tests/e2e/diagrams_roundtrip.spec.ts` opens, renders and round-trips each) | Built |
+| Speed against stock | n/a | Opens faster cold, and warm at 10,000 shapes, with about 40 percent less heap; drag matches; panning 10,000 shapes has worst frames about half of stock's; zooming falls inside stock's range | Built; see Measured in the finished editor |
