@@ -48,6 +48,10 @@ export function testHelperHosts(env: NodeJS.ProcessEnv, packaged: boolean, execP
   };
 }
 
+/** What a load returns when a later load replaced it before it finished; the renderer ignores it. */
+export type LoadResult = { sampleRate: number; voices: unknown[]; superseded?: undefined } | { superseded: true };
+const SUPERSEDED = { superseded: true } as const;
+
 const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 function engineId(v: unknown): string {
@@ -74,7 +78,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     return labCache.status;
   };
   const aborts = new Map<string, AbortController>();
-  type Current = { id: string; host: ReadAloudHost; ready: Promise<{ sampleRate: number; voices: unknown[] }>; started: boolean; dispose?: () => void };
+  type Current = { id: string; host: ReadAloudHost; ready: Promise<{ sampleRate: number; voices: unknown[] }>; started: boolean; dispose?: () => void; sender?: number };
   let current: Current | null = null;
   const requests = new Map<string, SynthHandle>();
   const crashes = new Map<string, number[]>();
@@ -90,6 +94,20 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       await c.host.stop().catch(() => {});
       c.dispose?.();
     }
+  };
+
+  /** Stops and starts helpers one at a time, so two loads never both find the slot empty. */
+  let loadChain: Promise<unknown> = Promise.resolve();
+  const serial = <T>(step: () => Promise<T>): Promise<T> => {
+    const run = loadChain.then(step, step);
+    loadChain = run.catch(() => {});
+    return run;
+  };
+  let loadGen = 0;
+  /** Stops the engine and any load still on its way, for changes that make the engine unusable. */
+  const stopAll = () => {
+    loadGen++;
+    return serial(stopCurrent);
   };
 
   /** Builds the host for an engine: a test or built-in factory, or a voice lab helper. */
@@ -141,13 +159,13 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     const status = await inspectVoiceLab(folder);
     // Keep an unusable choice too, so settings can say what is wrong with it.
     await labStore.setFolder(folder);
-    if (current && VOICE_LAB_ENGINES[current.id]) await stopCurrent();
+    if (current && VOICE_LAB_ENGINES[current.id]) await stopAll();
     labCache = { at: Date.now(), status: Promise.resolve(status) };
     return status;
   });
 
   deps.handle('read-aloud:voice-lab-clear', async () => {
-    if (current && VOICE_LAB_ENGINES[current.id]) await stopCurrent();
+    if (current && VOICE_LAB_ENGINES[current.id]) await stopAll();
     await labStore.setFolder(null);
     return labStatus(true);
   });
@@ -176,44 +194,77 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
 
   deps.handle('read-aloud:remove-files', async (_e, id: unknown) => {
     const eid = engineId(id);
-    if (current?.id === eid) await stopCurrent();
+    if (current?.id === eid) await stopAll();
     await downloads.remove(eid);
   });
 
-  deps.handle('read-aloud:load', async (e, id: unknown, voice: unknown) => {
-    const eid = engineId(id);
-    if (current?.id === eid && (!current.started || current.host.running)) return current.ready;
-    const crashed = current?.id === eid;
-    // One engine holds memory at a time.
-    await stopCurrent();
-    if (crashed) {
-      crashes.set(eid, [...(crashes.get(eid) ?? []), Date.now()]);
-      await backoff(eid);
-    }
-    const made = await makeHost(eid);
-    const { host } = made;
-    const v = typeof voice === 'string' && voice.length <= 200 ? voice : undefined;
-    const ready = (async () => {
-      const r = await host.start();
-      await host.load(made.modelDir, v);
-      return r;
-    })();
-    const entry: Current = { id: eid, host, ready, started: false, dispose: made.dispose };
-    void ready.then(() => { entry.started = true; }, () => {});
-    current = entry;
-    // Closing the window that reads releases the engine, so no helper outlives its reader.
-    e.sender.once('destroyed', () => {
-      if (current === entry) void stopCurrent();
+  /** Windows whose closing releases the engine; one listener per window, however often engines switch. */
+  const watched = new Set<number>();
+  const watch = (sender: WebContents) => {
+    if (watched.has(sender.id)) return;
+    watched.add(sender.id);
+    const id = sender.id;
+    sender.once('destroyed', () => {
+      watched.delete(id);
+      if (current?.sender === id) void serial(stopCurrent);
     });
+  };
+
+  deps.handle('read-aloud:load', async (e, id: unknown, voice: unknown): Promise<LoadResult> => {
+    const eid = engineId(id);
+    const gen = ++loadGen;
+    watch(e.sender);
+    const entry = await serial(async (): Promise<Current | null> => {
+      // A later load arrived while this one waited: it decides what runs, and this engine never starts.
+      if (gen !== loadGen) return null;
+      if (current?.id === eid && (!current.started || current.host.running)) {
+        current.sender = e.sender.id;
+        return current;
+      }
+      const crashed = current?.id === eid;
+      // One engine holds memory at a time.
+      await stopCurrent();
+      if (crashed) {
+        crashes.set(eid, [...(crashes.get(eid) ?? []), Date.now()]);
+        await backoff(eid);
+      }
+      if (gen !== loadGen) return null;
+      const made = await makeHost(eid);
+      if (gen !== loadGen) {
+        made.dispose?.();
+        return null;
+      }
+      const { host } = made;
+      const v = typeof voice === 'string' && voice.length <= 200 ? voice : undefined;
+      const ready = (async () => {
+        const r = await host.start();
+        await host.load(made.modelDir, v);
+        return r;
+      })();
+      const next: Current = { id: eid, host, ready, started: false, dispose: made.dispose, sender: e.sender.id };
+      void ready.then(() => { next.started = true; }, () => {});
+      current = next;
+      return next;
+    });
+    if (!entry) return SUPERSEDED;
     try {
-      return await ready;
+      const r = await entry.ready;
+      return current === entry ? r : SUPERSEDED;
     } catch (err) {
-      if (current === entry) await stopCurrent();
+      // The user moved to another engine while this one loaded: its helper was stopped on purpose.
+      if (current !== entry) return SUPERSEDED;
+      await serial(async () => {
+        if (current === entry) await stopCurrent();
+      });
       throw err;
     }
   });
 
-  deps.handle('read-aloud:unload', () => stopCurrent());
+  deps.handle('read-aloud:unload', (_e, id: unknown) => serial(async () => {
+    // A release of an engine the user already left must not stop the one that replaced it.
+    if (typeof id === 'string' && current && current.id !== id) return;
+    await stopCurrent();
+  }));
 
   deps.handle('read-aloud:synthesize', (e, rid: unknown, id: unknown, body: unknown, voice: unknown, context: unknown, attempt: unknown) => {
     const requestId = text(rid, 'request id', 100);
@@ -268,6 +319,6 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
             { label: 'Read Section Aloud', click: run('read-aloud:read-section-here') },
           ];
     },
-    dispose: stopCurrent,
+    dispose: stopAll,
   };
 }
