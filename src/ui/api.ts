@@ -12,6 +12,12 @@ export interface ViewState {
 }
 
 /** One tab. */
+/** Back and forward steps inside a view, such as jumps between places in one document. */
+export interface ViewHistory {
+  canGo(dir: -1 | 1): boolean;
+  go(dir: -1 | 1): void;
+}
+
 export interface Leaf {
   readonly id: string;
   readonly viewState: Accessor<ViewState>;
@@ -23,10 +29,16 @@ export interface Leaf {
   setPinned(pinned: boolean): void;
   /** True when this is the focused tab of the focused tab group. */
   readonly active: Accessor<boolean>;
+  /** Back and forward take the view's own steps first, when it has set a history, then the tab's. */
   canGoBack(): boolean;
   canGoForward(): boolean;
   goBack(): void;
   goForward(): void;
+  /**
+   * Gives the mounted view the first back and forward steps. Returns a function that removes it;
+   * the view calls it when it unmounts.
+   */
+  setViewHistory(h: ViewHistory): () => void;
   close(): void;
   /** Set by Markdown views while mounted in an editing mode. */
   editor: EditorHandle | null;

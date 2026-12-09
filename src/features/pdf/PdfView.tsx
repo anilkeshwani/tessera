@@ -49,17 +49,8 @@ export function PdfView(props: ViewProps & { app: App }) {
   });
 
   // The app's back and forward (buttons, keys and commands) step through jumps inside the PDF
-  // first, then fall through to the tab's file history.
-  const leaf = props.leaf as typeof props.leaf & { canGoBack(): boolean; canGoForward(): boolean; goBack(): void; goForward(): void };
-  const own = { canGoBack: leaf.canGoBack, canGoForward: leaf.canGoForward, goBack: leaf.goBack, goForward: leaf.goForward };
-  leaf.canGoBack = () => ctl.canJump(-1) || own.canGoBack.call(leaf);
-  leaf.canGoForward = () => ctl.canJump(1) || own.canGoForward.call(leaf);
-  leaf.goBack = () => (ctl.canJump(-1) ? ctl.jump(-1) : own.goBack.call(leaf));
-  leaf.goForward = () => (ctl.canJump(1) ? ctl.jump(1) : own.goForward.call(leaf));
-  onCleanup(() => {
-    // Removes the instance overrides so the prototype's methods show through again.
-    for (const k of Object.keys(own) as (keyof typeof own)[]) delete (leaf as Partial<typeof own>)[k];
-  });
+  // first, then through the tab's file history.
+  onCleanup(props.leaf.setViewHistory({ canGo: (dir) => ctl.canJump(dir), go: (dir) => ctl.jump(dir) }));
 
   onMount(async () => {
     try {

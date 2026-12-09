@@ -6,7 +6,7 @@ import { basename, extname, joinPath, isInside, stem } from '@/core/path';
 import { parseLinktext } from '@/core/links';
 import { orderedRibbonItems } from '../shell/ribbonModel';
 import type {
-  HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewState, Workspace,
+  HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewHistory, ViewState, Workspace,
 } from '../api';
 import {
   addTab, allTabs, findGroup, goBackHistory, goForwardHistory, group, groupOfTab, groups, moveTab, newId, parseLayout,
@@ -58,6 +58,8 @@ export class LeafImpl implements Leaf {
   private setEditorSig: (e: EditorHandle | null) => void;
   readonly peekFile: Accessor<string | null>;
   private setPeekSig: (p: string | null) => void;
+  private viewHistory: Accessor<ViewHistory | null>;
+  private setViewHistorySig: (h: ViewHistory | null) => void;
 
   constructor(private ws: WorkspaceImpl, readonly id: string, state: ViewState, pinned = false) {
     [this.viewState, this.setVS] = createSignal(state, { equals: false });
@@ -66,6 +68,14 @@ export class LeafImpl implements Leaf {
     [this.viewKey, this.setViewKey] = createSignal(0);
     [this.editorSig, this.setEditorSig] = createSignal<EditorHandle | null>(null, { equals: false });
     [this.peekFile, this.setPeekSig] = createSignal<string | null>(null);
+    [this.viewHistory, this.setViewHistorySig] = createSignal<ViewHistory | null>(null);
+  }
+
+  setViewHistory(h: ViewHistory): () => void {
+    this.setViewHistorySig(h);
+    return () => {
+      if (this.viewHistory() === h) this.setViewHistorySig(null);
+    };
   }
 
   setPeekFile(path: string | null): void {
@@ -115,10 +125,10 @@ export class LeafImpl implements Leaf {
   }
 
   canGoBack(): boolean {
-    return this.history().back.length > 0;
+    return !!this.viewHistory()?.canGo(-1) || this.history().back.length > 0;
   }
   canGoForward(): boolean {
-    return this.history().forward.length > 0;
+    return !!this.viewHistory()?.canGo(1) || this.history().forward.length > 0;
   }
 
   private travel(r: { history: TabHistory; state: ViewState } | null): void {
@@ -139,9 +149,13 @@ export class LeafImpl implements Leaf {
   }
 
   goBack(): void {
+    const v = this.viewHistory();
+    if (v?.canGo(-1)) return v.go(-1);
     this.travel(goBackHistory(this.history(), this.viewState()));
   }
   goForward(): void {
+    const v = this.viewHistory();
+    if (v?.canGo(1)) return v.go(1);
     this.travel(goForwardHistory(this.history(), this.viewState()));
   }
   close(): void {

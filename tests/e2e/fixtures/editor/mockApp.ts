@@ -183,6 +183,7 @@ export async function createMockApp(initial: Record<string, string>) {
       canGoForward: () => false,
       goBack() {},
       goForward() {},
+      setViewHistory: () => () => {},
       close() {
         (window as unknown as { closed_: boolean }).closed_ = true;
       },

@@ -94,6 +94,7 @@ async function main() {
     canGoForward: () => false,
     goBack: () => {},
     goForward: () => {},
+    setViewHistory: () => () => {},
     close: () => {},
     editor: null,
     peekFile: () => null,
