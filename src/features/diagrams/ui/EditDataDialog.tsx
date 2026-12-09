@@ -24,7 +24,7 @@ function EditDataForm(props: { session: DiagramSession; data: CellData; close: (
 
   const nameError = (name: string, own?: ReturnType<typeof propertyRow>) => {
     if (!isPropertyName(name)) return 'Enter a valid XML property name.';
-    if (rows().some((row) => row !== own && row.key() === name)) return 'This property name is already in use.';
+    if (rows().some((row) => row !== own && row.key() === name) || data.kept.includes(name)) return 'This property name is already in use.';
     return '';
   };
   const addProperty = () => {
@@ -108,6 +108,10 @@ function EditDataForm(props: { session: DiagramSession; data: CellData; close: (
           </tr>
         </tbody>
       </table>
+
+      <Show when={data.kept.length}>
+        <p class="dg-data-label dg-data-kept">Kept as they are: {data.kept.join(', ')}</p>
+      </Show>
 
       <div class="dg-data-field" role="group" aria-label="Tags">
         <span>Tags</span>

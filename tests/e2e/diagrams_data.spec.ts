@@ -128,4 +128,33 @@ test.describe('diagram data', () => {
     expect(result.xml).not.toContain('owner=');
     expect(result.xml).toContain('x="40"');
   });
+
+  test('Edit data keeps properties it cannot show through a save', async ({ app: page }) => {
+    // A name over 100 characters and a namespaced name are valid XML that the dialog cannot edit.
+    const long = 'p' + 'x'.repeat(100);
+    await seed(page, { 'Kept.drawio': `<mxfile><diagram id="kept" name="Page 1"><mxGraphModel><root>
+  <mxCell id="0"/><mxCell id="1" parent="0"/>
+  <object id="k" label="Kept" owner="Ops" ${long}="long" xmlns:ext="urn:example" ext:code="7"><mxCell style="html=1;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell></object>
+</root></mxGraphModel></diagram></mxfile>` });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Kept.drawio'));
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<DiagramStage>('.dg-stage')].some((s) => s.dgSession.path === 'Kept.drawio' && s.dgSession.loaded())), { timeout: 30_000 }).toBe(true);
+    await page.evaluate(async () => {
+      const stage = [...document.querySelectorAll<DiagramStage>('.dg-stage')].find((s) => s.dgSession.path === 'Kept.drawio')!;
+      await stage.dgSession.engine.call('reveal', 'k', undefined, { select: true, flash: false });
+      await window.__tessera!.commands.execute('diagrams:edit-data');
+    });
+    const dialog = page.locator('.dg-data-dialog');
+    await expect(dialog.getByRole('textbox', { name: 'Property name', exact: true })).toHaveCount(1);
+    await expect(dialog.getByRole('textbox', { name: 'Property value' })).toHaveValue('Ops');
+    await dialog.getByRole('textbox', { name: 'Property value' }).fill('Platform');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toHaveCount(0);
+    const attributes = () => page.evaluate(async () => {
+      const doc = new DOMParser().parseFromString(await window.__tessera!.vault.read('Kept.drawio'), 'application/xml');
+      return Object.fromEntries(Array.from(doc.querySelector('[id="k"]')?.attributes ?? []).map((attr) => [attr.name, attr.value]));
+    });
+    await expect.poll(attributes, { timeout: 10_000 }).toEqual({
+      id: 'k', label: 'Kept', owner: 'Platform', [long]: 'long', 'xmlns:ext': 'urn:example', 'ext:code': '7',
+    });
+  });
 });

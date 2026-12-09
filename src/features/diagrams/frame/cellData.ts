@@ -27,6 +27,9 @@ function xmlValue(cell: any): Element | null {
   return value?.nodeType === Node.ELEMENT_NODE ? value : null;
 }
 
+const custom = (value: Element | null) => Array.from(value?.attributes ?? []).filter((attr) => !BUILT_IN.has(attr.name));
+const editable = (attr: Attr) => isPropertyName(attr.name) && isXmlText(attr.value);
+
 function checkedTags(input: unknown): string[] {
   if (!Array.isArray(input)) throw new Error('Expected a list of tags.');
   const tags = new Set<string>();
@@ -49,8 +52,8 @@ export const cellDataApi: CellDataApi = {
       id: String(cell.id),
       label: plainCellLabel(cell),
       html: graph.isHtmlLabel(cell),
-      attributes: Array.from(value?.attributes ?? []).filter((attr) => !BUILT_IN.has(attr.name))
-        .map(({ name, value }) => ({ name, value })),
+      attributes: custom(value).filter(editable).map(({ name, value }) => ({ name, value })),
+      kept: custom(value).filter((attr) => !editable(attr)).map((attr) => attr.name),
       tags: (String(graph.getTagsForCell(cell) ?? '').match(/\S+/g) ?? []),
       tooltip: value?.getAttribute('tooltip') ?? '',
       placeholders: value?.getAttribute('placeholders') === '1',
@@ -81,8 +84,9 @@ export const cellDataApi: CellDataApi = {
     const value = original ? original.cloneNode(true) as Element
       : document.implementation.createDocument(null, null).createElement('object');
     if (!original) value.setAttribute('label', String(graph.model.getValue(cell) ?? ''));
-    for (const attr of Array.from(value.attributes)) {
-      if (!BUILT_IN.has(attr.name) && !attributes.has(attr.name)) value.removeAttribute(attr.name);
+    // Properties the dialog cannot show were never offered for editing, so they stay as they are.
+    for (const attr of custom(value)) {
+      if (editable(attr) && !attributes.has(attr.name)) value.removeAttribute(attr.name);
     }
     for (const [name, text] of attributes) value.setAttribute(name, text);
     for (const [name, text] of [

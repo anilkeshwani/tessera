@@ -87,6 +87,8 @@ export interface CellData {
   html: boolean;
   /** Custom properties of the cell's wrapper element, without label, tooltip, tags, link and placeholders. */
   attributes: { name: string; value: string }[];
+  /** Names of custom properties the dialog cannot edit (not a plain XML name, or an oversized value); a save keeps them. */
+  kept: string[];
   tags: string[];
   tooltip: string;
   placeholders: boolean;
