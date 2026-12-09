@@ -167,7 +167,7 @@ export class PcmSession implements Session {
     this.units = opts.units;
     this.end = opts.end;
     this.rate = opts.rate;
-    this.matcher = new LoudnessMatcher(engineLoudness.get(engine.info.id) ?? null);
+    this.matcher = new LoudnessMatcher(engineLoudness.get(engine.info.id) ?? engine.info.loudness ?? null);
     out.setVolume(opts.volume);
   }
 

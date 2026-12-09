@@ -38,6 +38,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 44100,
     realTimeFactor: 2,
+    loudness: -23,
   },
   {
     ...base,
@@ -59,14 +60,15 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 1.1,
+    loudness: -21.5,
   },
   {
     ...base,
     id: 'lab-voxtral',
     name: 'Voxtral TTS 4B',
     maker: 'Mistral AI',
-    description: 'Starts fast with preset voices. Sometimes adds a stray syllable after a sentence end, which the player trims when it can tell.',
-    speed: '2x real time, first audio about 0.5 s',
+    description: 'Starts fast with preset voices. About 1 sentence in 100 ends with a few seconds of invented speech, which the player cannot detect. Can fall behind above 1.25x.',
+    speed: '1.5x to 2x real time, first audio about 0.5 s',
     voices: [
       en('neutral_female', 'Neutral (woman)', 'recommended'),
       en('neutral_male', 'Neutral (man)'),
@@ -82,15 +84,16 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     trialOnly: true,
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
-    realTimeFactor: 2,
+    realTimeFactor: 1.5,
+    loudness: -34,
   },
   {
     ...base,
     id: 'lab-qwen3',
     name: 'Qwen3 TTS 1.7B CustomVoice',
     maker: 'Alibaba Cloud (Qwen)',
-    description: 'Expressive and quick to start. In the lab about 2% of sentences came out as laughter or babble; the player retries those and skips them with a chime if they fail again.',
-    speed: '1.8x real time, first audio about 0.5 s',
+    description: 'Expressive and quick to start. About 2 sentences in 100 come out as laughter or babble; the player retries those that run long, but not those of normal length. Can fall behind above 1x.',
+    speed: '1.2x to 1.8x real time, first audio about 0.5 s',
     voices: [
       en('Ryan', 'Ryan', 'recommended'),
       en('Aiden', 'Aiden'),
@@ -98,7 +101,8 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     license: { id: 'Apache-2.0', summary: 'Apache-2.0, per model card. The repository has no license file.', url: 'https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice' },
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
-    realTimeFactor: 1.8,
+    realTimeFactor: 1.2,
+    loudness: -23,
   },
   {
     ...base,
@@ -117,6 +121,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 15,
+    loudness: -23,
   },
   {
     ...base,
@@ -135,5 +140,6 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
     chunking: { kind: 'sentence' },
     sampleRate: 24000,
     realTimeFactor: 16,
+    loudness: -26,
   },
 ];

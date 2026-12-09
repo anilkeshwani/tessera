@@ -414,6 +414,33 @@ describe('PCM session', () => {
     s.stop();
   });
 
+  test('plays the first streamed sentence of a quiet engine at its catalog loudness', async () => {
+    const units = [unit(0, 0, 'The engine is still producing this sentence.')];
+    const out = new FakeOut();
+    const sr = TEST_SAMPLE_RATE;
+    const raw = new Float32Array(sr);
+    for (let i = 0; i < sr; i++) raw[i] = 0.05 * Math.sin(2 * Math.PI * 400 * i / sr);
+    const base = createTestEngine();
+    const engine: PcmEngine = {
+      ...base,
+      info: { ...base.info, id: 'quiet-engine', loudness: -30 },
+      async *synthesize() {
+        yield { type: 'audio', samples: raw.subarray(0, 0.5 * sr), sampleRate: sr };
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        yield { type: 'audio', samples: raw.subarray(0.5 * sr), sampleRate: sr };
+      },
+    };
+    const s = new PcmSession(engine, out, { units, end: 1, voice: 'tone-a', rate: 1, volume: 1, speechOf, events: recorder().events });
+    s.start(0);
+    await flush();
+    await advance(out, 0.1);
+    expect(out.played.length).toBeGreaterThan(0);
+    const peak = out.played[0].samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    // -30 LUFS to the -18 target is 12 dB, about 4 times.
+    expect(peak / 0.05).toBeCloseTo(10 ** (12 / 20), 1);
+    s.stop();
+  });
+
   test.each([1, 4])('restarts after helper crashes and stops after four failures (%d failures)', async (failures) => {
     const message = 'Voice engine stopped; restarting';
     const { units } = layout(['Ready.']);
