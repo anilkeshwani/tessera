@@ -81,7 +81,7 @@ Every chunk of every `pcm` engine goes through the same steps (`player/polish.ts
 | Step | Rule |
 | --- | --- |
 | Edges | Leading and trailing silence is cut to 20 ms before and 50 ms after the speech (frames within 40 dB of the chunk's loudest 10 ms frame and above -60 dBFS), with 5 ms fades. Engines left 10 to 650 ms of silence at sentence edges in the lab. |
-| Pauses | The pause a listener hears after a chunk is 500 ms plus the unit's own pause (350 ms after a paragraph, 250 ms after a list item, 600 ms after a heading, 700 ms at a horizontal rule), divided by the speed. The player measures each chunk's quiet lead and tail (frames more than 30 dB below its speech level, the 90th percentile 10 ms frame) and inserts only the rest as silence, so every engine's pauses sound the same length. Before this, listeners heard 0.23 to 0.41 s between sentences depending on the engine, while the engines paused 0.35 to 0.98 s inside multi-sentence chunks. |
+| Pauses | The pause a listener hears after a chunk is 500 ms plus the unit's own pause (350 ms after a paragraph, 250 ms after a list item, 600 ms after a heading, 700 ms at a horizontal rule), divided by the speed. The player measures each chunk's quiet lead and tail (frames more than 30 dB below its speech level, the 90th percentile 10 ms frame) and inserts only the rest as silence, so every engine's pauses sound the same length. Without this compensation, listeners heard 0.23 to 0.41 s between sentences depending on the engine, while the engines paused 0.35 to 0.98 s inside multi-sentence chunks; with it, the lab's Qwen3, Voxtral and Breeze renders measure 0.49 to 0.50 s between sentences and 0.84 to 0.86 s between paragraphs, also when sound is defined as within 35 dB of the loudest frame. |
 | Trailing fragment | A burst of at most 0.45 s that follows at least 0.3 s of silence and is 10 dB or more below the speech before it is cut. Some models add a stray syllable after a sentence end. A real last word is louder or closer, so it stays. |
 | Loudness | One gain per reading brings the running K-weighted, gated loudness (ITU-R BS.1770, as pyloudnorm computes it) to -18 LUFS. One running gain keeps the natural level differences between sentences that a per-chunk gain would flatten. A reading starts from the engine's loudness in the previous reading, or from the catalog's typical level for the engine (`loudness`, measured in the lab: Voxtral speaks at about -34 LUFS, the others at -21.5 to -26), so a first sentence played while it is still being synthesized is already at the matched level. A limiter keeps peaks under 0.95 by lowering the gain for a few milliseconds around each one (5 ms attack, 80 ms release); Voxtral's chunks peak 19 to 24 dB above their level, and capping the whole chunk's gain instead left some of its sentences 8 to 10 dB quieter than the rest. |
 | Time limit | One attempt may take 8 s plus three times the chunk's speech time at 15 characters per second (more for an engine slower than real time), and at most 12 s (half the limit for long chunks) between audio blocks. No normal chunk of the 1,084 rendered in the lab at load averages up to 18 came near it. A chunk that runs out of time is replaced by the chime without a retry, the player shows "Skipped a sentence" for 4 s, and a helper engine is restarted, because its single synthesis thread may still be stuck in the model. In the lab, a stalled Qwen3 spent 200 to 1,000 s on single sentences of normal length. |
@@ -256,6 +256,10 @@ The main process starts it as `<lab>/env/<env>/bin/python -u <helper>/tessera_vo
 
 The command "Read aloud: toggle developer options" shows a "Chunks" choice per lab engine in settings: one sentence per call, up to two sentences (at most 320 characters), or a paragraph (at most 600 characters, 400 for Ming). Multi-sentence choices still send the first sentence of a reading alone, so the first audio comes as quickly as with sentences. A rating records the choice in effect.
 
+### Recognition check
+
+With developer options on, settings offer a "Recognition check" for voice lab engines, off by default. Before a chunk plays, the lab's Whisper (`models/whisper-medium.en-mlx`, run from `env/mlx` in its own sandboxed helper started on first use) transcribes it, and `player/recognitionCheck.ts` compares the words with the text: laughter, four or more extra words (and 30% more), fewer than half the words or mostly unrelated words make the take suspect, and a suspect take is synthesized once more. A second suspect take plays anyway. The first chunk of a reading streams while it is synthesized, so it is not checked. The thresholds leave room for numbers heard as words and for Whisper's own errors. The cost is measured in the lab (`runs/fixes_2026-12-09/whisper_check.jsonl`).
+
 ### Listening samples
 
 `scripts/voice_lab_samples.ts` renders passages through the same `HelperHost`, sandbox, text preparation and cleanup as the player and writes the joined audio as WAV files, with per-chunk timing and guard results in the lab's analysis format. It runs on the host with Node, without Electron:
@@ -319,11 +323,12 @@ The entry chunk holds only the feature's id, name and description, a `background
 
 ## Not verified
 
-- How the voice lab engines sound, and whether the cleanup sounds natural: the trailing-fragment cut, the 220 ms sentence gap and the loudness match were checked by measurement and speech recognition only.
+- How the voice lab engines sound, and whether the cleanup sounds natural: the trailing-fragment cut, the 500 ms sentence pause and the loudness match were checked by measurement and speech recognition only.
 - Passing the previous sentence as context: no engine in mlx-audio 0.6.10 takes text context (their `generate` functions accept no such argument), so `usesContext` stays false for all six.
 
 - How any voice sounds, including the stretch quality at 1.25x to 2x. Tests check sample counts, pitch by zero crossings and continuity, never sound.
-- Whether macOS shows Now Playing and routes the media keys for Web Audio output through the silent media element, and for the system voices at all.
+- Whether macOS shows Now Playing and routes the media keys for Web Audio output through the silent media element, and for the system voices at all. A unit test checks the handlers, the play state and the metadata the controller gives the Media Session API; what macOS does with them needs a person at a Mac.
+- How the native context menu entries look: the screenshot spec runs in the browser build, which has no native menu.
 - Pause and rate behavior of `speechSynthesis` with Premium voices on macOS; the player restarts the sentence and does not call `pause()`.
 
 ## Not built
