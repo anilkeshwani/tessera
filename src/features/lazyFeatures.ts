@@ -12,7 +12,7 @@ import '@/styles/workflow.css';
  * in step. Do not import a feature module statically here.
  */
 
-const reveal = (id: string, name: string, icon: string, pane: string): CommandSpec => ({ id, name, icon, run: (app) => app.workspace.revealPane(pane) });
+const reveal = (id: string, icon: string, pane: string): CommandSpec => ({ id, icon, run: (app) => app.workspace.revealPane(pane) });
 const hasFile = (app: App) => !!app.workspace.activeFile();
 const hasEditor = (app: App) => !!app.workspace.activeEditor();
 const hasMarkdownFile = (app: App) => {
@@ -25,7 +25,7 @@ export const homeLazyFeature = lazyFeature(
   { id: 'home', name: 'Home', core: true },
   () => import('./home').then((m) => m.homeFeature),
   {
-    commands: [{ id: 'home:open', name: 'Open home', icon: 'house', run: (app) => { app.workspace.openView('home'); } }],
+    commands: [{ id: 'home:open', icon: 'house', run: (app) => { app.workspace.openView('home'); } }],
     views: [{ type: 'home', icon: 'house', title: () => 'Home', afterPaint: true }],
     ribbon: [{ id: 'home', title: 'Open home', icon: 'house' }],
   },
@@ -35,7 +35,7 @@ export const attachmentsLazyFeature = lazyFeature(
   { id: 'attachments', name: 'Attachments' },
   () => import('./attachments').then((m) => m.attachmentsFeature),
   {
-    commands: [{ id: 'attachments:find-unused', name: 'Attachments: find unused attachments', icon: 'paperclip' }],
+    commands: [{ id: 'attachments:find-unused', icon: 'paperclip' }],
     views: [{ type: 'attachments', icon: 'paperclip', title: () => 'Attachments' }],
   },
 );
@@ -45,9 +45,9 @@ export const searchLazyFeature = lazyFeature(
   () => import('./panes/search').then((m) => m.searchFeature),
   {
     commands: [
-      { id: 'global-search:open', name: 'Search: search in all files', icon: 'search', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'f' }] },
-      { id: 'global-search:replace', name: 'Search: replace in all notes', icon: 'replace', hotkeys: [{ modifiers: ['Mod', 'Alt', 'Shift'], key: 'f' }] },
-      { id: 'global-search:undo-replace', name: 'Search: undo last replace', icon: 'undo-2', available: never, conditional: true },
+      { id: 'global-search:open', icon: 'search', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'f' }] },
+      { id: 'global-search:replace', icon: 'replace', hotkeys: [{ modifiers: ['Mod', 'Alt', 'Shift'], key: 'f' }] },
+      { id: 'global-search:undo-replace', icon: 'undo-2', available: never, conditional: true },
     ],
     panes: [{ id: 'search', title: 'Search', icon: 'search', side: 'left', order: 10 }],
     // The URI handler and tag links dispatch this event; replay it once the pane code has loaded.
@@ -89,13 +89,13 @@ export const bookmarksLazyFeature = lazyFeature(
   () => import('./panes/bookmarks').then((m) => m.bookmarksFeature),
   {
     commands: [
-      { id: 'bookmarks:bookmark-current-file', name: 'Bookmarks: bookmark current file', icon: 'bookmark-plus', available: hasFile },
-      { id: 'bookmarks:bookmark-current-search', name: 'Bookmarks: bookmark current search', icon: 'search', available: never },
-      { id: 'bookmarks:bookmark-heading', name: 'Bookmarks: bookmark heading under cursor', icon: 'heading', available: hasEditor },
-      { id: 'bookmarks:bookmark-block', name: 'Bookmarks: bookmark block under cursor', icon: 'hash', available: hasEditor },
-      { id: 'bookmarks:bookmark-all-tabs', name: 'Bookmarks: bookmark all tabs', icon: 'bookmark-plus', available: (app) => app.workspace.leaves().some((l) => !!l.viewState().file) },
-      { id: 'bookmarks:open', name: 'Bookmarks: open bookmark', icon: 'bookmark' },
-      reveal('bookmarks:show', 'Bookmarks: show bookmarks pane', 'bookmark', 'bookmarks'),
+      { id: 'bookmarks:bookmark-current-file', icon: 'bookmark-plus', available: hasFile },
+      { id: 'bookmarks:bookmark-current-search', icon: 'search', available: never },
+      { id: 'bookmarks:bookmark-heading', icon: 'heading', available: hasEditor },
+      { id: 'bookmarks:bookmark-block', icon: 'hash', available: hasEditor },
+      { id: 'bookmarks:bookmark-all-tabs', icon: 'bookmark-plus', available: (app) => app.workspace.leaves().some((l) => !!l.viewState().file) },
+      { id: 'bookmarks:open', icon: 'bookmark' },
+      reveal('bookmarks:show', 'bookmark', 'bookmarks'),
     ],
     panes: [{ id: 'bookmarks', title: 'Bookmarks', icon: 'bookmark', side: 'left', order: 20 }],
     // The "Bookmark" entry of the file menu needs the store, so the feature loads after startup.
@@ -108,7 +108,7 @@ export const backlinksLazyFeature = lazyFeature(
   { id: 'backlinks', name: 'Backlinks' },
   () => import('./panes/backlinks').then((m) => m.backlinksFeature),
   {
-    commands: [reveal('backlinks:open', 'Backlinks: show backlinks pane', 'link', 'backlinks')],
+    commands: [reveal('backlinks:open', 'link', 'backlinks')],
     panes: [{ id: 'backlinks', title: 'Backlinks', icon: 'link', side: 'right', order: 10 }],
     // The status bar count has to exist without a trigger.
     status: [{ id: 'backlinks:count', order: 40 }],
@@ -120,7 +120,7 @@ export const outgoingLazyFeature = lazyFeature(
   { id: 'outgoing-links', name: 'Outgoing links' },
   () => import('./panes/outgoing').then((m) => m.outgoingLinksFeature),
   {
-    commands: [reveal('outgoing-links:open', 'Outgoing links: show outgoing links pane', 'link-2', 'outgoing-links')],
+    commands: [reveal('outgoing-links:open', 'link-2', 'outgoing-links')],
     panes: [{ id: 'outgoing-links', title: 'Outgoing links', icon: 'link-2', side: 'right', order: 20 }],
   },
 );
@@ -130,10 +130,10 @@ export const tagsLazyFeature = lazyFeature(
   () => import('./panes/tags').then((m) => m.tagsFeature),
   {
     commands: [
-      reveal('tags-view:open', 'Tags view: show tags', 'tags', 'tags'),
-      { id: 'tags-view:rename-tag', name: 'Tags: Rename tag...', icon: 'pencil' },
-      { id: 'tags-view:merge-tags', name: 'Tags: Merge tags...', icon: 'tags' },
-      { id: 'tags-view:delete-tag', name: 'Tags: Delete tag...', icon: 'trash-2' },
+      reveal('tags-view:open', 'tags', 'tags'),
+      { id: 'tags-view:rename-tag', icon: 'pencil' },
+      { id: 'tags-view:merge-tags', icon: 'tags' },
+      { id: 'tags-view:delete-tag', icon: 'trash-2' },
     ],
     panes: [{ id: 'tags', title: 'Tags', icon: 'tags', side: 'left', order: 30 }],
   },
@@ -143,7 +143,7 @@ export const outlineLazyFeature = lazyFeature(
   { id: 'outline', name: 'Outline' },
   () => import('./panes/outline').then((m) => m.outlineFeature),
   {
-    commands: [reveal('outline:open', 'Outline: show outline', 'document-outline', 'outline')],
+    commands: [reveal('outline:open', 'document-outline', 'outline')],
     panes: [{ id: 'outline', title: 'Outline', icon: 'document-outline', side: 'right', order: 40 }],
   },
 );
@@ -153,9 +153,9 @@ export const tasksLazyFeature = lazyFeature(
   () => import('./panes/tasks').then((m) => m.tasksFeature),
   {
     commands: [
-      reveal('tasks:open', 'Tasks: open pane', 'list-checks', 'tasks'),
-      { id: 'tasks:set-due', name: 'Tasks: set due date on current line', icon: 'calendar' },
-      { id: 'tasks:toggle-done', name: 'Tasks: toggle done', icon: 'check' },
+      reveal('tasks:open', 'list-checks', 'tasks'),
+      { id: 'tasks:set-due', icon: 'calendar' },
+      { id: 'tasks:toggle-done', icon: 'check' },
     ],
     panes: [{ id: 'tasks', title: 'Tasks', icon: 'list-checks', side: 'right', order: 35 }],
   },
@@ -166,8 +166,8 @@ export const propertiesLazyFeature = lazyFeature(
   () => import('./panes/properties').then((m) => m.propertiesFeature),
   {
     commands: [
-      reveal('properties:open', 'Properties view: show file properties', 'file-properties', 'file-properties'),
-      reveal('properties:open-vault', 'Properties view: show all properties', 'properties', 'all-properties'),
+      reveal('properties:open', 'file-properties', 'file-properties'),
+      reveal('properties:open-vault', 'properties', 'all-properties'),
     ],
     panes: [
       { id: 'file-properties', title: 'File properties', icon: 'file-properties', side: 'right', order: 50 },
@@ -180,7 +180,7 @@ export const footnotesLazyFeature = lazyFeature(
   { id: 'footnotes-view', name: 'Footnotes view' },
   () => import('./panes/footnotes').then((m) => m.footnotesFeature),
   {
-    commands: [reveal('footnotes:open', 'Footnotes view: show footnotes', 'text-quote', 'footnotes')],
+    commands: [reveal('footnotes:open', 'text-quote', 'footnotes')],
     panes: [{ id: 'footnotes', title: 'Footnotes', icon: 'text-quote', side: 'right', order: 70 }],
   },
 );
@@ -190,8 +190,8 @@ export const basesLazyFeature = lazyFeature(
   () => import('./bases').then((m) => m.basesLazyImpl),
   {
     commands: [
-      { id: 'bases:new', name: 'Databases: Create new database', icon: 'table-2' },
-      { id: 'bases:insert', name: 'Databases: Insert database into note', icon: 'table-2', available: hasEditor },
+      { id: 'bases:new', icon: 'table-2' },
+      { id: 'bases:insert', icon: 'table-2', available: hasEditor },
     ],
     views: [{ type: 'base', extensions: ['base'], icon: 'table-2' }],
     // The block processor is a few lines; the database engine loads when the first block renders.
@@ -214,13 +214,13 @@ export const graphLazyFeature = lazyFeature(
   () => import('./graph/feature').then((m) => m.graphFeature),
   {
     commands: [
-      { id: 'graph:open', name: 'Graph view: Open graph view', icon: 'waypoints', run: (app) => void app.workspace.openView('graph') },
-      { id: 'graph:show-settings', name: 'Graph view: Show graph settings', icon: 'sliders-horizontal', run: (app) => app.workspace.revealPane('graph-settings') },
-      { id: 'graph:open-local', name: 'Graph view: Open local graph', icon: 'local-graph', available: hasFile },
-      { id: 'graph:preset-apply', name: 'Graph: apply preset...' },
-      { id: 'graph:preset-save', name: 'Graph: save current settings as preset' },
-      { id: 'graph:preset-next', name: 'Graph: next preset' },
-      { id: 'graph:preset-previous', name: 'Graph: previous preset' },
+      { id: 'graph:open', icon: 'waypoints', run: (app) => void app.workspace.openView('graph') },
+      { id: 'graph:show-settings', icon: 'sliders-horizontal', run: (app) => app.workspace.revealPane('graph-settings') },
+      { id: 'graph:open-local', icon: 'local-graph', available: hasFile },
+      { id: 'graph:preset-apply' },
+      { id: 'graph:preset-save' },
+      { id: 'graph:preset-next' },
+      { id: 'graph:preset-previous' },
     ],
     views: [
       { type: 'graph', icon: 'waypoints', title: () => 'Graph view' },
@@ -245,20 +245,20 @@ export const canvasLazyFeature = lazyFeature(
   () => import('./canvas').then((m) => m.canvasFeature),
   {
     commands: [
-      { id: 'canvas:new', name: 'Create new canvas', icon: 'layout-dashboard' },
+      { id: 'canvas:new', icon: 'layout-dashboard' },
       // A canvas tab loads the feature, so before it loads no canvas is active.
-      { id: 'canvas:convert-to-file', name: 'Convert card to file', icon: 'file-plus', available: never },
-      { id: 'canvas:zoom-to-fit', name: 'Zoom canvas to fit', icon: 'maximize-2', available: never },
-      { id: 'canvas:undo', name: 'Undo canvas change', icon: 'undo-2', available: never },
-      { id: 'canvas:redo', name: 'Redo canvas change', icon: 'redo-2', available: never },
-      { id: 'canvas:select-all', name: 'Select all canvas cards', icon: 'box-select', available: never },
-      { id: 'canvas:duplicate', name: 'Duplicate canvas selection', icon: 'copy', available: never },
-      { id: 'canvas:group', name: 'Group canvas selection', icon: 'group', available: never },
-      { id: 'canvas:delete', name: 'Delete canvas selection', icon: 'trash-2', available: never },
-      { id: 'canvas:clear-selection', name: 'Clear canvas selection', icon: 'x', available: never },
-      { id: 'canvas:zoom-to-selection', name: 'Zoom canvas to selection', icon: 'scan', available: never },
-      { id: 'canvas:zoom-in', name: 'Zoom canvas in', icon: 'zoom-in', available: never },
-      { id: 'canvas:zoom-out', name: 'Zoom canvas out', icon: 'zoom-out', available: never },
+      { id: 'canvas:convert-to-file', icon: 'file-plus', available: never },
+      { id: 'canvas:zoom-to-fit', icon: 'maximize-2', available: never },
+      { id: 'canvas:undo', icon: 'undo-2', available: never },
+      { id: 'canvas:redo', icon: 'redo-2', available: never },
+      { id: 'canvas:select-all', icon: 'box-select', available: never },
+      { id: 'canvas:duplicate', icon: 'copy', available: never },
+      { id: 'canvas:group', icon: 'group', available: never },
+      { id: 'canvas:delete', icon: 'trash-2', available: never },
+      { id: 'canvas:clear-selection', icon: 'x', available: never },
+      { id: 'canvas:zoom-to-selection', icon: 'scan', available: never },
+      { id: 'canvas:zoom-in', icon: 'zoom-in', available: never },
+      { id: 'canvas:zoom-out', icon: 'zoom-out', available: never },
     ],
     views: [{ type: 'canvas', extensions: ['canvas'], icon: 'layout-dashboard' }],
   },
@@ -269,12 +269,12 @@ const syncStub = lazyFeature(
   () => import('./sync').then((m) => m.syncFeature),
   {
     commands: [
-      { id: 'sync:now', name: 'Sync: Sync now', icon: 'refresh-cw' },
-      { id: 'sync:setup', name: 'Sync: Set up or edit connection', icon: 'refresh-cw' },
-      { id: 'sync:activity', name: 'Sync: Show activity', icon: 'activity', available: never },
-      { id: 'sync:file-history', name: 'Sync: Show history of the current note', icon: 'history', available: never },
+      { id: 'sync:now', icon: 'refresh-cw' },
+      { id: 'sync:setup', icon: 'refresh-cw' },
+      { id: 'sync:activity', icon: 'activity', available: never },
+      { id: 'sync:file-history', icon: 'history', available: never },
     ],
-    tabs: [{ id: 'sync', title: 'Sync', icon: 'refresh-cw', section: 'features', order: 5 }],
+    tabs: [{ id: 'sync', icon: 'refresh-cw', section: 'features', order: 5 }],
     status: [{ id: 'sync:status', order: 20 }],
     fileMenu: true,
     // The controller watches the vault and syncs in the background.
@@ -301,7 +301,7 @@ export const dailyLazyFeature = lazyFeature(
   {
     commands: periodCommands,
     panes: [{ id: 'calendar', title: 'Calendar', icon: 'calendar-days', side: 'right', order: 30 }],
-    tabs: [{ id: 'daily-notes', title: 'Periodic notes', icon: 'calendar', section: 'features', order: 10 }],
+    tabs: [{ id: 'daily-notes', icon: 'calendar', section: 'features', order: 10 }],
     background: (app) => !!app.settings.store.dailyNotes?.openOnStartup,
   },
 );
@@ -311,11 +311,11 @@ export const templatesLazyFeature = lazyFeature(
   () => import('./workflow/templates').then((m) => m.templatesFeature),
   {
     commands: [
-      { id: 'templates:insert', name: 'Templates: Insert template', icon: 'layout-template' },
-      { id: 'templates:insert-date', name: 'Templates: Insert current date', icon: 'calendar' },
-      { id: 'templates:insert-time', name: 'Templates: Insert current time', icon: 'clock' },
+      { id: 'templates:insert', icon: 'layout-template' },
+      { id: 'templates:insert-date', icon: 'calendar' },
+      { id: 'templates:insert-time', icon: 'clock' },
     ],
-    tabs: [{ id: 'templates', title: 'Templates', icon: 'layout-template', section: 'features', order: 20 }],
+    tabs: [{ id: 'templates', icon: 'layout-template', section: 'features', order: 20 }],
     eager: (app) => {
       let active = true;
       const off = app.vault.on('rename', (entry, oldPath) => {
@@ -332,8 +332,8 @@ export const uniqueNoteLazyFeature = lazyFeature(
   { id: 'unique-note', name: 'Unique note creator', defaultOn: false },
   () => import('./workflow/unique').then((m) => m.uniqueNoteFeature),
   {
-    commands: [{ id: 'unique-note:create', name: 'Unique note creator: Create new unique note', icon: 'file-plus' }],
-    tabs: [{ id: 'unique-note', title: 'Unique note creator', icon: 'file-plus', section: 'features', order: 30 }],
+    commands: [{ id: 'unique-note:create', icon: 'file-plus' }],
+    tabs: [{ id: 'unique-note', icon: 'file-plus', section: 'features', order: 30 }],
   },
 );
 
@@ -342,11 +342,11 @@ export const composerLazyFeature = lazyFeature(
   () => import('./workflow/composer').then((m) => m.noteComposerFeature),
   {
     commands: [
-      { id: 'note-composer:merge', name: 'Note composer: Merge current note into another file', icon: 'files' },
-      { id: 'note-composer:extract-selection', name: 'Note composer: Extract current selection', icon: 'scissors' },
-      { id: 'note-composer:extract-heading', name: 'Note composer: Extract current heading', icon: 'scissors' },
+      { id: 'note-composer:merge', icon: 'files' },
+      { id: 'note-composer:extract-selection', icon: 'scissors' },
+      { id: 'note-composer:extract-heading', icon: 'scissors' },
     ],
-    tabs: [{ id: 'note-composer', title: 'Note composer', icon: 'files', section: 'features', order: 40 }],
+    tabs: [{ id: 'note-composer', icon: 'files', section: 'features', order: 40 }],
   },
 );
 
@@ -354,7 +354,7 @@ export const randomNoteLazyFeature = lazyFeature(
   { id: 'random-note', name: 'Random note', defaultOn: true },
   () => import('./workflow/random').then((m) => m.randomNoteFeature),
   {
-    commands: [{ id: 'random-note:open', name: 'Random note: Open random note', icon: 'dices' }],
+    commands: [{ id: 'random-note:open', icon: 'dices' }],
   },
 );
 
@@ -362,8 +362,8 @@ export const recoveryLazyFeature = lazyFeature(
   { id: 'file-recovery', name: 'File recovery', defaultOn: true },
   () => import('./workflow/recovery').then((m) => m.fileRecoveryFeature),
   {
-    commands: [{ id: 'file-recovery:open', name: 'File recovery: Open snapshots', icon: 'history' }],
-    tabs: [{ id: 'file-recovery', title: 'File recovery', icon: 'history', section: 'features', order: 50 }],
+    commands: [{ id: 'file-recovery:open', icon: 'history' }],
+    tabs: [{ id: 'file-recovery', icon: 'history', section: 'features', order: 50 }],
     // Snapshots follow edits, so the feature has to watch the vault from the start.
     background: true,
   },
@@ -374,9 +374,9 @@ export const workspacesLazyFeature = lazyFeature(
   () => import('./workflow/workspaces').then((m) => m.workspacesFeature),
   {
     commands: [
-      { id: 'workspaces:save', name: 'Workspaces: Save workspace layout', icon: 'save' },
-      { id: 'workspaces:load', name: 'Workspaces: Load workspace layout', icon: 'layout-dashboard' },
-      { id: 'workspaces:manage', name: 'Workspaces: Manage workspace layouts', icon: 'layout-list' },
+      { id: 'workspaces:save', icon: 'save' },
+      { id: 'workspaces:load', icon: 'layout-dashboard' },
+      { id: 'workspaces:manage', icon: 'layout-list' },
     ],
   },
 );
@@ -384,7 +384,7 @@ export const workspacesLazyFeature = lazyFeature(
 export const slidesLazyFeature = lazyFeature(
   { id: 'slides', name: 'Slides', defaultOn: true },
   () => import('./workflow/slides').then((m) => m.slidesFeature),
-  { commands: [{ id: 'slides:start', name: 'Slides: Start presentation', icon: 'presentation' }] },
+  { commands: [{ id: 'slides:start', icon: 'presentation' }] },
 );
 
 export const audioLazyFeature = lazyFeature(
@@ -393,8 +393,8 @@ export const audioLazyFeature = lazyFeature(
   {
     commands: [
       // Nothing records before the feature loads.
-      { id: 'audio-recorder:start', name: 'Audio recorder: Start recording', icon: 'mic', conditional: true },
-      { id: 'audio-recorder:stop', name: 'Audio recorder: Stop recording', icon: 'square', available: never },
+      { id: 'audio-recorder:start', icon: 'mic', conditional: true },
+      { id: 'audio-recorder:stop', icon: 'square', available: never },
     ],
     status: [{ id: 'audio-recorder:status', order: 5 }],
   },
@@ -411,7 +411,7 @@ export const webViewerLazyFeature = lazyFeature(
   { id: 'web-viewer', name: 'Web viewer', defaultOn: false },
   () => import('./workflow/webviewer').then((m) => m.webViewerFeature),
   {
-    commands: [{ id: 'web-viewer:open', name: 'Web viewer: Open web page', icon: 'globe' }],
+    commands: [{ id: 'web-viewer:open', icon: 'globe' }],
     views: [{ type: 'webview', icon: 'globe', title: (s) => (isHttpUrl(s.state?.url) ? hostOf(s.state.url) : 'Web viewer') }],
   },
 );
@@ -421,17 +421,17 @@ export const importExportLazyFeature = lazyFeature(
   () => import('./workflow/importexport').then((m) => m.importExportFeature),
   {
     commands: [
-      { id: 'import:markdown-folder', name: 'Importer: Import a folder of Markdown files', icon: 'folder-input' },
-      { id: 'import:convert-links', name: 'Importer: Convert links between Markdown and wikilink styles', icon: 'replace' },
-      { id: 'import:convert-links-to-wikilinks', name: 'Importer: Convert Markdown links to wikilinks in this note', icon: 'replace', available: hasMarkdownFile },
-      { id: 'import:convert-links-to-markdown', name: 'Importer: Convert wikilinks to Markdown links in this note', icon: 'replace', available: hasMarkdownFile },
-      { id: 'import:convert-vault-links-to-wikilinks', name: 'Importer: Convert Markdown links to wikilinks in the whole vault', icon: 'replace' },
-      { id: 'import:convert-vault-links-to-markdown', name: 'Importer: Convert wikilinks to Markdown links in the whole vault', icon: 'replace' },
-      { id: 'export:vault-zip', name: 'Export: Download the vault as a ZIP file', icon: 'archive' },
-      { id: 'export:note-html', name: 'Export: Download this note as HTML', icon: 'file-code', available: hasMarkdownFile },
-      { id: 'export:note-html-toc', name: 'Export: Download this note as HTML with contents', icon: 'file-code', available: hasMarkdownFile },
-      { id: 'export:copy-rich-text', name: 'Copy as rich text', icon: 'clipboard-copy', available: hasMarkdownFile },
-      { id: 'export:copy-html-source', name: 'Copy as HTML source', icon: 'code', available: hasMarkdownFile },
+      { id: 'import:markdown-folder', icon: 'folder-input' },
+      { id: 'import:convert-links', icon: 'replace' },
+      { id: 'import:convert-links-to-wikilinks', icon: 'replace', available: hasMarkdownFile },
+      { id: 'import:convert-links-to-markdown', icon: 'replace', available: hasMarkdownFile },
+      { id: 'import:convert-vault-links-to-wikilinks', icon: 'replace' },
+      { id: 'import:convert-vault-links-to-markdown', icon: 'replace' },
+      { id: 'export:vault-zip', icon: 'archive' },
+      { id: 'export:note-html', icon: 'file-code', available: hasMarkdownFile },
+      { id: 'export:note-html-toc', icon: 'file-code', available: hasMarkdownFile },
+      { id: 'export:copy-rich-text', icon: 'clipboard-copy', available: hasMarkdownFile },
+      { id: 'export:copy-html-source', icon: 'code', available: hasMarkdownFile },
     ],
   },
 );
@@ -441,10 +441,10 @@ export const pluginsLazyFeature = lazyFeature(
   () => import('./customize/plugins').then((m) => m.pluginsFeature),
   {
     commands: [
-      { id: 'plugins:reload', name: 'Plugins: reload all plugins', icon: 'refresh-cw' },
-      { id: 'plugins:open-folder', name: 'Plugins: open plugins folder', icon: 'folder-open', available: canOpenFolder },
+      { id: 'plugins:reload', icon: 'refresh-cw' },
+      { id: 'plugins:open-folder', icon: 'folder-open', available: canOpenFolder },
     ],
-    tabs: [{ id: 'plugins', title: 'Plugins', icon: 'puzzle', order: 33, section: 'options' }],
+    tabs: [{ id: 'plugins', icon: 'puzzle', order: 33, section: 'options' }],
     // Enabled plugins start with the vault.
     background: true,
   },
@@ -454,8 +454,8 @@ export const obsidianImportLazyFeature = lazyFeature(
   { id: 'obsidian-import', name: 'Obsidian settings import', core: true },
   () => import('./customize/obsidianImport').then((m) => m.obsidianImportFeature),
   {
-    commands: [{ id: 'obsidian-import:run', name: 'Import settings from Obsidian', icon: 'import' }],
-    tabs: [{ id: 'obsidian-import', title: 'Import from Obsidian', icon: 'import', order: 34, section: 'options' }],
+    commands: [{ id: 'obsidian-import:run', icon: 'import' }],
+    tabs: [{ id: 'obsidian-import', icon: 'import', order: 34, section: 'options' }],
     // Offers the import shortly after the vault opens.
     background: true,
   },

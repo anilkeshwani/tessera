@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRoot } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { FEATURES } from '@/features';
-import { FEATURE_DESCRIPTIONS } from '@/features/featureDescriptions';
+import { COMMAND_NAMES, FEATURE_DESCRIPTIONS, TAB_TITLES } from '@/features/featureText';
+import { loadFeatureText } from '@/features/lazyFeature';
 import { hasIcon, iconMarkup, ICONS, loadIcons } from '@/ui/icons';
 
 // The startup icon set, before anything calls `loadIcons`.
@@ -106,6 +107,29 @@ const REAL: Record<string, () => Promise<Feature>> = {
 };
 
 describe('lazy feature stubs', () => {
+  // Stub command names and tab titles come from the deferred text table.
+  beforeAll(async () => {
+    await loadFeatureText();
+  });
+
+  test('the deferred text table has no entry that no stub uses', () => {
+    const commands = new Set<string>();
+    const tabs = new Set<string>();
+    for (const f of FEATURES) {
+      const r = createRoot((dispose) => {
+        try {
+          return record(f, { settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback } });
+        } finally {
+          dispose();
+        }
+      });
+      for (const c of r.commands) commands.add(c.id as string);
+      for (const t of r.tabs) tabs.add(t.id as string);
+    }
+    expect(Object.keys(COMMAND_NAMES).filter((id) => !commands.has(id))).toEqual([]);
+    expect(Object.keys(TAB_TITLES).filter((id) => !tabs.has(id))).toEqual([]);
+  });
+
   test('every lazy feature id appears once in FEATURES', () => {
     const ids = FEATURES.map((f) => f.id);
     expect(new Set(ids).size).toBe(ids.length);

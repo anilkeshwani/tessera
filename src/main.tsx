@@ -6,6 +6,7 @@ import { platform } from '@/platform/platform';
 import { registerServiceWorker } from '@/platform/pwa';
 import { createApp, disposeApp } from './bootstrap';
 import { applyPlatformClasses, applySystemTheme } from './ui/appearance';
+import { loadFeatureText } from './features/lazyFeature';
 import { loadIcons } from './ui/icons';
 import { UiImpl, UiLayer } from './ui/primitives/ui';
 import { Shell } from './ui/shell/Shell';
@@ -111,8 +112,11 @@ function Root() {
 
 render(() => <Root />, document.getElementById('app')!);
 
-// Icons outside the startup set (menus, palette, dialogs) arrive right after the first frame.
-requestAnimationFrame(() => setTimeout(() => void loadIcons().catch(() => {}), 0));
+// Icons outside the startup set and the lazy features' palette text arrive right after the first frame.
+requestAnimationFrame(() => setTimeout(() => {
+  void loadIcons().catch(() => {});
+  void loadFeatureText().catch(() => {});
+}, 0));
 
 // Web shell only (registerServiceWorker checks); after load, so installing never competes with startup.
 window.addEventListener(
