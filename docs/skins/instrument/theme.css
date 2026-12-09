@@ -372,9 +372,11 @@
   --ra-shadow: none;
   --ra-figure-font: var(--font-mono);
   --ra-figure-size: var(--font-size-ui-xs);
+  /* Monospace figures need more room for "Voice engine stopped; restarting". */
+  --ra-progress-width: 300px;
   --ra-chip-bg: transparent;
   --ra-chip-radius: 0px;
-  /* The rule color all but vanished on the band (about 1.4:1). */
+  /* Mixed from the band text: the rule color gives only about 1.4:1 on the band. */
   --ra-track: color-mix(in srgb, var(--band-text) 45%, var(--band));
   --ra-track-height: 2px;
   --ra-fill: var(--signal);

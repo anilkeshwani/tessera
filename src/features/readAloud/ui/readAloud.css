@@ -9,6 +9,7 @@
   --ra-radius: var(--radius-l);
   --ra-shadow: var(--popover-shadow, none);
   --ra-height: 40px;
+  --ra-progress-width: 240px;
   --ra-gap: var(--space-1);
   --ra-title-font: var(--font-interface);
   --ra-title-style: normal;
@@ -169,8 +170,9 @@
   grid-template-rows: auto auto;
   align-items: center;
   column-gap: var(--space-2);
-  /* A fixed width, so "Preparing voice", "Catching up" and notices never move the buttons. */
-  flex: 0 0 240px;
+  /* A steady width, so "Preparing voice", "Catching up" and notices never move the buttons; narrow windows get less. */
+  flex: none;
+  width: min(var(--ra-progress-width), 30vw);
   min-width: 0;
   padding: 0 var(--space-1-5);
 }
