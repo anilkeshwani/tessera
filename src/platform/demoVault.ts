@@ -671,6 +671,23 @@ Any character inside the brackets is a custom status. Themes can style them, and
 - [/] Half done: write a note about ~~old plans~~ new plans
 
 Toggle a checkbox in reading view and Tessera writes the change into the file. See [[Callouts gallery]] for tasks inside callouts.
+
+## Dates, repeats and reminders
+
+Fields after the task text give it a date, a priority, a repeat rule or a reminder. Type ${'`@`'} on a task line for suggestions such as ${'`@tomorrow 9am`'} or ${'`@every monday`'}. In live preview the fields show as small chips; click one to change it.
+
+- [ ] Send the seed list to volunteers 🔼 📅 ${inDays(1)}
+- [ ] Sweep the roof terrace 🔁 every week on Saturday 📅 ${inDays(-3)}
+- [ ] Renew the hall booking 🔁 every year ⏰ ${inDays(14)} 10:00 📅 ${inDays(14)}
+- [ ] Ask about a compost bin [scheduled:: ${inDays(2)}]
+
+Completing a repeating task writes its next occurrence on a new line. The Tasks pane gathers every task in the vault, and a ${'`tasks`'} block lists matching ones in place:
+
+${'```'}tasks
+not done
+due before in 8 days
+group by due
+${'```'}
 `;
 
   files['Guides/Tables and math.md'] = md`---
@@ -914,11 +931,14 @@ Turn a bare flat roof into a small vegetable garden with raised beds.
 
 ## Plan
 
-- [x] Measure the roof and check the load limit
-- [x] Order six cedar beds
-- [ ] Haul soil up to the roof
-- [ ] Plant the first row of herbs
-- [-] Install a greenhouse frame
+- [x] Measure the roof and check the load limit ✅ ${inDays(-9)}
+- [x] Order six cedar beds ✅ ${inDays(-4)}
+- [ ] Haul soil up to the roof ⏫ 📅 ${today}
+  - [ ] Borrow the hand truck from [[Tool shed inventory]] 📅 ${today}
+  - [ ] Book the freight elevator 📅 ${inDays(-1)}
+- [ ] Plant the first row of herbs 🔼 ⏳ ${inDays(3)} 📅 ${inDays(5)}
+- [ ] Water the rooftop beds 🔁 every 2 days ⏰ 07:30 📅 ${inDays(1)}
+- [-] Install a greenhouse frame ❌ ${inDays(-2)}
 
 ## Notes
 
@@ -944,9 +964,9 @@ related: "[[Seed swap event]]"
 
 A weatherproof box on the corner where neighbors leave and take books.
 
-- [ ] Choose a spot with the building committee
-- [ ] Sketch the shelves
-- [ ] Draft a short lending guide
+- [ ] Choose a spot with the building committee 🆔 kiosk-spot 📅 ${inDays(9)}
+- [ ] Sketch the shelves ⛔ kiosk-spot 📅 ${inDays(16)}
+- [ ] Draft a short lending guide [due:: ${inDays(21)}] [priority:: low]
 
 Pair the launch day with the [[Seed swap event]]. For reading ideas see [[Sample reading list]].
 `;
@@ -968,9 +988,9 @@ related: "[[Community library kiosk]]"
 
 A folded one-page map of local shops, benches and shortcuts.
 
-- [x] Walk every street and note landmarks
-- [ ] Draw the final map
-- [ ] Print fifty copies
+- [x] Walk every street and note landmarks ✅ ${inDays(-12)}
+- [ ] Draw the final map 🔺 📅 ${inDays(-2)}
+- [ ] Print fifty copies 📅 ${inDays(4)}
 
 The due date has passed, so the database flags this project as overdue. Add the kiosk from [[Community library kiosk]] to the legend.
 `;
@@ -1019,9 +1039,9 @@ related: "[[Community library kiosk]]"
 A Saturday table where neighbors trade seeds and cuttings.
 
 > [!todo] Checklist
-> - [ ] Book the community hall
-> - [ ] Print signs from the [[Neighborhood map zine]] template
-> - [ ] Collect envelopes and pens
+> - [ ] Book the community hall ⏫ 📅 ${inDays(2)}
+> - [ ] Print signs from the [[Neighborhood map zine]] template 📅 ${inDays(6)}
+> - [ ] Collect envelopes and pens 🛫 ${inDays(3)} 📅 ${inDays(7)}
 
 Volunteers help set up the [[Rooftop garden build]]. See also [[Community library kiosk]].
 `;
@@ -1045,6 +1065,7 @@ Two barrels connected to the downspout, with a tap near the beds.
 - [x] Buy barrels and a diverter
 - [x] Level the stand
 - [x] Test the overflow
+- [ ] Clean the barrel filters 🔁 every month on the 1st 📅 ${inDays(-1)}
 
 Supplies the [[Rooftop garden build]]. Capacity is about $2 \times 200$ liters.
 `;
