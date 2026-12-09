@@ -58,4 +58,41 @@ test.describe('diagram embeds', () => {
     expect(src, 'diagram image in the export').toMatch(/^data:image\/svg\+xml/);
     expect(decodeURIComponent(src!.replace(/&amp;/g, '&'))).toContain('Draft');
   });
+
+  test.describe('renderer frame lifetime', () => {
+    const renderer = '.dg-embed-renderer';
+
+    test('the hidden renderer frame is released 60 s after the last embed leaves the screen', async ({ app: page }) => {
+      await page.clock.install();
+      await boot(page);
+      const diagram = await readFile(join(process.cwd(), 'tests/fixtures/diagrams/compare_old.drawio'), 'utf8');
+      await seed(page, { 'Shore.drawio': diagram, 'Plan.md': '# Plan\n\n![[Shore.drawio]]\n' });
+      await page.evaluate(() => window.__tessera!.workspace.openFile('Plan.md', { state: { mode: 'reading' } }));
+      await expect(page.locator('.dg-embed-img')).toHaveCount(1, { timeout: 60_000 });
+      await expect(page.locator(renderer)).toHaveCount(1);
+      await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.close());
+      await expect(page.locator('.dg-embed')).toHaveCount(0);
+      // Not yet: the frame stays warm for the next embed.
+      await page.clock.fastForward(50_000);
+      await expect(page.locator(renderer)).toHaveCount(1);
+      await page.clock.fastForward(11_000);
+      await expect(page.locator(renderer)).toHaveCount(0);
+    });
+
+    test('a renderer frame that never starts is replaced after 20 s and the embed says so', async ({ app: page }) => {
+      await page.clock.install();
+      await boot(page);
+      const diagram = await readFile(join(process.cwd(), 'tests/fixtures/diagrams/compare_old.drawio'), 'utf8');
+      await seed(page, { 'Shore.drawio': diagram, 'Plan.md': '# Plan\n\n![[Shore.drawio]]\n' });
+      // The engine document never arrives, so the frame never reports ready.
+      await page.route('**/diagrams/frame.html*', () => {});
+      await page.evaluate(() => window.__tessera!.workspace.openFile('Plan.md', { state: { mode: 'reading' } }));
+      await expect(page.locator(renderer)).toHaveCount(1, { timeout: 30_000 });
+      await page.clock.fastForward(19_000);
+      await expect(page.locator(renderer)).toHaveCount(1);
+      await page.clock.fastForward(2_000);
+      await expect(page.locator(renderer)).toHaveCount(0);
+      await expect(page.locator('.dg-embed-message')).toContainText('took too long to draw');
+    });
+  });
 });
