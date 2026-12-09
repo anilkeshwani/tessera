@@ -75,12 +75,12 @@ test('measures search extraction of a 300-page PDF', async ({ app: page }) => {
     const t0 = performance.now();
     await app.commands.execute('pdf:toggle-vault-search');
     for (;;) {
-      const hits = await app.search.search('"page 80 marker"');
+      const hits = await app.search.search('"page 300 marker"');
       if (hits.some((h) => h.path === 'Fieldwork/Perf extract.pdf')) break;
       await new Promise((r) => setTimeout(r, 100));
       if (performance.now() - t0 > 120_000) throw new Error('extraction did not finish');
     }
     return performance.now() - t0;
   });
-  console.log(`PDF_PERF ${JSON.stringify({ extractFirst80of300PagesMs: Math.round(elapsed) })}`);
+  console.log(`PDF_PERF ${JSON.stringify({ extract300PagesMs: Math.round(elapsed) })}`);
 });

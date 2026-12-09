@@ -615,14 +615,15 @@ function FindBar(props: { ctl: PdfController; ref: (el: HTMLInputElement) => voi
 
 /** Places a popover below its anchor, or above when there is no room, inside the view. */
 function placeAt(root: HTMLElement, at: { x: number; y: number; top: number }, el: HTMLElement): JSX.CSSProperties {
-  const box = root.getBoundingClientRect();
+  // Positioned inside the pages area, so measure against that box and keep clear of the side panels.
+  const box = ((el.offsetParent as HTMLElement | null) ?? root).getBoundingClientRect();
   const w = el.offsetWidth || 280;
   const h = el.offsetHeight || 44;
   let left = at.x - box.left - w / 2;
   left = Math.max(8, Math.min(box.width - w - 8, left));
   let top = at.y - box.top + 8;
   if (top + h > box.height - 8) top = at.top - box.top - h - 8;
-  return { left: `${left}px`, top: `${Math.max(48, top)}px` };
+  return { left: `${left}px`, top: `${Math.max(8, top)}px` };
 }
 
 function usePlacement(root: HTMLElement, at: () => { x: number; y: number; top: number }) {

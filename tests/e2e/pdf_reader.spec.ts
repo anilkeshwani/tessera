@@ -197,3 +197,48 @@ test('adds PDF text to vault search when the setting is on', async ({ app: page 
   await page.evaluate(() => window.__tessera!.commands.execute('pdf:toggle-vault-search'));
   await expect.poll(hits, { timeout: 5000 }).not.toContain(PDF_PATH);
 });
+
+test('marks an area by dragging and keeps marks on the page after rotating', async ({ app: page }) => {
+  await openGuide(page);
+  await page.locator('.pdf-scroll').focus();
+  await page.keyboard.press('a');
+  const box = (await page.locator('.pdf-page[data-page="1"]').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.45, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('.pdf-page[data-page="1"] .pdf-mark.is-area')).toHaveCount(1);
+  await expect.poll(() => readSidecar(page), { timeout: 5000 }).toContain('"type":"area"');
+  const data = JSON.parse((await readSidecar(page)).match(/<!-- tessera-annotation (\{.*"type":"area".*\}) -->/)![1]);
+  const [x1, y1, x2, y2] = data.rects[0] as number[];
+  // About 20% to 50% across a 612-point page, and 30% to 45% down a 792-point page (PDF y grows upward).
+  expect(x1).toBeGreaterThan(100);
+  expect(x2).toBeLessThan(320);
+  expect(y1).toBeGreaterThan(420);
+  expect(y2).toBeLessThan(570);
+  expect(await readSidecar(page)).toContain('#page=1&rect=');
+  await page.keyboard.press('Escape');
+  await page.locator('.pdf-scroll').focus();
+  await page.keyboard.press('r');
+  await expect.poll(async () => {
+    const p = (await page.locator('.pdf-page[data-page="1"]').boundingBox())!;
+    return p.width > p.height;
+  }).toBe(true);
+  const pageBox = (await page.locator('.pdf-page[data-page="1"]').boundingBox())!;
+  const mark = (await page.locator('.pdf-page[data-page="1"] .pdf-mark.is-area').boundingBox())!;
+  // Rotated a quarter turn clockwise, the area now sits in the upper half and right of center.
+  expect(mark.x).toBeGreaterThan(pageBox.x + pageBox.width * 0.5);
+  expect(mark.y + mark.height).toBeLessThan(pageBox.y + pageBox.height * 0.55);
+});
+
+test('keeps PDF text searchable after a reload without opening the PDF', async ({ app: page }) => {
+  await openGuide(page);
+  await page.evaluate(() => window.__tessera!.commands.execute('pdf:toggle-vault-search'));
+  const hits = () => page.evaluate(async () => (await window.__tessera!.search.search('"page 12 marker"')).map((r) => r.path));
+  await expect.poll(hits, { timeout: 15_000 }).toContain(PDF_PATH);
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Fieldwork/Glass basin field journal.md'));
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await page.waitForFunction(() => !!window.__tessera?.search);
+  await expect.poll(hits, { timeout: 15_000 }).toContain(PDF_PATH);
+});

@@ -61,10 +61,23 @@ function Thumbnails(props: { ctl: PdfController }) {
     }
   };
   onMount(() => requestAnimationFrame(() => list?.scrollToIndex(ctl.page() - 1, 'center')));
+  // Rotation and dark pages change every thumbnail; zoom changes none.
+  const look = createMemo(() => {
+    ctl.zoomTick();
+    return `${ctl.pagesDark()}:${r.rotation}`;
+  });
   return (
-    <VirtualList items={pages} rowHeight={rowH()} class="pdf-thumbs" overscan={3} ref={(h) => (list = h)} aria-label="Page thumbnails">
-      {(i) => <Thumb ctl={ctl} index={i} height={rowH() - 34} cache={cache} keep={keep} />}
-    </VirtualList>
+    <Show when={look()} keyed>
+      {(_) => {
+        for (const c of cache.values()) c.width = c.height = 0;
+        cache.clear();
+        return (
+          <VirtualList items={pages} rowHeight={rowH()} class="pdf-thumbs" overscan={3} ref={(h) => (list = h)} aria-label="Page thumbnails">
+            {(i) => <Thumb ctl={ctl} index={i} height={rowH() - 34} cache={cache} keep={keep} />}
+          </VirtualList>
+        );
+      }}
+    </Show>
   );
 }
 

@@ -34,7 +34,7 @@ export const homeLazyFeature = lazyFeature(
 export const pdfLazyFeature = lazyFeature(
   { id: 'pdf', name: 'PDF reader', description: 'Reads, searches and annotates PDF files.', core: true },
   () => import('./pdf').then((m) => m.pdfFeature),
-  { views: [{ type: 'pdf', extensions: ['pdf'], icon: 'file-text' }] },
+  { views: [{ type: 'pdf', extensions: ['pdf'], icon: 'file-text' }], background: (app) => !!app.settings.data<{ indexText?: boolean }>('pdf', {}).indexText },
 );
 
 export const attachmentsLazyFeature = lazyFeature(

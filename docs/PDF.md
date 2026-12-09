@@ -25,7 +25,7 @@ Alternatives considered:
 
 - `mupdf.js` (WASM) renders and extracts text more accurately, but its AGPL license conflicts with Tessera's MIT license.
 - `pdf-lib` writes PDFs but cannot render them or extract text. Tessera does not need it, because it never writes PDF files.
-- The browser's built-in viewer (the earlier `<iframe>`) gives the app no text, no page model and no way to draw on the page.
+- The browser's built-in viewer in an `<iframe>` gives the app no text, no page model and no way to draw on the page.
 
 `pdfjs-dist` declares `@napi-rs/canvas` as an optional dependency for rendering under Node. It installs into `node_modules` for development but is never imported by the app, and the built app does not contain it.
 
@@ -158,11 +158,11 @@ PDF text can feed the vault search index. It is off by default; turn it on from 
 - Files over 50 MB are skipped, and text stops at 500,000 characters per file, on a page boundary.
 - Turning it off removes PDF text from the index.
 
-The setting takes effect once the PDF reader has loaded in a session, which happens the first time a PDF opens. Text indexed in an earlier session stays searchable, because the search index persists it; new or changed PDFs are indexed after the reader loads.
+While the setting is on, the reader's code loads in the background at startup, feeds cached text back into the index and indexes new or changed PDFs.
 
 ## Performance and loading
 
-Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/`, which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`. The startup entry changed by +44 bytes gzip on the web build and +42 on Electron, within the existing budgets.
+Nothing PDF-related loads at startup. The reader, its stylesheet and PDF.js are lazy chunks under `assets/lazy/`, which the service worker does not precache, and the worker, character maps, standard fonts, WASM image decoders and ICC profiles are copied from `pdfjs-dist` into `assets/lazy/pdfjs-6.5.438/`.
 
 | Chunk | Raw | Gzip |
 | --- | --- | --- |
@@ -182,7 +182,7 @@ Measured in headless Chromium on an Apple silicon laptop with synthetic PDFs (`s
 | 300 | 230 ms | 16.7 ms | 19.9 ms | 34.2 ms | 4 | 2.1 MB |
 | 1,000 | 230 ms | 16.7 ms | 19.5 ms | 36 ms | 4 | 2.6 MB |
 
-First-page time includes loading the reader chunks and starting the worker. Page sizes for long files are measured in batches of 50 after the first page draws. The canvases kept on screen hold about 4.3 million pixels (about 17 MB of bitmap memory) at these sizes; the cache limit is 26 million pixels. Extracting text for search took about 1 ms per page. One early 1,000-page run showed a single 5.8 s frame that did not recur in three later runs or under a profiler.
+First-page time includes loading the reader chunks and starting the worker. Page sizes for long files are measured in batches of 50 after the first page draws. The canvases kept on screen hold about 4.3 million pixels (about 17 MB of bitmap memory) at these sizes; the cache limit is 26 million pixels. Extracting text for search took about 1 ms per page.
 
 ## Not built
 
