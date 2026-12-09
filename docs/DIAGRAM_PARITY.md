@@ -1,6 +1,6 @@
 # Diagram parity
 
-The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 Missing and 3 Out of scope. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
+The 628 rows for stock draw.io 32.8.3 include 183 Built, 233 Stock dialog, 209 Missing and 3 Out of scope. Stock dialog covers routes through the stock editor's dialogs, menus or keyboard handlers. Built includes commands registered in `commandTable.ts: STOCK_ACTIONS`. The How column gives the entry point and any limits of partial coverage. Paths are relative to `src/features/diagrams/` unless they start with `src/`. Arrange includes Insert, which the stock + toolbar repeats. Format: style includes the shared Format controls and the settings shown with no selection.
 
 ## File
 
@@ -35,7 +35,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Export as > WebP | Missing | Tessera exposes no route to stock `exportWebp`. |
 | Export as > Animation | Missing | Tessera exposes no route to stock `exportAnimatedGif`. |
 | Export as > SVG | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports SVG. |
-| Export as > PDF | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports PDF with raster pages. |
+| Export as > PDF | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports PDF with raster pages; `pdf.ts: buildPdf` adds a link area over each shape with a web or mail link. Pages are not vector. |
 | Export as > VSDX | Missing | Tessera exposes no route to stock `exportVsdx`. |
 | Export as > HTML | Missing | Tessera exposes no route to stock `exportHtml`. |
 | Export as > XML | Built | `ui/ExportDialog.tsx: ExportDialog.render` exports Diagram, which exports XML with the .drawio extension. |
@@ -49,7 +49,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Open Library from > Device | Missing | Tessera exposes no route to stock `openLibraryFrom`. |
 | Open Library from > URL | Missing | The frame cannot fetch a URL and the app supplies no URL import route. |
 | Properties | Missing | Stock file properties need a draw.io file controller. Tessera loads the drawing model into the frame and manages the file in the vault. |
-| Page Setup | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:page-setup` to stock `pageSetup` through `index.ts: ACTS`. |
+| Page Setup | Missing | Stock disables `pageSetup` in this embedding; the page view toggle and page settings in the file remain. |
 | Print | Missing | Cmd+P goes to the app's quick switcher in `src/core/keybindings/defaults.ts: DEFAULT_KEYBINDINGS`. Tessera exposes no print options. Export → PDF is available in `ui/ExportDialog.tsx: ExportDialog`. |
 | Close | Built | `src/features/core/coreCommands.ts: coreCommandsFeature` registers `workspace:close` to close the diagram tab. |
 | Save and Exit | Built | Closing the diagram tab runs `session.ts: DiagramSession.dispose`, which calls `flush` before disposing the frame. |
@@ -97,7 +97,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Find/Replace | Built | `DiagramView.tsx: moreMenu` opens `ui/FindBar.tsx: FindBar`. The Replace controls call `frame/bridge.ts: api.replace`, which uses `frame/findReplace.ts: replaceLabels` on the current page. |
 | Data | Missing | Tessera exposes no route to stock `dataPanel`. |
 | Action | Missing | Tessera exposes no route to stock `actionPanel`. |
-| Animation | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`), then choose Animation → Edit in the stock page setup dialog. |
+| Animation | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Search Shapes | Built | Search in `ui/Library.tsx: Library` calls `librarySearch`. There is no separate toggle for its search field. |
 | Scratchpad | Missing | Tessera exposes no route to stock `scratchpad`. |
 | In This Diagram | Missing | Tessera exposes no route to stock `inThisDiagram`. |
@@ -117,7 +117,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Animations | Missing | Tessera exposes no route to stock `animations`. |
 | Zoom with Mouse Wheel | Missing | Tessera exposes no route to stock `zoomWheel`. |
 | Grid | Built | `DiagramView.tsx: moreMenu` runs the matching stock toggle. The Page group of `ui/Inspector.tsx: Inspector` also has it. |
-| Guides | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:toggle-guides` to stock `guides` through `index.ts: ACTS`. |
+| Guides | Missing | Stock disables the `guides` toggle in this embedding; guides stay on. |
 | Connection Arrows | Stock dialog | Focus the canvas and press Option+Shift+A to run stock `connectionArrows`. |
 | Connection Points | Stock dialog | Focus the canvas and press Option+Shift+O to run stock `connectionPoints`. |
 | Reset View | Stock dialog | Focus the canvas and press Home to run stock `resetView`. Tessera's Reset zoom command sets the scale to 100%. |
@@ -326,7 +326,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Line > Line jump style | Built | `ui/Inspector.tsx: Inspector` sets `jumpStyle` for connectors. |
 | Line > Line jump size | Stock dialog | Use Tessera's context menu → Edit style source for `jumpSize`. |
 | Line > Automatic routing spacing | Stock dialog | Use Tessera's context menu → Edit style source for `libavoidSpacing`. |
-| Fill, Line > Style rule indicator and editor | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`), then open Style Rules → Edit in the stock dialog. The field-level rule indicator is absent. |
+| Fill, Line > Style rule indicator and editor | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Opacity > Object opacity | Built | `ui/Inspector.tsx: Inspector` sets `opacity` and offers separate fill and stroke opacity sliders. Use Edit style source for `opacityGroup`. |
 | Effects > Rounded | Built | `ui/Inspector.tsx: Inspector` sets the named style from its Effects controls. |
 | Effects > Divider | Stock dialog | Use Tessera's context menu → Edit style source for `swimlaneLine`. |
@@ -370,21 +370,21 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Properties > Shape-specific color, checkbox, list, text, number and array editors | Missing | Tessera exposes no control for this setting. |
 | Diagram settings > View > Grid toggle | Built | `DiagramView.tsx: moreMenu`. |
 | Diagram settings > View > Grid color | Missing | Tessera exposes no control for this setting. |
-| Diagram settings > View > Grid size and stepper | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and edit Grid Size in the stock dialog. It accepts a numeric value. |
+| Diagram settings > View > Grid size and stepper | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Diagram settings > View > Page View | Built | `DiagramView.tsx: moreMenu`. |
-| Diagram settings > View > Background toggle | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`), then choose Background → Change. Clear the color, gradient and image there. |
-| Diagram settings > View > Change Background | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`), then choose Background → Change. The More menu calls `editPage`, which the vendored engine lacks. |
+| Diagram settings > View > Background toggle | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > View > Change Background | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Diagram settings > Options > Connection Arrows | Stock dialog | Focus the canvas and press Option+Shift+A to run stock `connectionArrows`. |
 | Diagram settings > Options > Connection Points | Stock dialog | Focus the canvas and press Option+Shift+O to run stock `connectionPoints`. |
-| Diagram settings > Options > Guides | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:toggle-guides` to stock `guides` through `index.ts: ACTS`. |
+| Diagram settings > Options > Guides | Missing | Stock disables the `guides` toggle in this embedding; guides stay on. |
 | Diagram settings > Options > Autosave | Missing | `session.ts: DiagramSession.scheduleSave` always schedules a vault save. There is no autosave toggle. |
 | Diagram settings > Options > Mathematical Typesetting | Missing | Tessera exposes no control for this setting. |
-| Diagram settings > Paper Size > Paper preset or Custom | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and choose a preset or Custom in the stock paper size controls. |
-| Diagram settings > Paper Size > Portrait | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and choose Portrait for a preset in the stock paper size controls. |
-| Diagram settings > Paper Size > Landscape | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and choose Landscape for a preset in the stock paper size controls. |
-| Diagram settings > Paper Size > Custom width | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and choose Custom and edit the width in the stock paper size controls. |
-| Diagram settings > Paper Size > Custom height | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and choose Custom and edit the height in the stock paper size controls. |
-| Diagram settings > Paper Size > Custom units | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`) and choose Custom and set the unit in the stock paper size controls. |
+| Diagram settings > Paper Size > Paper preset or Custom | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > Paper Size > Portrait | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > Paper Size > Landscape | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > Paper Size > Custom width | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > Paper Size > Custom height | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
+| Diagram settings > Paper Size > Custom units | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Diagram settings > Diagram actions > Edit Data | Built | With an empty selection, `commandTable.ts: STOCK_ACTIONS` binds `diagrams:edit-data` to stock `editData` on the model root. |
 | Diagram settings > Diagram actions > Clear Default Style | Stock dialog | In the frame, Cmd+Shift+R runs the stock action. |
 | No selection > Diagram style > Rounded | Missing | Tessera exposes no control for this setting. |
@@ -429,7 +429,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Font > Font color and visibility | Built | `ui/Inspector.tsx: Inspector` sets `fontColor`. Use Edit style source for `noLabel`. |
 | Font > Border color | Stock dialog | Use Tessera's context menu → Edit style source for `labelBorderColor`. |
 | Font > Shadow | Stock dialog | Use Tessera's context menu → Edit style source for `textShadow`. |
-| Font > Style rule indicator and editor | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`), then open Style Rules → Edit in the stock dialog. The field-level rule indicator is absent. |
+| Font > Style rule indicator and editor | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Advanced > Word Wrap | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:word-wrap` to stock `wordWrap` through `index.ts: ACTS`. |
 | Advanced > Formatted Text | Built | `commandTable.ts: STOCK_ACTIONS` binds `diagrams:formatted-text` to stock `formattedText` through `index.ts: ACTS`. |
 | Advanced > Convert Labels to SVG | Stock dialog | Use Tessera's context menu → Edit style source for `convertToSvg` / `whiteSpace` / `svgWhiteSpace`. |
@@ -506,7 +506,7 @@ The 628 rows for stock draw.io 32.8.3 include 186 Built, 246 Stock dialog, 193 M
 | Direction > Self-loop side | Missing | Tessera exposes no control for this setting. |
 | Rotation > Angle | Stock dialog | Run `diagrams:edit-geometry` (`commandTable.ts: STOCK_ACTIONS`) and set Rotation in the stock dialog. |
 | Rotation > Turn shape | Stock dialog | Select a resizable shape and press Cmd+R in the frame to run stock `turn`. |
-| Rotation > Style rule indicator and editor | Stock dialog | Run `diagrams:page-setup` (`commandTable.ts: STOCK_ACTIONS`), then open Style Rules → Edit in the stock dialog. The field-level rule indicator is absent. |
+| Rotation > Style rule indicator and editor | Missing | Reached only through stock `pageSetup`, which stock disables in this embedding. |
 | Flip > Horizontal | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipH`. |
 | Flip > Vertical | Stock dialog | In `DiagramView.tsx: contextMenu`, choose Edit style source and set `flipV`. |
 | Align > Left | Built | `ui/Inspector.tsx: Inspector` calls the frame's `align` method for left alignment. |

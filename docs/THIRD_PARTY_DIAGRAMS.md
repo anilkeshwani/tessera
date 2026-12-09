@@ -40,7 +40,7 @@ Including the extensions is pending the owner's confirmation. Until then the bui
 
 | Field | Value |
 |---|---|
-| Files | `js/extensions.min.js` (4,803,314 bytes, SHA-256 `e99aa9991e5866a537f5e262d599914cd1782c98c8df6f7b6c461543a6884623`), `js/gliffy/drawio-gliffy.min.js` (626,383 bytes, SHA-256 `beb365012897304abb014e37fa0799e93daea21e91385c4ad248874fca8e9685`), `js/libavoid-js/LICENSE`, `js/libavoid-js/README.md` |
+| Files | `js/extensions.min.js` (libavoid is compiled into it, not a separate file) (4,803,314 bytes, SHA-256 `e99aa9991e5866a537f5e262d599914cd1782c98c8df6f7b6c461543a6884623`), `js/gliffy/drawio-gliffy.min.js` (626,383 bytes, SHA-256 `beb365012897304abb014e37fa0799e93daea21e91385c4ad248874fca8e9685`), `js/libavoid-js/LICENSE`, `js/libavoid-js/README.md` |
 | Source | the same pinned draw.io archive as above |
 | Loading | the frame injects `extensions.min.js` the first time an import, Mermaid insert, layout or routing command runs, and `drawio-gliffy.min.js` the first time a Gliffy file is imported. Opening the editor loads neither |
 | Network | none. Both files load from the app's own folder under the frame's `connect-src 'none'` policy |
@@ -55,14 +55,14 @@ The draw.io build concatenates these into one file. The notices below are the on
 | draw.io Visio, Lucidchart, GraphML, Miro and EMF importers, tidy-up and ELK glue | Apache-2.0 | the archive's `LICENSE` |
 | `drawio-vsd` 0.1.0 (binary Visio reader) | Apache-2.0 | `/*! drawio-vsd 0.1.0 \| binary Visio (.vsd/.vss/.vst) to Visio XML \| (c) JGraph Ltd \| Apache-2.0 */` in the file |
 | JSZip | MIT or GPLv3, with pako under MIT | `(c) 2009-2016 Stuart Knightley`, "Dual licenced under the MIT license or GPLv3" in the file |
-| Bridge.NET runtime (org chart layout) | Apache-2.0 | `Copyright 2008-2016 Object.NET, Inc.` and a pointer to its license in the file |
-| `@drawio/mermaid` 0.1.0 (Mermaid to draw.io converter, with Dagre) | MIT | the file points to `dagre.min.js.LEGAL.txt`, which the archive does not contain |
+| Bridge.NET runtime (org chart layout) | Not named in the file, which points to Bridge.NET's license file; Apache-2.0 upstream, unconfirmed for this build | `Copyright 2008-2016 Object.NET, Inc.` and a pointer to its license in the file |
+| `@drawio/mermaid` 0.1.0 (Mermaid to draw.io converter, with Dagre) | Not stated in the file; Mermaid and Dagre are MIT upstream, unconfirmed for this build | the file points to `dagre.min.js.LEGAL.txt`, which the archive does not contain |
 | `@drawio/elk` 0.1.0, a build of the Eclipse Layout Kernel | EPL-2.0 | the file names the Eclipse Layout Kernel and its `org.eclipse.elk` packages but carries no license text; the EPL-2.0 text below comes from `elkjs` 0.12.2 in this repository's dependencies, the JavaScript distribution of the same project |
-| libavoid from Adaptagrams, compiled to JavaScript | LGPL-2.1 | `js/libavoid-js/LICENSE` and `js/libavoid-js/README.md`, both shipped beside the bundle; the full text is below |
+| libavoid from Adaptagrams, compiled to JavaScript and concatenated into `extensions.min.js` | LGPL-2.1 | `js/libavoid-js/LICENSE` and `js/libavoid-js/README.md`, shipped beside the bundle; the full text is below |
 
 `drawio-gliffy.min.js` carries only `Copyright (c) 2006-2026, JGraph Ltd.` and falls under the archive's Apache-2.0 license.
 
-LGPL-2.1 lets Tessera ship libavoid unmodified as a separate file, as it does here, provided the license text ships with it and users can replace the file with their own build. ELK under EPL-2.0 needs the license text and a pointer to the source (`https://github.com/eclipse/elk`). These are the owner's decision points.
+libavoid is not a separate file here: draw.io's build concatenates it into `extensions.min.js` with Apache-2.0 and MIT code. LGPL-2.1 asks that users can replace the library with their own build; with the concatenated bundle that means replacing or rebuilding `extensions.min.js`, which the owner should weigh. The license text ships beside it. ELK under EPL-2.0 needs the license text and a pointer to the source (`https://github.com/eclipse/elk`). These are the owner's decision points.
 
 ### GNU Lesser General Public License 2.1 (libavoid)
 

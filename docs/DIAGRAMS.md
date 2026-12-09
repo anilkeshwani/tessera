@@ -35,7 +35,7 @@ The engine frame is faster cold and saves an order of magnitude faster, because 
 
 ### Measured in the finished editor
 
-Tessera opens diagrams faster than stock draw.io (warm opens of small files are within a few milliseconds of it), holds about 40 percent less JS heap and pans 10,000 shapes with shorter worst frames; dragging matches stock and zooming falls inside stock's range. Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app in embed mode with every request to another host aborted; its script needs the full upstream checkout, so it stays outside the repo. Each figure is the range of three runs on 2026-12-09.
+Tessera opens diagrams faster cold, holds about 40 percent less JS heap and pans 10,000 shapes with shorter worst frames; dragging matches stock. Two measures do not beat stock: zooming 10,000 shapes (133 ms against a stock median of 117 ms, inside stock's 67 to 217 ms range) and warm open of 1,000 shapes (216 to 226 ms against a stock median of 198 ms). Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app in embed mode with every request to another host aborted; its script needs the full upstream checkout, so it stays outside the repo. Each figure is the range of three runs on 2026-12-09.
 
 | Measure | Stock, 1,000 shapes | Tessera, 1,000 shapes | Stock, 10,000 shapes | Tessera, 10,000 shapes |
 |---|---|---|---|---|
@@ -61,7 +61,7 @@ Pan and zoom used to be slower at 10,000 shapes (worst frames of 167 to 300 ms).
 | Source | `https://github.com/jgraph/drawio/archive/refs/tags/v32.8.3.tar.gz` |
 | Size | 60,100,842 bytes |
 | SHA-256 | `9bfe5ea59b3a23a84c96736a39bc17fe2291658e86c92033efca7cc61623c5f4` |
-| Shipped | 30 MB: `app.min.js`, `stencils.min.js`, `shapes-14-6-5.min.js`, stylesheets, images, fonts, the English resource file and the math renderer |
+| Shipped | 37 MB: `app.min.js`, `stencils.min.js`, `shapes-14-6-5.min.js`, stylesheets, images, fonts, the English resource file and the math renderer (32 MB), plus the optional extensions (5.4 MB) |
 
 The alternatives were a Git submodule (the repository is over 1 GB with history, and CI would clone it) and committing the subset (30 MB of minified code in Tessera's history at every engine update). A pinned, checksummed fetch keeps the repository small and makes an update one line.
 
@@ -152,7 +152,7 @@ What works today, measured against the draw.io desktop and web editor. `DIAGRAM_
 | Format painter, copy and paste style | Yes | Yes | Built |
 | Minimap | Outline | Yes | Built |
 | Export SVG, PNG | Yes | Yes, with scale, transparency, dark version, editable embed; save to vault or download | Built (`tests/e2e/diagrams_export.spec.ts`) |
-| Export PDF | Vector with links | Raster pages (one JPEG per page) | Partial: vector PDF with working links is not built |
+| Export PDF | Vector with links | Raster pages (one JPEG per page) with clickable web and mail links on linked shapes | Partial: text and shapes are not vector, and links inside label text are not clickable |
 | Visio, Gliffy, Lucidchart import, ELK layouts, libavoid routing, Mermaid import | Yes | Import command for Visio, Gliffy and Lucidchart files; Insert from Mermaid; ten layouts with a preview before applying; Route around shapes and Tidy connectors; all from the lazily loaded extension, with no network | Built, pending the owner's license confirmation; PlantUML left out |
 | Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
@@ -166,4 +166,4 @@ What works today, measured against the draw.io desktop and web editor. `DIAGRAM_
 | Desktop app | Electron app | Same editor under the `app://` protocol, which sends the frame policy header (`tests/e2e-electron/diagrams_electron.spec.ts`, run in the test VM) | Built |
 | Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
 | Demo diagrams | n/a | Six files in the demo vault's `Diagrams` folder: a workflow, an architecture with a Notes layer, a swimlane process, a roadmap with a Crew org chart page, an entity relationship model and a network layout. Each is embedded in the note it explains, colors are `light-dark()` pairs, and shapes link to demo notes (`tests/e2e/diagrams_roundtrip.spec.ts` opens, renders and round-trips each) | Built |
-| Speed against stock | n/a | Opens faster cold, and warm at 10,000 shapes, with about 40 percent less heap; drag matches; panning 10,000 shapes has worst frames about half of stock's; zooming falls inside stock's range | Built; see Measured in the finished editor |
+| Speed against stock | n/a | Opens faster cold, and warm at 10,000 shapes, with about 40 percent less heap; drag matches; panning 10,000 shapes has worst frames about half of stock's | Partial: zooming 10,000 shapes and warm open of 1,000 shapes are slightly slower than stock's median; see Measured in the finished editor |

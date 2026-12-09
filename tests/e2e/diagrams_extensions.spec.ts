@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { STOCK_ACTIONS } from '../../src/features/diagrams/commandTable';
 import { boot, expect, seed, test } from './panes_harness';
 
@@ -79,15 +81,85 @@ test.describe('diagram extensions', () => {
     expect(errors).toEqual([]);
   });
 
-  test('every command that wraps a stock action names one the engine has', async ({ app: page }) => {
+  test('every command that wraps a stock action runs it', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await boot(page);
+    await seed(page, { 'Ext.drawio': FILE.replace('<mxGeometry relative="1" as="geometry"/>', '<mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="200" y="100"/></Array></mxGeometry>') });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Ext.drawio'));
+    await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    const f = page.frames().find((x) => x.url().includes('frame.html'))!;
+    type Dg = { __dg: { graph: { setSelectionCell(c: unknown): void; model: { getCell(id: string): unknown } }; ui: { actions: { get(n: string): unknown }; hideDialog(): void } } };
+    const missing = await f.evaluate((names) => names.filter((n) => !(window as unknown as Dg).__dg.ui.actions.get(n)), Object.values(STOCK_ACTIONS));
+    expect(missing).toEqual([]);
+    // With a shape selected each enabled action opens a stock dialog, edits the file or flips its state.
+    const silent: string[] = [];
+    let enabledCount = 0;
+    for (const name of Object.values(STOCK_ACTIONS)) {
+      await f.evaluate(() => { const d = (window as unknown as Dg).__dg; d.graph.setSelectionCell(d.graph.model.getCell('a')); });
+      const before = await call(page, 'getXml');
+      const s1 = ((await call(page, 'actionState', [name])) as Record<string, { enabled: boolean; selected?: boolean }>)[name];
+      if (!s1.enabled) continue;
+      enabledCount++;
+      expect(await call(page, 'action', name)).toBe(true);
+      await page.waitForTimeout(150);
+      const dialog = await f.evaluate(() => document.querySelectorAll('.geDialog').length);
+      await f.evaluate(() => { const d = (window as unknown as Dg).__dg; d.ui.hideDialog(); d.ui.hideDialog(); });
+      const after = await call(page, 'getXml');
+      const s2 = ((await call(page, 'actionState', [name])) as Record<string, { selected?: boolean }>)[name];
+      if (!dialog && before === after && s1.selected === s2.selected) silent.push(name);
+      if (before !== after) await call(page, 'action', 'undo');
+    }
+    expect(enabledCount).toBeGreaterThanOrEqual(15);
+    // These act on state the fixture lacks (no anchors, no rich text) or on defaults outside the file.
+    expect(silent.sort()).toEqual(['clearAnchors', 'removeFormat', 'setAsDefaultStyle']);
+    expect(errors).toEqual([]);
+  });
+
+  test('replace edits labels on the page as one undoable step', async ({ app: page }) => {
+    await boot(page);
+    await seed(page, { 'Ext.drawio': FILE.replace('value="B"', 'value="&lt;b&gt;A&lt;/b&gt; plus A"') });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Ext.drawio'));
+    await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+    expect(await call(page, 'replace', 'A', 'Z', { all: true })).toEqual({ replaced: 3 });
+    const xml = (await call(page, 'getXml')) as string;
+    expect(xml).toContain('value="Z"');
+    expect(xml).toContain('&lt;b&gt;Z&lt;/b&gt; plus Z');
+    await call(page, 'action', 'undo');
+    expect(await call(page, 'getXml')).not.toContain('value="Z"');
+  });
+
+  test('Visio and Gliffy files convert inside the sandboxed frame', async ({ app: page }) => {
+    test.setTimeout(120_000);
+    const external: string[] = [];
+    page.context().on('request', (r) => {
+      const u = r.url();
+      if (!u.startsWith('http://localhost:4173/') && !u.startsWith('data:') && !u.startsWith('blob:')) external.push(u);
+    });
     await boot(page);
     await seed(page, { 'Ext.drawio': FILE });
     await page.evaluate(() => window.__tessera!.workspace.openFile('Ext.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
-    const state = (await call(page, 'actionState', Object.values(STOCK_ACTIONS))) as Record<string, { enabled: boolean } | undefined>;
-    const f = page.frames().find((x) => x.url().includes('frame.html'))!;
-    const missing = await f.evaluate((names) => names.filter((n) => !(window as unknown as { __dg: { ui: { actions: { get(n: string): unknown } } } }).__dg.ui.actions.get(n)), Object.values(STOCK_ACTIONS));
-    expect(missing).toEqual([]);
-    expect(Object.keys(state).length).toBe(Object.keys(STOCK_ACTIONS).length);
+    const vsdx = readFileSync(join(process.cwd(), 'tests/fixtures/diagrams/one_box.vsdx')).toString('base64');
+    const visio = (await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+      const engine = (document.querySelector('.dg-stage') as unknown as { dgSession: { engine: Engine } }).dgSession.engine;
+      return engine.call('importForeign', 'visio', 'one_box.vsdx', bytes).catch((e: Error) => ({ error: e.message }));
+    }, vsdx)) as { xml?: string; error?: string };
+    expect(visio.error ?? '').toBe('');
+    await call(page, 'insertXml', visio.xml);
+    expect(await call(page, 'getXml')).toContain('Visio box');
+    const gliffy = JSON.stringify({ contentType: 'application/gliffy+json', version: '1.3', stage: { background: '#FFFFFF', width: 200, height: 100, objects: [{
+      x: 10, y: 10, width: 100, height: 50, rotation: 0, id: 0, uid: 'com.gliffy.shape.basic.basic_v1.default.rectangle', order: 0, lockAspectRatio: false, lockShape: false,
+      graphic: { type: 'Shape', Shape: { tid: 'com.gliffy.stencil.rectangle.basic_v1', strokeWidth: 2, strokeColor: '#333333', fillColor: '#FFFFFF', gradient: false, dropShadow: false, state: 0, shadowX: 0, shadowY: 0, opacity: 1 } },
+      children: [{ x: 2, y: 0, width: 96, height: 14, rotation: 0, id: 1, uid: null, order: 1, lockAspectRatio: false, lockShape: false, graphic: { type: 'Text', Text: { tid: null, valign: 'middle', overflow: 'none', vposition: 'none', hposition: 'none', html: '<p style="text-align:center;">Gliffy box</p>', paddingLeft: 2, paddingRight: 2, paddingBottom: 2, paddingTop: 2 } }, children: null }],
+    }] } });
+    const g = (await call(page, 'importForeign', 'gliffy', 'one_box.gliffy', gliffy).catch((e: Error) => ({ error: e.message }))) as { xml?: string; error?: string };
+    expect(g.error ?? '').toBe('');
+    expect(g.xml ?? '').toContain('<mxGraphModel');
+    await call(page, 'insertXml', g.xml);
+    expect(await call(page, 'getXml')).toContain('Gliffy box');
+    expect(external).toEqual([]);
   });
 });

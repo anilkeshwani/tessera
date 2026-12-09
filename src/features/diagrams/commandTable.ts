@@ -10,20 +10,20 @@ const TABLE =
   'hand-tool grip-vertical,insert-rectangle square,insert-ellipse circle,insert-text type,insert-note message-square,insert-container folder,insert-table table,' +
   'toggle-library shapes,find search,toggle-layers layers,toggle-minimap map,toggle-style-panel panel-right,export download,edit-source code,compare-with-file git-compare,copy-as-mermaid code,' +
   'import-foreign file-up,insert-mermaid code,arrange-layout layout-grid,route-around route,tidy-connectors workflow,' +
-  'page-setup file-properties,edit-geometry sliders-horizontal,edit-data file-json,edit-tooltip message-square,edit-layout layout-grid,edit-shape square-pen,' +
+  'edit-geometry sliders-horizontal,edit-data file-json,edit-tooltip message-square,edit-layout layout-grid,edit-shape square-pen,' +
   'remove-from-group grid-2x2,clear-anchors ban,clear-waypoints rotate-ccw,lock-unlock pin-off,autosize maximize,word-wrap text,' +
   'copy-text-style clipboard-copy,paste-text-style clipboard-paste,remove-format ban,vertical-text text,formatted-text text-quote,' +
-  'set-as-default-style wand-2,fit-page-width maximize-2,toggle-ruler sliders-horizontal,toggle-guides layout-grid,toggle-tooltips message-square,' +
+  'set-as-default-style wand-2,fit-page-width maximize-2,toggle-ruler sliders-horizontal,toggle-tooltips message-square,' +
   'collapse-expand fold-vertical,read-only eye-off,run-layout file-code';
 
 /** Commands that run a stock draw.io action of the same purpose, by its action name. */
 export const STOCK_ACTIONS: Record<string, string> = {
-  'page-setup': 'pageSetup', 'edit-geometry': 'editGeometry', 'edit-data': 'editData', 'edit-tooltip': 'editTooltip',
+  'edit-geometry': 'editGeometry', 'edit-data': 'editData', 'edit-tooltip': 'editTooltip',
   'edit-layout': 'editLayout', 'edit-shape': 'editShape', 'remove-from-group': 'removeFromGroup', 'clear-anchors': 'clearAnchors',
   'clear-waypoints': 'clearWaypoints', 'lock-unlock': 'lockUnlock', autosize: 'autosize', 'word-wrap': 'wordWrap',
   'copy-text-style': 'copyTextStyle', 'paste-text-style': 'pasteTextStyle', 'remove-format': 'removeFormat',
   'vertical-text': 'vertical', 'formatted-text': 'formattedText', 'set-as-default-style': 'setAsDefaultStyle',
-  'fit-page-width': 'fitPageWidth', 'toggle-ruler': 'ruler', 'toggle-guides': 'guides', 'toggle-tooltips': 'tooltips',
+  'fit-page-width': 'fitPageWidth', 'toggle-ruler': 'ruler', 'toggle-tooltips': 'tooltips',
   'collapse-expand': 'collapseExpand', 'read-only': 'readOnly', 'run-layout': 'runLayout',
 };
 
