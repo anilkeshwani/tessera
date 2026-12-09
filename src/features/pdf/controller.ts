@@ -2,6 +2,7 @@ import { batch, createSignal, type Accessor } from 'solid-js';
 import { pageLine } from './searchFeed';
 import type { App } from '@/core/app';
 import { basename, stem } from '@/core/path';
+import { openExternalUrl } from '@/core/urls';
 import type { Leaf } from '@/ui/api';
 import { findAll, foldText, locateQuote, mergeLineRects, nearbyPages, quoteAt, type Folded } from './anchor';
 import { rectContains, rectsForRange, unionRect } from './geometry';
@@ -261,7 +262,7 @@ export class PdfController {
 
   private async followPdfLink(l: { url?: string; dest?: unknown }): Promise<void> {
     if (l.url) {
-      if (!openWebLink(l.url)) this.app.ui.notice('Tessera only opens web and mail links from a PDF.');
+      if (!openExternalUrl(l.url)) this.app.ui.notice('Tessera only opens web, mail and app links from a PDF.');
       return;
     }
     const d = await this.reader.resolveDest(l.dest);
@@ -709,20 +710,4 @@ export class PdfController {
 function rectsSync(r: PdfReader, page: number, start: number, end: number): Rect[] {
   const data = r.textNow(page);
   return data ? rectsForRange(data.items, data.text, start, end) : [];
-}
-
-/**
- * The PDF subset of `openExternalUrl` in core/urls: http, https and mailto only. A copy, because
- * importing that module would split it out of the editor chunk into one more precached file.
- */
-export function openWebLink(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return false;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return false;
-  window.open(url.href, '_blank', 'noopener,noreferrer');
-  return true;
 }
