@@ -198,24 +198,28 @@ const PEAK_LIMIT = 0.95;
 /**
  * Matches an engine's level to `TARGET_LUFS` with one gain for the whole reading, from the running
  * loudness of the chunks so far. A per-chunk gain would flatten the natural level differences between
- * sentences. The first chunks lean on a prior so the first sentence is not off.
+ * sentences. Before the first chunk is measured it uses the engine's loudness from an earlier reading,
+ * if any. Peaks are handled by `applyGain`, so a click never lowers a whole chunk.
  */
 export class LoudnessMatcher {
-  private energy: number;
-  private seconds: number;
+  private energy = 0;
+  private seconds = 0;
 
-  constructor(prior = TARGET_LUFS, priorSeconds = 4) {
-    this.energy = 10 ** ((prior + 0.691) / 10) * priorSeconds;
-    this.seconds = priorSeconds;
+  /** `prior` is the engine's loudness from an earlier reading, if known, used until a chunk is measured. */
+  constructor(private prior: number | null = null) {}
+
+  /** Running loudness of the chunks so far, or the prior before the first one. */
+  running(): number | null {
+    return this.seconds ? lufs(this.energy / this.seconds) : this.prior;
   }
 
   /** The gain from the chunks so far, for audio played before its chunk is complete. */
   currentGain(): number {
-    const running = lufs(this.energy / this.seconds);
-    return 10 ** (Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, TARGET_LUFS - running)) / 20);
+    const running = this.running();
+    return running === null ? 1 : dbGain(TARGET_LUFS - running);
   }
 
-  /** Records the chunk and returns the gain (linear) to apply to it. */
+  /** Records the chunk and returns the gain (linear) to apply to it with `applyGain`. */
   gainFor(samples: Float32Array, sampleRate: number): number {
     const l = integratedLoudness(samples, sampleRate);
     if (l !== null) {
@@ -223,14 +227,33 @@ export class LoudnessMatcher {
       this.energy += 10 ** ((l + 0.691) / 10) * s;
       this.seconds += s;
     }
-    const running = lufs(this.energy / this.seconds);
-    const gainDb = Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, TARGET_LUFS - running));
-    let gain = 10 ** (gainDb / 20);
-    let peak = 0;
-    for (const v of samples) peak = Math.max(peak, Math.abs(v));
-    if (peak * gain > PEAK_LIMIT) gain = PEAK_LIMIT / peak;
-    return gain;
+    return this.currentGain();
   }
+}
+
+const dbGain = (db: number) => 10 ** (Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, db)) / 20);
+
+/**
+ * Applies `gain` and keeps every sample within `PEAK_LIMIT` with a limiter: around a sample that
+ * would exceed it, the gain dips with a 5 ms attack and recovers over 80 ms, so a click lowers a
+ * few milliseconds and not the whole sentence. Voxtral's chunks peak 19 to 24 dB above their level.
+ */
+export function applyGain(samples: Float32Array, gain: number, sampleRate: number): Float32Array {
+  if (gain === 1 && samples.every((v) => Math.abs(v) <= PEAK_LIMIT)) return samples;
+  const n = samples.length;
+  const env = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.abs(samples[i]);
+    env[i] = a * gain > PEAK_LIMIT ? PEAK_LIMIT / a : gain;
+  }
+  // Each pass lets the gain move back toward `gain` at its own rate, never above a sample's limit.
+  const release = 1 - Math.exp(-1 / (0.08 * sampleRate));
+  const attack = 1 - Math.exp(-1 / (0.005 * sampleRate));
+  for (let i = 1; i < n; i++) env[i] = Math.min(env[i], env[i - 1] + (gain - env[i - 1]) * release);
+  for (let i = n - 2; i >= 0; i--) env[i] = Math.min(env[i], env[i + 1] + (gain - env[i + 1]) * attack);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = samples[i] * env[i];
+  return out;
 }
 
 /** Characters per second of ordinary narration, used to bound how long a chunk may run. */

@@ -2,8 +2,8 @@ import type { ChunkPolicy, PcmEngine, SpeakerEngine, WordTiming } from '../engin
 import { makeChunks, type SpeechChunk } from '../text/chunks';
 import type { SpokenUnit } from '../text/types';
 import type { AudioOut, PlayHandle } from './audioOut';
-import { frameLevels, LoudnessMatcher } from './polish';
-import { gapSeconds, renderChunk, withGain, type GuardOutcome } from './renderChunk';
+import { applyGain, frameLevels, LoudnessMatcher } from './polish';
+import { gapSeconds, renderChunk, type GuardOutcome } from './renderChunk';
 import { timeStretch } from './stretch';
 
 /** The error text the main process sends when a helper process died; the session restarts the engine. */
@@ -99,6 +99,9 @@ interface Job {
   streamed?: { rawUsed: number; attempt: number; gain: number; started: boolean };
 }
 
+/** Each engine's running loudness from the last reading, so the next one starts at the right level. */
+const engineLoudness = new Map<string, number>();
+
 /** Raw audio held back while streaming, so the chunk's trailing silence can still be trimmed. */
 const STREAM_HOLD_SECONDS = 0.3;
 const STREAM_LEAD_PAD_SECONDS = 0.02;
@@ -148,7 +151,7 @@ export class PcmSession implements Session {
   private stopped = false;
   private ended = false;
   private measured = { chars: 0, seconds: 0 };
-  private matcher = new LoudnessMatcher();
+  private matcher: LoudnessMatcher;
 
   private get policy() {
     return this.opts.policy ?? this.engine.info.chunking;
@@ -164,6 +167,7 @@ export class PcmSession implements Session {
     this.units = opts.units;
     this.end = opts.end;
     this.rate = opts.rate;
+    this.matcher = new LoudnessMatcher(engineLoudness.get(engine.info.id) ?? null);
     out.setVolume(opts.volume);
   }
 
@@ -297,7 +301,9 @@ export class PcmSession implements Session {
           this.measured.seconds += r.samples.length / r.sampleRate;
         }
         const gain = r.guard === 'skipped' ? 1 : this.matcher.gainFor(r.samples, r.sampleRate);
-        return { samples: withGain(r.samples, gain), sampleRate: r.sampleRate, words: r.words };
+        const level = this.matcher.running();
+        if (level !== null) engineLoudness.set(this.engine.info.id, level);
+        return { samples: applyGain(r.samples, gain, r.sampleRate), sampleRate: r.sampleRate, words: r.words };
       } catch (err) {
         if (signal.aborted || !(err instanceof Error) || !err.message.includes(ENGINE_STOPPED) || restarts >= MAX_RESTARTS) throw err;
         // The helper died: say so in the player, start it again (the main process backs off) and retry this chunk.
@@ -337,7 +343,7 @@ export class PcmSession implements Session {
       raw = raw.subarray(lead);
     }
     const consumed = available;
-    const piece = this.schedule(chunk, { samples: withGain(raw, st.gain), sampleRate: live.sampleRate, words: [] }, at, 0, !st.started, true);
+    const piece = this.schedule(chunk, { samples: applyGain(raw, st.gain, live.sampleRate), sampleRate: live.sampleRate, words: [] }, at, 0, !st.started, true);
     st.started = true;
     st.rawUsed = consumed;
     return piece;
@@ -370,7 +376,7 @@ export class PcmSession implements Session {
     while (last >= 0 && levels[last] < STREAM_SPEECH_DB) last--;
     const frame = Math.round(live.sampleRate * 0.01);
     const end = last < 0 ? 0 : Math.min(rest.length, (last + 1) * frame + Math.round(0.05 * live.sampleRate));
-    const tail = withGain(rest.slice(0, end), st.gain);
+    const tail = applyGain(rest.slice(0, end), st.gain, live.sampleRate);
     for (let i = 0, n = Math.min(tail.length, Math.round(0.005 * live.sampleRate)); i < n; i++) tail[tail.length - 1 - i] *= i / n;
     return this.schedule(chunk, { samples: tail, sampleRate: live.sampleRate, words: [] }, at, 0, false);
   }

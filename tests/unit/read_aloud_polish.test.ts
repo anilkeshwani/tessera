@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  integratedLoudness, LoudnessMatcher, runawayLimitSeconds, trimEdges, trimTrailingFragment,
+  applyGain, integratedLoudness, LoudnessMatcher, runawayLimitSeconds, trimEdges, trimTrailingFragment,
 } from '@/features/readAloud/player/polish';
 import { renderChunk, withGain } from '@/features/readAloud/player/renderChunk';
 
@@ -83,22 +83,42 @@ describe('loudness measurement and matching', () => {
       let gain = 1;
       for (let i = 0; i < 4; i++) {
         gain = matcher.gainFor(input, SR);
-        expect(input.every((sample) => Math.abs(sample * gain) <= 0.95)).toBe(true);
+        expect(applyGain(input, gain, SR).every((sample) => Math.abs(sample) <= 0.95)).toBe(true);
       }
-      return integratedLoudness(withGain(input, gain), SR)!;
+      return integratedLoudness(applyGain(input, gain, SR), SR)!;
     });
     expect(Math.abs(settled[0] - settled[1])).toBeLessThan(1);
     for (const level of settled) expect(Math.abs(level + 18)).toBeLessThan(1);
   });
 
-  it('limits a peak even when the running loudness calls for a boost', () => {
+  it('limits a click without lowering the rest of the chunk', () => {
     const samples = Float32Array.from({ length: SR }, (_, i) => 0.01 * Math.sin(2 * Math.PI * 300 * i / SR));
     samples[SR / 2] = -1;
     const matcher = new LoudnessMatcher(-35);
     expect(matcher.currentGain()).toBeGreaterThan(1);
     const gain = matcher.gainFor(samples, SR);
-    expect(gain).toBeCloseTo(0.95, 6);
-    expect(samples.every((sample) => Math.abs(sample * gain) <= 0.95)).toBe(true);
+    expect(gain).toBeGreaterThan(5);
+    const out = applyGain(samples, gain, SR);
+    expect(out.every((sample) => Math.abs(sample) <= 0.95)).toBe(true);
+    // 100 ms before the click the full gain applies, and 400 ms after it is back within 1%.
+    const ratio = (i: number) => out[i] / samples[i];
+    const near = (at: number) => {
+      let i = Math.round(at);
+      while (Math.abs(samples[i]) < 0.005) i++;
+      return i;
+    };
+    expect(ratio(near(SR / 2 - SR / 10))).toBeCloseTo(gain, 2);
+    expect(ratio(near(SR / 2 + 0.4 * SR)) / gain).toBeGreaterThan(0.99);
+  });
+
+  it('starts from the engine loudness of an earlier reading, or no gain before any', () => {
+    expect(new LoudnessMatcher().currentGain()).toBe(1);
+    expect(new LoudnessMatcher(-24).currentGain()).toBeCloseTo(2, 1);
+    const matcher = new LoudnessMatcher(-24);
+    const quiet = Float32Array.from({ length: 2 * SR }, (_, i) => 0.05 * Math.sin(2 * Math.PI * 300 * i / SR));
+    // Once a chunk is measured, the prior no longer counts.
+    const gain = matcher.gainFor(quiet, SR);
+    expect(20 * Math.log10(gain)).toBeCloseTo(-18 - integratedLoudness(quiet, SR)!, 3);
   });
 });
 

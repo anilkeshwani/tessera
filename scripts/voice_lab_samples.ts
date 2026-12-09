@@ -5,7 +5,7 @@
  * without Electron. Run on a Mac with the lab folder:
  *
  *   npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder> --out <folder> \
- *     [--engines lab-ming,lab-phonon] [--passages 01_news_feature,02_company_briefing] \
+ *     [--engines lab-ming,lab-phonon] [--passages 01_news_feature,02_company_briefing or /path/to/text.txt] \
  *     [--chunking default|sentence|pair|paragraph] [--words N] [--tag name]
  *
  * Writes <out>/<engine>/<passage>[_<tag>].wav, a .chunks.json beside it in the lab's analysis format
@@ -17,8 +17,8 @@ import path from 'node:path';
 import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_ENGINES } from '../electron/readAloud/voiceLab';
 import { catalogEntry } from '../src/features/readAloud/engines/catalog';
 import type { ChunkPolicy, SynthEvent } from '../src/features/readAloud/engines/types';
-import { LoudnessMatcher } from '../src/features/readAloud/player/polish';
-import { gapSeconds, renderChunk, withGain } from '../src/features/readAloud/player/renderChunk';
+import { applyGain, LoudnessMatcher } from '../src/features/readAloud/player/polish';
+import { gapSeconds, renderChunk } from '../src/features/readAloud/player/renderChunk';
 import { chunkPolicyFor, type ChunkMode } from '../src/features/readAloud/text/chunkModes';
 import { makeChunks } from '../src/features/readAloud/text/chunks';
 import { prepareNote } from '../src/features/readAloud/text/prepare';
@@ -67,7 +67,8 @@ function alive(pid: number): boolean {
 }
 
 const passageText = (name: string) => {
-  let t = readFileSync(path.join(lab, 'texts', `${name}.txt`), 'utf8');
+  // A name with a slash is a text file of its own; others are the lab's passages.
+  let t = readFileSync(name.includes('/') ? name : path.join(lab, 'texts', `${name}.txt`), 'utf8');
   if (maxWords) {
     // Cut at the paragraph that reaches the word budget.
     const paras = t.split('\n');
@@ -141,7 +142,7 @@ for (const id of engines) {
         if (r.guard !== 'ok') guards[r.guard]++;
         if (r.tailCutSeconds > 0) guards.tailCuts++;
         const gain = r.guard === 'skipped' ? 1 : matcher.gainFor(r.samples, r.sampleRate);
-        const speech = withGain(r.samples, gain);
+        const speech = applyGain(r.samples, gain, r.sampleRate);
         const gap = new Float32Array(Math.round(gapSeconds(chunk.pauseAfter, 1) * r.sampleRate));
         rows.push({
           i, text: chunk.text, start: pos, end: pos + speech.length, gap_after: gap.length, units: chunk.units.length,
@@ -156,7 +157,7 @@ for (const id of engines) {
       for (const p of parts) { all.set(p, o); o += p.length; }
       const dir = path.join(out, id.replace(/^lab-/, ''));
       mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `${passage}${tag}.wav`);
+      const file = path.join(dir, `${path.basename(passage, '.txt')}${tag}.wav`);
       writeFileSync(file, wav16(all, rate));
       writeFileSync(`${file}.chunks.json`, JSON.stringify({ engine: id, voice, sample_rate: rate, variant: 'app', passage, chunk: chunking === 'default' ? JSON.stringify(policy) : chunking, chunks: rows }, null, 1));
       const row = {
