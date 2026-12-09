@@ -24,7 +24,7 @@ export function createCryptoClient(): CryptoApi & { dispose(): void } {
       pending.set(id, { resolve, reject });
       worker.postMessage({ id, op, args });
     });
-  const ops: (keyof CryptoApi)[] = ['create', 'unlock', 'unlockWithRecovery', 'rewrap', 'encrypt', 'decrypt', 'verify', 'rename', 'lock', 'lockAll', 'unlocked'];
+  const ops: (keyof CryptoApi)[] = ['create', 'unlock', 'unlockWithRecovery', 'rewrap', 'rotate', 'commitRotation', 'encrypt', 'decrypt', 'readHeader', 'verify', 'rename', 'lock', 'lockAll', 'unlocked'];
   const api = Object.fromEntries(ops.map((op) => [op, call(op)])) as unknown as CryptoApi;
   return Object.assign(api, {
     dispose() {

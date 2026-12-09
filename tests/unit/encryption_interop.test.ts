@@ -3,7 +3,6 @@ import { inflateSync } from 'node:zlib';
 import { armor, Decrypter } from 'age-encryption';
 import * as cctv from 'cctv-age';
 import { describe, expect, it } from 'vitest';
-import { decryptFile } from '@/features/encryption/format';
 
 /**
  * The C2SP age test vectors, produced by the Go reference implementation. Tessera's decryption path
@@ -47,9 +46,7 @@ function parse(name: string, raw: Uint8Array): Vector {
 
 const all = Object.entries(vectors)
   .filter(([k]) => k !== 'default')
-  .map(([k, raw]) => parse(k, raw))
-  // Tessera writes X25519 and scrypt files only; hybrid post-quantum files are outside format 1.
-  .filter((v) => v.identities.every((id) => id.startsWith('AGE-SECRET-KEY-1')));
+  .map(([k, raw]) => parse(k, raw));
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
@@ -63,7 +60,10 @@ async function open(v: Vector): Promise<Uint8Array> {
   let last: unknown = new Error('no identity');
   for (const id of v.identities) {
     try {
-      return await decryptFile(id, file);
+      // The same Decrypter Tessera uses, without the Tessera header check (vectors carry none).
+      const d = new Decrypter();
+      d.addIdentity(id);
+      return await d.decrypt(file);
     } catch (err) {
       last = err;
     }
@@ -72,9 +72,10 @@ async function open(v: Vector): Promise<Uint8Array> {
 }
 
 describe('age interop (C2SP test vectors)', () => {
-  it('covers the X25519, scrypt, armor and stream vectors', () => {
+  it('covers the hybrid, X25519, scrypt, armor and stream vectors', () => {
     expect(all.length).toBeGreaterThan(100);
     expect(all.some((v) => v.name.startsWith('x25519') && v.expect === 'success')).toBe(true);
+    expect(all.some((v) => v.name.startsWith('hybrid') && v.expect === 'success')).toBe(true);
     expect(all.some((v) => v.name.startsWith('scrypt') && v.expect === 'success')).toBe(true);
     expect(all.some((v) => v.name.startsWith('stream') && v.expect === 'payload failure')).toBe(true);
   });
