@@ -171,6 +171,45 @@
 .is-live-preview .lp-heading-empty { min-height: 1lh; }
 .is-live-preview .lp-setext-underline { line-height: 0.6; }
 
+/* Spike prototypes for stable live preview (src/editor/live/proto.ts), not for merge. */
+/* The highlighter's .cmt-formatting span inside each mark sets its own color, so rules reach it too. */
+:is(.lp-proto-reserve, .lp-proto-narrow) :is(.lp-proto-mark, .lp-proto-mark *) { color: transparent; }
+.lp-proto-dim :is(.lp-proto-mark, .lp-proto-mark *) { color: var(--text-faint); }
+.is-live-preview :is(.lp-proto-mark.is-shown, .lp-proto-mark.is-shown *) { color: var(--text-faint); }
+.lp-proto-narrow .lp-proto-mark { font-size: 0.5em; }
+.is-live-preview .lp-proto-float-open, .is-live-preview .lp-proto-float-close {
+  position: absolute;
+  font-size: 0.7em;
+  line-height: 1;
+  white-space: pre;
+  transform: translateY(-0.95em);
+}
+.is-live-preview .lp-proto-float-open { transform: translate(-100%, -0.95em); }
+.is-live-preview .lp-proto-float-below {
+  position: absolute;
+  z-index: 2;
+  font-size: 0.75em;
+  line-height: 1.4;
+  white-space: pre;
+  padding: 0 0.3em;
+  background: var(--popover-bg);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  transform: translateY(1.55em);
+}
+.is-live-preview .lp-proto-float-below.is-left { transform: translate(-100%, 1.55em); }
+.lp-proto-chip-widget {
+  display: inline-block;
+  font-size: 0.75em;
+  line-height: 1.2;
+  padding: 0 0.25em;
+  margin-inline-start: 0.1em;
+  border-radius: var(--radius-s);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
 /* Live preview: inline */
 .lp-formatting { color: var(--text-faint); }
 .lp-strong { font-weight: var(--font-weight-bold); }

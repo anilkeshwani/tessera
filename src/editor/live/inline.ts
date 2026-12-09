@@ -11,6 +11,7 @@ import { blockWidgetShown } from './blocks';
 import { footnoteNumbers } from './footnoteNumbers';
 import { editInPlaceEnabled, isEditingEmbedAt } from '../embed/host';
 import { displayLinkTitle } from '../displayLink';
+import { ChipWidget, expandedLink, liveProto } from './proto';
 
 const hidden = Decoration.replace({});
 
@@ -63,6 +64,21 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
   const doc = state.doc;
   const tree = syntaxTree(state);
   const inPlace = editInPlaceEnabled(state);
+  // Spike prototypes (proto.ts); an empty set leaves shipped behavior unchanged.
+  const proto = state.facet(liveProto);
+  const keepMarks = proto.has('reserve') || proto.has('dim') || proto.has('narrow');
+  const float = proto.has('float');
+  const chip = proto.has('chip');
+  const expanded = chip ? state.field(expandedLink, false) ?? null : null;
+  const hideAtomic = (from: number, to: number) => {
+    if (to <= from) return;
+    hide(from, to);
+    atomic.push(Decoration.replace({}).range(from, to));
+  };
+  const chipAt = (from: number, to: number, linkFrom: number, title: string, caretAt: number) => {
+    add(Decoration.replace({ widget: new ChipWidget(linkFrom, title, caretAt) }).range(from, to), `chip${from}`);
+    atomic.push(Decoration.replace({}).range(from, to));
+  };
 
   const add = (r: Range<Decoration>, key?: string) => {
     if (key) {
@@ -169,12 +185,17 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
               }
             }
             if (innerTo > innerFrom) add(Decoration.mark({ class: cls }).range(innerFrom, innerTo));
-            if (!revealed) {
+            if (!revealed && keepMarks) {
+              if (first && MARK_CHILD.has(first.name)) add(Decoration.mark({ class: 'lp-proto-mark' }).range(first.from, first.to));
+              if (last && last !== first && MARK_CHILD.has(last.name)) add(Decoration.mark({ class: 'lp-proto-mark' }).range(last.from, last.to));
+            } else if (!revealed) {
               if (innerFrom > from && first && MARK_CHILD.has(first.name)) hide(from, first.to);
               if (last && last !== first && MARK_CHILD.has(last.name)) hide(last.from, to);
             } else {
-              if (first && MARK_CHILD.has(first.name)) add(Decoration.mark({ class: 'lp-formatting' }).range(first.from, first.to));
-              if (last && last !== first && MARK_CHILD.has(last.name)) add(Decoration.mark({ class: 'lp-formatting' }).range(last.from, last.to));
+              const open = keepMarks ? 'lp-formatting lp-proto-mark is-shown' : float ? 'lp-formatting lp-proto-float-open' : 'lp-formatting';
+              const close = keepMarks ? 'lp-formatting lp-proto-mark is-shown' : float ? 'lp-formatting lp-proto-float-close' : 'lp-formatting';
+              if (first && MARK_CHILD.has(first.name)) add(Decoration.mark({ class: open }).range(first.from, first.to));
+              if (last && last !== first && MARK_CHILD.has(last.name)) add(Decoration.mark({ class: close }).range(last.from, last.to));
             }
             return name === 'InlineCode' ? false : undefined;
           }
@@ -195,6 +216,12 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             if (!touches(state, from, to) && url && !doc.sliceString(from, to).includes('\n')) {
               hide(from, textFrom);
               hide(textTo, to);
+            } else if (chip && url && expanded !== from && !doc.sliceString(from, to).includes('\n')) {
+              hideAtomic(from, textFrom);
+              chipAt(textTo, to, from, href, textTo + 2);
+            } else if (url && float) {
+              add(Decoration.mark({ class: 'lp-formatting lp-proto-float-open' }).range(from, textFrom));
+              add(Decoration.mark({ class: 'lp-link-url lp-proto-float-below' }).range(textTo, to));
             } else if (url) {
               add(Decoration.mark({ class: 'lp-link-url' }).range(textTo, to));
             }
@@ -224,6 +251,29 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
             const attrs = linkAttrs(parsed.linktext || inner, true, resolved);
             const alias = node.getChild('WikiLinkAlias');
             const target = node.getChild('WikiLinkTarget');
+            if (touches(state, from, to) && chip && expanded !== from) {
+              if (alias && parsed.alias) {
+                hideAtomic(from, alias.from);
+                add(Decoration.mark(attrs).range(alias.from, alias.to));
+                chipAt(alias.to, to, from, parsed.linktext || inner, from + 2);
+              } else {
+                hideAtomic(from, from + 2);
+                if (target) add(Decoration.mark(attrs).range(target.from, target.to));
+                chipAt(to - 2, to, from, parsed.linktext || inner, from + 2);
+              }
+              return false;
+            }
+            if (touches(state, from, to) && float) {
+              if (alias && parsed.alias) {
+                add(Decoration.mark({ class: 'lp-link-url lp-proto-float-below is-left' }).range(from, alias.from));
+                add(Decoration.mark({ class: 'lp-link-alias' }).range(alias.from, alias.to));
+              } else {
+                add(Decoration.mark({ class: 'lp-formatting lp-proto-float-open' }).range(from, from + 2));
+                if (target) add(Decoration.mark(attrs).range(target.from, target.to));
+              }
+              add(Decoration.mark({ class: 'lp-formatting lp-proto-float-close' }).range(to - 2, to));
+              return false;
+            }
             if (touches(state, from, to)) {
               if (target) add(Decoration.mark(attrs).range(target.from, target.to));
               if (alias) add(Decoration.mark({ class: 'lp-link-alias' }).range(alias.from, alias.to));
