@@ -4,7 +4,7 @@ import type { MenuItem } from '@/ui/api';
 import { IconButton } from '@/ui/primitives/controls';
 import { EmptyState, FilterBox, isMod, openFileFor, SectionHeader } from '../shared/common';
 import { VarList, type VarListHandle } from '../shared/VarList';
-import { formatClock, parseClock, todayDay, weekStart } from './model/days';
+import { parseClock, todayDay, weekStart } from './model/days';
 import { PRIORITIES, type Priority } from './model/fields';
 import { dayLabel, defaultCompare, groupTasks, sortTasks, type GroupKey, type SortKey } from './model/query';
 import { parseRule, ruleLabel } from './model/recurrence';
@@ -12,7 +12,7 @@ import { STATUSES, isClosed } from './model/status';
 import type { Task } from './model/task';
 import { editTasks, reschedule, setFieldOf, setStatusOf, toggleTasks } from './actions';
 import { openDatePopover, openStatusPopover, type DateChoice } from './ui/popovers';
-import { setField } from './model/fields';
+import { applyDateChoice } from './editorCommands';
 import { formatDay } from './model/days';
 import { setTaskSettings, taskSettings } from './settings';
 import type { TaskIndex } from './taskIndex';
@@ -204,13 +204,7 @@ export function TasksPane(props: { app: App; index: TaskIndex }) {
   };
   const applyDate = (ts: Task[], c: DateChoice) => {
     const format = settings().format;
-    return editTasks(app, index, ts, (l) => {
-      let out = l;
-      if (c.day !== undefined) out = setField(out, 'due', c.day === null ? null : formatDay(c.day), { format });
-      if (c.repeat !== undefined) out = setField(out, 'recurrence', c.repeat, { format });
-      if (c.time !== undefined) out = setField(out, 'reminder', c.time === null ? null : formatClock(c.time), { format });
-      return out;
-    }).then((n) => { if (n && c.time != null) void import('./reminders/permission').then((m) => m.ensurePermission(app)); });
+    return editTasks(app, index, ts, (l) => applyDateChoice(l, c, format)).then((n) => { if (n && c.time != null) void import('./reminders/permission').then((m) => m.ensurePermission(app)); });
   };
   const statusMenu = (ts: Task[], anchor: HTMLElement | { x: number; y: number }) =>
     openStatusPopover(anchor, ts[0]?.status ?? ' ', (s) => void setStatusOf(app, index, ts, s));

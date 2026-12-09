@@ -82,17 +82,31 @@ function validValue(key: FieldKey, v: string): boolean {
   return DATE_ONLY.test(v);
 }
 
-/** Masks inline code spans so field-like text inside backticks is not read. */
-function codeMask(text: string): string {
-  if (!text.includes('`')) return text;
-  return text.replace(/(`+)[^`]*?\1/g, (m) => ' '.repeat(m.length));
+/**
+ * Blanks out text where a field emoji is part of something else: inline code, wikilinks, Markdown
+ * links and images, bare URLs, HTML comments, inline math and tags. Lengths are kept, so offsets
+ * into the masked text are offsets into the line. Every pattern is bounded, since lines are user text.
+ */
+const MASKS = [
+  /\[\[[^\]\n]{0,500}\]\]/g,
+  /!?\[[^\]\n]{0,500}\]\([^)\n]{0,1000}\)/g,
+  /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s<>()]{1,2000}/gi,
+  /<!--[\s\S]{0,2000}?-->/g,
+  /\$[^$\n]{1,500}\$/g,
+  /(?<![^\s(])#[^\s#,;!?()[\]{}"'`]{1,200}/gu,
+];
+
+function maskSpans(text: string): string {
+  let out = text.includes('`') ? text.replace(/(`+)[^`]*?\1/g, (m) => ' '.repeat(m.length)) : text;
+  for (const re of MASKS) out = out.replace(re, (m) => ' '.repeat(m.length));
+  return out;
 }
 
 /** Every field token in `text`, in position order. Offsets are relative to `text` plus `base`. */
 export function readFields(text: string, base = 0): FieldToken[] {
   const out: FieldToken[] = [];
   // Fields sit near the text of a task; a pasted megabyte line is not scanned past this point.
-  const scan = codeMask(text.length > MAX_SCAN ? text.slice(0, MAX_SCAN) : text);
+  const scan = maskSpans(text.length > MAX_SCAN ? text.slice(0, MAX_SCAN) : text);
   if (scan.length > 1) {
     EMOJI_RE.lastIndex = 0;
     for (let m = EMOJI_RE.exec(scan); m; m = EMOJI_RE.exec(scan)) {

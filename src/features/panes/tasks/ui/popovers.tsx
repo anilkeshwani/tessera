@@ -78,7 +78,9 @@ export function TaskDatePopover(props: {
   });
   const pick = (c: DateChoice) => {
     const t = parseClock(time());
-    const withTime = c.time !== undefined ? c : { ...c, time: t ?? (props.time !== undefined && time() === '' ? null : undefined) };
+    // Only a time the user changed is sent, so a reminder's other parts are left as written.
+    const typed = t ?? (props.time !== undefined && time() === '' ? null : undefined);
+    const withTime = c.time !== undefined ? c : { ...c, time: typed === props.time ? undefined : typed };
     props.onApply(withTime);
     props.onClose();
   };

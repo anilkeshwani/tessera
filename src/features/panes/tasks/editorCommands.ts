@@ -39,8 +39,15 @@ export function applyDateChoice(line: string, c: DateChoice, format: 'emoji' | '
   if (c.day !== undefined) out = setField(out, key, c.day === null ? null : formatDay(c.day), { format });
   if (c.repeat !== undefined) out = setField(out, 'recurrence', c.repeat, { format });
   if (c.time !== undefined) {
-    // A reminder written as a full date keeps its date unless the day moved.
-    out = setField(out, 'reminder', c.time === null ? null : formatClock(c.time), { format });
+    const tok = parseLine(out)?.tokens.find((t) => t.key === 'reminder');
+    let value = c.time === null ? null : formatClock(c.time);
+    // A reminder written with a date keeps that date; only its time changes.
+    if (value !== null && tok && tok.value.length >= 10) value = `${tok.value.slice(0, 10)} ${value}`;
+    if (tok?.format === 'reminder') {
+      // Tessera reads the "(@date time)" form but does not write it, so it becomes a reminder field.
+      out = setField(out, 'reminder', null);
+      if (value !== null) out = setField(out, 'reminder', value, { format });
+    } else if (!tok || tok.value !== value) out = setField(out, 'reminder', value, { format });
   }
   return out;
 }
