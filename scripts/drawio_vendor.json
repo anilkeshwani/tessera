@@ -27,5 +27,21 @@
     "src/main/webapp/js/gliffy/drawio-gliffy.min.js",
     "src/main/webapp/js/libavoid-js/LICENSE",
     "src/main/webapp/js/libavoid-js/README.md"
+  ],
+  "templates": true,
+  "templateFolders": [
+    "basic",
+    "business",
+    "charts",
+    "engineering",
+    "flowcharts",
+    "layout",
+    "maps",
+    "other",
+    "software",
+    "tables",
+    "uml",
+    "venn",
+    "wireframes"
   ]
 }

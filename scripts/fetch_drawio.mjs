@@ -15,10 +15,33 @@ const STAMP = join(vendorDir, '.complete');
 
 /**
  * Files to extract. `extensions` adds the optional importers, layouts and router
- * (`js/extensions.min.js` and its neighbors); set it to false to ship without them.
+ * (`js/extensions.min.js` and its neighbors); set it to false to ship without them. `templates`
+ * adds the diagram templates (CC BY 4.0) of the listed folders, as XML only.
  */
-export const vendorFiles = () => [...spec.include, ...(spec.extensions ? spec.extensionFiles ?? [] : [])];
-const stampValue = () => `${spec.sha256}${spec.extensions ? ' extensions' : ''}`;
+const templatePaths = () => (spec.templates ? ['LICENSE', 'index.xml', ...(spec.templateFolders ?? [])].map((p) => `src/main/webapp/templates/${p}`) : []);
+export const vendorFiles = () => [...spec.include, ...(spec.extensions ? spec.extensionFiles ?? [] : []), ...templatePaths()];
+const stampValue = () => `${spec.sha256}${spec.extensions ? ' extensions' : ''}${spec.templates ? ` templates:${(spec.templateFolders ?? []).join(',')}` : ''}`;
+
+/** `templates/index.json`: the templates present, with readable titles, for the app's template chooser. */
+function writeTemplateIndex(dir) {
+  const index = join(dir, 'templates/index.xml');
+  if (!existsSync(index)) return;
+  const strings = new Map();
+  const res = join(dir, 'resources/dia.txt');
+  if (existsSync(res)) for (const line of readFileSync(res, 'utf8').split('\n')) {
+    const i = line.indexOf('=');
+    if (i > 0) strings.set(line.slice(0, i).trim(), line.slice(i + 1).trim());
+  }
+  const attr = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? '';
+  const templates = [];
+  for (const [tag] of readFileSync(index, 'utf8').matchAll(/<template\s[^>]*>/g)) {
+    const file = attr(tag, 'url');
+    if (!/^[a-z0-9_]+\/[a-z0-9_]+\.xml$/.test(file) || !existsSync(join(dir, 'templates', file))) continue;
+    const title = attr(tag, 'name') || strings.get(attr(tag, 'title')) || attr(tag, 'title') || file;
+    templates.push({ category: file.split('/')[0], title, file, tags: attr(tag, 'tags').split(';').filter(Boolean).join(' ') });
+  }
+  writeFileSync(join(dir, 'templates/index.json'), JSON.stringify({ license: 'CC-BY-4.0', source: 'draw.io templates', templates }) + '\n');
+}
 
 export function isVendored() {
   return existsSync(STAMP) && readFileSync(STAMP, 'utf8').trim() === stampValue();
@@ -52,7 +75,9 @@ export async function fetchDrawio() {
   mkdirSync(dirname(vendorDir), { recursive: true });
   const src = join(tmp, spec.root);
   // Webapp files are served from the version folder's root; the license files sit beside them.
-  cpSync(join(src, 'src/main/webapp'), vendorDir, { recursive: true });
+  // Template previews are rendered by the engine, so their PNG and SVG thumbnails are left out.
+  cpSync(join(src, 'src/main/webapp'), vendorDir, { recursive: true, filter: (f) => !/[\\/]templates[\\/].*\.(png|svg)$/.test(f) });
+  writeTemplateIndex(vendorDir);
   for (const f of ['LICENSE', 'README.md', 'VERSION']) cpSync(join(src, f), join(vendorDir, f === 'LICENSE' ? 'LICENSE.txt' : f));
   rmSync(tmp, { recursive: true, force: true });
   writeFileSync(STAMP, stampValue() + '\n');

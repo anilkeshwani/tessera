@@ -20,6 +20,10 @@ The diagram editor ships a subset of draw.io, fetched at build time by `scripts/
 
 Several icon libraries show vendors' product marks (AWS, Azure, Google Cloud, Cisco, Atlassian and others). They are offered for drawing diagrams about those products, as in draw.io, and imply no endorsement.
 
+### Diagram templates
+
+The template chooser offers 101 of draw.io's templates from `templates/` in the release (basic, business, charts, engineering, flowcharts, layout, maps, other, software, tables, UML, Venn and wireframes; 656 KB). JGraph publishes them under the Creative Commons Attribution 4.0 International license, shipped as `drawio/32.8.3/templates/LICENSE`. `scripts/fetch_drawio.mjs` drops their preview images and writes `templates/index.json` with each template's category, title and file; the chooser draws previews from the XML. The chooser footer reads "draw.io templates by JGraph, CC BY 4.0". A diagram started from one carries no notice inside the file; whether CC BY 4.0 asks for one there is open for the owner to decide. `"templates": false` in `scripts/drawio_vendor.json` leaves them out.
+
 ### Code bundled inside `app.min.js`
 
 The minified editor contains these libraries, with their notices kept in the file:
