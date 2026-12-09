@@ -22,7 +22,7 @@ A field is an emoji followed by a value, or an inline field in brackets. Tessera
 
 The reminder field is Tessera's own. A time alone means that time on the task's due date, or its scheduled date when it has no due date. Tessera writes an emoji reminder before the other emoji fields, because tools that read emoji fields from the end of the line stop at text they do not know. It also reads the `(@2026-12-24 09:00)` form other reminder tools use, without writing it.
 
-Inline code is ignored, a trailing block id such as `^abc123` stays at the end of the line, and fields inside fenced code blocks are not tasks. A line longer than 4,000 characters is read only up to that point.
+Field-like text is ignored inside inline code, wikilinks, Markdown links and images, bare URLs, HTML comments, inline math and tags, so `[[📅 2026-01-10 standup]]` stays a link. A trailing block id such as `^abc123` stays at the end of the line, and fields inside fenced code blocks are not tasks. A line longer than 4,000 characters is read only up to that point.
 
 ## Statuses
 
@@ -59,6 +59,8 @@ In live preview each field shows as a small chip until the cursor enters the lin
 
 ## Repeating tasks
 
+Completing a task that has at least one field writes the done date on its line (Settings, Tasks, Add the done date). A plain checklist item with no field is left undated unless "Date plain checklist items too" is on.
+
 Completing a repeating task from the pane, a `tasks` block, a notification, the editor, reading view or a rendered callout stamps the done date on the completed line and writes the next occurrence on a new line above it (Settings, Tasks, Next task goes). The new line has an open status, its dates moved by the same step, a new created date when the old line had one, and no block id. One undo in the editor removes both changes.
 
 Rule grammar:
@@ -69,7 +71,7 @@ Rule grammar:
 | `every week`, `every 2 weeks on Monday, Thursday` | weeks, optionally on given weekdays |
 | `every weekday`, `every weekend` | Monday to Friday, or Saturday and Sunday |
 | `every month`, `every month on the 15th`, `every month on the last day` | months, clamped to short months |
-| `every month on the 2nd Tuesday`, `every month on the last Friday` | the nth weekday of the month |
+| `every month on the 2nd Tuesday`, `every month on the last Friday` | the nth weekday of the month (1st to 5th, or last) |
 | `every year`, `every December 24`, `every year in March` | years |
 | `... when done` | count from the completion date instead of the old date |
 | `... until 2027-06-30` | no next occurrence after that date |
@@ -78,7 +80,7 @@ Intervals above 1,000 and rules Tessera does not understand produce no next line
 
 By default a late task's next date follows the schedule, so a weekly task completed three weeks late gets the next date in that schedule, which may still be past. Settings, Tasks, Skip past dates moves it to the first date after today instead. This mirrors the two habits users describe: catching up on each missed occurrence, or only caring about the next one.
 
-Date arithmetic counts whole days from 1970, so daylight saving changes never shift a date, and month steps clamp to the last day of short months (January 31 plus one month is February 28 or 29). Every loop that note text controls has a hard bound; the tests run rules with huge intervals and dates in year 9999 and check that each call returns within a few milliseconds.
+Date arithmetic counts whole days from 1970, so daylight saving changes never shift a date, and month steps clamp to the last day of short months (January 31 plus one month is February 28 or 29). When a step has to clamp, the next line's rule names the day it came from: `every month` on January 31 becomes `every month on the 31st` on the February line, so March returns to the 31st, and `every year` on February 29 becomes `every year on February 29`, which lands on February 28 in common years and on the 29th in leap years. Every loop that note text controls has a hard bound; the tests run rules with huge intervals and dates in year 9999 and check that each call returns within a few milliseconds.
 
 ## The Tasks pane
 
@@ -102,7 +104,9 @@ Keys, with the list focused:
 
 Cmd-click or Shift-click selects several rows and shows a bar with Done, Today, Tomorrow and a date picker. Dragging rows onto a day heading, the Today tab or the No date tab reschedules them. A task with only a scheduled date keeps that convention: moving it moves the scheduled date.
 
-Toggling and rescheduling are optimistic. The pane updates at once from a patched copy of the index, then Tessera writes each note once with all its edits, bottom up, after checking that each line still holds the expected task. A line that moved by up to 50 lines is found again; a line that changed is skipped with a notice.
+Toggling and rescheduling are optimistic. The pane updates at once from a patched copy of the index, then Tessera writes each note once with all its edits, bottom up, after checking that each line still holds the expected task. A line that moved by up to 50 lines is found again; a line that changed is skipped with a notice. A note open in an editor is changed through the editor, so unsaved typing stays and one undo reverts the edit. Any other note is written only if it still holds what was read, and a save in between makes Tessera read it again. Each line keeps its own line ending. Bulk Done completes open tasks and leaves done ones alone, and rescheduling moves a reminder that has its own date by the same number of days.
+
+The date picker writes only what was changed in it. A reminder with its own date keeps that date when only its time changes, and a reminder in the `(@date time)` form becomes a reminder field when edited, since Tessera does not write that form.
 
 ## The `tasks` block
 
@@ -127,17 +131,17 @@ Filters:
 - tags and priority: `tags include #garden`, a bare `#garden`, `priority is high`, `priority is above low`
 - scope: `in this note`, `in this folder`
 
-Layout: `group by due|scheduled|file|folder|tag|priority|status|none`, `sort by due|scheduled|start|priority|file|text|status|created|done`, each with an optional `reverse`, and `limit N`. Display instructions from other tools (`hide ...`, `short mode` and similar) are accepted and ignored, so an existing block still renders.
+Layout: `group by due|scheduled|file|folder|tag|priority|status|none`, `sort by due|scheduled|start|priority|file|text|status|created|done`, each with an optional `reverse`, and `limit N`. A block without `limit` shows its first 100 matches and a button for the next 100. Display instructions from other tools (`hide ...`, `short mode` and similar) are accepted and ignored, so an existing block still renders.
 
 ## Reminders
 
-Reminders fire while Tessera is open. The desktop app shows a system notification through Electron, with Done and Snooze buttons on macOS; a browser shows a Notifications API notification. Clicking a notification opens the note at the task. If the system cannot show notifications, or the user blocked them, the reminder appears as an in-app notice.
+Reminders fire while Tessera is open. The desktop app shows a system notification through Electron, with Done and Snooze buttons on macOS; a browser shows a Notifications API notification. Clicking a notification opens the note at the task. Done completes the task only while it is still open and its reminder still falls at the notified time; for a task completed meanwhile, or a repeating task already moved to its next date, Done just clears the reminder. One check shows at most five notifications; any more become one summary notification and go to the missed list. If the system cannot show notifications, or the user blocked them, the reminder appears as an in-app notice.
 
 Tessera asks for notification permission the first time a reminder is set, from the date picker, the suggestions or the "Remind about every due task" setting, and never at startup.
 
 The web build's service worker is generated by Workbox and only caches the app. Showing a notification with the tab closed would need a push server or the Notification Triggers API, which no browser ships, so the settings tab says plainly that reminders fire while the app is open. Tessera sends nothing over the network for reminders.
 
-The scheduler keeps no timer longer than 30 seconds and checks the wall clock again when the window regains focus or becomes visible. After sleep or a closed app, it compares the stored time of its last check with now: a reminder that came due in that gap within the last 10 minutes fires, an older one goes to the missed list. A small "N missed" entry appears in the status bar until the list is empty; each item can be opened, completed, snoozed for an hour or dismissed. If the clock moves backward, the window restarts at the new time. What has fired is stored per vault in local storage, and a Web Lock keeps two windows on the same vault from showing the same reminder twice.
+The scheduler keeps no timer longer than 30 seconds and checks the wall clock again when the window regains focus or becomes visible. After sleep or a closed app, it compares the stored time of its last check with now: a reminder that came due in that gap within the last 10 minutes fires, an older one goes to the missed list. A small "N missed" entry appears in the status bar until the list is empty; each item can be opened, completed, snoozed for an hour or dismissed. If the clock moves backward, the window restarts at the new time. A snooze is dropped when its task is completed, deleted or loses its reminder. What has fired is stored per vault in local storage, keyed by the vault's registry id so two vaults with the same folder name stay apart, and a Web Lock keeps two windows on the same vault from showing the same reminder twice.
 
 ## Performance
 
@@ -145,7 +149,7 @@ The index reads the packed metadata the cache already keeps, so it adds no file 
 
 Measured in the unit suite on an in-memory vault of 10,000 notes with 50,000 tasks: metadata plus task index 271 ms, task index alone 74 ms, a typical block query 4.9 ms and the Today view 3.1 ms. Chips decorate only the visible lines and skip any line that fails a cheap pattern check before parsing.
 
-The feature loads lazily after startup. The web entry chunk grew by 44 bytes gzipped (113,442 to 113,486 of the 113,500 limit) and the desktop entry by 57 bytes (114,469 to 114,526 of 115,000), for the stub's flag and description.
+The feature loads lazily after startup. The web entry chunk grew by 35 bytes gzipped (113,442 to 113,477 of the 113,500 limit) and the desktop entry by 57 bytes (114,469 to 114,526 of 115,000), for the stub's flag and description.
 
 ## Design notes
 
@@ -169,4 +173,3 @@ Sources read: the Obsidian Tasks documentation (publish.obsidian.md/tasks, inclu
 - A reminder on a task in a note that is not indexed yet when it comes due fires if the index catches up within 10 minutes; later than that, it is skipped.
 - Notification buttons appear only in the macOS desktop app. Elsewhere, clicking the notification opens the task.
 - Reading view shows fields as plain text; chips appear only in live preview.
-- Add the done date is on by default, so checking any checklist item, task or not, writes today's date. Turn it off in Settings, Tasks for plain checklists.

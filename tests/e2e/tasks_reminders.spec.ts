@@ -50,10 +50,13 @@ test.describe('task reminders', () => {
     // Nothing asked for permission at startup.
     expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(0);
 
+    // The scheduler writes its record once the feature has loaded.
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('tessera:tasks-reminders:')));
+    // Keyed by the vault's registry id, since two vaults can share a folder name.
+    expect(await page.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('tessera:tasks-reminders:')))).toMatch(/^tessera:tasks-reminders:opfs:id:/);
     // Pretend the app last looked two hours ago, then wake it.
     await page.evaluate((since) => {
-      const fs = window.__tessera!.fs;
-      localStorage.setItem(`tessera:tasks-reminders:${fs.kind}:${fs.name}`, JSON.stringify({ lastCheck: since, fired: [], missed: [], snoozed: [] }));
+      localStorage.setItem(Object.keys(localStorage).find((k) => k.startsWith('tessera:tasks-reminders:'))!, JSON.stringify({ lastCheck: since, fired: [], missed: [], snoozed: [] }));
       Object.assign(Notification, { permission: 'granted' });
       window.dispatchEvent(new Event('focus'));
     }, now.getTime() - 2 * 3600_000);

@@ -93,9 +93,8 @@ for (const skin of SKINS) {
       await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-reading'));
       await expect(page.locator('.md-reading .tk-block')).toBeVisible();
       await page.evaluate((since) => {
-        const fs = window.__tessera!.fs;
         const at = since + 60_000;
-        localStorage.setItem(`tessera:tasks-reminders:${fs.kind}:${fs.name}`, JSON.stringify({
+        localStorage.setItem(Object.keys(localStorage).find((k) => k.startsWith('tessera:tasks-reminders:'))!, JSON.stringify({
           lastCheck: Date.now(), fired: [], snoozed: [],
           missed: [{ key: 'a', at, path: 'Harbor cleanup.md', line: 6, text: 'Sweep the jetty' }, { key: 'b', at: at + 3600_000, path: 'Harbor cleanup.md', line: 5, text: 'Repaint the bench' }],
         }));
