@@ -8,7 +8,7 @@ The entry chunk is the JavaScript every launch parses before the first frame. Tw
 | Electron | 345,000 bytes raw, 115,000 gzip | `node scripts/check_bundle_budget.mjs <dist>` |
 | Web precache | fewer than 250 files | `tests/e2e/pwa_service_worker.spec.ts` |
 
-On 2026-12-09 the entry was 101,755 bytes gzip on the web and 102,554 in Electron, and the service worker precached 210 files. Do not raise a limit; make room instead.
+On 2026-12-09 the entry was 101,786 bytes gzip on the web and 102,568 in Electron, and the service worker precached 209 files. Do not raise a limit; make room instead.
 
 ## What may be eager
 
@@ -67,7 +67,7 @@ The web service worker precaches every file under `assets/` except `assets/lazy/
 
 - A file belongs in the precache when the app must work offline without having used the feature first: the shell, the editor and every built-in feature.
 - Chunks made only of third-party packages outside `CORE_PACKAGES` in `vite.config.ts`, and optional theme palettes, go to `assets/lazy/` and are cached on first use.
-- Modules that load on the same trigger share one chunk through `CHUNK_GROUPS` in `vite.config.ts` (settings tabs, sync dialogs, remote vault dialogs, the small workflow tools). A group may hold only modules the entry does not import statically; `onlyExplicitManualChunks` leaves their imports where Rollup puts them. Do not group a module whose rename or load timing other code relies on (the template rules that track renames stay separate for that reason).
+- Modules that load on the same trigger share one chunk through `CHUNK_GROUPS` in `vite.config.ts` (settings tabs, sync dialogs, remote vault dialogs, the small workflow tools, the code main.tsx fetches after the first frame). A group may hold only modules the entry does not import statically; `onlyExplicitManualChunks` leaves their imports where Rollup puts them. Do not group a module whose rename or load timing other code relies on (the template rules that track renames stay separate for that reason).
 - A feature keeps its count small by having one dynamic import for its code, importing its CSS from that code (one CSS file per chunk), and adding small helpers it shares with another feature to an existing group instead of letting Rollup split them out.
 - Code for another shell (Electron, Capacitor) checks the build-time constant `SHELL` from `src/platform/platform.ts` around its dynamic import, so the web build drops it. `platform.shell` is a run-time value and keeps both branches.
 

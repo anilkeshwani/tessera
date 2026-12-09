@@ -19,6 +19,8 @@ const isLazyChunk = (ids: string[]) =>
 // import stays where Rollup puts it. A module the entry imports statically never joins a group,
 // since the entry would then load the whole group at startup. See docs/STARTUP_BUDGET.md.
 const CHUNK_GROUPS: [RegExp, string][] = [
+  // main.tsx fetches these right after the first frame.
+  [/\/src\/(features\/featureText\.ts|ui\/primitives\/Suggest\.tsx)$/, 'afterFirstFrame'],
   [/\/src\/features\/core\/settings\/(?!index\.tsx)/, 'settings'],
   // The rename handler in lazyFeatures.ts loads defaultRules on its own, so it stays separate.
   [/\/src\/features\/workflow\/templates\/(createNote|applyTemplate|templateVars)\.ts$/, 'templateApply'],
