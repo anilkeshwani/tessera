@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HelperHost, sandboxedCommand, type SynthHandle } from '../../electron/readAloud/helperHost';
+import { quotesText } from '../../electron/readAloud/host';
 import {
   bytesToFloats, encodeFrame, floatsToBytes, FrameDecoder, MAX_HEADER_BYTES, MAX_PAYLOAD_BYTES,
 } from '../../electron/readAloud/protocol';
@@ -225,6 +226,15 @@ describe('stdio helper', () => {
     await vi.waitFor(() => expect(logs.length).toBeGreaterThan(0));
     expect(logs.join('\n')).not.toMatch(/quarterly|Lisbon/);
     await host.stop();
+  });
+
+  it('withholds a helper line that quotes a one or two word text', () => {
+    expect(quotesText('Processing text: Lisbon', 'Lisbon')).toBe(true);
+    expect(quotesText('Processing text: new york.', 'New York')).toBe(true);
+    expect(quotesText('ValueError: bad input "Fjord tours"', 'Fjord tours!')).toBe(true);
+    // A short word matches too much log text to be worth hiding.
+    expect(quotesText('loaded env in 2 s', 'env')).toBe(false);
+    expect(quotesText('loading York data', 'New York')).toBe(false);
   });
 
   it('refuses to start a helper it cannot sandbox', () => {

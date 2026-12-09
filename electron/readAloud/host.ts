@@ -122,10 +122,14 @@ function sampleRate(value: unknown): value is number {
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
 
-/** True when `line` quotes three words in a row from `text`; one or two words alone match too much. */
+/**
+ * True when `line` quotes three words in a row from `text`, or all of a text of one or two words.
+ * A short text of fewer than 4 letters matches too much log output to be worth hiding.
+ */
 export function quotesText(line: string, text: string): boolean {
   const said = words(text);
   const heard = ` ${words(line).join(' ')} `;
+  if (said.length > 0 && said.length < 3) return said.join('').length >= 4 && heard.includes(` ${said.join(' ')} `);
   for (let i = 0; i + 3 <= said.length; i++) {
     if (heard.includes(` ${said.slice(i, i + 3).join(' ')} `)) return true;
   }
