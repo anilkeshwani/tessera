@@ -4,7 +4,7 @@
   --pdf-toolbar-h: 40px;
   --pdf-gutter: var(--bg-secondary);
   --pdf-paper: #fff;
-  --pdf-page-shadow: 0 0 0 var(--border-width) color-mix(in srgb, var(--text-normal) 9%, transparent), var(--shadow-s);
+  --pdf-page-shadow: 0 0 0 var(--border-width) var(--border), var(--shadow-s);
   --pdf-mark-alpha: 36%;
   position: relative;
   display: flex;
@@ -17,13 +17,11 @@
   font-size: var(--font-size-ui-small);
 }
 
-[data-theme-mosaic] .pdf-view {
-  --pdf-gutter: var(--grout, var(--bg-secondary));
-}
-
 .pdf-view.is-dark-pages {
   --pdf-paper: var(--bg-primary);
-  --pdf-page-shadow: 0 0 0 var(--border-width) color-mix(in srgb, var(--text-normal) 16%, transparent), var(--shadow-s);
+  --pdf-page-shadow: 0 0 0 var(--border-width) color-mix(in srgb, var(--text-normal) 18%, transparent), var(--shadow-s);
+  /* A gutter a step darker than the page, so a dark page keeps its edge in every skin. */
+  --pdf-gutter: color-mix(in oklab, var(--bg-primary) 82%, black);
   --pdf-mark-alpha: 30%;
 }
 
@@ -208,10 +206,6 @@
   border-radius: var(--radius-xs);
   overflow: hidden;
   contain: strict;
-}
-
-[data-theme-mosaic] .pdf-page {
-  border-radius: var(--tile-radius, var(--radius-xs));
 }
 
 .pdf-canvas {
@@ -516,7 +510,8 @@
 .pdf-ann-pop {
   flex-direction: column;
   align-items: stretch;
-  width: 300px;
+  width: 272px;
+  max-width: calc(100% - var(--space-4));
   gap: var(--space-1);
 }
 
@@ -568,12 +563,12 @@
 }
 
 .pdf-side-left {
-  width: 172px;
+  width: 148px;
   border-right: var(--border-width) solid var(--divider);
 }
 
 .pdf-side-right {
-  width: 300px;
+  width: 272px;
   border-left: var(--border-width) solid var(--divider);
 }
 
@@ -673,7 +668,7 @@
 }
 
 .pdf-thumb.is-current .pdf-thumb-frame {
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 .pdf-thumb.is-current {
@@ -982,3 +977,8 @@
 .c-pink { --c: var(--color-pink); }
 .c-purple { --c: var(--color-purple); }
 .c-red { --c: var(--color-red); }
+
+/* Instrument mutes yellow, pink and purple to one gray; annotations need six distinct hues. */
+[data-layout-status-bar='readout'] :is(.pdf-view, .pdf-embed) .c-yellow { --c: var(--syntax-keyword); }
+[data-layout-status-bar='readout'] :is(.pdf-view, .pdf-embed) .c-purple { --c: var(--syntax-type); }
+[data-layout-status-bar='readout'] :is(.pdf-view, .pdf-embed) .c-pink { --c: color-mix(in oklab, var(--color-red) 55%, var(--syntax-type)); }
