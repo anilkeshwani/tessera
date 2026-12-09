@@ -145,7 +145,7 @@ The index reads the packed metadata the cache already keeps, so it adds no file 
 
 Measured in the unit suite on an in-memory vault of 10,000 notes with 50,000 tasks: metadata plus task index 271 ms, task index alone 74 ms, a typical block query 4.9 ms and the Today view 3.1 ms. Chips decorate only the visible lines and skip any line that fails a cheap pattern check before parsing.
 
-The feature loads lazily after startup. The web entry chunk grew by 39 bytes gzipped (113,442 to 113,481 of the 113,500 limit), for the stub's flag and description.
+The feature loads lazily after startup. The web entry chunk grew by 44 bytes gzipped (113,442 to 113,486 of the 113,500 limit) and the desktop entry by 57 bytes (114,469 to 114,526 of 115,000), for the stub's flag and description.
 
 ## Design notes
 
