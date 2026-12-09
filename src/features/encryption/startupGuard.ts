@@ -38,7 +38,7 @@ export function canonicalPath(vault: Vault, path: string, leaf = true): string {
   return cur;
 }
 
-/** Whether a lock file sits in a folder above `path`, or beside it for an encrypted note. Reads the disk. */
+/** Whether a lock file sits in a folder above `path`, or beside it for an encrypted note. Reads the disk; rejects when it cannot tell. */
 export async function lockFileNear(fs: VaultFS, path: string): Promise<boolean> {
   const probes: string[] = [];
   const name = basename(path);
@@ -47,7 +47,19 @@ export async function lockFileNear(fs: VaultFS, path: string): Promise<boolean> 
     for (const n of LOCK_NAMES) probes.push(joinPath(d, n));
     if (!d) break;
   }
-  const found = await Promise.all(probes.map((p) => fs.stat(p).then((s) => !!s, () => false)));
+  // Only "not found" means no lock. Any other error (offline, busy, no permission) rejects, so the write is refused.
+  const notFound = (err: unknown) => (err as { code?: unknown } | null)?.code === 'ENOENT' || /\bENOENT\b/.test(String(err));
+  const found = await Promise.all(
+    probes.map((p) =>
+      fs.stat(p).then(
+        (s) => !!s,
+        (err) => {
+          if (notFound(err)) return false;
+          throw err;
+        },
+      ),
+    ),
+  );
   return found.some(Boolean);
 }
 

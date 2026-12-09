@@ -963,12 +963,12 @@ export class EncryptionService {
     if (!this.found) {
       return lockFileNear(this.fs, op === 'folder' ? joinPath(target, 'x') : target).then((near) => {
         if (!near && !this.locks.size) return undefined;
-        return (this.discovery ?? this.discover()).then(() => (this.locks.size ? this.guardNow(op, target, data, from, path) : undefined));
+        return (this.discovery ?? this.discover()).then(() => (this.locks.size ? this.decide(op, target, data, from, path) : undefined));
       });
     }
     if (!this.locks.size) return undefined;
     try {
-      return this.guardNow(op, target, data, from, path);
+      return this.decide(op, target, data, from, path);
     } catch (err) {
       return Promise.reject(err);
     }
@@ -1048,6 +1048,20 @@ export class EncryptionService {
     if (!lock || lock.root === at || this.vault.get(at)?.isFolder || this.decrypting.has(lock.id)) return;
     if (this.hidden(lock)) throw new EncryptionError('wrong-key', `“${lock.root.split('/').pop() || 'Vault'}” hides its file names, so Tessera makes no folders inside it.`);
     if (!this.isUnlocked(lock.id)) throw noPlain(lock);
+  }
+
+  /**
+   * Runs the guard on `target`, the vault's own spelling of `asked`. A write the guard lets through
+   * must land where the guard looked, so inside a lock it is made again at `target`.
+   */
+  private decide(op: 'create' | 'modify' | 'rename' | 'folder' | 'restore', target: string, data: string | Uint8Array | undefined, from: string | undefined, asked: string): Promise<VaultEntry | undefined> | undefined {
+    const r = this.guardNow(op, target, data, from, asked);
+    if (r !== undefined || target === asked || op === 'folder') return r;
+    if (!this.storageLock(target, op !== 'rename')) return undefined;
+    if (op === 'create') return this.vault.create(target, data ?? '');
+    if (op === 'modify') return this.vault.modify(target, data ?? '');
+    if (op === 'rename') return this.vault.rename(from!, target);
+    return this.vault.restoreTrash(from!, target).then(() => this.vault.get(target));
   }
 
   private guardNow(op: 'create' | 'modify' | 'rename' | 'folder' | 'restore', path: string, data: string | Uint8Array | undefined, from: string | undefined, asked: string): Promise<VaultEntry | undefined> | undefined {
