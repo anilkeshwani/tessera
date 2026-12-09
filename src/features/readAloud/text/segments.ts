@@ -20,6 +20,51 @@ const SKIP_INLINE = new Set([
   'Comment', 'CommentBlock', 'BlockId', 'CodeMark',
 ]);
 const HTML_PART = /<!--[\s\S]*?(?:-->|$)|<\?[\s\S]*?(?:\?>|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<![A-Z][^>]*>|<\/?[a-z][\w:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>|&(?:#[xX][\da-fA-F]+|#\d+|[a-zA-Z][a-zA-Z\d]+);/gi;
+/** Elements whose content a reader never sees: raw text (scripts, styles) and templates. */
+const UNSEEN_ELEMENTS = new Set(['script', 'style', 'template']);
+const HIDDEN_ATTRIBUTE = /\shidden(?=[\s=/>])/i;
+const DISPLAY_NONE = /\sstyle\s*=\s*(?:"[^"]*display\s*:\s*none[^"]*"|'[^']*display\s*:\s*none[^']*')/i;
+const NO_HTML_INSIDE = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'Comment', 'CommentBlock', 'InlineMath', 'BlockMath']);
+
+/**
+ * Source ranges of HTML elements that render as nothing: script, style and template contents and
+ * elements hidden with the `hidden` attribute or an inline `display: none`. An element may span
+ * several Markdown blocks, so this scans the whole note.
+ */
+export function unseenHtmlRanges(source: string, root: SyntaxNode): Range[] {
+  const ranges: Range[] = [];
+  let open: { name: string; from: number; depth: number; blockEnd: number } | null = null;
+  const visit = (node: SyntaxNode, blockEnd: number) => {
+    if (NO_HTML_INSIDE.has(node.name)) return;
+    if (node.name !== 'HTMLTag' && node.name !== 'HTMLBlock') {
+      for (const child of children(node)) visit(child, node === root ? child.to : blockEnd);
+      return;
+    }
+    for (const match of source.slice(node.from, node.to).matchAll(HTML_PART)) {
+      const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(match[0]);
+      if (!tag) continue;
+      const name = tag[2].toLowerCase();
+      const closing = tag[1] === '/';
+      const start = node.from + match.index;
+      if (open) {
+        if (name !== open.name || /\/>$/.test(match[0])) continue;
+        open.depth += closing ? -1 : 1;
+        if (open.depth === 0) {
+          ranges.push({ from: open.from, to: start + match[0].length });
+          open = null;
+        }
+      } else if (!closing && !/\/>$/.test(match[0]) && (UNSEEN_ELEMENTS.has(name) || HIDDEN_ATTRIBUTE.test(match[0]) || DISPLAY_NONE.test(match[0]))) {
+        open = { name, from: start, depth: 1, blockEnd };
+      }
+    }
+  };
+  visit(root, root.to);
+  // An element left open hides the rest of the block it started in, never the rest of the note.
+  const last = open as { from: number; blockEnd: number } | null;
+  if (last) ranges.push({ from: last.from, to: last.blockEnd });
+  return ranges;
+}
+
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|svg)$/i;
 
 export function collapse(text: string): string {
@@ -72,15 +117,25 @@ export function literalPart(source: string, { from, to }: Range): TextPart | und
   return wholePart(segments);
 }
 
-export function readInline(source: string, root: SyntaxNode, readMath: boolean, from = root.from, to = root.to): Segment[] {
+export function readInline(source: string, root: SyntaxNode, readMath: boolean, from = root.from, to = root.to, unseen: Range[] = []): Segment[] {
   const segments: Segment[] = [];
+  const hidden = (from: number, to: number) => unseen.some((r) => r.from <= from && to <= r.to);
 
   function add({ from, to }: Range, display: string, speech: string, cue = false): void {
-    segments.push({ from, to, display, speech: stripEmoji(speech), cue });
+    segments.push({ from, to, display, speech: hidden(from, to) ? '' : stripEmoji(speech), cue });
   }
 
   function literal(from: number, to: number): void {
-    appendLiteral(segments, source, from, to);
+    // Split at the edges of unseen elements, so only their part goes silent.
+    for (const r of unseen) {
+      if (r.to <= from || r.from >= to) continue;
+      if (r.from > from) appendLiteral(segments, source, from, r.from);
+      const end = Math.min(to, r.to);
+      const start = Math.max(from, r.from);
+      if (start < end) segments.push({ from: start, to: end, display: source.slice(start, end), speech: '' });
+      from = end;
+    }
+    if (from < to) appendLiteral(segments, source, from, to);
   }
 
   function contents(node: SyntaxNode, from: number, to: number): void {

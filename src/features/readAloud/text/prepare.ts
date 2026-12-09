@@ -4,7 +4,7 @@ import { obsidianMarkdown } from '@/editor/syntax/obsidian';
 import { CALLOUT_HEADER_RE } from '@/editor/syntax/patterns';
 import { customTaskList } from '@/editor/syntax/taskList';
 import { ordinalWords } from './normalize';
-import { children, collapse, finishSentence, literalPart, parts, readInline, stripEmoji, trimRange, wholePart, type Segment, type TextPart } from './segments';
+import { children, collapse, finishSentence, literalPart, parts, readInline, stripEmoji, trimRange, unseenHtmlRanges, wholePart, type Segment, type TextPart } from './segments';
 import { DEFAULT_PREP, type PrepOptions, type SpokenUnit, type UnitKind } from './types';
 
 const parser = baseParser.configure([GFM.filter((extension) => extension !== TaskList), customTaskList, obsidianMarkdown]);
@@ -102,6 +102,7 @@ export function prepareNote(source: string, opts?: Partial<PrepOptions>): Spoken
   const options = { ...DEFAULT_PREP, ...opts };
   const root = parser.parse(source).topNode;
   const topBlocks = children(root);
+  const unseen = unseenHtmlRanges(source, root);
   const units: SpokenUnit[] = [];
   let nextBlock = 0;
 
@@ -118,7 +119,7 @@ export function prepareNote(source: string, opts?: Partial<PrepOptions>): Spoken
     : new Set<string>();
 
   function inline(node: SyntaxNode, from = node.from, to = node.to): Segment[] {
-    return readInline(source, node, options.readMath, from, to);
+    return readInline(source, node, options.readMath, from, to, unseen);
   }
 
   function add(part: TextPart | undefined, kind: UnitKind, block: number, pauseAfter = 0, prefix = ''): SpokenUnit | undefined {
