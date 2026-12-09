@@ -150,6 +150,19 @@ export function prewarmEngine(): void {
   else setTimeout(run, 500);
 }
 
+/** Keeps a closing view's frame alive off screen until its last save has read the diagram. */
+export function parkEngine(engine: EngineFrame): boolean {
+  if (!engine.element.isConnected || typeof document === 'undefined') return false;
+  let host = document.querySelector<HTMLElement>('.dg-parked');
+  if (!host) {
+    host = Object.assign(document.createElement('div'), { className: 'dg-parked' });
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
+    document.body.appendChild(host);
+  }
+  return engine.moveTo(host);
+}
+
 export function disposeSpareEngine(): void {
   spare?.dispose();
   spare = null;

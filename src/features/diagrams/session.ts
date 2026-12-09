@@ -7,7 +7,7 @@ import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import { whenRemoteConnects } from '@/core/remote/reconnect';
 import { writeExpect } from '@/core/remote/writeExpect';
 import { editorConflictPath } from '@/editor/doc/registry';
-import { EngineFrame, prewarmEngine, takeSpareEngine } from './engine';
+import { EngineFrame, parkEngine, prewarmEngine, takeSpareEngine } from './engine';
 import { dataUrlToBytes, fileFormat, type DiagramFileFormat } from './fileFormats';
 import { engineStrings, fontFaces } from './frameAssets';
 import { defaultPresetId, designPresets, labelFont, skinOf, type DesignPreset, type Skin } from './presets';
@@ -404,7 +404,8 @@ export class DiagramSession {
     for (const d of this.disposers) d();
     this.disposers = [];
     this.stopRetry?.();
-    // The last edits are saved before the frame goes away.
+    // The last edits are saved before the frame goes away; the view is about to remove it.
+    if (this.saveTimer !== undefined) parkEngine(this.engine);
     void this.flush().finally(() => this.engine.dispose());
   }
 }

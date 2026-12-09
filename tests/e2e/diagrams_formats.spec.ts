@@ -140,6 +140,25 @@ test.describe('diagram file formats and external changes', () => {
     await expect.poll(() => page.evaluate((p) => window.__tessera!.vault.read(p), path), { timeout: 10_000 }).toBe(local);
   });
 
+  test('closing the tab writes an edit whose save is still held', async ({ app: page }) => {
+    const path = 'Held.drawio';
+    await boot(page);
+    await seed(page, { [path]: TWO_PAGES });
+    await openDiagram(page, path);
+    const stage = page.locator('.dg-stage:visible');
+    await stage.evaluate((el: HTMLElement & { dgSession: DiagramSession }) => {
+      const s = el.dgSession as unknown as { armSave(d: number): void; held?: (d: number) => void };
+      s.held = s.armSave.bind(s);
+      s.armSave = () => s.held!(600_000);
+    });
+    await page.locator(RECTANGLE).evaluate((button: HTMLButtonElement) => button.click());
+    await expect.poll(() => stage.evaluate((el: HTMLElement & { dgSession: DiagramSession }) => el.dgSession.isDirty())).toBe(true);
+    expect(await page.evaluate((p) => window.__tessera!.vault.read(p), path)).toBe(TWO_PAGES);
+    await page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.close());
+    await expect.poll(async () => vertexCount(await page.evaluate((p) => window.__tessera!.vault.read(p), path)), { timeout: 10_000 }).toBe(2);
+    await expect(page.locator('.dg-parked iframe')).toHaveCount(0);
+  });
+
   test('reloads a clean editor after an outside change and keeps its page', async ({ app: page }) => {
     const path = 'Reload.drawio';
     const outside = TWO_PAGES.replace('Original detail', 'Updated detail');
