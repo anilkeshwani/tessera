@@ -1,4 +1,6 @@
 import net from 'node:net';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const SAMPLE_RATE = 16000;
 const SAMPLES_PER_WORD = 800;
@@ -27,12 +29,34 @@ function probeNetwork(id) {
   });
 }
 
+function probeFile(id, mode, path) {
+  try {
+    const file = path.startsWith('$TMPDIR/') ? join(process.env.TMPDIR, path.slice('$TMPDIR/'.length)) : path;
+    if (mode === 'read') readFileSync(file);
+    else writeFileSync(file, 'fixture');
+    send({ t: 'log', message: `${mode}:ok` });
+  } catch (err) {
+    send({ t: 'log', message: `${mode}:denied ${err.code}` });
+  }
+  done(id);
+}
+
 const queue = [];
 let active;
 function synthesize({ id, text, voice }) {
   if (text === 'crash') process.exit(3);
   if (text === 'probe-network') {
     probeNetwork(id);
+    return;
+  }
+  const fileProbe = /^(read|write)-file:(.+)$/.exec(text);
+  if (fileProbe) {
+    probeFile(id, fileProbe[1], fileProbe[2]);
+    return;
+  }
+  if (text === 'probe-pid') {
+    send({ t: 'log', message: `pid:${process.pid}` });
+    done(id);
     return;
   }
   if (text === 'env') {
@@ -109,6 +133,8 @@ function receive(header) {
 }
 
 send({ t: 'ready', protocol: 1, engine: process.argv[2] ?? 'fake', sampleRate: SAMPLE_RATE, voices });
+// Voice lab tests find the helper's process by this line.
+if (process.argv[2]?.startsWith('lab-')) send({ t: 'log', message: `pid:${process.pid}` });
 
 let pending = Buffer.alloc(0);
 process.stdin.on('data', (chunk) => {
