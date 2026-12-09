@@ -280,17 +280,23 @@ export function streamLimitSeconds(text: string): number {
 }
 
 /**
- * Wall-clock time one synthesis attempt may take: 8 s plus twice the chunk's speech at 15 characters
- * per second, scaled up for an engine slower than real time. In the lab a stalled Qwen3 spent 200 to
- * 1,000 s on sentences of normal length, so only a time limit catches it; a 63-character sentence
- * gets 16 s.
+ * Wall-clock time one synthesis attempt may take: 8 s plus three times the chunk's speech at 15
+ * characters per second, scaled up for an engine slower than real time. In the lab a stalled Qwen3
+ * spent 200 to 1,000 s on sentences of normal length after a first block in under 0.5 s, so only a
+ * time limit catches it; a 63-character sentence gets 21 s. None of 1,084 normal chunks rendered at
+ * load averages up to 18 came near the limit.
  */
 export function chunkTimeLimitSeconds(text: string, realTimeFactor = 1): number {
-  return 8 + (2 * text.length) / NORMAL_CPS / Math.min(1, Math.max(0.25, realTimeFactor));
+  return 8 + (3 * text.length) / NORMAL_CPS / Math.min(1, Math.max(0.25, realTimeFactor));
 }
 
-/** Seconds an attempt may go without a new audio block before it counts as stalled. */
-export const STALL_SECONDS = 12;
+/**
+ * Seconds an attempt may go without a new audio block before it counts as stalled: 12 s, or half the
+ * time limit for long chunks, since Ming and Kokoro send a long sentence in one or two blocks.
+ */
+export function stallSeconds(limitSeconds: number): number {
+  return Math.max(12, limitSeconds / 2);
+}
 
 /**
  * Seconds heard as silence at the start and end of a trimmed chunk. The trim keeps sound within 40 dB

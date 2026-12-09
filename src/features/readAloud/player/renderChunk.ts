@@ -1,5 +1,5 @@
 import type { SynthEvent, WordTiming } from '../engines/types';
-import { chunkTimeLimitSeconds, polishChunk, SENTENCE_GAP_MS, skipCue, STALL_SECONDS, streamLimitSeconds } from './polish';
+import { chunkTimeLimitSeconds, polishChunk, SENTENCE_GAP_MS, skipCue, stallSeconds, streamLimitSeconds } from './polish';
 
 /** What happened to a chunk on its way to the speakers. */
 export type GuardOutcome = 'ok' | 'retried' | 'skipped' | 'timedOut';
@@ -49,7 +49,9 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
   let timedOut = false;
   const t0 = Date.now();
   const limit = streamLimitSeconds(text);
-  const deadline = t0 + chunkTimeLimitSeconds(text, realTimeFactor) * 1000;
+  const timeLimit = chunkTimeLimitSeconds(text, realTimeFactor);
+  const deadline = t0 + timeLimit * 1000;
+  const stall = stallSeconds(timeLimit) * 1000;
   // A local controller stops this attempt alone when it runs away; the caller's signal stops everything.
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
@@ -65,7 +67,7 @@ async function attemptOnce(synth: Synthesize, text: string, attempt: number, sig
   try {
     while (true) {
       // A stalled engine may never answer, so each block is awaited against the deadline.
-      const wait = Math.max(0, Math.min(deadline - Date.now(), STALL_SECONDS * 1000));
+      const wait = Math.max(0, Math.min(deadline - Date.now(), stall));
       const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), wait); });
       const next = await Promise.race([it.next(), late, aborted]);
       clearTimeout(timer);
