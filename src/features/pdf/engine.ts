@@ -26,6 +26,12 @@ export function worker(): pdfjs.PDFWorker {
   return sharedWorker;
 }
 
+/** A worker of its own, for background work that must never delay the pages being read. */
+export function newWorker(): pdfjs.PDFWorker {
+  ensureWorker();
+  return new pdfjs.PDFWorker();
+}
+
 export type PdfErrorKind = 'encrypted' | 'damaged' | 'empty' | 'unknown';
 
 export class PdfOpenError extends Error {
@@ -45,16 +51,16 @@ export function describeError(err: unknown): PdfOpenError {
 }
 
 /**
- * Opens PDF bytes in the shared worker. The bytes are transferred, so callers pass a copy they
- * no longer need. Scripting stays off: the PDF.js sandbox is never loaded, and nothing is fetched
+ * Opens PDF bytes in the shared worker. PDF.js transfers the buffer it is given to the worker,
+ * so it gets a copy: a vault backend may hand out the array it stores. Scripting stays off: the PDF.js sandbox is never loaded, and nothing is fetched
  * by URL except the bundled support files.
  */
-export async function openPdf(bytes: Uint8Array): Promise<PDFDocumentProxy> {
+export async function openPdf(bytes: Uint8Array, opts: { worker?: pdfjs.PDFWorker } = {}): Promise<PDFDocumentProxy> {
   if (!bytes.byteLength) throw new PdfOpenError('empty', 'This PDF file is empty.');
   const dir = base();
   const task = pdfjs.getDocument({
-    data: bytes,
-    worker: worker(),
+    data: bytes.slice(),
+    worker: opts.worker ?? worker(),
     cMapUrl: dir + 'cmaps/',
     cMapPacked: true,
     standardFontDataUrl: dir + 'standard_fonts/',
