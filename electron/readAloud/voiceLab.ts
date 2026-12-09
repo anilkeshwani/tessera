@@ -32,6 +32,10 @@ export const VOICE_LAB_ENGINES: Record<string, VoiceLabEngineLayout> = {
   'lab-kokoro': { helperName: 'kokoro', dir: 'kokoro-82m-bf16', env: 'mlx' },
 };
 
+/** The speech recognizer behind the optional recognition check: the lab's Whisper, which needs `mlx_whisper` from env/mlx. */
+export const VOICE_LAB_CHECKER_ID = 'whisper-check';
+const VOICE_LAB_CHECKER: VoiceLabEngineLayout = { helperName: 'whisper-check', dir: 'whisper-medium.en-mlx', env: 'mlx' };
+
 export interface VoiceLabEngineStatus {
   available: boolean;
   /** Bytes on disk according to the manifests. */
@@ -172,7 +176,7 @@ export interface VoiceLabHostOptions extends HostOptions {
  * its memory, which an in-process unload does not reliably do.
  */
 export async function createVoiceLabHost(folder: string, engineId: string, opts: VoiceLabHostOptions): Promise<{ host: HelperHost; modelDir: string; dispose(): void }> {
-  const layout = VOICE_LAB_ENGINES[engineId];
+  const layout = engineId === VOICE_LAB_CHECKER_ID ? VOICE_LAB_CHECKER : VOICE_LAB_ENGINES[engineId];
   if (!layout) throw new Error('Not a voice lab engine');
   const root = await realpath(folder);
   const modelDir = path.join(root, 'models', layout.dir);

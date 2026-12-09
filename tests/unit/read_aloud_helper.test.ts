@@ -110,6 +110,14 @@ describe('stdio helper', () => {
     await expect(host.load('/test/models')).resolves.toBeUndefined();
   });
 
+  it('sends a chunk to a recognition helper with its samples and returns what was heard', async () => {
+    const host = helper();
+    await host.start();
+    const samples = new Float32Array(1000).subarray(10, 410);
+    samples[0] = 0.5;
+    await expect(host.check('c1', samples, 24000)).resolves.toEqual({ text: '400 samples at 24000 Hz, first 0.5', seconds: 0.01 });
+  });
+
   it('streams one block per word and reports character ranges and times', async () => {
     const host = helper();
     await host.start();

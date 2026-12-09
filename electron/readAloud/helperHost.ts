@@ -96,7 +96,7 @@ export class HelperHost extends ReadAloudHost {
 
     this.pid = child.pid;
     return {
-      send: (header: Frame['header']) => { child.stdin.write(encodeFrame({ header })); },
+      send: (header: Frame['header'], payload?: Uint8Array) => { child.stdin.write(encodeFrame({ header, payload })); },
       kill: () => { child.kill('SIGKILL'); },
     };
   }

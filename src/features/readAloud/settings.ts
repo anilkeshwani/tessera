@@ -17,6 +17,8 @@ export interface ReadAloudSettings {
   trial: boolean;
   /** Developer override of each engine's chunk size during the trial; missing means the engine's default. */
   chunking: Record<string, ChunkMode>;
+  /** Developer option: transcribe each voice lab chunk with the lab's Whisper and synthesize suspect ones again. */
+  recognitionCheck: boolean;
   /** The player shrinks to its status bar item. */
   compact: boolean;
   prep: PrepOptions;
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: ReadAloudSettings = {
   normalize: {},
   trial: false,
   chunking: {},
+  recognitionCheck: false,
   compact: false,
   prep: DEFAULT_PREP,
 };

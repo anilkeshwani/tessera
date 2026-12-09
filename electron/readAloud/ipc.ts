@@ -5,7 +5,7 @@ import type { SynthEvent } from '../../src/features/readAloud/engines/types';
 import { ModelDownloads } from './downloads';
 import { HelperHost } from './helperHost';
 import type { ReadAloudHost, SynthHandle } from './host';
-import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_ENGINES, VoiceLabStore, type VoiceLabStatus } from './voiceLab';
+import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_CHECKER_ID, VOICE_LAB_ENGINES, VoiceLabStore, type VoiceLabStatus } from './voiceLab';
 
 /**
  * Read aloud in the main process: model downloads and engines that run here or in a helper process.
@@ -160,12 +160,14 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     // Keep an unusable choice too, so settings can say what is wrong with it.
     await labStore.setFolder(folder);
     if (current && VOICE_LAB_ENGINES[current.id]) await stopAll();
+    await stopChecker();
     labCache = { at: Date.now(), status: Promise.resolve(status) };
     return status;
   });
 
   deps.handle('read-aloud:voice-lab-clear', async () => {
     if (current && VOICE_LAB_ENGINES[current.id]) await stopAll();
+    await stopChecker();
     await labStore.setFolder(null);
     return labStatus(true);
   });
@@ -293,6 +295,34 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     })();
   });
 
+  /** The recognition helper runs beside the engine, started by the first check and kept until stopped. */
+  let checker: { host: ReadAloudHost; ready: Promise<unknown>; dispose?: () => void } | null = null;
+  const stopChecker = async () => {
+    const c = checker;
+    checker = null;
+    if (!c) return;
+    await c.host.stop().catch(() => {});
+    c.dispose?.();
+  };
+
+  deps.handle('read-aloud:check', async (_e, rid: unknown, samples: unknown, sampleRate: unknown) => {
+    const requestId = text(rid, 'request id', 100);
+    if (!(samples instanceof Float32Array) || samples.length > 48_000 * 120 || typeof sampleRate !== 'number' || !(sampleRate >= 8000 && sampleRate <= 96_000)) throw new Error('Invalid check request');
+    if (!checker) {
+      const status = deps.voiceLab ? await labStatus(true) : null;
+      if (!deps.voiceLab || !status?.folder || !status.valid) throw new Error('The recognition check needs the voice lab folder');
+      const made = await createVoiceLabHost(status.folder, VOICE_LAB_CHECKER_ID, { helperDir: deps.voiceLab.helperDir, log: deps.log, startTimeoutMs: 60_000 });
+      const c = { host: made.host, dispose: made.dispose, ready: made.host.start().then(() => made.host.load(made.modelDir)) };
+      checker = c;
+      c.ready.catch(() => { if (checker === c) void stopChecker(); });
+    }
+    const c = checker;
+    await c.ready;
+    return c.host.check(requestId, samples, sampleRate);
+  });
+
+  deps.handle('read-aloud:stop-check', () => stopChecker());
+
   deps.on('read-aloud:cancel', (_e, rid) => {
     if (typeof rid === 'string') requests.get(rid)?.cancel();
   });
@@ -319,6 +349,6 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
             { label: 'Read Section Aloud', click: run('read-aloud:read-section-here') },
           ];
     },
-    dispose: stopAll,
+    dispose: () => Promise.all([stopAll(), stopChecker()]).then(() => {}),
   };
 }

@@ -262,6 +262,18 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
               <For each={lab()?.problems}>{(problem) => <li>{problem}</li>}</For>
             </ul>
           </Show>
+          <Show when={props.developerOptions && native?.check}>
+            <SettingRow name="Recognition check" description="Transcribes each chunk with the lab's Whisper before it plays and synthesizes it again when the words do not match. Uses about 1.5 GB more memory and slows synthesis.">
+              <Toggle
+                label="Recognition check"
+                value={s().recognitionCheck}
+                onChange={(v) => {
+                  save({ recognitionCheck: v });
+                  if (!v) void native?.stopCheck?.();
+                }}
+              />
+            </SettingRow>
+          </Show>
           <div class="ra-engines">
             <For each={VOICE_LAB_CATALOG}>
               {(info) => {

@@ -111,8 +111,12 @@ function finish(id) {
   }
 }
 
-function receive(header) {
+function receive(header, payload) {
   switch (header.t) {
+    case 'check':
+      // Reports what arrived, so a test can see the payload made the trip.
+      send({ t: 'checked', id: header.id, text: `${payload.length / 4} samples at ${header.sampleRate} Hz, first ${payload.length ? payload.readFloatLE(0) : 0}`, seconds: 0.01 });
+      break;
     case 'load':
       if (header.modelDir.includes('missing')) send({ t: 'error', message: 'Model directory is missing' });
       else send({ t: 'loaded' });
@@ -144,7 +148,8 @@ process.stdin.on('data', (chunk) => {
     const total = 8 + headerLength + pending.readUInt32LE(4);
     if (pending.length < total) break;
     const header = JSON.parse(pending.toString('utf8', 8, 8 + headerLength));
+    const payload = pending.subarray(8 + headerLength, total);
     pending = pending.subarray(total);
-    receive(header);
+    receive(header, payload);
   }
 });

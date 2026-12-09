@@ -234,6 +234,10 @@ export interface NativeReadAloud {
   /** Opens the native folder picker for the voice lab folder and returns the new status. */
   chooseVoiceLab?(): Promise<NativeVoiceLabStatus>;
   clearVoiceLab?(): Promise<NativeVoiceLabStatus>;
+  /** Transcribes one chunk with the voice lab's Whisper, for the recognition check (desktop only). */
+  check?(requestId: string, samples: Float32Array, sampleRate: number): Promise<{ text: string; seconds: number }>;
+  /** Stops the recognition helper and frees its memory. */
+  stopCheck?(): Promise<void>;
   cancel(requestId: string): void;
   onEvent(cb: (requestId: string, ev: NativeReadAloudEvent) => void): () => void;
   /** Adds "Read aloud" entries to the native context menu of note text in this window. */

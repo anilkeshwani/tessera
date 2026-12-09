@@ -1,5 +1,5 @@
 import type { SynthEvent, VoiceInfo, WordTiming } from '../../src/features/readAloud/engines/types';
-import { isHeader, PROTOCOL_VERSION, type Frame } from './protocol';
+import { floatsToBytes, isHeader, PROTOCOL_VERSION, type Frame } from './protocol';
 
 export interface SynthHandle {
   events: AsyncIterable<SynthEvent>;
@@ -19,7 +19,7 @@ interface Ready {
 }
 
 interface Transport {
-  send(header: Frame['header']): void;
+  send(header: Frame['header'], payload?: Uint8Array): void;
   kill(): void;
 }
 
@@ -48,6 +48,7 @@ interface Session {
   loadTail: Promise<void>;
   load?: ReturnType<typeof deferred<void>>;
   requests: Map<string, Synthesis>;
+  checks: Map<string, ReturnType<typeof deferred<{ text: string; seconds: number }>>>;
 }
 
 class Synthesis {
@@ -131,7 +132,7 @@ export abstract class ReadAloudHost {
     if (this.session) return this.session.ready.promise;
     const session: Session = {
       ready: deferred<Ready>(), exited: deferred<void>(), started: false,
-      loadTail: Promise.resolve(), requests: new Map(),
+      loadTail: Promise.resolve(), requests: new Map(), checks: new Map(),
     };
     this.session = session;
     session.timer = setTimeout(() => {
@@ -192,6 +193,17 @@ export abstract class ReadAloudHost {
     return { events: request.events(cancel), cancel };
   }
 
+  /** Transcribes one chunk on a recognition helper (see `check` in protocol.ts). */
+  check(id: string, samples: Float32Array, sampleRate: number): Promise<{ text: string; seconds: number }> {
+    const session = this.session;
+    if (!session?.started || this.stopping) return Promise.reject(new Error('Read aloud helper is stopped'));
+    if (session.checks.has(id) || session.requests.has(id)) return Promise.reject(new Error(`A request is already active for id ${id}`));
+    const reply = deferred<{ text: string; seconds: number }>();
+    session.checks.set(id, reply);
+    this.send(session, { t: 'check', id, sampleRate }, floatsToBytes(samples));
+    return reply.promise;
+  }
+
   stop(): Promise<void> {
     if (this.stopping) return this.stopping;
     const session = this.session;
@@ -216,9 +228,9 @@ export abstract class ReadAloudHost {
     return this.stopping;
   }
 
-  private send(session: Session, header: Frame['header']): void {
+  private send(session: Session, header: Frame['header'], payload?: Uint8Array): void {
     try {
-      session.transport?.send(header);
+      session.transport?.send(header, payload);
     } catch (err) {
       this.fail(session, asError(err), true);
     }
@@ -232,6 +244,8 @@ export abstract class ReadAloudHost {
     session.load?.reject(error);
     for (const request of session.requests.values()) request.finish(error);
     session.requests.clear();
+    for (const check of session.checks.values()) check.reject(error);
+    session.checks.clear();
     if (kill) session.transport?.kill();
   }
 
@@ -265,6 +279,8 @@ export abstract class ReadAloudHost {
       if (typeof id === 'string') {
         session.requests.get(id)?.finish(error);
         session.requests.delete(id);
+        session.checks.get(id)?.reject(error);
+        session.checks.delete(id);
       } else if (session.load) {
         session.load.reject(error);
         session.load = undefined;
@@ -282,6 +298,12 @@ export abstract class ReadAloudHost {
       return;
     }
     if (typeof id !== 'string') throw new Error('Read aloud message requires a synthesis id');
+    if (t === 'checked') {
+      if (typeof value.text !== 'string' || typeof value.seconds !== 'number') throw new Error('Invalid read aloud checked message');
+      session.checks.get(id)?.resolve({ text: value.text, seconds: value.seconds });
+      session.checks.delete(id);
+      return;
+    }
     const request = session.requests.get(id);
     switch (t) {
       case 'audio':

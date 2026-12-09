@@ -7,11 +7,13 @@
  *   words { id, words: WordTiming[] }
  *   done { id, audioSeconds?, firstAudioSeconds?, wallSeconds?, netAttempts? }
  *   cancelled { id, found? }, sent at once on cancel; like done, it ends the request
+ *   checked { id, text, seconds } answers check with what the recognizer heard
  *   error { id?, message }
  *   log { message } for diagnostics only. Keep note text out of logs.
  * Host to helper:
  *   load { modelDir, voice? }; the voice lets a helper warm up with it
  *   synth { id, text, voice, context?: { before?, after? }, attempt? }; attempt 1 retries a runaway chunk with a new random draw
+ *   check { id, sampleRate } with a Float32 little-endian payload: transcribe one chunk (recognition helpers only)
  *   cancel { id }
  *   shutdown {}
  * Each header uses "t" for its message type. Send ready once at startup and loaded after load.

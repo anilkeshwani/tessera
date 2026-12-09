@@ -6,6 +6,7 @@ import { EngineSlot, infoOf, visibleEngines } from './engines/registry';
 import type { Engine, VoiceInfo } from './engines/types';
 import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
+import { recognitionCheck } from './player/recognitionCheck';
 import { PcmSession, SpeakerSession, type Session } from './player/session';
 import { clampRate, readSettings, writeSettings } from './settings';
 import type { ChunkPolicy } from './engines/types';
@@ -77,6 +78,7 @@ export class ReadAloudController {
   private cps = DEFAULT_CPS;
   private startGen = 0;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
+  private checks = 0;
 
   constructor(private app: App, private makeOut: () => AudioOut = () => new WebAudioOut()) {
     const s = readSettings(app);
@@ -281,7 +283,10 @@ export class ReadAloudController {
         this.stop();
       },
     };
-    const opts = { units: this.units(), end: this.end(), voice: this.voiceId(), rate: this.rate(), volume: settings.volume, speechOf: this.speechOf, policy: this.chunkPolicy(engine.info.id), events };
+    const native = window.tesseraNative?.readAloud;
+    const checking = settings.recognitionCheck && engine.info.id.startsWith('lab-') && native?.check;
+    const check = checking ? recognitionCheck(async (samples, sr) => (await native.check!(`check-${++this.checks}`, samples, sr)).text) : undefined;
+    const opts = { units: this.units(), end: this.end(), voice: this.voiceId(), rate: this.rate(), volume: settings.volume, speechOf: this.speechOf, policy: this.chunkPolicy(engine.info.id), check, events };
     if (engine.kind === 'pcm') {
       this.out ??= this.makeOut();
       this.session = new PcmSession(engine, this.out, opts);
