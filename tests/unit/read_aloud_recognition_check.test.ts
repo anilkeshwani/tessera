@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { judgeTranscript } from '../../src/features/readAloud/player/recognitionCheck';
+import { durationCheck, judgeTranscript } from '../../src/features/readAloud/player/recognitionCheck';
 
 describe('recognition check verdict', () => {
   it.each([
@@ -11,5 +11,15 @@ describe('recognition check verdict', () => {
     ['She turns the sign on the door from Closed to Open.', 'She the', 'missing'],
   ])('%j heard as %j is %s', (text, heard, verdict) => {
     expect(judgeTranscript(text, heard)).toBe(verdict);
+  });
+});
+
+describe('duration check', () => {
+  const sr = 1000;
+  const text = 'A sentence of exactly forty-five characters.';
+  it('flags a take more than twice the expected length and passes a normal one', async () => {
+    expect(text.length / 15).toBeCloseTo(2.93, 1);
+    expect(await durationCheck(new Float32Array(3 * sr), sr, text)).toBeNull();
+    expect(await durationCheck(new Float32Array(7 * sr), sr, text)).toBe('long');
   });
 });

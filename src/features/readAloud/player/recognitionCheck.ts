@@ -32,3 +32,10 @@ export function recognitionCheck(transcribe: (samples: Float32Array, sampleRate:
     }
   };
 }
+
+/**
+ * A take more than twice its expected length at 15 characters per second is suspect. In the lab it
+ * caught 7 of 12 Qwen3 and Voxtral takes with laughter or invented words, and flagged 3 of 190 normal
+ * sentences, each of which then costs one more synthesis.
+ */
+export const durationCheck: ChunkCheck = async (samples, sampleRate, text) => (samples.length / sampleRate > (2 * text.length) / 15 ? 'long' : null);

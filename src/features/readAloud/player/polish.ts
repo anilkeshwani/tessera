@@ -284,7 +284,7 @@ export function streamLimitSeconds(text: string): number {
  * characters per second, scaled up for an engine slower than real time. In the lab a stalled Qwen3
  * spent 200 to 1,000 s on sentences of normal length after a first block in under 0.5 s, so only a
  * time limit catches it; a 63-character sentence gets 21 s. None of 1,084 normal chunks rendered at
- * load averages up to 18 came near the limit.
+ * load averages up to 18 exceeded the limit.
  */
 export function chunkTimeLimitSeconds(text: string, realTimeFactor = 1): number {
   return 8 + (3 * text.length) / NORMAL_CPS / Math.min(1, Math.max(0.25, realTimeFactor));

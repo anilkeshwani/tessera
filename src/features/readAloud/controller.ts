@@ -6,7 +6,7 @@ import { EngineSlot, infoOf, visibleEngines } from './engines/registry';
 import type { Engine, VoiceInfo } from './engines/types';
 import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
-import { recognitionCheck } from './player/recognitionCheck';
+import { durationCheck, recognitionCheck } from './player/recognitionCheck';
 import { PcmSession, SpeakerSession, type Session } from './player/session';
 import { clampRate, readSettings, writeSettings } from './settings';
 import type { ChunkPolicy } from './engines/types';
@@ -14,6 +14,9 @@ import { chunkModeOf, chunkPolicyFor, type ChunkMode } from './text/chunkModes';
 import { speechText } from './text/sanitize';
 import { prepareNote, sectionRange, unitAt, unitsInRange } from './text/prepare';
 import type { SpokenUnit } from './text/types';
+
+/** Engines that sometimes laugh or invent speech within a normal length; their takes get the duration check. */
+const SUSPECT_PRONE = new Set(['lab-qwen3', 'lab-voxtral']);
 
 export type ReadStatus = 'idle' | 'starting' | 'loading' | 'playing' | 'paused';
 
@@ -285,7 +288,7 @@ export class ReadAloudController {
     };
     const native = window.tesseraNative?.readAloud;
     const checking = settings.recognitionCheck && engine.info.id.startsWith('lab-') && native?.check;
-    const check = checking ? recognitionCheck(async (samples, sr) => (await native.check!(`check-${++this.checks}`, samples, sr)).text) : undefined;
+    const check = checking ? recognitionCheck(async (samples, sr) => (await native.check!(`check-${++this.checks}`, samples, sr)).text) : SUSPECT_PRONE.has(engine.info.id) ? durationCheck : undefined;
     const opts = { units: this.units(), end: this.end(), voice: this.voiceId(), rate: this.rate(), volume: settings.volume, speechOf: this.speechOf, policy: this.chunkPolicy(engine.info.id), check, events };
     if (engine.kind === 'pcm') {
       this.out ??= this.makeOut();
