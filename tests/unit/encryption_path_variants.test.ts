@@ -1,3 +1,4 @@
+import { writeFromOutside } from '@/core/fs/writeGuard';
 import { describe, expect, it } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
@@ -125,7 +126,7 @@ describe('every spelling of a path inside a lock reaches the guard', { timeout: 
 
   it('a plain file already inside stays flagged when edited, and cannot be edited while the folder is locked', async () => {
     const { fs, vault, svc, box } = await twoLocks();
-    await fs.writeText('Box/flag.md', 'from a sync tool');
+    await writeFromOutside(fs, 'Box/flag.md', () => fs.writeText('Box/flag.md', 'from a sync tool'));
     vault.applyExternalChanges([{ type: 'create', path: 'Box/flag.md', stat: (await fs.stat('Box/flag.md'))! }]);
     await vault.modify('Box/flag.md', 'edited in Tessera');
     expect(svc.unencrypted(box)).toContain('Box/flag.md');

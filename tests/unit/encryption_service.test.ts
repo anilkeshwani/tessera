@@ -1,3 +1,4 @@
+import { writeFromOutside } from '@/core/fs/writeGuard';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
@@ -203,7 +204,7 @@ describe('encryption service', { timeout: 30_000 }, () => {
     const { fs, svc } = await setup({ 'N/a.md': 'one' });
     const { lock } = await svc.createLock('folder', 'N', 'pw', { hint: '', names: 'visible', logN: FAST });
     await svc.encryptAll(lock);
-    await fs.writeText('N/a.md', 'two');
+    await writeFromOutside(fs, 'N/a.md', () => fs.writeText('N/a.md', 'two'));
     const { svc: s2 } = await restart(fs);
     const [r] = await s2.encryptAll(s2.folderLock('N')!);
     expect(r.state).toBe('failed');
@@ -293,7 +294,7 @@ describe('encryption service', { timeout: 30_000 }, () => {
     await svc.encryptAll(lock);
     await fs.remove('Vault/Diary/.tessera-lock');
     await fs.remove('Vault/Diary/.tessera-key.age');
-    await fs.writeText('Vault/Diary/Dropped in.md', 'plain');
+    await writeFromOutside(fs, 'Vault/Diary/Dropped in.md', () => fs.writeText('Vault/Diary/Dropped in.md', 'plain'));
     const vault = new Vault(fs);
     await vault.load();
     const s2 = new EncryptionService(fs, vault, createCryptoCore(), {}, records);
