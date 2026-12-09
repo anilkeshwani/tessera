@@ -4,6 +4,7 @@ import { isMarkdown, stem } from '@/core/path';
 import { copyText } from '@/ui/shell/leafMenu';
 import { Button, SettingRow, TextInput } from '@/ui/primitives/controls';
 import { VirtualList } from '@/ui/primitives/VirtualList';
+import { registerPlaintextPurger } from '@/core/plaintextPurge';
 import { reportError } from '../shared/vaultUtils';
 import { collapseContext, diffStats, lineDiff } from './lineDiff';
 import { idbKv, SnapshotStore, type SnapshotMeta } from './snapshotStore';
@@ -217,6 +218,11 @@ export const fileRecoveryFeature: Feature = {
       }),
       app.vault.on('rename', (entry, old) => {
         if (isMarkdown(old)) void store?.rename(old, entry.path);
+      }),
+      registerPlaintextPurger(async (path) => {
+        clearTimeout(timers.get(path));
+        timers.delete(path);
+        await (await storeReady)?.remove(path);
       }),
       app.commands.register({
         id: 'file-recovery:open',

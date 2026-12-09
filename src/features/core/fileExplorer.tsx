@@ -282,7 +282,7 @@ function ExplorerRow(props: {
   const active = () => app.workspace.activeFile() === (props.row.note ?? e().path);
   const isSel = () => st.selected().has(e().path);
   const isOpen = () => st.expanded().has(e().path);
-  const decor = () => fileDecor(app, e().path, e().isFolder);
+  const decor = () => fileDecor(e().path, e().isFolder);
   const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '' && !decor();
   const name = () => decor()?.name || (!e().isFolder && app.titles?.get()?.record(e().path)?.text) || displayName(e(), app.settings.store.files.showAllExtensions);
   const long = () => name().length > MIDDLE_AT;
@@ -406,7 +406,7 @@ function ExplorerRow(props: {
               <span class="fx-ext">{e().ext}</span>
             </Show>
             <Show when={decor()?.badge}>
-              {(b) => <span class={`fx-badge is-${b()}`} title={decor()?.tip}><Icon name="lock" size={11} strokeWidth={2} /></span>}
+              {(b) => <span class={`fx-badge ${decor()?.tone}`} title={decor()?.tip}><Icon name={b()} size={11} strokeWidth={2} /></span>}
             </Show>
             <Show when={e().isFolder && count() > 0}>
               <span class="fx-count" title={`${count()} ${count() === 1 ? 'item' : 'items'}`}>{count()}</span>

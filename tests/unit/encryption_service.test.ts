@@ -42,7 +42,8 @@ async function diskText(fs: MemoryFS): Promise<string> {
 
 const notes = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`Vault/Diary/Day ${i}.md`, `# Day ${i}\n\n${SECRET} #${i}\n`]));
 
-describe('encryption service', () => {
+// Password changes wrap at the default work factor (about 0.4 s each), which is slow when suites run in parallel.
+describe('encryption service', { timeout: 30_000 }, () => {
   it('locks a folder: ciphertext replaces every note and no plaintext stays on disk', async () => {
     const { fs, vault, svc } = await setup({ ...notes(5), 'Vault/Other.md': 'public' });
     const { lock, recoveryKey } = await svc.createLock('folder', 'Vault/Diary', 'pw', { hint: 'h', names: 'visible', logN: FAST });

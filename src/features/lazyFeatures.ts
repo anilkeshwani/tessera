@@ -460,3 +460,5 @@ export const obsidianImportLazyFeature = lazyFeature(
     background: true,
   },
 );
+
+export { encryptionLazyFeature } from './encryption/manifest';

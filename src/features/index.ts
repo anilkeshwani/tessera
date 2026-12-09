@@ -17,6 +17,7 @@ import {
   homeLazyFeature,
   importExportLazyFeature,
   obsidianImportLazyFeature,
+  encryptionLazyFeature,
   outgoingLazyFeature,
   outlineLazyFeature,
   tasksLazyFeature,
@@ -79,5 +80,6 @@ export const FEATURES: Feature[] = [
   snippetsFeature,
   pluginsLazyFeature,
   obsidianImportLazyFeature,
+  encryptionLazyFeature,
   syncLazyFeature,
 ];

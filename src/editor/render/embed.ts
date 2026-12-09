@@ -1,6 +1,6 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
-import { encryptedReader } from '@/core/fileDecor';
+import { encryptedReader } from '@/core/encryptedReader';
 import { folderNote } from '@/core/folderNotes';
 import { loadBases, loadCanvas, parseLinktext, parseMarkdown, resolveSubpath } from '@/editor/deps';
 import { openDocs } from '@/editor/doc/openDocs';

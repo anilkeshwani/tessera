@@ -104,6 +104,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   'import-export': async () => (await import('@/features/workflow/importexport')).importExportFeature,
   plugins: async () => (await import('@/features/customize/plugins')).pluginsFeature,
   'obsidian-import': async () => (await import('@/features/customize/obsidianImport')).obsidianImportFeature,
+  encryption: async () => (await import('@/features/encryption')).encryptionFeature,
 };
 
 describe('lazy feature stubs', () => {
