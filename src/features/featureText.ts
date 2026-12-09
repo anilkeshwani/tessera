@@ -19,6 +19,7 @@ export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   'footnotes-view': 'Lists the footnotes of the current note and jumps to their references.',
   bases: 'Table, board, gallery and list views over the properties of your notes, saved as .base files or base code blocks.',
   canvas: 'Lay out notes, media and links on an infinite board saved as JSON Canvas.',
+  diagrams: 'Draw diagrams in .drawio files.',
   sync: 'Syncs the vault between devices through a private git repository you own (GitHub, GitLab, Gitea or any HTTPS git server).',
   'daily-notes': 'Daily, weekly, monthly, quarterly and yearly notes, with a calendar.',
   templates: 'Inserts snippets of note text from a template folder, with date, time and title variables.',

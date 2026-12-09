@@ -265,7 +265,7 @@ export const canvasLazyFeature = lazyFeature(
 );
 
 export const diagramsLazyFeature = lazyFeature(
-  { id: 'diagrams', name: 'Diagrams', description: 'Draw diagrams in .drawio files.', defaultOn: true },
+  { id: 'diagrams', name: 'Diagrams', defaultOn: true },
   () => import('./diagrams').then((m) => m.diagramsFeature),
   {
     commands: [
