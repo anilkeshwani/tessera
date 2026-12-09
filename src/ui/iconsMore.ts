@@ -8,16 +8,17 @@ import {
   Activity, Archive, ArrowDown, ArrowDownAZ, ArrowDownToLine, ArrowDownUp, ArrowLeftToLine, ArrowRightToLine, ArrowUp,
   ArrowUpZA, Ban, BetweenHorizontalEnd, BetweenHorizontalStart, Binary, Book, BookOpen, Box, Braces, Brain,
   CaseSensitive, Check, CheckSquare, ChevronLeft, ChevronUp, Circle, CircleHelp, Clipboard, ClipboardCopy,
-  ClipboardPaste, Clock, Columns2, Copy, Cpu, Download, Expand, ExternalLink, Eye, EyeOff, FileJson, FilePlus, Filter,
-  Flag, FoldVertical, FolderClosed, FolderInput, FolderTree, Funnel, GitFork, Grid2x2, GripVertical, Heading1,
-  Heading2, Heading3, Highlighter, Import, Kanban, Languages, Layers, LayoutGrid, LayoutTemplate, ListOrdered,
-  ListPlus, ListTodo, Lock, LogOut, Map as MapIcon, Maximize, Maximize2, MessageSquare, MessageSquareQuote, Minimize2,
-  Minus, Monitor, Moon, MoveRight, Music, Network, Palette, PanelBottom, Pencil, PencilLine, Pilcrow, PinOff, Play,
-  Presentation, Printer, Puzzle, Quote, Regex, Repeat, Replace, RotateCcw, RotateCw, Rows2, Save, Scissors, Send,
-  Shapes, Share, Share2, Shuffle, Sigma, Smartphone, SortAsc, SortDesc, SplitSquareHorizontal, SplitSquareVertical,
-  SquareCheck, SquareCode, Star, Strikethrough, Sun, SunMoon, Superscript, Table, Tag, Terminal, TextCursor,
-  TextCursorInput, TextSelect, Timer, ToggleLeft, Trash, Trash2, TriangleAlert, Underline, UnfoldVertical, Unlink,
-  Upload, Vault, Wand2, WholeWord, Workflow, Wrench
+  ClipboardPaste, Clock, Columns2, Copy, Cpu, Download, Expand, ExternalLink, Eye, EyeOff, FastForward, FileDown,
+  FileJson, FilePlus, Filter, Flag, FolderClosed, FolderInput, FolderTree, FoldVertical, Funnel, GitFork, Grid2x2,
+  GripVertical, Heading1, Heading2, Heading3, Highlighter, Import, Kanban, Languages, Layers, LayoutGrid,
+  LayoutTemplate, ListOrdered, ListPlus, ListTodo, Locate, Lock, LogOut, Map as MapIcon, Maximize, Maximize2,
+  MessageSquare, MessageSquareQuote, MicVocal, Minimize2, Minus, Monitor, Moon, MoveRight, Music, Network, Palette,
+  PanelBottom, Pause, Pencil, PencilLine, Pilcrow, PinOff, Play, Presentation, Printer, Puzzle, Quote, Regex, Repeat,
+  Replace, Rewind, RotateCcw, RotateCw, Rows2, Save, Scissors, Send, Shapes, Share, Share2, Shuffle, Sigma, SkipBack,
+  SkipForward, Smartphone, SortAsc, SortDesc, SplitSquareHorizontal, SplitSquareVertical, SquareCheck, SquareCode,
+  Star, Strikethrough, Sun, SunMoon, Superscript, Table, Tag, Terminal, TextCursor, TextCursorInput, TextSelect,
+  Timer, ToggleLeft, Trash, Trash2, TriangleAlert, Underline, UnfoldVertical, Unlink, Upload, Vault, Wand2, WholeWord,
+  Workflow, Wrench
 } from 'lucide';
 
 
@@ -49,5 +50,6 @@ export const MORE_ICONS: Record<string, IconNode> = {
   strikethrough: Strikethrough, sun: Sun, 'sun-moon': SunMoon, table: Table, tag: Tag, terminal: Terminal,
   'text-cursor-input': TextCursorInput, timer: Timer, 'toggle-left': ToggleLeft, trash: Trash, 'trash-2': Trash2,
   underline: Underline, unlink: Unlink, upload: Upload, vault: Vault, 'wand-2': Wand2, workflow: Workflow, wrench:
-  Wrench,
+  Wrench, pause: Pause, 'skip-back': SkipBack, 'skip-forward': SkipForward, 'fast-forward': FastForward, rewind: Rewind,
+  locate: Locate, 'mic-vocal': MicVocal, 'file-down': FileDown,
 };

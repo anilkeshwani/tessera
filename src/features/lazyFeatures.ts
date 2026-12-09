@@ -462,7 +462,32 @@ export const obsidianImportLazyFeature = lazyFeature(
 );
 
 export const readAloudLazyFeature = lazyFeature(
-  { id: 'read-aloud', name: 'Read aloud', description: 'Reads notes aloud with on-device voices.' },
+  { id: 'read-aloud', name: 'Read aloud' },
   () => import('./readAloud').then((m) => m.readAloudFeature),
-  { background: true },
+  {
+    commands: [
+      { id: 'read-aloud:read-note', icon: 'audio-lines', conditional: true },
+      { id: 'read-aloud:read-from-cursor', icon: 'audio-lines', conditional: true },
+      { id: 'read-aloud:read-section', icon: 'heading', conditional: true },
+      { id: 'read-aloud:read-selection', icon: 'text-select', conditional: true },
+      { id: 'read-aloud:toggle', icon: 'play', conditional: true },
+      { id: 'read-aloud:stop', icon: 'square', conditional: true },
+      { id: 'read-aloud:next-sentence', icon: 'skip-forward', conditional: true },
+      { id: 'read-aloud:previous-sentence', icon: 'skip-back', conditional: true },
+      { id: 'read-aloud:faster', icon: 'fast-forward', conditional: true },
+      { id: 'read-aloud:slower', icon: 'rewind', conditional: true },
+      { id: 'read-aloud:go-to-note', icon: 'locate', conditional: true },
+      { id: 'read-aloud:choose-voice', icon: 'mic-vocal' },
+      { id: 'read-aloud:rate-voice', icon: 'star', conditional: true },
+      { id: 'read-aloud:export-ratings', icon: 'file-down' },
+      { id: 'read-aloud:toggle-developer-options', hidden: true },
+      { id: 'read-aloud:read-from-here', icon: 'audio-lines', hidden: true },
+      { id: 'read-aloud:read-section-here', icon: 'heading', hidden: true },
+    ],
+    tabs: [{ id: 'read-aloud', icon: 'audio-lines', section: 'features', order: 45 }],
+    status: [{ id: 'read-aloud:status', order: 4 }],
+    fileMenu: true,
+    // The desktop app's native context menu needs the feature's listener before the first trigger.
+    background: true,
+  },
 );

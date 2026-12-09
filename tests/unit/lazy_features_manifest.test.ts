@@ -100,6 +100,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   workspaces: async () => (await import('@/features/workflow/workspaces')).workspacesFeature,
   slides: async () => (await import('@/features/workflow/slides')).slidesFeature,
   'audio-recorder': async () => (await import('@/features/workflow/audio')).audioRecorderFeature,
+  'read-aloud': async () => (await import('@/features/readAloud')).readAloudFeature,
   'web-viewer': async () => (await import('@/features/workflow/webviewer')).webViewerFeature,
   'import-export': async () => (await import('@/features/workflow/importexport')).importExportFeature,
   plugins: async () => (await import('@/features/customize/plugins')).pluginsFeature,

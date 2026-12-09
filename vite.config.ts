@@ -28,6 +28,10 @@ const CHUNK_GROUPS: [RegExp, string][] = [
   [/\/src\/features\/sync\/(SettingsTab|SetupDialog|HistoryDialog)\.tsx$/, 'syncDialogs'],
   [/\/src\/features\/workflow\/(random|unique|workspaces|slides|audio)\//, 'workflowTools'],
   [/\/src\/features\/remote\/(missingAtOpen|MissingFolderDialog|OpenRemoteDialog|hostSuggestions|errorText)\.tsx?$|\/src\/features\/remote\/remote\.css$/, 'remoteDialogs'],
+  // Read aloud's startup half and settings tab; the player and engines' audio path stay in runtime.tsx's chunk.
+  [/\/src\/features\/readAloud\/(index\.tsx|settings\.ts|engines\/\w+\.ts|text\/(types|chunkModes)\.ts|ui\/(SettingsTab|StatusItem|format|trial)\.tsx?)$/, 'readAloud'],
+  // Markdown syntax that both the editor and read aloud's text preparation parse with.
+  [/\/src\/editor\/syntax\/(obsidian|taskList)\.ts$|\/node_modules\/@codemirror\/lang-markdown\//, 'markdownSyntax'],
   [/\/src\/features\/panes\/(shared\/|search\/(state|searchLogic)\.ts$|backlinks\/mentions\.ts$|outline\/(section|headingText)\.ts$|bookmarks\/open\.ts$)/, 'panesShared'],
 ];
 

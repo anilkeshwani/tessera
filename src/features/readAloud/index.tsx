@@ -1,23 +1,17 @@
-import { FastForward, FileDown, Locate, MicVocal, Pause, Rewind, SkipBack, SkipForward } from 'lucide';
 import { createComponent, createSignal, lazy, Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { Command } from '@/core/commands';
 import { isMarkdown } from '@/core/path';
-import { ICONS } from '@/ui/icons';
 import type { ReadAloudRuntime } from './runtime';
 
 /**
  * Read aloud, the part that loads after startup: commands, menu entries, the settings tab and the
  * status bar item. The player, text preparation and engines load on first use (`runtime.tsx`).
- * The entry chunk holds only the feature's id, name and description (`lazyFeatures.ts`).
+ * The entry chunk holds its manifest record (`lazyFeatures.ts`); names and titles are in `featureText.ts`.
  */
 
 export const READ_ALOUD_ID = 'read-aloud';
 const DEV_FLAG = 'tessera:read-aloud-dev';
-
-// Icons only read aloud uses join the registry here, so they stay out of the entry chunk.
-const OWN_ICONS = { pause: Pause, 'skip-back': SkipBack, 'skip-forward': SkipForward, 'fast-forward': FastForward, rewind: Rewind, locate: Locate, 'mic-vocal': MicVocal, 'file-down': FileDown };
-for (const [name, node] of Object.entries(OWN_ICONS)) ICONS[name] ??= node;
 
 const SettingsTab = lazy(() => import('./ui/SettingsTab'));
 const StatusItem = lazy(() => import('./ui/StatusItem'));
