@@ -15,7 +15,7 @@ type Scope = 'page' | 'selection' | 'all';
 const FORMATS: { value: Format; label: string; hint: string }[] = [
   { value: 'svg', label: 'SVG', hint: 'Sharp at any size; text stays text' },
   { value: 'png', label: 'PNG', hint: 'An image for slides and chats' },
-  { value: 'pdf', label: 'PDF', hint: 'One page per diagram page, as images' },
+  { value: 'pdf', label: 'PDF', hint: 'One page per diagram page, as images with clickable links' },
   { value: 'drawio', label: 'Diagram', hint: 'A copy that opens in any draw.io editor' },
 ];
 
@@ -55,7 +55,7 @@ export function ExportDialog(props: { app: App; session: DiagramSession; onClose
       case 'pdf': {
         const indexes = scope() === 'all' ? pages.map((_, i) => i) : [undefined];
         const images = [];
-        for (const i of indexes) images.push(await pngToJpeg(await s.engine.call('exportPng', opts(i))));
+        for (const i of indexes) images.push({ ...(await pngToJpeg(await s.engine.call('exportPng', opts(i)))), links: await s.engine.call('exportLinks', opts(i)) });
         return { data: buildPdf(images), ext: 'pdf', type: 'application/pdf' };
       }
       default:

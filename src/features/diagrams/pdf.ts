@@ -1,13 +1,17 @@
 /**
  * A minimal PDF writer: one page per image, each a JPEG drawn at its natural size in points.
  * Tessera has no PDF library, and a raster page keeps labels exactly as drawn. Text in the PDF is
- * therefore not selectable; the SVG export keeps it as text.
+ * therefore not selectable; the SVG export keeps it as text. Links become clickable areas.
  */
 export interface PdfImage {
   jpeg: Uint8Array;
   width: number;
   height: number;
+  /** In image pixels, top left origin. */
+  links?: { x: number; y: number; width: number; height: number; href: string }[];
 }
+
+const pdfString = (text: string) => '(' + text.replace(/[\\()]/g, (c) => '\\' + c).replace(/[^\x20-\x7e]/g, (c) => encodeURI(c)) + ')';
 
 export function buildPdf(images: PdfImage[]): Uint8Array {
   const enc = new TextEncoder();
@@ -27,6 +31,10 @@ export function buildPdf(images: PdfImage[]): Uint8Array {
   };
   push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   const pageIds = images.map((_, i) => 3 + i * 3);
+  const linkBase = 3 + images.length * 3;
+  const linkIds: number[][] = [];
+  let nextLink = linkBase;
+  for (const img of images) linkIds.push((img.links ?? []).map(() => nextLink++));
   obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
   obj(2, () => push(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${images.length} >>`));
   images.forEach((img, i) => {
@@ -35,7 +43,8 @@ export function buildPdf(images: PdfImage[]): Uint8Array {
     const w = +(img.width * 0.75).toFixed(2);
     const h = +(img.height * 0.75).toFixed(2);
     const content = `q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q`;
-    obj(page, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R >>`));
+    const annots = linkIds[i].length ? ` /Annots [${linkIds[i].map((id) => `${id} 0 R`).join(' ')}]` : '';
+    obj(page, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R${annots} >>`));
     obj(page + 1, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
     obj(page + 2, () => {
       push(`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.jpeg.length} >>\nstream\n`);
@@ -43,7 +52,15 @@ export function buildPdf(images: PdfImage[]): Uint8Array {
       push('\nendstream');
     });
   });
-  const count = 3 + images.length * 3;
+  images.forEach((img, i) => {
+    const kx = 0.75;
+    const h = +(img.height * 0.75).toFixed(2);
+    (img.links ?? []).forEach((l, j) => {
+      const rect = [l.x * kx, h - (l.y + l.height) * kx, (l.x + l.width) * kx, h - l.y * kx].map((v) => +v.toFixed(2));
+      obj(linkIds[i][j], () => push(`<< /Type /Annot /Subtype /Link /Rect [${rect.join(' ')}] /Border [0 0 0] /A << /S /URI /URI ${pdfString(l.href)} >> >>`));
+    });
+  });
+  const count = nextLink;
   const xref = length;
   let table = `xref\n0 ${count}\n0000000000 65535 f \n`;
   for (let n = 1; n < count; n++) table += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;

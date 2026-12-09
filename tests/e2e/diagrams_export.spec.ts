@@ -6,7 +6,7 @@ import { boot, expect, seed, test } from './panes_harness';
 const PIPELINE = `<mxfile><diagram id="pipeline" name="Pipeline"><mxGraphModel><root>
   <mxCell id="0"/><mxCell id="1" parent="0"/>
   <mxCell id="input" value="Input queue" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell>
-  <mxCell id="output" value="Output store" vertex="1" parent="1"><mxGeometry x="240" y="40" width="120" height="60" as="geometry"/></mxCell>
+  <UserObject id="output" label="Output store" link="https://example.org/store"><mxCell vertex="1" parent="1"><mxGeometry x="240" y="40" width="120" height="60" as="geometry"/></mxCell></UserObject>
   <mxCell id="link" edge="1" parent="1" source="input" target="output"><mxGeometry relative="1" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>`;
 
@@ -90,4 +90,25 @@ test.describe('diagram export', () => {
       }
     });
   }
+
+  test('PDF pages carry clickable areas over linked shapes', async ({ app: page }) => {
+    const stage = page.locator('.dg-stage');
+    const opts = { format: 'png', scale: 2, border: 12, theme: 'light' } satisfies ExportOptions;
+    const { links, width, height } = await stage.evaluate(async (el: HTMLElement & { dgSession: DiagramSession }, opts: ExportOptions) => {
+      const url = await el.dgSession.engine.call('exportPng', opts);
+      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+      const out = { links: await el.dgSession.engine.call('exportLinks', opts), width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      return out;
+    }, opts);
+    expect(links).toHaveLength(1);
+    const [l] = links;
+    expect(l.href).toBe('https://example.org/store');
+    // The linked shape is the rightmost one, 120 by 60 at scale 2, inside a border of 12 times 2.
+    expect(l.width).toBeCloseTo(240, 0);
+    expect(l.height).toBeCloseTo(120, 0);
+    expect(Math.abs(l.x + l.width - (width - 24))).toBeLessThanOrEqual(4);
+    expect(Math.abs(l.y - 24)).toBeLessThanOrEqual(4);
+    expect(height).toBeGreaterThan(l.y + l.height);
+  });
 });

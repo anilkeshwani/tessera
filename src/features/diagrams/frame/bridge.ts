@@ -441,8 +441,11 @@ function fitWindow(): void {
 }
 
 let lastInput = 0;
+// Hovering is not input: a pointer move counts only while a button is down.
 for (const type of ['wheel', 'pointerdown', 'pointermove', 'keydown']) {
-  window.addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+  window.addEventListener(type, (e) => {
+    if (type !== 'pointermove' || (e as PointerEvent).buttons) lastInput = performance.now();
+  }, { capture: true, passive: true });
 }
 
 function getXml(): string {
@@ -836,7 +839,7 @@ function preview(entries: LibraryEntry[], size: number, dark = false): string[] 
       const cells = decodeCells(entry.xml);
       thumbGraph.model.clear();
       thumbGraph.addCells(cells);
-      // Cropped to the shapes: the thumbnail graph's container is one pixel, so uncropped output is too.
+      // Cropped to the shapes; the bounds are the drawing's, not the hidden one-pixel container's.
       const svg = thumbGraph.getSvg(null, 1, 2, false, null, true, true, null, null, false, null, dark ? 'dark' : 'light');
       // Shapes without colors of their own use these variables, which an image cannot inherit.
       const root = document.documentElement.style;
@@ -1035,6 +1038,41 @@ async function exportPng(opts: ExportOptions): Promise<string> {
         }
       }, null, null, bg, (err: unknown) => reject(err instanceof Error ? err : new Error(String(err))), null, null, opts.scale ?? 1, opts.transparent, false, null, null, opts.border ?? 10, !opts.selection);
     }));
+  } finally {
+    restorePage();
+  }
+}
+
+export interface ExportLink { x: number; y: number; width: number; height: number; href: string }
+
+/** Web and mail links of the shapes in an exportPng image, in that image's pixels. */
+function exportLinks(opts: ExportOptions): ExportLink[] {
+  const restorePage = selectPageFor(opts.page);
+  try {
+    const view = graph.view;
+    const vs = view.scale;
+    const scale = opts.scale ?? 1;
+    // exportToCanvas scales the border with the image.
+    const border = (opts.border ?? 10) * scale;
+    const bounds = opts.selection && !graph.isSelectionEmpty() ? graph.getBoundingBox(graph.getSelectionCells()) : graph.getGraphBounds();
+    if (!bounds) return [];
+    const links: ExportLink[] = [];
+    const visit = (cell: any) => {
+      const href = graph.getLinkForCell(cell);
+      const state = view.getState(cell);
+      if (href && /^(https?:|mailto:)/i.test(href) && state && graph.model.isVisible(cell)) {
+        links.push({
+          x: ((state.x - bounds.x) / vs) * scale + border,
+          y: ((state.y - bounds.y) / vs) * scale + border,
+          width: (state.width / vs) * scale,
+          height: (state.height / vs) * scale,
+          href,
+        });
+      }
+      for (let i = 0; i < graph.model.getChildCount(cell); i++) visit(graph.model.getChildAt(cell, i));
+    };
+    visit(graph.model.getRoot());
+    return links;
   } finally {
     restorePage();
   }
@@ -1274,6 +1312,7 @@ const api: BridgeApi = {
   view: () => ({ scale: graph.view.scale, tx: graph.view.translate.x, ty: graph.view.translate.y, sx: graph.container.scrollLeft, sy: graph.container.scrollTop }),
   // Resolves asynchronously; the reply carries the data URL.
   exportPng: exportPng as unknown as BridgeApi['exportPng'],
+  exportLinks,
 };
 
 function textEntryXml(): string {

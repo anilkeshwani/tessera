@@ -188,6 +188,8 @@ export interface BridgeApi {
   exportPages(opts: ExportOptions): string[];
   /** A PNG data URL. Runs asynchronously in the frame. */
   exportPng(opts: ExportOptions): string;
+  /** Web and mail links of the shapes in the matching exportPng image, in image pixels. */
+  exportLinks(opts: ExportOptions): { x: number; y: number; width: number; height: number; href: string }[];
   renderSvg(xml: string, opts: { page?: string | number; dark: boolean; maxSize?: number }): { svg: string; width: number; height: number; pages: PageInfo[] };
   copyStyle(): void;
   pasteStyle(): void;
