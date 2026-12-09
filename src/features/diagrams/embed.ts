@@ -31,9 +31,12 @@ export interface DiagramEmbedOptions {
   /** Page name or id after `#`; the first page when absent. */
   page?: string;
   maxHeight?: number;
+  /** Render at once, visible or not, for one-shot output such as HTML export and rich copy. */
+  eager?: boolean;
 }
 
-export function renderDiagramEmbed(app: App, container: HTMLElement, opts: DiagramEmbedOptions): () => void {
+/** `ready` settles after the first render, which an eager embed starts at once. */
+export function renderDiagramEmbed(app: App, container: HTMLElement, opts: DiagramEmbedOptions): { dispose: () => void; ready: Promise<void> } {
   const root = document.createElement('div');
   root.className = 'dg-embed';
   container.replaceChildren(root);
@@ -50,7 +53,9 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
   // file or the theme it was drawn with changes.
   let drawnWith = '';
   let stale = true;
-  let visible = typeof IntersectionObserver === 'undefined';
+  let visible = !!opts.eager || typeof IntersectionObserver === 'undefined';
+  let firstRender: (() => void) | null = null;
+  const ready = new Promise<void>((r) => (firstRender = r));
   const themeKey = () => JSON.stringify([isDark(), readFrameTheme(container)]);
   const render = () => {
     stale = false;
@@ -77,13 +82,16 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
       } catch (err) {
         if (!disposed) show(`Could not show "${basename(opts.path)}": ${err instanceof Error ? err.message : String(err)}`);
       }
+    }).finally(() => {
+      firstRender?.();
+      firstRender = null;
     });
   };
   const request = () => {
     stale = true;
     if (visible) render();
   };
-  const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+  const io = opts.eager || typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
     visible = entries.some((en) => en.isIntersecting);
     if (visible && stale) render();
   }, { rootMargin: '600px 0px' });
@@ -94,10 +102,14 @@ export function renderDiagramEmbed(app: App, container: HTMLElement, opts: Diagr
     if (drawnWith && themeKey() !== drawnWith) request();
   });
   mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  return () => {
-    disposed = true;
-    off();
-    mo.disconnect();
-    io?.disconnect();
+  return {
+    ready,
+    dispose: () => {
+      disposed = true;
+      firstRender?.();
+      off();
+      mo.disconnect();
+      io?.disconnect();
+    },
   };
 }

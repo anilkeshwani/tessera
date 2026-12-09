@@ -37,4 +37,20 @@ test.describe('diagram embeds', () => {
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
     expect(external).toEqual([]);
   });
+
+  test('HTML export includes the embedded diagram as an image', async ({ app: page }, info) => {
+    await boot(page);
+    const diagram = await readFile(join(process.cwd(), 'tests/fixtures/diagrams/compare_old.drawio'), 'utf8');
+    await seed(page, { 'Shore.drawio': diagram, 'Plan.md': '# Plan\n\n![[Shore.drawio#Notes]]\n' });
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Plan.md'));
+    await expect(page.locator('.cm-content')).toBeVisible();
+    const downloaded = page.waitForEvent('download');
+    await page.evaluate(() => window.__tessera!.commands.execute('export:note-html'));
+    const path = info.outputPath('plan.html');
+    await (await downloaded).saveAs(path);
+    const html = await readFile(path, 'utf8');
+    const src = /<img[^>]*class="dg-embed-img"[^>]*src="([^"]+)"/.exec(html)?.[1] ?? /<img[^>]*src="([^"]+)"[^>]*class="dg-embed-img"/.exec(html)?.[1];
+    expect(src, 'diagram image in the export').toMatch(/^data:image\/svg\+xml/);
+    expect(decodeURIComponent(src!.replace(/&amp;/g, '&'))).toContain('Draft');
+  });
 });

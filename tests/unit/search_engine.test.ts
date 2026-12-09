@@ -185,9 +185,15 @@ describe('diagram search text', () => {
   });
 
   it('finds a diagram by a shape label and not by its XML', async () => {
-    const { engine } = await setup({ 'Plan.md': 'nothing here', 'Map.drawio': roundtrip });
+    const { engine, vault, metadata } = await setup({ 'Plan.md': 'nothing here', 'Map.drawio': roundtrip });
     expect((await engine.search('gateway')).map((r) => r.path)).toEqual(['Map.drawio']);
     expect(await engine.search('fillColor')).toEqual([]);
+    // After an edit and the metadata reindex, search still holds labels and never the XML.
+    await vault.modify('Map.drawio', roundtrip.replace('Second page', 'Harbor page'));
+    await metadataIdle(metadata);
+    await expect.poll(async () => (await engine.search('harbor')).map((r) => r.path)).toEqual(['Map.drawio']);
+    expect(await engine.search('fillColor')).toEqual([]);
+    expect(await engine.search('mxGraphModel')).toEqual([]);
   });
 });
 

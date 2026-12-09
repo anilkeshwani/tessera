@@ -48,7 +48,7 @@ Tessera opens diagrams faster than stock draw.io and holds about 40 percent less
 | JS heap | 57 MB | 34 MB | 198 MB | 122 to 124 MB |
 | DOM nodes | 32,606 | 19,907 | 262,639 | 177,942 |
 
-Cold open is not a like-for-like figure. Stock's includes loading its whole web app, served from disk through Playwright request routing; Tessera's starts with the app loaded and includes booting the first engine frame. Warm open compares the same step: stock loads a second file into its running editor, and Tessera opens a second file in a new tab, which takes the spare frame loaded after the first open. Tessera's canvas is wider (1,082 against 928 pixels, because its panels are narrower), so at the same scale it shows about 15 percent more shapes; that accounts for part of the slower pan and zoom at 10,000 shapes. Wall time for the drag, pan and zoom steps is the same on both sides, because Playwright paces the input events, so the worst frame during each step is the number to compare. With tracing on, Playwright snapshots the whole DOM after every input and the Tessera numbers triple, so the spec turns it off.
+Cold open is not a like-for-like figure. Stock's includes loading its whole web app, served from disk through Playwright request routing; Tessera's starts with the app loaded and includes booting the first engine frame. Warm open compares the same step: stock loads a second file into its running editor, and Tessera opens a second file in a new tab, which takes the spare frame loaded after the first open. Tessera's canvas is wider (1,082 against 928 pixels, because its panels are narrower), so at the same scale it shows about 15 percent more shapes. The cause of the slower pan and zoom at 10,000 shapes is not established. A CPU profile of 30 pan and zoom steps puts Tessera's own code (the bridge and the app) at about 1 ms a step; the rest is the browser's style, layout and paint, and removing the page shadow changed nothing. The worst frame also varies by up to 100 ms between identical runs at this size. Wall time for the drag, pan and zoom steps is the same on both sides, because Playwright paces the input events, so the worst frame during each step is the number to compare. With tracing on, Playwright snapshots the whole DOM after every input and the Tessera numbers triple, so the spec turns it off.
 
 The first run found the minimap's outline (a second rendering of the whole graph) built and hidden in every editor, even with the minimap off. It repainted on every change and held a third of the frame's DOM. The outline now exists only while the minimap is shown.
 
@@ -145,10 +145,13 @@ What works today, measured against the draw.io desktop and web editor. "Built" m
 | Collaboration, cloud storage, plugins, AI | Yes | Out of scope | Not planned |
 | Free-hand and pen drawing | Yes | Out of scope by request | Not planned |
 | Copy as Mermaid with a report | No (imports Mermaid only) | Selection or page, eight shapes, subgraphs, edge styles | Built; see Copy as Mermaid |
-| Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side by side with a change list, from Git or two vault files | Built; see Diagram diff |
-| Embeds in notes | n/a | `![[x.drawio]]` and `![[x.drawio#Page]]` render read-only as images through one hidden engine frame; clicking opens the diagram | Built |
+| Shape-level diff of two revisions | Overlay in the web app's revision dialog | Side by side with a change list, from Git or two vault files | Partial: no summary line or moved-shape line; see Diagram diff |
+| Mermaid text panel that applies edits to the drawing | No | Not built | Missing |
+| Embeds in notes | n/a | `![[x.drawio]]` and `![[x.drawio#Page]]` render read-only as images through one hidden engine frame, only while on screen; clicking opens the diagram | Built |
 | Shape backlinks, rename repair, graph | n/a | See `DIAGRAM_LINKS.md` | Built |
 | Shape text in vault search | n/a | Vault search matches page names, shape labels (as plain text, compressed pages included) and tooltips; it never matches the XML itself | Built |
+| Themes | Light, dark, sketch | The canvas, page, grid, selection and panels take Tessera's theme tokens in all four skins, light and dark (`tests/e2e/diagrams_skins.spec.ts`) | Built |
+| Desktop app | Electron app | Same editor under the `app://` protocol, which sends the frame policy header (`tests/e2e-electron/diagrams_electron.spec.ts`, run in the test VM) | Built |
 | Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
 | Demo diagrams | n/a | `Diagrams/Garden workflow.drawio` in the demo vault, embedded in the diagrams guide, with shapes linking to project notes | Built |
 | Speed against stock | n/a | Opens 7 to 15 percent faster warm with about 40 percent less heap; drag matches; panning and zooming 10,000 shapes have worst frames 30 to 70 ms longer | Partial; see Measured in the finished editor |

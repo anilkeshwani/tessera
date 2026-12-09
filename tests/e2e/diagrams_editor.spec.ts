@@ -65,6 +65,16 @@ test.describe('diagram editor', () => {
     await page.evaluate(() => window.__tessera!.workspace.openFile('Synthetic.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.dg-zoom-label')).toHaveText(/\d+%/);
+    // Nothing the user can see or hover inside the frame names the upstream product.
+    const upstream = await page.frames().find((f) => f.url().includes('frame.html'))!.evaluate(() => {
+      const seen: string[] = [document.body.innerText];
+      for (const el of Array.from(document.querySelectorAll('[title], a[href], [aria-label], [alt]'))) {
+        if (!(el as HTMLElement).checkVisibility?.()) continue;
+        seen.push(el.getAttribute('title') ?? '', el.getAttribute('href') ?? '', el.getAttribute('aria-label') ?? '', el.getAttribute('alt') ?? '');
+      }
+      return seen.join('\n').match(/draw\.io|drawio|jgraph|diagrams\.net/gi) ?? [];
+    });
+    expect(upstream).toEqual([]);
     // The engine's own page tabs, with their link to the upstream repository, are never built.
     const engineFrame = page.frameLocator('.dg-stage iframe');
     await expect(engineFrame.locator('.geTabContainer a, a[href*="github.com"]')).toHaveCount(0);
