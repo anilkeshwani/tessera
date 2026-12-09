@@ -370,7 +370,8 @@
 .ra-rating { display: flex; flex-direction: column; gap: var(--space-3); }
 .ra-rating-what { margin: 0; color: var(--text-muted); }
 .ra-stars { display: flex; gap: var(--space-1); }
-.ra-stars button { font-size: 22px; line-height: 1; padding: var(--space-1); color: var(--text-faint); border-radius: var(--radius-s); }
+.ra-stars button { font-size: 22px; line-height: 1; padding: var(--space-1); color: var(--text-faint); border: none; border-radius: var(--radius-s); background: none; box-shadow: none; }
+.ra-stars button:hover { background: var(--bg-hover); }
 .ra-stars button.is-on { color: var(--accent); }
 .ra-stars button:focus-visible { box-shadow: var(--focus-ring); outline: none; }
 .ra-rating-note {
@@ -383,4 +384,4 @@
   color: var(--text-normal);
   font: inherit;
 }
-.ra-rating-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.ra-rating-actions { margin-top: 0; }

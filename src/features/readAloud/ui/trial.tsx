@@ -145,7 +145,7 @@ export function openRatingDialog(app: App, ctx: RatingContext): void {
     class: 'ra-rating-dialog',
     content: (close) => (
       <form
-        class="ra-rating"
+        class="dialog-body ra-rating"
         onSubmit={(e) => {
           e.preventDefault();
           if (!score()) return;
@@ -171,7 +171,7 @@ export function openRatingDialog(app: App, ctx: RatingContext): void {
           <Select value={content()} onChange={setContent} options={[{ value: '', label: 'None' }, ...CONTENT_OPTIONS]} />
         </label>
         <textarea class="ra-rating-note" rows={3} placeholder="What stood out: inflection, pacing, names, numbers" value={comment()} onInput={(e) => setComment(e.currentTarget.value)} />
-        <div class="ra-rating-actions">
+        <div class="dialog-actions ra-rating-actions">
           <Button type="button" onClick={close}>
             Cancel
           </Button>
