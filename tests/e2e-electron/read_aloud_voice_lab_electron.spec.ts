@@ -120,7 +120,12 @@ test('runs voice lab engines from a chosen folder and leaves no helper behind', 
     await page.evaluate(() => window.__tessera!.settings.setData('read-aloud', { engine: 'lab-phonon', rate: 1 }));
     await page.evaluate(() => window.__tessera!.commands.execute('read-aloud:read-note'));
     const player = page.locator('.ra-player');
-    await expect(player).toHaveAttribute('data-status', 'playing', { timeout: 20_000 });
+    await expect(player).toHaveAttribute('data-status', 'playing', { timeout: 20_000 }).catch(async (err) => {
+      // The main process log and the player's own message explain a stalled start.
+      console.log(stdout.filter((l) => l.includes('read-aloud')).join('\n'));
+      console.log('player:', await page.locator('.ra-left').textContent().catch(() => '(none)'));
+      throw err;
+    });
     await expect(page.locator('.ra-count')).not.toHaveText('1/5', { timeout: 15_000 });
 
     expect(requests).toEqual([]);
