@@ -22,6 +22,18 @@ export interface FrameTheme {
   mono: string;
   radius: string;
   reducedMotion: boolean;
+  /** Default shape fill and line in the dark scheme, for shapes that leave their colors unset. */
+  shapeFill: string;
+  shapeLine: string;
+}
+
+/** A web font the app sends into the frame, which cannot load the app's font files itself. */
+export interface FrameFont {
+  family: string;
+  data: ArrayBuffer;
+  weight?: string;
+  style?: string;
+  unicodeRange?: string;
 }
 
 export interface Call {
@@ -153,7 +165,7 @@ export interface BridgeApi {
   libraryGroups(): { title: string; ids: string[] }[];
   libraryEntries(paletteId: string): LibraryEntry[];
   librarySearch(query: string, limit: number): LibraryEntry[];
-  preview(entries: LibraryEntry[], size: number): string[];
+  preview(entries: LibraryEntry[], size: number, dark?: boolean): string[];
   find(query: string, opts: { regex?: boolean; caseSensitive?: boolean; allPages?: boolean; step?: 1 | -1 }): { total: number; index: number };
   exportDiagram(opts: ExportOptions): string;
   exportPages(opts: ExportOptions): string[];
@@ -168,6 +180,12 @@ export interface BridgeApi {
   minimap(width: number, height: number): string;
   scrollTo(x: number, y: number): void;
   setTheme(theme: FrameTheme): void;
+  /** Canvas space covered by the app's floating panels, so fitting centers in what stays visible. */
+  setInsets(insets: { left: number; right: number; top: number; bottom: number }): void;
+  /** Registers fonts by their bytes; the frame's policy allows no font requests. */
+  addFonts(fonts: FrameFont[]): void;
+  /** Loads the engine's interface strings (`resources/dia.txt`) for palette titles and stock dialogs. */
+  setResources(text: string): void;
   setClaimedKeys(keys: string[], pendingChord: boolean): void;
   openStockDialog(name: string): boolean;
   focus(): void;
@@ -207,7 +225,8 @@ export type RevealResult =
 export interface FrameEvents {
   hello: { version: string };
   ready: { boot: number };
-  changed: { undo: boolean; redo: boolean };
+  /** `empty` is true while the current page holds no shapes; `edit` is false for a page switch or load. */
+  changed: { undo: boolean; redo: boolean; empty: boolean; edit: boolean };
   selection: SelectionInfo;
   pages: { list: PageInfo[]; current: number };
   layers: { list: LayerInfo[]; current: string };

@@ -12,12 +12,28 @@ const PREVIEW = 40;
 /** Palettes shown first; the rest follow in the engine's order under "More libraries". */
 const CORE = ['general', 'misc', 'advanced', 'basic', 'arrows2', 'flowchart', 'uml', 'er', 'bpmn', 'mockups', 'aws4', 'azure2', 'gcp2', 'network', 'cisco19', 'kubernetes'];
 
-/** Category icons for the library headings, drawn from the editor's icon set. */
+/** Category icons for the library headings: the core palettes by id, the rest by subject. */
 const CATEGORY_ICON: Record<string, string> = {
-  general: 'shapes', misc: 'sparkle', advanced: 'wand', basic: 'shapes', arrows2: 'headArrow', flowchart: 'diagram', uml: 'table',
-  er: 'table', bpmn: 'routeOrthogonal', mockups: 'minimap', aws4: 'container', azure2: 'container', gcp2: 'container',
-  network: 'connector', cisco19: 'connector', kubernetes: 'container',
+  general: 'catGeneral', misc: 'catMisc', advanced: 'catAdvanced', basic: 'catBasic', arrows2: 'catArrows', flowchart: 'catFlow',
+  uml: 'catUml', er: 'catEr', bpmn: 'catBpmn', mockups: 'catMockup', aws4: 'catCloud', azure2: 'catCloud', gcp2: 'catCloud',
+  network: 'catNetwork', cisco19: 'catNetwork', kubernetes: 'catContainers',
 };
+const SUBJECT_ICON: [RegExp, string][] = [
+  [/kube|docker|container/i, 'catContainers'],
+  [/aws|azure|gcp|google|ibm|alibaba|openstack|salesforce|cloud|veeam|citrix|vvd|webicons/i, 'catCloud'],
+  [/network|cisco|rack|arista|dell|hp|eip|signal|threat|cabinet|fluid/i, 'catNetwork'],
+  [/mockup|android|ios|bootstrap|sitemap|ui|material|gmdl/i, 'catMockup'],
+  [/electrical|pid|circuit/i, 'catElectric'],
+  [/floor|plan/i, 'catPlan'],
+  [/uml|sysml|c4|class/i, 'catUml'],
+  [/bpmn|lean|archimate|value|business|process/i, 'catBpmn'],
+  [/^er$|entity|table/i, 'catEr'],
+  [/info|chart|graph/i, 'catChart'],
+  [/atlassian|office|people|user/i, 'catPeople'],
+  [/arrow/i, 'catArrows'],
+  [/flow/i, 'catFlow'],
+];
+const categoryIcon = (id: string) => CATEGORY_ICON[id] ?? SUBJECT_ICON.find(([re]) => re.test(id))?.[1] ?? 'catApp';
 
 function readList(app: App, key: string): LibraryEntry[] {
   const v = app.settings.data<unknown>(key, []);
@@ -166,7 +182,7 @@ function PaletteSection(props: {
 }) {
   const [entries] = createResource(() => props.open && props.palette.id, (id) => props.session.engine.call('libraryEntries', id));
   return (
-    <Section title={props.palette.title} icon={CATEGORY_ICON[props.palette.id] ?? 'library'} open={props.open} onToggle={props.onToggle}>
+    <Section title={props.palette.title} icon={categoryIcon(props.palette.id)} open={props.open} onToggle={props.onToggle}>
       <Show when={entries()} fallback={<p class="dg-hint">Loading</p>}>
         {(list) => <ShapeGrid session={props.session} entries={list()} onInsert={props.onInsert} favorites={props.favorites} onFavorite={props.onFavorite} />}
       </Show>
@@ -180,11 +196,13 @@ function ShapeGrid(props: {
 }) {
   const [tick, setTick] = createSignal(0);
   // Previews render in the frame in one batch per grid, then come back as SVG markup.
+  const dark = () => document.body.classList.contains('theme-dark');
+  const key = (e: LibraryEntry) => `${dark() ? 'd' : 'l'}:${e.id}`;
   createEffect(on(() => props.entries, (list) => {
-    const missing = list.filter((e) => !previewCache.has(e.id));
+    const missing = list.filter((e) => !previewCache.has(key(e)));
     if (!missing.length) return;
-    void props.session.engine.call('preview', missing, PREVIEW).then((svgs) => {
-      missing.forEach((e, i) => previewCache.set(e.id, svgToUrl(svgs[i])));
+    void props.session.engine.call('preview', missing, PREVIEW, dark()).then((svgs) => {
+      missing.forEach((e, i) => previewCache.set(key(e), svgToUrl(svgs[i])));
       setTick((t) => t + 1);
     }, () => {});
   }));
@@ -212,7 +230,7 @@ function ShapeGrid(props: {
           >
             {(() => {
               tick();
-              const url = previewCache.get(e.id);
+              const url = previewCache.get(key(e));
               return url ? <img src={url} alt="" draggable={false} /> : <span class="dg-shape-ph" />;
             })()}
             <Show when={isFav(e)}>

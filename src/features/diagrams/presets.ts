@@ -1,71 +1,98 @@
 /**
- * Curated colors and the default look of new shapes. Diagram files store literal colors, so each
- * skin's palette is a fixed set of light-scheme colors; the engine derives the dark variant when
- * the app is dark, the same way it adapts colors drawn in any other editor.
+ * Curated colors and the default look of new shapes. Each color is a light and dark pair written
+ * as `light-dark(light, dark)`, the form draw.io reads, so a shape drawn here is designed for both
+ * schemes and opens the same in any recent draw.io editor. The dark half is derived from the
+ * light ink so every palette keeps one consistent relationship between its fills and lines.
  */
 
 export type Skin = 'mosaic' | 'editorial' | 'instrument' | 'vanilla';
 
 export interface Swatch {
   name: string;
-  /** Strong color, for strokes, text and connectors. */
-  ink: string;
-  /** Light tint of the same hue, for fills. */
-  tint: string;
+  /** Strong color, for lines, text and connectors: light and dark. */
+  ink: [string, string];
+  /** Quiet tint of the same hue, for fills: light and dark. */
+  tint: [string, string];
 }
 
+const hex = (c: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
+const toHex = (rgb: number[]) => '#' + rgb.map((n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0')).join('');
+/** `a` mixed into `b`: amount 1 gives `a`. */
+export const mix = (a: string, b: string, amount: number): string => {
+  const x = hex(a);
+  const y = hex(b);
+  return toHex(x.map((v, i) => v * amount + y[i] * (1 - amount)));
+};
+
+const DARK_BASE = '#1d1d1c';
+/** Light ink and tint; the dark pair is a lifted ink and a deep, low tint. */
+const sw = (name: string, ink: string, tint: string): Swatch => ({ name, ink: [ink, mix(ink, '#ffffff', 0.62)], tint: [tint, mix(ink, DARK_BASE, 0.24)] });
+
+export const ld = (pair: readonly [string, string]): string => `light-dark(${pair[0]}, ${pair[1]})`;
+
 const MOSAIC: Swatch[] = [
-  { name: 'Cobalt', ink: '#2f55b4', tint: '#e3e9f7' },
-  { name: 'Celadon', ink: '#4f8a6d', tint: '#e3efe8' },
-  { name: 'Verdigris', ink: '#1c7e79', tint: '#dcefed' },
-  { name: 'Ochre', ink: '#a26f12', tint: '#f6ecd6' },
-  { name: 'Oxblood', ink: '#a2393f', tint: '#f6e2e2' },
-  { name: 'Aubergine', ink: '#6f4c8f', tint: '#ece4f3' },
-  { name: 'Slate', ink: '#56677a', tint: '#e6eaef' },
-  { name: 'Rose', ink: '#b0506f', tint: '#f6e3ea' },
-  { name: 'Sienna', ink: '#a85a25', tint: '#f6e6da' },
+  sw('Cobalt', '#2f55b4', '#e3e9f7'),
+  sw('Celadon', '#4f8a6d', '#e3efe8'),
+  sw('Verdigris', '#1c7e79', '#dcefed'),
+  sw('Ochre', '#a26f12', '#f6ecd6'),
+  sw('Oxblood', '#a2393f', '#f6e2e2'),
+  sw('Aubergine', '#6f4c8f', '#ece4f3'),
+  sw('Slate', '#56677a', '#e6eaef'),
+  sw('Rose', '#b0506f', '#f6e3ea'),
+  sw('Sienna', '#a85a25', '#f6e6da'),
 ];
 
 const EDITORIAL: Swatch[] = [
-  { name: 'Ink', ink: '#1f1d1a', tint: '#efece6' },
-  { name: 'Vermilion', ink: '#b8412c', tint: '#f6e3dd' },
-  { name: 'Prussian', ink: '#26476b', tint: '#e2e8ef' },
-  { name: 'Moss', ink: '#566b34', tint: '#e9eddf' },
-  { name: 'Umber', ink: '#7a5634', tint: '#f0e8de' },
-  { name: 'Plum', ink: '#6a3d5c', tint: '#efe4eb' },
-  { name: 'Teal', ink: '#2f6b68', tint: '#e0ecea' },
-  { name: 'Gold', ink: '#9c7a1c', tint: '#f4edd7' },
-  { name: 'Stone', ink: '#6b665d', tint: '#ecebe7' },
+  sw('Ink', '#2a2723', '#efece6'),
+  sw('Vermilion', '#b8412c', '#f6e3dd'),
+  sw('Prussian', '#26476b', '#e2e8ef'),
+  sw('Moss', '#566b34', '#e9eddf'),
+  sw('Umber', '#7a5634', '#f0e8de'),
+  sw('Plum', '#6a3d5c', '#efe4eb'),
+  sw('Teal', '#2f6b68', '#e0ecea'),
+  sw('Gold', '#9c7a1c', '#f4edd7'),
+  sw('Stone', '#6b665d', '#ecebe7'),
 ];
 
 const INSTRUMENT: Swatch[] = [
-  { name: 'Signal', ink: '#c27a00', tint: '#fbefd9' },
-  { name: 'Graphite', ink: '#2b2f33', tint: '#e9ebec' },
-  { name: 'Cyan', ink: '#0d7d96', tint: '#dcf0f4' },
-  { name: 'Lime', ink: '#5d8a10', tint: '#e8f1d9' },
-  { name: 'Red', ink: '#c23b2e', tint: '#f9e2df' },
-  { name: 'Violet', ink: '#5b4bc4', tint: '#e8e5f8' },
-  { name: 'Blue', ink: '#2463c7', tint: '#e0e9f8' },
-  { name: 'Magenta', ink: '#b03a8c', tint: '#f6e0ef' },
-  { name: 'Steel', ink: '#5e6b78', tint: '#e7eaed' },
+  sw('Signal', '#c27a00', '#fbefd9'),
+  sw('Graphite', '#2b2f33', '#e9ebec'),
+  sw('Cyan', '#0d7d96', '#dcf0f4'),
+  sw('Lime', '#5d8a10', '#e8f1d9'),
+  sw('Red', '#c23b2e', '#f9e2df'),
+  sw('Violet', '#5b4bc4', '#e8e5f8'),
+  sw('Blue', '#2463c7', '#e0e9f8'),
+  sw('Magenta', '#b03a8c', '#f6e0ef'),
+  sw('Steel', '#5e6b78', '#e7eaed'),
 ];
 
 const VANILLA: Swatch[] = [
-  { name: 'Blue', ink: '#2f6fd6', tint: '#e2ecfb' },
-  { name: 'Green', ink: '#2f8a55', tint: '#e0f1e6' },
-  { name: 'Yellow', ink: '#b38a00', tint: '#fbf2d2' },
-  { name: 'Orange', ink: '#c9671a', tint: '#fbe9da' },
-  { name: 'Red', ink: '#c9403a', tint: '#f9e2e0' },
-  { name: 'Purple', ink: '#7b4fc4', tint: '#eee6f9' },
-  { name: 'Pink', ink: '#c2477f', tint: '#f9e2ec' },
-  { name: 'Teal', ink: '#1f8282', tint: '#dcefee' },
-  { name: 'Gray', ink: '#5f6670', tint: '#eceef1' },
+  sw('Blue', '#2f6fd6', '#e2ecfb'),
+  sw('Green', '#2f8a55', '#e0f1e6'),
+  sw('Yellow', '#b38a00', '#fbf2d2'),
+  sw('Orange', '#c9671a', '#fbe9da'),
+  sw('Red', '#c9403a', '#f9e2e0'),
+  sw('Purple', '#7b4fc4', '#eee6f9'),
+  sw('Pink', '#c2477f', '#f9e2ec'),
+  sw('Teal', '#1f8282', '#dcefee'),
+  sw('Gray', '#5f6670', '#eceef1'),
 ];
 
 export const PALETTES: Record<Skin, Swatch[]> = { mosaic: MOSAIC, editorial: EDITORIAL, instrument: INSTRUMENT, vanilla: VANILLA };
 
-/** Neutrals every palette offers beside its hues. */
-export const NEUTRALS = ['#ffffff', '#f4f4f2', '#d9d9d6', '#9a9a96', '#5c5c58', '#1f1f1d'];
+/** Neutrals every palette offers beside its hues, light to dark, each with its dark-scheme pair. */
+export const NEUTRALS: { name: string; pair: [string, string] }[] = [
+  { name: 'Paper', pair: ['#ffffff', '#262624'] },
+  { name: 'Mist', pair: ['#f4f4f2', '#2e2e2b'] },
+  { name: 'Silver', pair: ['#d9d9d6', '#4a4a46'] },
+  { name: 'Pewter', pair: ['#9a9a96', '#8a8a85'] },
+  { name: 'Iron', pair: ['#5c5c58', '#b4b4ae'] },
+  { name: 'Carbon', pair: ['#1f1f1d', '#ecebe8'] },
+];
+
+/** Label text on light fills and its dark-scheme pair. */
+export const TEXT: [string, string] = ['#1f1f1d', '#ecebe8'];
+const LINE: [string, string] = ['#5c5c58', '#a9a9a3'];
 
 export function skinOf(themeName: string | undefined): Skin {
   switch (themeName) {
@@ -88,66 +115,112 @@ export interface DesignPreset {
   edge: Record<string, string>;
 }
 
-const FONT: Record<Skin, string> = {
-  mosaic: 'Helvetica',
-  editorial: 'Georgia',
-  instrument: 'Courier New',
-  vanilla: 'Helvetica',
+/** Fallbacks after the theme's font, for editors and images that do not have it. */
+const FALLBACK: Record<Skin, string> = {
+  mosaic: 'Helvetica Neue, Helvetica, Arial, sans-serif',
+  editorial: 'Georgia, Times New Roman, serif',
+  instrument: 'Helvetica Neue, Helvetica, Arial, sans-serif',
+  vanilla: 'Helvetica Neue, Helvetica, Arial, sans-serif',
 };
 
 /**
- * Looks that make a new diagram tidy without tuning. Each stores ordinary style keys, so a file
- * drawn with a preset opens the same in any draw.io editor.
+ * A draw.io `fontFamily` value from a CSS font stack: the first named family followed by plain
+ * fallbacks. System aliases such as `-apple-system` mean nothing in a file opened elsewhere.
  */
-export function designPresets(skin: Skin): DesignPreset[] {
+export function labelFont(stack: string, skin: Skin): string {
+  const first = stack
+    .split(',')
+    .map((f) => f.trim().replace(/^["']|["']$/g, ''))
+    .find((f) => f && !f.startsWith('-') && !/^(system-ui|ui-\w+|BlinkMacSystemFont|sans-serif|serif|monospace)$/i.test(f));
+  return first ? `${first}, ${FALLBACK[skin]}` : FALLBACK[skin];
+}
+
+interface Look {
+  /** Corner radius in pixels. */
+  radius: number;
+  stroke: number;
+  edge: number;
+  size: number;
+  head: Record<string, string>;
+  route: Record<string, string>;
+  default: string;
+}
+
+const LOOKS: Record<Skin, Look> = {
+  mosaic: { radius: 10, stroke: 1.5, edge: 1.5, size: 13, head: { endArrow: 'block', endFill: '1', endSize: '6' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '1', arcSize: '16' }, default: 'tile' },
+  editorial: { radius: 3, stroke: 1, edge: 1, size: 14, head: { endArrow: 'open', endFill: '0', endSize: '8' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '0' }, default: 'print' },
+  instrument: { radius: 0, stroke: 1.25, edge: 1.25, size: 12, head: { endArrow: 'classicThin', endFill: '1', endSize: '7' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '0' }, default: 'blueprint' },
+  vanilla: { radius: 8, stroke: 1.5, edge: 1.5, size: 13, head: { endArrow: 'block', endFill: '1', endSize: '6' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '1', arcSize: '16' }, default: 'tile' },
+};
+
+/**
+ * Looks that make a diagram deliberate without tuning. The first one for each skin is the default
+ * for new shapes. Each stores ordinary style keys, so a file drawn with a preset opens the same in
+ * any draw.io editor that reads `light-dark()` colors.
+ */
+export function designPresets(skin: Skin, font: string): DesignPreset[] {
   const p = PALETTES[skin];
-  const font = FONT[skin];
-  const edge = (color: string, extra: Record<string, string> = {}): Record<string, string> => ({
-    edgeStyle: 'orthogonalEdgeStyle', rounded: '1', orthogonalLoop: '1', jettySize: 'auto', html: '1',
-    strokeColor: color, strokeWidth: '1.5', endArrow: 'block', endFill: '1', endSize: '6', fontColor: color, fontFamily: font, ...extra,
+  const look = LOOKS[skin];
+  const shape = (extra: Record<string, string>): Record<string, string> => ({
+    rounded: look.radius ? '1' : '0', absoluteArcSize: '1', arcSize: String(look.radius * 2), whiteSpace: 'wrap', html: '1',
+    strokeWidth: String(look.stroke), fontFamily: font, fontSize: String(look.size), fontColor: ld(TEXT), ...extra,
   });
-  return [
-    {
-      id: 'soft',
-      name: 'Soft',
-      vertex: { rounded: '1', arcSize: '14', whiteSpace: 'wrap', html: '1', fillColor: p[0].tint, strokeColor: p[0].ink, strokeWidth: '1.5', fontColor: '#1f1f1d', fontFamily: font, fontSize: '13' },
-      edge: edge('#5c5c58'),
+  const edge = (color: [string, string], extra: Record<string, string> = {}): Record<string, string> => ({
+    ...look.route, orthogonalLoop: '1', jettySize: 'auto', html: '1', strokeColor: ld(color), strokeWidth: String(look.edge), ...look.head,
+    fontColor: ld(TEXT), fontFamily: font, fontSize: String(look.size - 1), labelBackgroundColor: 'default', ...extra,
+  });
+  const neutralFill = NEUTRALS[0].pair;
+  const tile: DesignPreset = { id: 'tile', name: 'Tile', vertex: shape({ fillColor: ld(p[0].tint), strokeColor: ld(p[0].ink) }), edge: edge(LINE) };
+  const outline: DesignPreset = { id: 'outline', name: 'Outline', vertex: shape({ fillColor: ld(neutralFill), strokeColor: ld(TEXT) }), edge: edge(TEXT) };
+  const solid: DesignPreset = {
+    id: 'solid', name: 'Solid',
+    vertex: shape({ fillColor: ld(p[0].ink), strokeColor: 'none', fontColor: ld(['#ffffff', '#141414']), fontStyle: '1' }),
+    edge: edge(p[0].ink, { strokeWidth: String(look.edge + 0.5) }),
+  };
+  const mono: DesignPreset = {
+    id: 'mono', name: 'Mono',
+    vertex: shape({ rounded: '0', fillColor: ld(NEUTRALS[1].pair), strokeColor: ld(NEUTRALS[4].pair), strokeWidth: '1', fontFamily: 'JetBrains Mono, Menlo, Courier New, monospace', fontSize: '12' }),
+    edge: edge(NEUTRALS[4].pair, { strokeWidth: '1', rounded: '0', fontFamily: 'JetBrains Mono, Menlo, Courier New, monospace' }),
+  };
+  const sketch: DesignPreset = {
+    id: 'sketch', name: 'Sketch',
+    vertex: shape({ sketch: '1', curveFitting: '1', jiggle: '2', fillStyle: 'solid', fillColor: ld(p[3].tint), strokeColor: ld(TEXT), fontFamily: 'Comic Sans MS, Chalkboard SE, cursive', fontSize: '14' }),
+    edge: edge(TEXT, { sketch: '1', curveFitting: '1', jiggle: '2', curved: '1', rounded: '0' }),
+  };
+  // Each skin leads with its own default look.
+  const own: Record<Skin, DesignPreset> = {
+    mosaic: tile,
+    vanilla: tile,
+    editorial: { id: 'print', name: 'Print', vertex: shape({ fillColor: ld(['#fffdf8', '#24221f']), strokeColor: ld(p[0].ink) }), edge: edge(p[0].ink) },
+    instrument: {
+      id: 'blueprint', name: 'Blueprint',
+      vertex: shape({ fillColor: ld(p[1].tint), strokeColor: ld(p[1].ink) }),
+      edge: edge(p[1].ink, { endArrow: 'classicThin', endSize: '7' }),
     },
-    {
-      id: 'outline',
-      name: 'Outline',
-      vertex: { rounded: '1', arcSize: '10', whiteSpace: 'wrap', html: '1', fillColor: '#ffffff', strokeColor: '#1f1f1d', strokeWidth: '1.5', fontColor: '#1f1f1d', fontFamily: font, fontSize: '13' },
-      edge: edge('#1f1f1d'),
-    },
-    {
-      id: 'bold',
-      name: 'Bold',
-      vertex: { rounded: '1', arcSize: '18', whiteSpace: 'wrap', html: '1', fillColor: p[0].ink, strokeColor: 'none', fontColor: '#ffffff', fontStyle: '1', fontFamily: font, fontSize: '13' },
-      edge: edge(p[0].ink, { strokeWidth: '2' }),
-    },
-    {
-      id: 'sketch',
-      name: 'Sketch',
-      vertex: { rounded: '1', whiteSpace: 'wrap', html: '1', sketch: '1', curveFitting: '1', jiggle: '2', fillColor: p[3].tint, strokeColor: '#1f1f1d', fillStyle: 'solid', fontFamily: 'Comic Sans MS', fontSize: '14' },
-      edge: edge('#1f1f1d', { sketch: '1', curveFitting: '1', jiggle: '2', edgeStyle: 'none', curved: '1' }),
-    },
-    {
-      id: 'mono',
-      name: 'Mono',
-      vertex: { rounded: '0', whiteSpace: 'wrap', html: '1', fillColor: '#f4f4f2', strokeColor: '#5c5c58', strokeWidth: '1', fontColor: '#1f1f1d', fontFamily: 'Courier New', fontSize: '12' },
-      edge: edge('#5c5c58', { strokeWidth: '1', rounded: '0' }),
-    },
-  ];
+  };
+  const list = [own[skin], ...(skin === 'mosaic' || skin === 'vanilla' ? [] : [tile]), outline, solid, mono, sketch];
+  return list.filter((x, i) => list.findIndex((y) => y.id === x.id) === i);
+}
+
+export function defaultPresetId(skin: Skin): string {
+  return LOOKS[skin].default;
 }
 
 /** Ready-made shape styles for the inspector's quick row, one per palette hue. */
 export function swatchStyles(skin: Skin): { name: string; patch: Record<string, string> }[] {
-  return PALETTES[skin].slice(0, 6).map((s) => ({ name: s.name, patch: { fillColor: s.tint, strokeColor: s.ink, fontColor: '#1f1f1d' } }));
+  return PALETTES[skin].slice(0, 6).map((s) => ({ name: s.name, patch: { fillColor: ld(s.tint), strokeColor: ld(s.ink), fontColor: ld(TEXT) } }));
 }
 
 /** Converts `rgb(...)` from computed styles to `#rrggbb`. Other values pass through. */
-export function toHex(color: string): string {
+export function toHexColor(color: string): string {
   const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(color);
   if (!m) return color;
   return '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+}
+
+/** The half of a `light-dark(a, b)` value for one scheme; a plain color is returned as it is. */
+export function schemeColor(value: string | undefined, dark: boolean): string | undefined {
+  if (!value) return value;
+  const m = /^light-dark\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)$/.exec(value.trim());
+  return m ? (dark ? m[2] : m[1]) : value;
 }

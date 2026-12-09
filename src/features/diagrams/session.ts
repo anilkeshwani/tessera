@@ -9,6 +9,8 @@ import { writeExpect } from '@/core/remote/writeExpect';
 import { editorConflictPath } from '@/editor/doc/registry';
 import { EngineFrame, prewarmEngine, takeSpareEngine } from './engine';
 import { dataUrlToBytes, fileFormat, type DiagramFileFormat } from './fileFormats';
+import { engineStrings, fontFaces } from './frameAssets';
+import { defaultPresetId, designPresets, labelFont, skinOf, type DesignPreset, type Skin } from './presets';
 import type { FrameTheme, LayerInfo, PageInfo, SelectionInfo } from './protocol';
 import { readFrameTheme } from './theme';
 
@@ -38,16 +40,23 @@ export class DiagramSession {
   readonly tool: Accessor<string>;
   readonly painter: Accessor<boolean>;
   readonly dirty: Accessor<boolean>;
+  /** True while the current page holds no shapes. */
+  readonly empty: Accessor<boolean>;
+  /** The look new shapes take, from the design presets of the active skin. */
+  readonly preset: Accessor<string>;
+  private readonly setPresetId: (v: string) => void;
   private readonly set: {
     loaded: (v: boolean) => void; error: (v: string | null) => void; pages: (v: { list: PageInfo[]; current: number }) => void;
     layers: (v: { list: LayerInfo[]; current: string }) => void; selection: (v: SelectionInfo) => void; scale: (v: number) => void;
     history: (v: { undo: boolean; redo: boolean }) => void; editing: (v: boolean) => void; tool: (v: string) => void;
-    painter: (v: boolean) => void; dirty: (v: boolean) => void;
+    painter: (v: boolean) => void; dirty: (v: boolean) => void; empty: (v: boolean) => void;
   };
   readonly format: DiagramFileFormat;
   /** Opens the diagram editor's context menu; the view sets it. */
   onContextMenu: (x: number, y: number, target: string) => void = () => {};
   onLink: (href: string, newTab: boolean) => void = () => {};
+  /** Canvas space the view's panels cover; sent before the first fit. */
+  insets = { left: 72, right: 0, top: 64, bottom: 64 };
   /** Text last read from or written to disk. */
   private lastSaved: string | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -79,6 +88,11 @@ export class DiagramSession {
     const [tool, setTool] = signal('select');
     const [painter, setPainter] = signal(false);
     const [dirty, setDirty] = signal(false);
+    const [preset, setPreset] = signal('');
+    const [empty, setEmpty] = signal(false);
+    this.empty = empty;
+    this.preset = preset;
+    this.setPresetId = setPreset;
     this.loaded = loaded;
     this.error = error;
     this.pages = pages;
@@ -90,14 +104,15 @@ export class DiagramSession {
     this.tool = tool;
     this.painter = painter;
     this.dirty = dirty;
-    this.set = { loaded: setLoaded, error: setError, pages: setPages, layers: setLayers, selection: setSelection, scale: setScale, history: setHistory, editing: setEditing, tool: setTool, painter: setPainter, dirty: setDirty };
+    this.set = { loaded: setLoaded, error: setError, pages: setPages, layers: setLayers, selection: setSelection, scale: setScale, history: setHistory, editing: setEditing, tool: setTool, painter: setPainter, dirty: setDirty, empty: setEmpty };
 
     this.engine = takeSpareEngine(host) ?? new EngineFrame(host);
     const e = this.engine;
     this.disposers.push(
       e.on('changed', (h) => {
-        this.set.history(h);
-        if (this.loaded()) this.scheduleSave();
+        this.set.history({ undo: h.undo, redo: h.redo });
+        this.set.empty(h.empty);
+        if (this.loaded() && h.edit) this.scheduleSave();
       }),
       e.on('selection', (s) => this.set.selection(s)),
       e.on('pages', (p) => this.set.pages(p)),
@@ -132,11 +147,12 @@ export class DiagramSession {
 
   async start(): Promise<void> {
     try {
-      await this.engine.ready;
+      const [raw, text] = await Promise.all([this.readFile(), engineStrings(), this.engine.ready]);
       if (this.disposed) return;
+      if (text) void this.engine.call('setResources', text).catch(() => {});
       this.applyTheme();
       this.pushKeys();
-      const raw = await this.readFile();
+      void this.engine.call('setInsets', this.insets).catch(() => {});
       this.lastSaved = raw;
       const res = await this.engine.call('load', raw, {});
       batch(() => {
@@ -167,6 +183,33 @@ export class DiagramSession {
   applyTheme(): void {
     this.theme = readFrameTheme(this.engine.element);
     void this.engine.call('setTheme', this.theme).catch(() => {});
+    this.applyPreset();
+  }
+
+  skin(): Skin {
+    return skinOf(this.app.settings.store.appearance.themeName);
+  }
+
+  /** The skin's design presets, with labels in the theme's font. */
+  presets(): DesignPreset[] {
+    const skin = this.skin();
+    const cs = getComputedStyle(this.engine.element.parentElement ?? document.body);
+    // Editorial sets its diagrams in the reading serif; the other skins in their interface face.
+    const stack = cs.getPropertyValue(skin === 'editorial' ? '--font-text' : '--font-interface');
+    return designPresets(skin, labelFont(stack, skin));
+  }
+
+  /** Gives new shapes the chosen look of the active skin and sends the font it names to the frame. */
+  applyPreset(id?: string): void {
+    const skin = this.skin();
+    if (id) this.app.settings.setData(`diagrams:preset:${skin}`, id);
+    const want = id ?? this.app.settings.data(`diagrams:preset:${skin}`, defaultPresetId(skin));
+    const list = this.presets();
+    const p = list.find((x) => x.id === want) ?? list[0];
+    this.setPresetId(p.id);
+    void this.engine.call('setDefaultStyles', p.vertex, p.edge).catch(() => {});
+    const family = p.vertex.fontFamily?.split(',')[0]?.trim();
+    if (family) void fontFaces(family).then((fonts) => (fonts.length ? this.engine.call('addFonts', fonts) : undefined)).catch(() => {});
   }
 
   /** Keys the app's keymap handles while a diagram has focus; the frame sends those here. */

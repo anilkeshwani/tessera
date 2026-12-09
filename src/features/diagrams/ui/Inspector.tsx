@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
-import { designPresets, NEUTRALS, PALETTES, skinOf, type Skin } from '../presets';
+import { ld, NEUTRALS, PALETTES, schemeColor, skinOf, type Skin } from '../presets';
 import type { DiagramSession } from '../session';
 import { DgIcon } from './icons';
 
@@ -40,33 +40,24 @@ export function Inspector(props: { app: App; session: DiagramSession; onClose: (
         <Show when={sel().count === 0}>
           <Group label="Design">
             <div class="dg-presets">
-              <For each={designPresets(skin())}>
+              <For each={(skin(), s.presets())}>
                 {(p) => (
                   <button
                     type="button"
                     class="dg-preset"
+                    classList={{ 'is-on': s.preset() === p.id }}
+                    aria-pressed={s.preset() === p.id}
                     aria-label={`${p.name} preset`}
                     data-tip={`New shapes use the ${p.name.toLowerCase()} look`}
-                    onClick={() => void s.engine.call('setDefaultStyles', p.vertex, p.edge)}
+                    onClick={() => s.applyPreset(p.id)}
                   >
-                    <span
-                      class="dg-preset-swatch"
-                      style={{
-                        background: p.vertex.fillColor,
-                        'border-color': p.vertex.strokeColor === 'none' ? p.vertex.fillColor : p.vertex.strokeColor,
-                        'border-radius': p.vertex.rounded === '1' ? '6px' : '1px',
-                        color: p.vertex.fontColor,
-                        'font-family': p.vertex.fontFamily,
-                      }}
-                    >
-                      Aa
-                    </span>
+                    <PresetSample vertex={p.vertex} edge={p.edge} />
                     <span>{p.name}</span>
                   </button>
                 )}
               </For>
             </div>
-            <p class="dg-hint">Pick a look for new shapes and connectors. Select shapes to restyle them.</p>
+            <p class="dg-hint">New shapes and connectors take this look. Select shapes to restyle them.</p>
           </Group>
           <Group label="Page">
             <div class="dg-row">
@@ -207,8 +198,14 @@ function Group(props: { label: string; children: JSX.Element }) {
 
 function Swatches(props: { skin: Skin; value: string | undefined; onPick: (c: string | null) => void; tint?: boolean; compact?: boolean }) {
   let picker!: HTMLInputElement;
-  const current = () => (props.value ?? '').toLowerCase();
-  const colors = () => [...PALETTES[props.skin].map((p) => ({ name: p.name, value: props.tint ? p.tint : p.ink })), ...(props.compact ? [] : NEUTRALS.map((n) => ({ name: n, value: n })))];
+  const dark = () => document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('theme-dark');
+  const current = () => (props.value ?? '').toLowerCase().replace(/\s+/g, ' ');
+  const colors = () => [
+    ...PALETTES[props.skin].map((p) => ({ name: p.name, pair: props.tint ? p.tint : p.ink })),
+    ...(props.compact ? [] : NEUTRALS.map((n) => ({ name: n.name, pair: n.pair }))),
+  ];
+  const isOn = (pair: [string, string]) => current() === ld(pair).toLowerCase() || current() === pair[0].toLowerCase();
+  const shown = () => schemeColor(props.value, dark()) ?? '';
   return (
     <div class="dg-swatches" role="radiogroup">
       <button type="button" class="dg-swatch dg-swatch-none" role="radio" aria-checked={current() === 'none'} aria-label="None" data-tip="None" onClick={() => props.onPick('none')}>
@@ -220,11 +217,11 @@ function Swatches(props: { skin: Skin; value: string | undefined; onPick: (c: st
             type="button"
             class="dg-swatch"
             role="radio"
-            aria-checked={current() === c.value}
+            aria-checked={isOn(c.pair)}
             aria-label={c.name}
             data-tip={c.name}
-            style={{ '--dg-swatch': c.value }}
-            onClick={() => props.onPick(c.value)}
+            style={{ '--dg-swatch': dark() ? c.pair[1] : c.pair[0] }}
+            onClick={() => props.onPick(ld(c.pair))}
           />
         )}
       </For>
@@ -234,11 +231,32 @@ function Swatches(props: { skin: Skin; value: string | undefined; onPick: (c: st
           ref={picker}
           type="color"
           tabIndex={-1}
-          value={/^#[0-9a-f]{6}$/i.test(props.value ?? '') ? props.value : '#888888'}
+          value={/^#[0-9a-f]{6}$/i.test(shown()) ? shown() : '#888888'}
           onChange={(e) => props.onPick(e.currentTarget.value)}
         />
       </button>
     </div>
+  );
+}
+
+/** A small drawing of two shapes and a connector in a preset's colors, both schemes through CSS. */
+function PresetSample(props: { vertex: Record<string, string>; edge: Record<string, string> }) {
+  const dark = () => document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('theme-dark');
+  const c = (v: string | undefined, fallback: string) => (v && v !== 'none' ? schemeColor(v, dark()) ?? fallback : fallback);
+  const fill = () => c(props.vertex.fillColor, 'transparent');
+  const stroke = () => (props.vertex.strokeColor === 'none' ? fill() : c(props.vertex.strokeColor, 'currentColor'));
+  const r = () => (props.vertex.rounded === '1' ? Math.min(5, Number(props.vertex.arcSize ?? 10) / 4) : 0);
+  const line = () => c(props.edge.strokeColor, 'currentColor');
+  return (
+    <svg class="dg-preset-sample" viewBox="0 0 56 32" width="56" height="32" aria-hidden="true">
+      <path d="M21 16h11" stroke={line()} stroke-width="1.5" fill="none" stroke-dasharray={props.edge.sketch ? '0' : undefined} />
+      <path d="M31 12.5 36 16l-5 3.5Z" fill={line()} />
+      <rect x="2.75" y="7.75" width="18.5" height="16.5" rx={r()} fill={fill()} stroke={stroke()} stroke-width="1.5" />
+      <rect x="36.75" y="7.75" width="17" height="16.5" rx={r()} fill={fill()} stroke={stroke()} stroke-width="1.5" />
+      <text x="12" y="19.5" text-anchor="middle" font-size="8" font-weight={props.vertex.fontStyle === '1' ? '700' : '500'} fill={c(props.vertex.fontColor, 'currentColor')} style={{ 'font-family': props.vertex.fontFamily }}>
+        Aa
+      </text>
+    </svg>
   );
 }
 

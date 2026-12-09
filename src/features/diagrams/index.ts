@@ -39,6 +39,7 @@ const ACTS: Record<string, Act> = {
   'select-tool': call('setTool', 'select'),
   'hand-tool': call('setTool', 'pan'),
   'insert-rectangle': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.rect, null)),
+  'insert-ellipse': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.ellipse, null)),
   'insert-text': call('insertText', null),
   'insert-note': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.note, null)),
   'insert-container': (s) => import('./DiagramView').then((m) => s.engine.call('insert', m.BASIC.container, null)),

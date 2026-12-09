@@ -33,8 +33,27 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
   const [mermaid, setMermaid] = createSignal(false);
   const [dragging, setDragging] = createSignal(false);
 
+  let root!: HTMLDivElement;
+  /** How far the floating panels reach into the canvas, measured, so fitting centers in the rest. */
+  const measureInsets = () => {
+    const box = stage.getBoundingClientRect();
+    const edge = (sel: string, side: 'left' | 'right') => {
+      const el = root.querySelector<HTMLElement>(sel);
+      if (!el) return 0;
+      const r = el.getBoundingClientRect();
+      return side === 'left' ? Math.max(0, r.right - box.left) : Math.max(0, box.right - r.left);
+    };
+    return {
+      left: Math.max(edge('.dg-rail', 'left'), edge('.dg-library', 'left')) || 72,
+      right: edge('.dg-inspector', 'right') || (inspector() ? 290 : 0),
+      top: 64,
+      bottom: 64,
+    };
+  };
+
   onMount(() => {
     session = new DiagramSession(app, props.leaf.viewState().file ?? '', stage);
+    session.insets = { left: 72, right: inspector() ? 290 : 0, top: 64, bottom: 64 };
     props.ctx.sessions.set(props.leaf.id, session);
     // Tests and devtools reach the session through the stage element.
     (stage as HTMLElement & { dgSession?: DiagramSession }).dgSession = session;
@@ -85,6 +104,16 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
     setInspector(v);
     app.settings.setData('diagrams:inspector', v);
   };
+
+  createEffect(on([ready, inspector, library, () => ready()?.loaded()], ([s, , , loaded]) => {
+    if (!s || !loaded) return;
+    queueMicrotask(() => {
+      s.insets = measureInsets();
+      root.style.setProperty('--dg-inset-l', `${s.insets.left}px`);
+      root.style.setProperty('--dg-inset-r', `${s.insets.right}px`);
+      void s.engine.call('setInsets', s.insets).catch(() => {});
+    });
+  }));
 
   createEffect(on([ready, minimap], ([s, on]) => {
     if (s) void s.engine.call('minimap', on ? 180 : 0, on ? 120 : 0).catch(() => {});
@@ -159,7 +188,8 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
       { id: 'select', label: 'Select', icon: 'select', command: 'diagrams:select-tool', run: () => tool('select'), active: () => s?.tool() === 'select' },
       { id: 'pan', label: 'Hand', icon: 'pan', command: 'diagrams:hand-tool', run: () => tool('pan'), active: () => s?.tool() === 'pan' },
       { id: 'shapes', label: 'Shapes', icon: 'library', command: 'diagrams:toggle-library', run: () => setLibrary(!library()), active: () => library() },
-      { id: 'rect', label: 'Rectangle', icon: 'shapes', command: 'diagrams:insert-rectangle', run: () => void call('insert', BASIC.rect, null) },
+      { id: 'rect', label: 'Rectangle', icon: 'rect', command: 'diagrams:insert-rectangle', run: () => void call('insert', BASIC.rect, null) },
+      { id: 'ellipse', label: 'Ellipse', icon: 'ellipse', command: 'diagrams:insert-ellipse', run: () => void call('insert', BASIC.ellipse, null) },
       { id: 'text', label: 'Text', icon: 'text', command: 'diagrams:insert-text', run: () => void call('insertText', null) },
       { id: 'note', label: 'Note', icon: 'note', command: 'diagrams:insert-note', run: () => void call('insert', BASIC.note, null) },
       { id: 'container', label: 'Container', icon: 'container', command: 'diagrams:insert-container', run: () => void call('insert', BASIC.container, null) },
@@ -221,6 +251,7 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
 
   return (
     <div
+      ref={root}
       class="dg-root"
       classList={{ 'is-mobile': app.workspace.isMobile() }}
       data-leaf={props.leaf.id}
@@ -253,7 +284,10 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
               </div>
             </Show>
             <Show when={s().loaded()}>
-              <ToolRail app={app} session={s()} tools={rail()} groups={[2, 8]} />
+              <ToolRail app={app} session={s()} tools={rail()} groups={[2, 3, 9]} />
+              <Show when={s().empty() && !s().editing()}>
+                <EmptyState app={app} onShape={() => void call('insert', BASIC.rect, null)} onLibrary={() => setLibrary(true)} />
+              </Show>
               <div class="dg-top dg-float" role="toolbar" aria-label="Diagram">
                 <button type="button" class="dg-icon-btn" aria-label="Undo" data-tip="Undo" disabled={!s().history().undo} onClick={() => action('undo')}>
                   <DgIcon name="undo" size={17} />
@@ -322,6 +356,33 @@ export default function DiagramView(props: { app: App; ctx: DiagramContext; leaf
   );
 }
 
+/** Shown on an empty page: the three quickest ways to start, each with its key. */
+function EmptyState(props: { app: App; onShape: () => void; onLibrary: () => void }) {
+  const key = (id: string) => props.app.commands.keyLabel(id);
+  return (
+    <div class="dg-empty" role="note" aria-label="Getting started">
+      <p class="dg-empty-title">Start your diagram</p>
+      <div class="dg-empty-steps">
+        <button type="button" class="dg-empty-step" onClick={() => props.onShape()}>
+          <span class="dg-empty-glyph"><DgIcon name="rect" size={22} /></span>
+          <span class="dg-empty-name">Add a shape</span>
+          <span class="dg-empty-how">Press <kbd>{key('diagrams:insert-rectangle') || 'R'}</kbd> for a box, <kbd>{key('diagrams:insert-ellipse') || 'O'}</kbd> for a circle or <kbd>{key('diagrams:insert-text') || 'T'}</kbd> for text</span>
+        </button>
+        <div class="dg-empty-step" aria-disabled="true">
+          <span class="dg-empty-glyph"><DgIcon name="hover" size={22} /></span>
+          <span class="dg-empty-name">Grow it</span>
+          <span class="dg-empty-how">Hover a shape and click one of its arrows to add a connected copy</span>
+        </div>
+        <button type="button" class="dg-empty-step" onClick={() => props.onLibrary()}>
+          <span class="dg-empty-glyph"><DgIcon name="library" size={22} /></span>
+          <span class="dg-empty-name">Browse shapes</span>
+          <span class="dg-empty-how">Search a thousand shapes with <kbd>{key('diagrams:toggle-library') || 'Shift Mod K'}</kbd>, then drag one in</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PageStrip(props: { app: App; session: DiagramSession }) {
   const s = props.session;
   const call = (op: 'select' | 'add' | 'rename' | 'remove' | 'duplicate' | 'move', i: number, v?: string | number) => void s.engine.call('page', op, i, v);
@@ -379,6 +440,7 @@ const vertex = (id: string, title: string, style: string, w: number, h: number, 
 
 const BASIC = {
   rect: vertex('rect', 'Rectangle', 'rounded=1;whiteSpace=wrap;html=1;', 140, 64),
+  ellipse: vertex('ellipse', 'Ellipse', 'ellipse;whiteSpace=wrap;html=1;', 120, 72),
   note: vertex('note', 'Note', 'shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fbf2d2;strokeColor=#b38a00;align=left;spacingLeft=10;verticalAlign=top;spacingTop=6;', 160, 110),
   container: vertex('container', 'Container', 'swimlane;whiteSpace=wrap;html=1;rounded=1;arcSize=6;startSize=28;container=1;collapsible=0;', 280, 200, 'Group'),
 };

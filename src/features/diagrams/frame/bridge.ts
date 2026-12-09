@@ -6,7 +6,7 @@
  */
 import { eventToSequenceString } from '@/core/keybindings/keys';
 import { mermaidInput } from './mermaidInput';
-import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameTheme, LayerInfo, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
+import type { BridgeApi, Call, ExportOptions, FrameEvents, FrameFont, FrameTheme, LayerInfo, LibraryEntry, LibraryPalette, Mark, PageInfo, RevealResult, SelectionInfo } from '../protocol';
 import { sanitizeLabelHtml, safeLink } from './sanitize';
 
 /* The engine is untyped global script. */
@@ -114,12 +114,12 @@ function createEditor(): void {
       return;
     }
     // The undo manager records the edit after this event, so the history flags are read later.
-    queueMicrotask(emitChanged);
+    queueMicrotask(() => emitChanged());
     emitPages();
     emitLayers();
   });
-  ui.editor.undoManager.addListener(mxEvent.UNDO, emitChanged);
-  ui.editor.undoManager.addListener(mxEvent.REDO, emitChanged);
+  ui.editor.undoManager.addListener(mxEvent.UNDO, () => emitChanged());
+  ui.editor.undoManager.addListener(mxEvent.REDO, () => emitChanged());
   graph.getSelectionModel().addListener(mxEvent.CHANGE, () => scheduleSelection());
   graph.view.addListener(mxEvent.SCALE, emitView);
   graph.view.addListener(mxEvent.TRANSLATE, emitView);
@@ -133,6 +133,7 @@ function createEditor(): void {
   ui.addListener('pageSelected', () => {
     emitPages();
     emitLayers();
+    emitChanged(false);
   });
   graph.container.addEventListener('pointerdown', () => emit('pointer', { down: true }));
   window.addEventListener('pointerup', () => emit('pointer', { down: false }));
@@ -146,9 +147,16 @@ const toGraph = (clientX: number, clientY: number): [number, number] => {
   return [clientX - r.left + graph.container.scrollLeft, clientY - r.top + graph.container.scrollTop];
 };
 
-function emitChanged(): void {
+function pageEmpty(): boolean {
+  const model = graph.model;
+  const root = model.getRoot();
+  for (let i = 0; i < model.getChildCount(root); i++) if (model.getChildCount(model.getChildAt(root, i)) > 0) return false;
+  return true;
+}
+
+function emitChanged(edit = true): void {
   const um = ui.editor.undoManager;
-  emit('changed', { undo: um.canUndo(), redo: um.canRedo() });
+  emit('changed', { undo: um.canUndo(), redo: um.canRedo(), empty: pageEmpty(), edit });
 }
 
 function emitView(): void {
@@ -270,6 +278,10 @@ function applyTheme(t: FrameTheme): void {
   set('--dg-font', t.font);
   set('--dg-mono', t.mono);
   set('--dg-radius', t.radius);
+  // The engine draws shapes that leave their colors unset with these two variables in the dark
+  // scheme (Editor.getShapeBackgroundColor); the file keeps no color.
+  set('--ge-dark-color', t.shapeFill);
+  set('--ge-light-color', t.shapeLine);
   document.documentElement.classList.toggle('dg-reduced-motion', t.reducedMotion);
   mxConstants.VERTEX_SELECTION_COLOR = t.accent;
   mxConstants.EDGE_SELECTION_COLOR = t.accent;
@@ -329,7 +341,7 @@ function load(xml: string, opts: { page?: string | number; keepView?: boolean; r
   }
   emitPages();
   emitLayers();
-  emitChanged();
+  emitChanged(false);
   emitView();
   const pl = pageList();
   return { pages: pl.list, current: pl.current, compressed, cells: Object.keys(graph.model.cells ?? {}).length };
@@ -366,7 +378,13 @@ function isCompressed(xml: string): boolean {
   return pages.length > 0 && compressedPages.size === pages.length;
 }
 
-/** Fits `bounds` (screen units, as the view reports them) with a margin, never above 100%. */
+/** Space the app's floating panels cover on each side of the canvas, in frame pixels. */
+let insets = { left: 0, right: 0, top: 0, bottom: 0 };
+
+/**
+ * Fits `bounds` (screen units, as the view reports them) with a margin, never above `maxScale`,
+ * centered in the part of the canvas the app's panels leave free.
+ */
 function fitBounds(b: any, maxScale = 1): void {
   if (!b || b.width === 0 || b.height === 0) {
     graph.zoomTo(1);
@@ -375,7 +393,18 @@ function fitBounds(b: any, maxScale = 1): void {
   }
   const t = graph.view.translate;
   const s = graph.view.scale;
-  graph.fitWindow(new mxRectangle(b.x / s - t.x, b.y / s - t.y, b.width / s, b.height / s), 64, maxScale);
+  const r = new mxRectangle(b.x / s - t.x, b.y / s - t.y, b.width / s, b.height / s);
+  const c = graph.container as HTMLElement;
+  const aw = Math.max(120, c.clientWidth - insets.left - insets.right);
+  const ah = Math.max(120, c.clientHeight - insets.top - insets.bottom);
+  const margin = 48;
+  const scale = Math.max(0.05, Math.min(maxScale, (aw - 2 * margin) / r.width, (ah - 2 * margin) / r.height));
+  graph.zoomTo(scale);
+  const t2 = graph.view.translate;
+  const cx = (r.x + r.width / 2 + t2.x) * scale;
+  const cy = (r.y + r.height / 2 + t2.y) * scale;
+  c.scrollLeft = cx - (insets.left + aw / 2);
+  c.scrollTop = cy - (insets.top + ah / 2);
 }
 
 function fitWindow(): void {
@@ -413,6 +442,25 @@ function setStyles(patch: Record<string, string | null>): void {
   } finally {
     graph.model.endUpdate();
   }
+}
+
+const fontKeys = new Set<string>();
+function addFonts(fonts: FrameFont[]): void {
+  const added: Promise<unknown>[] = [];
+  for (const f of fonts) {
+    const key = `${f.family}|${f.weight}|${f.style}|${f.unicodeRange}`;
+    if (fontKeys.has(key) || !(f.data instanceof ArrayBuffer)) continue;
+    fontKeys.add(key);
+    try {
+      const face = new FontFace(f.family, f.data, { weight: f.weight ?? 'normal', style: f.style ?? 'normal', unicodeRange: f.unicodeRange ?? 'U+0-10FFFF' });
+      document.fonts.add(face);
+      added.push(face.load());
+    } catch {
+      // A face the browser rejects leaves the label on its fallback font.
+    }
+  }
+  // Labels measured before the font arrived are measured again.
+  if (added.length) void Promise.allSettled(added).then(() => graph.refresh());
 }
 
 function decodeCells(xml: string): any[] {
@@ -570,7 +618,7 @@ function librarySearch(query: string, limit: number): LibraryEntry[] {
 }
 
 let thumbGraph: any = null;
-function preview(entries: LibraryEntry[], size: number): string[] {
+function preview(entries: LibraryEntry[], size: number, dark = false): string[] {
   if (!thumbGraph) {
     const div = document.createElement('div');
     div.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;visibility:hidden';
@@ -584,9 +632,13 @@ function preview(entries: LibraryEntry[], size: number): string[] {
       const cells = decodeCells(entry.xml);
       thumbGraph.model.clear();
       thumbGraph.addCells(cells);
-      const svg = thumbGraph.getSvg(null, 1, 2, true, null, true, true, null, null, false);
-      const w = Number(svg.getAttribute('width')) || 1;
-      const h = Number(svg.getAttribute('height')) || 1;
+      // Cropped to the shapes: the thumbnail graph's container is one pixel, so uncropped output is too.
+      const svg = thumbGraph.getSvg(null, 1, 2, false, null, true, true, null, null, false, null, dark ? 'dark' : 'light');
+      // Shapes without colors of their own use these variables, which an image cannot inherit.
+      const root = document.documentElement.style;
+      for (const v of ['--ge-dark-color', '--ge-light-color']) if (root.getPropertyValue(v)) svg.style.setProperty(v, root.getPropertyValue(v));
+      const w = parseFloat(svg.getAttribute('width') ?? '') || 1;
+      const h = parseFloat(svg.getAttribute('height') ?? '') || 1;
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
       svg.setAttribute('width', String(size));
       svg.setAttribute('height', String(size));
@@ -800,9 +852,11 @@ function renderSvg(xml: string, opts: { page?: string | number; dark: boolean; m
     tmp.setEnabled(false);
     if (modelNode) new mxCodec(modelNode.ownerDocument).decode(modelNode, tmp.getModel());
     const bg = modelNode?.getAttribute?.('background');
-    const svg = tmp.getSvg(bg && bg !== 'none' ? bg : null, 1, 4, true, null, true, true, null, null, false, null, opts.dark ? 'dark' : 'light');
-    const w = Number(svg.getAttribute('width')) || 1;
-    const h = Number(svg.getAttribute('height')) || 1;
+    const svg = tmp.getSvg(bg && bg !== 'none' ? bg : null, 1, 4, false, null, true, true, null, null, false, null, opts.dark ? 'dark' : 'light');
+    const vars = document.documentElement.style;
+    for (const v of ['--ge-dark-color', '--ge-light-color']) if (vars.getPropertyValue(v)) svg.style.setProperty(v, vars.getPropertyValue(v));
+    const w = parseFloat(svg.getAttribute('width') ?? '') || 1;
+    const h = parseFloat(svg.getAttribute('height') ?? '') || 1;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     tmp.destroy();
     return { svg: '<?xml version="1.0" encoding="UTF-8"?>\n' + mxUtils.getXml(svg), width: w, height: h, pages };
@@ -860,7 +914,7 @@ function connect(direction: 'up' | 'down' | 'left' | 'right', entry?: LibraryEnt
   if (!cell || !graph.model.isVertex(cell)) return;
   const dirs = { up: mxConstants.DIRECTION_NORTH, down: mxConstants.DIRECTION_SOUTH, left: mxConstants.DIRECTION_WEST, right: mxConstants.DIRECTION_EAST };
   const target = entry ? decodeCells(entry.xml)[0] : null;
-  const cells = graph.connectVertex(cell, dirs[direction], graph.defaultEdgeLength, null, false, false, null, false, target);
+  const cells = graph.connectVertex(cell, dirs[direction], graph.defaultEdgeLength, null, false, false, null, null, target);
   if (cells?.length) graph.setSelectionCell(cells[cells.length - 1]);
 }
 
@@ -983,6 +1037,13 @@ const api: BridgeApi = {
     graph.container.scrollTop = y;
   },
   setTheme: applyTheme,
+  setInsets: (next) => {
+    insets = { left: Math.max(0, next.left | 0), right: Math.max(0, next.right | 0), top: Math.max(0, next.top | 0), bottom: Math.max(0, next.bottom | 0) };
+  },
+  addFonts,
+  setResources: (text) => {
+    if (typeof text === 'string' && text.length < 2_000_000) mxResources.parse(text);
+  },
   setClaimedKeys: (keys, pending) => {
     claimed = new Set(keys);
     pendingChord = pending;
@@ -1148,8 +1209,6 @@ function start(): void {
 
 // Same rule as boot.ts: never start outside the app's sandboxed frame.
 if (self.origin === 'null' && window.parent !== window) start();
-// mxResources has no strings loaded; the engine shows keys in the rare stock dialog.
-void mxResources;
 void mxPoint;
 void mxGraphHandler;
 void mxCellRenderer;

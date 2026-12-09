@@ -26,6 +26,11 @@ test.describe('diagram embeds', () => {
     expect(await svg(0)).toContain('Legacy job');
     expect(await svg(1)).toContain('Draft');
     expect(await svg(1)).not.toContain('Legacy job');
+    // The image is sized to the drawing; a collapsed view box shows nothing.
+    const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(await svg(0));
+    expect(Number(box?.[1])).toBeGreaterThan(50);
+    expect(Number(box?.[2])).toBeGreaterThan(20);
+    expect((await imgs.first().boundingBox())!.height).toBeGreaterThan(20);
     await expect(page.locator('.dg-embed-message')).toHaveText('"Nope" is not a page of "Shore.drawio".');
     // A theme change redraws the visible embeds with the new colors.
     const before = await imgs.first().getAttribute('src');

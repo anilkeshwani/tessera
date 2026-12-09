@@ -191,6 +191,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('diagrams:hand-tool', 'h', DG),
   r('diagrams:toggle-library', 'mod+shift+k', DG),
   r('diagrams:insert-rectangle', 'r', DG),
+  r('diagrams:insert-ellipse', 'o', DG),
   r('diagrams:insert-text', 't', DG),
   r('diagrams:insert-note', 'n', DG),
   r('diagrams:toggle-layers', 'mod+shift+l', DG),

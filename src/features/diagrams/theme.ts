@@ -33,7 +33,7 @@ export function readFrameTheme(near: Element): FrameTheme {
     dark,
     canvas: color('var(--dg-canvas, var(--bg-secondary))'),
     page: color('var(--dg-page, var(--bg-primary))'),
-    grid: color('color-mix(in srgb, var(--text-muted) 16%, transparent)'),
+    grid: color(`color-mix(in srgb, var(--text-muted) ${dark ? 10 : 14}%, transparent)`),
     accent: color('var(--accent)'),
     accentSoft: color('color-mix(in srgb, var(--accent) 14%, transparent)'),
     text: color('var(--text-normal)'),
@@ -43,6 +43,10 @@ export function readFrameTheme(near: Element): FrameTheme {
     mono: v('--font-mono') || 'ui-monospace, monospace',
     radius: v('--radius-m') || '6px',
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    // A raised surface and the body text, so shapes without colors of their own sit on the page
+    // as cards in the dark scheme instead of black holes.
+    shapeFill: color('color-mix(in srgb, var(--dg-page, var(--bg-primary)) 90%, var(--text-normal))'),
+    shapeLine: color('color-mix(in srgb, var(--text-normal) 82%, var(--dg-page, var(--bg-primary)))'),
   };
   probe.remove();
   return theme;
