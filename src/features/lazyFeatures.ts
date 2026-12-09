@@ -158,6 +158,8 @@ export const tasksLazyFeature = lazyFeature(
       { id: 'tasks:toggle-done', icon: 'check' },
     ],
     panes: [{ id: 'tasks', title: 'Tasks', icon: 'list-checks', side: 'right', order: 35 }],
+    // Reminders, editor chips and the `tasks` block need the feature without a trigger.
+    background: true,
   },
 );
 

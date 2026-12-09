@@ -1,0 +1,92 @@
+/**
+ * Decides which reminders fire, from a list of reminder times and a small persisted record. Pure, so
+ * sleep, clock changes and missed launches can be tested with a fake clock.
+ */
+
+export interface ReminderEntry {
+  /** Stable across line moves: note path, task text and the reminder time. */
+  key: string;
+  at: number;
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface ReminderRecord {
+  /** Last time the scheduler looked; null before the first run on this vault. */
+  lastCheck: number | null;
+  /** Keys already shown or filed as missed, newest last. */
+  fired: string[];
+  /** Reminders whose time passed while the app was closed or the computer slept. */
+  missed: ReminderEntry[];
+  /** Reminders snoozed to a later time. */
+  snoozed: ReminderEntry[];
+}
+
+/** A reminder this late is filed in the inbox instead of shown as a notification. */
+export const FRESH_MS = 10 * 60_000;
+/** The timer never sleeps longer than this, so sleep and clock changes are noticed soon after. */
+export const MAX_WAIT_MS = 30_000;
+const KEEP_FIRED = 2000;
+const KEEP_MISSED = 200;
+
+export function emptyRecord(): ReminderRecord {
+  return { lastCheck: null, fired: [], missed: [], snoozed: [] };
+}
+
+export function reminderKey(path: string, text: string, at: number): string {
+  return `${path}\u0000${text}\u0000${at}`;
+}
+
+export interface CheckResult {
+  fire: ReminderEntry[];
+  missed: ReminderEntry[];
+  record: ReminderRecord;
+  /** Milliseconds until the next check. */
+  wait: number;
+}
+
+/**
+ * Reminders due in (lastCheck, now]: recent ones fire, older ones go to the inbox. The first run on
+ * a vault only records the time, so opening an existing vault does not file every past reminder.
+ * When the clock moved backward, the window restarts at `now`.
+ */
+export function check(entries: Iterable<ReminderEntry>, rec: ReminderRecord, now: number): CheckResult {
+  const all = [...entries, ...rec.snoozed];
+  const fire: ReminderEntry[] = [];
+  const missed: ReminderEntry[] = [];
+  const record: ReminderRecord = { ...rec, fired: rec.fired.slice(), missed: rec.missed.slice(), snoozed: rec.snoozed.filter((s) => s.at > now) };
+  if (rec.lastCheck !== null && rec.lastCheck <= now) {
+    const seen = new Set(rec.fired);
+    for (const e of all) {
+      if (e.at <= rec.lastCheck || e.at > now || seen.has(e.key)) continue;
+      seen.add(e.key);
+      (now - e.at <= FRESH_MS ? fire : missed).push(e);
+    }
+  }
+  for (const e of [...fire, ...missed]) record.fired.push(e.key);
+  if (record.fired.length > KEEP_FIRED) record.fired.splice(0, record.fired.length - KEEP_FIRED);
+  record.missed.push(...missed);
+  if (record.missed.length > KEEP_MISSED) record.missed.splice(0, record.missed.length - KEEP_MISSED);
+  record.lastCheck = now;
+  let next = Infinity;
+  for (const e of all) if (e.at > now && e.at < next) next = e.at;
+  const wait = Math.max(250, Math.min(MAX_WAIT_MS, next - now));
+  return { fire, missed, record, wait };
+}
+
+export function parseRecord(raw: string | null): ReminderRecord {
+  if (!raw) return emptyRecord();
+  try {
+    const v = JSON.parse(raw) as Partial<ReminderRecord>;
+    const list = (x: unknown) => (Array.isArray(x) ? x.filter((e): e is ReminderEntry => !!e && typeof e === 'object' && typeof (e as ReminderEntry).key === 'string' && typeof (e as ReminderEntry).at === 'number') : []);
+    return {
+      lastCheck: typeof v.lastCheck === 'number' ? v.lastCheck : null,
+      fired: Array.isArray(v.fired) ? v.fired.filter((k): k is string => typeof k === 'string') : [],
+      missed: list(v.missed),
+      snoozed: list(v.snoozed),
+    };
+  } catch {
+    return emptyRecord();
+  }
+}
