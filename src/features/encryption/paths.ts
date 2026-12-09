@@ -1,5 +1,5 @@
 import { basename, dirname, joinPath } from '@/core/path';
-import { ENCRYPTED_EXT, KEY_FILE, LOCK_FILE } from './format';
+import { ENCRYPTED_EXT, KEY_FILE, LOCK_FILE } from './lockFormat';
 
 const SUFFIX = '.' + ENCRYPTED_EXT;
 

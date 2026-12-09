@@ -1,9 +1,16 @@
-import { createCryptoCore, type CryptoApi } from './cryptoCore';
-import { EncryptionError } from './format';
+import type { CryptoApi } from './cryptoCore';
+import { EncryptionError } from './lockFormat';
 
 /** Talks to the crypto worker. Without Worker support (unit tests) it runs the core in this thread. */
 export function createCryptoClient(): CryptoApi & { dispose(): void } {
-  if (typeof Worker === 'undefined') return Object.assign(createCryptoCore(), { dispose() {} });
+  const ops: (keyof CryptoApi)[] = ['create', 'unlock', 'unlockWithRecovery', 'rewrap', 'rotate', 'commitRotation', 'encrypt', 'decrypt', 'readHeader', 'verify', 'rename', 'lock', 'lockAll', 'unlocked'];
+  if (typeof Worker === 'undefined') {
+    // Loaded on demand so the age library stays out of the UI thread's bundle.
+    let core: Promise<CryptoApi> | null = null;
+    const get = () => (core ??= import('./cryptoCore').then((m) => m.createCryptoCore()));
+    const api = Object.fromEntries(ops.map((op) => [op, async (...args: unknown[]) => ((await get())[op] as (...a: unknown[]) => unknown)(...args)])) as unknown as CryptoApi;
+    return Object.assign(api, { dispose() {} });
+  }
   const worker = new Worker(new URL('./crypto.worker.ts', import.meta.url), { type: 'module', name: 'tessera-crypto' });
   let next = 1;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
@@ -24,7 +31,6 @@ export function createCryptoClient(): CryptoApi & { dispose(): void } {
       pending.set(id, { resolve, reject });
       worker.postMessage({ id, op, args });
     });
-  const ops: (keyof CryptoApi)[] = ['create', 'unlock', 'unlockWithRecovery', 'rewrap', 'rotate', 'commitRotation', 'encrypt', 'decrypt', 'readHeader', 'verify', 'rename', 'lock', 'lockAll', 'unlocked'];
   const api = Object.fromEntries(ops.map((op) => [op, call(op)])) as unknown as CryptoApi;
   return Object.assign(api, {
     dispose() {

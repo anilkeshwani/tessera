@@ -14,6 +14,9 @@ import {
   wrapForRecovery,
   wrapKey,
 } from './format';
+import { sha256Hex } from './lockFormat';
+
+export { sha256Hex };
 
 export interface UnlockInfo {
   uid: string;
@@ -53,14 +56,6 @@ export interface CryptoApi {
   lock(lockId: string): Promise<void>;
   lockAll(): Promise<void>;
   unlocked(): Promise<string[]>;
-}
-
-export async function sha256Hex(data: Uint8Array | string): Promise<string> {
-  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
-  let s = '';
-  for (const b of d) s += b.toString(16).padStart(2, '0');
-  return s;
 }
 
 async function infoOf(key: LockKey): Promise<UnlockInfo> {

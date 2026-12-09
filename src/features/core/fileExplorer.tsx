@@ -6,6 +6,7 @@ import { dirname, IMAGE_EXTS, isInside, joinPath } from '@/core/path';
 import { EXPLORER_ORDER_FILE } from '@/core/settings';
 import type { VaultEntry } from '@/core/vault';
 import type { MenuItem } from '@/ui/api';
+import { fileDecor } from '@/core/fileDecor';
 import { Icon } from '@/ui/Icon';
 import { IconButton } from '@/ui/primitives/controls';
 import { longPress } from '@/ui/primitives/gestures';
@@ -281,8 +282,9 @@ function ExplorerRow(props: {
   const active = () => app.workspace.activeFile() === (props.row.note ?? e().path);
   const isSel = () => st.selected().has(e().path);
   const isOpen = () => st.expanded().has(e().path);
-  const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '';
-  const name = () => (!e().isFolder && app.titles?.get()?.record(e().path)?.text) || displayName(e(), app.settings.store.files.showAllExtensions);
+  const decor = () => fileDecor(app, e().path, e().isFolder);
+  const showExt = () => !e().isFolder && e().ext !== 'md' && e().ext !== '' && !decor();
+  const name = () => decor()?.name || (!e().isFolder && app.titles?.get()?.record(e().path)?.text) || displayName(e(), app.settings.store.files.showAllExtensions);
   const long = () => name().length > MIDDLE_AT;
   const [split, setSplit] = createSignal<NameSplit | null>(null);
   const [nameWidth, setNameWidth] = createSignal(0);
@@ -385,7 +387,7 @@ function ExplorerRow(props: {
           <Icon name="chevron-right" size={14} strokeWidth={2} class={isOpen() ? 'is-open' : ''} />
         </button>
       </Show>
-      <Icon name={iconOf(e(), isOpen())} size={14} class="fx-icon" />
+      <Icon name={decor()?.icon ?? iconOf(e(), isOpen())} size={14} class="fx-icon" />
       <Show
         when={st.renaming() === e().path && !props.sticky}
         fallback={
@@ -402,6 +404,9 @@ function ExplorerRow(props: {
             </span>
             <Show when={showExt()}>
               <span class="fx-ext">{e().ext}</span>
+            </Show>
+            <Show when={decor()?.badge}>
+              {(b) => <span class={`fx-badge is-${b()}`} title={decor()?.tip}><Icon name="lock" size={11} strokeWidth={2} /></span>}
             </Show>
             <Show when={e().isFolder && count() > 0}>
               <span class="fx-count" title={`${count()} ${count() === 1 ? 'item' : 'items'}`}>{count()}</span>

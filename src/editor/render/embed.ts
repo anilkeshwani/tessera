@@ -1,5 +1,6 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
+import { encryptedReader } from '@/core/fileDecor';
 import { folderNote } from '@/core/folderNotes';
 import { loadBases, loadCanvas, parseLinktext, parseMarkdown, resolveSubpath } from '@/editor/deps';
 import { openDocs } from '@/editor/doc/openDocs';
@@ -166,7 +167,25 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
       return;
     }
 
-    if (kind === 'other') {
+    // An encrypted note shows its text only while unlocked, and never in an export or a print.
+    let encrypted: string | null = null;
+    if (/\.md\.age$/i.test(target)) {
+      const read = opts.static ? undefined : encryptedReader(app);
+      encrypted = read ? await read(target).catch(() => null) : null;
+      if (disposed) return;
+      if (encrypted === null) {
+        const card = el(doc, 'div', 'md-embed-file md-embed-locked');
+        card.append(lucideIcon('lock'), el(doc, 'span', 'md-embed-file-name', display || basename(target).slice(0, -7)), el(doc, 'span', 'md-embed-locked-label', 'Locked'));
+        if (!opts.static) {
+          card.classList.add('is-clickable');
+          openOnClick(app, card, linktext, sourcePath);
+        }
+        container.replaceChildren(card);
+        return;
+      }
+    }
+
+    if (kind === 'other' && encrypted === null) {
       const card = el(doc, 'div', 'md-embed-file');
       card.append(lucideIcon('file'), el(doc, 'span', 'md-embed-file-name', basename(target)));
       if (!opts.static) {
@@ -187,7 +206,7 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     if (model) await model.loaded;
     if (disposed) return;
     const live = model && !model.loadError && !model.disposed ? model : null;
-    let text = live ? live.doc.toString() : await app.vault.read(target);
+    let text = encrypted ?? (live ? live.doc.toString() : await app.vault.read(target));
     if (disposed) return;
     let lineOffset = 0;
     if (subpath) {

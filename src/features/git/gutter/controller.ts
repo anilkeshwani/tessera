@@ -92,6 +92,8 @@ export function installGutter(app: App, store: GitStore, stats?: NoteStats): () 
   };
 
   const sync = (ed: EditorHandle | null) => {
+    // An encrypted note's buffer is never compared with its ciphertext in the index.
+    if (ed && /\.age$/i.test(ed.path)) ed = null;
     for (const [v, a] of views) if (!v.dom.isConnected) {
       clearTimeout(a.blameTimer);
       stats?.set(a.path, null);

@@ -231,7 +231,8 @@ function stripMdExt(name: string): string {
 /** Name key a file is found under: the stem for notes, the full name for other files. */
 function fileKey(path: string): string {
   const name = basename(path).toLowerCase();
-  return isMarkdown(path) ? stripMdExt(name) : name;
+  // An encrypted note answers to the same links as its plain name: [[Plans]] finds Plans.md.age.
+  return isMarkdown(path) ? stripMdExt(name) : name.endsWith('.md.age') ? name.slice(0, -7) : name;
 }
 
 function linkKey(linkpath: string): string {

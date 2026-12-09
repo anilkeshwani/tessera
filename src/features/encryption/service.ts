@@ -2,8 +2,8 @@ import { createSignal, type Accessor } from 'solid-js';
 import type { VaultFS } from '@/core/fs/VaultFS';
 import { basename, dirname, isInside, joinPath } from '@/core/path';
 import type { Vault } from '@/core/vault';
-import { sha256Hex, type CryptoApi, type HeaderInput, type UnlockInfo } from './cryptoCore';
-import { EncryptionError, type FileHeader, isSafeLockPath, LOCK_FILE, type LockFile, type NamesMode, parseLockFile, randomId, serializeLockFile } from './format';
+import type { CryptoApi, HeaderInput, UnlockInfo } from './cryptoCore';
+import { EncryptionError, type FileHeader, sha256Hex, isSafeLockPath, LOCK_FILE, type LockFile, type NamesMode, parseLockFile, randomId, serializeLockFile } from './lockFormat';
 import { encryptedPath, folderLockFiles, isEncrypted, noteLockFiles, partialPath, plainPath } from './paths';
 
 export interface LockInfo {
