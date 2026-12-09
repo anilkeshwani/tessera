@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
 import { createCryptoCore } from '@/features/encryption/cryptoCore';
-import { EncryptionError } from '@/features/encryption/format';
+import { EncryptionError, encryptToRecipients } from '@/features/encryption/format';
 import { type DeviceRecords, EncryptionService, memoryRecords, type ServiceHooks, type Step } from '@/features/encryption/service';
 
 const FAST = 10;
@@ -53,6 +53,50 @@ describe('encryption service', { timeout: 30_000 }, () => {
     expect(vault.files().map((f) => f.path).sort()).toEqual([...Array.from({ length: 5 }, (_, i) => `Vault/Diary/Day ${i}.md.age`), 'Vault/Other.md'].sort());
     expect(await diskText(fs)).not.toContain(SECRET);
     expect(await svc.readText('Vault/Diary/Day 3.md.age')).toBe(`# Day 3\n\n${SECRET} #3\n`);
+  });
+
+  it('saves on this thread with the public recipients, and the worker key still opens the result', async () => {
+    const fs = new MemoryFS('t', notes(1));
+    const vault = new Vault(fs);
+    await vault.load();
+    let local = 0;
+    const svc = new EncryptionService(fs, vault, createCryptoCore(), {}, memoryRecords(), (header, data, to) => (local++, encryptToRecipients(to, header, data)));
+    const { lock } = await svc.createLock('folder', 'Vault/Diary', 'pw', { hint: '', names: 'visible', logN: FAST });
+    await svc.encryptAll(lock);
+    const path = 'Vault/Diary/Day 0.md.age';
+    await svc.readText(path);
+    await vi.waitFor(() => expect(svc['recipients'].size).toBe(1));
+    let worker = 0;
+    const encrypt = svc.crypto.encrypt.bind(svc.crypto);
+    svc.crypto.encrypt = (...a) => (worker++, encrypt(...a));
+    await svc.writeText(path, 'saved locally');
+    expect([local, worker]).toEqual([1, 0]);
+    svc['known'].clear();
+    expect(await svc.readText(path)).toBe('saved locally');
+    expect(svc.headers.get(path)!.seq).toBe(2);
+    await svc.lock(lock.id);
+    expect(svc['recipients'].size).toBe(0);
+  });
+
+  it('answers the pre-save read from memory while the bytes are unchanged, and decrypts after an outside change', async () => {
+    const { fs, svc } = await setup(notes(1));
+    const { lock } = await svc.createLock('folder', 'Vault/Diary', 'pw', { hint: '', names: 'visible', logN: FAST });
+    await svc.encryptAll(lock);
+    const path = 'Vault/Diary/Day 0.md.age';
+    await svc.readText(path);
+    await svc.writeText(path, 'mine');
+    let decrypts = 0;
+    const decrypt = svc.crypto.decrypt.bind(svc.crypto);
+    svc.crypto.decrypt = (...a) => (decrypts++, decrypt(...a));
+    expect(await svc.readText(path)).toBe('mine');
+    expect(decrypts).toBe(0);
+    // Another device saved: new bytes on disk are decrypted again.
+    const other = await svc.crypto.encrypt(lock.id, { id: svc.headers.get(path)!.id, seq: 9, path: 'Day 0.md' }, new TextEncoder().encode('theirs'));
+    await fs.writeBinary(path, other);
+    expect(await svc.readText(path)).toBe('theirs');
+    expect(decrypts).toBe(1);
+    await svc.lock(lock.id);
+    await expect(svc.readText(path)).rejects.toBeDefined();
   });
 
   it('distinguishes a wrong password from a damaged key file', async () => {

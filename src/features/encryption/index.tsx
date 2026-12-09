@@ -375,6 +375,8 @@ function EncryptedView(props: { leaf: Leaf; ctl: Controller }) {
   const [opened] = createResource(
     () => (unlocked() ? path() : null),
     async (p) => {
+      // Saves encrypt on this thread; load the library now so a save during unload need not fetch it.
+      void import('./format');
       try {
         const r = await svc.open(p);
         return { ok: true as const, notices: r.notices, markdown: isEncryptedNote(p) || isMarkdown(svc.logicalPath(p)) };
@@ -578,6 +580,8 @@ export const encryptionFeature: Feature = {
         },
       },
       lazyRecords(app.vault.cacheName),
+      // The age library loads into this thread on the first save, never at startup.
+      async (header, data, to) => (await import('./format')).encryptToRecipients(to, header, data),
     );
     services.set(app, svc);
     // Tests and benchmarks drive the service directly. Renderer code can reach it anyway (see the threat model).

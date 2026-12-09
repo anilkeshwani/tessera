@@ -3,7 +3,7 @@ import { EncryptionError } from './lockFormat';
 
 /** Talks to the crypto worker. Without Worker support (unit tests) it runs the core in this thread. */
 export function createCryptoClient(): CryptoApi & { dispose(): void } {
-  const ops: (keyof CryptoApi)[] = ['create', 'unlock', 'unlockWithRecovery', 'rewrap', 'rotate', 'commitRotation', 'encrypt', 'decrypt', 'readHeader', 'verify', 'rename', 'lock', 'lockAll', 'unlocked'];
+  const ops: (keyof CryptoApi)[] = ['create', 'unlock', 'unlockWithRecovery', 'rewrap', 'rotate', 'commitRotation', 'encrypt', 'decrypt', 'readHeader', 'verify', 'rename', 'lock', 'lockAll', 'unlocked', 'recipients'];
   if (typeof Worker === 'undefined') {
     // Loaded on demand so the age library stays out of the UI thread's bundle.
     let core: Promise<CryptoApi> | null = null;

@@ -93,6 +93,16 @@ export class EncryptionService {
   readonly headers = new Map<string, FileHeader>();
   /** Files that fail to decrypt or carry an invalid header. */
   readonly damaged = new Set<string>();
+  /**
+   * Public recipients per unlocked lock. Saves encrypt to them on this thread: a save the page
+   * starts while it unloads cannot wait for a reply from the worker.
+   */
+  private readonly recipients = new Map<string, string[]>();
+  /**
+   * The text of the ciphertext last read or written per open note. The editor reads the disk right
+   * before each save; unchanged bytes answer from here, so a save needs no worker round trip.
+   */
+  private readonly known = new Map<string, { ct: Uint8Array; text: string }>();
 
   constructor(
     readonly fs: VaultFS,
@@ -100,6 +110,8 @@ export class EncryptionService {
     readonly crypto: CryptoApi,
     readonly hooks: ServiceHooks = {},
     readonly records: DeviceRecords = memoryRecords(),
+    /** Encrypts to public recipients on this thread; without it every save goes through the worker. */
+    readonly local?: (header: FileHeader, data: Uint8Array, recipients: string[]) => Promise<Uint8Array>,
   ) {
     [this.unlockedSet, this.setUnlocked] = createSignal<ReadonlySet<string>>(new Set(), { equals: false });
     const [v, setV] = createSignal(0);
@@ -221,6 +233,8 @@ export class EncryptionService {
   }
 
   private markUnlocked(id: string, on: boolean): void {
+    if (on) void this.crypto.recipients(id).then((r) => this.recipients.set(id, r), () => this.recipients.delete(id));
+    else this.recipients.delete(id);
     const next = new Set(this.unlockedSet());
     if (on) next.add(id);
     else next.delete(id);
@@ -285,6 +299,7 @@ export class EncryptionService {
     lock.lockFile = { ...lock.lockFile, recoveryWrap: r.recoveryWrap };
     await this.fs.writeText(lock.files.lock, serializeLockFile(lock.lockFile));
     await this.crypto.commitRotation(id);
+    this.recipients.set(id, await this.crypto.recipients(id));
     await this.pin(lock, r.info);
     return { recoveryKey: r.recoveryKey, results: await this.reencryptRetired(lock, opts) };
   }
@@ -307,6 +322,8 @@ export class EncryptionService {
   /** Drops the key. Callers save open notes of this lock first. */
   async lock(id: string): Promise<void> {
     await this.crypto.lock(id);
+    for (const p of [...this.known.keys()]) if (this.lockOf(p)?.id === id) this.known.delete(p);
+    this.recipients.delete(id);
     for (const disk of [...this.headers.keys()]) if (this.lockOf(disk)?.id === id) this.headers.delete(disk);
     this.markUnlocked(id, false);
   }
@@ -314,12 +331,15 @@ export class EncryptionService {
   async lockAll(): Promise<void> {
     await this.crypto.lockAll();
     this.headers.clear();
+    this.known.clear();
+    this.recipients.clear();
     this.setUnlocked(new Set());
     this.bump();
   }
 
   /** A lock renamed with its folder or note: carries the key and the lock files along. */
   async renameRoot(oldPath: string, newPath: string): Promise<void> {
+    for (const p of [...this.known.keys()]) if (isInside(p, oldPath)) this.known.delete(p);
     const moves: [string, string][] = [];
     for (const lock of [...this.locks.values()]) {
       if (!isInside(lock.root, oldPath)) continue;
@@ -343,6 +363,9 @@ export class EncryptionService {
     const set = new Set(this.unlockedSet());
     for (const [a, b] of moves) {
       await this.crypto.rename(a, b);
+      const to = this.recipients.get(a);
+      this.recipients.delete(a);
+      if (to) this.recipients.set(b, to);
       if (set.delete(a)) set.add(b);
     }
     this.setUnlocked(set);
@@ -412,7 +435,7 @@ export class EncryptionService {
   async open(path: string): Promise<{ text: string; notices: OpenNotice[] }> {
     const lock = this.lockOf(path);
     if (!lock) throw new EncryptionError('wrong-key', 'No lock covers this file. Open it with the recovery key.');
-    const { header, data, retired } = await this.decryptKnown(lock, path);
+    const { header, data, retired, ct } = await this.decryptKnown(lock, path);
     const notices: OpenNotice[] = [];
     if (header.lock !== lock.lockFile.lock) notices.push({ kind: 'other-lock', message: 'This note was encrypted for another lock and copied or moved here outside Tessera.' });
     if (!this.hidden(lock) && header.path !== this.relPath(lock, plainPath(path))) notices.push({ kind: 'moved', message: `This note was saved as "${header.path}". It was renamed, moved or swapped outside Tessera.` });
@@ -426,11 +449,19 @@ export class EncryptionService {
     } catch {
       throw new EncryptionError('damaged', 'The decrypted note is not valid UTF-8 text.');
     }
+    if (ct) this.known.set(path, { ct, text });
     return { text, notices };
   }
 
   async readText(path: string): Promise<string> {
-    return (await this.open(path)).text;
+    const k = this.known.get(path);
+    if (k) {
+      const lock = this.lockOf(path);
+      const bytes = await this.fs.readBinary(path);
+      if (lock && this.isUnlocked(lock.id) && sameBytes(bytes, k.ct)) return k.text;
+    }
+    const { text } = await this.open(path);
+    return text;
   }
 
   async readBytes(path: string): Promise<Uint8Array> {
@@ -442,12 +473,16 @@ export class EncryptionService {
   private async decryptKnown(lock: LockInfo, path: string) {
     if (lock.missing) throw new EncryptionError('wrong-key', 'The lock files of this folder are missing.');
     try {
-      const r = await this.crypto.decrypt(lock.id, await this.fs.readBinary(path));
+      const ct = await this.fs.readBinary(path);
+      const r = await this.crypto.decrypt(lock.id, ct);
       this.headers.set(path, r.header);
-      this.damaged.delete(path);
-      return r;
+      if (this.damaged.delete(path)) this.bump();
+      return { ...r, ct };
     } catch (err) {
-      if (err instanceof EncryptionError && err.kind === 'damaged') this.damaged.add(path);
+      if (err instanceof EncryptionError && err.kind === 'damaged' && !this.damaged.has(path)) {
+        this.damaged.add(path);
+        this.bump();
+      }
       throw err;
     }
   }
@@ -459,13 +494,22 @@ export class EncryptionService {
     let h = this.headers.get(path);
     if (!h) h = (await this.decryptKnown(lock, path)).header;
     const rel = this.hidden(lock) ? h.path : this.relPath(lock, plainPath(path));
-    await this.writeBytes(path, lock, { id: h.id, seq: h.seq + 1, path: rel }, new TextEncoder().encode(text));
+    const header = { id: h.id, seq: h.seq + 1, path: rel };
+    const data = new TextEncoder().encode(text);
+    const to = this.recipients.get(lock.id);
+    const ct = to && this.local ? await this.local({ v: 1, lock: lock.lockFile.lock, ...header }, data, to) : await this.crypto.encrypt(lock.id, header, data);
+    await this.commit(path, lock, header, ct, text);
   }
 
   private async writeBytes(path: string, lock: LockInfo, header: HeaderInput, data: Uint8Array): Promise<void> {
-    const ct = await this.crypto.encrypt(lock.id, header, data);
+    await this.commit(path, lock, header, await this.crypto.encrypt(lock.id, header, data));
+  }
+
+  private async commit(path: string, lock: LockInfo, header: HeaderInput, ct: Uint8Array, text?: string): Promise<void> {
     await this.vault.modify(path, ct);
     this.headers.set(path, { v: 1, lock: lock.lockFile.lock, ...header });
+    if (text === undefined) this.known.delete(path);
+    else this.known.set(path, { ct, text });
     await this.records.setSeq(header.id, header.seq).catch(() => {});
   }
 
@@ -533,6 +577,7 @@ export class EncryptionService {
     await this.records.setSeq(header.id, 1).catch(() => {});
     fault?.('rename', plain);
     await this.removePlain(plain, target, before);
+    this.bump();
     return { path: plain, state: 'encrypted', to: target };
   }
 
@@ -587,6 +632,7 @@ export class EncryptionService {
     await this.vault.delete(enc, 'permanent');
     this.headers.delete(enc);
     fault?.('remove', enc);
+    this.bump();
     return { path: enc, state: 'decrypted', to: target };
   }
 
@@ -657,4 +703,10 @@ export class EncryptionService {
     for (const p of todo.slice(i)) results.push({ path: p, state: 'skipped' });
     return results;
   }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }

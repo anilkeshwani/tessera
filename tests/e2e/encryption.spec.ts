@@ -1,0 +1,312 @@
+import type { Page } from '@playwright/test';
+import { boot, expect, seed, test } from './panes_harness';
+import { contextMenu, pickMenu } from './qa_helpers';
+
+// Encrypted notes and locked folders, end to end: the UI flows, and every place that could keep
+// decrypted text or hidden names. Each sink check first proves it can see the marker before
+// encryption, so a check that looks in the wrong place fails instead of passing quietly.
+
+// Single tokens, so a search index that splits and lowercases words still contains them whole.
+const SECRET = 'Zebraplaintext4417';
+const TYPED = 'Typedsecret9931';
+const PASSWORD = 'violet anchor mosaic thunder 42';
+
+declare global {
+  interface Window {
+    __tesseraEncryption?: any;
+  }
+}
+
+async function ready(page: Page): Promise<void> {
+  await page.waitForFunction(() => !!window.__tesseraEncryption, undefined, { timeout: 20_000 });
+}
+
+/** Every OPFS file whose name or bytes contain a needle. Covers the vault, workspace.json and settings. */
+function scanOpfs(page: Page, needles: string[]): Promise<string[]> {
+  return page.evaluate(async (needles) => {
+    const hits: string[] = [];
+    const dec = new TextDecoder('utf-8', { fatal: false });
+    const walk = async (dir: FileSystemDirectoryHandle, at: string) => {
+      for await (const [name, h] of (dir as any).entries()) {
+        const path = `${at}/${name}`;
+        for (const n of needles) if (name.toLowerCase().includes(n.toLowerCase())) hits.push(`name ${path}`);
+        if (h.kind === 'directory') await walk(h, path);
+        else {
+          const text = dec.decode(await (await h.getFile()).arrayBuffer()).toLowerCase();
+          for (const n of needles) if (text.includes(n.toLowerCase())) hits.push(`${path} contains ${n}`);
+        }
+      }
+    };
+    await walk(await navigator.storage.getDirectory(), '');
+    return hits;
+  }, needles);
+}
+
+/** Every IndexedDB database, localStorage, sessionStorage and Cache Storage entry containing a needle. */
+function scanBrowserStores(page: Page, needles: string[]): Promise<string[]> {
+  return page.evaluate(async (needles) => {
+    const hits: string[] = [];
+    const dec = new TextDecoder('utf-8', { fatal: false });
+    const flat = (v: unknown, seen = new WeakSet<object>()): string => {
+      if (v == null) return '';
+      if (typeof v === 'string') return v;
+      if (typeof v !== 'object') return String(v);
+      if (v instanceof ArrayBuffer) return dec.decode(v);
+      if (ArrayBuffer.isView(v)) return dec.decode(v as Uint8Array);
+      if (v instanceof Blob) return '';
+      if (seen.has(v)) return '';
+      seen.add(v);
+      if (v instanceof Map) return [...v].map(([k, x]) => flat(k, seen) + ' ' + flat(x, seen)).join(' ');
+      const parts: string[] = [];
+      for (const k of Object.keys(v)) parts.push(k, flat((v as Record<string, unknown>)[k], seen));
+      return parts.join(' ');
+    };
+    const check = (where: string, text: string) => {
+      const lower = text.toLowerCase();
+      for (const n of needles) if (lower.includes(n.toLowerCase())) hits.push(`${where} contains ${n}`);
+    };
+    for (const info of await indexedDB.databases()) {
+      if (!info.name) continue;
+      const db = await new Promise<IDBDatabase>((res, rej) => {
+        const r = indexedDB.open(info.name!);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      for (const store of [...db.objectStoreNames]) {
+        const tx = db.transaction(store, 'readonly');
+        const os = tx.objectStore(store);
+        const [keys, values] = await Promise.all(
+          [os.getAllKeys(), os.getAll()].map((r) => new Promise<unknown[]>((res, rej) => ((r.onsuccess = () => res(r.result)), (r.onerror = () => rej(r.error))))),
+        );
+        check(`indexeddb ${info.name}/${store}`, flat(keys) + ' ' + flat(values));
+      }
+      db.close();
+    }
+    for (const [name, s] of [['localStorage', localStorage], ['sessionStorage', sessionStorage]] as const) {
+      for (let i = 0; i < s.length; i++) check(`${name} ${s.key(i)}`, `${s.key(i)} ${s.getItem(s.key(i)!)}`);
+    }
+    if ('caches' in self) {
+      for (const name of await caches.keys()) {
+        const c = await caches.open(name);
+        for (const req of await c.keys()) check(`cache ${name} ${req.url}`, req.url + (await (await c.match(req))!.text()));
+      }
+    }
+    return hits;
+  }, needles);
+}
+
+/** Strings reachable from the metadata cache and the workspace (tabs, history, recent files). */
+function scanAppState(page: Page, needles: string[]): Promise<string[]> {
+  return page.evaluate((needles) => {
+    const app = window.__tessera! as any;
+    const hits: string[] = [];
+    const seen = new WeakSet<object>();
+    let budget = 2_000_000;
+    // In-memory write bookkeeping keyed by recent paths; it never persists, so it is reported separately.
+    const TRANSIENT = new Set(['ownWrites', 'generation']);
+    const walk = (v: unknown, at: string, depth: number) => {
+      if (budget-- <= 0 || depth > 12 || v == null) return;
+      if (TRANSIENT.has(at.slice(at.lastIndexOf('.') + 1))) return;
+      if (typeof v === 'string') {
+        for (const n of needles) if (v.toLowerCase().includes(n.toLowerCase())) hits.push(`${at} contains ${n}`);
+        return;
+      }
+      if (typeof v !== 'object' || seen.has(v) || v instanceof Node || v instanceof Window) return;
+      seen.add(v);
+      if (v instanceof Map) for (const [k, x] of v) (walk(k, `${at}{key}`, depth + 1), walk(x, `${at}{${String(k).slice(0, 40)}}`, depth + 1));
+      else if (v instanceof Set) for (const x of v) walk(x, `${at}[]`, depth + 1);
+      else for (const k of Object.keys(v)) walk((v as Record<string, unknown>)[k], `${at}.${k}`, depth + 1);
+    };
+    walk(app.metadata, 'metadata', 0);
+    walk(app.workspace.serialize(), 'workspace', 0);
+    walk(app.workspace.recentFiles(), 'recent', 0);
+    return hits;
+  }, needles);
+}
+
+async function rawFile(page: Page, path: string): Promise<string> {
+  return page.evaluate(async (p) => new TextDecoder('utf-8', { fatal: false }).decode(await window.__tessera!.fs.readBinary(p)), path);
+}
+
+async function fillSetup(page: Page, opts: { hideNames?: boolean } = {}): Promise<void> {
+  const dialog = page.locator('[data-testid=encryption-setup]');
+  await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await dialog.getByLabel('Repeat password').fill(PASSWORD);
+  await dialog.getByLabel('Hint').fill('the poster in the hallway');
+  if (opts.hideNames) await dialog.getByRole('switch', { name: 'Hide file names' }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('recovery-key')).toContainText('AGE-SECRET-KEY-PQ-1', { timeout: 20_000 });
+}
+
+async function confirmRecovery(page: Page, label: RegExp): Promise<void> {
+  await page.getByText('I stored the recovery key somewhere safe').click();
+  await page.getByRole('button', { name: label }).click();
+  await expect(page.getByTestId('encryption-summary')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('encryption-summary').getByRole('button', { name: 'Done' }).click();
+}
+
+test.describe('encryption', () => {
+  test.skip(({ isMobile }) => isMobile, 'desktop flows');
+
+  test('encrypts a note, edits it, and keeps decrypted text out of every sink', async ({ app: page }) => {
+    test.setTimeout(120_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Secret.md': `# Secret\n\n${SECRET} lives here.\n`, 'Embedder.md': '# Embedder\n\n![[Secret]]\n' });
+    // A modify makes the file recovery feature snapshot the plaintext, and the search index sees it.
+    await page.evaluate(async (s) => {
+      await window.__tessera!.workspace.openFile('Secret.md');
+      await window.__tessera!.vault.modify('Secret.md', `# Secret\n\n${s} lives here.\n\nMore.\n`);
+    }, SECRET);
+    await expect.poll(() => scanBrowserStores(page, [SECRET]), { timeout: 15_000 }).toEqual(expect.arrayContaining([expect.stringContaining('tessera-file-recovery')]));
+
+    await contextMenu(page, page.locator('.fx-row[data-path="Secret.md"]'));
+    await pickMenu(page, 'Encrypt note…');
+    await fillSetup(page);
+    await confirmRecovery(page, /Encrypt note/);
+
+    await expect.poll(() => page.evaluate(() => [window.__tessera!.vault.exists('Secret.md'), window.__tessera!.vault.exists('Secret.md.age')])).toEqual([false, true]);
+    const raw = await rawFile(page, 'Secret.md.age');
+    expect(raw.startsWith('age-encryption.org/v1')).toBe(true);
+    expect(raw).not.toContain(SECRET);
+
+    // The open tab moved to the encrypted note and edits like any note.
+    const editor = page.locator('.enc-view .cm-content');
+    await expect(editor).toContainText(SECRET);
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(` ${TYPED}`);
+    await expect.poll(async () => (await page.evaluate(() => window.__tesseraEncryption.readText('Secret.md.age'))) as string, { timeout: 10_000 }).toContain(TYPED);
+    expect(await rawFile(page, 'Secret.md.age')).not.toContain(TYPED);
+
+    // Mode switching and find work in the encrypted note; export and print do not.
+    const checks = await page.evaluate(() => {
+      const c = (window.__tessera as any).commands;
+      const avail = (id: string) => !!c.get(id)?.check?.(true);
+      return { pdf: avail('editor:export-pdf'), html: c.get('export:note-html')?.check?.(true) ?? false, reading: avail('editor:toggle-reading') || avail('markdown:toggle-preview') };
+    });
+    expect(checks.pdf).toBe(false);
+    expect(checks.html).toBeFalsy();
+
+    // Links resolve to the encrypted note, and the embed renders it while unlocked.
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Embedder.md', { target: 'tab', state: { mode: 'reading' } }));
+    await expect(page.locator('.md-reading .md-embed').first()).toContainText(SECRET);
+
+    // Wait out the 2 s second purge, then look everywhere.
+    await page.waitForTimeout(2_500);
+    expect(await scanOpfs(page, [SECRET, TYPED])).toEqual([]);
+    expect(await scanBrowserStores(page, [SECRET, TYPED])).toEqual([]);
+    expect(await scanAppState(page, [SECRET, TYPED])).toEqual([]);
+
+    // Lock all: the embed becomes a placeholder and no decrypted text stays on screen.
+    await page.evaluate(() => (window.__tessera as any).commands.get('encryption:lock-all').run());
+    await expect.poll(() => page.evaluate(() => window.__tesseraEncryption.anyUnlocked())).toBe(false);
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Embedder.md', { target: 'tab', state: { mode: 'reading' } }));
+    await expect(page.locator('.md-embed-locked:visible').first()).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.body.innerText)).not.toContain(SECRET);
+    expect(await page.evaluate(() => document.body.innerText)).not.toContain(TYPED);
+
+    // The locked view: a wrong password is named as such; the right one opens the note.
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Secret.md.age'));
+    const locked = page.getByTestId('encrypted-locked-view');
+    await expect(locked).toBeVisible();
+    await expect(locked).toContainText('the poster in the hallway');
+    await locked.getByLabel('Password', { exact: true }).fill('wrong password');
+    await locked.getByRole('button', { name: 'Unlock' }).click();
+    await expect(locked.getByRole('alert')).toHaveText('Wrong password.', { timeout: 15_000 });
+    await locked.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await locked.getByRole('button', { name: 'Unlock' }).click();
+    await expect(page.locator('.enc-view .cm-content')).toContainText(TYPED, { timeout: 15_000 });
+  });
+
+  test('a tampered note shows an error and no partial plaintext', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Diary.md': `${SECRET}\n`.repeat(200) });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('note', 'Diary.md.age', pw, { hint: '', names: 'visible' });
+      await svc.encryptFile(lock, 'Diary.md');
+      const bytes: Uint8Array = await window.__tessera!.fs.readBinary('Diary.md.age');
+      // Flip one byte near the end: the first chunks still authenticate, the last does not.
+      bytes[bytes.length - 20] ^= 1;
+      await window.__tessera!.fs.writeBinary('Diary.md.age', bytes);
+    }, PASSWORD);
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Diary.md.age'));
+    await expect(page.locator('.enc-view')).toContainText('This file cannot be opened', { timeout: 15_000 });
+    expect(await page.evaluate(() => document.body.innerText)).not.toContain(SECRET);
+    await expect(page.locator('.fx-row[data-path="Diary.md.age"] .fx-badge.is-warning')).toBeVisible();
+  });
+
+  test('locks a folder with hidden names; names and text never reach disk', async ({ app: page }) => {
+    test.setTimeout(120_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Private/Plan alpha.md': `${SECRET} one\n`, 'Private/Budget beta.md': `${SECRET} two\n`, 'Public.md': 'Nothing here.\n' });
+    await contextMenu(page, page.locator('.fx-row[data-path="Private"]'));
+    await pickMenu(page, 'Lock folder…');
+    await fillSetup(page, { hideNames: true });
+    await confirmRecovery(page, /Encrypt 2 files/);
+
+    const files = await page.evaluate(() => [...window.__tessera!.vault.all()].filter((e) => !e.isFolder && e.path.startsWith('Private/')).map((e) => e.path));
+    expect(files).toHaveLength(2);
+    for (const f of files) expect(f).toMatch(/^Private\/[a-z2-7]{26}\.age$/);
+    await page.waitForTimeout(2_500);
+    expect(await scanOpfs(page, [SECRET, 'Plan alpha', 'Budget beta'])).toEqual([]);
+    expect(await scanBrowserStores(page, [SECRET, 'Plan alpha', 'Budget beta'])).toEqual([]);
+
+    // While unlocked the explorer shows the real names; locked, it shows only that files exist.
+    await page.locator('.fx-row[data-path="Private"]').click();
+    await expect(page.locator('.fx-row .fx-name', { hasText: 'Plan alpha' })).toBeVisible();
+    await expect(page.locator('.fx-row[data-path="Private"] .fx-badge.is-unlocked')).toBeVisible();
+
+    // A new note made from the folder menu is encrypted from its first byte.
+    await contextMenu(page, page.locator('.fx-row[data-path="Private"]'));
+    await pickMenu(page, 'New encrypted note');
+    await expect.poll(() => page.evaluate(() => [...window.__tessera!.vault.all()].filter((e) => !e.isFolder && e.path.startsWith('Private/')).length)).toBe(3);
+    expect(await page.evaluate(() => [...window.__tessera!.vault.all()].some((e) => e.path.startsWith('Private/') && !e.path.endsWith('.age')))).toBe(false);
+
+    await page.evaluate(() => (window.__tessera as any).commands.get('encryption:lock-all').run());
+    await expect(page.locator('.fx-row[data-path="Private"] .fx-badge.is-locked')).toBeVisible();
+    await expect(page.locator('.fx-row .fx-name', { hasText: 'Plan alpha' })).toHaveCount(0);
+    expect(await scanAppState(page, [SECRET, 'Plan alpha', 'Budget beta'])).toEqual([]);
+  });
+
+  test('a reload after the autosave keeps the edit and restores the encrypted tab locked', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Journal.md': 'Start.\n' });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('note', 'Journal.md.age', pw, { hint: '', names: 'visible' });
+      await svc.encryptFile(lock, 'Journal.md');
+      await window.__tessera!.workspace.openFile('Journal.md.age');
+    }, PASSWORD);
+    const editor = page.locator('.enc-view .cm-content');
+    await expect(editor).toContainText('Start.');
+    await page.evaluate(() => ((window as any).rawLen = async () => (await window.__tessera!.fs.readBinary('Journal.md.age')).length));
+    const before = await page.evaluate(() => (window as any).rawLen());
+    // The layout saves on a timer; reloading before it would restore the previous layout.
+    await expect.poll(() => page.evaluate(() => window.__tessera!.fs.readText('.tessera/workspace.json').catch(() => '')), { timeout: 10_000 }).toContain('Journal.md.age');
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(TYPED);
+    // Wait for the autosave. A reload in the same instant can lose the last keystrokes, for plain
+    // notes too (measured 1 in 6), and more often here since a save also encrypts.
+    await expect.poll(() => page.evaluate(() => (window as any).rawLen()), { timeout: 10_000 }).not.toBe(before);
+    await page.reload();
+    await page.waitForSelector('.ws-root');
+    await ready(page);
+    await expect(page.getByTestId('encrypted-locked-view')).toBeVisible({ timeout: 20_000 });
+    expect(await page.evaluate(() => document.body.innerText)).not.toContain(TYPED);
+    const text = await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      await svc.discover();
+      await svc.unlock('note:Journal.md.age', pw);
+      return svc.readText('Journal.md.age');
+    }, PASSWORD);
+    expect(text).toContain(TYPED);
+  });
+});

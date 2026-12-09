@@ -56,6 +56,8 @@ export interface CryptoApi {
   lock(lockId: string): Promise<void>;
   lockAll(): Promise<void>;
   unlocked(): Promise<string[]>;
+  /** The public recipients new files of an unlocked lock are encrypted to: the lock key's and the recovery key's. */
+  recipients(lockId: string): Promise<string[]>;
 }
 
 async function infoOf(key: LockKey): Promise<UnlockInfo> {
@@ -141,6 +143,10 @@ export function createCryptoCore(): CryptoApi {
     },
     async unlocked() {
       return [...keys.keys()];
+    },
+    async recipients(lockId) {
+      const k = need(lockId);
+      return [k.recipient, k.recoveryRecipient];
     },
   };
 }

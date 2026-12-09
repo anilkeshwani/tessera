@@ -168,13 +168,17 @@ export function parseHeaderLine(plain: Uint8Array): { header: FileHeader; data: 
 
 /** Encrypts to the current lock key and the recovery key. */
 export async function encryptFile(key: LockKey, header: FileHeader, data: Uint8Array): Promise<Uint8Array> {
+  return encryptToRecipients([key.recipient, key.recoveryRecipient], header, data);
+}
+
+/** Encryption needs only the public recipients, so it can run where no secret key is held. */
+export async function encryptToRecipients(recipients: string[], header: FileHeader, data: Uint8Array): Promise<Uint8Array> {
   const head = encodeHeader(header);
   const payload = new Uint8Array(head.length + data.length);
   payload.set(head);
   payload.set(data, head.length);
   const e = new Encrypter();
-  e.addRecipient(key.recipient);
-  e.addRecipient(key.recoveryRecipient);
+  for (const r of recipients) e.addRecipient(r);
   return e.encrypt(payload);
 }
 
