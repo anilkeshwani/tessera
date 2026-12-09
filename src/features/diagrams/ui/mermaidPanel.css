@@ -1,17 +1,17 @@
 .dg-mermaid-panel {
   right: var(--dg-gap);
-  width: min(calc(var(--dg-panel-w) + var(--space-12) + var(--space-12)), calc(100% - var(--hit-target-l) - var(--dg-gap) * 3));
+  width: min(calc(var(--dg-panel-w) + var(--space-8)), calc(100% - var(--hit-target-l) - var(--dg-gap) * 3));
 }
 
 .dg-root:has(.dg-inspector) .dg-mermaid-panel {
   right: calc(var(--dg-gap) * 2 + var(--dg-panel-w));
-  width: min(calc(var(--dg-panel-w) + var(--space-12) + var(--space-12)), calc(100% - var(--dg-panel-w) - var(--hit-target-l) - var(--dg-gap) * 4));
+  width: min(calc(var(--dg-panel-w) + var(--space-8)), calc(100% - var(--dg-panel-w) - var(--hit-target-l) - var(--dg-gap) * 4));
 }
 
 @container (max-width: 620px) {
   .dg-root:has(.dg-inspector) .dg-mermaid-panel {
     right: var(--dg-gap);
-    width: min(calc(var(--dg-panel-w) + var(--space-12) + var(--space-12)), calc(100% - var(--hit-target-l) - var(--dg-gap) * 3));
+    width: min(calc(var(--dg-panel-w) + var(--space-8)), calc(100% - var(--hit-target-l) - var(--dg-gap) * 3));
   }
 }
 

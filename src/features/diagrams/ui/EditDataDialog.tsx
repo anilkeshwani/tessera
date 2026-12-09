@@ -79,7 +79,7 @@ function EditDataForm(props: { session: DiagramSession; data: CellData; close: (
       <Show when={data.label}><div class="dg-data-label">{data.label}</div></Show>
 
       <table class="dg-data-table" aria-label="Properties">
-        <thead><tr><th scope="col">Name</th><th scope="col">Value</th><td /></tr></thead>
+        <Show when={rows().length}><thead><tr><th scope="col">Name</th><th scope="col">Value</th><td /></tr></thead></Show>
         <tbody>
           <For each={rows()}>
             {(row) => (

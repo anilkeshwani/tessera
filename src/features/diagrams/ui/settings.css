@@ -5,6 +5,9 @@
 .dg-settings-body {
   min-height: 0;
   overflow-y: auto;
+  /* A visible gutter and end padding show that the last settings scroll into view. */
+  scrollbar-gutter: stable;
+  padding-block-end: var(--space-4);
 }
 
 .dg-settings-section {
