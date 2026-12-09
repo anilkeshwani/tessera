@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport, RenderTask } from 'pdfjs-dist';
+import { isSafeExternalUrl } from '@/core/urls';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import { pdfjs } from './engine';
 import { buildPageText, type PageText } from './anchor';
@@ -592,11 +593,13 @@ export class PdfReader {
       link.className = 'pdf-link';
       const [l, t, w, h] = pct(vp, a.rect as Rect);
       Object.assign(link.style, { left: `${l}%`, top: `${t}%`, width: `${w}%`, height: `${h}%` });
-      if (a.url) {
+      // Only an address Tessera would open goes in href, so a middle click or a drag cannot
+      // carry any other scheme past the click handler.
+      if (a.url && isSafeExternalUrl(a.url)) {
         link.href = a.url;
-        link.title = a.url;
         link.rel = 'noopener noreferrer';
       } else link.href = '#';
+      if (a.url) link.title = a.url;
       link.addEventListener('click', (e) => {
         e.preventDefault();
         this.hooks.onLink(a.url ? { url: a.url } : { dest: a.dest });

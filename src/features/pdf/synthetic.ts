@@ -7,7 +7,8 @@ export interface SyntheticPdfOptions {
   title?: string;
   /** Paragraphs drawn on page i (0-based). Default: deterministic prose under a "Section N" heading. */
   pageText?: (index: number) => string[];
-  outline?: { title: string; page: number; children?: { title: string; page: number }[] }[];
+  /** An entry with `uri` carries a /URI action in place of a destination. */
+  outline?: { title: string; page: number; uri?: string; children?: { title: string; page: number }[] }[];
   /** Internal links use an explicit GoTo destination; `uri` links use a /URI action. Rect is in PDF points. */
   links?: ({ page: number; rect: Rect; toPage: number } | { page: number; rect: Rect; uri: string })[];
   /** Existing markup. Highlights get an /AP appearance stream (multiply blend, 0.4 opacity). */
@@ -312,7 +313,7 @@ export function makeSyntheticPdf(opts: SyntheticPdfOptions): Uint8Array {
       checkPage(p);
       return `/Dest [${pageObj(p)} 0 R /XYZ 0 ${PAGE_H} null]`;
     };
-    const emit = (items: { title: string; page: number; children?: { title: string; page: number }[] }[], parent: number): number[] => {
+    const emit = (items: { title: string; page: number; uri?: string; children?: { title: string; page: number }[] }[], parent: number): number[] => {
       const nums = items.map(() => alloc());
       let total = items.length;
       items.forEach((it, i) => {
@@ -325,7 +326,7 @@ export function makeSyntheticPdf(opts: SyntheticPdfOptions): Uint8Array {
           n,
           `<< /Title ${str(n, it.title)} /Parent ${parent} 0 R${i > 0 ? ` /Prev ${nums[i - 1]} 0 R` : ''}${i < items.length - 1 ? ` /Next ${nums[i + 1]} 0 R` : ''}` +
             (kidNums.length ? ` /First ${kidNums[0]} 0 R /Last ${kidNums[kidNums.length - 1]} 0 R /Count ${kidTotal}` : '') +
-            ` ${dest(it.page)} >>`,
+            ` ${it.uri ? `/A << /S /URI /URI ${str(n, it.uri)} >>` : dest(it.page)} >>`,
         );
       });
       return [...nums, total];

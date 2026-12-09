@@ -144,10 +144,7 @@ function OutlineItems(props: { ctl: PdfController; items: OutlineNode[]; depth: 
       <For each={props.items}>
         {(item) => {
           const [open, setOpen] = createSignal(props.depth < 1);
-          const go = async () => {
-            const d = await props.ctl.reader.resolveDest(item.dest);
-            if (d) props.ctl.navigate(d.page, d.top);
-          };
+          const go = () => props.ctl.followPdfLink(item.url ? { url: item.url } : { dest: item.dest });
           return (
             <li role="treeitem" aria-expanded={item.items.length ? open() : undefined}>
               <div class="pdf-outline-row" style={{ 'padding-left': `${8 + props.depth * 14}px` }}>

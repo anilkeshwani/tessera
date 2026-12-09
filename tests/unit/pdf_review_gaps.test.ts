@@ -16,7 +16,7 @@ vi.mock('@/core/metadata', () => ({ feedIndexedText: (_cache: unknown, items: { 
 import { escapePdfText } from '@/features/pdf/escape';
 import { capScale, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from '@/features/pdf/reader';
 import { generatedLines, isSidecarText, parseSidecar, serializeSidecar, upsertAnnotation, type PdfAnnotation } from '@/features/pdf/sidecar';
-import { PdfController } from '@/features/pdf/controller';
+import { openPdfLink, PdfController } from '@/features/pdf/controller';
 import { PdfSearchFeed, type FeedStore } from '@/features/pdf/searchFeed';
 
 const PDF = 'Papers/Paper.pdf';
@@ -281,5 +281,31 @@ describe('search feed cache', () => {
     await new Promise((r) => setTimeout(r, 5));
     expect(m.has('path:b.pdf')).toBe(false);
     feed.dispose();
+  });
+});
+
+describe('links from a PDF', () => {
+  const win = () => {
+    const opened: string[] = [];
+    const events: string[] = [];
+    const w = { open: (u: string) => void opened.push(u), dispatchEvent: (e: Event) => (events.push(e.type), true) } as unknown as Window;
+    return { w, opened, events };
+  };
+
+  test.each(['tessera://open?vault=v&file=x', 'obsidian://new?file=x&content=y', 'file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,<b>x</b>', '//evil.example/x', 'ftp://example.com/f', 'tel:123'])(
+    '%s opens nothing and reaches no app handler',
+    (url) => {
+      const { w, opened, events } = win();
+      expect(openPdfLink(url, w)).toBe(false);
+      expect(opened).toEqual([]);
+      expect(events).toEqual([]);
+    },
+  );
+
+  test.each(['https://example.com/a', 'http://example.com/b', 'mailto:someone@example.com'])('%s opens in the browser', (url) => {
+    const { w, opened, events } = win();
+    expect(openPdfLink(url, w)).toBe(true);
+    expect(opened).toEqual([url]);
+    expect(events).toEqual([]);
   });
 });

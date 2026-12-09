@@ -2,7 +2,7 @@ import { batch, createSignal, type Accessor } from 'solid-js';
 import { pageLine } from './searchFeed';
 import type { App } from '@/core/app';
 import { basename, stem } from '@/core/path';
-import { openExternalUrl } from '@/core/urls';
+import { isSafeExternalUrl, openExternalUrl } from '@/core/urls';
 import type { Leaf } from '@/ui/api';
 import { findAll, foldText, locateQuote, mergeLineRects, nearbyPages, quoteAt, type Folded } from './anchor';
 import { rectContains, rectsForRange, unionRect } from './geometry';
@@ -260,9 +260,10 @@ export class PdfController {
     r.goTo(page);
   }
 
-  private async followPdfLink(l: { url?: string; dest?: unknown }): Promise<void> {
+  /** Follows a link from the page or the outline: a place in this PDF, or a web or mail address. */
+  async followPdfLink(l: { url?: string | null; dest?: unknown }): Promise<void> {
     if (l.url) {
-      if (!openExternalUrl(l.url)) this.app.ui.notice('Tessera only opens web, mail and app links from a PDF.');
+      if (!openPdfLink(l.url)) this.app.ui.notice('Tessera only opens web and mail links from a PDF.');
       return;
     }
     const d = await this.reader.resolveDest(l.dest);
@@ -270,7 +271,6 @@ export class PdfController {
     this.navigate(d.page, d.top);
   }
 
-  /** Jumps within the document as a history step, so the tab's back button returns here. */
   /** Jumps to a page and records where the reader was, for back and forward within the document. */
   navigate(page: number, topPt?: number): void {
     let offset = 0;
@@ -710,4 +710,13 @@ export class PdfController {
 function rectsSync(r: PdfReader, page: number, start: number, end: number): Rect[] {
   const data = r.textNow(page);
   return data ? rectsForRange(data.items, data.text, start, end) : [];
+}
+
+/**
+ * Opens a link found in a PDF. The file is untrusted, so only http, https and mailto pass; app
+ * links (`tessera://`, `obsidian://`), `file:`, `javascript:`, `data:` and the rest are refused,
+ * and the opener is the app's own for web links.
+ */
+export function openPdfLink(raw: string, win: Window = window): boolean {
+  return isSafeExternalUrl(raw) && openExternalUrl(raw, win);
 }

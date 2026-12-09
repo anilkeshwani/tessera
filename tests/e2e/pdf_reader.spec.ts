@@ -126,6 +126,14 @@ test('opens the outline and thumbnails and jumps to a page', async ({ app: page 
   await page.locator('.pdf-page-input').fill('11');
   await page.locator('.pdf-page-input').press('Enter');
   await expect.poll(() => pageNo(page)).toBe('11');
+  // The tab's back and forward step through these jumps before the tab's file history.
+  const step = (dir: 'goBack' | 'goForward') => page.evaluate((d) => window.__tessera!.workspace.activeLeaf()![d](), dir);
+  await step('goBack');
+  await expect.poll(() => pageNo(page)).toBe('7');
+  await step('goBack');
+  await expect.poll(() => pageNo(page)).toBe('3');
+  await step('goForward');
+  await expect.poll(() => pageNo(page)).toBe('7');
 });
 
 test('extracts highlights to a note with links back and lists it as a linked note', async ({ app: page }) => {
@@ -274,4 +282,106 @@ test('hostile text highlighted in a PDF renders inert in the sidecar and the ext
   }
   await page.waitForTimeout(500);
   expect(requests).toEqual([]);
+});
+
+test('a PDF link or outline entry opens only web and mail addresses', async ({ app: page }) => {
+  await boot(page, 'light');
+  const unsafe = ['tessera://open?file=Secret', 'obsidian://new?file=Pwned&content=x', 'file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,<b>x</b>'];
+  const safe = ['https://example.com/ok', 'mailto:someone@example.com'];
+  const all = [...unsafe, ...safe];
+  // One link per line down page 1, each 300 by 20 points.
+  const rect = (i: number): [number, number, number, number] => [72, 700 - i * 40, 372, 720 - i * 40];
+  await writePdf(page, 'Fieldwork/Links.pdf', {
+    pages: 2,
+    links: all.map((uri, i) => ({ page: 0, rect: rect(i), uri })),
+    outline: [...all.map((uri) => ({ title: `Go ${uri.slice(0, 12)}`, page: 0, uri })), { title: 'Second page', page: 1 }],
+  });
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; __uris: string[] };
+    w.__opened = [];
+    w.__uris = [];
+    window.open = ((url: string) => void w.__opened.push(url)) as unknown as typeof window.open;
+    window.addEventListener('tessera:open-uri', (e) => w.__uris.push(String((e as CustomEvent).detail?.url)), true);
+  });
+  const files = () => page.evaluate(() => window.__tessera!.vault.files().map((f) => f.path).sort());
+  const before = await files();
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Fieldwork/Links.pdf'));
+  await waitForPages(page);
+  const pg = page.locator('.pdf-page[data-page="1"]');
+  await expect(pg.locator('.pdf-link').first()).toBeAttached();
+  const box = (await pg.boundingBox())!;
+  // Click each link's area, whether or not PDF.js kept a link element there.
+  for (let i = 0; i < all.length; i++) {
+    const [x1, , , y2] = rect(i);
+    await page.mouse.click(box.x + ((x1 + 20) / 612) * box.width, box.y + ((792 - y2 + 10) / 792) * box.height);
+  }
+  const hrefs = await pg.locator('.pdf-link').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  expect(hrefs.filter((h) => h !== '#' && !/^(https?:|mailto:)/.test(h ?? ''))).toEqual([]);
+  await page.getByRole('button', { name: 'Pages and outline' }).click();
+  await page.getByRole('tab', { name: 'Contents' }).click();
+  for (const uri of all) await page.locator('.pdf-outline-title', { hasText: `Go ${uri.slice(0, 12)}` }).click();
+  await page.waitForTimeout(300);
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; __uris: string[] };
+    return { opened: w.__opened, uris: w.__uris };
+  });
+  // Each safe address opens twice (link and outline entry); nothing else opens or reaches the URI handler.
+  expect(seen.opened.sort()).toEqual([...safe, ...safe].sort());
+  expect(seen.uris).toEqual([]);
+  expect(await files()).toEqual(before);
+});
+
+test('the annotation popovers never cover the selected or marked text', async ({ app: page }) => {
+  await openGuide(page);
+  const overlap = () =>
+    page.evaluate(() => {
+      const pop = document.querySelector('.pdf-popover')!.getBoundingClientRect();
+      const sel = window.getSelection();
+      const marks = [...document.querySelectorAll('.pdf-mark.is-selected, .pdf-mark[aria-selected="true"]')].map((m) => m.getBoundingClientRect());
+      const rects = sel && sel.rangeCount && !sel.isCollapsed ? [...sel.getRangeAt(0).getClientRects()] : marks;
+      if (!rects.length) throw new Error('nothing selected');
+      return rects.some((r) => r.width > 0 && r.left < pop.right && r.right > pop.left && r.top < pop.bottom && r.bottom > pop.top);
+    });
+  const placement = () =>
+    page.evaluate(() => {
+      const pop = document.querySelector('.pdf-popover')!.getBoundingClientRect();
+      const sel = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+      return pop.bottom <= sel.top ? 'above' : pop.top >= sel.bottom ? 'below' : 'over';
+    });
+  // A line scrolled to the top edge of the view leaves no room above, so the popover goes below.
+  await page.locator('.pdf-scroll').evaluate((el) => {
+    const span = [...el.querySelectorAll('.pdf-page[data-page="1"] .textLayer span')].find((x) => x.textContent!.includes('Tessera reads'))!;
+    el.scrollTop += span.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
+  });
+  await selectPhrase(page, 1, 'Tessera reads this synthetic document.');
+  await expect(page.locator('.pdf-sel-pop')).toBeVisible();
+  expect(await overlap()).toBe(false);
+  expect(await placement()).toBe('below');
+  // Text in the middle of the view: the popover goes above it.
+  await page.evaluate(() => window.getSelection()!.removeAllRanges());
+  await page.locator('.pdf-page-input').fill('2');
+  await page.locator('.pdf-page-input').press('Enter');
+  await expect(page.locator('.pdf-page[data-page="2"] .textLayer span').first()).toBeAttached();
+  await page.locator('.pdf-scroll').evaluate((el) => (el.scrollTop -= el.clientHeight / 2));
+  await waitForPages(page);
+  const phrase = await page.locator('.pdf-page[data-page="2"] .textLayer span').first().textContent();
+  await selectPhrase(page, 2, phrase!.trim().slice(0, 20));
+  await expect(page.locator('.pdf-sel-pop')).toBeVisible();
+  expect(await overlap()).toBe(false);
+  expect(await placement()).toBe('above');
+  // A highlight's own popover keeps clear of the marked text too.
+  await page.keyboard.press('h');
+  await page.evaluate(() => window.getSelection()!.removeAllRanges());
+  await page.getByRole('button', { name: 'Annotations', exact: true }).click();
+  await page.locator('.pdf-ann-row:not(.is-readonly)').first().click();
+  await expect(page.locator('.pdf-ann-pop')).toBeVisible();
+  await expect(page.locator('.pdf-mark.is-selected').first()).toBeAttached();
+  const markOverlap = await page.evaluate(() => {
+    const pop = document.querySelector('.pdf-ann-pop')!.getBoundingClientRect();
+    return [...document.querySelectorAll('.pdf-mark.is-selected')].some((m) => {
+      const r = m.getBoundingClientRect();
+      return r.left < pop.right && r.right > pop.left && r.top < pop.bottom && r.bottom > pop.top;
+    });
+  });
+  expect(markOverlap).toBe(false);
 });
