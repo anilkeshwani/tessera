@@ -174,6 +174,14 @@ export interface TesseraNative {
     /** Status changes of the remote vaults this window uses. Returns an unsubscribe function. */
     onStatus(cb: (vaultId: string, status: RemoteVaultStatus) => void): () => void;
   };
+  notifications?: {
+    /** Shows a system notification. Resolves to false when the system cannot show one. */
+    show(n: { id: string; title: string; body: string; actions?: { id: string; label: string }[] }): Promise<boolean>;
+    /** Removes a shown notification. */
+    close(id: string): Promise<void>;
+    /** Called when the user clicks a notification (`action` undefined) or one of its action buttons (`action` is that action's id). */
+    onAction(cb: (id: string, action?: string) => void): () => void;
+  };
 }
 
 export interface NativeSyncRequest {
