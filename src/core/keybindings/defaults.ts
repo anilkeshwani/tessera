@@ -173,6 +173,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('daily-notes:open-today', 'mod+k d'),
   r('templates:insert', 'mod+k t', ED),
   r('bookmarks:bookmark-current-file', 'mod+k b'),
+  r('read-aloud:toggle', 'mod+k a'),
 
   // Window
   r('window:zoom-in', 'mod+='),
@@ -210,7 +211,7 @@ const PREFIX: [string, Category][] = [
   ['editor:find', 'Search'], ['global-search:', 'Search'], ['search:', 'Search'], ['editor:', 'Editor'], ['graph:', 'Graph'],
   ['canvas:', 'Canvas'], ['bases:', 'Databases'], ['window:', 'Window'], ['app:', 'File explorer'],
 ];
-const WORKFLOW = ['daily-notes:', 'templates:', 'unique-note:', 'note-composer:', 'bookmarks:', 'file-recovery:', 'slides:', 'audio-recorder:', 'web-viewer:', 'import:', 'export:', 'uri:'];
+const WORKFLOW = ['daily-notes:', 'templates:', 'unique-note:', 'note-composer:', 'bookmarks:', 'file-recovery:', 'slides:', 'audio-recorder:', 'web-viewer:', 'import:', 'export:', 'uri:', 'read-aloud:'];
 
 export function categoryOf(id: string): Category {
   if (EXACT[id]) return EXACT[id];

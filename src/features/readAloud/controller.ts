@@ -1,0 +1,445 @@
+import { batch, createSignal, type Accessor } from 'solid-js';
+import type { App } from '@/core/app';
+import { stem } from '@/core/path';
+import { openDocs } from '@/editor/doc/openDocs';
+import { EngineSlot, infoOf, visibleEngines } from './engines/registry';
+import type { Engine, VoiceInfo } from './engines/types';
+import { WebAudioOut, type AudioOut } from './player/audioOut';
+import { mapUnits, nextAfter } from './player/reanchor';
+import { PcmSession, SpeakerSession, type Session } from './player/session';
+import { clampRate, readSettings, writeSettings } from './settings';
+import { normalizeForSpeech } from './text/normalize';
+import { prepareNote, sectionRange, unitAt, unitsInRange } from './text/prepare';
+import type { SpokenUnit } from './text/types';
+
+export type ReadStatus = 'idle' | 'starting' | 'loading' | 'playing' | 'paused';
+
+export type ReadTarget =
+  | { kind: 'note'; path: string }
+  | { kind: 'offset'; path: string; offset: number }
+  | { kind: 'section'; path: string; offset: number }
+  | { kind: 'selection'; path: string; from: number; to: number };
+
+/** Characters per second at 1x before any audio has been measured. */
+const DEFAULT_CPS = 15;
+const EDIT_DEBOUNCE_MS = 250;
+
+/**
+ * One reader per app: the note being read, the engine, the session and the state the player UI
+ * shows. Audio keeps going when the user switches tabs; only `stop` or closing the note's file ends it.
+ */
+export class ReadAloudController {
+  readonly status!: Accessor<ReadStatus>;
+  readonly path!: Accessor<string | null>;
+  readonly units!: Accessor<SpokenUnit[]>;
+  readonly index!: Accessor<number>;
+  readonly end!: Accessor<number>;
+  readonly rate!: Accessor<number>;
+  readonly engineId!: Accessor<string>;
+  readonly voiceId!: Accessor<string>;
+  readonly voices!: Accessor<VoiceInfo[]>;
+  readonly loadMessage!: Accessor<string | null>;
+  private set!: {
+    status: (s: ReadStatus) => void;
+    path: (p: string | null) => void;
+    units: (u: SpokenUnit[]) => void;
+    index: (i: number) => void;
+    end: (n: number) => void;
+    rate: (r: number) => void;
+    engineId: (id: string) => void;
+    voiceId: (id: string) => void;
+    voices: (v: VoiceInfo[]) => void;
+    loadMessage: (m: string | null) => void;
+  };
+
+  private slot = new EngineSlot();
+  private out: AudioOut | null = null;
+  private session: Session | null = null;
+  private engine: Engine | null = null;
+  private text = '';
+  /** Start of the selection or section being read, so edits keep the range. */
+  private rangeEnd: number | null = null;
+  private offs: (() => void)[] = [];
+  private editTimer: ReturnType<typeof setTimeout> | undefined;
+  private cps = DEFAULT_CPS;
+  private startGen = 0;
+
+  constructor(private app: App, private makeOut: () => AudioOut = () => new WebAudioOut()) {
+    const s = readSettings(app);
+    const [status, setStatus] = createSignal<ReadStatus>('idle');
+    const [path, setPath] = createSignal<string | null>(null);
+    const [units, setUnits] = createSignal<SpokenUnit[]>([], { equals: false });
+    const [index, setIndex] = createSignal(-1);
+    const [end, setEnd] = createSignal(0);
+    const [rate, setRate] = createSignal(s.rate);
+    const [engineId, setEngineId] = createSignal(s.engine);
+    const [voiceId, setVoiceId] = createSignal(s.voices[s.engine] ?? '');
+    const [voices, setVoices] = createSignal<VoiceInfo[]>([]);
+    const [loadMessage, setLoadMessage] = createSignal<string | null>(null);
+    Object.assign(this, { status, path, units, index, end, rate, engineId, voiceId, voices, loadMessage });
+    this.set = { status: setStatus, path: setPath, units: setUnits, index: setIndex, end: setEnd, rate: setRate, engineId: setEngineId, voiceId: setVoiceId, voices: setVoices, loadMessage: setLoadMessage };
+  }
+
+  /** The note text the units were prepared from. */
+  sourceText(): string {
+    return this.text;
+  }
+
+  /** True while a note is loaded in the player, playing or paused. */
+  active(): boolean {
+    return this.status() !== 'idle';
+  }
+
+  /** The unit being read, for highlight and scrolling. */
+  currentUnit(): SpokenUnit | null {
+    const i = this.index();
+    return this.units()[i] ?? null;
+  }
+
+  /** Estimated seconds left at the current rate. */
+  secondsLeft(): number {
+    const units = this.units();
+    let chars = 0;
+    for (let i = Math.max(0, this.index()); i < this.end(); i++) chars += units[i]?.speech.length ?? 0;
+    return chars / this.cps / this.rate();
+  }
+
+  private async readText(path: string): Promise<string> {
+    const doc = openDocs(this.app)?.get(path);
+    return doc ? doc.text() : this.app.vault.read(path);
+  }
+
+  private speechOf = (u: SpokenUnit): string => {
+    const s = readSettings(this.app);
+    const info = infoOf(this.engineId());
+    const on = s.normalize[this.engineId()] ?? info?.normalize ?? true;
+    return on ? normalizeForSpeech(u.speech) : u.speech;
+  };
+
+  async start(target: ReadTarget): Promise<void> {
+    const gen = ++this.startGen;
+    this.teardownSession();
+    this.set.status('starting');
+    let text: string;
+    try {
+      text = await this.readText(target.path);
+    } catch (err) {
+      this.set.status('idle');
+      this.app.ui.notice(`Could not read the note: ${(err as Error).message}`, { kind: 'error' });
+      return;
+    }
+    if (gen !== this.startGen) return;
+    const settings = readSettings(this.app);
+    let units = prepareNote(text, settings.prep);
+    let first = 0;
+    let end = units.length;
+    this.rangeEnd = null;
+    if (target.kind === 'offset') first = unitAt(units, target.offset);
+    else if (target.kind === 'section') {
+      const r = sectionRange(text, target.offset);
+      if (r) {
+        const inside = unitsInRange(units, r.from, r.to);
+        if (inside.length) {
+          first = inside[0].index;
+          end = inside[inside.length - 1].index + 1;
+          this.rangeEnd = r.to;
+        }
+      }
+    } else if (target.kind === 'selection') {
+      const inside = unitsInRange(units, target.from, target.to);
+      if (inside.length === 1 && (target.from > inside[0].from || target.to < inside[0].to)) {
+        // A selection inside one sentence reads just the selected words.
+        const words = text.slice(target.from, target.to).replace(/\s+/g, ' ').trim();
+        units = [{ ...inside[0], index: 0, from: target.from, to: target.to, display: words, speech: words, pauseAfter: 0 }];
+        first = 0;
+        end = 1;
+      } else if (inside.length) {
+        first = inside[0].index;
+        end = inside[inside.length - 1].index + 1;
+      }
+      this.rangeEnd = target.to;
+    }
+    if (!units.length || first >= end) {
+      this.set.status('idle');
+      this.app.ui.notice('There is nothing to read here.');
+      return;
+    }
+    this.text = text;
+    batch(() => {
+      this.set.path(target.path);
+      this.set.units(units);
+      this.set.end(end);
+      this.set.index(first);
+    });
+    this.watch(target.path);
+    await this.begin(first, gen);
+  }
+
+  /** Loads the chosen engine (falling back to the system voices) and starts a session at `unit`. */
+  private async begin(unit: number, gen = this.startGen): Promise<void> {
+    const settings = readSettings(this.app);
+    let id = this.engineId() || settings.engine;
+    const usable = visibleEngines();
+    if (!usable.some((e) => e.info.id === id)) {
+      const fallback = usable.find((e) => e.info.id === 'system') ?? usable[0];
+      if (!fallback) {
+        this.stop();
+        this.app.ui.notice('No speech engine is available here. This browser has no on-device voices.', { kind: 'error' });
+        return;
+      }
+      if (id !== fallback.info.id) this.app.ui.notice(`${infoOf(id)?.name ?? id} is not available, so the system voices read instead.`);
+      id = fallback.info.id;
+    }
+    this.set.engineId(id);
+    this.set.status('loading');
+    let engine: Engine;
+    try {
+      engine = await this.slot.acquire(id, (p) => this.set.loadMessage(p.message ?? null));
+    } catch (err) {
+      if (gen !== this.startGen) return;
+      this.stop();
+      this.app.ui.notice(`Could not start ${infoOf(id)?.name ?? id}: ${(err as Error).message}`, { kind: 'error' });
+      return;
+    } finally {
+      this.set.loadMessage(null);
+    }
+    if (gen !== this.startGen) return;
+    this.engine = engine;
+    const voices = await engine.voices().catch(() => [] as VoiceInfo[]);
+    if (gen !== this.startGen) return;
+    this.set.voices(voices);
+    const saved = readSettings(this.app).voices[id];
+    const voice = voices.find((v) => v.id === saved)?.id ?? voices[0]?.id ?? '';
+    this.set.voiceId(voice);
+    this.openSession(unit);
+  }
+
+  private openSession(unit: number): void {
+    const engine = this.engine!;
+    const settings = readSettings(this.app);
+    const events = {
+      unit: (i: number) => this.set.index(i),
+      status: (s: 'loading' | 'playing' | 'paused') => {
+        this.set.status(s);
+        this.updateMediaSession();
+      },
+      ended: () => this.stop(),
+      error: (err: Error) => {
+        this.app.ui.notice(`Reading stopped: ${err.message}`, { kind: 'error' });
+        this.stop();
+      },
+    };
+    const opts = { units: this.units(), end: this.end(), voice: this.voiceId(), rate: this.rate(), volume: settings.volume, speechOf: this.speechOf, events };
+    if (engine.kind === 'pcm') {
+      this.out ??= this.makeOut();
+      this.session = new PcmSession(engine, this.out, opts);
+    } else {
+      this.session = new SpeakerSession(engine, opts);
+    }
+    this.installMediaSession();
+    this.session.start(unit);
+  }
+
+  private teardownSession(): void {
+    this.session?.stop();
+    this.session = null;
+    clearTimeout(this.editTimer);
+    for (const off of this.offs.splice(0)) off();
+  }
+
+  pause(): void {
+    this.session?.pause();
+  }
+
+  resume(): void {
+    if (this.status() === 'paused') this.session?.resume();
+  }
+
+  toggle(): void {
+    if (this.status() === 'paused') this.resume();
+    else if (this.active()) this.pause();
+  }
+
+  stop(): void {
+    this.startGen++;
+    this.teardownSession();
+    this.measureCps();
+    batch(() => {
+      this.set.status('idle');
+      this.set.path(null);
+      this.set.units([]);
+      this.set.index(-1);
+      this.set.end(0);
+    });
+    this.clearMediaSession();
+    this.out?.close();
+    this.out = null;
+  }
+
+  /** Releases the engine's memory. The next start loads it again. */
+  async dispose(): Promise<void> {
+    this.stop();
+    await this.slot.release();
+  }
+
+  seek(unit: number): void {
+    if (!this.session) return;
+    const u = Math.max(0, Math.min(unit, this.end() - 1));
+    this.set.index(u);
+    this.session.seek(u);
+  }
+
+  next(): void {
+    this.seek(this.index() + 1);
+  }
+
+  previous(): void {
+    this.seek(this.index() - 1);
+  }
+
+  setRate(rate: number): void {
+    const r = clampRate(rate);
+    this.set.rate(r);
+    writeSettings(this.app, { rate: r });
+    this.session?.setRate(r);
+  }
+
+  setVolume(volume: number): void {
+    writeSettings(this.app, { volume });
+    this.session?.setVolume(volume);
+  }
+
+  /** Switching engine or voice mid-note restarts the current sentence with the new one. */
+  async setEngine(id: string): Promise<void> {
+    writeSettings(this.app, { engine: id });
+    this.set.engineId(id);
+    if (!this.active()) return;
+    const at = Math.max(0, this.index());
+    this.measureCps();
+    this.session?.stop();
+    this.session = null;
+    await this.begin(at);
+  }
+
+  setVoice(id: string): void {
+    const s = readSettings(this.app);
+    writeSettings(this.app, { voices: { ...s.voices, [this.engineId()]: id } });
+    this.set.voiceId(id);
+    if (!this.session || !this.engine) return;
+    const at = Math.max(0, this.index());
+    const paused = this.status() === 'paused';
+    this.session.stop();
+    this.openSession(at);
+    if (paused) this.session?.pause();
+  }
+
+  private measureCps(): void {
+    const c = this.session?.charsPerSecond();
+    if (c && c > 4 && c < 40) this.cps = c;
+  }
+
+  /** Re-reads the note after an edit and keeps the reading position (see player/reanchor.ts). */
+  private watch(path: string): void {
+    const schedule = () => {
+      clearTimeout(this.editTimer);
+      this.editTimer = setTimeout(() => void this.reanchor(path), EDIT_DEBOUNCE_MS);
+    };
+    this.offs.push(this.app.vault.on('modify', (e) => e.path === path && schedule()));
+    const doc = openDocs(this.app)?.get(path);
+    if (doc) {
+      doc.listeners.add(schedule);
+      this.offs.push(() => doc.listeners.delete(schedule));
+    }
+    this.offs.push(
+      this.app.vault.on('delete', (e) => {
+        if (e.path === path) this.stop();
+      }),
+      this.app.vault.on('rename', (e, old) => {
+        if (old === path) this.set.path(e.path);
+      }),
+    );
+  }
+
+  private async reanchor(path: string): Promise<void> {
+    if (this.path() !== path || !this.session) return;
+    let text: string;
+    try {
+      text = await this.readText(path);
+    } catch {
+      return;
+    }
+    if (text === this.text || this.path() !== path || !this.session) return;
+    const oldUnits = this.units();
+    const oldText = this.text;
+    const units = prepareNote(text, readSettings(this.app).prep);
+    const mapping = mapUnits(oldUnits, units, oldText, text);
+    const cur = Math.max(0, this.index());
+    const next = nextAfter(oldUnits, units, mapping, Math.min(cur, oldUnits.length - 1));
+    let end = units.length;
+    if (this.rangeEnd != null) {
+      const mappedEnd = mapping.region && this.rangeEnd > mapping.region.from ? this.rangeEnd + (mapping.region.toNew - mapping.region.toOld) : this.rangeEnd;
+      this.rangeEnd = mappedEnd;
+      end = Math.max(next, unitsInRange(units, 0, mappedEnd).length);
+    }
+    this.text = text;
+    const mapped = mapping.map[cur] ?? -1;
+    batch(() => {
+      this.set.units(units);
+      this.set.end(end);
+      this.set.index(mapped >= 0 ? mapped : Math.max(0, next - 1));
+    });
+    this.session.retarget(units, end, mapping.map, next);
+  }
+
+  noteTitle(): string {
+    const p = this.path();
+    return p ? this.app.titles?.get()?.displayTitle(p) ?? stem(p) : '';
+  }
+
+  private installMediaSession(): void {
+    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    if (!ms) return;
+    const set = (action: MediaSessionAction, fn: (() => void) | null) => {
+      try {
+        ms.setActionHandler(action, fn);
+      } catch {
+        // Not every browser knows every action.
+      }
+    };
+    set('play', () => this.resume());
+    set('pause', () => this.pause());
+    set('stop', () => this.stop());
+    set('previoustrack', () => this.previous());
+    set('nexttrack', () => this.next());
+    set('seekbackward', () => this.previous());
+    set('seekforward', () => this.next());
+    this.updateMediaSession();
+  }
+
+  private updateMediaSession(): void {
+    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    if (!ms) return;
+    try {
+      if (typeof MediaMetadata !== 'undefined') {
+        ms.metadata = new MediaMetadata({ title: this.noteTitle(), artist: 'Tessera', album: infoOf(this.engineId())?.name ?? '' });
+      }
+      ms.playbackState = this.status() === 'paused' ? 'paused' : this.status() === 'idle' ? 'none' : 'playing';
+    } catch {
+      // Media Session is optional.
+    }
+  }
+
+  private clearMediaSession(): void {
+    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    if (!ms) return;
+    for (const a of ['play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'] as MediaSessionAction[]) {
+      try {
+        ms.setActionHandler(a, null);
+      } catch {
+        // Ignore unknown actions.
+      }
+    }
+    ms.metadata = null;
+    ms.playbackState = 'none';
+  }
+}

@@ -362,3 +362,25 @@
   --band-text: #a3a6ad;
   --band-rule: #25272b;
 }
+
+/* read aloud: a readout strip with square corners, monospace figures and the signal color */
+.theme-light,
+.theme-dark {
+  --ra-bg: var(--band);
+  --ra-border: var(--band-rule);
+  --ra-radius: 0px;
+  --ra-shadow: none;
+  --ra-figure-font: var(--font-mono);
+  --ra-figure-size: var(--font-size-ui-xs);
+  --ra-chip-bg: transparent;
+  --ra-chip-radius: 0px;
+  --ra-track: var(--band-rule);
+  --ra-track-height: 2px;
+  --ra-fill: var(--signal);
+  --ra-glyph: var(--signal);
+  --ra-highlight-bg: color-mix(in srgb, var(--signal) 22%, transparent);
+  --ra-text: var(--band-text);
+  --ra-text-strong: var(--band-figure);
+  --ra-text-faint: var(--band-text);
+  --ra-hover: color-mix(in srgb, var(--band-figure) 10%, transparent);
+}

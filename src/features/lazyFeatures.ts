@@ -460,3 +460,9 @@ export const obsidianImportLazyFeature = lazyFeature(
     background: true,
   },
 );
+
+export const readAloudLazyFeature = lazyFeature(
+  { id: 'read-aloud', name: 'Read aloud', description: 'Reads notes aloud with on-device voices.' },
+  () => import('./readAloud').then((m) => m.readAloudFeature),
+  { background: true },
+);

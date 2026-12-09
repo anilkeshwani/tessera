@@ -1,0 +1,311 @@
+/*
+ * Read aloud player, sentence highlight and settings. Skins restyle them through the --ra-* tokens
+ * (see docs/READ_ALOUD.md); the defaults below are the plain theme.
+ */
+:where(:root) {
+  --ra-bg: var(--popover-bg, var(--bg-primary));
+  --ra-border: var(--popover-border, var(--border));
+  --ra-border-width: var(--border-width);
+  --ra-radius: var(--radius-l);
+  --ra-shadow: var(--popover-shadow, none);
+  --ra-height: 40px;
+  --ra-gap: var(--space-1);
+  --ra-title-font: var(--font-interface);
+  --ra-title-style: normal;
+  --ra-figure-font: var(--font-interface);
+  --ra-figure-size: var(--font-size-ui-xs);
+  --ra-track: var(--bg-tertiary);
+  --ra-fill: var(--accent);
+  --ra-track-height: 3px;
+  --ra-chip-bg: var(--bg-secondary);
+  --ra-chip-radius: var(--radius-s);
+  --ra-highlight-bg: color-mix(in srgb, var(--accent) 16%, transparent);
+  --ra-highlight-line: transparent;
+  --ra-highlight-line-width: 0px;
+  --ra-glyph: var(--accent);
+  --ra-text: var(--text-muted);
+  --ra-text-strong: var(--text-normal);
+  --ra-text-faint: var(--text-faint);
+  --ra-hover: var(--bg-hover);
+}
+
+.ra-player {
+  position: fixed;
+  z-index: var(--z-popover);
+  left: 50%;
+  bottom: calc(var(--status-height) + var(--grout) + var(--space-3));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--ra-gap);
+  height: var(--ra-height);
+  max-width: min(760px, calc(100vw - 2 * var(--space-4)));
+  padding: 0 var(--space-1-5);
+  background: var(--ra-bg);
+  border: var(--ra-border-width) solid var(--ra-border);
+  border-radius: var(--ra-radius);
+  box-shadow: var(--ra-shadow);
+  color: var(--ra-text);
+  font-size: var(--font-size-ui-small);
+  animation: ra-in var(--duration) var(--ease-settle, var(--ease));
+}
+
+.hide-status-bar .ra-player {
+  bottom: var(--space-4);
+}
+
+.is-mobile .ra-player {
+  bottom: calc(var(--mobile-navbar-height) + var(--safe-bottom) + var(--space-2));
+  max-width: calc(100vw - 2 * var(--space-2));
+}
+
+@keyframes ra-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ra-player { animation: none; }
+  .ra-glyph i { animation: none !important; }
+}
+
+.ra-player .icon-btn,
+.ra-player button {
+  flex: none;
+}
+
+.ra-player .icon-btn { color: var(--ra-text); }
+.ra-player .icon-btn:hover:not(:disabled) { color: var(--ra-text-strong); background: var(--ra-hover); }
+
+.ra-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--ra-chip-radius);
+  color: var(--ra-text-strong);
+  font-family: var(--ra-title-font);
+  font-style: var(--ra-title-style);
+}
+
+.ra-title:hover { background: var(--ra-hover); }
+
+.ra-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ra-glyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.ra-glyph i {
+  display: block;
+  width: 2px;
+  height: 100%;
+  background: var(--ra-glyph);
+  border-radius: 1px;
+  transform-origin: center;
+  transform: scaleY(0.4);
+}
+
+.ra-player[data-status='playing'] .ra-glyph i {
+  animation: ra-level 900ms var(--ease-in-out) infinite alternate;
+}
+
+.ra-glyph i:nth-child(2) { animation-delay: -300ms !important; }
+.ra-glyph i:nth-child(3) { animation-delay: -600ms !important; }
+
+@keyframes ra-level {
+  to { transform: scaleY(1); }
+}
+
+.ra-controls {
+  display: flex;
+  align-items: center;
+}
+
+.ra-player .ra-play { color: var(--ra-text-strong); }
+
+.ra-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-width: 120px;
+  flex: 1 1 160px;
+  padding: 0 var(--space-1-5);
+}
+
+.ra-track {
+  grid-column: 1 / -1;
+  height: var(--ra-track-height);
+  background: var(--ra-track);
+  border-radius: var(--ra-track-height);
+  overflow: hidden;
+}
+
+.ra-fill {
+  height: 100%;
+  background: var(--ra-fill);
+  transform-origin: left;
+  transition: transform var(--duration) var(--ease);
+}
+
+.ra-figure {
+  font-family: var(--ra-figure-font);
+  font-size: var(--ra-figure-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--ra-text-faint);
+  white-space: nowrap;
+  line-height: 16px;
+}
+
+.ra-left { text-align: right; }
+
+.ra-chip {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--ra-chip-radius);
+  background: var(--ra-chip-bg);
+  color: var(--ra-text-strong);
+  font-family: var(--ra-figure-font);
+  font-size: var(--font-size-ui-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ra-chip:hover { background: var(--ra-hover); }
+
+.ra-voice { max-width: 140px; }
+
+.ra-voice-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ra-player :is(button, .icon-btn):focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
+.ra-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+
+@media (max-width: 720px) {
+  .ra-voice, .ra-count { display: none; }
+  .ra-title { max-width: 110px; }
+}
+
+/* Status bar item */
+.ra-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-status[aria-pressed='false'] { color: var(--accent); }
+
+/* Sentence highlight: a CodeMirror mark in the editor, a CSS custom highlight in reading view. */
+.ra-sentence {
+  background-color: var(--ra-highlight-bg);
+  text-decoration: underline var(--ra-highlight-line-width) var(--ra-highlight-line);
+  text-underline-offset: 0.22em;
+  border-radius: 2px;
+}
+
+::highlight(read-aloud) {
+  background-color: var(--ra-highlight-bg);
+  text-decoration: underline var(--ra-highlight-line-width) var(--ra-highlight-line);
+  text-underline-offset: 0.22em;
+}
+
+/* Settings */
+.ra-engines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.ra-engine {
+  display: grid;
+  grid-template-columns: minmax(140px, auto) 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-m);
+}
+
+.ra-engine.is-selected { border-color: var(--accent); }
+
+.ra-engine-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.ra-engine-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ra-engine-figures {
+  color: var(--text-faint);
+  font-family: var(--settings-value-font, inherit);
+  font-size: var(--font-size-ui-xs);
+}
+
+.ra-engine-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-download p { margin: 0 0 var(--space-3); color: var(--text-muted); }
+.ra-files { width: 100%; border-collapse: collapse; margin-bottom: var(--space-3); font-size: var(--font-size-ui-small); }
+.ra-files :is(th, td) { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--border); }
+.ra-files td:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.ra-rate { display: flex; flex-direction: column; gap: var(--space-3); }
+.ra-rate-what { margin: 0; color: var(--text-muted); }
+.ra-stars { display: flex; gap: var(--space-1); }
+.ra-stars button { font-size: 22px; line-height: 1; padding: var(--space-1); color: var(--text-faint); border-radius: var(--radius-s); }
+.ra-stars button.is-on { color: var(--accent); }
+.ra-stars button:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.ra-rate-note {
+  width: 100%;
+  resize: vertical;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-primary);
+  color: var(--text-normal);
+  font: inherit;
+}
+.ra-rate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
