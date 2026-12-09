@@ -45,6 +45,10 @@ function harden(): void {
   for (const name of ['logEvent', 'logError', 'startUiLog', 'sendReport', 'checkForUpdates']) if (typeof EditorUi[name] === 'function') EditorUi[name] = () => {};
   if (g.App) g.App.pingVersion = () => {};
   if (typeof EditorUi.prototype.isOffline === 'function') EditorUi.prototype.isOffline = () => true;
+  // The app draws its own page tabs. The engine's tab bar would also add a link to the upstream
+  // repository and load its logo, so it is never built.
+  EditorUi.prototype.isTabContainerVisible = () => false;
+  EditorUi.prototype.isTabContainerAlwaysShown = () => false;
   EditorUi.enableDrafts = false;
   Editor.enableRealtime = false;
   Editor.enableServiceWorker = false;
@@ -282,9 +286,12 @@ function applyTheme(t: FrameTheme): void {
   if (typeof HoverIcons !== 'undefined') HoverIcons.prototype.arrowFill = t.accent;
   const dark = !!t.dark;
   if (typeof ui.setDarkMode === 'function' && Editor.isDarkMode() !== dark) ui.setDarkMode(dark);
-  graph.defaultPageBackgroundColor = t.page;
-  graph.defaultPageBorderColor = t.border;
-  graph.view.gridColor = t.grid;
+  // The engine reads a plain color as the light-scheme value and inverts it for dark. The theme
+  // tokens already fit the current scheme, so both halves get the same value (page, border, grid).
+  const fixed = (c: string) => `light-dark(${c}, ${c})`;
+  graph.defaultPageBackgroundColor = fixed(t.page);
+  graph.defaultPageBorderColor = fixed(t.border);
+  graph.view.gridColor = fixed(t.grid);
   graph.refresh?.();
   ui.editor.graph.sizeDidChange?.();
 }

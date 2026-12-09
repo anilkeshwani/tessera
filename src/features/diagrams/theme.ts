@@ -1,6 +1,18 @@
 import type { FrameTheme } from './protocol';
 
 /**
+ * `color-mix()` resolves to `color(srgb r g b / a)`, which the engine's color parser does not read;
+ * it reads `rgb()` and `rgba()`.
+ */
+export function toRgb(c: string): string {
+  const m = /^color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)(?:\s*\/\s*([\d.e-]+))?\s*\)$/.exec(c.trim());
+  if (!m) return c;
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => Math.round(Math.min(1, Math.max(0, Number(x))) * 255));
+  const a = m[4] === undefined ? 1 : Number(m[4]);
+  return a >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${+a.toFixed(3)})`;
+}
+
+/**
  * Resolves the app's theme tokens to concrete colors for the frame, which cannot read the app's
  * CSS variables across the origin boundary. A probe element inherits the tokens from `near`.
  */
@@ -12,7 +24,7 @@ export function readFrameTheme(near: Element): FrameTheme {
   const color = (css: string) => {
     probe.style.color = '';
     probe.style.color = css;
-    return getComputedStyle(probe).color;
+    return toRgb(getComputedStyle(probe).color);
   };
   const cs = getComputedStyle(host);
   const v = (name: string) => cs.getPropertyValue(name).trim();

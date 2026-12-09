@@ -65,6 +65,9 @@ test.describe('diagram editor', () => {
     await page.evaluate(() => window.__tessera!.workspace.openFile('Synthetic.drawio'));
     await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.dg-zoom-label')).toHaveText(/\d+%/);
+    // The engine's own page tabs, with their link to the upstream repository, are never built.
+    const engineFrame = page.frameLocator('.dg-stage iframe');
+    await expect(engineFrame.locator('.geTabContainer a, a[href*="github.com"]')).toHaveCount(0);
     // The minimap is a second rendering of the graph, so it exists only while shown.
     const minimap = page.frameLocator('.dg-stage iframe').locator('.dg-minimap');
     await expect(minimap).toHaveCount(0);
