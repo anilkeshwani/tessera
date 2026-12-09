@@ -159,9 +159,9 @@ $b = [IO.File]::ReadAllBytes("note.tmp"); $i = [Array]::IndexOf($b, [byte]10)
 [IO.File]::WriteAllBytes("2026-12-09.md", $b[($i + 1)..($b.Length - 1)])
 ```
 
-The first line itself (`head -n 1`) names the file's original path, which is how to restore names from a hidden-names folder.
+The first line itself (`head -n 1`, `tessera: ` followed by a JSON object) names the file's original path in its `path` field, which is how to restore names from a hidden-names folder.
 
-Tessera's tests prove the format half of this: its decryption passes the reference vectors, and files it writes decrypt with a plain `age-encryption` `Decrypter` given only the key file and password, or only the recovery key (`tests/unit/encryption_format.test.ts`). The `age` and `rage` binaries were not run on the development machine; the CI job `encryption-interop` in `.github/workflows/ci.yml` installs age 1.4.0 and runs the commands above against files Tessera wrote, and is meant as a release gate.
+Tessera's tests prove the format half of this: its decryption passes the reference vectors, and files it writes decrypt with a plain `age-encryption` `Decrypter` given only the key file and password, or only the recovery key (`tests/unit/encryption_format.test.ts`). `tests/unit/encryption_age_cli.test.ts` runs the commands above with the real `age` binary (1.4.0 on the development machine; the test skips where age is missing): the password through the key file, the recovery key, a hidden-names file, a file still under a retired key after a password change, and the reverse, a file stock age encrypted to a lock's recipients opening in Tessera. The CI job `encryption-interop` in `.github/workflows/ci.yml` installs age 1.4.0 and runs the same commands as a release gate. `rage` was not tried.
 
 ## Password, recovery key and work factor
 
