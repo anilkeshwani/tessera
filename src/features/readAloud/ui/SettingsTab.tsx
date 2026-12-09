@@ -193,7 +193,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
   };
 
   return (
-    <div class="ra-settings">
+    <div class="settings-tab ra-settings">
       <SettingHeading>Engine</SettingHeading>
       <div class="ra-engines" role="radiogroup" aria-label="Speech engine">
         <For each={engines() ?? []}>{(e) => <EngineRow app={app} info={e.info} selected={s().engine === e.info.id} onSelect={() => pickEngine(e.info.id)} />}</For>
