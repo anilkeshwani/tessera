@@ -5,11 +5,11 @@ import { folderForNote } from '../folderNotes';
 import { basename, dirname, isMarkdown, joinPath, normalizePath, relativePath } from '../path';
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
-import type { ParsePool } from './parsePool';
+import { createParsePool, type ParsePool } from './parsePool';
 import { yieldTask } from '../yieldTask';
 import { isCurrentPack, lazyCache, linkPaths, tagNames, type PackedCache } from './packed';
 import { PARSER_VERSION } from './parserVersion';
-import type { Persisted } from './persist';
+import { openPersistStore, readPersisted, writePersisted, type Persisted } from './persist';
 import { nestedPaths } from './propertyPath';
 import { CANVAS_MARKER, DIAGRAM_MARKER, isCanvasPath, isDiagramPath } from './sourceFormat';
 import type { Backlink, FileCache, IndexProgress, LinkRef, MetadataCache, MetadataEvents, PropertyType } from './types';
@@ -345,11 +345,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private async parse(texts: string[]): Promise<PackedCache[]> {
     if (!texts.length) return [];
-    if (!this.pool) {
-      const { createParsePool } = await import('./parsePool');
-      if (this.disposed) return [];
-      this.pool ??= createParsePool(this.stats);
-    }
+    this.pool ??= createParsePool(this.stats);
     return this.pool.parse(texts);
   }
 
@@ -439,7 +435,6 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     const out = new Map<string, Persisted>();
     if (this.store !== null && typeof indexedDB !== 'undefined') {
       try {
-        const { openPersistStore, readPersisted } = await import('./persist');
         const store = this.store ??= openPersistStore(this.vault.cacheName);
         await readPersisted(store, out);
       } catch {
@@ -463,10 +458,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     const q = this.persistQueue;
     this.persistQueue = new Map();
     const store = this.store;
-    if (store && q.size) this.persisted = this.persisted.then(async () => {
-      const { writePersisted } = await import('./persist');
-      await writePersisted(store, q);
-    }).catch((err) => console.warn('metadata cache could not be persisted', err));
+    if (store && q.size) this.persisted = this.persisted.then(() => writePersisted(store, q)).catch((err) => console.warn('metadata cache could not be persisted', err));
     return this.persisted;
   }
 
