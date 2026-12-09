@@ -109,6 +109,23 @@ describe('encryption format', () => {
     expect(() => splitPathHeader(utf8('hello'))).toThrow(EncryptionError);
   });
 
+  it('rejects every hostile path header, since a planted ciphertext controls it', () => {
+    const hostile = [
+      '../outside.md', 'a/../../outside.md', '/etc/passwd', 'a//b.md', './a.md', 'a/./b.md', 'a/', '',
+      'a\\b.md', '..\\x.md', 'C:/x.md', 'C:x.md', '\\\\server\\share\\x.md', '//server/share/x.md',
+      'a\u0000b.md', 'a\nb.md', 'a\u007fb.md', 'a\u202eb.md', 'note. ', 'note.md.', 'dir./x.md', ' dir/x.md',
+      'CON', 'con.md', 'Dir/NUL.txt', 'COM1.md', 'lpt9', 'AUX.md.age',
+      'a\u2215b.md', 'a\uff0fb.md', '\u2024\u2024/x.md', '\uff0e\uff0e/x.md', 'Cafe\u0301.md',
+      '.tessera-lock', 'a/.tessera-key.age', '.hidden.md', 'x.md.partial',
+    ];
+    for (const path of hostile) {
+      expect(() => splitPathHeader(utf8(`tessera-path: ${JSON.stringify(path)}\n`)), JSON.stringify(path)).toThrow(EncryptionError);
+    }
+    for (const ok of ['Plans.md', 'Projects/2026/Plans.md', 'Café.md', 'a b/c-d_e (1).md', 'scan.pdf']) {
+      expect(splitPathHeader(utf8(`tessera-path: ${JSON.stringify(ok)}\nx`)).path).toBe(ok);
+    }
+  });
+
   it('refuses a lock written by a newer format', async () => {
     expect(() => parseLockFile(JSON.stringify({ format: 'tessera-lock', version: 2 }))).toThrow(/Update Tessera/);
     await expect(parseKeyFilePlaintext('# tessera-lock-key 2\nAGE-SECRET-KEY-1X\n')).rejects.toMatchObject({ kind: 'unsupported' });

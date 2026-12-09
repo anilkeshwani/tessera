@@ -8,6 +8,18 @@ import { fsErrorCode, isOfflineCode } from '@/core/remote/fsErrorCode';
 import type { PendingJournal } from '@/core/remote/pendingJournal';
 import { writeExpect } from '@/core/remote/writeExpect';
 
+/**
+ * Reads and writes a note's text in place of the vault, for files stored in another form (an
+ * encrypted note). The text never passes through the vault or the remote journal.
+ */
+export interface DocCodec {
+  matches(path: string): boolean;
+  read(path: string): Promise<string>;
+  write(path: string, text: string): Promise<void>;
+  /** Saves a conflict copy of `text` beside `path` and returns the copy's path. */
+  writeCopy(path: string, text: string, when: Date): Promise<string>;
+}
+
 /** A consumer of a shared document: an editor view or a reading view. */
 export interface DocPeer {
   /** Changes made by another peer, already applied to `model.doc`. */
@@ -126,13 +138,14 @@ export class DocModel {
   disposed = false;
 
   /** `journal` is set for a remote vault only; a local vault saves exactly as without it. */
-  constructor(private app: App, public path: string, private journal?: Promise<PendingJournal | null>) {
+  constructor(private app: App, public path: string, private journal?: Promise<PendingJournal | null>, private codec?: DocCodec) {
+    if (codec) this.journal = undefined;
     this.loaded = this.load();
   }
 
   private async load(): Promise<void> {
     try {
-      const text = await this.app.vault.read(this.path);
+      const text = await this.readText(this.path);
       this.diskText = text;
       this.setText(text);
     } catch (err) {
@@ -260,6 +273,10 @@ export class DocModel {
     });
   }
 
+  private readText(path: string): Promise<string> {
+    return this.codec ? this.codec.read(path) : this.app.vault.read(path);
+  }
+
   private async readDisk(): Promise<string | null> {
     return (await this.readForSave()).text;
   }
@@ -267,7 +284,7 @@ export class DocModel {
   /** The disk text, or null with `gone` set when the file does not exist (as opposed to being unreadable). */
   private async readForSave(): Promise<{ text: string | null; gone: boolean }> {
     try {
-      return { text: await this.app.vault.read(this.path), gone: false };
+      return { text: await this.readText(this.path), gone: false };
     } catch (err) {
       return { text: null, gone: fsErrorCode(err) === 'ENOENT' };
     }
@@ -306,7 +323,8 @@ export class DocModel {
         const version = this.version;
         const text = this.text();
         try {
-          if (!this.journal) await this.app.vault.modify(this.path, text);
+          if (this.codec) await this.codec.write(this.path, text);
+          else if (!this.journal) await this.app.vault.modify(this.path, text);
           else {
             // The server checks the write against the text this save just read and merged, never
             // against a newer read by another part of the window.
@@ -478,7 +496,7 @@ export class DocModel {
     const when = new Date();
     let copy: string;
     try {
-      copy = await createConflictCopy(this.app.vault, (exists) => editorConflictPath(path, when, exists), theirs);
+      copy = this.codec ? await this.codec.writeCopy(path, theirs, when) : await createConflictCopy(this.app.vault, (exists) => editorConflictPath(path, when, exists), theirs);
     } catch (err) {
       clearTimeout(this.saveTimer);
       this.app.ui.notice(`"${path}" changed on disk and could not be merged or copied: ${err instanceof Error ? err.message : String(err)}. Your edits are not saved. Keep the note open: each save tries the copy again.`, { kind: 'error' });
@@ -609,6 +627,8 @@ export class DocRegistry {
     if (e.isFolder || !this.orphans.size || this.docs.has(e.path)) return;
     // An empty file says nothing about where a note went; new notes start empty.
     if (![...this.orphans.values()].some((w) => w.text !== '')) return;
+    // An encrypted note's bytes say nothing a plaintext buffer can match.
+    if (this.codecFor(e.path)) return;
     let text: string;
     try {
       text = await this.app.vault.read(e.path);
@@ -638,9 +658,23 @@ export class DocRegistry {
     return this.docs.get(path)?.model;
   }
 
+  private codecs: DocCodec[] = [];
+
+  /** Routes the text of matching paths through `codec`. Open documents keep their codec. */
+  registerCodec(codec: DocCodec): () => void {
+    this.codecs.push(codec);
+    return () => {
+      this.codecs = this.codecs.filter((c) => c !== codec);
+    };
+  }
+
+  private codecFor(path: string): DocCodec | undefined {
+    return this.codecs.find((c) => c.matches(path));
+  }
+
   acquire(path: string): DocModel {
     let rec = this.docs.get(path);
-    if (!rec) this.docs.set(path, (rec = { model: new DocModel(this.app, path, this.journal), refs: 0 }));
+    if (!rec) this.docs.set(path, (rec = { model: new DocModel(this.app, path, this.journal, this.codecFor(path)), refs: 0 }));
     rec.refs++;
     return rec.model;
   }

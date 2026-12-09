@@ -48,6 +48,8 @@ tessera-path: "Projects/Plans.md"
 
 followed by a line feed and then the original bytes. The value is a JSON string holding the path relative to the lock's folder. Files of a folder with hidden names sit flat in that folder, so subfolder names are hidden too. Tessera rebuilds the tree from the decrypted paths.
 
+Tessera treats the path as untrusted input, because anyone who knows a lock's public keys (someone who once held the password or the recovery key) can write a valid file. A path must already be in normalized form, relative and inside the lock folder; it may not contain `\`, `:`, control or bidirectional-override characters, characters that compatibility normalization turns into a slash or a dot segment, a segment that starts with a dot, ends with a dot or space, or is a Windows reserved name (`CON`, `NUL`, `COM1` and so on). A file whose path fails these checks, or that claims the same path as another file of the lock, opens as damaged, and removing encryption never writes it. Removing encryption also never overwrites an existing file.
+
 ### Folder lock
 
 A locked folder holds two hidden files beside the encrypted files:
@@ -147,7 +149,8 @@ The state of any file is clear from what is on disk, so an interrupted folder co
 |---|---|---|
 | The vault folder, at rest (stolen disk, copied folder) | Which folders and notes are locked; file count, sizes (plaintext size plus about 200 bytes per file, plus 16 bytes per 64 KiB), modification times; file and subfolder names unless names are hidden; the hint; scrypt parameters | Note content, attachment content, hidden names and folder structure under a hidden-names lock. Each guess at the password costs one scrypt at logN 18 |
 | A sync provider's copy, including version history | The same, plus the timing and size of every save and every earlier version of the lock files | Content. An earlier key file still opens with an earlier password, see "Changing the password" |
-| Write access to the synced folder | Same as above | Cannot make Tessera accept forged content: the lock's public keys are stored only inside the key file, which needs the password. Can delete, roll back or swap whole files within the same lock, and can change the hint (the hint is not authenticated) |
+| Write access to the synced folder | Same as above | Cannot make Tessera accept forged content while the lock's public keys stay secret: they are stored only inside the key file, which needs the password. Can delete, roll back or swap whole files within the same lock, and can change the hint (the hint is not authenticated) |
+| Write access plus the lock's public keys (for example a former holder of the password or recovery key) | Same as above | Can add files that decrypt correctly, since age does not authenticate the sender. Their content is attacker-chosen; a hidden-names path header is validated and can never place or overwrite a file outside the lock folder. Changing the password and re-encrypting removes this access |
 | An unlocked laptop with Tessera running | Everything that is unlocked, as the user | Locks that are locked. After the idle timeout or "Lock all", unlocked keys are dropped from memory |
 
 Plaintext from before encryption may survive outside Tessera's control: in Git history, sync provider history, backups (Time Machine), and free disk blocks. Tessera warns about this when encrypting, and does not try to erase it.

@@ -1,4 +1,5 @@
 import { armor, Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from 'age-encryption';
+import { normalizePath } from '@/core/path';
 
 /**
  * Tessera's encryption format, version 1. See docs/ENCRYPTION_FORMAT.md: every file is an age v1
@@ -195,8 +196,27 @@ export function splitPathHeader(data: Uint8Array): { path: string; data: Uint8Ar
   } catch {
     path = null;
   }
-  if (typeof path !== 'string' || !path || path.split('/').some((s) => s === '' || s === '.' || s === '..')) throw new EncryptionError('damaged', 'The file has an invalid name header.');
+  if (typeof path !== 'string' || !isSafeLockPath(path)) throw new EncryptionError('damaged', 'The file has an invalid name header.');
   return { path, data: data.subarray(nl + 1) };
+}
+
+const UNSAFE_CHARS = /[\\:\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\u2044\u2215\u2216\u29f8\u29f9\ufe68]/;
+const RESERVED = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
+
+/**
+ * True for a path that may name a file inside a lock folder: relative, already normalized, no
+ * hidden, reserved or Windows-unsafe segment, and no character that compatibility normalization
+ * turns into a separator or a dot segment. A hidden-names header is attacker-controlled input.
+ */
+export function isSafeLockPath(path: string): boolean {
+  if (!path || path.length > 1024 || normalizePath(path) !== path || UNSAFE_CHARS.test(path)) return false;
+  for (const seg of path.split('/')) {
+    const compat = seg.normalize('NFKC');
+    if (/[\/\\:]/.test(compat) || compat === '.' || compat === '..') return false;
+    if (seg.startsWith('.') || compat.startsWith('.') || /[. ]$/.test(seg) || /[. ]$/.test(compat) || seg.startsWith(' ')) return false;
+    if (RESERVED.test(seg.split('.')[0]) || seg.endsWith('.partial')) return false;
+  }
+  return true;
 }
 
 export function utf8(text: string): Uint8Array {
