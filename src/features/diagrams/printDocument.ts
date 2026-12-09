@@ -60,36 +60,145 @@ function decodeAttribute(value: string): string {
   });
 }
 
-export function checkedExportSvg(value: unknown, name: string): string {
-  const invalid = () => new Error(`Page "${name}" contains unsafe or invalid SVG.`);
+/** `<use>` may add this many rendered elements beyond the markup's own before a page is refused. */
+export const MAX_USE_EXPANSION = 50_000;
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+/**
+ * How many elements a browser draws for this markup once every `<use>` is expanded: references
+ * times fan-out, so nested reuse that doubles at each level counts in full. A reference cycle is
+ * Infinity. The scan is tolerant of HTML around the SVG, so the print window can run it too.
+ */
+export function svgUseExpansion(markup: string): number {
+  const children: number[][] = [[]];
+  const target: (string | null)[] = [null];
+  const ids = new Map<string, number>();
+  const open: { tag: string; index: number }[] = [{ tag: '', index: 0 }];
+  for (const [, closing, rawTag, attrs] of markup.matchAll(/<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
+    const tag = rawTag.toLowerCase();
+    if (closing) {
+      const at = open.findLastIndex((entry) => entry.tag === tag);
+      if (at > 0) open.length = at;
+      continue;
+    }
+    const index = children.length;
+    children.push([]);
+    children[open[open.length - 1].index].push(index);
+    let href: string | null = null;
+    for (const [, name, double, single] of attrs.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const value = double ?? single;
+      if (name === 'id' && !ids.has(value)) ids.set(value, index);
+      if ((name === 'href' || name === 'xlink:href') && value.startsWith('#')) href = value.slice(1);
+    }
+    target.push(tag.replace(/^.*:/, '') === 'use' ? href : null);
+    if (!attrs.trimEnd().endsWith('/') && !VOID_TAGS.has(tag)) open.push({ tag, index });
+  }
+  const cost = new Map<number, number>();
+  const busy = new Set<number>();
+  const LIMIT = 1e9;
+  const visit = (index: number, depth: number): number => {
+    const known = cost.get(index);
+    if (known !== undefined) return known;
+    if (busy.has(index) || depth > 10_000) return Infinity;
+    busy.add(index);
+    const ref = target[index];
+    const to = ref === null ? undefined : ids.get(ref);
+    let total = 1;
+    for (const next of to === undefined ? children[index] : [...children[index], to]) {
+      total += visit(next, depth + 1);
+      if (!Number.isFinite(total)) return Infinity;
+      total = Math.min(LIMIT, total);
+    }
+    busy.delete(index);
+    cost.set(index, total);
+    return total;
+  };
+  const total = visit(0, 0);
+  return Number.isFinite(total) ? total - 1 : Infinity;
+}
+
+/** True when `<use>` makes the markup draw more than MAX_USE_EXPANSION elements beyond its own. */
+export function useExpansionTooLarge(markup: string): boolean {
+  const own = markup.match(/<[A-Za-z]/g)?.length ?? 0;
+  return svgUseExpansion(markup) - own > MAX_USE_EXPANSION;
+}
+
+const CSS_DATA_URL = /url\(\s*(['"]?)data:(?:image\/(?:png|jpe?g|gif|webp|bmp)|font\/[\w.+-]+|application\/(?:x-)?font-[\w.+-]+)[;,][^'"()\s]*\1\s*\)/gi;
+
+/** A `<style>` element in a file export: plain rules, `@font-face` and `@media`, data URL fonts and images. */
+function cssAllowed(css: string): boolean {
+  const rest = css.replace(CSS_DATA_URL, '');
+  if (/[\\<]|\/\*|\/\/|url\s*\(|(?:image(?:-set)?|expression|src|element|cross-fade|paint)\s*\(|javascript\s*:/i.test(rest)) return false;
+  for (const [rule] of rest.matchAll(/@[\w-]+/g)) if (!/^@(?:font-face|media|supports)$/i.test(rule)) return false;
+  return true;
+}
+
+function fileAttributeAllowed(tag: string, name: string, value: string, root: boolean): boolean {
+  if (name === 'content') return root;
+  if (name === 'target') return tag === 'a' && /^_(?:blank|self|parent|top)$/.test(value);
+  // Shape links to notes ([[Note]], vault paths) stay in the file as relative links, which load nothing.
+  if (tag === 'a' && (name === 'href' || name === 'xlink:href') && !/^\s*(?:[a-z][\w+.-]*:|\/\/|\\)/i.test(value) && !/[\\\0-\x1f]/.test(value)) return true;
+  return exportSvgAttributeAllowed(tag, name, value);
+}
+
+/**
+ * Checks one SVG document against the element and attribute allowlist with a strict XML scan. A
+ * file export (`file`) may also carry the engine's prolog, the editable copy in the root's
+ * `content`, link targets and `<style>` with plain CSS.
+ */
+function scanSvg(value: unknown, file: boolean, invalid: () => Error): string {
   if (typeof value !== 'string') throw invalid();
-  const svg = value.trim().replace(/^<\?xml\s+[^<>?]+\?>\s*/i, '');
-  if (!/^<svg(?=[\s/>])/.test(svg) || /javascript\s*:/i.test(svg)) throw invalid();
+  let svg = value.trim().replace(/^<\?xml\s+[^<>?]+\?>\s*/i, '');
+  if (file) svg = svg.replace(/^<!DOCTYPE\s+svg\s+PUBLIC\s+"[^"<>[\]]*"\s+"[^"<>[\]]*"\s*>\s*/, '');
+  if (!/^<svg(?=[\s/>])/.test(svg)) throw invalid();
+  if (!file && /javascript\s*:/i.test(svg)) throw invalid();
 
   // Accept the XML form produced by the frame before placing it in an HTML document.
   const tags = /<\/?([a-z][\w-]*)(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*\/?>/gi;
   const attrs = /\s+([\w:.-]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/g;
   const stack: string[] = [];
   let end = 0;
-  for (const match of svg.matchAll(tags)) {
+  for (let match = tags.exec(svg); match; match = tags.exec(svg)) {
     const [token, tag] = match;
+    const name = tag.toLowerCase();
     const gap = svg.slice(end, match.index);
     if (gap.includes('<') || (!stack.length && (gap.trim() || end))) throw invalid();
     end = match.index + token.length;
-    if (!exportSvgElements.has(tag.toLowerCase())) throw invalid();
+    if (!exportSvgElements.has(name) && !(file && name === 'style')) throw invalid();
     if (token.startsWith('</')) {
       if (stack.pop() !== tag || !/^<\/[\w-]+\s*>$/.test(token)) throw invalid();
-    } else {
-      for (const [, attr, double, single] of token.matchAll(attrs)) {
-        const raw = double ?? single;
-        if (/&(?!(?:#x[\da-f]+|#\d+|amp|quot|apos|lt|gt);)/i.test(raw) ||
-            !exportSvgAttributeAllowed(tag.toLowerCase(), attr.toLowerCase(), decodeAttribute(raw))) throw invalid();
-      }
-      if (!token.endsWith('/>')) stack.push(tag);
+      continue;
     }
+    const seen = new Set<string>();
+    for (const [, attr, double, single] of token.matchAll(attrs)) {
+      const raw = double ?? single;
+      const key = attr.toLowerCase();
+      if (seen.has(key)) throw invalid();
+      seen.add(key);
+      if (/&(?!(?:#x[\da-f]+|#\d+|amp|quot|apos|lt|gt);)/i.test(raw)) throw invalid();
+      const decoded = decodeAttribute(raw);
+      const allowed = file ? fileAttributeAllowed(name, key, decoded, end === token.length) : exportSvgAttributeAllowed(name, key, decoded);
+      if (!allowed) throw invalid();
+    }
+    if (token.endsWith('/>')) continue;
+    if (name === 'style') {
+      const close = svg.indexOf('</style>', end);
+      if (close < 0) throw invalid();
+      const css = svg.slice(end, close).replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1');
+      if (!cssAllowed(decodeAttribute(css))) throw invalid();
+      end = close + '</style>'.length;
+      tags.lastIndex = end;
+      continue;
+    }
+    stack.push(tag);
   }
   if (!end || stack.length || svg.slice(end).trim()) throw invalid();
+  if (useExpansionTooLarge(svg)) throw invalid();
   return svg;
+}
+
+export function checkedExportSvg(value: unknown, name: string): string {
+  return scanSvg(value, false, () => new Error(`Page "${name}" contains unsafe or invalid SVG.`));
 }
 
 export function buildExportHtml(pages: Pick<PrintPage, 'name' | 'svg'>[]): string {
@@ -173,25 +282,10 @@ body { margin: 0 }
 
 /**
  * Checks an SVG file export from the frame before it is written. The file keeps the engine's own
- * markup (HTML labels in foreignObject, styles), so this rejects what could run or load: script and
- * embedding elements, event handlers, `javascript:`, CSS imports and remote URLs anywhere except as
- * the target of a link. The editable copy in `content` is attribute text and is checked for markup.
+ * markup (HTML labels in foreignObject, styles), so it gets the same strict scan as print pages
+ * with the additions a file needs; nothing in it may run or load.
  */
 export function checkedSvgFile(value: unknown): string {
-  const invalid = () => new Error('The export contains unsafe or invalid SVG.');
-  if (typeof value !== 'string' || !/^(?:<\?xml[^>]*>\s*)?<svg[\s>]/.test(value)) throw invalid();
-  const content = /\scontent="([^"]*)"/.exec(value)?.[1] ?? '';
-  if (/[<>]/.test(content)) throw invalid();
-  const svg = value.replace(/\scontent="[^"]*"/, '');
-  if (/<\s*(?:script|iframe|object|embed|audio|video|meta|link|base|form|animate|set)\b/i.test(svg)) throw invalid();
-  if (/\son[a-z]+\s*=/i.test(svg) || /javascript\s*:/i.test(svg) || /@import/i.test(svg)) throw invalid();
-  if (/url\(\s*['"]?(?!data:|#)/i.test(svg)) throw invalid();
-  if (/\ssrc\s*=\s*["']?(?!data:image\/|#)/i.test(svg)) throw invalid();
-  for (const m of svg.matchAll(/<([\w:-]+)\b[^>]*?\s(?:xlink:)?href\s*=\s*"([^"]*)"/gi)) {
-    const [, tag, url] = m;
-    if (url.startsWith('#') || /^data:image\//i.test(url)) continue;
-    if (tag.toLowerCase() === 'a' && /^(?:https?:|mailto:)/i.test(url)) continue;
-    throw invalid();
-  }
-  return value;
+  scanSvg(value, true, () => new Error('The export contains unsafe or invalid SVG.'));
+  return value as string;
 }
