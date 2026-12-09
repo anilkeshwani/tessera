@@ -1,0 +1,94 @@
+import { ENGINE_CATALOG } from './catalog';
+import { createNativeEngine } from './native';
+import { createTestEngine } from './testEngine';
+import type { Engine, EngineEntry, EngineInfo, LoadProgress } from './types';
+import { createSystemEngine, hasWebSpeech } from './webSpeech';
+
+/** Turns on the hidden test engine. Set by automated tests only. */
+export const TEST_ENGINE_FLAG = 'tessera:read-aloud-test-engine';
+
+export function testEngineEnabled(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(TEST_ENGINE_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Renderer engines by id. A neural engine that runs in a worker adds its loader here. */
+const RENDERER: Record<string, { available: () => boolean; create: () => Promise<Engine> }> = {
+  system: { available: hasWebSpeech, create: async () => createSystemEngine() },
+  'test-tones': { available: testEngineEnabled, create: async () => createTestEngine() },
+};
+
+/** Engines the main process can run, as reported by it. Empty in the web build. */
+let nativeIds: Set<string> | null = null;
+
+export async function refreshNativeEngines(): Promise<void> {
+  const native = window.tesseraNative?.readAloud;
+  nativeIds = new Set(native ? await native.engines().catch(() => []) : []);
+}
+
+export function engineEntries(): EngineEntry[] {
+  const native = typeof window !== 'undefined' ? window.tesseraNative?.readAloud : undefined;
+  return ENGINE_CATALOG.flatMap((info): EngineEntry[] => {
+    if (info.runtime === 'renderer') {
+      const r = RENDERER[info.id];
+      if (!r) return [];
+      // Downloads need the desktop app's download manager.
+      const available = () => r.available() && (info.files.length === 0 || !!native);
+      return [{ info, available, create: r.create }];
+    }
+    if (!native) return [];
+    return [{ info, available: () => !!nativeIds?.has(info.id), create: async () => createNativeEngine(info, native) }];
+  });
+}
+
+/** Engines to show in settings and pickers. */
+export function visibleEngines(): EngineEntry[] {
+  return engineEntries().filter((e) => e.available() && (!e.info.hidden || testEngineEnabled()));
+}
+
+/** Holds at most one loaded engine: acquiring another releases the previous one first. */
+export class EngineSlot {
+  private current: { id: string; engine: Engine } | null = null;
+  private pending: Promise<Engine> | null = null;
+  private pendingId: string | null = null;
+
+  get loadedId(): string | null {
+    return this.current?.id ?? null;
+  }
+
+  async acquire(id: string, onProgress?: (p: LoadProgress) => void): Promise<Engine> {
+    if (this.current?.id === id) return this.current.engine;
+    if (this.pending && this.pendingId === id) return this.pending;
+    const entry = engineEntries().find((e) => e.info.id === id);
+    if (!entry || !entry.available()) throw new Error(`The engine "${id}" is not available here.`);
+    this.pendingId = id;
+    this.pending = (async () => {
+      await this.release();
+      const engine = await entry.create();
+      await engine.load(onProgress);
+      this.current = { id, engine };
+      return engine;
+    })();
+    try {
+      return await this.pending;
+    } finally {
+      if (this.pendingId === id) {
+        this.pending = null;
+        this.pendingId = null;
+      }
+    }
+  }
+
+  async release(): Promise<void> {
+    const c = this.current;
+    this.current = null;
+    if (c) await c.engine.unload().catch(() => {});
+  }
+}
+
+export function infoOf(id: string): EngineInfo | undefined {
+  return ENGINE_CATALOG.find((e) => e.id === id);
+}
