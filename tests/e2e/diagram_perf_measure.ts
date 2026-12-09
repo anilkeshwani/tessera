@@ -4,7 +4,7 @@
 import type { ElementHandle, Frame, Page } from '@playwright/test';
 
 
-export async function measure(page: Page, frame: Frame, iframeHandle: ElementHandle): Promise<Record<string, unknown>> {
+export async function measure(page: Page, frame: Frame, iframeHandle: ElementHandle, scale: number): Promise<Record<string, unknown>> {
   const box = (await iframeHandle.boundingBox())!;
   // Frame timing: count frames and the longest gap while an interaction runs.
   const startTiming = () => frame.evaluate(() => {
@@ -31,6 +31,8 @@ export async function measure(page: Page, frame: Frame, iframeHandle: ElementHan
   await page.mouse.wheel(0, 120);
   await page.keyboard.up('Control');
   await frame.waitForFunction(() => !!((window as any)).__graph, null, { timeout: 10000 });
+  // Both apps fit the file to their own canvas size; one fixed scale makes them draw alike.
+  await frame.evaluate((s) => { (window as any).__graph.zoomTo(s); }, scale);
   // Select the first 200 vertices and find a point on one of them, in page coordinates.
   const target = await frame.evaluate(() => {
     const g = (window as any).__graph;
@@ -44,6 +46,18 @@ export async function measure(page: Page, frame: Frame, iframeHandle: ElementHan
   const px = box.x + target.rl + target.cx - target.sl;
   const py = box.y + target.rt + target.cy - target.st;
   const out: Record<string, unknown> = { selected: target.n };
+  // How much each app draws: scale and the number of shapes inside the visible area.
+  out.view = await frame.evaluate(() => {
+    const g = (window as any).__graph;
+    const c = g.container;
+    const vis = { x: c.scrollLeft, y: c.scrollTop, w: c.clientWidth, h: c.clientHeight };
+    let onScreen = 0;
+    for (const s of Object.values(g.view.states.map as any ?? {})) {
+      const st: any = s;
+      if (st.cell && g.model.isVertex(st.cell) && st.x + st.width > vis.x && st.x < vis.x + vis.w && st.y + st.height > vis.y && st.y < vis.y + vis.h) onScreen++;
+    }
+    return { scale: g.view.scale, gridSize: g.gridSize, onScreen, w: vis.w, h: vis.h };
+  });
 
   // Drag: 30 pointer moves, then release; timed until the next frame paints.
   await startTiming();

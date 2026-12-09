@@ -14,16 +14,24 @@ test.describe('diagram performance', () => {
     test(`${n} shapes: open, drag 200, pan, zoom, memory`, async ({ app: page }) => {
       await page.setViewportSize({ width: 1400, height: 900 });
       await boot(page);
-      await seed(page, { [`Synthetic ${n}.drawio`]: synthetic(n) });
+      await seed(page, { [`Synthetic ${n}.drawio`]: synthetic(n), [`Second ${n}.drawio`]: synthetic(n) });
       const t0 = Date.now();
       await page.evaluate((p) => window.__tessera!.workspace.openFile(p), `Synthetic ${n}.drawio`);
       const frame = page.frameLocator('.dg-stage iframe');
       await expect(frame.locator('.geDiagramContainer svg')).toBeVisible({ timeout: 60_000 });
       await expect.poll(() => page.evaluate(() => (document.querySelector('.dg-stage') as HTMLElement & { dgSession: { loaded(): boolean } }).dgSession.loaded()), { timeout: 60_000 }).toBe(true);
-      const openMs = Date.now() - t0;
+      const openMs = Date.now() - t0; // includes booting the first engine frame
       const handle = (await page.locator('.dg-stage iframe').elementHandle())!;
       const f = (await handle.contentFrame())!;
-      const out = await measure(page, f, handle);
+      const out = await measure(page, f, handle, n === 1000 ? 0.2 : 0.06);
+      // Warm open: a second file in a new tab, which takes the spare frame loaded after the first.
+      type Stage = HTMLElement & { dgSession?: { loaded(): boolean; first?: boolean } };
+      await page.evaluate(() => { (document.querySelector('.dg-stage') as Stage).dgSession!.first = true; });
+      const w0 = Date.now();
+      await page.evaluate((p) => window.__tessera!.workspace.openFile(p, { target: 'tab' }), `Second ${n}.drawio`);
+      await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll('.dg-stage'))
+        .some((x) => { const s = (x as Stage).dgSession; return !!s && !s.first && s.loaded(); })), { timeout: 60_000, intervals: [20] }).toBe(true);
+      out.openWarmMs = Date.now() - w0;
       console.log('PERF', JSON.stringify({ app: 'tessera', n, openMs, ...out }));
       expect(out.selected).toBe(200);
     });
