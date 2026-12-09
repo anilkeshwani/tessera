@@ -35,18 +35,24 @@ The engine frame is faster cold and saves an order of magnitude faster, because 
 
 ### Measured in the finished editor
 
-Tessera opens diagrams faster cold, holds about 40 percent less JS heap and pans 10,000 shapes with shorter worst frames; dragging matches stock. Three measures do not beat stock: zooming 10,000 shapes (133 to 150 ms against a stock median of 117 ms, inside stock's 67 to 217 ms range), warm open of 1,000 shapes (225 to 270 ms against a stock median of 198 ms) and warm open of 10,000 shapes (2,026 to 2,506 ms against 1,692 to 1,914 ms). The warm open figures moved with the machine: the commit before the parity work measured 1,970 to 2,002 ms for 10,000 shapes in the same hour, against 1,561 to 1,627 ms earlier in the day; stock was not measured again. Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app in embed mode with every request to another host aborted; its script needs the full upstream checkout, so it stays outside the repo. Each figure is the range of three runs on 2026-12-09; the stock figures come from an earlier run that day.
+Measured on 2026-12-09 between 20:03 and 20:05, stock and Tessera in the same session, three runs each, on a shared laptop with a load average of 8.1 to 11.8 during the stock runs and 10.4 to 14.7 during the Tessera runs. Tessera holds about 40 percent less JS heap, pans 10,000 shapes with worst frames about half of stock's and matches stock on cold open and dragging. It is slower in three measures: warm open of 1,000 shapes (236 to 339 ms against 221 to 242 ms), warm open of 10,000 shapes (2,235 to 2,421 ms against 1,829 to 1,926 ms) and zooming 10,000 shapes (worst frames of 150 to 183 ms against 83 to 100 ms).
+
+Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app, unpacked from the same pinned archive as the vendored files, in embed mode with every request to another host aborted; its script needs the full upstream web app, so it stays outside the repo.
 
 | Measure | Stock, 1,000 shapes | Tessera, 1,000 shapes | Stock, 10,000 shapes | Tessera, 10,000 shapes |
 |---|---|---|---|---|
-| Cold open | 786 to 882 ms | 582 to 645 ms | 2,195 to 2,422 ms | 1,969 to 2,040 ms |
-| Warm open | 195 to 260 ms | 225 to 270 ms | 1,692 to 1,914 ms | 2,026 to 2,506 ms |
-| Shapes inside the visible canvas | 315 | 460 | 3,283 | 3,762 |
-| Drag 200 shapes, worst frame | 33 to 50 ms | 17 to 33 ms | 117 to 133 ms | 117 ms |
-| Pan 20 steps, worst frame | 17 ms | 17 ms | 100 to 117 ms | 50 ms |
-| Zoom 10 steps, worst frame | 17 to 33 ms | 17 ms | 67 to 217 ms | 133 to 150 ms |
-| JS heap | 57 to 59 MB | 35 MB | 198 to 201 MB | 119 to 121 MB |
-| DOM nodes | 32,606 to 33,033 | 20,130 to 20,363 | 262,639 | 178,165 |
+| Cold open | 825 to 847 ms | 671 to 702 ms | 2,249 to 2,435 ms | 2,159 to 2,477 ms |
+| Warm open | 221 to 242 ms | 236 to 339 ms | 1,829 to 1,926 ms | 2,235 to 2,421 ms |
+| Shapes inside the visible canvas | 315 | 360 to 460 | 3,283 | 3,762 |
+| Drag 200 shapes, worst frame | 33 ms | 17 to 33 ms (see below) | 133 to 150 ms | 133 to 150 ms |
+| Pan 20 steps, worst frame | 17 to 34 ms | 17 to 33 ms | 100 to 117 ms | 50 ms |
+| Zoom 10 steps, worst frame | 17 ms | 17 ms | 83 to 100 ms | 150 to 183 ms |
+| JS heap | 56 to 59 MB | 35 MB | 198 to 199 MB | 119 to 121 MB |
+| DOM nodes | 32,606 to 33,033 | 20,134 to 20,368 | 262,639 | 178,169 |
+
+The 1,000-shape Tessera column has a known flaw in the routine. In two runs the view ended at scale 0.18 instead of 0.2 (something in Tessera changes the view after the routine sets it), and in the run that kept 0.2 the drag missed the selection and moved nothing, so its 17 ms drag frame does not measure a drag. The 10,000-shape runs kept 0.06 and moved the shapes in every run.
+
+A CPU profile of the slower steps at 10,000 shapes puts the time in the engine and the browser. During the zoom, 1,006 ms went to native layout and paint and 166 ms to the engine's `lazyZoom`; Tessera's bridge took 37 ms, in `emitView`, which reads the container's scroll position after each view change and so forces a layout. Sending the view once per animation frame took it out of the profile but did not shorten the worst frames in three runs (200 to 250 ms at a load average of 10 to 19), so that change is not in the code. During the warm open the engine's rendering led (342 ms in `mxText.updateBoundingBox` alone) and the bridge took 56 ms. The rest of the gap matches two engine-side causes measured earlier: Chromium does not reuse compiled code for a frame with an opaque origin, and Tessera's wider canvas draws about 15 percent more shapes at the same scale.
 
 Cold open is not a like-for-like figure. Stock's includes loading its whole web app, served from disk through Playwright request routing; Tessera's starts with the app loaded and includes booting the first engine frame. Warm open compares the same step: stock loads a second file into its running editor, and Tessera opens a second file in a new tab, which takes the spare frame loaded after the first open. Tessera's canvas is wider (1,082 against 928 pixels, because its panels float over the canvas), so at the same scale it draws about 15 percent more shapes.
 
@@ -179,4 +185,4 @@ What works today, measured against the draw.io desktop and web editor. `DIAGRAM_
 | Desktop app | Electron app | Same editor under the `app://` protocol, which sends the frame policy header (`tests/e2e-electron/diagrams_electron.spec.ts`, run in the test VM) | Built |
 | Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
 | Demo diagrams | n/a | Six files in the demo vault's `Diagrams` folder: a workflow, an architecture with a Notes layer, a swimlane process, a roadmap with a Crew org chart page, an entity relationship model and a network layout. Each is embedded in the note it explains, colors are `light-dark()` pairs, and shapes link to demo notes (`tests/e2e/diagrams_roundtrip.spec.ts` opens, renders and round-trips each) | Built |
-| Speed against stock | n/a | Opens faster cold, and warm at 10,000 shapes, with about 40 percent less heap; drag matches; panning 10,000 shapes has worst frames about half of stock's | Partial: zooming 10,000 shapes and warm open of 1,000 shapes are slightly slower than stock's median; see Measured in the finished editor |
+| Speed against stock | n/a | About 40 percent less heap; cold open and drag match stock; panning 10,000 shapes has worst frames about half of stock's | Partial: warm open and zooming 10,000 shapes are slower than stock, for engine and browser causes; see Measured in the finished editor |
