@@ -14,10 +14,41 @@ const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
     || /\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id));
 
+// Lazy modules that load on the same trigger share one chunk, so the service worker precaches
+// fewer files (tests/e2e/pwa_service_worker.spec.ts). Only the listed modules move; what they
+// import stays where Rollup puts it. A module the entry imports statically never joins a group,
+// since the entry would then load the whole group at startup. See docs/STARTUP_BUDGET.md.
+const CHUNK_GROUPS: [RegExp, string][] = [
+  [/\/src\/features\/core\/settings\/(?!index\.tsx)|\/src\/features\/featureDescriptions\.ts$/, 'settings'],
+  // The rename handler in lazyFeatures.ts loads defaultRules on its own, so it stays separate.
+  [/\/src\/features\/workflow\/templates\/(createNote|applyTemplate|templateVars)\.ts$/, 'templateApply'],
+  [/\/src\/features\/customize\/obsidianImport\/(ImportTab|ImportSummary|run)\.tsx$/, 'obsidianImportRun'],
+  [/\/src\/features\/sync\/(SettingsTab|SetupDialog|HistoryDialog)\.tsx$/, 'syncDialogs'],
+  [/\/src\/features\/workflow\/(random|unique|workspaces|slides|audio)\//, 'workflowTools'],
+  [/\/src\/features\/remote\/(missingAtOpen|MissingFolderDialog|OpenRemoteDialog|hostSuggestions|errorText)\.tsx?$|\/src\/features\/remote\/remote\.css$/, 'remoteDialogs'],
+  [/\/src\/features\/panes\/(shared\/|search\/(state|searchLogic)\.ts$|backlinks\/mentions\.ts$|outline\/(section|headingText)\.ts$|bookmarks\/open\.ts$)/, 'panesShared'],
+];
+
+type ModuleInfoGetter = (id: string) => { importedIds: readonly string[]; isEntry: boolean } | null;
+
+/** Every module the entries import statically, following re-exports too (an overestimate). */
+function staticallyFromEntries(getModuleInfo: ModuleInfoGetter, ids: Iterable<string>): Set<string> {
+  const seen = new Set<string>();
+  const stack = [...ids].filter((id) => getModuleInfo(id)?.isEntry);
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(getModuleInfo(id)?.importedIds ?? []));
+  }
+  return seen;
+}
+
 // Modes: default (web/PWA), "electron" and "capacitor". Shells load the bundle from
 // a file-like origin, so their builds use relative asset URLs.
 export default defineConfig(({ mode }) => {
   const shell = mode === 'electron' || mode === 'capacitor';
+  let eager: Set<string> | null = null;
   return {
     base: shell ? './' : '/',
     plugins: [
@@ -78,6 +109,13 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 1600,
       rollupOptions: {
         output: {
+          onlyExplicitManualChunks: true,
+          manualChunks(id, { getModuleIds, getModuleInfo }) {
+            const group = CHUNK_GROUPS.find(([re]) => re.test(id))?.[1];
+            if (!group) return undefined;
+            eager ??= staticallyFromEntries(getModuleInfo, getModuleIds());
+            return eager.has(id) ? undefined : group;
+          },
           chunkFileNames: (chunk) =>
             isLazyChunk(chunk.moduleIds) ? 'assets/lazy/[name]-[hash].js'
               : 'assets/[name]-[hash].js',
