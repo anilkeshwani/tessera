@@ -601,3 +601,27 @@ test('H. float awkward cases', async ({ app: page }) => {
     clickOnCoveredWordError: clicked - t.intended,
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// I. IME composition inside a revealed construct (Chromium's CDP composition, not a real OS IME)
+
+test('I. IME composition', async ({ app: page }) => {
+  const src = 'Some **bold** text and [label](https://example.com) then MARK';
+  await boot(page, 'Shift ime.md', ['Top line.', '', src, ''].join('\n'));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [name, needle, delta] of [['bold', '**bold', 4], ['markdown link', '[label', 3]] as const) {
+    const before = await page.evaluate(async ({ src, needle, delta }) => {
+      const s = (window as any).__slp;
+      const d: string = s.doc();
+      const at = d.indexOf(src);
+      await s.caret(at + src.indexOf(needle) + delta);
+      return { mark: s.pt(d.indexOf('MARK', at)), at };
+    }, { src, needle, delta });
+    await cdp.send('Input.imeSetComposition', { text: 'かな', selectionStart: 2, selectionEnd: 2 });
+    const during = await page.evaluate(async (at) => { const s = (window as any).__slp; await s.frame(); const d: string = s.doc(); return s.pt(d.indexOf('MARK', at)); }, before.at);
+    await cdp.send('Input.insertText', { text: '仮名' });
+    const after = await page.evaluate(async (at) => { const s = (window as any).__slp; await s.frame(); const d: string = s.doc(); return { line: d.slice(at, d.indexOf('\n', at)), head: s.head() }; }, before.at);
+    record('ime', name, { markDxDuringComposition: r1(during.x - before.mark.x), committedLine: after.line });
+    await page.keyboard.press('ControlOrMeta+z');
+  }
+});
