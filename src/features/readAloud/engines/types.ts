@@ -67,6 +67,8 @@ export interface EngineInfo {
   normalize: boolean;
   /** Output sample rate of a `pcm` engine, in hertz. */
   sampleRate?: number;
+  /** Speaks only Latin script: other letters are folded to Latin where they can be, and text with none left is skipped. */
+  latinOnly?: boolean;
   /** For tests only: hidden from settings and pickers. */
   hidden?: boolean;
   /** Who made the model. */

@@ -32,16 +32,37 @@ const cases: [string, string][] = [
 
 describe('sanitizeForEngine', () => {
   it.each(cases)('sanitizes %j', (input, expected) => {
-    expect(sanitizeForEngine(input)).toBe(expected);
+    expect(sanitizeForEngine(input, { latinOnly: true })).toBe(expected);
   });
 
   it('emits only allowed characters for every case', () => {
     const allowed = /[A-Za-z0-9À-ÖØ-öø-ÿ\s.,;:!?'"()\-/&%$€£¥+=@#]/;
     for (const [input] of cases) {
-      for (const character of sanitizeForEngine(input)) {
+      for (const character of sanitizeForEngine(input, { latinOnly: true })) {
         expect(character).toMatch(allowed);
       }
     }
+  });
+});
+
+describe('scripts other than Latin', () => {
+  it.each([
+    ['Привет, мир. Как дела?', 'Привет, мир. Как дела?'],
+    ['Καλημέρα σας!', 'Καλημέρα σας!'],
+    ['你好，世界。', '你好，世界。'],
+    ['こんにちは。', 'こんにちは。'],
+    ['مرحبا بالعالم', 'مرحبا بالعالم'],
+    ['שלום עולם', 'שלום עולם'],
+    ['नमस्ते दुनिया', 'नमस्ते दुनिया'],
+    ['Łódź ★ Москва 👍', 'Łódź Москва'],
+  ])('keeps the letters of %j for engines that read every script', (input, expected) => {
+    expect(sanitizeForEngine(input)).toBe(expected);
+  });
+
+  it('gives a Latin-only engine nothing for a sentence with no Latin letters, not stray digits or marks', () => {
+    expect(sanitizeForEngine('Москва, 2024 год.', { latinOnly: true })).toBe('');
+    expect(sanitizeForEngine('第3章。', { latinOnly: true })).toBe('');
+    expect(sanitizeForEngine('Keep Москва 2024 here.', { latinOnly: true })).toBe('Keep 2024 here.');
   });
 });
 
@@ -64,5 +85,12 @@ describe('speechText', () => {
     const spoken = speechText({ kind: 'paragraph', speech: `★ ${written} 🏁` }, true);
     expect(spoken).toBe(`${normalizeForSpeech(written)}.`);
     expect(spoken).not.toMatch(/\d/);
+  });
+});
+
+describe('speechText in other scripts', () => {
+  it('keeps the end mark of a sentence in another script', () => {
+    expect(speechText({ kind: 'paragraph', speech: '你好，世界。' }, false)).toBe('你好，世界。');
+    expect(speechText({ kind: 'paragraph', speech: 'Как дела?' }, true)).toBe('Как дела?');
   });
 });

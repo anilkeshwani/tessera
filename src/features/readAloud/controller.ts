@@ -84,6 +84,8 @@ export class ReadAloudController {
   private startGen = 0;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   private checks = 0;
+  /** The "reads only Latin script" notice shows once per reading. */
+  private scriptNoticeShown = false;
   /** How long the player may wait for an engine before it gives up and offers a retry. */
   loadingLimitMs = LOADING_LIMIT_MS;
   private loadingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -165,7 +167,12 @@ export class ReadAloudController {
     const s = readSettings(this.app);
     const info = infoOf(this.engineId());
     const on = s.normalize[this.engineId()] ?? info?.normalize ?? true;
-    return speechText(u, on);
+    const text = speechText(u, on, info?.latinOnly);
+    if (!text && info?.latinOnly && !this.scriptNoticeShown && speechText(u, on)) {
+      this.scriptNoticeShown = true;
+      this.app.ui.notice(`${info.name} reads only Latin script, so text in other scripts is skipped.`);
+    }
+    return text;
   };
 
   /** The chunk policy in effect for an engine: the developer override, else the engine's own. */
@@ -201,6 +208,7 @@ export class ReadAloudController {
     this.teardownSession();
     clearTimeout(this.warmTimer);
     this.set.played(false);
+    this.scriptNoticeShown = false;
     this.set.notice(null);
     this.set.guards(0);
     this.setStatus('starting');

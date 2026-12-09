@@ -56,7 +56,7 @@ for (const id of (arg('engines') ?? '').split(',').filter(Boolean)) {
     const dir = path.join(raw, id.replace(/^lab-/, ''), passage);
     if (!existsSync(dir)) continue;
     const units = prepareNote(readFileSync(path.join(lab, 'texts', `${passage}.txt`), 'utf8'));
-    const chunks = makeChunks(units, info.chunking, (u) => speechText(u, info.normalize));
+    const chunks = makeChunks(units, info.chunking, (u) => speechText(u, info.normalize, info.latinOnly));
     const matcher = new LoudnessMatcher();
     const parts: AssembledChunk[] = [];
     const rows: Record<string, unknown>[] = [];

@@ -16,6 +16,8 @@ const base = {
   usesContext: false,
   normalize: true,
   voiceLab: true,
+  // The helper runs every lab engine with its English front end and English voices.
+  latinOnly: true,
 };
 
 export const VOICE_LAB_CATALOG: EngineInfo[] = [

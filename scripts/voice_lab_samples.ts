@@ -115,7 +115,7 @@ for (const id of engines) {
     let seq = 0;
     for (const passage of passages) {
       const units = prepareNote(passageText(passage));
-      const chunks = makeChunks(units, policy, (u) => speechText(u, info.normalize));
+      const chunks = makeChunks(units, policy, (u) => speechText(u, info.normalize, info.latinOnly));
       const matcher = new LoudnessMatcher();
       const parts: AssembledChunk[] = [];
       const rows: Record<string, unknown>[] = [];
@@ -174,7 +174,7 @@ for (const id of engines) {
         const speech = applyGain(r.samples, gain, r.sampleRate);
         rows.push({
           i, text: chunk.text, units: chunk.units.length, pause_after_ms: chunk.pauseAfter,
-          sentences: chunk.units.map((u) => speechText(units[u], info.normalize)), guard: r.guard,
+          sentences: chunk.units.map((u) => speechText(units[u], info.normalize, info.latinOnly)), guard: r.guard,
           tail_cut_s: r.tailCutSeconds, first_ms: r.firstAudioMs, wall_ms: wall, helper_wall_s: helperWall, load1: Number(load1.toFixed(2)), raw_s: r.rawSeconds, gain: Number(gain.toFixed(3)),
         });
         parts.push({ speech, edges: r.edges, pauseAfter: chunk.pauseAfter });
