@@ -1,0 +1,303 @@
+import type { SynthEvent, VoiceInfo, WordTiming } from '../../src/features/readAloud/engines/types';
+import { isHeader, PROTOCOL_VERSION, type Frame } from './protocol';
+
+export interface SynthHandle {
+  events: AsyncIterable<SynthEvent>;
+  cancel(): void;
+}
+
+export interface HostOptions {
+  startTimeoutMs?: number;
+  log?: (line: string) => void;
+}
+
+interface Ready {
+  sampleRate: number;
+  voices: VoiceInfo[];
+}
+
+interface Transport {
+  send(header: Frame['header']): void;
+  kill(): void;
+}
+
+export interface TransportEvents {
+  message(header: unknown, samples?: Float32Array): void;
+  exit(error: Error): void;
+  broken(error: Error): void;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+interface Session {
+  ready: ReturnType<typeof deferred<Ready>>;
+  exited: ReturnType<typeof deferred<void>>;
+  timer?: ReturnType<typeof setTimeout>;
+  transport?: Transport;
+  started: boolean;
+  loadTail: Promise<void>;
+  load?: ReturnType<typeof deferred<void>>;
+  requests: Map<string, Synthesis>;
+}
+
+class Synthesis {
+  private queue: SynthEvent[] = [];
+  private wake?: () => void;
+  private ended = false;
+  private error?: Error;
+
+  push(event: SynthEvent): void {
+    if (this.ended) return;
+    this.queue.push(event);
+    this.wake?.();
+  }
+
+  cancel(): boolean {
+    const pending = !this.ended;
+    this.finish(undefined, true);
+    return pending;
+  }
+
+  finish(error?: Error, discard = false): void {
+    if (this.ended && !discard) return;
+    this.ended = true;
+    this.error = error;
+    if (discard || error) this.queue = [];
+    this.wake?.();
+  }
+
+  async *events(cancel: () => void): AsyncIterable<SynthEvent> {
+    try {
+      while (true) {
+        if (this.error) throw this.error;
+        const event = this.queue.shift();
+        if (event) yield event;
+        else if (this.ended) return;
+        else await new Promise<void>((resolve) => { this.wake = resolve; });
+      }
+    } finally {
+      this.wake = undefined;
+      cancel();
+    }
+  }
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function voiceInfo(value: unknown): value is VoiceInfo {
+  return record(value) && typeof value.id === 'string' && typeof value.name === 'string'
+    && typeof value.lang === 'string' && (value.description === undefined || typeof value.description === 'string');
+}
+
+function wordTiming(value: unknown): value is WordTiming {
+  return record(value) && typeof value.from === 'number' && typeof value.to === 'number'
+    && typeof value.start === 'number' && typeof value.end === 'number';
+}
+
+function sampleRate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function asError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
+export abstract class ReadAloudHost {
+  private session?: Session;
+  private stopping?: Promise<void>;
+
+  constructor(private readonly opts: HostOptions, private readonly engineId?: string) {}
+
+  protected abstract connect(events: TransportEvents): Transport;
+
+  get running(): boolean {
+    return this.session?.started === true;
+  }
+
+  start(): Promise<Ready> {
+    if (this.stopping) return this.stopping.then(() => this.start());
+    if (this.session) return this.session.ready.promise;
+    const session: Session = {
+      ready: deferred<Ready>(), exited: deferred<void>(), started: false,
+      loadTail: Promise.resolve(), requests: new Map(),
+    };
+    this.session = session;
+    session.timer = setTimeout(() => {
+      this.fail(session, new Error('Timed out waiting for read aloud helper to become ready'), true);
+    }, this.opts.startTimeoutMs ?? 20_000);
+
+    try {
+      const transport = this.connect({
+        message: (header, samples) => {
+          if (this.session !== session) return;
+          try {
+            this.receive(session, header, samples);
+          } catch (err) {
+            this.fail(session, asError(err), true);
+          }
+        },
+        exit: (error) => {
+          session.exited.resolve();
+          this.fail(session, error, false);
+        },
+        broken: (error) => this.fail(session, error, true),
+      });
+      session.transport = transport;
+      if (this.session !== session) transport.kill();
+    } catch (err) {
+      this.fail(session, asError(err), true);
+    }
+    return session.ready.promise;
+  }
+
+  async load(modelDir: string, voice?: string): Promise<void> {
+    const session = this.session;
+    if (!session || this.stopping) throw new Error('Read aloud helper is stopped');
+    const loading = session.loadTail.then(async () => {
+      await session.ready.promise;
+      if (this.session !== session || this.stopping) throw new Error('Read aloud helper is stopped');
+      const reply = deferred<void>();
+      session.load = reply;
+      this.send(session, { t: 'load', modelDir, voice });
+      await reply.promise;
+    });
+    session.loadTail = loading.catch(() => {});
+    return loading;
+  }
+
+  synthesize(id: string, text: string, voice: string, context?: { before?: string; after?: string }): SynthHandle {
+    const session = this.session;
+    if (!session?.started || this.stopping) throw new Error('Read aloud helper is stopped');
+    if (session.requests.has(id)) throw new Error(`Synthesis is already active for id ${id}`);
+    const request = new Synthesis();
+    session.requests.set(id, request);
+    const cancel = () => {
+      if (request.cancel() && session.requests.get(id) === request) {
+        this.send(session, { t: 'cancel', id });
+      }
+    };
+    this.send(session, { t: 'synth', id, text, voice, context });
+    return { events: request.events(cancel), cancel };
+  }
+
+  stop(): Promise<void> {
+    if (this.stopping) return this.stopping;
+    const session = this.session;
+    if (!session) return Promise.resolve();
+    this.stopping = Promise.resolve().then(async () => {
+      clearTimeout(session.timer);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timeout = new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            this.fail(session, new Error('Read aloud helper stopped'), true);
+            resolve();
+          }, 2000);
+        });
+        this.send(session, { t: 'shutdown' });
+        await Promise.race([session.exited.promise, timeout]);
+      } finally {
+        clearTimeout(timer);
+        this.stopping = undefined;
+      }
+    });
+    return this.stopping;
+  }
+
+  private send(session: Session, header: Frame['header']): void {
+    try {
+      session.transport?.send(header);
+    } catch (err) {
+      this.fail(session, asError(err), true);
+    }
+  }
+
+  private fail(session: Session, error: Error, kill: boolean): void {
+    if (this.session !== session) return;
+    this.session = undefined;
+    clearTimeout(session.timer);
+    session.ready.reject(error);
+    session.load?.reject(error);
+    for (const request of session.requests.values()) request.finish(error);
+    session.requests.clear();
+    if (kill) session.transport?.kill();
+  }
+
+  private receive(session: Session, value: unknown, samples?: Float32Array): void {
+    if (!isHeader(value)) throw new Error('Invalid read aloud message');
+    const { t, id } = value;
+    if (t === 'log') {
+      if (typeof value.message !== 'string') throw new Error('Invalid read aloud log message');
+      this.opts.log?.(value.message);
+      return;
+    }
+    if (t === 'ready') {
+      if (session.started) throw new Error('Read aloud helper sent ready twice');
+      if (value.protocol !== PROTOCOL_VERSION) throw new Error('Incompatible read aloud helper protocol version');
+      if (typeof value.engine !== 'string' || (this.engineId !== undefined && value.engine !== this.engineId)) {
+        throw new Error('Unexpected read aloud helper engine');
+      }
+      if (!sampleRate(value.sampleRate) || !Array.isArray(value.voices) || !value.voices.every(voiceInfo)) {
+        throw new Error('Invalid read aloud ready message');
+      }
+      clearTimeout(session.timer);
+      session.started = true;
+      session.ready.resolve({ sampleRate: value.sampleRate, voices: value.voices });
+      return;
+    }
+    if (t === 'error') {
+      if (typeof value.message !== 'string' || (id !== undefined && typeof id !== 'string')) {
+        throw new Error('Invalid read aloud error message');
+      }
+      const error = new Error(value.message);
+      if (typeof id === 'string') {
+        session.requests.get(id)?.finish(error);
+        session.requests.delete(id);
+      } else if (session.load) {
+        session.load.reject(error);
+        session.load = undefined;
+      } else {
+        this.fail(session, error, true);
+      }
+      return;
+    }
+    if (!session.started) throw new Error('Read aloud helper sent a message before ready');
+    if (t === 'loaded') {
+      if (!session.load) throw new Error('Unexpected read aloud loaded message');
+      session.load.resolve();
+      session.load = undefined;
+      return;
+    }
+    if (typeof id !== 'string') throw new Error('Read aloud message requires a synthesis id');
+    const request = session.requests.get(id);
+    switch (t) {
+      case 'audio':
+        if (!(samples instanceof Float32Array) || !sampleRate(value.sampleRate)
+            || typeof value.seq !== 'number' || !Number.isSafeInteger(value.seq) || value.seq < 0) {
+          throw new Error('Invalid read aloud audio message');
+        }
+        request?.push({ type: 'audio', samples, sampleRate: value.sampleRate });
+        break;
+      case 'words':
+        if (!Array.isArray(value.words) || !value.words.every(wordTiming)) throw new Error('Invalid read aloud words message');
+        request?.push({ type: 'words', words: value.words });
+        break;
+      case 'done':
+        request?.finish();
+        session.requests.delete(id);
+        break;
+      default:
+        throw new Error(`Unknown read aloud message type: ${t}`);
+    }
+  }
+}

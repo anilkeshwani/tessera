@@ -15,6 +15,7 @@ import * as ops from './fsOps';
 import { registerGitIpc } from './git';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
+import { registerReadAloudIpc, testHelperHosts } from './readAloud/ipc';
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
 import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaults, TEST_SSH_HOSTS } from './remote/manager';
 import { serveRemoteVaultFile } from './remote/vaultProtocol';
@@ -125,6 +126,7 @@ function trackWrite<T>(sender: number, id: unknown, write: Promise<T>): Promise<
   return pendingWrites.track(sender, write, !!vaultOf(id).remote);
 }
 const watchers = new Map<string, () => void>();
+let readAloud: ReturnType<typeof registerReadAloudIpc> | null = null;
 /** Paths of the last full listing per vault folder, handed to the next watcher that starts on it and then dropped. */
 const recentListings = new Map<string, { at: number; paths: string[] }>();
 const LISTING_REUSE_MS = 10_000;
@@ -267,6 +269,8 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
     }
     if (params.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' });
     else if (params.selectionText) items.push({ role: 'copy' });
+    const speak = readAloud?.menuItems(win.webContents, !!params.selectionText) ?? [];
+    if (speak.length) items.push(...(items.length ? [{ type: 'separator' as const }] : []), ...speak);
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -720,6 +724,7 @@ app.on('before-quit', (e) => {
   for (const stop of watchers.values()) stop();
   watchers.clear();
   remotes?.closeAll();
+  void readAloud?.dispose();
 });
 
 app.on('quit', () => clearTimeout(quitTimer));
@@ -782,6 +787,14 @@ void app.whenReady().then(async () => {
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData, (id) => !!registry.get(id)?.remote); // sync: git HTTP channel and credentials, see electron/net.ts
+  readAloud = registerReadAloudIpc({
+    handle,
+    on: (channel, fn) => ipcMain.on(channel, (e, ...args) => {
+      if (trusted(e)) fn(e, ...args);
+    }),
+    userData,
+    hosts: testHelperHosts(process.env, app.isPackaged, process.execPath),
+  });
   registerGitIpc({
     handle,
     vaultPath: (id) => localRoot(id),

@@ -10,6 +10,11 @@ function subscribe<A extends unknown[]>(channel: string, cb: (...args: A) => voi
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
+const reportMenuTarget = (e: MouseEvent) => {
+  const el = e.target instanceof Element ? e.target : null;
+  ipcRenderer.send('read-aloud:menu-target', !!el?.closest('.cm-content, .md-rendered'));
+};
+
 const flushHandlers = new Set<() => Promise<void>>();
 // The main process asks every window to finish pending writes before it closes; the ack always goes back, even with no handler.
 ipcRenderer.on('tessera:flush', (_e, token: string) => {
@@ -119,6 +124,25 @@ const api: TesseraNative = {
     worktreePrune: (id) => invoke('git:worktree-prune', id),
     worktreeRepair: (id) => invoke('git:worktree-repair', id),
     onChange: (cb) => subscribe('tessera:git-change', cb),
+  },
+  readAloud: {
+    engines: () => invoke('read-aloud:engines'),
+    files: (id) => invoke('read-aloud:files', id),
+    download: (id) => invoke('read-aloud:download', id),
+    cancelDownload: (id) => invoke('read-aloud:cancel-download', id),
+    removeFiles: (id) => invoke('read-aloud:remove-files', id),
+    onProgress: (cb) => subscribe('tessera:read-aloud-progress', cb),
+    load: (id) => invoke('read-aloud:load', id),
+    unload: () => invoke('read-aloud:unload'),
+    synthesize: (rid, id, text, voice, context) => invoke('read-aloud:synthesize', rid, id, text, voice, context),
+    cancel: (rid) => ipcRenderer.send('read-aloud:cancel', rid),
+    onEvent: (cb) => subscribe('tessera:read-aloud-event', cb),
+    setContextMenu: (on) => {
+      // Tells the main process whether a context menu opens on note text, before it builds the menu.
+      if (on) window.addEventListener('contextmenu', reportMenuTarget, true);
+      else window.removeEventListener('contextmenu', reportMenuTarget, true);
+      ipcRenderer.send('read-aloud:context-menu', on);
+    },
   },
   remote: {
     hosts: () => invoke('remote:hosts'),

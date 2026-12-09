@@ -150,6 +150,8 @@ export interface TesseraNative {
   // --- end sync ---
   /** The system git binary, run by the main process; see electron/git.ts. */
   git?: NativeGit;
+  /** Read aloud: model downloads and engines that run in the main process or a helper; see docs/READ_ALOUD.md. */
+  readAloud?: NativeReadAloud;
   /** Remote vaults over SSH; see docs/REMOTE_VAULTS.md and electron/remote/manager.ts. */
   remote?: {
     /** `Host` aliases from `~/.ssh/config`; empty when the file is missing or unreadable. */
@@ -174,6 +176,50 @@ export interface TesseraNative {
     /** Status changes of the remote vaults this window uses. Returns an unsubscribe function. */
     onStatus(cb: (vaultId: string, status: RemoteVaultStatus) => void): () => void;
   };
+}
+
+export interface NativeReadAloudFiles {
+  engineId: string;
+  files: { name: string; bytes: number; present: boolean; partialBytes: number }[];
+  complete: boolean;
+  totalBytes: number;
+  presentBytes: number;
+}
+
+export interface NativeReadAloudProgress {
+  engineId: string;
+  file: string;
+  received: number;
+  total: number;
+  overallReceived: number;
+  overallTotal: number;
+}
+
+/** Audio and timings of one synthesis request, or its end. Samples are mono Float32. */
+export type NativeReadAloudEvent =
+  | { type: 'audio'; samples: Float32Array; sampleRate: number }
+  | { type: 'words'; words: { from: number; to: number; start: number; end: number }[] }
+  | { type: 'done' }
+  | { type: 'error'; message: string };
+
+export interface NativeReadAloud {
+  /** Ids of the catalog engines this app can run in the main process or a helper. */
+  engines(): Promise<string[]>;
+  files(engineId: string): Promise<NativeReadAloudFiles>;
+  /** Downloads the engine's declared files; the main process takes no URL from the renderer. */
+  download(engineId: string): Promise<void>;
+  cancelDownload(engineId: string): Promise<void>;
+  removeFiles(engineId: string): Promise<void>;
+  onProgress(cb: (p: NativeReadAloudProgress) => void): () => void;
+  /** Starts the engine, stopping any other one first. */
+  load(engineId: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[] }>;
+  unload(): Promise<void>;
+  /** Starts a request; its events arrive through `onEvent` under `requestId`. */
+  synthesize(requestId: string, engineId: string, text: string, voice: string, context?: { before?: string; after?: string }): Promise<void>;
+  cancel(requestId: string): void;
+  onEvent(cb: (requestId: string, ev: NativeReadAloudEvent) => void): () => void;
+  /** Adds "Read aloud" entries to the native context menu of note text in this window. */
+  setContextMenu(on: boolean): void;
 }
 
 export interface NativeSyncRequest {
