@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { ld, NEUTRALS, PALETTES, schemeColor, skinOf, type Skin } from '../presets';
 import type { DiagramSession } from '../session';
@@ -18,6 +18,17 @@ export function Inspector(props: { app: App; session: DiagramSession; onClose: (
   const style = () => sel().style;
   const apply = (patch: Patch) => void s.engine.call('setStyles', patch);
   const action = (name: string) => void s.engine.call('action', name);
+  const [page, setPage] = createSignal({ grid: false, pageView: false });
+  const readPage = () =>
+    void s.engine
+      .call('actionState', ['grid', 'pageView'])
+      .then((st) => setPage({ grid: !!st.grid?.selected, pageView: !!st.pageView?.selected }))
+      .catch(() => {});
+  createEffect(() => {
+    if (sel().count === 0) readPage();
+  });
+  const toggle = (name: 'grid' | 'pageView') =>
+    void s.engine.call('action', name).then(readPage, () => {});
   const hasVertices = () => sel().vertices > 0;
   const hasEdges = () => sel().edges > 0;
   const title = () => {
@@ -61,8 +72,8 @@ export function Inspector(props: { app: App; session: DiagramSession; onClose: (
           </Group>
           <Group label="Page">
             <div class="dg-row">
-              <ToggleChip icon="grid" label="Grid" pressed={false} onClick={() => action('grid')} />
-              <ToggleChip icon="ruler" label="Page view" pressed={false} onClick={() => action('pageView')} />
+              <ToggleChip icon="grid" label="Grid" pressed={page().grid} onClick={() => toggle('grid')} />
+              <ToggleChip icon="ruler" label="Page view" pressed={page().pageView} onClick={() => toggle('pageView')} />
             </div>
           </Group>
         </Show>
@@ -240,20 +251,26 @@ function Swatches(props: { skin: Skin; value: string | undefined; onPick: (c: st
 }
 
 /** A small drawing of two shapes and a connector in a preset's colors, both schemes through CSS. */
+/** A three-shape miniature of a preset: a labeled shape, a connector and two more shapes. */
 function PresetSample(props: { vertex: Record<string, string>; edge: Record<string, string> }) {
   const dark = () => document.body.classList.contains('theme-dark') || document.documentElement.classList.contains('theme-dark');
   const c = (v: string | undefined, fallback: string) => (v && v !== 'none' ? schemeColor(v, dark()) ?? fallback : fallback);
   const fill = () => c(props.vertex.fillColor, 'transparent');
   const stroke = () => (props.vertex.strokeColor === 'none' ? fill() : c(props.vertex.strokeColor, 'currentColor'));
-  const r = () => (props.vertex.rounded === '1' ? Math.min(5, Number(props.vertex.arcSize ?? 10) / 4) : 0);
+  const r = () => (props.vertex.rounded === '1' ? Math.min(6, Number(props.vertex.arcSize ?? 10) / 3) : 0);
   const line = () => c(props.edge.strokeColor, 'currentColor');
+  const dash = () => (props.vertex.dashed === '1' ? '3 2' : undefined);
+  const box = (x: number, y: number, w: number, h: number) => (
+    <rect x={x} y={y} width={w} height={h} rx={r()} fill={fill()} stroke={stroke()} stroke-width="1.25" stroke-dasharray={dash()} />
+  );
   return (
-    <svg class="dg-preset-sample" viewBox="0 0 56 32" width="56" height="32" aria-hidden="true">
-      <path d="M21 16h11" stroke={line()} stroke-width="1.5" fill="none" stroke-dasharray={props.edge.sketch ? '0' : undefined} />
-      <path d="M31 12.5 36 16l-5 3.5Z" fill={line()} />
-      <rect x="2.75" y="7.75" width="18.5" height="16.5" rx={r()} fill={fill()} stroke={stroke()} stroke-width="1.5" />
-      <rect x="36.75" y="7.75" width="17" height="16.5" rx={r()} fill={fill()} stroke={stroke()} stroke-width="1.5" />
-      <text x="12" y="19.5" text-anchor="middle" font-size="8" font-weight={props.vertex.fontStyle === '1' ? '700' : '500'} fill={c(props.vertex.fontColor, 'currentColor')} style={{ 'font-family': props.vertex.fontFamily }}>
+    <svg class="dg-preset-sample" viewBox="0 0 96 48" width="96" height="48" aria-hidden="true">
+      <path d="M42 15h14M70 25v4" stroke={line()} stroke-width="1.25" fill="none" />
+      <path d="M55 12 60 15l-5 3Z M67 28l3 5 3-5Z" fill={line()} />
+      {box(4.5, 4.5, 37, 21)}
+      {box(60.5, 6.5, 30, 17)}
+      {box(55.5, 33.5, 30, 11)}
+      <text x="23" y="18.5" text-anchor="middle" font-size="9.5" font-weight={props.vertex.fontStyle === '1' ? '700' : '500'} fill={c(props.vertex.fontColor, 'currentColor')} style={{ 'font-family': props.vertex.fontFamily }}>
         Aa
       </text>
     </svg>

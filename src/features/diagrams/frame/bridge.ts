@@ -14,7 +14,7 @@ import { sanitizeLabelHtml, safeLink } from './sanitize';
 declare const EditorUi: any, Editor: any, Graph: any, mxUtils: any, mxEvent: any, mxConstants: any, mxCodec: any, mxGraphModel: any,
   mxCell: any, mxGeometry: any, mxRectangle: any, mxPoint: any, mxOutline: any, mxResources: any, mxEventObject: any, mxClient: any,
   Sidebar: any, SelectPage: any, mxStencilRegistry: any, mxGraphHandler: any, mxCellRenderer: any, mxSvgCanvas2D: any, HoverIcons: any,
-  mxCellHighlight: any, mxCellOverlay: any, mxImage: any;
+  mxCellHighlight: any, mxCellOverlay: any, mxImage: any, mxVertexHandler: any, mxEdgeHandler: any;
 
 const g = window as any;
 let port: MessagePort | null = null;
@@ -264,6 +264,29 @@ function onKeyDown(e: KeyboardEvent): void {
 
 // ---------------------------------------------------------------- theme
 
+/**
+ * The engine bakes its cyan into the handle images once at startup, so the selection would ignore
+ * the skin. These images are rebuilt in the accent, ringed in the page color.
+ */
+function tintHandles(accent: string, ring: string): void {
+  if (typeof HoverIcons === 'undefined' || typeof Graph?.createSvgImage !== 'function') return;
+  const esc = (c: string) => c.replace(/[^#\w(),.% -]/g, '');
+  const a = esc(accent);
+  const r = esc(ring);
+  const img = (size: number, body: string) => Graph.createSvgImage(size, size, body);
+  const H = HoverIcons.prototype;
+  H.mainHandle = img(18, `<circle cx="9" cy="9" r="4.5" stroke="${r}" stroke-width="1.5" fill="${a}"/>`);
+  H.endMainHandle = img(18, `<circle cx="9" cy="9" r="5.5" stroke="${r}" stroke-width="1.5" fill="${a}"/>`);
+  H.terminalHandle = img(22, `<circle cx="11" cy="11" r="6" stroke="${r}" stroke-width="1.5" fill="${a}"/><circle cx="11" cy="11" r="2.5" fill="${r}"/>`);
+  H.endTerminalHandle = img(22, `<circle cx="11" cy="11" r="7" stroke="${r}" stroke-width="1.5" fill="${a}"/><circle cx="11" cy="11" r="2.5" fill="${r}"/>`);
+  mxVertexHandler.prototype.handleImage = H.mainHandle;
+  mxEdgeHandler.prototype.handleImage = H.mainHandle;
+  mxEdgeHandler.prototype.endHandleImage = H.endMainHandle;
+  mxEdgeHandler.prototype.terminalHandleImage = H.terminalHandle;
+  mxEdgeHandler.prototype.endTerminalHandleImage = H.endTerminalHandle;
+  if (typeof mxOutline !== 'undefined') mxOutline.prototype.sizerImage = H.mainHandle;
+}
+
 function applyTheme(t: FrameTheme): void {
   const root = document.documentElement.style;
   const set = (k: string, v: string) => root.setProperty(k, v);
@@ -296,6 +319,7 @@ function applyTheme(t: FrameTheme): void {
   mxConstants.OUTLINE_HANDLE_STROKECOLOR = t.accent;
   if (mxConstants.VERTEX_SELECTION_STROKEWIDTH !== undefined) mxConstants.VERTEX_SELECTION_STROKEWIDTH = 1.5;
   if (typeof HoverIcons !== 'undefined') HoverIcons.prototype.arrowFill = t.accent;
+  tintHandles(t.accent, t.page);
   const dark = !!t.dark;
   if (typeof ui.setDarkMode === 'function' && Editor.isDarkMode() !== dark) ui.setDarkMode(dark);
   // The engine reads a plain color as the light-scheme value and inverts it for dark. The theme
@@ -637,6 +661,11 @@ function preview(entries: LibraryEntry[], size: number, dark = false): string[] 
       // Shapes without colors of their own use these variables, which an image cannot inherit.
       const root = document.documentElement.style;
       for (const v of ['--ge-dark-color', '--ge-light-color']) if (root.getPropertyValue(v)) svg.style.setProperty(v, root.getPropertyValue(v));
+      if (dark && root.getPropertyValue('--dg-text')) svg.style.setProperty('--ge-light-color', root.getPropertyValue('--dg-text'));
+      // Shapes shrink about threefold here; outlines keep one screen pixel so they stay visible.
+      const keep = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+      keep.textContent = '*{vector-effect:non-scaling-stroke}';
+      svg.insertBefore(keep, svg.firstChild);
       const w = parseFloat(svg.getAttribute('width') ?? '') || 1;
       const h = parseFloat(svg.getAttribute('height') ?? '') || 1;
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`);

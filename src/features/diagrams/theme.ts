@@ -33,7 +33,7 @@ export function readFrameTheme(near: Element): FrameTheme {
     dark,
     canvas: color('var(--dg-canvas, var(--bg-secondary))'),
     page: color('var(--dg-page, var(--bg-primary))'),
-    grid: color(`color-mix(in srgb, var(--text-muted) ${dark ? 10 : 14}%, transparent)`),
+    grid: color(`color-mix(in srgb, var(--text-muted) ${dark ? 7 : 12}%, transparent)`),
     accent: color('var(--accent)'),
     accentSoft: color('color-mix(in srgb, var(--accent) 14%, transparent)'),
     text: color('var(--text-normal)'),

@@ -42,7 +42,12 @@ for (const scheme of ['light', 'dark'] as const) {
     test(`diagram shots: ${name} (${scheme})`, async ({ app: page }) => {
       test.setTimeout(180_000);
       mkdirSync(OUT, { recursive: true });
-      const shot = (what: string) => page.screenshot({ path: join(OUT, `${name}-${scheme}-${what}.png`) });
+      const shot = async (what: string) => {
+        // A pointer left on the rail would keep its tooltip in every later picture.
+        await page.mouse.move(700, 880);
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: join(OUT, `${name}-${scheme}-${what}.png`) });
+      };
       await boot(page, scheme as Scheme);
       await pickTheme(page, theme ? (`builtin:${theme}` as const) : '');
       const demo = demoVaultFiles(new Date('2026-12-01T10:00:00Z'));

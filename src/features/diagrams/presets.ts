@@ -149,7 +149,7 @@ interface Look {
 const LOOKS: Record<Skin, Look> = {
   mosaic: { radius: 10, stroke: 1.5, edge: 1.5, size: 13, head: { endArrow: 'block', endFill: '1', endSize: '6' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '1', arcSize: '16' }, default: 'tile' },
   editorial: { radius: 3, stroke: 1, edge: 1, size: 14, head: { endArrow: 'open', endFill: '0', endSize: '8' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '0' }, default: 'print' },
-  instrument: { radius: 0, stroke: 1.25, edge: 1.25, size: 12, head: { endArrow: 'classicThin', endFill: '1', endSize: '7' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '0' }, default: 'blueprint' },
+  instrument: { radius: 0, stroke: 1.5, edge: 1.5, size: 12, head: { endArrow: 'classicThin', endFill: '1', endSize: '7' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '0' }, default: 'blueprint' },
   vanilla: { radius: 8, stroke: 1.5, edge: 1.5, size: 13, head: { endArrow: 'block', endFill: '1', endSize: '6' }, route: { edgeStyle: 'orthogonalEdgeStyle', rounded: '1', arcSize: '16' }, default: 'tile' },
 };
 

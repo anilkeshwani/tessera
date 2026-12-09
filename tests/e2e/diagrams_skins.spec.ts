@@ -68,3 +68,30 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test('a file opened in dark mode is shown in dark colors and never rewritten', async ({ app: page }) => {
+  test.setTimeout(90_000);
+  await boot(page, 'dark');
+  await pickTheme(page, 'builtin:mosaic');
+  // One shape with the engine's default colors, one with explicit colors from another editor.
+  const foreign = `<mxfile host="drawio"><diagram id="f" name="Page-1"><mxGraphModel dx="800" dy="600" grid="1" gridSize="10" page="1" pageWidth="827" pageHeight="1169"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="plain" value="Default" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell><mxCell id="green" value="Green" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="220" y="40" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
+  await page.evaluate((x) => window.__tessera!.vault.create('Foreign.drawio', x), foreign);
+  await closeOverlays(page);
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Foreign.drawio'));
+  await expect(page.locator('.dg-rail')).toBeVisible({ timeout: 30_000 });
+  const frame = page.locator('.dg-stage iframe').contentFrame();
+  await expect(frame.locator('.geDiagramContainer svg')).toBeVisible({ timeout: 30_000 });
+  // The default shape takes the theme's dark shape color through the engine's CSS variables.
+  const fill = await frame.locator('.geDiagramContainer svg rect').evaluateAll((els) => {
+    const r = els.find((el) => /fill:[^;]*--ge-dark-color/.test(el.getAttribute('style') ?? ''));
+    return r ? getComputedStyle(r).fill : '';
+  });
+  expect(fill).toMatch(/^rgb/);
+  expect(luminance(fill), `default fill ${fill}`).toBeLessThan(110);
+  // Switching skins and waiting past the save delay leaves the file as it was.
+  await pickTheme(page, 'builtin:editorial');
+  await closeOverlays(page);
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate(() => window.__tessera!.vault.read('Foreign.drawio'))).toBe(foreign);
+  expect(await page.locator('.dg-stage').evaluate((el) => (el as HTMLElement & { dgSession: { dirty(): boolean } }).dgSession.dirty())).toBe(false);
+});

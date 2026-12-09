@@ -363,15 +363,15 @@ function EmptyState(props: { app: App; onShape: () => void; onLibrary: () => voi
     <div class="dg-empty" role="note" aria-label="Getting started">
       <p class="dg-empty-title">Start your diagram</p>
       <div class="dg-empty-steps">
-        <button type="button" class="dg-empty-step" onClick={() => props.onShape()}>
+        <button type="button" class="dg-empty-step is-primary" onClick={() => props.onShape()}>
           <span class="dg-empty-glyph"><DgIcon name="rect" size={22} /></span>
           <span class="dg-empty-name">Add a shape</span>
           <span class="dg-empty-how">Press <kbd>{key('diagrams:insert-rectangle') || 'R'}</kbd> for a box, <kbd>{key('diagrams:insert-ellipse') || 'O'}</kbd> for a circle or <kbd>{key('diagrams:insert-text') || 'T'}</kbd> for text</span>
         </button>
         <div class="dg-empty-step" aria-disabled="true">
           <span class="dg-empty-glyph"><DgIcon name="hover" size={22} /></span>
-          <span class="dg-empty-name">Grow it</span>
-          <span class="dg-empty-how">Hover a shape and click one of its arrows to add a connected copy</span>
+          <span class="dg-empty-name">Then grow it</span>
+          <span class="dg-empty-how">Hover the shape and click one of its arrows to add a connected copy</span>
         </div>
         <button type="button" class="dg-empty-step" onClick={() => props.onLibrary()}>
           <span class="dg-empty-glyph"><DgIcon name="library" size={22} /></span>
