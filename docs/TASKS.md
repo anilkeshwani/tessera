@@ -59,7 +59,7 @@ In live preview each field shows as a small chip until the cursor enters the lin
 
 ## Repeating tasks
 
-Completing a repeating task, from any place, stamps the done date on the completed line and writes the next occurrence on a new line above it (Settings, Tasks, Next task goes). The new line has an open status, its dates moved by the same step, a new created date when the old line had one, and no block id. One undo in the editor removes both changes.
+Completing a repeating task from the pane, a `tasks` block, a notification, the editor, reading view or a rendered callout stamps the done date on the completed line and writes the next occurrence on a new line above it (Settings, Tasks, Next task goes). The new line has an open status, its dates moved by the same step, a new created date when the old line had one, and no block id. One undo in the editor removes both changes.
 
 Rule grammar:
 
@@ -153,7 +153,7 @@ The choices above come from reading how people use the Obsidian Tasks plugin, re
 
 - Plain text as the store. Users keep tasks in notes because they want them portable. Tessera reads the two field forms that already exist instead of a new syntax, and adds only the reminder field, which no common form covers with a time.
 - Reminders without servers. The long forum thread on reminders in Obsidian asks above all for local notifications and no account. Reminder plugins fire only while the app runs, and the better ones list what was missed at the next launch. Tessera does the same and says so in the settings instead of implying background delivery.
-- Repeats from every path. A common complaint about plugin setups is that toggling a repeating task from a query or from reading view does not create the next one. Tessera routes every toggle through one completion function, and reading view and rendered callouts toggle through the editor.
+- Repeats from every path. A common complaint about plugin setups is that toggling a repeating task from a query or from reading view does not create the next one. In Tessera those places all go through one completion function; table cells and embedded notes are the exceptions listed under Limits.
 - Fixed versus completion-based repeats. Todoist separates `every` from `every!` and documents that rescheduling a recurring task can skip occurrences. Tessera's `when done` suffix gives the completion-based form, and Skip past dates answers the "only future dates" request for late tasks.
 - Completed repeats pile up. Users install archiver plugins to move old instances away. Tessera writes the next occurrence above by default so the open task stays at the top of the list, and the views hide closed tasks unless asked.
 - Startup cost. The Tasks plugin's first scan is a known cost in large vaults. Reusing the metadata cache keeps the index build in tens of milliseconds at 10,000 notes.
@@ -168,3 +168,5 @@ Sources read: the Obsidian Tasks documentation (publish.obsidian.md/tasks, inclu
 - Tasks toggled inside an embedded note write the plain status change.
 - A reminder on a task in a note that is not indexed yet when it comes due fires if the index catches up within 10 minutes; later than that, it is skipped.
 - Notification buttons appear only in the macOS desktop app. Elsewhere, clicking the notification opens the task.
+- Reading view shows fields as plain text; chips appear only in live preview.
+- Add the done date is on by default, so checking any checklist item, task or not, writes today's date. Turn it off in Settings, Tasks for plain checklists.

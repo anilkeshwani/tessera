@@ -66,7 +66,13 @@ export function check(entries: readonly ReminderEntry[], rec: ReminderRecord, no
     // Fresh reminders are looked at again, so one indexed a moment late (a synced note, a slow
     // first index) still fires; the fired list keeps each from showing twice.
     const from = Math.min(rec.lastCheck, now - FRESH_MS);
-    for (const e of entries) if (e.at > from && e.at <= now && !seen.has(e.key)) take(e);
+    // In the look-back part, a task whose text changed after its reminder fired is the same reminder.
+    const shown = new Set(rec.fired.map((k) => k.slice(0, k.indexOf('\u0000')) + '\u0000' + k.slice(k.lastIndexOf('\u0000') + 1)));
+    for (const e of entries) {
+      if (e.at <= from || e.at > now || seen.has(e.key)) continue;
+      if (e.at <= rec.lastCheck && shown.has(`${e.path}\u0000${e.at}`)) continue;
+      take(e);
+    }
   }
   // A snooze the user asked for is never dropped, whatever happened to the clock or the record.
   for (const e of rec.snoozed) if (e.at <= now && !seen.has(e.key)) take(e);

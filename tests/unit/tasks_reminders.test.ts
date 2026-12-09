@@ -261,3 +261,17 @@ describe('parseRecord', () => {
     expect(parseRecord(JSON.stringify(r))).toEqual(r);
   });
 });
+
+describe('check: edits after a reminder fired', () => {
+  it('does not fire again when the task text changes within the look-back window', async () => {
+    const { reminderKey } = await import('@/features/panes/tasks/reminders/schedule');
+    const at = NOW - 3 * MIN;
+    const first = { key: reminderKey('Note.md', 'Call the plumber', at), at, path: 'Note.md', line: 2, text: 'Call the plumber' };
+    const r1 = check([first], { lastCheck: at - MIN, fired: [], missed: [], snoozed: [] }, at + 1000);
+    expect(r1.fire).toHaveLength(1);
+    const edited = { ...first, key: reminderKey('Note.md', 'Call the plumber about the leak', at), text: 'Call the plumber about the leak' };
+    const r2 = check([edited], r1.record, NOW);
+    expect(r2.fire).toEqual([]);
+    expect(r2.missed).toEqual([]);
+  });
+});

@@ -96,4 +96,27 @@ test.describe('tasks pane', () => {
     await block.locator('.tk-row', { hasText: 'Buy milk' }).locator('.tk-check').click();
     await expect.poll(() => text(page, 'Tasks/Errands.md')).toContain(`- [x] Buy milk [due:: ${TODAY}] [completion:: ${TODAY}]`);
   });
+
+  test('chips open the date picker and the checkbox menu opens statuses', async ({ app: page }) => {
+    await openPane(page);
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Tasks/Errands.md', { state: { mode: 'live' } }));
+    const chip = page.locator('.cm-line', { hasText: 'Pay rent' }).locator('.tk-chip[data-kind=due]');
+    await chip.click();
+    await expect(page.locator('.tk-date-pop')).toBeVisible();
+    await page.locator('.tk-date-pop .tk-phrase').fill('tomorrow');
+    await page.locator('.tk-date-pop .tk-phrase').press('Enter');
+    await expect.poll(() => text(page, 'Tasks/Errands.md')).toContain(`- [ ] Pay rent \u{1F4C5} ${key(1)}`);
+    await page.locator('.cm-line', { hasText: 'Call home' }).locator('.lp-task-checkbox, input[type=checkbox]').first().click({ button: 'right' });
+    await expect(page.locator('.tk-status-pop')).toBeVisible();
+    await page.locator('.tk-status-pop .tk-status-item', { hasText: 'In progress' }).click();
+    await expect.poll(() => text(page, 'Tasks/Errands.md')).toContain('- [/] Call home');
+  });
+
+  test('a note opened in reading view completes a repeating task', async ({ app: page }) => {
+    await boot(page);
+    await seed(page, FILES);
+    await page.evaluate(() => window.__tessera!.workspace.openFile('Tasks/Errands.md', { state: { mode: 'reading' } }));
+    await page.locator('.md-reading .task-list-item', { hasText: 'Water plants' }).first().locator('input').click();
+    await expect.poll(() => text(page, 'Tasks/Errands.md')).toContain(`- [ ] Water plants \u{1F501} every week \u{1F4C5} ${key(7)}\n- [x] Water plants \u{1F501} every week \u{1F4C5} ${TODAY} \u2705 ${TODAY}`);
+  });
 });

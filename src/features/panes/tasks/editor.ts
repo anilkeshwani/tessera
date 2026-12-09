@@ -64,8 +64,9 @@ class ChipWidget extends WidgetType {
     if (this.label) el.append(this.label);
     return el;
   }
-  ignoreEvent(e: Event): boolean {
-    return e.type === 'mousedown' || e.type === 'click';
+  // The editor's mousedown handler below opens the picker, so events must reach it.
+  ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -403,18 +404,25 @@ function chipEvents(app: App): Extension {
       view.focus();
       return true;
     },
-    contextmenu(e, view) {
-      const box = (e.target as HTMLElement).closest?.('.lp-task-checkbox');
-      if (!box) return false;
+  });
+}
+
+/** The core checkbox widget keeps events from editor handlers, so the status menu listens on the DOM. */
+function checkboxMenu(app: App): Extension {
+  return ViewPlugin.define((view) => {
+    const onMenu = (e: MouseEvent) => {
+      const box = (e.target as HTMLElement).closest?.<HTMLElement>('.lp-task-checkbox');
+      if (!box || !view.contentDOM.contains(box)) return;
       e.preventDefault();
-      const line = view.state.doc.lineAt(view.posAtDOM(box));
-      editStatusAt(app, view, line.number, box as HTMLElement);
-      return true;
-    },
+      e.stopPropagation();
+      editStatusAt(app, view, view.state.doc.lineAt(view.posAtDOM(box)).number, box);
+    };
+    view.contentDOM.addEventListener('contextmenu', onMenu, true);
+    return { destroy: () => view.contentDOM.removeEventListener('contextmenu', onMenu, true) };
   });
 }
 
 export function tasksEditorExtension(app: App): Extension {
   const settings = () => taskSettings(app);
-  return [chipsPlugin(() => settings().chips), completionFilter(app), suggestExtension(app, settings), chipEvents(app)];
+  return [chipsPlugin(() => settings().chips), completionFilter(app), suggestExtension(app, settings), chipEvents(app), checkboxMenu(app)];
 }
