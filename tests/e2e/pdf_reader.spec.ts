@@ -242,3 +242,36 @@ test('keeps PDF text searchable after a reload without opening the PDF', async (
   await page.waitForFunction(() => !!window.__tessera?.search);
   await expect.poll(hits, { timeout: 15_000 }).toContain(PDF_PATH);
 });
+
+test('hostile text highlighted in a PDF renders inert in the sidecar and the extracted note', async ({ app: page }) => {
+  const requests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('evil.example')) requests.push(r.url());
+  });
+  await boot(page, 'light');
+  // Short enough to stay on one line of the generated page, so one selection covers it.
+  const hostile = '![[Glass basin field journal]] <img src=https://evil.example/b.png>';
+  const second = '[x](https://evil.example/l) #tag $x$ %%c%%';
+  await writePdf(page, 'Fieldwork/Hostile.pdf', { pages: 1, pageText: () => ['Intro line.', hostile, second] });
+  await page.evaluate(() => window.__tessera!.workspace.openFile('Fieldwork/Hostile.pdf'));
+  await waitForPages(page);
+  await highlight(page, 1, hostile);
+  await highlight(page, 1, second);
+  await expect.poll(() => page.evaluate(() => window.__tessera!.vault.exists('Fieldwork/Hostile.annotations.md'))).toBe(true);
+  await page.evaluate(() => window.__tessera!.commands.execute('pdf:extract-highlights'));
+  const note = 'Fieldwork/Hostile highlights.md';
+  await expect.poll(() => page.evaluate((p) => window.__tessera!.vault.exists(p), note), { timeout: 5000 }).toBe(true);
+  for (const path of [note, 'Fieldwork/Hostile.annotations.md']) {
+    await page.evaluate((p) => window.__tessera!.workspace.openFile(p, { state: { mode: 'reading' } }), path);
+    const view = page.locator('.md-reading').last();
+    await expect(view).toContainText('![[Glass basin field journal]]');
+    await expect(view).toContainText('[x](https://evil.example/l) #tag $x$ %%c%%');
+    await expect(view.locator('img')).toHaveCount(0);
+    await expect(view.locator('.internal-embed, .md-embed')).toHaveCount(0);
+    // The only links are the ones Tessera wrote to the PDF (back links and the sidecar's target property), besides heading anchors.
+    const hrefs = await view.locator('a').evaluateAll((as) => as.map((a) => `${a.getAttribute('data-href') ?? a.getAttribute('href') ?? ''} ${a.textContent}`));
+    expect(hrefs.filter((h) => !/Hostile\.pdf/.test(h) && !/^#page-\d+ /.test(h))).toEqual([]);
+  }
+  await page.waitForTimeout(500);
+  expect(requests).toEqual([]);
+});
