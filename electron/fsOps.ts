@@ -472,6 +472,7 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
   if (resolveInside(root, rel) === path.resolve(root)) throw new Error('EISDIR: vault root');
   // A symlinked note keeps its link: the write goes to the real file, which must be inside the vault.
   const abs = await resolveReal(root, rel);
+  await refuseLinkIntoLock(root, rel, abs);
   const ifMatch = opts.ifMatch ?? null;
   const absent = !!ifMatch && 'absent' in ifMatch;
   const cur = await statOrNull(abs);
@@ -629,8 +630,30 @@ async function syncFolder(dir: string): Promise<void> {
   }
 }
 
+/**
+ * Refuses a write that a symlink sends into a locked folder (one holding `.tessera-lock`). The
+ * renderer guards locks by vault path and cannot see where a symlinked folder leads, so a path that
+ * looks outside every lock could otherwise put plaintext inside one. `real` is the resolved target.
+ */
+export async function refuseLinkIntoLock(root: string, rel: string, real: string): Promise<void> {
+  const realRoot = await fs.promises.realpath(root);
+  if (real === path.join(realRoot, rel)) return;
+  for (let d = path.dirname(real); d === realRoot || d.startsWith(realRoot + path.sep); d = path.dirname(d)) {
+    if (await fs.promises.lstat(path.join(d, '.tessera-lock')).then(() => true, () => false)) {
+      // The locked folder on the requested path itself (in any spelling) is the renderer's to guard.
+      const fold = (p: string) => p.split(path.sep).join('/').normalize('NFC').toLowerCase();
+      const lockRel = fold(path.relative(realRoot, d));
+      if (!lockRel || fold(rel).startsWith(`${lockRel}/`)) return;
+      throw new Error(`EACCES: ${rel} leads through a symlink into a locked folder`);
+    }
+    if (d === realRoot) break;
+  }
+}
+
 export async function mkdir(root: string, rel: string): Promise<void> {
-  await fs.promises.mkdir(await resolveReal(root, rel), { recursive: true });
+  const abs = await resolveReal(root, rel);
+  await refuseLinkIntoLock(root, rel, abs);
+  await fs.promises.mkdir(abs, { recursive: true });
 }
 
 /**
@@ -645,6 +668,7 @@ export async function rename(root: string, from: string, to: string): Promise<vo
   if (resolveInside(root, from) === path.resolve(root) || resolveInside(root, to) === path.resolve(root)) throw new Error('EINVAL: cannot move the vault root');
   const a = await resolveReal(root, from, 'entry');
   const b = await resolveReal(root, to, 'entry');
+  await refuseLinkIntoLock(root, to, b);
   if (b.startsWith(a + path.sep)) throw new Error(`EINVAL: cannot move ${from} into itself`);
   const source = await fs.promises.lstat(a);
   const target = await fs.promises.lstat(b).catch(() => null);
