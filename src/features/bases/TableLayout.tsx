@@ -1,5 +1,5 @@
 import { DateText } from '@/editor/properties/DateField';
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { batch, createEffect, createMemo, createRenderEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { hideTooltip, Icon, showTooltip } from '@/ui/primitives';
 import { deletePaths } from '@/features/core/fileActions';
 import { CellValue, Chip, FileNameCell } from './cell';
@@ -12,6 +12,7 @@ import { calcShortLabel, calcsFor, columnWidths, editTessera, rowHeightOf, sameP
 import type { CellChange } from './editHistory';
 import { openRow, rowHotkeys, rowOpenTarget } from './rowOpen';
 import { createGroupDrag } from './GroupDrag';
+import { createFocusWithin, keyedList } from './keyed';
 
 const GUTTER = 34;
 const HEAD_H = 34;
@@ -34,7 +35,14 @@ function defaultWidth(info: ColumnInfo): number {
 }
 
 type Item = { kind: 'group'; group: ResultGroup; collapsed: boolean } | { kind: 'row'; row: ResultRow; group?: ResultGroup };
+type RowItem = Extract<Item, { kind: 'row' }>;
+type GroupItem = Extract<Item, { kind: 'group' }>;
 type CellPos = { path: string; col: string };
+
+const sameRange = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start === b.start && a.end === b.end;
+const itemKey = (it: Item) => it.kind === 'row' ? `row:${it.row.path}` : `group:${it.group.key === null ? 'none' : `value:${it.group.label}`}`;
+// A type change swaps the cell's renderer, so it gets a new cell.
+const colKey = (info: ColumnInfo) => `${info.type}:${info.col.id}`;
 
 /**
  * Spreadsheet-style table. One scroller holds a sticky header, a sticky first column and a body
@@ -149,23 +157,17 @@ export function TableLayout(props: LayoutProps) {
     let end = lo;
     while (end < n && o[end] < y1) end++;
     return { start: Math.max(0, lo - 6), end: Math.min(n, end + 6) };
+  }, undefined, { equals: sameRange });
+  // Rows are keyed by note path and groups by label, so a re-evaluation or a scroll updates the
+  // rows that stay in view in place. Rows are placed by index, so while a cell editor holds focus
+  // they keep their document order and a re-sort does not move the focused node.
+  const bodyFocus = createFocusWithin();
+  const visibleSlice = createMemo(() => items().slice(range().start, range().end));
+  const visibleIndex = createMemo(() => {
+    const start = range().start;
+    return new Map(visibleSlice().map((it, i) => [itemKey(it), start + i]));
   });
-  // Keep overlapping rows mounted when the scroll window advances.
-  const positions = new WeakMap<Item, { item: Item; index: number }>();
-  const visibleItems = createMemo(() => {
-    const { start, end } = range();
-    const list = items();
-    const out: { item: Item; index: number }[] = [];
-    for (let i = start; i < end; i++) {
-      let positioned = positions.get(list[i]);
-      if (!positioned || positioned.index !== i) {
-        positioned = { item: list[i], index: i };
-        positions.set(list[i], positioned);
-      }
-      out.push(positioned);
-    }
-    return out;
-  });
+  const visibleItems = keyedList(visibleSlice, itemKey, bodyFocus.active);
   /** Columns after the first that intersect the viewport, plus a few on each side. */
   const colRange = createMemo(() => {
     const l = lefts();
@@ -178,8 +180,9 @@ export function TableLayout(props: LayoutProps) {
     let end = start;
     while (end < n && l[end] < x1) end++;
     return { start: Math.max(1, start - 2), end: Math.min(n, end + 2) };
-  });
-  const visibleCols = createMemo(() => infos().slice(colRange().start, colRange().end));
+  }, undefined, { equals: sameRange });
+  const firstCol = keyedList(() => infos().slice(0, 1), colKey);
+  const visibleCols = keyedList(() => infos().slice(colRange().start, colRange().end), colKey);
   const leadSpace = () => lefts()[colRange().start] - lefts()[1];
   const firstW = () => widths()[0] ?? 0;
 
@@ -411,7 +414,10 @@ export function TableLayout(props: LayoutProps) {
     setEditing({ ...p, initial });
   };
 
-  const finishEdit = (move?: 'right' | 'left' | 'down' | null) => {
+  const finishEdit = (p: CellPos, move?: 'right' | 'left' | 'down' | null) => {
+    // A save resolves after its write, by which time another cell's editor may be open.
+    const e = editing();
+    if (!e || e.path !== p.path || e.col !== p.col) return;
     setEditing(null);
     scroller.focus({ preventScroll: true });
     if (move === 'right') moveFocus(0, 1);
@@ -614,6 +620,7 @@ export function TableLayout(props: LayoutProps) {
     </Show>
   );
 
+  // A cell lives as long as its row's path and its column's id and type; `row` and `info` update in place.
   const Cell = (p: { row: ResultRow; info: ColumnInfo; sticky?: boolean }) => {
     const id = p.info.col.id;
     const pos = { path: p.row.path, col: id };
@@ -643,7 +650,7 @@ export function TableLayout(props: LayoutProps) {
       >
         <Show
           when={!(isEditing() && (t === 'text' || t === 'number' || t === 'url' || t === 'title'))}
-          fallback={<CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={finishEdit} />}
+          fallback={<CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={(move) => finishEdit(pos, move)} />}
         >
           <Show when={t === 'title'} fallback={
             <Show
@@ -688,7 +695,7 @@ export function TableLayout(props: LayoutProps) {
             </div>
           </Show>
           <Show when={isEditing() && (t === 'date' || t === 'datetime' || t === 'select' || t === 'multiselect' || t === 'tags')}>
-            <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={finishEdit} />
+            <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={(move) => finishEdit(pos, move)} />
           </Show>
         </Show>
       </div>
@@ -697,10 +704,9 @@ export function TableLayout(props: LayoutProps) {
 
   const RowView = (p: { row: ResultRow; group?: ResultGroup }) => {
     const isSel = () => selected().has(p.row.path);
-    const first = () => infos()[0];
     return (
       <div
-        ref={(el) => bindGroup(el, p.group)}
+        ref={(el) => createRenderEffect(() => bindGroup(el, p.group))}
         class="db-tr"
         classList={{ 'is-selected': isSel(), 'is-peeked': props.peeked?.() === p.row.path }}
         role="row"
@@ -724,38 +730,41 @@ export function TableLayout(props: LayoutProps) {
             <Show when={isSel()}><Icon name="check" size={12} strokeWidth={3} /></Show>
           </button>
         </div>
-        <Show when={first()}>{(info) => <Cell row={p.row} info={info()} sticky />}</Show>
+        <For each={firstCol()}>{(info) => <Cell row={p.row} info={info.item()} sticky />}</For>
         <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
-        <For each={visibleCols()}>{(info) => <Cell row={p.row} info={info} />}</For>
+        <For each={visibleCols()}>{(info) => <Cell row={p.row} info={info.item()} />}</For>
       </div>
     );
   };
 
-  const GroupRow = (p: { item: Extract<Item, { kind: 'group' }> }) => {
-    const g = p.item.group;
+  const GroupRow = (p: { item: GroupItem }) => {
+    const g = () => p.item.group;
     const groupInfo = () => {
       const id = view()?.groupBy?.property;
       return infos().find((i) => sameProperty(i.col.id, id));
     };
     const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '');
     return (
-      <div ref={(el) => bindGroup(el, g)} class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
+      <div ref={(el) => createRenderEffect(() => bindGroup(el, g()))} class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
         <div class="db-group-head" style={{ width: `${gutter() + firstW()}px` }}>
-          <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(g.label)}>
+          <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(g().label)}>
             <Icon name="chevron-right" size={14} class={`db-group-chevron${!p.item.collapsed ? ' is-open' : ''}`} />
-            <Show when={chipLike() && g.key !== null} fallback={<span class="db-group-label"><Show when={g.key instanceof Date} fallback={g.label}><DateText app={props.app} value={g.key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
-              <Chip label={g.label} color={groupInfo()?.color(g.label) ?? 'gray'} />
+            <Show when={chipLike() && g().key !== null} fallback={<span class="db-group-label"><Show when={g().key instanceof Date} fallback={g().label}><DateText app={props.app} value={g().key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
+              <Chip label={g().label} color={groupInfo()?.color(g().label) ?? 'gray'} />
             </Show>
-            <span class="db-group-count">{g.rows.length}</span>
+            <span class="db-group-count">{g().rows.length}</span>
           </button>
         </div>
         <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
         <For each={visibleCols()}>
-          {(info) => (
-            <div class="db-td db-group-calc" style={{ width: `${widths()[info.index]}px` }}>
-              {sumCell(g.summaries[info.index], info)}
-            </div>
-          )}
+          {(col) => {
+            const info = () => col.item();
+            return (
+              <div class="db-td db-group-calc" style={{ width: `${widths()[info().index]}px` }}>
+                {sumCell(g().summaries[info().index], info())}
+              </div>
+            );
+          }}
         </For>
       </div>
     );
@@ -789,28 +798,29 @@ export function TableLayout(props: LayoutProps) {
                 <Show when={selected().size > 0}><Icon name={allSelected() ? 'check' : 'minus'} size={12} strokeWidth={3} /></Show>
               </button>
             </div>
-            <For each={[...(infos()[0] ? [infos()[0]] : []), ...visibleCols()]}>
-              {(info) => {
-                const id = info.col.id;
+            <For each={[...firstCol(), ...visibleCols()]}>
+              {(column) => {
+                const info = () => column.item();
+                const id = info().col.id;
                 return (
                   <>
-                    <Show when={info.index > 0 && info.index === colRange().start}>
+                    <Show when={info().index > 0 && info().index === colRange().start}>
                       <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
                     </Show>
                     <div
                       class="db-th"
                       classList={{
-                        'is-first': info.index === 0,
+                        'is-first': info().index === 0,
                         'is-drop-before': dropBefore() === id && dragCol() !== id,
                         'is-dragging': dragCol() === id,
                         'is-resizing': dragWidth()?.id === id,
-                        'is-number': info.type === 'number',
+                        'is-number': info().type === 'number',
                       }}
                       role="columnheader"
                       data-col={id}
                       aria-sort={sortOf(id) ? (sortOf(id)!.direction === 'ASC' ? 'ascending' : 'descending') : undefined}
-                      style={{ width: `${widths()[info.index]}px` }}
-                      draggable={props.ctl.writable() && info.index > 0}
+                      style={{ width: `${widths()[info().index]}px` }}
+                      draggable={props.ctl.writable() && info().index > 0}
                       onDragStart={(e) => {
                         e.dataTransfer?.setData('text/x-tessera-column', id);
                         if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
@@ -821,11 +831,11 @@ export function TableLayout(props: LayoutProps) {
                         setDropBefore(null);
                       }}
                       onDragOver={(e) => {
-                        if (!dragCol() || info.index === 0) return;
+                        if (!dragCol() || info().index === 0) return;
                         e.preventDefault();
                         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                         const after = e.clientX > r.left + r.width / 2;
-                        setDropBefore(after ? (colIds()[info.index + 1] ?? '__end') : id);
+                        setDropBefore(after ? (colIds()[info().index + 1] ?? '__end') : id);
                       }}
                       onDrop={(e) => {
                         e.preventDefault();
@@ -842,15 +852,15 @@ export function TableLayout(props: LayoutProps) {
                         aria-haspopup="dialog"
                         onClick={(e) => {
                           const th = e.currentTarget.parentElement as HTMLElement;
-                          setHeaderMenu(headerMenu()?.el === th ? null : { info, el: th });
+                          setHeaderMenu(headerMenu()?.el === th ? null : { info: info(), el: th });
                         }}
                         onContextMenu={(e) => {
                           e.preventDefault();
-                          setHeaderMenu({ info, el: e.currentTarget.parentElement as HTMLElement });
+                          setHeaderMenu({ info: info(), el: e.currentTarget.parentElement as HTMLElement });
                         }}
                       >
-                        <Icon name={TYPE_ICONS[info.type]} size={14} class="db-th-icon" />
-                        <span class="db-th-label">{info.col.label}</span>
+                        <Icon name={TYPE_ICONS[info().type]} size={14} class="db-th-icon" />
+                        <span class="db-th-label">{info().col.label}</span>
                         <Show when={sortOf(id)}>
                           <Icon name={sortOf(id)!.direction === 'DESC' ? 'arrow-down' : 'arrow-up'} size={12} class="db-th-sort" />
                         </Show>
@@ -860,8 +870,8 @@ export function TableLayout(props: LayoutProps) {
                           class="db-resize"
                           role="separator"
                           aria-orientation="vertical"
-                          aria-label={`Resize ${info.col.label}`}
-                          onPointerDown={(e) => startResize(info, e)}
+                          aria-label={`Resize ${info().col.label}`}
+                          onPointerDown={(e) => startResize(info(), e)}
                           onDblClick={() => props.ctl.editView((v) => {
                             const s = { ...columnWidths(v) };
                             delete s[id];
@@ -888,13 +898,19 @@ export function TableLayout(props: LayoutProps) {
             </Show>
           </div>
 
-          <div class="db-tbody" role="rowgroup" style={{ height: `${bodyH()}px` }}>
+          <div ref={bodyFocus.ref} class="db-tbody" role="rowgroup" style={{ height: `${bodyH()}px` }}>
             <For each={visibleItems()}>
-              {(v) => (
-                <div class="db-row-pos" style={{ transform: `translateY(${offsets()[v.index]}px)` }}>
-                  {v.item.kind === 'group' ? <GroupRow item={v.item} /> : <RowView row={v.item.row} group={v.item.group} />}
-                </div>
-              )}
+              {(entry) => {
+                const item = entry.item;
+                const index = () => visibleIndex().get(entry.key) ?? 0;
+                return (
+                  <div class="db-row-pos" style={{ transform: `translateY(${offsets()[index()]}px)` }}>
+                    {item().kind === 'group'
+                      ? <GroupRow item={item() as GroupItem} />
+                      : <RowView row={(item() as RowItem).row} group={(item() as RowItem).group} />}
+                  </div>
+                );
+              }}
             </For>
           </div>
 
@@ -910,27 +926,30 @@ export function TableLayout(props: LayoutProps) {
           <Show when={hasCalcs()}>
             <div class="db-tfoot" role="row" style={{ height: `${FOOT_H}px`, width: `${totalW()}px` }}>
               <div class="db-gutter is-foot" />
-              <For each={[...(infos()[0] ? [infos()[0]] : []), ...visibleCols()]}>
-                {(info) => (
-                  <>
-                    <Show when={info.index > 0 && info.index === colRange().start}>
-                      <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
-                    </Show>
-                    <button
-                      type="button"
-                      class="db-calc"
-                      classList={{ 'is-first': info.index === 0, 'is-set': !!props.result.summaries[info.index], 'is-number': info.type === 'number' }}
-                      style={{ width: `${widths()[info.index]}px` }}
-                      disabled={!props.ctl.writable()}
-                      aria-label={`Calculate ${info.col.label}`}
-                      onClick={(e) => calcMenu(info, e)}
-                    >
-                      <Show when={props.result.summaries[info.index]} fallback={<span class="db-calc-hint">Calculate <Icon name="chevron-down" size={11} /></span>}>
-                        {sumCell(props.result.summaries[info.index], info)}
+              <For each={[...firstCol(), ...visibleCols()]}>
+                {(column) => {
+                  const info = () => column.item();
+                  return (
+                    <>
+                      <Show when={info().index > 0 && info().index === colRange().start}>
+                        <div class="db-lead" style={{ width: `${leadSpace()}px` }} />
                       </Show>
-                    </button>
-                  </>
-                )}
+                      <button
+                        type="button"
+                        class="db-calc"
+                        classList={{ 'is-first': info().index === 0, 'is-set': !!props.result.summaries[info().index], 'is-number': info().type === 'number' }}
+                        style={{ width: `${widths()[info().index]}px` }}
+                        disabled={!props.ctl.writable()}
+                        aria-label={`Calculate ${info().col.label}`}
+                        onClick={(e) => calcMenu(info(), e)}
+                      >
+                        <Show when={props.result.summaries[info().index]} fallback={<span class="db-calc-hint">Calculate <Icon name="chevron-down" size={11} /></span>}>
+                          {sumCell(props.result.summaries[info().index], info())}
+                        </Show>
+                      </button>
+                    </>
+                  );
+                }}
               </For>
             </div>
           </Show>
