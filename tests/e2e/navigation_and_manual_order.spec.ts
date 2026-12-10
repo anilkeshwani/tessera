@@ -17,7 +17,9 @@ const visibleOrder = (page: Page, folder: string) =>
 const readOrder = (page: Page) =>
   page.evaluate(async (f) => {
     const fs = window.__tessera!.fs;
-    return (await fs.stat(f)) ? JSON.parse(await fs.readText(f)) : null;
+    // The first write creates the file empty before it commits the content; poll again then.
+    const text = (await fs.stat(f)) ? await fs.readText(f) : '';
+    return text ? JSON.parse(text) : null;
   }, ORDER_FILE);
 const activeLine = (page: Page) => page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getCursor('head').line ?? -1);
 
