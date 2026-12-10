@@ -34,6 +34,7 @@ test.describe('diagram performance', () => {
       out.openWarmMs = Date.now() - w0;
       console.log('PERF', JSON.stringify({ app: 'tessera', n, openMs, ...out }));
       expect(out.selected).toBe(200);
+      expect(out.dragMoved, 'the drag moved the selection').toBeGreaterThan(0);
     });
   }
 });

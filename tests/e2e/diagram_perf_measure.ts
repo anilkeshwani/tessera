@@ -31,8 +31,13 @@ export async function measure(page: Page, frame: Frame, iframeHandle: ElementHan
   await page.mouse.wheel(0, 120);
   await page.keyboard.up('Control');
   await frame.waitForFunction(() => !!((window as any)).__graph, null, { timeout: 10000 });
+  // The wheel zoom lands after a delay; setting the scale before it does would be undone by it.
+  await frame.waitForFunction(() => (window as any).__graph.cumulativeZoomFactor === 1, null, { timeout: 10000 });
   // Both apps fit the file to their own canvas size; one fixed scale makes them draw alike.
   await frame.evaluate((s) => { (window as any).__graph.zoomTo(s); }, scale);
+  await frame.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(r), 300)));
+  const settled = await frame.evaluate(() => (window as any).__graph.view.scale);
+  if (Math.abs(settled - scale) > 1e-9) throw new Error(`the view moved to scale ${settled} after the benchmark set ${scale}`);
   // Select the first 200 vertices and find a point on one of them, in page coordinates.
   const target = await frame.evaluate(() => {
     const g = (window as any).__graph;

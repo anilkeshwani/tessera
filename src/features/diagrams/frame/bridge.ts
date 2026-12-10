@@ -1206,6 +1206,8 @@ function renderSvg(xml: string, opts: { page?: string | number; dark: boolean; m
 // ---------------------------------------------------------------- misc operations
 
 function zoom(op: string, value?: number): number {
+  // A Ctrl+wheel zoom applies its steps after a delay; a zoom the user asks for since then wins.
+  (graph as unknown as { cumulativeZoomFactor: number }).cumulativeZoomFactor = 1;
   switch (op) {
     case 'in': graph.zoomIn(); break;
     case 'out': graph.zoomOut(); break;
