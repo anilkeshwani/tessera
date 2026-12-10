@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { boot, expect, test } from './panes_harness';
+import { HAS_HOOKS, NO_HOOKS } from './encryption_hooks';
 
 // Encryption performance in Chromium: throughput, unlock time, a 1,000-note folder lock with
 // progress and cancel, and typing latency in an encrypted note against a plain one. Prints the
@@ -10,6 +11,8 @@ declare global {
     __tesseraEncryption?: any;
   }
 }
+
+test.skip(!HAS_HOOKS, NO_HOOKS);
 
 test('encryption performance', async ({ app: page, isMobile }) => {
   test.skip(isMobile, 'desktop numbers');

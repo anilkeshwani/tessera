@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { boot, expect, seed, test } from './panes_harness';
+import { HAS_HOOKS, NO_HOOKS } from './encryption_hooks';
 import { contextMenu, pickMenu } from './qa_helpers';
 
 // Screenshots of the encryption UI in every skin and color scheme, for visual review, written to
@@ -28,6 +29,8 @@ const closeModals = async (page: Page) => {
   }
   await expect(page.locator('.modal')).toHaveCount(0);
 };
+
+test.skip(!HAS_HOOKS, NO_HOOKS);
 
 test('screenshots of the encryption UI in every skin', async ({ app: page, isMobile }) => {
   test.skip(isMobile, 'desktop layout');

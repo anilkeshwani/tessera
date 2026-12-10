@@ -510,7 +510,7 @@ function SettingsTab(props: { ctl: Controller }) {
   };
   const locks = createMemo(() => (svc.version(), [...svc.locks.values()].sort((a, b) => a.root.localeCompare(b.root))));
   return (
-    <div class="enc-settings" data-testid="encryption-settings">
+    <div class="settings-tab enc-settings" data-testid="encryption-settings">
       <SettingRow name="Lock after inactivity" description="Locks every unlocked folder and note when you have not typed or clicked for this long.">
         <Select
           aria-label="Lock after inactivity"

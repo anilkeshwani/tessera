@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { boot, expect, ORIGIN, seed, test } from './panes_harness';
+import { HAS_HOOKS, NO_HOOKS } from './encryption_hooks';
 import { contextMenu, pickMenu } from './qa_helpers';
 
 // Encrypted notes and locked folders, end to end: the UI flows, and every place that could keep
@@ -147,6 +148,8 @@ async function confirmRecovery(page: Page, label: RegExp): Promise<void> {
   await expect(page.getByTestId('encryption-summary')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('encryption-summary').getByRole('button', { name: 'Done' }).click();
 }
+
+test.skip(!HAS_HOOKS, NO_HOOKS);
 
 test.describe('encryption', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop flows');
@@ -466,6 +469,13 @@ test.describe('encryption', () => {
     await expect(dialog.getByTestId('encryption-experimental')).toContainText('Encryption is experimental');
     await expect(dialog.getByTestId('encryption-experimental')).toContainText('The encryption guide lists the limits');
     await expect(dialog.getByTestId('encryption-experimental')).not.toContainText('docs/');
+    await page.keyboard.press('Escape');
+    // The settings tab uses the shared tab wrapper, so the settings window lays it out like the others.
+    await page.evaluate(() => window.__tessera!.ui.openSettings('encryption'));
+    const tab = page.locator('.settings-content-body .settings-tab');
+    await expect(tab).toBeVisible();
+    await expect(tab.getByTestId('encryption-experimental')).toContainText('Encryption is experimental');
+    await expect(page.locator('.settings-content-body .settings-error')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/encryption/first-setup-experimental.png' });
   });
 
