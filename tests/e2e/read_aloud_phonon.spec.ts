@@ -265,6 +265,17 @@ test.describe('read aloud with Phonon on WebAssembly', () => {
     await page.getByRole('button', { name: 'Next sentence' }).click();
     await expect(player.locator('.ra-count')).toHaveText(/^[23]\/4$/);
     await expect(player).toHaveAttribute('data-status', 'playing', { timeout: 30_000 });
+
+    // Speed is the player's own; another voice is fetched from the app's origin and the reading goes on.
+    await page.locator('.ra-rate').click();
+    await page.locator('.menu-item', { hasText: '1.5×' }).click();
+    await expect(page.locator('.ra-rate')).toHaveText('1.5×');
+    await player.locator('.ra-voice').click();
+    await page.locator('.menu-item', { hasText: 'Preston' }).click();
+    await expect(player.locator('.ra-voice')).toHaveAttribute('title', 'Phonon 31M: Preston');
+    const buffers = await page.evaluate(() => window.__played.length);
+    await expect.poll(() => page.evaluate(() => window.__played.length), { timeout: 30_000 }).toBeGreaterThan(buffers);
+    await expect(player).toHaveAttribute('data-status', 'playing', { timeout: 30_000 });
     await page.getByRole('button', { name: 'Pause' }).click();
     await expect(player).toHaveAttribute('data-status', 'paused');
     await page.evaluate(() => window.__tessera!.commands.execute('read-aloud:stop'));

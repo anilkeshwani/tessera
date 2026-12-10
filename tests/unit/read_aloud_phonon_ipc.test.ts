@@ -21,6 +21,13 @@ const content: Record<string, Buffer> = {
 };
 const totalBytes = Object.values(content).reduce((n, b) => n + b.length, 0);
 
+/** The status of a route answer, with its body released so no file handle outlives the test. */
+async function statusOf(ipc: ReadAloudMain, url: string, method?: string): Promise<number> {
+  const res = await ipc.modelFile(url, method);
+  await res.body?.cancel();
+  return res.status;
+}
+
 describe('a renderer engine in the main process', () => {
   let root: string;
   let base: string;
@@ -110,7 +117,7 @@ describe('a renderer engine in the main process', () => {
   it('serves a verified file with its length, and nothing before the download or after a removal', async () => {
     const { ipc, call } = setup();
     const url = `${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`;
-    expect((await ipc.modelFile(url)).status).toBe(404);
+    expect(await statusOf(ipc, url)).toBe(404);
     await call('download', 'phonon');
 
     const res = await ipc.modelFile(url);
@@ -126,7 +133,7 @@ describe('a renderer engine in the main process', () => {
     expect((await head.arrayBuffer()).byteLength).toBe(0);
 
     await call('remove-files', 'phonon');
-    expect((await ipc.modelFile(url)).status).toBe(404);
+    expect(await statusOf(ipc, url)).toBe(404);
     expect(await call('engines')).toEqual([]);
   });
 
@@ -149,16 +156,16 @@ describe('a renderer engine in the main process', () => {
       `${MODEL_ROUTE}system/x`,
       `/read-aloud-models/phonon/phonon-x/model.q8.gguf`,
     ];
-    for (const url of refused) expect((await ipc.modelFile(url)).status, url).toBe(404);
-    expect((await ipc.modelFile(`${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`, 'POST')).status).toBe(404);
-    expect((await ipc.modelFile(`${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`)).status).toBe(200);
+    for (const url of refused) expect(await statusOf(ipc, url), url).toBe(404);
+    expect(await statusOf(ipc, `${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`, 'POST')).toBe(404);
+    expect(await statusOf(ipc, `${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`)).toBe(200);
   });
 
   it('stops serving a file that was changed on disk', async () => {
     const { ipc, call, modelDir } = setup();
     await call('download', 'phonon');
     await writeFile(path.join(modelDir, 'phonon-x', 'model.q8.gguf'), 'shorter');
-    expect((await ipc.modelFile(`${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`)).status).toBe(404);
+    expect(await statusOf(ipc, `${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`)).toBe(404);
   });
 
   it('does not follow a link put in a verified file\'s place', async () => {
@@ -167,6 +174,6 @@ describe('a renderer engine in the main process', () => {
     const voice = path.join(modelDir, 'phonon-x', 'voices', 'abc.safetensors');
     await rename(voice, path.join(root, 'moved.bin'));
     await symlink(path.join(root, 'moved.bin'), voice);
-    expect((await ipc.modelFile(`${MODEL_ROUTE}phonon/phonon-x/voices/abc.safetensors`)).status).toBe(404);
+    expect(await statusOf(ipc, `${MODEL_ROUTE}phonon/phonon-x/voices/abc.safetensors`)).toBe(404);
   });
 });

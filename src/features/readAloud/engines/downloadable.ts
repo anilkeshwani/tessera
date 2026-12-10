@@ -61,7 +61,7 @@ export const DOWNLOADABLE_CATALOG: EngineInfo[] = [
     ],
     license: { id: 'Apache-2.0', summary: 'Weights, tokenizer and voices Apache-2.0 (Gradium). Runtime phonon-tts, MIT or Apache-2.0.', url: 'https://huggingface.co/gradium/phonon-31m-en/blob/0a1604157a6c659480e779361a61f809451d0d49/LICENSE' },
     sampleRate: 24000,
-    budget: { realTimeFactor: 5.94, loadedRealTimeFactor: 5.36, memoryMb: 377, firstAudioMs: 37, measuredOn: 'Apple M5 2026-12-10, WebAssembly on one thread in headless Chromium, busy Mac (load avg 16) + 5 CPU threads' },
+    budget: { realTimeFactor: 5.94, loadedRealTimeFactor: 5.36, memoryMb: 377, firstAudioMs: 30, measuredOn: 'Apple M5 2026-12-10, WebAssembly on one thread in headless Chromium, busy Mac (load avg 16) + 5 CPU threads' },
   },
   {
     ...base,
