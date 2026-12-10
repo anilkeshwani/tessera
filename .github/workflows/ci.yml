@@ -24,6 +24,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # A unit test serves the pinned diagram engine, which the build would otherwise fetch later.
+      - name: Fetch the pinned diagram engine
+        run: node scripts/fetch_drawio.mjs
       - run: npm test
       # Test hooks such as window.__tesseraEncryption exist only in builds made for the browser tests.
       - run: npm run build
