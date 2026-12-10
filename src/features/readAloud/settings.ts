@@ -60,8 +60,16 @@ export function readSettings(app: App): ReadAloudSettings {
   };
 }
 
+/** True once the user picked an engine; until then the trial may pick its fastest light engine. */
+export function engineChosen(app: App): boolean {
+  return typeof app.settings.data<Partial<ReadAloudSettings>>(KEY, {}).engine === 'string';
+}
+
 export function writeSettings(app: App, patch: Partial<ReadAloudSettings>): ReadAloudSettings {
   const next = { ...readSettings(app), ...patch };
-  app.settings.setData(KEY, next);
+  const stored: Partial<ReadAloudSettings> = { ...next };
+  // Saving another setting must not record the default engine as a choice.
+  if (patch.engine === undefined && !engineChosen(app)) delete stored.engine;
+  app.settings.setData(KEY, stored);
   return next;
 }

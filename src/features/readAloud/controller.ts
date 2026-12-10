@@ -2,13 +2,13 @@ import { batch, createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { stem } from '@/core/path';
 import { openDocs } from '@/editor/doc/openDocs';
-import { EngineSlot, infoOf, nativeEnginesKnown, visibleEngines } from './engines/registry';
+import { EngineSlot, infoOf, nativeEnginesKnown, trialDefaultEngine, visibleEngines } from './engines/registry';
 import { EngineLoadError, type Engine, type VoiceInfo } from './engines/types';
 import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
 import { durationCheck, recognitionCheck } from './player/recognitionCheck';
 import { PcmSession, SpeakerSession, type Session } from './player/session';
-import { clampRate, readSettings, writeSettings } from './settings';
+import { clampRate, engineChosen, readSettings, writeSettings } from './settings';
 import type { ChunkPolicy } from './engines/types';
 import { chunkModeOf, chunkPolicyFor, type ChunkMode } from './text/chunkModes';
 import { speechText } from './text/sanitize';
@@ -301,6 +301,10 @@ export class ReadAloudController {
     let id = settings.engine || this.engineId();
     await nativeEnginesKnown();
     if (gen !== this.startGen) return;
+    if (!engineChosen(this.app)) {
+      const fastest = trialDefaultEngine();
+      if (fastest) id = writeSettings(this.app, { engine: fastest }).engine;
+    }
     const usable = visibleEngines();
     if (!usable.some((e) => e.info.id === id) && (await this.labMissing(id))) {
       if (gen === this.startGen) this.needLab();
@@ -468,6 +472,7 @@ export class ReadAloudController {
     this.set.engineId(id);
     if (!this.active()) return;
     const at = Math.max(0, this.index());
+    const paused = this.status() === 'paused';
     // A newer choice wins: the load of the engine left behind ends without a notice.
     const gen = ++this.startGen;
     this.retryAt = null;
@@ -476,6 +481,11 @@ export class ReadAloudController {
     this.session?.stop();
     this.session = null;
     await this.begin(at, gen);
+    if (paused && gen === this.startGen) this.pauseSession();
+  }
+
+  private pauseSession(): void {
+    this.session?.pause();
   }
 
   setVoice(id: string): void {

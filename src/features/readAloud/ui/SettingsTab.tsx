@@ -2,11 +2,14 @@ import { createResource, createSignal, For, onCleanup, Show, untrack } from 'sol
 import type { App } from '@/core/app';
 import type { NativeReadAloudFiles, NativeVoiceLabStatus } from '@/platform/tesseraNative';
 import { Button, Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives';
-import { engineEntries, refreshNativeEngines, visibleEngines } from '../engines/registry';
-import { COMFORTABLE_MEMORY_MB, COMFORTABLE_REAL_TIME, listsAsSteady, type EngineBudget, type EngineInfo } from '../engines/types';
+import { engineEntries, refreshNativeEngines, trialDefaultEngine, visibleEngines } from '../engines/registry';
+import { engineStanding, HEAVY_MEMORY_MB, HEAVY_REAL_TIME, rankSpeed, shortfall, type EngineBudget, type EngineInfo } from '../engines/types';
 import { VOICE_LAB_CATALOG } from '../engines/voiceLabCatalog';
 import type { ReadAloudRuntime } from '../runtime';
-import { RATE_STEPS, readSettings, writeSettings, type ReadAloudSettings } from '../settings';
+
+/** The same name as in the feature's index, which this lazy chunk must not import. */
+const MEASURED_EVENT = 'tessera:read-aloud-measured';
+import { engineChosen, RATE_STEPS, readSettings, writeSettings, type ReadAloudSettings } from '../settings';
 import { CHUNK_MODES, chunkModeOf, type ChunkMode } from '../text/chunkModes';
 import type { PrepOptions, TableMode } from '../text/types';
 import { formatRate } from './format';
@@ -21,11 +24,17 @@ function speedHint(info: EngineInfo): string {
 
 const times = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)}x`;
 
-/** The measured budget as one line: speed idle and under load, memory and first audio. */
-export function budgetText(b: EngineBudget | undefined): string {
+/**
+ * The measured budget as one line: speed alone and beside a load, memory and first audio. Only a
+ * measurement on this Mac starts from an idle machine; a lab's own figures say where they were taken.
+ */
+export function budgetText(b: EngineBudget | undefined, onThisMac = true): string {
   if (!b) return 'Not measured under load yet';
   const memory = b.memoryMb >= 1000 ? `${(b.memoryMb / 1024).toFixed(1)} GB` : `${Math.round(b.memoryMb)} MB`;
-  return `${times(b.realTimeFactor)} real time idle, ${times(b.loadedRealTimeFactor)} under load · ${memory} · first audio ${Math.round(b.firstAudioMs)} ms`;
+  const speeds = onThisMac
+    ? `${times(b.realTimeFactor)} real time idle, ${times(b.loadedRealTimeFactor)} under load`
+    : `${times(b.realTimeFactor)} real time, ${times(b.loadedRealTimeFactor)} beside a load (lab figures)`;
+  return `${speeds} · ${memory} · first audio ${Math.round(b.firstAudioMs)} ms`;
 }
 
 export function formatBytes(n: number): string {
@@ -103,7 +112,7 @@ export function confirmDownload(app: App, info: EngineInfo): Promise<boolean> {
   });
 }
 
-function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; selected: boolean; onSelect: () => void }) {
+function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; onSelect: () => void }) {
   const native = window.tesseraNative?.readAloud;
   const needsFiles = props.info.files.length > 0;
   const [files, { refetch }] = createResource(async (): Promise<NativeReadAloudFiles | null> => (needsFiles && native ? native.files(props.info.id) : null));
@@ -151,7 +160,11 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; s
           {props.info.voiceLab ? [props.info.maker, props.info.runtimeName].filter(Boolean).join(' · ') : size()} · {props.info.license.id}
         </span>
         <Show when={props.info.voiceLab}>
-          <span class="ra-engine-figures ra-engine-budget">{budgetText(props.budget)}</span>
+          <span class="ra-engine-figures ra-engine-budget" title={props.budget?.measuredOn}>
+            {props.budget && engineStanding(props.info, props.budget) === 'steady' ? 'Steady · ' : ''}
+            {budgetText(props.budget, props.measuredHere)}
+            {shortfall(props.info, props.budget) ? ` · ${shortfall(props.info, props.budget)}` : ''}
+          </span>
         </Show>
       </div>
       <div class="ra-engine-actions">
@@ -187,13 +200,16 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
   const prep = (patch: Partial<PrepOptions>) => save({ prep: { ...s().prep, ...patch } });
   const [engines, { refetch: refreshEngines }] = createResource(async () => {
     await refreshNativeEngines();
+    // A user who never picked an engine starts the trial with its fastest steady one.
+    const fastest = engineChosen(app) ? undefined : trialDefaultEngine();
+    if (fastest) save({ engine: fastest });
     return visibleEngines();
   });
   const hiddenDesktop = () => engineEntries().some((e) => !e.available() && e.info.runtime !== 'renderer');
   const [runtime] = createResource(() => props.load());
   const ctl = () => runtime()?.ctl;
   const native = window.tesseraNative?.readAloud;
-  const [lab, { mutate: setLab }] = createResource(!!native?.voiceLab, async () => {
+  const [lab, { mutate: setLab, refetch: refreshLab }] = createResource(!!native?.voiceLab, async () => {
     try {
       return await native?.voiceLab?.();
     } catch (err) {
@@ -226,18 +242,29 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
   );
   /** The budget measured on this Mac, else the catalog's or the lab's. */
   const budgetOf = (info: EngineInfo) => lab()?.measured[info.id] ?? info.budget;
-  const isExperimental = (info: EngineInfo) => !!info.voiceLab && !listsAsSteady(info, budgetOf(info));
-  const steady = () => (engines() ?? []).map((e) => e.info).filter((i) => !isExperimental(i));
+  const measuredHere = (info: EngineInfo) => !!lab()?.measured[info.id];
+  const isExperimental = (info: EngineInfo) => !!info.voiceLab && engineStanding(info, budgetOf(info)) === 'heavy';
+  const builtIn = () => (engines() ?? []).map((e) => e.info).filter((i) => !i.voiceLab);
+  /** Light lab engines: the steady ones first, each group fastest first. */
+  const light = () =>
+    (engines() ?? [])
+      .map((e) => e.info)
+      .filter((i) => i.voiceLab && !isExperimental(i))
+      .sort((a, b) => Number(engineStanding(b, budgetOf(b)) === 'steady') - Number(engineStanding(a, budgetOf(a)) === 'steady') || rankSpeed(b, budgetOf(b)) - rankSpeed(a, budgetOf(a)));
   const experimental = () => (engines() ?? []).map((e) => e.info).filter(isExperimental);
+  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />;
   const labInfos = () => [...VOICE_LAB_CATALOG, ...(lab()?.infos ?? [])];
   const [measuring, setMeasuring] = createSignal(false);
-  const measure = async () => {
+  // The command returns at once; the feature says when the figures are in.
+  const measured = () => {
+    setMeasuring(false);
+    void refreshLab();
+  };
+  window.addEventListener(MEASURED_EVENT, measured);
+  onCleanup(() => window.removeEventListener(MEASURED_EVENT, measured));
+  const measure = () => {
     setMeasuring(true);
-    try {
-      await app.commands.execute('read-aloud:measure-engines');
-    } finally {
-      setMeasuring(false);
-    }
+    void app.commands.execute('read-aloud:measure-engines');
   };
   const currentInfo = () => engines()?.find((e) => e.info.id === s().engine)?.info;
   const normalizeOn = () => s().normalize[s().engine] ?? currentInfo()?.normalize ?? true;
@@ -265,7 +292,11 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
     <div class="settings-tab ra-settings">
       <SettingHeading>Engine</SettingHeading>
       <div class="ra-engines" role="radiogroup" aria-label="Speech engine">
-        <For each={steady()}>{(info) => <EngineRow app={app} info={info} budget={budgetOf(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
+        <For each={builtIn()}>{row}</For>
+        <Show when={light().length}>
+          <p class="ra-engine-group">Light engines</p>
+          <For each={light()}>{row}</For>
+        </Show>
         <Show when={experimental().length}>
           {/* Collapsed unless the chosen engine is inside, so the choice stays visible. */}
           <details class="ra-experimental" open={untrack(() => experimental().some((i) => i.id === s().engine))}>
@@ -273,8 +304,8 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
               Experimental, may stutter ({experimental().length})
               <Show when={experimental().some((i) => i.id === s().engine)}> · selected</Show>
             </summary>
-            <p class="setting-row-desc">{`Measured below ${COMFORTABLE_REAL_TIME}x real time beside a background load, or above ${COMFORTABLE_MEMORY_MB / 1024} GB of memory, or not measured yet. They can fall behind when the Mac is busy.`}</p>
-            <For each={experimental()}>{(info) => <EngineRow app={app} info={info} budget={budgetOf(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
+            <p class="setting-row-desc">{`Large models, and engines measured below ${HEAVY_REAL_TIME}x real time beside a background load or above ${HEAVY_MEMORY_MB / 1024} GB of memory. They can fall behind when the Mac is busy.`}</p>
+            <For each={experimental()}>{row}</For>
           </details>
         </Show>
       </div>
@@ -313,7 +344,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
           </SettingRow>
           <Show when={native?.measureEngines && lab()?.labs.length}>
             <SettingRow name="Measure engines on this Mac" description="Reads a fixed passage with each available lab engine, idle and beside a background load the app makes, and keeps the figures for the engine list. Takes about a minute per engine; reading stops while it runs.">
-              <Button disabled={measuring()} onClick={() => void measure()}>{measuring() ? 'Measuring…' : 'Measure'}</Button>
+              <Button disabled={measuring()} onClick={measure}>{measuring() ? 'Measuring…' : 'Measure'}</Button>
             </SettingRow>
           </Show>
           <Show when={props.developerOptions && native?.check}>
@@ -341,7 +372,10 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
                         <Show when={info.trialOnly}><span class="sg-badge">Trial only</span></Show>
                       </div>
                       <span>{[info.maker, info.runtimeName].filter(Boolean).join(' · ')}{info.speed ? ` · ${speedHint(info)}` : ''}</span>
-                      <span class="ra-engine-figures">{budgetText(budgetOf(info))}{listsAsSteady(info, budgetOf(info)) ? '' : ' · experimental'}</span>
+                      <span class="ra-engine-figures" title={budgetOf(info)?.measuredOn}>
+                        {budgetText(budgetOf(info), measuredHere(info) || !budgetOf(info))}
+                        {{ steady: budgetOf(info) ? ' · steady' : '', light: shortfall(info, budgetOf(info)) ? ` · ${shortfall(info, budgetOf(info))}` : '', heavy: ' · experimental' }[engineStanding(info, budgetOf(info))]}
+                      </span>
                       <span class="ra-engine-figures">
                         <Show when={status()}>{(engine) => <>{formatBytes(engine().bytes)} on disk · </>}</Show>
                         {info.license.id}

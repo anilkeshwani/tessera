@@ -109,7 +109,10 @@ test.describe('read aloud voice lab', () => {
     await expect(section.locator('[data-engine="lab-phonon"]')).toContainText(PROBLEM);
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
     // Light engines first; the heavy ones sit in a collapsed group.
+    await expect(picker.getByText('Light engines', { exact: true })).toBeVisible();
     await expect(picker.locator('[data-engine="lab-kokoro"]')).toBeVisible();
+    // A user who never picked an engine starts with the fastest steady one.
+    await expect(picker.locator('[data-engine="lab-kokoro"]').getByRole('radio')).toBeChecked();
     const breeze = picker.locator('[data-engine="lab-breeze"]');
     await expect(breeze).toBeHidden();
     await picker.getByText(/^Experimental, may stutter \(4\)/).click();
@@ -133,6 +136,47 @@ test.describe('read aloud voice lab', () => {
     await section.getByRole('button', { name: 'Forget folder' }).click();
     await expect(section.getByText('No folder chosen')).toBeVisible();
     await expect(breeze).toHaveCount(0);
+  });
+
+  test('lists a light lab\'s engines first with honest figures and licenses', async ({ app: page }) => {
+    await boot(page);
+    await stubVoiceLab(page, true);
+    // Three engines of a second folder with engines.json, with the light lab's figures of 2026-12-10.
+    await page.evaluate(() => {
+      const ra = window.tesseraNative!.readAloud!;
+      const on = 'Apple M5 2026-12-10, busy Mac (load avg 27) + 4 CPU threads';
+      const info = (id: string, name: string, license: { id: string; summary: string }, measured: [number, number, number, number]) => ({
+        id, name, maker: 'Lab', description: `${name}.`, runtimeName: 'ONNX Runtime CPU', runtime: 'helper' as const, output: 'pcm' as const,
+        voices: [{ id: 'v', name: 'Voice', lang: 'en' }], files: [], license, chunking: { kind: 'sentence' as const }, usesContext: false, normalize: true, voiceLab: true, sampleRate: 24000,
+        budget: { realTimeFactor: measured[0], loadedRealTimeFactor: measured[1], memoryMb: measured[2], firstAudioMs: measured[3], measuredOn: on },
+      });
+      const infos = [
+        info('light-supertonic', 'Supertonic 3', { id: 'OpenRAIL-M', summary: 'Code MIT, weights OpenRAIL-M: published output must be labeled as machine generated.' }, [2.58, 1.8, 660, 1821]),
+        info('light-kitten-mini', 'Kitten TTS Mini 0.8', { id: 'Apache-2.0', summary: 'Weights Apache-2.0. Front end eSpeak NG, GPL-3.0-or-later, loaded in the helper process.' }, [11.21, 3.69, 715, 927]),
+        info('light-phonon', 'Phonon 31M', { id: 'Apache-2.0', summary: 'Apache-2.0 (Gradium).' }, [11.23, 10.65, 300, 195]),
+      ];
+      const lab = ra.voiceLab!;
+      const engines = ra.engines;
+      ra.voiceLab = async () => {
+        const status = await lab();
+        return { ...status, infos, engines: { ...status.engines, ...Object.fromEntries(infos.map((i) => [i.id, { available: true, bytes: 1e8 }])) } };
+      };
+      ra.engines = async () => [...(await engines()), ...infos];
+    });
+    await openSettings(page);
+    const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
+    // Steady engines lead, fastest first; the ones under the mark follow with their figures.
+    await expect(picker.locator('.ra-engine-group ~ [data-engine]:not(details *)')).toHaveText([/^Phonon 31M/, /^Kokoro 82M/, /^Kitten TTS Mini/, /^Supertonic 3/]);
+    await expect(picker.locator('[data-engine="light-phonon"] .ra-engine-budget')).toHaveText('Steady · 11x real time, 11x beside a load (lab figures) · 300 MB · first audio 195 ms');
+    await expect(picker.locator('[data-engine="light-phonon"]').getByRole('radio')).toBeChecked();
+    await expect(picker.locator('[data-engine="light-kitten-mini"] .ra-engine-budget')).toHaveText('11x real time, 3.7x beside a load (lab figures) · 715 MB · first audio 927 ms · under 4x beside a load');
+    await expect(picker.locator('[data-engine="light-supertonic"] .ra-engine-budget')).toHaveText('2.6x real time, 1.8x beside a load (lab figures) · 660 MB · first audio 1821 ms · under 4x beside a load');
+    await expect(picker.locator('[data-engine="light-supertonic"]')).toContainText('OpenRAIL-M');
+    await expect(picker.locator('details [data-engine]')).toHaveCount(4);
+    await expect(picker.locator('details [data-engine^="light-"]')).toHaveCount(0);
+    // The lab list carries each license in full.
+    await expect(lab(page).locator('[data-engine="light-supertonic"]')).toContainText('published output must be labeled as machine generated');
+    await expect(lab(page).locator('[data-engine="light-kitten-mini"]')).toContainText('eSpeak NG, GPL-3.0-or-later, loaded in the helper process');
   });
 
   test('shows developer chunk settings and saves or clears an override', async ({ app: page }) => {

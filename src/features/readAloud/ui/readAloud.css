@@ -407,6 +407,11 @@
 }
 .ra-rating-actions { margin-top: 0; }
 
+.ra-engine-group {
+  margin: 0;
+  padding: var(--space-2) 0;
+  color: var(--text-muted);
+}
 .ra-experimental > summary {
   padding: var(--space-2) 0;
   color: var(--text-muted);

@@ -3,6 +3,7 @@ import type { App } from '@/core/app';
 import type { MenuItem } from '@/ui/api';
 import { IconButton } from '@/ui/primitives';
 import { visibleEngines } from '../engines/registry';
+import { engineStanding } from '../engines/types';
 import type { ReadAloudRuntime } from '../runtime';
 import { RATE_STEPS, readSettings } from '../settings';
 
@@ -13,7 +14,8 @@ export { formatLeft, formatRate };
 /** Engine and voice choices as one menu: engines on top, the current engine's voices below. */
 export function voiceMenu(rt: Pick<ReadAloudRuntime, 'ctl'>): MenuItem[] {
   const ctl = rt.ctl;
-  const engines = visibleEngines();
+  // Heavy engines are chosen in settings; the menu keeps the one in use.
+  const engines = visibleEngines().filter((e) => e.info.id === ctl.engineId() || engineStanding(e.info) !== 'heavy');
   const items: MenuItem[] = [];
   if (engines.length > 1) {
     items.push(...engines.map((e) => ({ label: e.info.name, checked: e.info.id === ctl.engineId(), onClick: () => void ctl.setEngine(e.info.id) })), { type: 'separator' as const });

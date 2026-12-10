@@ -16,8 +16,14 @@ const DEV_FLAG = 'tessera:read-aloud-dev';
 const SettingsTab = lazy(() => import('./ui/SettingsTab'));
 const StatusItem = lazy(() => import('./ui/StatusItem'));
 
+/** Fires on `window` when a measurement ends, so open settings show the figures. */
+export const MEASURED_EVENT = 'tessera:read-aloud-measured';
+let measuring = false;
+
 /** Runs the engine measurement in the main process, with progress as notices and the table at the end. */
 async function measureEngines(app: App, native: NonNullable<NonNullable<Window['tesseraNative']>['readAloud']>, stopReading: () => void): Promise<void> {
+  if (measuring) return;
+  measuring = true;
   stopReading();
   const off = native.onMeasure?.((line) => app.ui.notice(line, { timeout: 4000 }));
   app.ui.notice('Measuring engines. Reading stays off until this finishes.');
@@ -30,6 +36,8 @@ async function measureEngines(app: App, native: NonNullable<NonNullable<Window['
     app.ui.notice(`Measuring engines failed: ${(err as Error).message}`, { kind: 'error' });
   } finally {
     off?.();
+    measuring = false;
+    window.dispatchEvent(new Event(MEASURED_EVENT));
   }
 }
 

@@ -90,6 +90,8 @@ export interface EngineInfo {
   voiceLab?: boolean;
   /** What the engine costs on a measured Mac; see `isComfortable`. */
   budget?: EngineBudget;
+  /** A large model that the reference Mac runs near real time; settings keep it in the experimental group. */
+  heavy?: boolean;
   /** What runs the model, for the settings list: "MLX", "ONNX Runtime", "Core ML". */
   runtimeName?: string;
 }
@@ -119,6 +121,34 @@ export const COMFORTABLE_MEMORY_MB = 1024;
 export function isComfortable(budget: EngineBudget | undefined): boolean {
   return !!budget && budget.loadedRealTimeFactor >= COMFORTABLE_REAL_TIME && budget.memoryMb < COMFORTABLE_MEMORY_MB;
 }
+
+/** Under this speed beside a load the player cannot stay ahead of normal playback, and above this memory an engine is no light one. */
+export const HEAVY_REAL_TIME = 1.5;
+export const HEAVY_MEMORY_MB = 2048;
+
+/**
+ * Where settings list a voice lab engine. `steady` passed `isComfortable`. `light` is a small model
+ * that missed it or has no figures yet: it is offered beside the steady ones with its figures and no
+ * steady claim. `heavy` goes to the collapsed experimental group: the catalog's large models, and any
+ * engine measured near real time or above 2 GB.
+ */
+export type EngineStanding = 'steady' | 'light' | 'heavy';
+
+export function engineStanding(info: EngineInfo, budget = info.budget): EngineStanding {
+  if (info.heavy || (budget && (budget.loadedRealTimeFactor < HEAVY_REAL_TIME || budget.memoryMb >= HEAVY_MEMORY_MB))) return 'heavy';
+  return listsAsSteady(info, budget) ? 'steady' : 'light';
+}
+
+/** Why a light engine is not listed as steady, in a few words; empty for a steady, heavy or unmeasured one. */
+export function shortfall(info: EngineInfo, budget = info.budget): string {
+  if (!budget || engineStanding(info, budget) !== 'light') return '';
+  const slow = budget.loadedRealTimeFactor < COMFORTABLE_REAL_TIME;
+  const big = budget.memoryMb >= COMFORTABLE_MEMORY_MB;
+  return [slow ? `under ${COMFORTABLE_REAL_TIME}x beside a load` : '', big ? `over ${COMFORTABLE_MEMORY_MB / 1024} GB` : ''].filter(Boolean).join(', ');
+}
+
+/** The speed that ranks light engines: measured beside a load, else half the catalog's idle speed. */
+export const rankSpeed = (info: EngineInfo, budget = info.budget) => budget?.loadedRealTimeFactor ?? (info.realTimeFactor ?? 0) / 2;
 
 /**
  * Whether settings lists the engine with the steady ones. Without a measured budget, an engine counts

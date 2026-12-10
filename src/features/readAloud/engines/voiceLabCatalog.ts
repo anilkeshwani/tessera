@@ -24,6 +24,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
   {
     ...base,
     id: 'lab-ming',
+    heavy: true,
     name: 'Ming 3.0 TTS 0.5B',
     maker: 'inclusionAI',
     description: 'Lowest word error rate in the lab once numbers are spelled out. About 2 s before the first sentence plays.',
@@ -46,6 +47,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
   {
     ...base,
     id: 'lab-breeze',
+    heavy: true,
     name: 'Breeze TTS 2',
     maker: 'BreezeBlue',
     description: 'Highest published ranking of the five. A narrator voice designed from a text description. Runs at about real time, so it pauses to catch up at faster speeds.',
@@ -69,6 +71,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
   {
     ...base,
     id: 'lab-voxtral',
+    heavy: true,
     name: 'Voxtral TTS 4B',
     maker: 'Mistral AI',
     description: 'Starts fast with preset voices. About 1 sentence in 100 ends with a few seconds of invented speech; the player synthesizes takes twice their expected length again.',
@@ -95,6 +98,7 @@ export const VOICE_LAB_CATALOG: EngineInfo[] = [
   {
     ...base,
     id: 'lab-qwen3',
+    heavy: true,
     name: 'Qwen3 TTS 1.7B CustomVoice',
     maker: 'Alibaba Cloud (Qwen)',
     description: 'Expressive and quick to start. About 2 sentences in 100 come out as laughter or babble; the player synthesizes takes twice their expected length again.',

@@ -63,14 +63,32 @@ async function stubNative(page: Page) {
         for (const fn of listeners) fn(id, ev);
       };
       const tone = (seconds: number) => Float32Array.from({ length: Math.round(24000 * seconds) }, (_, i) => 0.05 * Math.sin(i / 10));
+      // A light lab with engines.json beside the built-in one, with that lab's figures of 2026-12-10.
+      const light = (id: string, name: string, license: { id: string; summary: string }, m: [number, number, number, number], trialOnly?: boolean) => ({
+        id, name, maker: 'Lab', description: `${name} on this Mac's CPU.`, runtimeName: 'ONNX Runtime CPU', runtime: 'helper' as const, output: 'pcm' as const, trialOnly,
+        voices: [{ id: 'v', name: 'Voice', lang: 'en' }], files: [], license, chunking: { kind: 'sentence' as const }, usesContext: false, normalize: true, voiceLab: true, sampleRate: 24000,
+        budget: { realTimeFactor: m[0], loadedRealTimeFactor: m[1], memoryMb: m[2], firstAudioMs: m[3], measuredOn: 'Apple M5 2026-12-10, busy Mac + 4 CPU threads' },
+      });
+      const infos = [
+        light('light-phonon', 'Phonon 31M', { id: 'Apache-2.0', summary: 'Weights, tokenizer and voices Apache-2.0 (Gradium).' }, [11.23, 10.65, 300, 195]),
+        light('light-kitten-mini', 'Kitten TTS Mini 0.8', { id: 'Apache-2.0', summary: 'Weights Apache-2.0. Front end eSpeak NG, GPL-3.0-or-later, loaded in the helper process.' }, [11.21, 3.69, 715, 927]),
+        light('light-supertonic', 'Supertonic 3', { id: 'OpenRAIL-M', summary: 'Code MIT, weights OpenRAIL-M: published output must be labeled as machine generated.' }, [2.58, 1.8, 660, 1821], true),
+      ];
       const status = {
-        folder,
-        valid: true,
-        problems: ['Check the voice lab folder.'],
-        engines: Object.fromEntries(engines.map(([id, , bytes]) => [id, bytes ? { available: true, bytes } : { available: false, bytes, problem: 'Model folder missing: models/phonon' }])),
+        folders: [folder, `${folder}-light`],
+        labs: [
+          { folder, valid: true, problems: ['Check the voice lab folder.'], manifest: false, engines: engines.map(([id]) => String(id)) },
+          { folder: `${folder}-light`, valid: true, problems: [], manifest: true, engines: infos.map((i) => i.id) },
+        ],
+        infos,
+        measured: {},
+        engines: {
+          ...Object.fromEntries(engines.map(([id, , bytes]) => [id, bytes ? { available: true, bytes } : { available: false, bytes, problem: 'Model folder missing: models/phonon' }])),
+          ...Object.fromEntries(infos.map((i) => [i.id, { available: true, bytes: 1e8 }])),
+        },
       };
       const readAloud: Partial<NativeReadAloud> = {
-        engines: async () => engines.filter(([, , bytes]) => bytes).map(([id]) => String(id)),
+        engines: async () => [...engines.filter(([, , bytes]) => bytes).map(([id]) => String(id)), ...infos],
         setContextMenu: () => {},
         voiceLab: async () => status as never,
         chooseVoiceLab: async () => status as never,
@@ -241,7 +259,7 @@ for (const skin of SKINS) {
       await page.evaluate(() => window.__tessera!.ui.openSettings('read-aloud'));
       const modal = page.locator('.modal-settings');
       await expect(page.getByRole('radiogroup', { name: 'Speech engine' })).toBeVisible();
-      await expect(page.getByRole('region', { name: 'Voice lab trial' }).locator('[data-engine]')).toHaveCount(ENGINES.length);
+      await expect(page.getByRole('region', { name: 'Voice lab trial' }).locator('[data-engine]')).toHaveCount(ENGINES.length + 3);
       await page.waitForTimeout(300);
       await modal.screenshot({ path: file('settings-top') });
       await page.getByRole('region', { name: 'Voice lab trial' }).scrollIntoViewIfNeeded();
