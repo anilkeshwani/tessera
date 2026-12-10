@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { budgetMs } from '../timingBudget';
 import { expect, test } from './harness';
 import { boot, exists, seed, showExplorer } from './qa_helpers';
 
@@ -265,8 +266,8 @@ test.describe('sticky folders on a 10,000-row tree', () => {
     console.log('sticky scroll cost (ms)', JSON.stringify(result));
     expect(result.stack).toBeGreaterThanOrEqual(2);
     expect(result.n).toBeGreaterThan(200);
-    expect(result.mean).toBeLessThan(2);
-    expect(result.p95).toBeLessThan(2);
+    expect(result.mean).toBeLessThan(budgetMs(2));
+    expect(result.p95).toBeLessThan(budgetMs(2));
     expect(result.long).toBe(0);
   });
 });

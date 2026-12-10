@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { budgetMs } from '../timingBudget';
 import { expect, ORIGIN, test } from './harness';
 
 // A tag rename across the synthetic 10,000-note vault: the preview and the apply run in time
@@ -129,8 +130,8 @@ test('renaming a tag in 10,000 notes keeps the main thread responsive', async ({
   console.log(`bulk rename on ${NOTES} notes: scan ${scanMs} ms (max gap ${scanProbe.maxGap.toFixed(0)} ms, longest task ${scanProbe.longest.toFixed(0)} ms); apply ${applyMs} ms (max gap ${applyProbe.maxGap.toFixed(0)} ms, longest task ${applyProbe.longest.toFixed(0)} ms); longest keydown wait ${applyProbe.keyDelay.toFixed(0)} ms`);
   expect(sample).toContain('#renamedperf/sub');
   // A frozen UI shows gaps of seconds; these ceilings catch any slice that runs long.
-  expect(scanProbe.maxGap).toBeLessThan(200);
-  expect(applyProbe.maxGap).toBeLessThan(200);
-  expect(applyProbe.keyDelay).toBeLessThan(100);
+  expect(scanProbe.maxGap).toBeLessThan(budgetMs(200));
+  expect(applyProbe.maxGap).toBeLessThan(budgetMs(200));
+  expect(applyProbe.keyDelay).toBeLessThan(budgetMs(100));
   expect(typed.length).toBe(20);
 });
