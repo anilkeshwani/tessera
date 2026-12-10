@@ -98,7 +98,9 @@ export class DiagramSession {
   /** Flushes between their start and their write; a save counts as pending from its first moment. */
   private inflight = 0;
   /** A remote write that found the server offline, kept with its text so a retry needs no engine. */
-  private pendingWrite: { path: string; data: string | Uint8Array; base: string | null } | null = null;
+  private pendingWrite: { path: string; data: string | Uint8Array; base: string | null; seq: number } | null = null;
+  /** Counts writes as they start; a retry whose text a later write replaced is dropped. */
+  private writeSeq = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private themeKey = '';
   /** Set by "Open anyway": the size gate is skipped for this session. */
@@ -465,7 +467,7 @@ export class DiagramSession {
         if (this.written.size > 4) this.written.delete(this.written.values().next().value!);
         // A newer text replaces one still waiting for the server.
         this.pendingWrite = null;
-        await this.write(this.path, data, base);
+        await this.write(this.path, data, base, ++this.writeSeq);
         if (this.saveTimer === undefined && !this.pendingWrite) this.set.dirty(false);
       } catch (err) {
         this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' });
@@ -477,8 +479,8 @@ export class DiagramSession {
     return run;
   }
 
-  private write(path: string, data: string | Uint8Array, base: string | null): Promise<void> {
-    if (this.app.vault.fs.kind === 'remote') return this.writeRemote(path, data, base);
+  private write(path: string, data: string | Uint8Array, base: string | null, seq: number): Promise<void> {
+    if (this.app.vault.fs.kind === 'remote') return this.writeRemote(path, data, base, seq);
     return this.app.vault.modify(path, data).then(() => {});
   }
 
@@ -515,7 +517,7 @@ export class DiagramSession {
   }
 
   /** Same policy as canvases on a remote vault: the server's newer copy is kept beside ours. */
-  private async writeRemote(path: string, data: string | Uint8Array, base: string | null): Promise<void> {
+  private async writeRemote(path: string, data: string | Uint8Array, base: string | null, seq: number): Promise<void> {
     const { vault } = this.app;
     const key = typeof data === 'string' ? data : this.keyOfBytes(data);
     for (let retry = 0; ; retry++) {
@@ -535,7 +537,7 @@ export class DiagramSession {
         if (code !== 'ECONFLICT' && !isOfflineCode(code)) throw err;
         if (this.lastSaved === key) this.lastSaved = base;
         // Kept with its text: the retry works after the tab closes and the engine is gone.
-        this.pendingWrite = { path, data, base };
+        this.pendingWrite = { path, data, base, seq };
         this.armRetry();
         return;
       }
@@ -557,8 +559,10 @@ export class DiagramSession {
       this.saving = (async () => {
         try {
           await prev;
+          // A save that started after this text was kept wrote a newer one, or keeps it waiting.
+          if (w.seq !== this.writeSeq) return;
           if (!this.disposed) this.lastSaved = typeof w.data === 'string' ? w.data : this.keyOfBytes(w.data);
-          await this.writeRemote(w.path, w.data, w.base);
+          await this.writeRemote(w.path, w.data, w.base, w.seq);
           if (!this.pendingWrite && this.saveTimer === undefined) this.set.dirty(false);
         } catch (err) {
           this.app.ui.notice(`Could not save the diagram: ${(err as Error).message}`, { kind: 'error' });

@@ -101,9 +101,13 @@ test.describe('diagram saves on a remote vault that is offline', () => {
     await expect.poll(() => page.evaluate(() => window.__offline!.listeners), { timeout: 30_000 }).toBe(1);
     await page.evaluate(() => window.__tessera!.workspace.activeLeaf()!.close());
     await expect(page.locator('.dg-stage:visible')).toHaveCount(0);
+    // The closing flush may still be running a second save; polled, the wait settles on one listener.
+    await expect.poll(() => page.evaluate(() => window.__offline!.listeners), { timeout: 10_000 }).toBe(1);
     // Closing the tab does not cancel the wait: the connection returns and the text lands (the 30 s retry timer is far outside the poll below).
     expect(vertexCount(await page.evaluate((p) => window.__tessera!.vault.read(p), path))).toBe(0);
     await page.evaluate(() => window.__offline!.emit());
     await expect.poll(async () => vertexCount(await page.evaluate((p) => window.__tessera!.vault.read(p), path)), { timeout: 20_000 }).toBe(1);
+    // The text that landed is the newest one: no older retry overwrote it or moved it to a conflict copy.
+    expect(await page.evaluate(() => window.__tessera!.vault.files().map((f) => f.path).filter((p) => p.includes('conflict')))).toEqual([]);
   });
 });
