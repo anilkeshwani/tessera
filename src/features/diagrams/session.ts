@@ -396,7 +396,7 @@ export class DiagramSession {
   private fromUser(): boolean {
     if (document.activeElement !== this.engine.element) return false;
     const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
-    return ua ? ua.isActive : true;
+    return ua ? ua.isActive : false;
   }
 
   // ---------------------------------------------------------------- saving

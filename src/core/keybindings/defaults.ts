@@ -171,7 +171,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('canvas:zoom-out', '-', CV),
 
   // Diagram view keys, active while a diagram (not a label being edited) has focus
-  r('diagrams:new', 'mod+k a'),
+  r('diagrams:new', 'mod+k n'),
   r('diagrams:undo', 'mod+z', DG),
   r('diagrams:redo', 'mod+shift+z', DG),
   r('diagrams:redo', 'mod+y', DG),
