@@ -121,7 +121,7 @@ class SearchEngineImpl implements SearchEngine {
       this.withText.clear();
       this.loading = null;
       this.loaded = false;
-      void this.ensureLoaded();
+      this.warm();
     });
     this.stats.backend = this.backend.kind;
     this.send({ type: 'open', vault: vault.cacheName });
@@ -157,11 +157,11 @@ class SearchEngineImpl implements SearchEngine {
         this.withText.clear();
         this.loading = null;
         this.loaded = false;
-        void this.ensureLoaded();
+        this.warm();
       }),
     );
     // Warm the index in the background once the metadata pass has delivered what it read.
-    void metadata.ready.then(() => this.ensureLoaded());
+    void metadata.ready.then(() => this.warm());
   }
 
   private send(m: SearchRequest): void {
@@ -213,8 +213,16 @@ class SearchEngineImpl implements SearchEngine {
       this.loaded = true;
       this.persistSettled = false;
       this.send({ type: 'loaded' });
-    })();
+    })().catch((err: unknown) => {
+      this.loading = null;
+      throw err;
+    });
     return this.loading;
+  }
+
+  /** Loads the index in the background; a failed read is logged and the next search tries again. */
+  private warm(): void {
+    this.ensureLoaded().catch((err: unknown) => console.warn('search index could not load', err));
   }
 
   /** Lets the worker take unchanged notes from its persisted index; resolves to the paths it took. */
