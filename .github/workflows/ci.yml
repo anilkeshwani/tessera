@@ -15,7 +15,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -35,7 +35,8 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: End-to-end tests
-        run: npm run test:e2e
+        # The runner has four cores; the config's default of two workers ran past the time limit.
+        run: npm run test:e2e -- --workers=4
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
