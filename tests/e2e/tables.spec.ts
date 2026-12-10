@@ -78,7 +78,8 @@ test('navigates cells, adds rows and undoes structure actions', async ({ app: pa
   await page.keyboard.press('Shift+Tab'); await expect(cell(page, 0, 0).locator('.cm-content')).toBeFocused();
   await page.keyboard.press('Enter'); await expect(cell(page, 1, 0).locator('.cm-content')).toBeFocused();
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowUp'); await expect(cell(page, 0, 0).locator('.cm-content')).toBeFocused();
-  await page.keyboard.press('Enter');
+  // Emulated Android holds an Enter for a frame and a second Enter replaces it, so wait for each move.
+  await page.keyboard.press('Enter'); await expect(cell(page, 1, 0).locator('.cm-content')).toBeFocused();
   await page.keyboard.press('Enter'); await expect(cell(page, 2, 0).locator('.cm-content')).toBeFocused();
   await command(page, 'row-duplicate'); await expect(cell(page, 3, 0)).toBeAttached();
   await page.keyboard.press('ControlOrMeta+z'); await expect(cell(page, 3, 0)).toHaveCount(0);
