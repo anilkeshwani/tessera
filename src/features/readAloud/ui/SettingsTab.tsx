@@ -29,12 +29,12 @@ const times = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)}x`;
  * The measured budget as one line: speed alone and beside a load, memory and first audio. Only a
  * measurement on this Mac starts from an idle machine; a lab's own figures say where they were taken.
  */
-export function budgetText(b: EngineBudget | undefined, onThisMac = true): string {
+export function budgetText(b: EngineBudget | undefined, onThisMac = true, source = 'lab figures'): string {
   if (!b) return 'Not measured under load yet';
   const memory = b.memoryMb >= 1000 ? `${(b.memoryMb / 1024).toFixed(1)} GB` : `${Math.round(b.memoryMb)} MB`;
   const speeds = onThisMac
     ? `${times(b.realTimeFactor)} real time idle, ${times(b.loadedRealTimeFactor)} under load`
-    : `${times(b.realTimeFactor)} real time, ${times(b.loadedRealTimeFactor)} beside a load (lab figures)`;
+    : `${times(b.realTimeFactor)} real time, ${times(b.loadedRealTimeFactor)} beside a load (${source})`;
   return `${speeds} · ${memory} · first audio ${Math.round(b.firstAudioMs)} ms`;
 }
 
@@ -239,7 +239,7 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
         <Show when={isNeural(props.info)}>
           <span class="ra-engine-figures ra-engine-budget" title={props.budget?.measuredOn}>
             {props.budget && engineStanding(props.info, props.budget) === 'steady' ? 'Steady · ' : ''}
-            {budgetText(props.budget, props.measuredHere)}
+            {budgetText(props.budget, props.measuredHere, props.info.runtime === 'renderer' ? 'reference Mac' : undefined)}
             {shortfall(props.info, props.budget) ? ` · ${shortfall(props.info, props.budget)}` : ''}
           </span>
         </Show>
