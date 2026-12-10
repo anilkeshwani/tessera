@@ -238,7 +238,7 @@ The 628 rows for stock draw.io 32.8.3 include 391 Built, 183 Stock dialog, 44 No
 | Layout > Horizontal Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Tree right. |
 | Layout > Radial Tree | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers ELK radial. This uses the ELK radial layout. |
 | Layout > Organic | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Organic. |
-| Layout > Org Chart | Missing | Not built: the layout is `js/orgchart.min.js` in the same pinned archive (556,653 bytes, SHA-256 `68e069779f6a9e345f25bfe610e0f2a05690e747602ea8ea55469d06ca92f5f5`). It bundles the Bridge.NET runtime and an OrgChart.Layout assembly whose license texts the archive does not include, so it is not vendored until their licenses are checked. |
+| Layout > Org Chart | Missing | Not built: the layout is `js/orgchart.min.js` in the same pinned archive (556,653 bytes, SHA-256 `68e069779f6a9e345f25bfe610e0f2a05690e747602ea8ea55469d06ca92f5f5`). It bundles the Bridge.NET runtime and an OrgChart.Layout assembly, and the archive includes no license texts for them, so it stays unvendored and unbuilt. |
 | Layout > Circle | Built | `ui/ArrangeDialogs.tsx: openArrangeLayout` offers Circle. |
 | Layout > Balloon Tree | Built | `diagrams:balloon-tree-layout`. |
 | Layout > Mindmap | Built | `diagrams:mindmap-layout`. |
@@ -299,10 +299,10 @@ The 628 rows for stock draw.io 32.8.3 include 391 Built, 183 Stock dialog, 44 No
 | Section headers > Expand or collapse a section | Not applicable | The style panel shows only the groups that apply to the selection, so its groups stay open. |
 | Presets > Apply a color scheme or reset to Default | Built | The style panel's palette swatches set a matching fill, stroke and font color; "Default" resets them. |
 | Presets > Previous and next color schemes | Not applicable | The palette shows every scheme at once, so there is nothing to page through. |
-| SVG image > Fill color by CSS selector | Missing | Not built: recoloring parts of an SVG image needs an SVG parser in the frame that Tessera does not ship. |
-| SVG image > Stroke color by CSS selector | Missing | Not built: as for fill color by CSS selector. |
-| SVG image > Gradient-stop color by CSS selector | Missing | Not built: as for fill color by CSS selector. |
-| SVG image > Declared CSS variable color | Missing | Not built: as for fill color by CSS selector. |
+| SVG image > Fill color by CSS selector | Missing | Not built: stock draws these from the image's `editableCssRules` style key and offers a color per matching selector in its Format panel; the code that applies the rules is in `app.min.js`, which Tessera loads, but Tessera's style panel has no controls for them. |
+| SVG image > Stroke color by CSS selector | Missing | Not built: as for fill color by CSS selector (`editableCssRules`). |
+| SVG image > Gradient-stop color by CSS selector | Missing | Not built: as for fill color by CSS selector (`editableCssRules`). |
+| SVG image > Declared CSS variable color | Missing | Not built: stock sets each variable the `cssVars` style key names as a `--name` style key and the engine applies it to the image; the code that applies it is in `app.min.js`, but Tessera's style panel has no controls for it. |
 | Fill > Fill toggle and color | Built | `ui/Inspector.tsx: Inspector` sets `fillColor` via `Swatches`. Special fills have separate style keys. |
 | Fill > Fill pattern | Built | Tessera's Edit style dialog (`diagrams:edit-style`, `ui/StyleDialogs.tsx`) sets `fillStyle` as a raw style key. |
 | Fill > Gradient toggle and color | Built | `ui/Inspector.tsx: Inspector` edits `gradientColor` and `gradientDirection` for eligible shapes. |
@@ -680,6 +680,6 @@ These rows use stock Mac keys, Tessera's default keymap and canvas focus unless 
 ## Not built
 
 - Export: animation and VSDX. Stock 32.8.3 ships neither writer in the vendored files.
-- Arrange: the org chart layout, whose script bundles code with licenses still to check.
-- Style: recoloring parts of an SVG image by CSS selector (four rows).
+- Arrange: the org chart layout, whose script comes without license texts.
+- Style: recoloring parts of an SVG image by CSS selector or CSS variable (four rows). Stock 32.8.3 has them in `StyleFormatPanel.addSvgStyles` (`editableCssRules`, `cssVars`).
 - Stock dialogs Tessera opens unchanged apart from its stylesheet: style rules, outline editing and page animation.
