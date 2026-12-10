@@ -35,7 +35,7 @@ async function replay(events: PaletteEvent[]) {
   const close = vi.fn();
   // The final snapshot lets these events exercise both initialization contracts.
   const init = { text: events.filter((e) => 'text' in e).at(-1)?.text ?? '', events };
-  disposers.push(render(() => createComponent(PaletteView, { app: {} as App, scope: 'commands', init, close, register: () => {} }), host));
+  disposers.push(render(() => createComponent(PaletteView, { app: { commands: { os: 'mac' } } as unknown as App, scope: 'commands', init, close, register: () => {} }), host));
   await Promise.resolve();
   return { host, close };
 }

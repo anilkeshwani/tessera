@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, Index, lazy, Match, onCleanup, onMount, Show, Suspense, Switch, untrack, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, For, Index, Match, onCleanup, onMount, Show, Suspense, Switch, untrack, type Accessor, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { propertyTypes } from '@/core/metadata/propertyTypes';
 import type { PropertyType } from '@/core/metadata/types';
 import type { MenuItem } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
+import { lazyComponent } from '@/ui/lazyComponent';
 import { watchOverflow } from './overflowFade';
 import { propertiesCollapsed, rememberProperties } from './propertyDisplayState';
 import {
@@ -100,9 +101,10 @@ export function isGroupValue(v: unknown): boolean {
 }
 
 // Groups load on first use, so notes without nested properties never fetch the code.
-const NestedGroup = lazy(() => import('./NestedGroup'));
-const DateField = lazy(() => import('./DateField').then((m) => ({ default: m.DateField })));
-const PropertySummary = lazy(() => import('./PropertySummary'));
+// The block lives in an editor widget that can be redrawn while a chunk loads, hence lazyComponent.
+const NestedGroup = lazyComponent(() => import('./NestedGroup'));
+const DateField = lazyComponent(() => import('./DateField').then((m) => ({ default: m.DateField })));
+const PropertySummary = lazyComponent(() => import('./PropertySummary'));
 
 function toList(value: unknown, type: PropertyType): string[] {
   return coerceValue(value, type) as string[];

@@ -208,6 +208,7 @@
   --palette-title-max: 100%;
   --palette-name-first-transform: uppercase;
   --palette-aside-width: 88px;
+  --palette-aside-width-words: 140px;
   --palette-category-order: 3;
   --palette-category-margin: 0 0 0 auto;
   --palette-category-pad: 0;

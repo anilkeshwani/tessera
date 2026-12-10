@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { expect, test } from './harness';
 import { boot } from './skin_acceptance_support';
 
@@ -49,7 +50,7 @@ test('typing in a note with 500 tasks stays within budget', async ({ app: page }
   }
   console.log('TASKS_TYPING ' + JSON.stringify(results));
   for (const r of Object.values(results)) {
-    expect(r.median).toBeLessThan(BUDGET.median);
-    expect(r.p95).toBeLessThan(BUDGET.p95);
+    expect(r.median).toBeLessThan(budgetMs(BUDGET.median));
+    expect(r.p95).toBeLessThan(budgetMs(BUDGET.p95));
   }
 });

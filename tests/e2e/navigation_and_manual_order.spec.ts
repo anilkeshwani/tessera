@@ -17,7 +17,9 @@ const visibleOrder = (page: Page, folder: string) =>
 const readOrder = (page: Page) =>
   page.evaluate(async (f) => {
     const fs = window.__tessera!.fs;
-    return (await fs.stat(f)) ? JSON.parse(await fs.readText(f)) : null;
+    // The first write creates the file empty before it commits the content; poll again then.
+    const text = (await fs.stat(f)) ? await fs.readText(f) : '';
+    return text ? JSON.parse(text) : null;
   }, ORDER_FILE);
 const activeLine = (page: Page) => page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getCursor('head').line ?? -1);
 
@@ -246,6 +248,14 @@ test.describe('manual order in the file explorer', () => {
   test('persists across a reload and cleans up on rename, move and delete', async ({ app: page }) => {
     await drag(page, 'M/d.md', 'M/a.md', 0.2);
     await expect.poll(() => readOrder(page)).toEqual({ M: ['Sub', 'd.md', 'a.md', 'b.md', 'c.md'] });
+    // The open folder and the sort mode reach settings.json through two debounces; a slow runner
+    // can reload before they land, and the reloaded explorer then shows M collapsed.
+    await expect.poll(() => page.evaluate(async () => {
+      const fs = window.__tessera!.fs;
+      const text = (await fs.stat('.tessera/settings.json')) ? await fs.readText('.tessera/settings.json') : '';
+      const saved = text ? JSON.parse(text).data?.['file-explorer'] : undefined;
+      return [saved?.sort, saved?.expanded?.includes('M')];
+    })).toEqual(['manual', true]);
     await page.reload();
     await page.waitForSelector('.ws-root');
     await page.waitForFunction(() => !!window.__tessera);
