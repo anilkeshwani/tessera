@@ -64,7 +64,7 @@ export function ListLayout(props: LayoutProps) {
     <div class="db-list-wrap" style={{ height: props.embed ? `${embedHeight()}px` : undefined }}>
       <Show when={props.result.groups}><Feedback /></Show>
       <VirtualList<Keyed<Item>> ref={(handle) => { scroller = handle.element; }} tabIndex={-1}
-        items={entries()} rowHeight={(entry) => heightOf(entry.item())} class="db-list" overscan={10} padding={4}>
+        items={entries()} rowHeight={(entry) => (entry.key.startsWith('group:') ? GROUP_H : ROW_H)} class="db-list" overscan={10} padding={4}>
         {(entry) => untrack(() => {
           // VirtualList inserts this result inside a tracked scope; reads here must not remount the row.
           const kind = entry.item().kind;

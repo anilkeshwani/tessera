@@ -1,4 +1,4 @@
-import { createComputed, createMemo, createSignal, onCleanup, type Accessor, type Setter } from 'solid-js';
+import { createMemo, createSignal, onCleanup, type Accessor } from 'solid-js';
 
 /** A list entry that stays the same object while its key is in the list. `item` is the latest value for the key. */
 export interface Keyed<T> {
@@ -6,12 +6,14 @@ export interface Keyed<T> {
   readonly item: Accessor<T>;
 }
 
-type Handle<T> = Keyed<T> & { set: Setter<T>; next: T };
+type Handle<T> = Keyed<T> & { value: T };
 
 /**
  * Evaluation rebuilds every row object, so a `For` over the rows remounts each one. A `For` over
  * these handles keeps one subtree per key and updates it in place, which keeps focus and open editors.
- * Keys should be unique: a later duplicate takes the place of the earlier one.
+ * Reading `item` subscribes to the whole list, which is cheap because only rendered subtrees read it,
+ * and costs no signal per item in a 10,000-row list.
+ * Keys should be unique: a duplicate keeps the first position and the last value.
  *
  * While `hold` is true, handles that stay keep their previous order and new ones go last: moving
  * a node that holds focus blurs it, which would close an editor inside a row that a sort moves.
@@ -29,19 +31,14 @@ export function keyedList<T>(list: Accessor<readonly T[]>, key: (item: T) => str
       const k = key(value);
       let handle = handles.get(k);
       if (!handle) {
-        const [item, set] = createSignal(value);
-        handle = { key: k, item, set, next: value };
+        const created: Handle<T> = { key: k, value, item: () => (keyed(), created.value) };
+        handle = created;
       }
-      handle.next = value;
-      if (!hold?.()) next.delete(k);
+      handle.value = value;
       next.set(k, handle);
     }
     handles = next;
     return [...next.values()];
-  });
-  // Pure computations run before render effects, so subtrees read the new values in the same update.
-  createComputed(() => {
-    for (const handle of keyed()) handle.set(() => handle.next);
   });
   return keyed;
 }
