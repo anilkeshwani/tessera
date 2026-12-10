@@ -161,6 +161,8 @@ test('Editorial properties keep their position during open and reload', async ({
     expect(await page.locator('.pp-row').evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth + 1))).toBe(true);
   };
   await stable();
+  // The layout save is debounced, and its write on pagehide does not finish before a reload.
+  await page.evaluate(() => (window.__tessera!.workspace as unknown as { flush(): Promise<void> }).flush());
   await page.addInitScript(record);
   await page.reload();
   await stable();
@@ -204,8 +206,10 @@ test('Editorial settings controls and database titles use their skin fonts', asy
   expect(await page.getByRole('button', { name: 'Choose vault default template' }).evaluate((el) => getComputedStyle(el).fontFamily)).toBe(font);
 });
 
-for (const skin of SKINS) test(`${skin || 'default'}: pointer focus clears the explorer keyboard ring`, async ({ app: page }) => {
+for (const skin of SKINS) test(`${skin || 'default'}: pointer focus clears the explorer keyboard ring`, async ({ app: page, isMobile }) => {
   await start(page, 'live', skin);
+  // The phone layout keeps the explorer in a closed drawer.
+  if (isMobile) await page.evaluate(() => window.__tessera!.workspace.revealPane('file-explorer'));
   const tree = page.getByRole('tree', { name: 'Files' });
   await tree.focus();
   await page.keyboard.press('ArrowDown');

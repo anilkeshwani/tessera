@@ -104,6 +104,9 @@ for (const locale of ['th-TH', 'ar-EG', 'ko-KR']) test.describe(`system date for
       await input.press('Enter');
       expected = expected.replace(`${key}: 2026-12-04${key === 'meeting' ? 'T14:30:00' : ''}`, `${key}: 2027-12-04${key === 'meeting' ? 'T14:30' : ''}`);
       await expect.poll(() => read(page, path)).toBe(expected);
+      // The table re-evaluates up to 200 ms after a write and remounts the row, which would close
+      // an editor opened before then; wait for the row to show the new value.
+      if (surface === 'database') await expect(page.locator(`.db-tr[data-path="${path}"] .db-td[data-col="${key}"]`)).toContainText('2027');
     }
   });
 

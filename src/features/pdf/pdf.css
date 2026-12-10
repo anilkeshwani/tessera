@@ -916,6 +916,8 @@
   .pdf-side { position: absolute; top: 0; bottom: 0; z-index: 7; box-shadow: var(--shadow-l); }
   .pdf-side-left { left: 0; }
   .pdf-side-right { right: 0; }
+  /* A popover opened from a floating panel row must stay reachable above that panel. */
+  .pdf-popover { z-index: 8; }
 }
 
 .is-mobile .pdf-side {
@@ -928,6 +930,9 @@
 
 .is-mobile .pdf-side-left { left: 0; }
 .is-mobile .pdf-side-right { right: 0; width: min(320px, 88vw); }
+.is-mobile .pdf-popover { z-index: 8; }
+/* Phone-sized buttons do not fit one 272 px row. */
+.is-mobile .pdf-ann-pop .pdf-pop-row { flex-wrap: wrap; }
 .is-mobile .pdf-tb-tools .pdf-swatches { display: none; }
 
 /* Embeds of PDF pages and areas in notes */
