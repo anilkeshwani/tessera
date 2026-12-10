@@ -119,8 +119,12 @@ test.describe('read aloud downloadable engines', () => {
     // Picking the engine asks the same question, and a refusal leaves the choice where it was.
     await phonon.getByRole('radio').click();
     await expect(dialog).toBeVisible();
+    const chosenBefore = await picker.getByRole('radio', { checked: true }).count();
+    expect(chosenBefore).toBe(1);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(phonon.getByRole('radio')).not.toBeChecked();
+    // The engine that was chosen keeps its mark.
+    await expect(picker.getByRole('radio', { checked: true })).toHaveCount(1);
     expect(await page.evaluate(() => window.__downloadCalls)).toEqual([]);
     expect(await page.evaluate(() => window.__tessera!.settings.data<{ engine?: string }>('read-aloud', {}).engine)).not.toBe('phonon');
 

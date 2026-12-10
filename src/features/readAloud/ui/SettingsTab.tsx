@@ -152,7 +152,7 @@ export function downloadableState(pack: NativeDownloadable): string {
   return `Available · ${formatBytes(pack.totalBytes)} download`;
 }
 
-function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; onSelect: () => void; pack?: NativeDownloadable; onChanged?: (removed?: boolean) => Promise<void> }) {
+function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; chosen?: () => string | undefined; onSelect: () => void; pack?: NativeDownloadable; onChanged?: (removed?: boolean) => Promise<void> }) {
   const native = window.tesseraNative?.readAloud;
   const needsFiles = props.info.files.length > 0 || !!props.info.downloadable;
   const [listed, { refetch: refetchFiles }] = createResource(async (): Promise<NativeReadAloudFiles | null> => (props.info.files.length > 0 && native ? native.files(props.info.id) : null));
@@ -172,8 +172,10 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
   /** First use: one dialog, the download, then the engine is the chosen one and reads from the next sentence on. */
   const download = async () => {
     if (!native || !(await confirmDownload(props.app, props.info, props.pack))) return false;
+    const before = props.chosen?.();
     const installed = await run();
-    if (installed && props.info.downloadable) props.onSelect();
+    // An engine the user chose while the download ran stays chosen.
+    if (installed && props.info.downloadable && props.chosen?.() === before) props.onSelect();
     return installed;
   };
   /** Starts the download, or joins the one already running, and follows it to its end. True when it finished. */
@@ -200,10 +202,10 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
   };
   /** A downloadable engine that could run here can be picked before it is installed: picking it asks to download. */
   const firstUse = () => !!props.info.downloadable && !ready() && canDownload() && progress() === null;
-  const pick = (radio: HTMLInputElement) => {
-    if (ready()) return props.onSelect();
-    // Stays unchecked until the files are there; a cancelled dialog changes nothing.
-    radio.checked = props.selected;
+  const pick = (e: MouseEvent) => {
+    if (ready()) return;
+    // Cancelling the click keeps the group's checked radio where it was until the files are there.
+    e.preventDefault();
     void download();
   };
   // Settings were reopened while a download ran: show its progress and Cancel again.
@@ -223,7 +225,7 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
   return (
     <div class="ra-engine" classList={{ 'is-selected': props.selected }} data-engine={props.info.id}>
       <label class="ra-engine-pick">
-        <input type="radio" name="ra-engine" checked={props.selected} disabled={!ready() && !firstUse()} onChange={(e) => pick(e.currentTarget)} />
+        <input type="radio" name="ra-engine" checked={props.selected} disabled={!ready() && !firstUse()} onClick={pick} onChange={() => props.onSelect()} />
         <span class="ra-engine-name">
           {props.info.name}
           <Show when={props.info.trialOnly}> <span class="sg-badge">Trial only</span></Show>
@@ -342,7 +344,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       .filter((i) => i.voiceLab && !isExperimental(i))
       .sort((a, b) => Number(engineStanding(b, budgetOf(b)) === 'steady') - Number(engineStanding(a, budgetOf(a)) === 'steady') || rankSpeed(b, budgetOf(b)) - rankSpeed(a, budgetOf(a)));
   const experimental = () => (engines() ?? []).map((e) => e.info).filter(isExperimental);
-  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} pack={packs()?.get(info.id)} onChanged={async (removed) => {
+  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} chosen={() => s().engine} onSelect={() => void pickEngine(info.id)} pack={packs()?.get(info.id)} onChanged={async (removed) => {
     // A loaded engine whose files were removed is released: its next start would find nothing to read.
     if (removed && ctl()?.engineId() === info.id) await ctl()?.dispose();
     await packsChanged();
