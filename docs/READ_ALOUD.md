@@ -106,7 +106,8 @@ Only one engine holds memory at a time: choosing another releases the first (a h
 | System voices (`system`) | Renderer, Web Speech | The voices installed in macOS System Settings, Enhanced and Premium voices first. Only voices with `localService` are offered: browsers also list network voices, which would send text to a server. |
 | Test tones (`test-tones`) | Renderer | A tone per word with exact durations and word timings. Hidden unless `localStorage['tessera:read-aloud-test-engine']` is `'1'`. |
 | Test helper (`test-helper`) | Helper process | The fake helper of the Electron tests (`tests/fixtures/readAloud/fake_helper.mjs`). Offered only by an unpackaged build started with `TESSERA_READ_ALOUD_TEST_HELPER` set to the script. |
-| Downloadable engines (`phonon`, `kitten-nano`, `kitten-mini`, `pocket`, `kokoro`, `supertonic`) | Helper process | Neural engines whose model files the app downloads when the user asks. Tessera ships none of their files and no runtime for them. See "Downloadable engines". |
+| Phonon 31M (`phonon`) | Renderer, WebAssembly in a Web Worker | The recommended neural engine. The app downloads its model files when the user asks and runs them with the `phonon-tts` package that ships in the app. Desktop app only. See "Phonon in the app window". |
+| Other downloadable engines (`kitten-nano`, `kitten-mini`, `pocket`, `kokoro`, `supertonic`) | Helper process | Neural engines whose model files the app downloads when the user asks. Tessera ships none of their files and no runtime for them. See "Downloadable engines". |
 | Voice lab engines (`lab-ming`, `lab-breeze`, `lab-voxtral`, `lab-qwen3`, `lab-phonon`, `lab-kokoro`, and the engines a folder's `engines.json` describes) | Helper process | Neural engines for the listening trial, run from voice lab folders the user chooses. Tessera bundles none of them. See "Voice lab trial". |
 
 The system voices are a `speaker` engine. Of the routes to macOS voices with no new dependency, `speechSynthesis` in the renderer is the only one that works: `AVSpeechSynthesizer` hands out buffers only to native code, and `say` writes audio only to a file (it refuses a pipe), which would put audio on disk. The trade-off: Tessera cannot time-stretch, mix or schedule that audio, so the system voices get the same controls but pause restarts the sentence, and Now Playing may not appear. A small Swift helper on `AVSpeechSynthesizer.write` would bring them into the PCM pipeline as a `helper` engine; it needs a Swift toolchain in the build.
@@ -180,22 +181,23 @@ Model files live in the app's data folder (`read-aloud/models/<engine id>/` unde
 - follows up to five redirects, only to HTTPS, since model hosts redirect to CDNs;
 - resumes a partial file with an HTTP range request, never writes past the declared size, and verifies the SHA-256 before the file counts as present;
 - reports progress, can be cancelled (the partial file stays for a resume) and deletes an engine's folder on request;
-- hands a renderer engine one file's bytes by engine id and declared name, and only once the file is verified.
+- hands a renderer engine one file's bytes by engine id and declared name, and only once the file is verified;
+- gives the path and size of a verified file to the route that streams model files to an engine in the app window (see "Phonon in the app window").
 
 ### Downloadable engines
 
-Every neural engine stays an option without a hand-built lab folder for its model files: Settings > Read aloud > Neural voices lists each one with its state, and a Download button fetches its files. Phonon is the recommended one. It is listed first, and a user who has never chosen an engine gets it once its files are installed. Nothing is fetched until the user chooses Download and agrees in the dialog, which names each source repository, the number of files, the size and the license. A read with an engine that is not installed falls back to the system voices and never starts a download.
+Every neural engine stays an option without a hand-built lab folder for its model files: Settings > Read aloud > Neural voices lists each one with its state, and a Download button fetches its files. Phonon is the recommended one and is listed first. Picking an engine that could run on this Mac but is not installed opens the same dialog as its Download button; after the download the engine is the chosen one, so the first neural read is one dialog and then playback. A user who has never chosen an engine also gets Phonon once its files are installed. Nothing is fetched until the user agrees in the dialog, which names each source repository with its pinned revision, the number of files, the size and the license. Cancel leaves the choice where it was. The system voices stay the default, and a read with an engine that is not installed falls back to them and never starts a download.
 
 | Engine | Download | Source (Hugging Face, pinned revision) | License | Notes |
 | --- | --- | --- | --- | --- |
-| Phonon 31M (`phonon`), recommended | 110 MB, 31 files | `gradium/phonon-31m-en`, `gradium/phonon-voices` | Apache-2.0 | safetensors weights and the 25 English voices |
+| Phonon 31M (`phonon`), recommended | 72 MB, 31 files | `gradium/phonon-31m-en`, `gradium/phonon-voices` | Apache-2.0 | The 8-bit GGUF weights (`model.q8.gguf`, 64.5 MB), tokenizer, config and the 25 English voices as safetensors. Runs in the app window on Apple silicon and Intel |
 | Kitten TTS Nano 0.8 (`kitten-nano`) | 28 MB, 3 files | `KittenML/kitten-tts-nano-0.8-int8` | Apache-2.0; the front end is GPL-3.0-or-later | ONNX; voices in `voices.npz` (plain arrays, read without pickle) |
 | Kitten TTS Mini 0.8 (`kitten-mini`) | 82 MB, 3 files | `KittenML/kitten-tts-mini-0.8` | as Nano | as Nano |
 | Pocket TTS (`pocket`) | 350 MB, 23 files | `kyutai/pocket-tts-without-voice-cloning` | CC-BY-4.0 with Kyutai's prohibited-use policy | safetensors; only the 21 voices whose recordings are CC0 or CC-BY-4.0 |
 | Kokoro 82M (`kokoro`) | 340 MB, 30 files | `onnx-community/Kokoro-82M-v1.0-ONNX` | Apache-2.0 | ONNX export by the ONNX community organization, not by the model's maker; voices are raw float32 `.bin` files |
 | Supertonic 3 (`supertonic`) | 401 MB, 17 files | `Supertone/supertonic-3` | OpenRAIL-M | ONNX; voice styles are JSON; published audio must be labeled as machine generated |
 
-`electron/readAloud/engineFiles.ts` holds each engine's files in the main process: the repository, the revision, and for every file its path, size and SHA-256. Only the files the engine reads are listed. The renderer's `engines/downloadable.ts` holds the descriptions and voices and no file list. Files land in `read-aloud/models/<engine id>/<folder>/<path>` in the app's data folder, where `<folder>` is the name the helper expects (`phonon-31m-en`, `phonon-voices`).
+`electron/readAloud/engineFiles.ts` holds each engine's files in the main process: the repository, the revision, and for every file its path, size and SHA-256. Only the files the engine reads are listed. The renderer's `engines/downloadable.ts` holds the descriptions and voices and no file list. Files land in `read-aloud/models/<engine id>/<folder>/<path>` in the app's data folder, where `<folder>` is the name the engine expects (`phonon-31m-en`, `phonon-voices`).
 
 Settings show one of these states per engine (`downloadableState`):
 
@@ -203,23 +205,43 @@ Settings show one of these states per engine (`downloadableState`):
 | --- | --- | --- |
 | Available, with the download size | The Mac can run it and the files are not there | Download, or Resume download after a cancelled or failed one |
 | Installed, with the size on disk | Every file is present and verified; the engine can be chosen | Remove |
-| Not for this Mac | The processor is not one the engine lists (`arch`) | none |
-| No chosen voice lab folder can run this engine | No runtime resolves (see below) | Remove, when files are left |
+| Not for this Mac | The processor is not one the engine lists (`arch`). On an Intel Mac this is every engine except Phonon | none |
+| No chosen voice lab folder can run this engine | No runtime resolves (see below). Without a voice lab folder this is every engine except Phonon | Remove, when files are left |
 | The model folder cannot be read | The engine's folder is a link or holds something unexpected | Remove |
 
 The main process refuses a download for an engine that could not run afterwards, and offers an engine to the player only when its files are complete and a runtime resolves. Remove also cancels a download that is running and deletes what a stopped one left. Settings that are reopened during a download show its progress and Cancel again.
 
+#### Phonon in the app window
+
+Phonon needs no Python and no voice lab folder. Its maker, Gradium, publishes the runtime as the npm package `phonon-tts` (pinned at 0.8.4, MIT or Apache-2.0, no dependencies, no install scripts): a Rust inference engine compiled to WebAssembly that runs in a Web Worker and yields 80 ms frames of 24 kHz audio while it synthesizes. `docs/THIRD_PARTY_READ_ALOUD.md` records the package checks and what ships.
+
+- The build copies the package's single-thread files unbundled into `assets/lazy/phonon-tts-<version>/` (`phononAssets` in `vite.config.ts`): its JavaScript modules and `wasm/phonon_tts_bg.wasm` (5.2 MB, 1.6 MB gzip) with the license files, 5.6 MB in all. No chunk holds them, the service worker does not precache them and nothing requests them before the engine is first used. The threaded build is not copied.
+- `engines/phonon/engine.ts` is the adapter, in its own lazy chunk. It imports the package from the app's origin at run time and loads it with an explicit list of file URLs, one thread, the CPU backend and the package's own cache off. With those options the package fetches only the URLs it is given; it never asks the Hugging Face API.
+- The worker reads the model from `app://tessera/read-aloud-model/phonon/<folder>/<file>`. The `app` protocol handler in `electron/main.ts` passes that path to `modelFile` in `electron/readAloud/ipc.ts`, which streams a file from disk only when it belongs to an engine marked `renderer` in `engineFiles.ts`, is declared there and is recorded as verified with the size it has on disk. Everything else is a 404. The 64.5 MB of weights go from disk to the worker and never enter the window's main thread. The route is on the app's own origin, so the content security policy needs no new source.
+- The voice menu comes from the catalog. `voices.jsonl` from the download maps each voice name to its file, and the adapter accepts only file names of the form `voices/<name>.safetensors`. A voice is fetched (256 KB) the first time it is used.
+- One sentence is one request. The adapter passes the first 0.48 s of frames through as they arrive and joins later ones into 0.32 s blocks, and the player starts the first sentence while it is still being made. Stop, skip and a voice or engine change abort the stream between frames. Pause is the player's: synthesis of the buffered sentences goes on.
+- Speed is the player's time stretch, as for every PCM engine. The runtime has no speed control that keeps pitch.
+- The highlight is per sentence. The runtime returns no word timings.
+- Tessera expands numbers and abbreviations before synthesis, as for the other downloadable engines; the per-engine setting switches that off.
+- A failed stream discards the worker and the next request starts a fresh one. Removing the files or choosing another engine ends the worker.
+
+Measured on an Apple M5 on 2026-12-10 in headless Chromium from the built app's files, on one thread, while the Mac was busy with other work (load average 16): the model loads in 1 to 4 s; first audio of a sentence comes after 20 to 56 ms once the model is loaded and after 1.5 to 2.1 s on the first read after choosing the engine; a 60-character sentence and a 213-character one both synthesize at 4.5 to 7 times real time (5.9 times over six sentences, 5.4 times beside five spinning CPU threads). The window's process peaked at 377 MB while the model loaded and held about 200 MB afterwards. With the Mac far busier (load average 97) the same runtime measured 2.3 to 2.9 times real time.
+
+The web build does not offer Phonon. The engine is listed only when the main process reports it, and a browser has no main process. Running it in the browser would need a second download path there (storage in the origin private file system, a checksum pass over 64.5 MB in the page, quota and eviction handling), and the hosted web app would start fetching from Hugging Face in the user's browser. The package files are in the web build's output all the same, unreferenced, with the plain SIMD fallback that Safari would need.
+
+Threads are off. The threaded build measured 12 to 15 times real time on three threads, and it needs `SharedArrayBuffer`, which a page gets only when it is cross-origin isolated. In the desktop app that means sending `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy` with the app's page and with every worker script. Under `require-corp`, each cross-origin resource the page embeds must opt in: `vault:` responses would need a `Cross-Origin-Resource-Policy` header, the sandboxed diagram frame would need its own embedder policy, images and media loaded from `https:` (allowed by the content security policy) would fail unless their server sends the header or CORS, and `https:` pages in the web viewer and in canvas link cards would not load at all, since ordinary sites send neither header. Under `credentialless` the images and media load without cookies, and the frames load only as credentialless frames, which signs the user out of every embedded site. The PDF worker and the other workers run from the app's origin and would only need the same header. One thread already runs several times faster than playback, so isolation stays off.
+
 #### The runtime seam
 
-No speech runtime ships with the app, and the app downloads none. A downloaded engine runs with the Python environment and helper of a voice lab folder: `runsWith` in `engineFiles.ts` names the lab engines whose helper reads the same files, `labRuntime` in `voiceLab.ts` picks the first one a chosen folder offers with a working environment and helper, and `createLabHost` starts it with `modelDirs` pointing at the downloaded folders in place of the lab's own. The helper runs under the same sandbox profile, with the downloaded folders as its only model folders and networking denied; the app does the download, never the engine. The list is therefore empty until a voice lab folder is chosen. `makeHost` in `ipc.ts` is where a shipped or downloaded runtime would be tried before the lab's.
+Phonon is the only downloadable engine with a runtime in the app. The other five run with the Python environment and helper of a voice lab folder: `runsWith` in `engineFiles.ts` names the lab engines whose helper reads the same files, `labRuntime` in `voiceLab.ts` picks the first one a chosen folder offers with a working environment and helper, and `createLabHost` starts it with `modelDirs` pointing at the downloaded folders in place of the lab's own. The helper runs under the same sandbox profile, with the downloaded folders as its only model folders and networking denied; the app does the download, never the engine. Until a voice lab folder is chosen, those five are listed with "No chosen voice lab folder can run this engine" and no Download button. `makeHost` in `ipc.ts` is where a shipped or downloaded runtime would be tried before the lab's.
 
-To add a downloadable engine, add its files to `DOWNLOADABLE_ENGINES`, its `EngineInfo` with `downloadable: true` to `DOWNLOADABLE_CATALOG`, and check with a folder that holds only the listed files that the helper loads and speaks.
+To add a downloadable engine, add its files to `DOWNLOADABLE_ENGINES`, its `EngineInfo` with `downloadable: true` to `DOWNLOADABLE_CATALOG`, and check with a folder that holds only the listed files that the engine loads and speaks. An engine that runs in the app window also sets `renderer: true` in `DOWNLOADABLE_ENGINES` and `runtime: 'renderer'` in its `EngineInfo`, and registers its adapter in the `RENDERER` table.
 
 ### Adding an engine
 
 1. Add its `EngineInfo` to `ENGINE_CATALOG` in `src/features/readAloud/engines/catalog.ts`. Pin model URLs to a revision and record each file's size and SHA-256. Write the license line the user will see.
 2. Write the adapter:
-   - Renderer engine: a module that returns a `PcmEngine`, registered in the `RENDERER` table of `engines/registry.ts` behind a dynamic `import()`. Read model files with `window.tesseraNative.readAloud.modelFile(engineId, name)`, which returns the bytes of a declared file only after its checksum was verified (the whole file is copied over IPC, which suits files up to a few hundred megabytes), run inference in a worker, and abort promptly on `req.signal`.
+   - Renderer engine: a module that returns a `PcmEngine`, registered in the `RENDERER` table of `engines/registry.ts` behind a dynamic `import()`. Read model files with `window.tesseraNative.readAloud.modelFile(engineId, name)`, which returns the bytes of a declared file only after its checksum was verified (the whole file is copied over IPC into the window), or let a worker fetch them from the `/read-aloud-model/` route as Phonon does, which keeps large files out of the window's main thread. Run inference in a worker, and abort promptly on `req.signal`.
    - Helper engine: a program that speaks the protocol, plus a `HostFactory` in the `hosts` table passed to `registerReadAloudIpc` that builds a `HelperHost` with its command and arguments. The factory receives the engine's model folder.
    - Main engine: a `HostFactory` that builds a `UtilityHost` around `utilityProcess.fork`.
 3. Pick `chunking`, `usesContext` and `normalize` from how the model behaves, and give each voice a short description.
@@ -461,7 +483,7 @@ Settings > Read aloud lists each engine with its description, size ("Built in" o
 
 - Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS, and voice lab helpers cannot read files under the home folder outside their engine's model folders, interpreter and helper code.
 - Audio exists only in memory: synthesized chunks sit in a cache of at most 48 chunks for the current reading and are dropped when it stops.
-- The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog.
+- The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog. Phonon's runtime ships with the app and reads the model from the app's own origin; `tests/e2e/read_aloud_phonon.spec.ts` fails on any request outside it.
 - Ratings stay in local storage until the user exports them into the vault.
 
 ## Startup cost
@@ -473,6 +495,8 @@ The entry chunk holds only the feature's id, name and description, a `background
 - How the voice lab engines sound, and whether the cleanup sounds natural: the trailing-fragment cut, the 500 ms sentence pause and the loudness match were checked by measurement and speech recognition only.
 - Passing the previous sentence as context: no engine in mlx-audio 0.6.10 takes text context (their `generate` functions accept no such argument), so `usesContext` stays false for all six.
 
+- Phonon on an Intel Mac: the WebAssembly runtime does not depend on the processor, and the catalog and the main process allow it there, but no Intel Mac has run it.
+- How Phonon's 8-bit weights sound next to the full-precision ones.
 - How any voice sounds, including the stretch quality at 1.25x to 2x. Tests check sample counts, pitch by zero crossings and continuity, never sound.
 - Whether macOS shows Now Playing and routes the media keys for Web Audio output through the silent media element, and for the system voices at all. A unit test checks the handlers, the play state and the metadata the controller gives the Media Session API; what macOS does with them needs a person at a Mac.
 - How the native context menu entries look: the screenshot spec runs in the browser build, which has no native menu.
@@ -480,11 +504,11 @@ The entry chunk holds only the feature's id, name and description, a `background
 
 ## Not built
 
-- A speech runtime for the downloadable engines, which run with a voice lab folder's Python until one exists. Measured candidates on an Apple M5 under load:
-  - Phonon has a maker's runtime, `ptts` 0.8.4 (MIT or Apache-2.0), that reads the 64.5 MB `model.q8.gguf`. As the npm package `phonon-tts` it ran in a Web Worker from local files with no network request at 7 to 8 times real time on one thread and 12 to 15 times on three; the single-thread WebAssembly file is 5.2 MB. As a Python wheel (8 MB, plus NumPy) it ran under the helper sandbox at 10 times real time with 360 MB of memory, also from a standalone CPython archive (22 MB) with the wheels unzipped beside it and no installer. Wheels and command line builds exist for Intel Macs; the MLX route used today is Apple silicon only.
+- A speech runtime for the downloadable engines other than Phonon, which run with a voice lab folder's Python until one exists. Measured on an Apple M5 under load:
   - Supertonic, Kitten and Kokoro need ONNX Runtime with Python packages of 34, 46 and 64 MB to download (108, 142 and 191 MB unpacked). ONNX Runtime 1.32 has no Intel Mac build.
   - Pocket TTS needs PyTorch: a 139 MB wheel, about 600 MB unpacked, Apple silicon only at the pinned version.
-- Measuring a downloadable engine on this Mac: "Measure engines" covers voice lab engines only, so the list shows the lab's figures.
+- Phonon in the web build, and Phonon on more than one thread (see "Phonon in the app window").
+- Measuring a downloadable engine on this Mac: "Measure engines" covers voice lab engines only, so the list shows the lab's figures, and for Phonon the figures from the reference Mac.
 - Word-level highlight. Engines may return word timings and the player uses them for sentence timing; the highlight stays per sentence.
 - A higher-quality time stretch. Signalsmith Stretch (MIT, about 100 KB of WebAssembly) is the candidate if WSOLA sounds rough at 2x and above; it would be a new dependency.
 - A sleep timer.
