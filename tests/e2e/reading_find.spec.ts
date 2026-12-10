@@ -136,13 +136,22 @@ test('find in reading view reaches matches in sections that are not rendered yet
   await page.waitForTimeout(300);
   await page.keyboard.press('ControlOrMeta+f');
   await expect(input).toBeFocused();
+  // Sections near the match render after the jump and shift the view, later on a slow machine,
+  // so compare positions once the scroller has come to rest.
+  const settledTop = async () => {
+    let last = NaN;
+    await expect.poll(async () => {
+      const [prev, now] = [last, await scroller.evaluate((el) => el.scrollTop)];
+      last = now;
+      return now === prev;
+    }, { intervals: [150] }).toBe(true);
+    return last;
+  };
   await input.pressSequentially('ced');
   await expect(count).toHaveText(/ of /);
-  await page.waitForTimeout(100);
-  const before = await scroller.evaluate((el) => el.scrollTop);
+  const before = await settledTop();
   await input.pressSequentially('ar');
-  await page.waitForTimeout(100);
-  expect(Math.abs((await scroller.evaluate((el) => el.scrollTop)) - before)).toBeLessThan(100);
+  expect(Math.abs((await settledTop()) - before)).toBeLessThan(100);
   await input.press('Escape');
 
   // Selected text fills the query box.
