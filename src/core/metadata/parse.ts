@@ -1,6 +1,6 @@
 import { parseYaml, splitFrontmatter } from '../frontmatter';
 import { isLinkTypeChar, normalizeLinkType } from './linkTypes';
-import type { FileCache, FootnoteRef, LinkRef, Pos, SectionRef, SectionType } from './types';
+import type { FileCache, FootnoteRef, LinkRef, Pos, SectionRef, SectionType, TaskRef } from './types';
 
 export { PARSER_VERSION } from './parserVersion';
 
@@ -58,6 +58,7 @@ class Parser {
   };
   private block: Block | null = null;
   private items: Item[] = [];
+  private quoteItems: { indent: number; line: number }[] = [];
   private opaque: Opaque | null = null;
   private blankPending = false;
   private lastClosed: SectionRef | null = null;
@@ -258,6 +259,7 @@ class Parser {
         if (!b || (b.type !== 'blockquote' && b.type !== 'callout')) {
           const isCallout = text.startsWith('[!', cs) && text.indexOf(']', cs) > cs + 2;
           b = this.open(isCallout ? 'callout' : 'blockquote', s, e, ln);
+          this.quoteItems = [];
         } else {
           this.extend(e);
         }
@@ -367,7 +369,7 @@ class Parser {
           this.extend(e);
         }
         this.items.push({ indent, start: s, end: e, line: ln, id: null });
-        this.listContent(fs + m[0].length, s, e, ln);
+        this.listContent(fs + m[0].length, s, e, ln, this.items.length > 1 ? this.items[this.items.length - 2].line : -1);
         return;
       }
     }
@@ -482,17 +484,21 @@ class Parser {
     while (k < e && isSpace(text.charCodeAt(k))) k++;
     const m = RE_LIST.exec(text.slice(k, Math.min(e, k + 12)));
     if (m) {
-      this.taskAndInline(k + m[0].length, k, e, ln);
+      // List items inside a quote nest by indent like any list, so quoted subtasks get a parent.
+      const q = this.quoteItems, indent = k - cs;
+      while (q.length && q[q.length - 1].indent >= indent) q.pop();
+      this.taskAndInline(k + m[0].length, k, e, ln, q.length ? q[q.length - 1].line : -1);
+      q.push({ indent, line: ln });
       return;
     }
     this.inlineWithId(cs, e, ln);
   }
 
-  private listContent(cs: number, s: number, e: number, ln: number): void {
-    this.taskAndInline(cs, s, e, ln);
+  private listContent(cs: number, s: number, e: number, ln: number, parent: number): void {
+    this.taskAndInline(cs, s, e, ln, parent);
   }
 
-  private taskAndInline(cs: number, s: number, e: number, ln: number): void {
+  private taskAndInline(cs: number, s: number, e: number, ln: number, parent = -1): void {
     const text = this.text;
     if (text.charCodeAt(cs) === 91) {
       const m = RE_TASK.exec(text.slice(cs, Math.min(e, cs + 6)));
@@ -501,7 +507,9 @@ class Parser {
         const id = this.trailingId(ts, e);
         let te = id ? id.start : e;
         while (te > ts && isSpace(text.charCodeAt(te - 1))) te--;
-        this.out.tasks.push({ status: m[1], text: text.slice(ts, te), pos: { start: s, end: e, line: ln } });
+        const task: TaskRef = { status: m[1], text: text.slice(ts, te), pos: { start: s, end: e, line: ln } };
+        if (parent >= 0) task.parent = parent;
+        this.out.tasks.push(task);
         this.lineId(ts, e, ln);
         return;
       }

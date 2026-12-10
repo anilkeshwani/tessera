@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, session, shell, webContents, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, webContents, type IpcMainInvokeEvent } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -388,6 +388,70 @@ function sendTo(webContentsId: number, channel: string, ...args: unknown[]): voi
   if (wc && !wc.isDestroyed()) wc.send(channel, ...args);
 }
 
+type NotifyAction = { id: string; label: string };
+const shownNotifications = new Map<string, { notification: Notification; sender: Electron.WebContents }>();
+
+// Held in a map because Electron drops a notification (and its events) once it is garbage collected.
+function dropNotification(id: string, close: boolean): void {
+  const entry = shownNotifications.get(id);
+  if (!entry) return;
+  shownNotifications.delete(id);
+  if (close) entry.notification.close();
+}
+
+function validNotification(n: unknown): n is { id: string; title: string; body: string; actions?: NotifyAction[] } {
+  if (typeof n !== 'object' || n === null) return false;
+  const { id, title, body, actions } = n as Record<string, unknown>;
+  if (typeof id !== 'string' || id.length === 0 || id.length > 200) return false;
+  if (typeof title !== 'string' || title.length > 200) return false;
+  if (typeof body !== 'string' || body.length > 1000) return false;
+  if (actions === undefined) return true;
+  return Array.isArray(actions) && actions.length <= 3 && actions.every((a) => typeof a === 'object' && a !== null && typeof a.id === 'string' && a.id.length <= 40 && typeof a.label === 'string' && a.label.length <= 40);
+}
+
+function showNotification(sender: Electron.WebContents, n: { id: string; title: string; body: string; actions?: NotifyAction[] }): boolean {
+  if (!Notification.isSupported()) return false;
+  dropNotification(n.id, true);
+  const actions = n.actions ?? [];
+  const notification = new Notification({ title: n.title, body: n.body, ...(process.platform === 'darwin' && actions.length ? { actions: actions.map((a) => ({ type: 'button' as const, text: a.label })) } : {}) });
+  const entry = { notification, sender };
+  shownNotifications.set(n.id, entry);
+  const forward = (...args: unknown[]) => {
+    if (!sender.isDestroyed()) sender.send('tessera:notification', n.id, ...args);
+  };
+  notification.on('click', () => {
+    const win = BrowserWindow.fromWebContents(sender);
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+    forward();
+  });
+  notification.on('action', (_e, index) => {
+    const action = actions[index];
+    if (action) forward(action.id);
+  });
+  notification.on('close', () => {
+    if (shownNotifications.get(n.id) === entry) shownNotifications.delete(n.id);
+  });
+  sender.once('destroyed', () => {
+    if (shownNotifications.get(n.id) === entry) dropNotification(n.id, true);
+  });
+  notification.show();
+  return true;
+}
+
+// Lets a Playwright test fire the click and action handlers without OS interaction; only the test harness sets TESSERA_TEST_VAULT.
+if (process.env[TEST_VAULT_ENV]) {
+  (globalThis as Record<string, unknown>).__tesseraSimulateNotification = (id: string, index?: number) => {
+    const n = shownNotifications.get(id)?.notification;
+    if (index === undefined) n?.emit('click');
+    else n?.emit('action', {}, index);
+    return !!n;
+  };
+}
+
 function registerIpc(): void {
   handle('window:set-appearance', (e, theme: string, scheme: WindowAppearance['scheme'], remember: boolean) => {
     if (typeof theme !== 'string' || typeof remember !== 'boolean' || !['light', 'dark', 'system'].includes(scheme)) throw new TypeError('Invalid window appearance');
@@ -407,6 +471,10 @@ function registerIpc(): void {
     const win = BrowserWindow.fromWebContents(e.sender);
     const shown = win ? vaultOfWindow(win) : null;
     return queued.filter((q) => q.vaultId === shown && Date.now() - q.at < QUEUE_MAX_AGE_MS).map((q) => q.req);
+  });
+  handle('notify:show', (e, n: unknown) => (validNotification(n) ? showNotification(e.sender, n) : false));
+  handle('notify:close', (_e, id: unknown) => {
+    if (typeof id === 'string') dropNotification(id, true);
   });
   handle('links:stop', (e) => void linkReady.delete(e.sender.id));
   handle('links:obsidian-handler', (_e, on?: boolean) => {

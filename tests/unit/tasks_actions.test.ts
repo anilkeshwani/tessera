@@ -1,105 +1,190 @@
-import { describe, expect, it } from 'vitest';
-import type { App } from '../../src/core/app';
-import { Text } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
-import { locateTaskLine, rewriteTaskLine, writePickedDue } from '../../src/features/panes/tasks/taskActions';
-import { setTaskDue, toggleTaskLine } from '../../src/features/panes/tasks/taskParser';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryFS } from '@/core/fs/memory';
+import { createMetadataCache, metadataIdle } from '@/core/metadata';
+import type { MetadataCache } from '@/core/metadata/types';
+import { SettingsStore } from '@/core/settings';
+import { Vault } from '@/core/vault';
+import type { App } from '@/core/app';
+import { locateTaskLine, reschedule, toggleTasks } from '@/features/panes/tasks/actions';
+import { formatDay, parseDay, todayDay } from '@/features/panes/tasks/model/days';
+import { setTaskSettings } from '@/features/panes/tasks/settings';
+import { TaskIndex } from '@/features/panes/tasks/taskIndex';
+
+const open: { dispose(): void }[] = [];
+afterEach(() => {
+  for (const m of open.splice(0)) m.dispose();
+});
+
+async function setup(files: Record<string, string>) {
+  const fs = new MemoryFS('t', files);
+  const vault = new Vault(fs);
+  await vault.load();
+  const settings = new SettingsStore(fs);
+  const metadata: MetadataCache = createMetadataCache(vault, settings);
+  open.push(metadata);
+  await metadata.start();
+  const notice = vi.fn();
+  const app = { vault, metadata, settings, ui: { notice } } as unknown as App;
+  const index = new TaskIndex(app);
+  open.push(index);
+  await index.ready;
+  const read = (p: string) => vault.read(p);
+  return { app, vault, metadata, index, notice, read };
+}
+
+const D = (s: string) => parseDay(s)!;
 
 describe('locateTaskLine', () => {
-  const lines = ['# Todo', '- [ ] buy milk', '- [ ] pay rent'];
+  const exp = { status: ' ', text: 'Buy milk' };
 
-  it('uses the indexed line when it still holds the task', () => {
-    expect(locateTaskLine(lines, 2, { status: ' ', text: 'pay rent' })).toBe(2);
+  it('returns the indexed line when it still matches', () => {
+    expect(locateTaskLine(['a', '- [ ] Buy milk'], 1, exp)).toBe(1);
   });
 
-  it('follows the task when a line was inserted above it', () => {
-    const shifted = ['# Todo', '- [ ] new task', '- [ ] buy milk', '- [ ] pay rent'];
-    expect(locateTaskLine(shifted, 1, { status: ' ', text: 'buy milk' })).toBe(2);
+  it('finds a task that moved a few lines', () => {
+    const lines = ['x', 'y', 'z', 'w', '- [ ] Buy milk', 'tail'];
+    expect(locateTaskLine(lines, 1, exp)).toBe(4);
+    expect(locateTaskLine(lines, 9, exp)).toBe(4);
   });
 
-  it('matches a task whose line ends with a block ID', () => {
-    expect(locateTaskLine(['- [ ] buy milk ^abc-1'], 0, { status: ' ', text: 'buy milk' })).toBe(0);
+  it('returns -1 when the text changed', () => {
+    expect(locateTaskLine(['- [ ] Buy oat milk'], 0, exp)).toBe(-1);
   });
 
-  it('refuses when the status no longer matches', () => {
-    expect(locateTaskLine(['- [x] buy milk'], 0, { status: ' ', text: 'buy milk' })).toBe(-1);
+  it('returns -1 when the status changed', () => {
+    expect(locateTaskLine(['- [x] Buy milk'], 0, exp)).toBe(-1);
   });
 
-  it('refuses when the task is gone', () => {
-    expect(locateTaskLine(['- [ ] other'], 0, { status: ' ', text: 'buy milk' })).toBe(-1);
+  it('returns -1 when several lines match', () => {
+    expect(locateTaskLine(['- [ ] Buy milk', 'gap', '- [ ] Buy milk'], 1, exp)).toBe(-1);
   });
 
-  it('refuses when several lines match', () => {
-    const dup = ['- [ ] other', '- [ ] buy milk', '- [ ] buy milk'];
-    expect(locateTaskLine(dup, 0, { status: ' ', text: 'buy milk' })).toBe(-1);
-  });
-});
-
-describe('rewriteTaskLine', () => {
-  function fakeApp(content: string) {
-    const state = { content, notices: 0 };
-    const app = {
-      vault: { process: async (_p: string, fn: (t: string) => string) => { state.content = fn(state.content); } },
-      ui: { notice: () => { state.notices++; } },
-    } as unknown as App;
-    return { app, state };
-  }
-
-  it('edits CRLF files and keeps their line endings', async () => {
-    const { app, state } = fakeApp('# Todo\r\n- [ ] buy milk\r\n');
-    expect(await rewriteTaskLine(app, 'a.md', 1, { status: ' ', text: 'buy milk' }, (l) => l.replace('[ ]', '[x]'))).toBe(true);
-    expect(state.content).toBe('# Todo\r\n- [x] buy milk\r\n');
-  });
-
-  it('edits tasks inside block quotes and callouts', async () => {
-    const { app, state } = fakeApp('> [!todo]\n> - [ ] pay\n');
-    expect(await rewriteTaskLine(app, 'a.md', 1, { status: ' ', text: 'pay' }, (l) => toggleTaskLine(setTaskDue(l, '2026-12-08')))).toBe(true);
-    expect(state.content).toMatch(/^> \[!todo\]\n> - \[x\] pay .*2026-12-08\n$/);
-  });
-
-  it('leaves the file alone and shows a notice when the task is gone', async () => {
-    const { app, state } = fakeApp('- [ ] other\n');
-    expect(await rewriteTaskLine(app, 'a.md', 0, { status: ' ', text: 'buy milk' }, (l) => l.replace('[ ]', '[x]'))).toBe(false);
-    expect(state.content).toBe('- [ ] other\n');
-    expect(state.notices).toBe(1);
+  it('does not look beyond 50 lines', () => {
+    const lines = [...Array(80).fill('text'), '- [ ] Buy milk'];
+    expect(locateTaskLine(lines, 0, exp)).toBe(-1);
+    expect(locateTaskLine(lines, 40, exp)).toBe(80);
   });
 });
 
-describe('setTaskDue with round-bracket fields', () => {
-  it('replaces the existing field and keeps its brackets', () => {
-    expect(setTaskDue('- [ ] pay (due:: 2026-01-01)', '2026-12-08')).toBe('- [ ] pay (due:: 2026-12-08)');
-    expect(setTaskDue('- [ ] pay [due:: 2026-01-01]', '2026-12-08')).toBe('- [ ] pay [due:: 2026-12-08]');
-    expect(setTaskDue('- [ ] pay (due:: 2026-01-01) next', null)).toBe('- [ ] pay next');
+describe('toggleTasks', () => {
+  it('completes an open task and stamps today in local time', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Write report 🔼\n' });
+    const n = await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(n).toBe(1);
+    expect(await read('a.md')).toBe(`- [x] Write report 🔼 ✅ ${formatDay(todayDay())}\n`);
+  });
+
+  it('leaves a plain checklist item undated by default and dates it when asked', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Buy milk\n' });
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(await read('a.md')).toBe('- [x] Buy milk\n');
+    setTaskSettings(app, { stampPlain: true });
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(await read('a.md')).toBe(`- [x] Buy milk ✅ ${formatDay(todayDay())}\n`);
+  });
+
+  it('reopens a done task and removes its done date', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [x] Write report ✅ 2026-01-02\n' });
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(await read('a.md')).toBe('- [ ] Write report\n');
+  });
+
+  it('puts the next occurrence above for two repeating tasks in one note', async () => {
+    const src = ['# Chores', '- [ ] A 🔁 every day 📅 2026-01-10', 'plain line', '- [ ] B 🔁 every week 📅 2026-01-10', 'end', ''].join('\n');
+    const { app, index, read } = await setup({ 'a.md': src });
+    const today = formatDay(todayDay());
+    const n = await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(n).toBe(2);
+    expect((await read('a.md')).split('\n')).toEqual([
+      '# Chores',
+      '- [ ] A 🔁 every day 📅 2026-01-11',
+      `- [x] A 🔁 every day 📅 2026-01-10 ✅ ${today}`,
+      'plain line',
+      '- [ ] B 🔁 every week 📅 2026-01-17',
+      `- [x] B 🔁 every week 📅 2026-01-10 ✅ ${today}`,
+      'end',
+      '',
+    ]);
+  });
+
+  it("puts the next occurrence below when placement is 'below'", async () => {
+    const src = ['- [ ] A 🔁 every day 📅 2026-01-10', 'plain line', '- [ ] B 🔁 every week 📅 2026-01-10', ''].join('\n');
+    const { app, index, read } = await setup({ 'a.md': src });
+    setTaskSettings(app, { placement: 'below' });
+    const today = formatDay(todayDay());
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect((await read('a.md')).split('\n')).toEqual([
+      `- [x] A 🔁 every day 📅 2026-01-10 ✅ ${today}`,
+      '- [ ] A 🔁 every day 📅 2026-01-11',
+      'plain line',
+      `- [x] B 🔁 every week 📅 2026-01-10 ✅ ${today}`,
+      '- [ ] B 🔁 every week 📅 2026-01-17',
+      '',
+    ]);
+  });
+
+  it('keeps the callout prefix', async () => {
+    const { app, index, read } = await setup({ 'a.md': '> [!note]\n> - [ ] Book hall 📅 2026-01-10\n' });
+    expect(index.tasksIn('a.md')).toHaveLength(1);
+    await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(await read('a.md')).toBe(`> [!note]\n> - [x] Book hall 📅 2026-01-10 ✅ ${formatDay(todayDay())}\n`);
+  });
+
+  it('completes a task with an unknown repeat rule and reports the bad rule', async () => {
+    const { app, index, read, notice } = await setup({ 'a.md': '- [ ] Odd 🔁 every blue moon 📅 2026-01-10\n' });
+    const n = await toggleTasks(app, index, index.tasksIn('a.md'));
+    expect(n).toBe(1);
+    expect(await read('a.md')).toBe(`- [x] Odd 🔁 every blue moon 📅 2026-01-10 ✅ ${formatDay(todayDay())}\n`);
+    expect(notice).toHaveBeenCalledTimes(1);
+    expect(notice.mock.calls[0][0]).toContain('every blue moon');
+    expect(notice.mock.calls[0][1]).toEqual({ kind: 'error' });
+  });
+
+  it('shows the new status in the index before the write finishes', async () => {
+    const { app, index } = await setup({ 'a.md': '- [ ] one\n- [ ] two\n' });
+    const pending = toggleTasks(app, index, [index.tasksIn('a.md')[0]]);
+    expect(index.tasksIn('a.md')[0].type).toBe('done');
+    expect(index.tasksIn('a.md')[1].type).not.toBe('done');
+    await pending;
+  });
+
+  it('skips a task that changed in the file and shows a notice', async () => {
+    const { app, index, vault, read, notice } = await setup({ 'a.md': '- [ ] one\n' });
+    const stale = index.tasksIn('a.md')[0];
+    await vault.process('a.md', () => '- [ ] edited\n');
+    const n = await toggleTasks(app, index, [stale]);
+    expect(n).toBe(0);
+    expect(await read('a.md')).toBe('- [ ] edited\n');
+    expect(notice).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('writePickedDue', () => {
-  function fakeView(doc: string, connected = true) {
-    const view = {
-      dom: { isConnected: connected },
-      state: { doc: Text.of(doc.split('\n')) },
-      dispatch: (tr: { changes: { from: number; to: number; insert: string } }) => {
-        const { from, to, insert } = tr.changes;
-        view.state = { doc: view.state.doc.replace(from, to, Text.of([insert])) };
-      },
-    };
-    return view;
-  }
-
-  it('writes to the pinned line', () => {
-    const v = fakeView('# A\n- [ ] pay');
-    expect(writePickedDue(v as unknown as EditorView, { number: 2, text: '- [ ] pay' }, '2026-12-08')).toBe(true);
-    expect(v.state.doc.toString()).toContain('- [ ] pay \u{1F4C5} 2026-12-08');
+describe('reschedule', () => {
+  it('moves the due date', async () => {
+    const { app, index, read, metadata } = await setup({ 'a.md': '- [ ] Pay rent 📅 2026-01-10\n' });
+    await reschedule(app, index, index.tasksIn('a.md'), D('2026-02-01'));
+    await metadataIdle(metadata);
+    expect(await read('a.md')).toBe('- [ ] Pay rent 📅 2026-02-01\n');
   });
 
-  it('refuses when the pinned line now holds other text', () => {
-    const v = fakeView('# A\n- [ ] other');
-    expect(writePickedDue(v as unknown as EditorView, { number: 2, text: '- [ ] pay' }, '2026-12-08')).toBe(false);
-    expect(v.state.doc.toString()).toBe('# A\n- [ ] other');
+  it('moves the scheduled date of a task that has no due date', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Plan trip ⏳ 2026-01-10\n' });
+    await reschedule(app, index, index.tasksIn('a.md'), D('2026-02-01'));
+    expect(await read('a.md')).toBe('- [ ] Plan trip ⏳ 2026-02-01\n');
   });
 
-  it('refuses when the editor is gone', () => {
-    const v = fakeView('- [ ] pay', false);
-    expect(writePickedDue(v as unknown as EditorView, { number: 1, text: '- [ ] pay' }, '2026-12-08')).toBe(false);
+  it('moves only the due date when both are present', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Both ⏳ 2026-01-05 📅 2026-01-10\n' });
+    await reschedule(app, index, index.tasksIn('a.md'), D('2026-02-01'));
+    expect(await read('a.md')).toBe('- [ ] Both ⏳ 2026-01-05 📅 2026-02-01\n');
+  });
+});
+
+describe('reschedule with a dated reminder', () => {
+  it('moves the reminder with the due date and keeps its offset', async () => {
+    const { app, index, read } = await setup({ 'a.md': '- [ ] Pay rent ⏰ 2026-01-09 18:00 📅 2026-01-10\n' });
+    await reschedule(app, index, index.tasksIn('a.md'), parseDay('2026-01-20')!);
+    expect(await read('a.md')).toBe('- [ ] Pay rent ⏰ 2026-01-19 18:00 📅 2026-01-20\n');
   });
 });

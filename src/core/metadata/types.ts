@@ -51,6 +51,8 @@ export interface TaskRef {
   status: string;
   text: string;
   pos: Pos;
+  /** Zero-based line of the list item this task is nested under; absent at the top level of a list. */
+  parent?: number;
 }
 
 export type SectionType =

@@ -130,6 +130,11 @@ const api: TesseraNative = {
     rescan: (id) => invoke('remote:rescan', id),
     onStatus: (cb) => subscribe('tessera:remote-status', cb),
   },
+  notifications: {
+    show: (n) => invoke('notify:show', n),
+    close: (id) => invoke('notify:close', id),
+    onAction: (cb) => subscribe('tessera:notification', cb),
+  },
 };
 
 contextBridge.exposeInMainWorld('tesseraNative', api);
