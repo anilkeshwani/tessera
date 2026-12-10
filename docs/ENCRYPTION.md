@@ -21,6 +21,10 @@ To undo it, right-click the note and choose **Remove encryption…** or run **En
 
 Right-click a folder and choose **Lock folder…**, or run **Encryption: Lock a folder**. The steps are the same as for a note, and every file in the folder and its subfolders is encrypted, attachments included, with a progress bar and a **Stop** button. A stopped or interrupted run is safe: run the command again (or choose **Encrypt N unencrypted files** on the folder) and it continues where it stopped.
 
+A file you paste or drop into an encrypted note is saved inside the note's locked folder and encrypted. A note encrypted on its own takes no attachments; move it into a locked folder first. A plain file that a sync tool or another app puts into a locked folder is marked with a warning sign in the file list, and **Encrypt now** in its menu encrypts it. Deleting such a plain file moves it to the trash like any other file.
+
+In a vault on a remote host and in the mobile app, locked folders and notes show as locked and cannot be unlocked or created; open the vault from a local folder in the desktop app.
+
 The setup step has one more choice, **Hide file names**. With it, files on disk get random names such as `k3x9….age` and the folder reveals only how many files it holds and their sizes. Tessera shows the real names while the folder is unlocked and "Locked file" while it is locked. With hidden names no subfolder exists on disk: locking removes the subfolders it emptied, and the file list shows each file with its subfolders as part of its name, such as "Trips / Lisbon". A new folder or a move inside the locked folder only changes those names. Removing the lock puts the subfolders back.
 
 Inside an unlocked folder:

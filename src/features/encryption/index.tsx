@@ -178,6 +178,8 @@ class Controller {
   /** Password, recovery key, then conversion with progress. One modal, several steps. */
   setup(kind: 'folder' | 'note', target: string): void {
     const { app, svc } = this;
+    const why = svc.unsupported();
+    if (why) return void app.ui.notice(why, { kind: 'error', timeout: 0 });
     const title = kind === 'folder' ? basename(target) || 'Vault' : displayName(target);
     app.ui.modal({
       title: kind === 'folder' ? `Lock “${title}”` : `Encrypt “${title}”`,

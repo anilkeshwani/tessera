@@ -73,7 +73,10 @@ export function UnlockForm(props: { svc: EncryptionService; lock: LockInfo; onUn
       <Show when={props.lock.missing}>
         <p class="enc-note is-warning">The lock files of this folder are missing. Restore <code>.tessera-lock</code> and <code>.tessera-key.age</code> from your sync history or backup. Until then the folder stays locked on this device.</p>
       </Show>
-      <Show when={!props.lock.missing}>
+      <Show when={!props.lock.missing && props.svc.unsupported()}>
+        <p class="enc-note">{props.svc.unsupported()}</p>
+      </Show>
+      <Show when={!props.lock.missing && !props.svc.unsupported()}>
         <Show
           when={useRecovery()}
           fallback={<PasswordInput value={password()} onInput={setPassword} label="Password" autofocus autocomplete="current-password" />}
