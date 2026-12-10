@@ -1,13 +1,14 @@
 import { StateField, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
-import { createComponent, lazy } from 'solid-js';
+import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
+import { lazyComponent } from '@/ui/lazyComponent';
 import { loadPanes } from '../deps';
 import { ctxOf, refreshLive } from './context';
 
 /** The backlinks pane's in-document list, loaded on first use. */
-export const LazyBacklinksInDocument = lazy(() => loadPanes().then((m) => ({ default: m.BacklinksInDocument })));
+export const LazyBacklinksInDocument = lazyComponent(() => loadPanes().then((m) => ({ default: m.BacklinksInDocument })));
 
 /** Mounts the backlinks list for `path` into `el`. Returns dispose. */
 export function mountBacklinksInDocument(el: HTMLElement, app: App, path: string): () => void {

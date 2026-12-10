@@ -2,10 +2,11 @@ import { lazy, Suspense } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { ViewProps } from '@/ui/api';
 import { GRAPH_SETTINGS_PANE, GraphSettingsHub } from './settingsHub';
+import { lazyComponent } from '@/ui/lazyComponent';
 
 // The view, renderers and layout engine load on first use.
-const GlobalGraphView = lazy(() => import('./GraphView').then((m) => ({ default: m.GlobalGraphView })));
-const LocalGraph = lazy(() => import('./GraphView').then((m) => ({ default: m.LocalGraph })));
+const GlobalGraphView = lazyComponent(() => import('./GraphView').then((m) => ({ default: m.GlobalGraphView })));
+const LocalGraph = lazyComponent(() => import('./GraphView').then((m) => ({ default: m.LocalGraph })));
 const GraphSettingsPane = lazy(() => import('./GraphSettingsPane').then((m) => ({ default: m.GraphSettingsPane })));
 
 function Loading() {

@@ -19,11 +19,12 @@ import { openHistory } from './history/open';
 import { gitStatusBarItem } from './statusItem';
 import { disposeGitStore, gitStore, type GitStoreImpl } from './store';
 import './git.css';
+import { lazyComponent } from '@/ui/lazyComponent';
 
 const SourceControlPane = lazy(() => import('./pane/SourceControlPane').then((m) => ({ default: m.SourceControlPane })));
-const NoteChangesBadge = lazy(() => import('./header/NoteChangesBadge').then((m) => ({ default: m.NoteChangesBadge })));
-const DiffView = lazy(() => import('./diff/DiffView').then((m) => ({ default: m.DiffView })));
-const DiagramDiffHost = lazy(() => import('./diff/diagramDiffHost').then((m) => ({ default: m.DiagramDiffHost })));
+const NoteChangesBadge = lazyComponent(() => import('./header/NoteChangesBadge').then((m) => ({ default: m.NoteChangesBadge })));
+const DiffView = lazyComponent(() => import('./diff/DiffView').then((m) => ({ default: m.DiffView })));
+const DiagramDiffHost = lazyComponent(() => import('./diff/diagramDiffHost').then((m) => ({ default: m.DiagramDiffHost })));
 
 /** Icons only Git uses ship in this chunk instead of the startup registry. */
 function registerIcons(): void {

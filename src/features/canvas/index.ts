@@ -1,8 +1,9 @@
-import { createComponent, lazy } from 'solid-js';
+import { createComponent } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { CanvasContext } from './context';
 import type { CanvasController } from './controller';
 import { createMarkdownLoader } from './markdown';
+import { lazyComponent } from '@/ui/lazyComponent';
 
 export { renderCanvasEmbed, type CanvasEmbedOptions } from './embed';
 
@@ -31,7 +32,7 @@ export const canvasFeature: Feature = {
   defaultOn: true,
   setup(app: App) {
     const ctx: CanvasContext = { app, controllers: new Map(), loadMarkdown: createMarkdownLoader() };
-    const View = lazy(() => import('./CanvasView'));
+    const View = lazyComponent(() => import('./CanvasView'));
     const active = () => {
       const leaf = app.workspace.activeLeaf();
       return leaf && leaf.viewState().type === 'canvas' ? ctx.controllers.get(leaf.id) ?? null : null;

@@ -1,8 +1,9 @@
-import { createEffect, createSignal, lazy, onCleanup, Show, Suspense, type Accessor } from 'solid-js';
+import { createEffect, createSignal, onCleanup, Show, Suspense, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
+import { lazyComponent } from '@/ui/lazyComponent';
 import { displayDate, fullDate, isoDate } from './dateFormat';
 
-const DatePicker = lazy(() => import('./DatePicker'));
+const DatePicker = lazyComponent(() => import('./DatePicker'));
 const clocks = new WeakMap<App, { now: Accessor<Date>; users: number; stop: () => void }>();
 
 function dateClock(app: App) {
