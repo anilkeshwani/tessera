@@ -64,6 +64,10 @@ const CHUNK_GROUPS: [RegExp, string][] = [
   [/\/src\/features\/pdf\/|\/node_modules\/pdfjs-dist\//, 'pdf'],
   // The diagram editor fetches its dialogs in idle time after a diagram opens (session.ts).
   [/\/src\/features\/diagrams\/(ui\/(\w+Dialogs?|TablePicker|TemplateChooser|clipboardExport)\.tsx?|templates\/\w+\.ts|exportPrefs\.ts|pdf\.ts)$/, 'diagramDialogs'],
+  // Read aloud's startup half and settings tab; the player and engines' audio path stay in runtime.tsx's chunk.
+  [/\/src\/features\/readAloud\/(index\.tsx|settings\.ts|engines\/\w+\.ts|text\/(types|chunkModes)\.ts|ui\/(SettingsTab|StatusItem|format|trial)\.tsx?)$/, 'readAloud'],
+  // Markdown syntax that both the editor and read aloud's text preparation parse with.
+  [/\/src\/editor\/syntax\/(obsidian|taskList)\.ts$|\/node_modules\/@codemirror\/lang-markdown\//, 'markdownSyntax'],
   [/\/src\/features\/panes\/(shared\/|search\/(state|searchLogic)\.ts$|backlinks\/mentions\.ts$|outline\/(section|headingText)\.ts$|bookmarks\/open\.ts$)/, 'panesShared'],
 ];
 

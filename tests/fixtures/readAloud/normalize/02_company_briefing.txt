@@ -1,0 +1,23 @@
+Quarterly briefing: Brightwater Systems, Q3 FY25
+
+Brightwater Systems reported third-quarter fiscal 2025 results on October 28, 2025, and the headline numbers were stronger than analysts expected. Revenue rose 14% year over year (YoY) to $482.6 million, up from $423.3 million in Q3 FY24. Net income came in at $61.9 million, or $0.87 per diluted share, compared with $0.71 a year earlier.
+
+CEO Daniela Marchetti-Osei said the quarter reflected "disciplined execution across every region." Chief financial officer Ravi Anand-Whitfield added that operating margin expanded by 2.3 percentage points to 18.4%, driven mostly by lower cloud hosting costs and a 6% reduction in headcount-related expenses after the restructuring announced in March.
+
+Subscription revenue, which now makes up 71% of the total, grew 19% YoY to $342.6 million. Annual recurring revenue (ARR) reached $1.41 billion at the end of the quarter, an increase of $168 million since the start of the fiscal year. Net revenue retention was 112%, slightly below the 114% reported in Q2 FY25 but above the 108% target the company set in January.
+
+Services revenue fell 4% to $98.4 million, in line with management's plan to shift customers toward self-service onboarding. Hardware sales, a legacy line, contributed $41.6 million, down from $52.0 million a year ago.
+
+Regional performance was uneven. North America grew 11% to $251.3 million. Europe, the Middle East and Africa (EMEA) grew 17% to $138.9 million, helped by a favorable exchange rate: the euro averaged $1.09 during the quarter, against $1.06 in Q3 FY24. Asia-Pacific rose 21% to $92.4 million, led by Japan and Australia. In Japan, the company signed a three-year contract worth ¥6.2 billion with a national railway operator, its largest deal in the region.
+
+On cash, Brightwater generated $88.7 million in free cash flow, a conversion rate of 143% of net income. The company ended the quarter with $1.12 billion in cash and equivalents and $640 million in long-term debt, giving it a net cash position of $480 million.
+
+The company also confirmed its acquisition of Lumenfield Analytics, a Stockholm-based data-quality startup, for approximately €215 million in cash. The deal, one of three mergers and acquisitions (M&A) transactions this fiscal year, is expected to close on January 15, 2026, subject to regulatory approval. Marchetti-Osei said Lumenfield would add about $30 million in annual revenue and "accelerate our roadmap for automated data governance by at least eighteen months."
+
+Guidance was raised. For Q4 FY25, Brightwater expects revenue between $495 million and $505 million, and for the full fiscal year, between $1.84 billion and $1.85 billion, up from the earlier range of $1.80 billion to $1.82 billion. The company now expects an operating margin of about 18% for the year and capital expenditure of roughly $75 million.
+
+Shares rose 8.5% in after-hours trading to $47.20. At that price, the company is valued at around $11.3 billion, or 6.1 times forward revenue. Several analysts raised their price targets: Harlow Capital moved from $44 to $52, and Pennant Securities from $41 to $49.
+
+Risks remain. Management flagged continued weakness in hardware, a possible slowdown in public-sector contracts in the first half of calendar 2026, and about $12 million in expected one-time integration costs tied to the Lumenfield deal. The company also noted that roughly 38% of its costs are denominated in currencies other than the U.S. dollar, which leaves earnings sensitive to exchange rates.
+
+The next earnings call is scheduled for February 3, 2026, at 5:00 p.m. Eastern Time. Investors can find the full presentation and a reconciliation of non-GAAP measures on the company's investor relations page.

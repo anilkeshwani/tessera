@@ -1,0 +1,31 @@
+Meeting brief: Product and Operations Weekly, Wednesday, March twelfth.
+
+Attendees: Soledad Ramírez (chair), Kwame Asante-Brooks, Linnea Håkansson, Pavel Novotný and Mei-Ling Zhou. Apologies from Oluwaseun Adebayo-Clarke.
+
+Purpose: to agree on the launch plan for the mobile app update, review the support backlog and confirm owners for the next two weeks.
+
+Agenda:
+
+Item one: launch readiness for version four point two. Linnea reports that testing is ninety percent complete. Two blocking bugs remain, both in the offline sync feature. The target release date is March twenty-sixth, and the team agreed to hold it unless a third blocker appears before Friday.
+
+Item two: support backlog. Open tickets fell from three hundred and twelve to one hundred and eighty-seven over the past two weeks, mostly because of the new help center articles. Pavel noted that average first response time is now four point five hours, down from nine. The goal is under four hours by the end of April.
+
+Item three: pricing page experiment. Kwame presented early results. The variant with annual billing shown first increased annual plan sign-ups by seven percent but reduced total sign-ups by two percent. The group decided to run the test for two more weeks before drawing any conclusions.
+
+Item four: vendor review. The current analytics contract renews on April thirtieth at eighteen thousand dollars per year. Mei-Ling will compare it against two alternatives and bring a recommendation to the next meeting.
+
+Decisions:
+
+First, the launch date stays at March twenty-sixth unless a third blocking bug is found. Second, support will keep the temporary contractor through April. Third, the pricing experiment continues until March twenty-eighth.
+
+Action items:
+
+Linnea to fix or defer the two offline sync bugs by Friday, March fourteenth, and send a short status note to the group.
+Pavel to publish five more help center articles on the most common billing questions by March twenty-first.
+Kwame to share the full pricing experiment dashboard with the leadership team by Monday.
+Mei-Ling to deliver the analytics vendor comparison, including cost, data export options and privacy terms, before the March nineteenth meeting.
+Soledad to confirm the release announcement with marketing and book a go or no-go check for March twenty-fourth.
+
+Open question: should the team delay the release if the app store review takes longer than expected? Soledad will ask the platform team how long reviews took last quarter and report back.
+
+The next meeting is on Wednesday, March nineteenth, at ten a m in room four B, with a video link for remote attendees.
