@@ -134,6 +134,11 @@ export class OpfsFS implements VaultFS {
 
   constructor(readonly name: string, private root: Dir, private rootSegments: string[] = []) {}
 
+  /** The vault's registry id (its directory under `vaults/`), or null for a root opened another way. */
+  get vaultId(): string | null {
+    return this.rootSegments[0] === 'vaults' && this.rootSegments[1] ? this.rootSegments[1] : null;
+  }
+
   /** Opens (and creates) the directory `vaults/<id>` and wraps it. */
   static async open(id: string, name = id): Promise<OpfsFS> {
     void requestPersistence();

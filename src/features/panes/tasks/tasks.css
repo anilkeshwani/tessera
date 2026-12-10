@@ -1,17 +1,216 @@
-.tasks-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.tasks-list { flex: 1; min-height: 0; }
-.tasks-row { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); height: 100%; }
-.tasks-text {
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start;
-  background: none; border: 0; color: var(--text-normal); font: inherit; cursor: pointer; padding: 0;
+/* Tasks: pane, popovers, editor chips and the query block. Colors, radii and fonts come from tokens so each skin restyles them. */
+:where(:root) {
+  --tk-prio-highest: var(--color-red);
+  --tk-prio-high: var(--color-orange);
+  --tk-prio-medium: var(--color-yellow);
+  --tk-prio-low: var(--color-blue);
+  --tk-prio-lowest: var(--text-faint);
+  --tk-overdue: var(--text-error);
+  --tk-chip-bg: color-mix(in srgb, var(--text-muted) 9%, transparent);
+  --tk-chip-text: var(--text-muted);
 }
-.tasks-row.is-done .tasks-text { color: var(--text-muted); text-decoration: line-through; }
-.tasks-due {
-  flex: none; display: inline-flex; align-items: center; padding: 0 var(--space-2); cursor: pointer;
-  font: inherit; font-size: var(--font-size-ui-small); color: var(--text-muted);
-  background: var(--bg-hover); border: 0; border-radius: var(--radius-s);
+
+/* ---------- pane ---------- */
+.tk-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
+.tk-views {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: var(--space-2) var(--space-2) 0; flex: none;
 }
-.tasks-due.is-empty { background: none; opacity: 0; }
-.tasks-row:hover .tasks-due.is-empty, .tasks-due.is-empty:focus-visible { opacity: 1; }
-.tasks-text:focus-visible, .tasks-due:focus-visible, .tasks-check:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); }
-.tasks-pane .ps-toolbar .ps-filter { flex: 1; min-width: 0; margin: 0; }
+.tk-view {
+  flex: none; display: inline-flex; align-items: baseline; gap: 4px; height: var(--control-height-s); padding: 0 6px;
+  border: 0; border-radius: var(--radius-s); background: none; color: var(--text-muted); cursor: pointer;
+  font: var(--font-weight-medium) var(--font-size-ui-small) / var(--control-height-s) var(--font-interface); white-space: nowrap;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+}
+.tk-view:hover { background: var(--bg-hover); color: var(--text-normal); }
+.tk-view[aria-selected='true'] { background: var(--bg-active); color: var(--text-normal); }
+.tk-view.is-drop { background: var(--accent-soft); color: var(--text-normal); box-shadow: inset 0 0 0 1px var(--accent); }
+.tk-view-count { font-size: var(--font-size-ui-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-normal); }
+.tk-view-count.is-alert { color: var(--tk-overdue); }
+.tk-view:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+.tk-toolbar .ps-filter { flex: 1; min-width: 0; margin: 0; }
+.tk-loading { flex: 1; }
+.tk-list { flex: 1; min-height: 0; outline: none; }
+.tk-list:focus-visible .tk-row.is-cursor { box-shadow: inset 2px 0 0 var(--accent); }
+.tk-head { height: 100%; border-radius: var(--radius-s); }
+.tk-head.is-drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.tk-pane.is-dragging .tk-head.is-day:not(.is-drop) .ps-section-title { color: var(--text-normal); }
+
+.tk-row {
+  --tk-indent: calc(var(--tk-depth, 0) * 18px);
+  display: flex; align-items: flex-start; gap: var(--space-2); height: 100%; box-sizing: border-box;
+  padding: 7px var(--space-2) 0 calc(var(--space-2) + var(--tk-indent)); border-radius: var(--radius-s); cursor: default;
+}
+.tk-row:hover { background: var(--row-hover); }
+.tk-row.is-cursor { background: var(--row-selected); }
+.tk-row.is-selected { background: var(--row-active); box-shadow: inset calc(var(--border-width) * 2) 0 0 var(--accent); }
+.tk-check.task-list-item-checkbox { flex: none; margin: 2px 0 0; cursor: pointer; }
+.tk-row[data-priority='highest'] .tk-check:not(:checked) { border-color: var(--tk-prio-highest); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tk-prio-highest) 35%, transparent); }
+.tk-row[data-priority='high'] .tk-check:not(:checked) { border-color: var(--tk-prio-high); }
+.tk-row[data-priority='medium'] .tk-check:not(:checked) { border-color: var(--tk-prio-medium); }
+.tk-row[data-priority='low'] .tk-check:not(:checked) { border-color: var(--tk-prio-low); }
+.tk-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: none;
+  color: var(--text-normal); font: inherit; text-align: start; cursor: pointer;
+}
+.tk-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-ui); line-height: 18px; }
+.tk-row.is-done .tk-title { color: var(--text-muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-muted) 60%, transparent); }
+.tk-row.is-blocked .tk-title { color: var(--text-muted); }
+.tk-meta { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--font-size-ui-xs); line-height: 16px; color: var(--text-faint); }
+.tk-meta:empty { display: none; }
+.tk-file { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.tk-meta-item { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.tk-blocked { color: var(--text-warning); }
+.tk-glyph { width: 12px; height: 12px; flex: none; }
+.tk-when {
+  flex: none; display: inline-flex; align-items: center; height: 20px; margin-top: -1px; padding: 0 6px; cursor: pointer;
+  font: var(--font-size-ui-xs) var(--font-interface); font-variant-numeric: tabular-nums; color: var(--text-muted);
+  background: var(--tk-chip-bg); border: 0; border-radius: var(--radius-s);
+}
+.tk-when:hover { color: var(--text-normal); background: var(--bg-active); }
+.tk-when.is-today { color: var(--text-accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tk-when.is-overdue { color: var(--tk-overdue); background: color-mix(in srgb, var(--tk-overdue) 10%, transparent); }
+.tk-when.is-scheduled { background: none; box-shadow: inset 0 0 0 1px var(--border); }
+.tk-when.is-empty { background: none; opacity: 0; }
+.tk-row:hover .tk-when.is-empty, .tk-row.is-cursor .tk-when.is-empty, .tk-when.is-empty:focus-visible { opacity: 1; }
+.tk-main:focus-visible, .tk-when:focus-visible, .tk-check:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); }
+
+.tk-bulk {
+  position: absolute; left: var(--space-2); right: var(--space-2); bottom: var(--space-2); z-index: var(--z-raised);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 2px var(--space-1); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  background: var(--bg-elevated); border: var(--border-width) solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow-m);
+  font-size: var(--font-size-ui-small);
+}
+.tk-bulk-count { color: var(--text-muted); white-space: nowrap; }
+.tk-bulk button:not(.icon-button) {
+  height: var(--control-height-s); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-s); background: none;
+  color: var(--text-normal); font: inherit; cursor: pointer;
+}
+.tk-bulk button:not(.icon-button):hover { background: var(--bg-hover); }
+
+/* ---------- popovers ---------- */
+.tk-pop {
+  position: fixed; z-index: var(--z-menu); display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box;
+  overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2);
+  background: var(--bg-elevated); color: var(--text-normal); border: var(--border-width) solid var(--border); border-radius: var(--radius-m);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-normal) 3%, transparent), var(--shadow-m);
+  font: var(--font-size-ui) var(--font-interface);
+}
+.tk-pop:focus { outline: none; }
+.tk-pop button, .tk-pop input, .tk-pop select { font: inherit; color: inherit; }
+.tk-date-pop { width: 268px; }
+.tk-phrase {
+  height: var(--control-height); padding: 0 var(--space-2); box-sizing: border-box; width: 100%;
+  background: var(--bg-primary); border: var(--border-width) solid var(--border); border-radius: var(--radius-s);
+}
+.tk-phrase:focus { outline: none; border-color: var(--field-focus-border, var(--accent)); box-shadow: 0 0 0 3px var(--field-focus-halo, var(--accent-soft)); }
+.tk-phrase-hint { display: flex; min-height: 18px; font-size: var(--font-size-ui-small); color: var(--text-muted); padding: 0 2px; }
+.tk-phrase-hint > span { display: inline-flex; align-items: center; gap: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-phrase-hint .is-muted { color: var(--text-faint); }
+.tk-phrase-hint kbd { font: var(--font-size-ui-xs) var(--font-mono); padding: 0 4px; border-radius: var(--radius-xs); background: var(--bg-hover); color: var(--text-faint); }
+.tk-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.tk-quick button, .tk-date-foot button {
+  height: var(--control-height-s); padding: 0 var(--space-1); border: 0; border-radius: var(--radius-s); background: var(--bg-hover); cursor: pointer;
+  font-size: var(--font-size-ui-small); white-space: nowrap;
+}
+.tk-quick button:hover, .tk-date-foot button:hover { background: var(--bg-active); }
+.tk-cal { display: flex; flex-direction: column; gap: 2px; }
+.tk-cal-head { display: flex; align-items: center; gap: 2px; padding: 0 2px 2px; }
+.tk-cal-title { flex: 1; font-family: var(--font-heading); font-weight: var(--font-weight-medium); font-size: var(--font-size-ui); }
+.tk-cal-nav { width: var(--hit-target-s); height: var(--hit-target-s); border: 0; border-radius: var(--radius-s); background: none; cursor: pointer; color: var(--text-muted); font-size: 15px; }
+.tk-cal-nav:hover { background: var(--bg-hover); color: var(--text-normal); }
+.tk-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+.tk-cal-wd { text-align: center; font-size: var(--font-size-ui-xs); color: var(--text-faint); padding: 2px 0; }
+.tk-cal-day {
+  height: 28px; border: 0; border-radius: var(--radius-s); background: none; cursor: pointer; font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-ui-small);
+}
+.tk-cal-day:hover { background: var(--bg-hover); }
+.tk-cal-day.is-out { color: var(--text-faint); }
+.tk-cal-day.is-past:not([aria-selected='true']) { color: var(--text-faint); }
+.tk-cal-day[aria-current='date'] { color: var(--text-accent); font-weight: var(--font-weight-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.tk-cal-day[aria-selected='true'] { background: var(--accent); color: var(--on-accent); }
+.tk-date-foot { display: flex; align-items: flex-end; gap: var(--space-2); padding-top: var(--space-2); border-top: var(--border-width) solid var(--border); }
+.tk-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--font-size-ui-xs); color: var(--text-faint); }
+.tk-field:nth-child(2) { flex: 1; }
+.tk-field input, .tk-field select {
+  height: var(--control-height-s); min-width: 0; box-sizing: border-box; padding: 0 4px; font-size: var(--font-size-ui-small);
+  background: var(--bg-primary); border: var(--border-width) solid var(--border); border-radius: var(--radius-s);
+}
+.tk-field input[type='time'] { width: 84px; }
+.tk-pop :is(button, input, select):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -1px; }
+
+.tk-status-pop { width: 200px; gap: 1px; padding: var(--space-1); }
+.tk-status-item {
+  display: flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-s); background: none; cursor: pointer; text-align: start;
+}
+.tk-status-item:hover, .tk-status-item:focus-visible { background: var(--bg-hover); outline: none; }
+.tk-status-item[aria-checked='true'] { background: var(--row-selected); }
+.tk-status-box.task-list-item-checkbox { margin: 0; pointer-events: none; opacity: 1; }
+.tk-status-name { flex: 1; }
+.tk-status-char { font: var(--font-size-ui-xs) var(--font-mono); color: var(--text-faint); }
+
+/* ---------- editor chips ---------- */
+.tk-chip {
+  display: inline-flex; align-items: center; gap: 3px; height: 1.45em; margin: 0 1px; padding: 0 0.42em; vertical-align: 0.06em;
+  border-radius: var(--radius-s); background: var(--tk-chip-bg); color: var(--tk-chip-text);
+  font: 0.8em / 1 var(--font-interface); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; user-select: none;
+  text-decoration: none;
+}
+.tk-chip:hover { color: var(--text-normal); background: color-mix(in srgb, var(--text-muted) 16%, transparent); }
+.tk-chip .tk-glyph { width: 0.95em; height: 0.95em; }
+.tk-chip[data-kind='due'].is-today { color: var(--text-accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tk-chip[data-kind='due'].is-overdue { color: var(--tk-overdue); background: color-mix(in srgb, var(--tk-overdue) 10%, transparent); }
+.tk-chip[data-kind='scheduled'], .tk-chip[data-kind='start'] { background: none; box-shadow: inset 0 0 0 1px var(--border); }
+.tk-chip[data-kind='done'], .tk-chip[data-kind='cancelled'], .tk-chip[data-kind='created'], .tk-chip[data-kind='id'], .tk-chip[data-kind='dependsOn'] { background: none; color: var(--text-faint); padding: 0 0.2em; }
+.tk-chip[data-kind='priority'] { background: none; padding: 0 0.15em; color: var(--tk-prio, var(--text-muted)); }
+.tk-chip[data-kind='priority'] svg { width: 0.85em; height: 0.85em; }
+.tk-chip[data-value='highest'] { --tk-prio: var(--tk-prio-highest); }
+.tk-chip[data-value='high'] { --tk-prio: var(--tk-prio-high); }
+.tk-chip[data-value='medium'] { --tk-prio: var(--tk-prio-medium); }
+.tk-chip[data-value='low'] { --tk-prio: var(--tk-prio-low); }
+.tk-chip[data-value='lowest'] { --tk-prio: var(--tk-prio-lowest); }
+.lp-task.is-checked .tk-chip { opacity: 0.7; }
+.tk-chip:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); }
+
+/* Date suggestions while typing after the trigger. */
+.cm-tooltip.tk-suggest {
+  padding: var(--space-1); min-width: 220px; background: var(--bg-elevated); color: var(--text-normal);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow-m);
+  font: var(--font-size-ui) var(--font-interface);
+}
+.tk-suggest-item { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-2); border-radius: var(--radius-s); cursor: pointer; }
+.tk-suggest-item[aria-selected='true'] { background: var(--row-selected); }
+.tk-suggest-kind { width: 64px; flex: none; color: var(--text-faint); font-size: var(--font-size-ui-small); }
+.tk-suggest-label { flex: 1; white-space: nowrap; }
+.tk-suggest-note { padding: 2px var(--space-2) var(--space-1); color: var(--text-faint); font-size: var(--font-size-ui-xs); }
+
+/* ---------- query block ---------- */
+.tk-block { font: var(--font-size-ui) var(--font-interface); border: var(--border-width) solid var(--border); border-radius: var(--radius-m); padding: var(--space-2) var(--space-2) var(--space-1); background: var(--bg-primary); }
+.tk-block-head { display: flex; align-items: baseline; gap: var(--space-2); padding: 0 var(--space-1) var(--space-1); font-size: var(--font-size-ui-small); color: var(--text-faint); }
+.tk-block-title { flex: 1; font-family: var(--font-heading); color: var(--text-muted); font-weight: var(--font-weight-medium); }
+.tk-block-group { margin: var(--space-2) var(--space-1) 2px; font-size: var(--section-header-size, var(--font-size-ui-xs)); text-transform: var(--section-header-transform); letter-spacing: var(--section-header-tracking); color: var(--section-header-color, var(--text-muted)); font-weight: var(--font-weight-medium); }
+.tk-block .tk-row { height: auto; min-height: 32px; padding-bottom: 5px; }
+.tk-block-more, .tk-block-empty { padding: var(--space-1) var(--space-2); color: var(--text-faint); font-size: var(--font-size-ui-small); }
+.tk-block-errors { margin: var(--space-1) var(--space-1) 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); background: color-mix(in srgb, var(--text-warning) 8%, transparent); color: var(--text-muted); font-size: var(--font-size-ui-small); }
+.tk-block-errors code { font-family: var(--font-mono); font-size: 0.95em; color: var(--text-normal); }
+
+/* ---------- reminder inbox ---------- */
+.tk-inbox-pop { width: 300px; gap: 2px; padding: var(--space-1); }
+.tk-inbox-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-1) var(--space-2); font-weight: var(--font-weight-medium); }
+.tk-inbox-head button { border: 0; background: none; color: var(--text-accent); cursor: pointer; font-size: var(--font-size-ui-small); }
+.tk-inbox-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); }
+.tk-inbox-item:hover { background: var(--bg-hover); }
+.tk-inbox-text { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; border: 0; background: none; padding: 0; text-align: start; }
+.tk-inbox-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-inbox-when { font-size: var(--font-size-ui-xs); color: var(--text-muted); }
+.tk-inbox-item .tk-mini { border: 0; background: var(--bg-hover); border-radius: var(--radius-s); height: 22px; padding: 0 6px; cursor: pointer; font-size: var(--font-size-ui-xs); color: var(--text-muted); }
+.tk-inbox-item .tk-mini:hover { color: var(--text-normal); background: var(--bg-active); }
+.tk-status-dot { display: inline-flex; align-items: center; gap: 4px; color: var(--text-accent); cursor: pointer; }
+
+.is-mobile .tk-row { padding-top: 11px; }
+.is-mobile .tk-view { height: var(--hit-target-l); }
+.tk-bulk .icon-button { justify-self: end; }
+
+.tk-block-show { border: 0; background: none; padding: 0; color: var(--text-accent); font: inherit; cursor: pointer; }
+.tk-block-show:hover { text-decoration: underline; }

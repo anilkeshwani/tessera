@@ -183,8 +183,16 @@ export const tasksLazyFeature = lazyFeature(
       reveal('tasks:open', 'list-checks', 'tasks'),
       { id: 'tasks:set-due', icon: 'calendar' },
       { id: 'tasks:toggle-done', icon: 'check' },
+      { id: 'tasks:set-scheduled', icon: 'calendar', available: hasEditor },
+      { id: 'tasks:set-status', icon: 'circle', available: hasEditor },
+      { id: 'tasks:cycle-priority', icon: 'flag', available: hasEditor },
+      { id: 'tasks:insert-query', icon: 'list-checks', available: hasEditor },
+      { id: 'tasks:show-missed', icon: 'clock' },
     ],
     panes: [{ id: 'tasks', title: 'Tasks', icon: 'list-checks', side: 'right', order: 35 }],
+    tabs: [{ id: 'tasks', icon: 'list-checks', section: 'features', order: 25 }],
+    // Reminders, editor chips and the `tasks` block need the feature without a trigger.
+    background: true,
   },
 );
 

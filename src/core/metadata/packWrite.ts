@@ -62,7 +62,7 @@ export function pack(c: FileCache): PackedCache {
   n[H_STR + G_BLOCKS] = so;
   for (const b of blocks) (pos(b.pos), (n[k++] = str(b.id)));
   n[H_STR + G_TASKS] = so;
-  for (const t of c.tasks) (pos(t.pos), (n[k++] = str(t.status)), (n[k++] = str(t.text)));
+  for (const t of c.tasks) (pos(t.pos), (n[k++] = str(t.status)), (n[k++] = str(t.text)), (n[k++] = t.parent === undefined ? 0 : t.parent + 1));
   n[H_STR + G_SECTIONS] = so;
   for (const s of c.sections) (pos(s.pos), (n[k++] = SECTION_CODE.get(s.type) ?? 0), (n[k++] = 'id' in s ? opt(s.id) : 0));
   n[H_STR + G_FOOTNOTES] = so;

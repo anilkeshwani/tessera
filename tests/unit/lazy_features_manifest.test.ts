@@ -86,6 +86,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   'outgoing-links': async () => (await import('@/features/panes/outgoing')).outgoingLinksFeature,
   'tags-view': async () => (await import('@/features/panes/tags')).tagsFeature,
   outline: async () => (await import('@/features/panes/outline')).outlineFeature,
+  tasks: async () => (await import('@/features/panes/tasks')).tasksFeature,
   'properties-view': async () => (await import('@/features/panes/properties')).propertiesFeature,
   'footnotes-view': async () => (await import('@/features/panes/footnotes')).footnotesFeature,
   bases: async () => (await import('@/features/bases')).basesLazyImpl,
