@@ -266,7 +266,7 @@ describe('voice lab', () => {
     return light;
   }
 
-  const kitten = manifestEngine({ models: ['kitten-tts-mini-0.8'], voices: [{ id: 'low', name: 'Low', lang: 'en-US' }] });
+  const kitten = manifestEngine({ id: 'light-kitten-mini', models: ['kitten-tts-mini-0.8'], voices: [{ id: 'low', name: 'Low', lang: 'en-US' }] });
   const supertonic = manifestEngine({
     id: 'supertonic-3', name: 'Supertonic 3', runtime: 'ONNX Runtime', models: ['supertonic-3'],
     voices: [{ id: 'low', name: 'Low', lang: 'en-US' }], launch: { command: 'helper/bin/native-helper' }, measured: undefined,
@@ -293,20 +293,20 @@ describe('voice lab', () => {
       const status = (await call('voice-lab-choose')) as { folders: string[]; labs: { problems: string[]; manifest: boolean }[]; infos: { id: string }[]; engines: Record<string, { available: boolean; folder?: string }> };
       expect(status.folders).toEqual([lab, light]);
       expect(status.labs[1]).toMatchObject({ manifest: true, problems: [expect.stringMatching(/lab-phonon is already taken/)] });
-      expect(status.infos.map((i) => i.id)).toEqual(['kitten-mini', 'supertonic-3']);
-      expect(status.engines['kitten-mini']).toMatchObject({ available: true, folder: light });
+      expect(status.infos.map((i) => i.id)).toEqual(['light-kitten-mini', 'supertonic-3']);
+      expect(status.engines['light-kitten-mini']).toMatchObject({ available: true, folder: light });
       expect(status.engines['lab-phonon']).toMatchObject({ available: true, folder: lab });
       expect(JSON.parse(await readFile(path.join(userData, 'read-aloud', 'voice-lab.json'), 'utf8'))).toEqual({ folders: [lab, light] });
       const offers = (await call('engines')) as (string | { id: string; budget?: unknown })[];
-      expect(offers).toEqual(['lab-phonon', expect.objectContaining({ id: 'kitten-mini', budget: expect.objectContaining({ loadedRealTimeFactor: 22 }) }), expect.objectContaining({ id: 'supertonic-3' })]);
-      for (const id of ['kitten-mini', 'supertonic-3']) {
+      expect(offers).toEqual(['lab-phonon', expect.objectContaining({ id: 'light-kitten-mini', budget: expect.objectContaining({ loadedRealTimeFactor: 22 }) }), expect.objectContaining({ id: 'supertonic-3' })]);
+      for (const id of ['light-kitten-mini', 'supertonic-3']) {
         expect(await call('load', id, 'low').catch((err) => `${err}\n${logs.join('\n')}`)).toEqual(ready);
       }
       // Forgetting the folder stops its engine and takes its engines away.
       const after = (await call('voice-lab-clear', light)) as { folders: string[] };
       expect(after.folders).toEqual([lab]);
       expect(await call('engines')).toEqual(['lab-phonon']);
-      await expect(call('load', 'kitten-mini', 'low')).rejects.toThrow(/Unknown read aloud engine/);
+      await expect(call('load', 'light-kitten-mini', 'low')).rejects.toThrow(/Unknown read aloud engine/);
     } finally {
       await ipc.dispose();
     }
@@ -317,8 +317,8 @@ describe('voice lab', () => {
     await writeFile(path.join(light, 'notes.txt'), 'fixture');
     const logs: string[] = [];
     const { status, specs } = await inspectVoiceLabs([light], new Set(['system']));
-    expect(status.engines['kitten-mini'].available).toBe(true);
-    const { host, modelDir, dispose } = await createLabHost(specs.get('kitten-mini')!, { helperDir: path.join(lab, 'helper'), log: (l) => logs.push(l), testRuntime });
+    expect(status.engines['light-kitten-mini'].available).toBe(true);
+    const { host, modelDir, dispose } = await createLabHost(specs.get('light-kitten-mini')!, { helperDir: path.join(lab, 'helper'), log: (l) => logs.push(l), testRuntime });
     try {
       await host.start();
       await host.load(modelDir, 'low');
@@ -342,7 +342,7 @@ describe('voice lab', () => {
     await rm(path.join(light, 'models', 'kitten-tts-mini-0.8'), { recursive: true });
     await symlink(path.join(lab, 'models', 'phonon-31m-en'), path.join(light, 'models', 'kitten-tts-mini-0.8'));
     const status = await inspectVoiceLab(light);
-    expect(status.engines['kitten-mini']).toMatchObject({ available: false, problem: 'models/kitten-tts-mini-0.8 leads outside the lab folder' });
+    expect(status.engines['light-kitten-mini']).toMatchObject({ available: false, problem: 'models/kitten-tts-mini-0.8 leads outside the lab folder' });
   });
 
   it.skipIf(process.platform !== 'darwin')('measures each engine idle and under a load it starts and stops, and keeps the figures', async () => {

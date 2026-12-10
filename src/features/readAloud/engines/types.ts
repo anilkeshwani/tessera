@@ -88,6 +88,13 @@ export interface EngineInfo {
   trialOnly?: boolean;
   /** Runs from a voice lab folder chosen in settings (desktop app only). */
   voiceLab?: boolean;
+  /**
+   * A neural engine whose model files the desktop app downloads when the user asks. The file list
+   * is kept in the main process, so `files` stays empty.
+   */
+  downloadable?: boolean;
+  /** The downloadable engine that settings lists first and a user who never chose an engine gets once it is installed. */
+  recommended?: boolean;
   /** What the engine costs on a measured Mac; see `isComfortable`. */
   budget?: EngineBudget;
   /** A large model that the reference Mac runs near real time; settings keep it in the experimental group. */
@@ -133,6 +140,9 @@ export const HEAVY_MEMORY_MB = 2048;
  * near real time or above 2 GB, and a lab's engine that comes without figures.
  */
 export type EngineStanding = 'steady' | 'light' | 'heavy';
+
+/** True for an engine that runs a neural model in a helper: from a voice lab folder or from downloaded files. */
+export const isNeural = (info: EngineInfo) => !!info.voiceLab || !!info.downloadable;
 
 export function engineStanding(info: EngineInfo, budget = info.budget): EngineStanding {
   if (info.heavy || (budget && (budget.loadedRealTimeFactor < HEAVY_REAL_TIME || budget.memoryMb >= HEAVY_MEMORY_MB))) return 'heavy';
