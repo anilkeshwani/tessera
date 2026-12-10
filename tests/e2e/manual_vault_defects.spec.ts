@@ -68,7 +68,14 @@ test('all properties uses the date in a database peek', async ({ app: page }) =>
     app.settings.set('editor', 'relativeDates', false);
     await app.workspace.openFile('Tracker.base');
   });
-  await page.locator('.db-tr[data-path="Schedule.md"] .bs-filename').click();
+  // The table renders only the rows in view; the demo vault has enough notes that Schedule may
+  // sit below them, so scroll until its row exists.
+  const row = page.locator('.db-tr[data-path="Schedule.md"]');
+  await expect(async () => {
+    if (!(await row.count())) await page.locator('.db-tr').last().scrollIntoViewIfNeeded();
+    await expect(row).toHaveCount(1, { timeout: 500 });
+  }).toPass();
+  await row.locator('.bs-filename').click();
   await expect(page.locator('.db-peek')).toBeVisible();
   await reveal(page, 'all-properties');
   await expect(page.locator('.pr-all-row', { hasText: 'deadline' })).toContainText('2026-06-17');

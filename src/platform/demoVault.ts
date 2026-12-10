@@ -498,6 +498,12 @@ Search results embed with a fenced block:
 tag:demo/guide
 ¦¦¦
 
+## PDFs
+
+[[Reading PDFs in Tessera.pdf]] opens in the PDF reader, with a few annotations already in place. A link can point at a page, and an embed shows the page itself:
+
+![[Reading PDFs in Tessera.pdf#page=3]]
+
 Back to [[Linking notes]] or the [[Start here]] map.
 `;
 

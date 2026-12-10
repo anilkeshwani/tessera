@@ -114,7 +114,15 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
     container.classList.add('is-loaded', `mod-${kind}`);
     const size = parseEmbedSize(opts.alias);
 
-    if (kind === 'image' || kind === 'audio' || kind === 'video' || kind === 'pdf') {
+    if (kind === 'pdf') {
+      const host = el(doc, 'div', 'md-embed-pdf');
+      container.replaceChildren(host);
+      const { renderPdfEmbed } = await import('@/features/pdf/embed');
+      if (disposed) return;
+      unmount = renderPdfEmbed(app, host, target, subpath, { static: opts.static, sourcePath });
+      return;
+    }
+    if (kind === 'image' || kind === 'audio' || kind === 'video') {
       const url = await app.vault.resourceUrl(target);
       if (disposed) return;
       if (kind === 'image') {
@@ -127,15 +135,6 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
         if (size?.height) img.height = size.height;
         watchImageErrors(img);
         container.replaceChildren(img);
-      } else if (kind === 'pdf') {
-        const params = new URLSearchParams(subpath.replace(/^#/, ''));
-        const frame = el(doc, 'iframe', 'md-embed-pdf');
-        const page = params.get('page');
-        frame.src = page ? `${url}#page=${encodeURIComponent(page)}` : url;
-        const height = Number(params.get('height'));
-        if (height > 0) frame.style.height = `${height}px`;
-        frame.title = basename(target);
-        container.replaceChildren(frame);
       } else {
         const media = el(doc, kind === 'audio' ? 'audio' : 'video');
         media.controls = true;

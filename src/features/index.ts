@@ -19,6 +19,7 @@ import {
   obsidianImportLazyFeature,
   outgoingLazyFeature,
   outlineLazyFeature,
+  pdfLazyFeature,
   tasksLazyFeature,
   pluginsLazyFeature,
   propertiesLazyFeature,
@@ -47,6 +48,7 @@ declare const __SHELL__: 'web' | 'electron' | 'capacitor';
 export const FEATURES: Feature[] = [
   ...CORE_FEATURES,
   homeLazyFeature,
+  pdfLazyFeature,
   attachmentsLazyFeature,
   searchLazyFeature,
   // A constant per build, so web and mobile bundles drop the Git feature entirely.

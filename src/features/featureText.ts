@@ -6,6 +6,7 @@
  */
 export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   home: 'Open recent notes and bookmarks.',
+  pdf: 'Reads, searches and annotates PDF files.',
   attachments: 'Find unused and missing attachments.',
   search: 'Search the vault with operators, regular expressions and property filters.',
   git: 'Stage, commit, push and review changes with the system git.',
@@ -40,6 +41,17 @@ export const FEATURE_DESCRIPTIONS: Record<string, string> = {
 /** Palette names of the lazy features' commands, by command id. */
 export const COMMAND_NAMES: Record<string, string> = {
   'home:open': 'Open home',
+  'pdf:toggle-vault-search': 'PDF: include PDFs in vault search (on or off)',
+  'pdf:find': 'PDF: find in document',
+  'pdf:toggle-dark-pages': 'PDF: toggle dark pages',
+  'pdf:rotate-clockwise': 'PDF: rotate clockwise',
+  'pdf:rotate-counterclockwise': 'PDF: rotate counterclockwise',
+  'pdf:toggle-pages': 'PDF: toggle pages and contents',
+  'pdf:toggle-annotations': 'PDF: toggle annotations',
+  'pdf:extract-highlights': 'PDF: extract highlights to note',
+  'pdf:undo': 'PDF: undo annotation change',
+  'pdf:redo': 'PDF: redo annotation change',
+  'pdf:copy-page-link': 'PDF: copy link to current page',
   'attachments:find-unused': 'Attachments: find unused attachments',
   'global-search:open': 'Search: search in all files',
   'global-search:replace': 'Search: replace in all notes',
@@ -130,6 +142,7 @@ export const COMMAND_NAMES: Record<string, string> = {
 /** Settings tab titles of the lazy features, by tab id. */
 export const TAB_TITLES: Record<string, string> = {
   sync: 'Sync',
+  pdf: 'PDF reader',
   'daily-notes': 'Periodic notes',
   templates: 'Templates',
   'unique-note': 'Unique note creator',

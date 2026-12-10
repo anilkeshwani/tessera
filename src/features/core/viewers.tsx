@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { App, Feature } from '@/core/app';
-import { AUDIO_EXTS, IMAGE_EXTS, PDF_EXTS, VIDEO_EXTS, basename, stem } from '@/core/path';
+import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, basename, stem } from '@/core/path';
 import type { ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
 import { revealInOs } from './fileActions';
@@ -98,17 +98,6 @@ function VideoView(props: ViewProps & { app: App }) {
   );
 }
 
-function PdfView(props: ViewProps & { app: App }) {
-  const url = useResource(props.app, props);
-  return (
-    <div class="vw-media vw-pdf">
-      <Show when={url()}>
-        <iframe src={url()} title={basename(props.leaf.viewState().file ?? '')} />
-      </Show>
-    </div>
-  );
-}
-
 function UnsupportedView(props: ViewProps & { app: App }) {
   const file = () => props.leaf.viewState().file ?? '';
   const reveal = () => revealInOs(props.app, file());
@@ -183,7 +172,6 @@ export const viewersFeature: Feature = {
       ws.registerView({ type: 'image', icon: 'image', extensions: [...IMAGE_EXTS], component: (p) => <ImageView {...p} app={app} /> }),
       ws.registerView({ type: 'audio', icon: 'audio-lines', extensions: [...AUDIO_EXTS].filter((e) => e !== 'webm'), component: (p) => <AudioView {...p} app={app} /> }),
       ws.registerView({ type: 'video', icon: 'video', extensions: [...VIDEO_EXTS], component: (p) => <VideoView {...p} app={app} /> }),
-      ws.registerView({ type: 'pdf', icon: 'file-text', extensions: [...PDF_EXTS], component: (p) => <PdfView {...p} app={app} /> }),
       ws.registerView({ type: 'unsupported', icon: 'file-question', component: (p) => <UnsupportedView {...p} app={app} /> }),
     ];
     return () => offs.forEach((o) => o());
