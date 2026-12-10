@@ -4,6 +4,7 @@ import { iconMarkup } from '../../src/ui/icons';
 import type { WorkspaceImpl } from '../../src/ui/workspace/workspace';
 import { boot, expect, NOTES, seed, test } from './panes_harness';
 import { pickTheme } from './skin_acceptance_support';
+import { artifactName } from './artifact_name';
 
 const PANES = [
   ['file-explorer', 'files', 'file-explorer:open', 'Show file explorer'],
@@ -127,7 +128,7 @@ test('compares sidebar candidates at 16, 18 and 24 px in every skin and scheme',
           for (const el of els) { el.setAttribute('width', '16'); el.setAttribute('height', '16'); }
         });
         const ribbon = await page.locator('.ws-ribbon').boundingBox();
-        await page.screenshot({ path: info.outputPath(`${skin || 'default'}-${scheme}-ribbon-16.png`), clip: ribbon!, animations: 'disabled' });
+        await page.screenshot({ path: info.outputPath(artifactName(`${skin || 'default'}-${scheme}-ribbon-16.png`)), clip: ribbon!, animations: 'disabled' });
         for (const candidate of CANDIDATES) {
           for (const size of [16, 18, 24]) {
             await page.evaluate(({ candidate, size }) => {
@@ -162,9 +163,9 @@ test('compares sidebar candidates at 16, 18 and 24 px in every skin and scheme',
           for (const svg of document.querySelectorAll('.ws-pane-tabs svg')) { svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); }
           for (const svg of document.querySelectorAll('.ws-ribbon svg')) { svg.setAttribute('width', '20'); svg.setAttribute('height', '20'); }
         }, CANDIDATES[0]);
-        await page.screenshot({ path: info.outputPath(`${skin || 'default'}-${scheme}-workspace.png`), animations: 'disabled' });
+        await page.screenshot({ path: info.outputPath(artifactName(`${skin || 'default'}-${scheme}-workspace.png`)), animations: 'disabled' });
         await gallery.setContent(`<h1>${skin || 'Default'} ${scheme}</h1><main style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${captures.map((c) => `<section><p>${c.label}</p><img src="data:image/png;base64,${c.image}" style="max-width:100%"></section>`).join('')}</main>`);
-        await gallery.screenshot({ path: info.outputPath(`${skin || 'default'}-${scheme}-candidates.png`), fullPage: true });
+        await gallery.screenshot({ path: info.outputPath(artifactName(`${skin || 'default'}-${scheme}-candidates.png`)), fullPage: true });
       }
     }
   } finally {
