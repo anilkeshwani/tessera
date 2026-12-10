@@ -112,7 +112,7 @@ test('moves a selected block across lanes and records one undo and redo', async 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(laneCards(page, 'Done')).toHaveText(['Bike repair day', 'Mural']);
   await expect(laneCards(page, 'Blocked')).toHaveText(['Seed swap']);
-  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.keyboard.press('ControlOrMeta+Shift+Z');
   await expect(laneCards(page, 'Blocked')).toHaveText(['Bike repair day', 'Mural', 'Seed swap']);
 });
 
@@ -324,7 +324,7 @@ views: [{ type: kanban, name: Inline, groupBy: { property: note.status }, order:
   await page.locator('.db-board').focus();
   await page.keyboard.press('Control+z');
   await expect(laneCards(page, 'Done')).toHaveText(['Bike repair day', 'Zine']);
-  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+Shift+Z');
   await expect(laneCards(page, 'Done')).toHaveText(['Zine', 'Bike repair day']);
   await page.evaluate((path) => window.__tessera!.workspace.openFile(path, { state: { mode: 'reading' } }), embedded);
   const file = page.locator('.md-embed-base > .db-root:visible').first();
