@@ -81,7 +81,8 @@ test('navigates cells, adds rows and undoes structure actions', async ({ app: pa
   await page.keyboard.press('Enter'); await expect(cell(page, 2, 0).locator('.cm-content')).toBeFocused();
   await command(page, 'row-duplicate'); await expect(cell(page, 3, 0)).toBeAttached();
   await page.keyboard.press('ControlOrMeta+z'); await expect(cell(page, 3, 0)).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Shift+z'); await expect(cell(page, 3, 0)).toBeAttached();
+  // Capital Z is what a keyboard sends with Shift; CodeMirror reads Control+Shift with a lowercase z as Control+z on Linux.
+  await page.keyboard.press('ControlOrMeta+Shift+Z'); await expect(cell(page, 3, 0)).toBeAttached();
   await cell(page, -1, 0).click(); await page.keyboard.press('Shift+Tab'); await expect(page.locator('.lp-cell .cm-content')).toHaveCount(0);
   await cell(page, 3, 1).click(); await page.keyboard.press('Tab'); await expect(cell(page, 4, 0).locator('.cm-content')).toBeFocused();
 });
@@ -129,7 +130,8 @@ test('resizes, persists after text above and resets widths', async ({ app: page 
   const columnWidth = () => page.locator('.lp-table col').first().evaluate(el => parseFloat((el as HTMLElement).style.width));
   await start(page); const edge = page.getByRole('separator', { name: 'Resize column 1' }); const box = await edge.boundingBox();
   const adaptive = await columnWidth();
-  await page.mouse.move(box!.x + box!.width / 2, box!.y + 10); await page.mouse.down(); await page.mouse.move(box!.x + 100, box!.y + 10); await page.mouse.up();
+  // The handle is wider on phones, so the drag is measured from its center.
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + 10); await page.mouse.down(); await page.mouse.move(box!.x + box!.width / 2 + 100, box!.y + 10); await page.mouse.up();
   const width = await columnWidth(); expect(width).toBeGreaterThan(adaptive + 80);
   await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.dispatch({ changes: { from: 0, insert: 'Above.\n\n' } }));
   await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-reading'));
