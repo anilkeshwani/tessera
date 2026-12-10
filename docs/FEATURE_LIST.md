@@ -17,7 +17,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Link updates on rename and move | Built | |
 | File recovery (snapshots) | Built | |
 | External edits merged into open notes | Built | Three-way merge; under review |
-| Attachments: images, audio, video, PDF viewers | Built | No PDF annotation |
+| Attachments: images, audio, video, PDF viewers | Built | PDFs open in Tessera's own reader with highlights, notes and text search; see `docs/PDF.md` |
 | Attachment management | Built | Five attachment locations (vault root, a fixed folder, the note's folder, a subfolder beside the note, a per-note folder), name patterns for pasted and dropped files with collision handling, optional "attachments follow their note" moves with a preview and undo and an attachments view with unused files, possible references from broken links and missing files, plus previews and sorting. Cleanup re-checks references in notes, canvases, databases and CSS before moving anything to the trash and offers undo. See [ATTACHMENTS.md](ATTACHMENTS.md) |
 | Folder notes and folder links | Built | A note attached to a folder opens from the folder row; create, detach and delete from the context menu; naming and visibility settings; links and embeds that point at folders, with previews of the folder note or a child listing; renaming a folder note offers to rename its folder. See [FOLDER_NOTES.md](FOLDER_NOTES.md) |
 | Display titles | Built | Show a note's `title` property or first heading in place of its file name in the explorer, tabs, window title, note headers, quick switcher, autocomplete, backlinks, bookmarks, search and graph. F2 still renames the file; "Edit title" edits the property or heading. Off by default. See [DISPLAY_TITLES.md](DISPLAY_TITLES.md) |
@@ -164,21 +164,21 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 |---|---|---|---|---|
 | 16 | Edit embeds in place | Edit an embedded note or block where it appears (top open request, 1.1k likes) | [forum](https://forum.obsidian.md/t/edit-transcluded-embedded-notes-blocks-in-place-likely-requires-wyswyg-first/15339) | Built (R1) |
 | 17 | Better tables | Checkboxes, lists and line breaks in cells, column widths, a way to edit raw Markdown | [forum](https://forum.obsidian.md/t/support-checkboxes-in-tables/554) | Built |
-| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) | Partial: a Tasks pane lists tasks by due date; recurrence and reminders are not built |
+| 18 | Tasks with due dates, recurrence and reminders | Built-in task queries and notifications | [forum](https://forum.obsidian.md/t/reminders-notifications-in-obsidian/8850) | Built: task fields, repeats, reminders and task queries; see `docs/TASKS.md` |
 | 19 | Nested properties | Multi-level YAML in properties and Bases | [forum](https://forum.obsidian.md/t/properties-bases-support-multi-level-yaml-mapping-of-mappings-nested-attributes-nested-properties/63826) | Built (R7) |
 | 20 | Typed links | Links that carry a type and show in the graph | [forum](https://forum.obsidian.md/t/add-support-for-link-types-link-info-link-metadata/6994) | Built (R5) |
 | 21 | Bases calendar and Kanban views | Calendar view, manual card order, quick column filters | [forum](https://forum.obsidian.md/t/base-calendar-view/104383) | Built |
 | 22 | Canvas completion | Card links counted as backlinks and in the graph, readable canvas embeds, hotkeys | [forum](https://forum.obsidian.md/t/canvas-links-in-cards-and-outgoing-arrows-in-graph-view/49697) | Partial: card links are indexed, follow renames and can show in the graph; card text does not appear in the backlinks pane |
-| 23 | PDF annotation and PDF text search | Highlight and annotate PDFs; find text inside them | [forum](https://forum.obsidian.md/t/highlighting-annotation-of-pdfs-as-a-core-feature-of-obsidian-annotate/31015) | Planned |
+| 23 | PDF annotation and PDF text search | Highlight and annotate PDFs; find text inside them | [forum](https://forum.obsidian.md/t/highlighting-annotation-of-pdfs-as-a-core-feature-of-obsidian-annotate/31015) | Built: highlight, underline, strike through and rectangle annotations with notes, and text search inside PDFs; see `docs/PDF.md` |
 | 24 | Export | PDF export with working links, table of contents and page numbers; rich-text copy | [forum](https://forum.obsidian.md/t/pdf-export-make-links-within-same-document-functional/16384) | Partial: copy as rich text and HTML export with heading anchors and a table of contents; PDF export is unchanged |
 | 25 | Shared settings and cross-vault search | One settings profile for all vaults; search across vaults | [forum](https://forum.obsidian.md/t/global-settings-same-settings-themes-and-plugins-across-multiple-vaults/41789) | Planned |
 | 26 | Plugin permissions | Per-plugin file, network and shell permissions that the app enforces | [HN](https://news.ycombinator.com/item?id=47729694) | Planned |
 | 27 | Full visual editing mode | An editing mode that never shows Markdown syntax (799 likes) | [forum](https://forum.obsidian.md/t/fully-visual-editor-mode-wysiwyg-wyswyg/41517) | Built |
-| 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) | Planned |
+| 28 | Encrypted notes and locked folders | See "Encryption for files and folders" below | [forum](https://forum.obsidian.md/t/password-protect-lock-folder-encryption-at-rest/1754) | Partial: built and labeled experimental in the app; `docs/ENCRYPTION.md` lists what is protected and the known gaps |
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) | Planned |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) | Planned |
 | 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Built |
-| 32 | Read aloud | See "Read aloud with on-device speech" below and `docs/READ_ALOUD.md` | Requested by the project owner | Partial: the player, highlight, text preparation, system voices, model downloads and the helper process interface are built; the neural engines are in trial |
+| 32 | Read aloud | See "Read aloud with on-device speech" below and `docs/READ_ALOUD.md` | Requested by the project owner | Partial: the player, highlight, text preparation, system voices, model downloads and the helper process interface are built; the neural engines are in trial through the voice lab, and their voice quality has not been judged |
 
 ### Tier 3: gaps in built features
 
@@ -223,7 +223,7 @@ Partial. Tessera reads a whole note, a section or a selection aloud with a voice
 
 ### Encryption for files and folders
 
-Status: Planned, requested by the owner on 2026-12-03. Not started.
+Status: Partial. Encrypted notes and locked folders are built on the `age` format and labeled experimental in the app. `docs/ENCRYPTION.md` describes what is built and the known gaps, and `docs/ENCRYPTION_FORMAT.md` documents the file format. The list below is the original request.
 
 - Encrypt a single file or a whole folder, chosen from the file explorer or the command palette.
 - Each file or folder can have its own password, with an optional hint shown at the unlock prompt. The hint is stored unencrypted, and the prompt says so.
