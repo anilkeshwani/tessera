@@ -156,7 +156,7 @@ export class ReadAloudController {
   private async labMissing(id: string): Promise<boolean> {
     const info = infoOf(id);
     const lab = window.tesseraNative?.readAloud?.voiceLab;
-    if ((info && !isNeural(info)) || !lab) return false;
+    if ((info && (!isNeural(info) || info.runtime === 'renderer')) || !lab) return false;
     if (info?.downloadable) {
       // Without its files a folder would not help: fall back to the system voices instead.
       const list = await window.tesseraNative?.readAloud?.downloadable?.().catch(() => []);

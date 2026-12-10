@@ -16,7 +16,7 @@ import { registerGitIpc } from './git';
 import { printDiagramPdf } from './diagramPrint';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
-import { registerReadAloudIpc, testHelperHosts } from './readAloud/ipc';
+import { MODEL_ROUTE, registerReadAloudIpc, testHelperHosts } from './readAloud/ipc';
 import { voiceLabTestRuntime } from './readAloud/voiceLab';
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
 import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaults, TEST_SSH_HOSTS } from './remote/manager';
@@ -684,6 +684,8 @@ function registerProtocols(): void {
   protocol.handle('app', async (req) => {
     const url = new URL(req.url);
     if (url.host !== 'tessera') return new Response('not found', { status: 404 });
+    // Model files of a read aloud engine that runs in the window, streamed from the app's data folder.
+    if (url.pathname.startsWith(MODEL_ROUTE)) return readAloud ? readAloud.modelFile(url.pathname, req.method) : new Response('not found', { status: 404 });
     const rel = decodeURIComponent(url.pathname);
     let abs: string;
     try {

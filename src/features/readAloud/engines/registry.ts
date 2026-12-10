@@ -19,6 +19,8 @@ export function testEngineEnabled(): boolean {
 const RENDERER: Record<string, { available: () => boolean; create: () => Promise<Engine> }> = {
   system: { available: hasWebSpeech, create: async () => createSystemEngine() },
   'test-tones': { available: testEngineEnabled, create: async () => createTestEngine() },
+  // The main process offers Phonon once its files are installed; it serves them to the worker.
+  phonon: { available: () => !!nativeIds?.has('phonon'), create: async () => (await import('./phonon/engine')).createPhononEngine(infoOf('phonon')!) },
 };
 
 /** Engines the main process can run, as reported by it. Empty in the web build. */

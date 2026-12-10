@@ -113,5 +113,33 @@ describe('downloadable engine catalog', () => {
       expect(voices.length).toBeGreaterThan(1);
       for (const f of voices) expect(f.bytes, f.name).toBe(256136);
     });
+
+    it('lists the q8 GGUF weights that the WebAssembly runtime reads, 71.5 MB in all', () => {
+      const names = files.map((f) => f.name);
+      expect(names).toContain('phonon-31m-en/model.q8.gguf');
+      expect(names).toContain('phonon-31m-en/tokenizer.json');
+      expect(names).toContain('phonon-31m-en/config.json');
+      expect(names).toContain('phonon-31m-en/default-voice.safetensors');
+      expect(names.some((n) => n.endsWith('model.safetensors'))).toBe(false);
+      expect(files).toHaveLength(31);
+      expect(files.reduce((n, f) => n + f.bytes, 0)).toBe(71_499_253);
+    });
+
+    it('is the one engine that runs in the app window, on both processor types', () => {
+      expect(DOWNLOADABLE_ENGINES.phonon).toMatchObject({ renderer: true, arch: ['arm64', 'x64'], runsWith: [] });
+      expect(DOWNLOADABLE_CATALOG.find((i) => i.id === 'phonon')?.runtime).toBe('renderer');
+      for (const [id, engine] of Object.entries(DOWNLOADABLE_ENGINES)) {
+        if (id === 'phonon') continue;
+        expect(engine.renderer, id).toBeUndefined();
+        expect(engine.arch, id).toEqual(['arm64']);
+        expect(DOWNLOADABLE_CATALOG.find((i) => i.id === id)?.runtime, id).toBe('helper');
+      }
+    });
+
+    it('offers every catalog voice a file in the voice list would name', () => {
+      const info = DOWNLOADABLE_CATALOG.find((i) => i.id === 'phonon')!;
+      expect(info.voices).toHaveLength(26);
+      expect(files.filter((f) => f.name.startsWith('phonon-voices/voices/'))).toHaveLength(25);
+    });
   });
 });

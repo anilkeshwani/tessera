@@ -23,8 +23,13 @@ export interface DownloadableEngine {
   /** Mac processor types the engine runs on. */
   arch: string[];
   /**
-   * The runtime seam. No speech runtime ships with the app, so a downloaded engine runs with the
-   * Python environment and helper of the first of these voice lab engines that a chosen lab folder offers.
+   * The engine runs in the app window on WebAssembly (`engines/registry.ts`), so it needs no helper
+   * and no lab folder. The main process serves its verified files to the window; see `modelFile` in `ipc.ts`.
+   */
+  renderer?: boolean;
+  /**
+   * The runtime seam for the other engines. No Python runtime ships with the app, so a downloaded
+   * engine runs with the environment and helper of the first of these voice lab engines that a chosen lab folder offers.
    */
   runsWith: string[];
   /** The first folder is the one the helper gets as `--model-dir`. */
@@ -45,8 +50,9 @@ export function engineFiles(engine: DownloadableEngine): ModelFile[] {
 
 export const DOWNLOADABLE_ENGINES: Record<string, DownloadableEngine> = {
   phonon: {
-    arch: ['arm64'],
-    runsWith: ['light-phonon', 'lab-phonon'],
+    arch: ['arm64', 'x64'],
+    renderer: true,
+    runsWith: [],
     folders: [
       {
         dir: 'phonon-31m-en',
@@ -56,7 +62,7 @@ export const DOWNLOADABLE_ENGINES: Record<string, DownloadableEngine> = {
           ['LICENSE', 11357, 'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4'],
           ['config.json', 4634, 'b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85'],
           ['default-voice.safetensors', 256136, 'dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a'],
-          ['model.safetensors', 102823920, '8a04cf833cfe69b67c2ec968b2d31244655b9accc84ade9c0ebcc176f2074607'],
+          ['model.q8.gguf', 64512352, 'a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae'],
           ['tokenizer.json', 277967, '691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936'],
         ],
       },

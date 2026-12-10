@@ -3,8 +3,9 @@ import type { EngineInfo, VoiceInfo } from './types';
 /**
  * The neural engines whose model files the desktop app downloads when the user asks. Their file
  * lists, sources and checksums live in the main process (`electron/readAloud/engineFiles.ts`).
- * Figures come from the light voice lab's measurements on a busy Apple M5. See docs/READ_ALOUD.md,
- * "Downloadable engines".
+ * Phonon runs in the app window on WebAssembly; the others run in a helper process. Phonon's figures
+ * were measured in the app's worker, the others by the light voice lab, all on a busy Apple M5.
+ * See docs/READ_ALOUD.md, "Downloadable engines".
  */
 
 const v = (id: string, name: string, lang: string, description?: string): VoiceInfo => ({ id, name, lang, description });
@@ -26,8 +27,9 @@ export const DOWNLOADABLE_CATALOG: EngineInfo[] = [
     id: 'phonon',
     name: 'Phonon 31M',
     maker: 'Gradium',
-    description: 'A tiny streaming model with 25 English voices. Fast enough to keep ahead of any playback speed.',
-    runtimeName: 'MLX (GPU)',
+    runtime: 'renderer',
+    description: 'A tiny streaming model with 25 English voices. Runs inside the app on any Mac, with nothing else to install.',
+    runtimeName: 'WebAssembly (CPU)',
     recommended: true,
     voices: [
       v('Hadley', 'Hadley', 'en'),
@@ -57,7 +59,7 @@ export const DOWNLOADABLE_CATALOG: EngineInfo[] = [
       v('Trevor', 'Trevor', 'en'),
       v('Zoey', 'Zoey', 'en'),
     ],
-    license: { id: 'Apache-2.0', summary: 'Weights, tokenizer and voices Apache-2.0 (Gradium). Runtime mlx-audio MIT.', url: 'https://huggingface.co/gradium/phonon-31m-en/blob/0a1604157a6c659480e779361a61f809451d0d49/LICENSE' },
+    license: { id: 'Apache-2.0', summary: 'Weights, tokenizer and voices Apache-2.0 (Gradium). Runtime phonon-tts, MIT or Apache-2.0.', url: 'https://huggingface.co/gradium/phonon-31m-en/blob/0a1604157a6c659480e779361a61f809451d0d49/LICENSE' },
     sampleRate: 24000,
     budget: { realTimeFactor: 11.23, loadedRealTimeFactor: 10.65, memoryMb: 300, firstAudioMs: 195, measuredOn: 'Apple M5 2026-12-10, busy Mac (load avg 46) + 4 CPU threads' },
   },

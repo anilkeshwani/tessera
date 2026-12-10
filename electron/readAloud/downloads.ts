@@ -195,15 +195,20 @@ export class ModelDownloads {
     return this.fileStatus(engineId, dir, files, await readVerified(dir));
   }
 
-  /** Reads one declared, verified model file; for engines that run in the renderer. */
-  async read(engineId: string, name: string): Promise<Buffer> {
+  /** Where one declared, verified model file lies, so it can be streamed to an engine that runs in the renderer. */
+  async locate(engineId: string, name: string): Promise<{ path: string; bytes: number }> {
     const status = await this.status(engineId);
     const file = status.files.find((f) => f.name === name);
     if (!file) throw new Error('Not a declared model file');
     if (!file.present) throw new Error('The model file is not downloaded');
     const full = await nestedPath(this.dir(engineId), file.name, false);
     if (!full) throw new Error('The model file is not downloaded');
-    return readFile(full);
+    return { path: full, bytes: file.bytes };
+  }
+
+  /** Reads one declared, verified model file into memory. */
+  async read(engineId: string, name: string): Promise<Buffer> {
+    return readFile((await this.locate(engineId, name)).path);
   }
 
   download(engineId: string, onProgress: (p: DownloadProgress) => void, signal?: AbortSignal): Promise<void> {

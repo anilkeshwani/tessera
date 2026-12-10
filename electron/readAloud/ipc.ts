@@ -1,5 +1,7 @@
+import { createReadStream } from 'node:fs';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron';
 import { catalogEntry, ENGINE_CATALOG } from '../../src/features/readAloud/engines/catalog';
 import type { EngineBudget, EngineInfo, SynthEvent } from '../../src/features/readAloud/engines/types';
@@ -49,7 +51,7 @@ export interface DownloadableStatus {
   engineId: string;
   /** False when this Mac cannot run the engine. */
   supported: boolean;
-  /** Whether something on this Mac can run the files; today that is a voice lab folder. */
+  /** Whether something on this Mac can run the files: the app window for a renderer engine, else a voice lab folder. */
   runtime: boolean;
   /** Why the engine cannot be downloaded or run here, in plain words. */
   reason?: string;
@@ -69,6 +71,10 @@ const NOT_FOR_THIS_MAC = 'Not for this Mac: it needs Apple silicon.';
 const NO_RUNTIME = 'No chosen voice lab folder can run this engine.';
 
 /** Shown in the player when a helper dies; the next request starts it again. */
+/** Path prefix under the app's origin where an installed renderer engine fetches its model files. */
+export const MODEL_ROUTE = '/read-aloud-model/';
+const MODEL_PATH = /^\/read-aloud-model\/([a-z0-9][a-z0-9-]{0,63})\/([A-Za-z0-9._\/-]{1,200})$/;
+
 export const ENGINE_STOPPED = 'Voice engine stopped; restarting';
 const CRASH_WINDOW_MS = 120_000;
 const MAX_CRASHES = 4;
@@ -116,7 +122,14 @@ function text(v: unknown, what: string, max = 20_000): string {
   return v;
 }
 
-export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: WebContents, selection: boolean): MenuItemConstructorOptions[]; dispose(): Promise<void> } {
+export interface ReadAloudMain {
+  menuItems(wc: WebContents, selection: boolean): MenuItemConstructorOptions[];
+  /** Answers a request under `MODEL_ROUTE` with one verified file of an installed renderer engine, streamed from disk. */
+  modelFile(pathname: string, method?: string): Promise<Response>;
+  dispose(): Promise<void>;
+}
+
+export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
   const hosts: Record<string, HostFactory> = { ...(deps.hosts ?? {}) };
   const packs = deps.downloadable?.engines ?? DOWNLOADABLE_ENGINES;
   const arch = deps.downloadable?.arch ?? process.arch;
@@ -155,7 +168,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
   const downloadableStatus = async (id: string, l: Labs): Promise<DownloadableStatus> => {
     const p = pack(id)!;
     const supported = p.arch.includes(arch);
-    const runtime = supported && !!(await labRuntime(l.specs, p.runsWith));
+    const runtime = supported && (!!p.renderer || !!(await labRuntime(l.specs, p.runsWith)));
     // A folder that cannot be read (a link, a file in its place) must not hide the other engines.
     const files = await downloads.status(id).catch(() => null);
     const totalBytes = p.folders.reduce((n, f) => n + f.files.reduce((m, x) => m + x[1], 0), 0);
@@ -213,6 +226,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       return { host: make(dir), modelDir: dir };
     }
     const p = pack(eid);
+    if (p?.renderer) throw new Error('This engine runs in the app window');
     if (deps.voiceLab && p) {
       if (!p.arch.includes(arch)) throw new Error(NOT_FOR_THIS_MAC);
       if (!(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
@@ -272,7 +286,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     const available = Object.entries(status.engines).filter(([, e]) => e.available).map(([id]) => id);
     const offers: (string | EngineInfo)[] = Object.keys(hosts).filter((id) => !!catalogEntry(id));
     // A downloadable engine is offered once its files are installed and something can run them.
-    const ids = deps.voiceLab ? Object.keys(packs).filter((id) => !!pack(id)) : [];
+    const ids = Object.keys(packs).filter((id) => !!pack(id) && (!!deps.voiceLab || !!pack(id)!.renderer));
     for (const s of await Promise.all(ids.map((id) => downloadableStatus(id, l)))) {
       if (s.complete && s.runtime) offers.push(s.engineId);
     }
@@ -284,14 +298,13 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
   });
 
   /**
-   * The downloadable engines and where each stands. Empty outside the trial: without a lab folder
-   * nothing can run them, so they are listed only when a folder is chosen or files are left to remove.
+   * The downloadable engines and where each stands. Empty when nothing here could run any of them:
+   * no engine for the app window, no lab folder chosen and no files left to remove.
    */
   deps.handle('read-aloud:downloadable', async (): Promise<DownloadableStatus[]> => {
-    if (!deps.voiceLab) return [];
     const l = await labs(true);
     const all = await Promise.all(Object.keys(packs).filter((id) => !!pack(id)).map((id) => downloadableStatus(id, l)));
-    return l.status.folders.length || all.some((s) => s.presentBytes + s.partialBytes > 0) ? all : [];
+    return l.status.folders.length || all.some((s) => s.runtime || s.presentBytes + s.partialBytes > 0) ? all : [];
   });
 
   deps.handle('read-aloud:voice-lab', () => labStatus(true));
@@ -600,6 +613,17 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
             { label: 'Read Aloud from Here', click: run('read-aloud:read-from-here') },
             { label: 'Read Section Aloud', click: run('read-aloud:read-section-here') },
           ];
+    },
+    async modelFile(pathname, method = 'GET') {
+      const m = MODEL_PATH.exec(pathname);
+      if (!m || !pack(m[1])?.renderer || (method !== 'GET' && method !== 'HEAD')) return new Response('not found', { status: 404 });
+      try {
+        const file = await downloads.locate(m[1], m[2]);
+        const headers = { 'Content-Type': 'application/octet-stream', 'Content-Length': String(file.bytes), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+        return new Response(method === 'HEAD' ? null : (Readable.toWeb(createReadStream(file.path)) as ReadableStream), { status: 200, headers });
+      } catch {
+        return new Response('not found', { status: 404 });
+      }
     },
     dispose: () => Promise.all([stopAll(), stopChecker()]).then(() => {}),
   };
