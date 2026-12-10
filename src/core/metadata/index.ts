@@ -57,8 +57,8 @@ export function subscribeIndexedText(cache: MetadataCache, fn: TextListener): ((
  * created by `createMetadataCache`.
  */
 export function feedIndexedText(cache: MetadataCache, items: IndexedText[]): void {
-  const set = textListeners.get(cache);
-  if (!set || !items.length) return;
+  if (!(cache instanceof MetadataCacheImpl) || !items.length) return;
+  const set = cache.textListeners;
   for (const fn of set) {
     try {
       fn(items);
