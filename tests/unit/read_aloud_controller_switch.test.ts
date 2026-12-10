@@ -130,6 +130,32 @@ describe('switching engines while one loads', () => {
   });
 });
 
+describe('switching engines while paused', () => {
+  const g = globalThis as unknown as { window?: unknown };
+  afterEach(() => {
+    delete g.window;
+  });
+
+  it('stays paused with the new engine', async () => {
+    g.window = {};
+    const { native, loads } = fakeNative({ 'lab-phonon': 1, 'lab-kokoro': 20 });
+    (g.window as { tesseraNative: unknown }).tesseraNative = { readAloud: native };
+    await refreshNativeEngines();
+    const { app } = fakeApp('lab-phonon');
+    const ctl = new ReadAloudController(app, () => new ClockOut());
+    await ctl.start({ kind: 'note', path: 'note.md' });
+    await vi.waitFor(() => expect(ctl.status()).toBe('playing'), { timeout: 3000, interval: 5 });
+    ctl.pause();
+    await vi.waitFor(() => expect(ctl.status()).toBe('paused'));
+    await ctl.setEngine('lab-kokoro');
+    expect(loads).toEqual(['lab-phonon', 'lab-kokoro']);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ctl.status()).toBe('paused');
+    expect(ctl.engineId()).toBe('lab-kokoro');
+    await ctl.dispose();
+  });
+});
+
 describe('media session', () => {
   const g = globalThis as unknown as { window?: unknown };
   afterEach(() => {
