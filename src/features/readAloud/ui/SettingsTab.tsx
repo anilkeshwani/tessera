@@ -53,6 +53,9 @@ const hostOf = (url: string) => {
   }
 };
 
+/** The pinned revision in a repository URL (`.../tree/<revision>`), shortened as Git does. */
+const revisionOf = (url: string) => /\/tree\/([0-9a-f]{7,64})$/.exec(url)?.[1].slice(0, 12) ?? '';
+
 /**
  * Asks before any download, naming what is fetched, its size, where it comes from and the license:
  * every file of a catalog engine, or each repository and revision of a downloadable engine.
@@ -82,6 +85,7 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
                 <thead>
                   <tr>
                     <th>Source</th>
+                    <th>Revision</th>
                     <th>Files</th>
                     <th>Size</th>
                   </tr>
@@ -91,6 +95,7 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
                     {(src) => (
                       <tr>
                         <td title={src.url}>{hostOf(src.url)}/{src.name}</td>
+                        <td title={src.url}>{revisionOf(src.url)}</td>
                         <td>{src.files}</td>
                         <td>{formatBytes(src.bytes)}</td>
                       </tr>
@@ -147,12 +152,15 @@ export function downloadableState(pack: NativeDownloadable): string {
   return `Available · ${formatBytes(pack.totalBytes)} download`;
 }
 
-function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; onSelect: () => void; pack?: NativeDownloadable; onChanged?: () => void }) {
+function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; onSelect: () => void; pack?: NativeDownloadable; onChanged?: (removed?: boolean) => Promise<void> }) {
   const native = window.tesseraNative?.readAloud;
   const needsFiles = props.info.files.length > 0 || !!props.info.downloadable;
   const [listed, { refetch: refetchFiles }] = createResource(async (): Promise<NativeReadAloudFiles | null> => (props.info.files.length > 0 && native ? native.files(props.info.id) : null));
   const files = () => props.pack ?? listed();
-  const refetch = () => (props.info.downloadable ? props.onChanged?.() : void refetchFiles());
+  const refetch = async (removed = false) => {
+    if (props.info.downloadable) await props.onChanged?.(removed);
+    else await refetchFiles();
+  };
   const [progress, setProgress] = createSignal<number | null>(null);
   const total = () => props.pack?.totalBytes ?? props.info.files.reduce((n, f) => n + f.bytes, 0);
   const size = () => (needsFiles ? formatBytes(total()) : 'Built in');
@@ -161,26 +169,42 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
   const left = () => (files()?.presentBytes ?? 0) + (props.pack?.partialBytes ?? 0);
   const canDownload = () => !props.info.downloadable || (!!props.pack && !props.pack.reason);
 
+  /** First use: one dialog, the download, then the engine is the chosen one and reads from the next sentence on. */
   const download = async () => {
-    if (native && (await confirmDownload(props.app, props.info, props.pack))) await run();
+    if (!native || !(await confirmDownload(props.app, props.info, props.pack))) return false;
+    const installed = await run();
+    if (installed && props.info.downloadable) props.onSelect();
+    return installed;
   };
-  /** Starts the download, or joins the one already running, and follows it to its end. */
-  const run = async (join = false) => {
-    if (!native) return;
+  /** Starts the download, or joins the one already running, and follows it to its end. True when it finished. */
+  const run = async (join = false): Promise<boolean> => {
+    if (!native) return false;
+    let done = false;
     const off = native.onProgress((p) => {
       if (p.engineId === props.info.id) setProgress(p.overallTotal ? p.overallReceived / p.overallTotal : null);
     });
     setProgress(0);
     try {
       await native.download(props.info.id, join);
+      done = true;
       if (!join) props.app.ui.notice(`${props.info.name} is ready.`);
     } catch (err) {
       props.app.ui.notice(`The download of ${props.info.name} stopped: ${(err as Error).message}`, { kind: 'error' });
     } finally {
       off();
+      // The list must show the engine as installed before it can be chosen.
+      await refetch().catch(() => {});
       setProgress(null);
-      refetch();
     }
+    return done && !join;
+  };
+  /** A downloadable engine that could run here can be picked before it is installed: picking it asks to download. */
+  const firstUse = () => !!props.info.downloadable && !ready() && canDownload() && progress() === null;
+  const pick = (radio: HTMLInputElement) => {
+    if (ready()) return props.onSelect();
+    // Stays unchecked until the files are there; a cancelled dialog changes nothing.
+    radio.checked = props.selected;
+    void download();
   };
   // Settings were reopened while a download ran: show its progress and Cancel again.
   if (untrack(() => props.pack?.downloading)) void run(true);
@@ -193,13 +217,13 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
     } catch (err) {
       props.app.ui.notice(`Could not remove ${props.info.name}: ${(err as Error).message}`, { kind: 'error' });
     }
-    refetch();
+    void refetch(true);
   };
 
   return (
     <div class="ra-engine" classList={{ 'is-selected': props.selected }} data-engine={props.info.id}>
       <label class="ra-engine-pick">
-        <input type="radio" name="ra-engine" checked={props.selected} disabled={!ready()} onChange={props.onSelect} />
+        <input type="radio" name="ra-engine" checked={props.selected} disabled={!ready() && !firstUse()} onChange={(e) => pick(e.currentTarget)} />
         <span class="ra-engine-name">
           {props.info.name}
           <Show when={props.info.trialOnly}> <span class="sg-badge">Trial only</span></Show>
@@ -318,7 +342,11 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       .filter((i) => i.voiceLab && !isExperimental(i))
       .sort((a, b) => Number(engineStanding(b, budgetOf(b)) === 'steady') - Number(engineStanding(a, budgetOf(a)) === 'steady') || rankSpeed(b, budgetOf(b)) - rankSpeed(a, budgetOf(a)));
   const experimental = () => (engines() ?? []).map((e) => e.info).filter(isExperimental);
-  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} pack={packs()?.get(info.id)} onChanged={() => void packsChanged()} />;
+  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} pack={packs()?.get(info.id)} onChanged={async (removed) => {
+    // A loaded engine whose files were removed is released: its next start would find nothing to read.
+    if (removed && ctl()?.engineId() === info.id) await ctl()?.dispose();
+    await packsChanged();
+  }} />;
   const labInfos = () => [...VOICE_LAB_CATALOG, ...(lab()?.infos ?? [])];
   const [measuring, setMeasuring] = createSignal(false);
   // The command returns at once; the feature says when the figures are in.
@@ -361,7 +389,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
         <For each={builtIn()}>{row}</For>
         <Show when={downloadable().length}>
           <p class="ra-engine-group">Neural voices</p>
-          <p class="setting-row-desc">Each engine is downloaded only when you choose Download, from the Hugging Face repositories its dialog names, and is stored in the app's data folder. During the trial an engine runs with the Python environment of a voice lab folder.</p>
+          <p class="setting-row-desc">Each engine is downloaded only after you agree in a dialog that names the Hugging Face repositories, revisions and size, and is stored in the app's data folder. Phonon runs inside the app. During the trial the other engines run with the Python environment of a voice lab folder.</p>
           <For each={downloadable()}>{row}</For>
         </Show>
         <Show when={light().length}>

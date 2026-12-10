@@ -16,8 +16,8 @@ declare global {
 async function stubDownloadable(page: Page, empty = false) {
   await page.evaluate((empty) => {
     const sources = [
-      { name: 'gradium/phonon-31m-en', url: 'https://huggingface.co/gradium/phonon-31m-en/tree/0a1604157a6c659480e779361a61f809451d0d49', files: 5, bytes: 103_373_914 },
-      { name: 'gradium/phonon-voices', url: 'https://huggingface.co/gradium/phonon-voices/tree/0ee17205f254b5abc43b266c8a0f215565c352f7', files: 26, bytes: 6_626_086 },
+      { name: 'gradium/phonon-31m-en', url: 'https://huggingface.co/gradium/phonon-31m-en/tree/0a1604157a6c659480e779361a61f809451d0d49', files: 5, bytes: 65_062_446 },
+      { name: 'gradium/phonon-voices', url: 'https://huggingface.co/gradium/phonon-voices/tree/0ee17205f254b5abc43b266c8a0f215565c352f7', files: 26, bytes: 6_436_807 },
     ];
     const pack = (over: Partial<NativeDownloadable> & { engineId: string }): NativeDownloadable => ({
       supported: true, runtime: true, complete: false, totalBytes: 0, presentBytes: 0, sources: [], ...over,
@@ -25,7 +25,8 @@ async function stubDownloadable(page: Page, empty = false) {
     const list: NativeDownloadable[] = [
       pack({ engineId: 'kokoro', supported: false, runtime: false, reason: 'Not for this Mac: it needs Apple silicon.', totalBytes: 329_000_000 }),
       pack({ engineId: 'kitten-nano', complete: true, totalBytes: 27_700_000, presentBytes: 27_700_000 }),
-      pack({ engineId: 'phonon', totalBytes: 110_000_000, sources }),
+      pack({ engineId: 'phonon', totalBytes: 71_499_253, sources }),
+      pack({ engineId: 'kitten-mini', runtime: false, reason: 'No chosen voice lab folder can run this engine.', totalBytes: 81_500_000 }),
     ];
     const offered = ['kitten-nano'];
     window.__downloadCalls = [];
@@ -73,14 +74,20 @@ test.describe('read aloud downloadable engines', () => {
     await openSettings(page);
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
     await expect(picker.getByText('Neural voices', { exact: true })).toBeVisible();
-    const rows = picker.locator('[data-engine="phonon"], [data-engine="kitten-nano"], [data-engine="kokoro"]');
-    await expect(rows).toHaveText([/^Phonon 31M/, /^Kitten TTS Nano/, /^Kokoro 82M/]);
+    const rows = picker.locator('[data-engine="phonon"], [data-engine="kitten-nano"], [data-engine="kitten-mini"], [data-engine="kokoro"]');
+    await expect(rows).toHaveText([/^Phonon 31M/, /^Kitten TTS Nano/, /^Kitten TTS Mini/, /^Kokoro 82M/]);
 
     const phonon = picker.locator('[data-engine="phonon"]');
     await expect(phonon.getByText('Recommended', { exact: true })).toBeVisible();
-    await expect(phonon).toContainText('Available · 110 MB download');
-    await expect(phonon.getByRole('radio')).toBeDisabled();
+    await expect(phonon).toContainText('Available · 71 MB download');
+    await expect(phonon).toContainText('Gradium · WebAssembly (CPU) · Apache-2.0');
+    // An engine that could run here can be picked before it is installed; one that could not cannot.
+    await expect(phonon.getByRole('radio')).toBeEnabled();
     await expect(phonon.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    const mini = picker.locator('[data-engine="kitten-mini"]');
+    await expect(mini).toContainText('No chosen voice lab folder can run this engine.');
+    await expect(mini.getByRole('radio')).toBeDisabled();
+    await expect(mini.getByRole('button', { name: /Download/ })).toHaveCount(0);
 
     const kitten = picker.locator('[data-engine="kitten-nano"]');
     await expect(kitten).toContainText('Installed');
@@ -99,19 +106,32 @@ test.describe('read aloud downloadable engines', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('huggingface.co/gradium/phonon-31m-en');
     await expect(dialog).toContainText('huggingface.co/gradium/phonon-voices');
-    await expect(dialog).toContainText('103 MB');
-    await expect(dialog).toContainText('7 MB');
+    // Each source comes with its pinned revision.
+    await expect(dialog.getByRole('row', { name: /gradium\/phonon-31m-en/ })).toContainText('0a1604157a6c');
+    await expect(dialog.getByRole('row', { name: /gradium\/phonon-voices/ })).toContainText('0ee17205f254');
+    await expect(dialog).toContainText('65 MB');
+    await expect(dialog).toContainText('6 MB');
     await expect(dialog).toContainText('License: Apache-2.0');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toHaveCount(0);
     expect(await page.evaluate(() => window.__downloadCalls)).toEqual([]);
 
-    await phonon.getByRole('button', { name: 'Download', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Download 110 MB' }).click();
-    await expect(phonon).toContainText('Installed · 110 MB');
-    await expect(phonon.getByRole('radio')).toBeEnabled();
+    // Picking the engine asks the same question, and a refusal leaves the choice where it was.
+    await phonon.getByRole('radio').click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(phonon.getByRole('radio')).not.toBeChecked();
+    expect(await page.evaluate(() => window.__downloadCalls)).toEqual([]);
+    expect(await page.evaluate(() => window.__tessera!.settings.data<{ engine?: string }>('read-aloud', {}).engine)).not.toBe('phonon');
+
+    // One dialog, then the engine is installed and chosen.
+    await phonon.getByRole('radio').click();
+    await dialog.getByRole('button', { name: 'Download 71 MB' }).click();
+    await expect(phonon).toContainText('Installed · 71 MB');
+    await expect(phonon.getByRole('radio')).toBeChecked();
     await expect(phonon.getByRole('button', { name: 'Remove' })).toBeVisible();
     expect(await page.evaluate(() => window.__downloadCalls)).toEqual(['phonon']);
+    expect(await page.evaluate(() => window.__tessera!.settings.data<{ engine?: string }>('read-aloud', {}).engine)).toBe('phonon');
 
     expect(outside).toEqual([]);
   });
