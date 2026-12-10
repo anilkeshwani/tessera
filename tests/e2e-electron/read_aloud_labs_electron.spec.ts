@@ -46,8 +46,8 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
     const section = page.getByRole('region', { name: 'Voice lab trial' });
     await expect(picker).toBeVisible();
-    // Downloadable engines stay out of sight until a folder that could run them is chosen.
-    expect(await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!())).toEqual([]);
+    // Before a folder is chosen only Phonon, which runs in the app window, can run.
+    expect((await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!())).filter((p) => p.runtime).map((p) => p.engineId)).toEqual(['phonon']);
 
     // The first folder: its two small engines sit under "Light engines", and a user who never
     // picked an engine gets the fastest steady one.
