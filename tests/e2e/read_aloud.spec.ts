@@ -182,5 +182,10 @@ test.describe('read aloud', () => {
     await page.keyboard.press('=');
     await expect(page.locator('.ra-rate')).toHaveText('1.1×');
     await expect(page.getByRole('progressbar', { name: 'Progress through the note' })).toHaveAttribute('aria-valuetext', /Sentence \d+ of 9/);
+    // Stopping removes the player; focus returns to the note.
+    await page.getByRole('button', { name: 'Stop reading' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(player(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.cm-editor'))).toBe(true);
   });
 });

@@ -93,6 +93,12 @@ export function Transport(props: { app: App; rt: ReadAloudRuntime }) {
     return { x: r.left, y: r.top - 4 };
   };
 
+  // These buttons remove the player, so keyboard focus goes back to the note instead of being lost.
+  const leave = (act: () => void) => {
+    act();
+    props.app.workspace.activeEditor()?.focus();
+  };
+
   const onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (e.key === 'Escape') {
@@ -157,8 +163,8 @@ export function Transport(props: { app: App; rt: ReadAloudRuntime }) {
           <Show when={readSettings(props.app).trial}>
             <IconButton class="ra-btn" icon="star" label="Rate this voice" onClick={() => props.rt.rateVoice()} />
           </Show>
-          <IconButton class="ra-btn" icon="chevron-down" label="Shrink to the status bar" onClick={() => props.rt.setExpanded(false)} />
-          <IconButton class="ra-btn" icon="x" label="Stop reading" onClick={() => ctl.stop()} />
+          <IconButton class="ra-btn" icon="chevron-down" label="Shrink to the status bar" onClick={() => leave(() => props.rt.setExpanded(false))} />
+          <IconButton class="ra-btn" icon="x" label="Stop reading" onClick={() => leave(() => ctl.stop())} />
         </div>
       </Show>
       <span class="ra-sr" aria-live="polite">{announcement()}</span>
