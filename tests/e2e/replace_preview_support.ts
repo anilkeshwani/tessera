@@ -42,6 +42,37 @@ export function measurePreview(): string[] {
     if (c < 4.5) problems.push(`${what} contrast ${c.toFixed(2)}`);
   };
 
+  /** A description of the numbers when the context is clipped although its row could show it whole. */
+  const contextClip = (row: Element): string | null => {
+    const pre = row.querySelector('.rp-pre') as HTMLElement;
+    const line = row.querySelector('.sr-match-line') as HTMLElement;
+    const content = (el: HTMLElement) => {
+      const cs = getComputedStyle(el);
+      return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    };
+    const text = document.createRange();
+    text.selectNodeContents(pre.querySelector('.rp-pre-text')!);
+    const textWidth = text.getBoundingClientRect().width;
+    const shown = content(pre);
+    if (textWidth <= shown + 0.01) return null;
+    // Each part's natural width, as if nothing had to shrink.
+    const natural = (el: HTMLElement) => {
+      const c = el.cloneNode(true) as HTMLElement;
+      c.style.cssText = 'position:absolute;visibility:hidden;width:max-content;min-width:0;max-width:none;flex:none';
+      line.appendChild(c);
+      const w = c.getBoundingClientRect().width;
+      c.remove();
+      return w;
+    };
+    const room = content(line);
+    const parts = [...line.children] as HTMLElement[];
+    const need = parts.reduce((sum, el) => sum + natural(el), 0) + (parts.length - 1) * (parseFloat(getComputedStyle(line).columnGap) || 0);
+    const cap = getComputedStyle(pre).maxWidth;
+    const preCap = cap.endsWith('%') ? (room * parseFloat(cap)) / 100 : parseFloat(cap) || Infinity;
+    if (need > room || natural(pre) > preCap) return null;
+    return `text ${textWidth.toFixed(2)} px in ${shown.toFixed(2)} px, row needs ${need.toFixed(2)} of ${room.toFixed(2)} px`;
+  };
+
   const list = document.querySelector('.rp-list')!;
   const lr = list.getBoundingClientRect();
   const rows = [...document.querySelectorAll('.rp-match')].filter((r) => {
@@ -59,9 +90,10 @@ export function measurePreview(): string[] {
     }
     // Context that is not cut short in the source must not be clipped either.
     const pre = r.querySelector('.rp-pre') as HTMLElement;
-    // Context that fits to a fraction of a pixel must not lose a letter to an ellipsis.
-    const over = pre.scrollWidth - pre.clientWidth;
-    if (over > 0 && over <= 1) problems.push(`context clipped by rounding: ${name}`);
+    // Context gives way when the row is short, but must not lose a letter to an ellipsis when the
+    // row has room for all of it. Integer scrollWidth cannot tell those apart, so measure fractions.
+    const clip = contextClip(r);
+    if (clip) problems.push(`context clipped although the row has room (${clip}): ${name}`);
     for (const sel of ['.rp-pre', '.sr-snip-post']) {
       const el = r.querySelector(sel);
       if (el?.textContent?.trim() && el.getBoundingClientRect().width < 8) problems.push(`${sel} collapsed: ${name}`);
