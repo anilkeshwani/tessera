@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -9,7 +9,8 @@ import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SynthHandle } from '../../electron/readAloud/host';
 import { registerReadAloudIpc } from '../../electron/readAloud/ipc';
-import { createVoiceLabHost, inspectVoiceLab } from '../../electron/readAloud/voiceLab';
+import { createLabHost, createVoiceLabHost, inspectVoiceLab, inspectVoiceLabs } from '../../electron/readAloud/voiceLab';
+import { manifestEngine } from '../fixtures/readAloud/labManifest';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const fakeHelper = path.join(repo, 'tests/fixtures/readAloud/fake_helper.mjs');
@@ -29,7 +30,7 @@ async function addEnvironment(lab: string, name: string) {
   await mkdir(path.join(prefix, 'lib', 'python3.13'), { recursive: true });
   await writeFile(path.join(prefix, 'lib', 'python3.13', 'os.py'), '');
   const interpreter = path.join(prefix, 'bin', 'python3.13');
-  const helper = pathToFileURL(path.join(lab, 'fake_helper.mjs')).href;
+  const helper = pathToFileURL(path.join(lab, 'helper', 'fake_helper.mjs')).href;
   // Arguments: -u script --engine NAME --model-dir DIR --id ENGINE_ID; the fake helper takes the id.
   await writeFile(interpreter, `#!${process.execPath}\nconst id = process.argv[process.argv.indexOf('--id') + 1];\nprocess.argv = [process.argv[0], process.argv[1], id];\nimport(${JSON.stringify(helper)});\n`, { mode: 0o755 });
   const root = path.join(lab, 'env', name);
@@ -68,7 +69,7 @@ describe('voice lab', () => {
     lab = path.join(root, 'voice lab');
     await mkdir(path.join(lab, 'helper'), { recursive: true });
     await Promise.all([
-      copyFile(fakeHelper, path.join(lab, 'fake_helper.mjs')),
+      copyFile(fakeHelper, path.join(lab, 'helper', 'fake_helper.mjs')),
       writeFile(path.join(lab, 'helper', 'tts_helper.py'), ''),
       addEnvironment(lab, 'notorch'),
       addModel(lab, 'phonon-31m-en', [8, 13]),
@@ -124,7 +125,7 @@ describe('voice lab', () => {
     ]));
   });
 
-  it.skipIf(process.platform !== 'darwin')('loads and synthesizes under the macOS sandbox with restricted file and network access', async () => {
+  it.skipIf(process.platform !== 'darwin')('loads and synthesizes under the macOS sandbox, reading only its own model folders', async () => {
     const labFile = path.join(lab, 'read-probe.txt');
     const blockedWrite = path.join(lab, 'write-probe.txt');
     await writeFile(labFile, 'fixture');
@@ -142,7 +143,12 @@ describe('voice lab', () => {
         expect(logs.slice(before)).toEqual([expect.stringMatching(result)]);
       }
       await probe('probe-network', /^network:denied \S+$/);
-      await probe(`read-file:${labFile}`, /^read:ok$/);
+      // The engine's model folder and its extra folder are readable; the rest of the lab is not.
+      await probe(`read-file:${path.join(lab, 'models', 'phonon-31m-en', 'model-0.bin')}`, /^read:ok$/);
+      await probe(`read-file:${path.join(lab, 'models', 'phonon-voices', 'model-0.bin')}`, /^read:ok$/);
+      await probe(`read-file:${path.join(lab, 'models', 'kokoro-82m-bf16', 'model-0.bin')}`, /^read:denied E(?:ACCES|PERM)$/);
+      await probe(`read-file:${path.join(lab, 'models', 'phonon-31m-en.manifest.json')}`, /^read:denied E(?:ACCES|PERM)$/);
+      await probe(`read-file:${labFile}`, /^read:denied E(?:ACCES|PERM)$/);
       // Any folder outside the lab, the interpreter and the helper code is unreadable, the home folder included.
       const outside = await mkdtemp(path.join(os.tmpdir(), 'tessera-voice-lab-outside-'));
       try {
@@ -196,9 +202,10 @@ describe('voice lab', () => {
     let restarted: number;
     try {
       expect(await call('engines')).toEqual([]);
-      expect(await call('voice-lab-choose')).toMatchObject({ valid: true, folder: lab });
+      expect(await call('load', 'lab-phonon', 'low')).toEqual({ failed: 'no-lab', message: 'Choose the voice lab folder in settings.' });
+      expect(await call('voice-lab-choose')).toMatchObject({ folders: [lab], labs: [{ folder: lab, valid: true, manifest: false }] });
       const stored = await readFile(path.join(userData, 'read-aloud', 'voice-lab.json'), 'utf8');
-      expect(JSON.parse(stored)).toEqual({ folder: lab });
+      expect(JSON.parse(stored)).toEqual({ folders: [lab] });
       expect(await call('engines')).toEqual(['lab-phonon', 'lab-kokoro']);
 
       expect(await call('load', 'lab-phonon', 'low')).toEqual(ready);
@@ -220,6 +227,138 @@ describe('voice lab', () => {
     }
     expectProcessGone(restarted);
   }, 10_000);
+
+  /** Main-process IPC over a fake window, with the chosen folders queued for the picker. */
+  function labIpc(picks: string[]) {
+    const invoke = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+    const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send: vi.fn() }) as unknown as WebContents & EventEmitter;
+    const userData = path.join(path.dirname(lab), 'user-data');
+    const logs: string[] = [];
+    const ipc = registerReadAloudIpc({
+      handle<A extends unknown[], R>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: A) => R | Promise<R>) {
+        invoke.set(channel, (event, ...args) => fn(event, ...(args as A)));
+      },
+      on: vi.fn(),
+      userData,
+      voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => picks.shift() ?? null, testRuntime },
+      log: (line) => logs.push(line),
+    });
+    const call = async (name: string, ...args: unknown[]) => invoke.get(`read-aloud:${name}`)!({ sender } as IpcMainInvokeEvent, ...args);
+    return { ipc, call, userData, logs, sender };
+  }
+
+  /** A second lab that describes its engines in engines.json and runs them with its own helper. */
+  async function manifestLab(engines: Record<string, unknown>[]) {
+    const light = path.join(path.dirname(lab), 'light lab');
+    await mkdir(path.join(light, 'helper', 'bin'), { recursive: true });
+    await copyFile(fakeHelper, path.join(light, 'helper', 'fake_helper.mjs'));
+    await writeFile(path.join(light, 'helper', 'serve.py'), '');
+    // A native helper: a program started directly, here a Node script beside its own copy of the fake helper.
+    await copyFile(fakeHelper, path.join(light, 'helper', 'bin', 'fake_helper.mjs'));
+    // The real path: the sandbox matches resolved paths, and the temp folder sits behind a link.
+    const native = pathToFileURL(await realpath(path.join(light, 'helper', 'bin', 'fake_helper.mjs'))).href;
+    await writeFile(path.join(light, 'helper', 'bin', 'native-helper'), `#!${process.execPath}\nconst id = process.argv[process.argv.indexOf('--id') + 1];\nprocess.argv = [process.argv[0], process.argv[1], id];\nimport(${JSON.stringify(native)});\n`, { mode: 0o755 });
+    // The env's interpreter runs helper/fake_helper.mjs whatever script it is given.
+    await addEnvironment(light, 'light');
+    await addModel(light, 'kitten-tts-mini-0.8', [11]);
+    await addModel(light, 'supertonic-3', [5]);
+    await writeFile(path.join(light, 'engines.json'), JSON.stringify({ schema: 1, engines }));
+    return light;
+  }
+
+  const kitten = manifestEngine({ models: ['kitten-tts-mini-0.8'], voices: [{ id: 'low', name: 'Low', lang: 'en-US' }] });
+  const supertonic = manifestEngine({
+    id: 'supertonic-3', name: 'Supertonic 3', runtime: 'ONNX Runtime', models: ['supertonic-3'],
+    voices: [{ id: 'low', name: 'Low', lang: 'en-US' }], launch: { command: 'helper/bin/native-helper' }, measured: undefined,
+  });
+
+  it('reads the one-folder settings of earlier versions', async () => {
+    const userData = path.join(path.dirname(lab), 'user-data');
+    await mkdir(path.join(userData, 'read-aloud'), { recursive: true });
+    await writeFile(path.join(userData, 'read-aloud', 'voice-lab.json'), JSON.stringify({ folder: lab }));
+    const { ipc, call } = labIpc([]);
+    try {
+      expect(await call('voice-lab')).toMatchObject({ folders: [lab], labs: [{ folder: lab, valid: true }] });
+      expect(await call('engines')).toEqual(['lab-phonon']);
+    } finally {
+      await ipc.dispose();
+    }
+  });
+
+  it.skipIf(process.platform !== 'darwin')('adds a second lab whose engines.json engines run with its own helpers, Python or native', async () => {
+    const light = await manifestLab([kitten, supertonic, manifestEngine({ id: 'lab-phonon', name: 'Shadow' })]);
+    const { ipc, call, userData, logs } = labIpc([lab, light]);
+    try {
+      await call('voice-lab-choose');
+      const status = (await call('voice-lab-choose')) as { folders: string[]; labs: { problems: string[]; manifest: boolean }[]; infos: { id: string }[]; engines: Record<string, { available: boolean; folder?: string }> };
+      expect(status.folders).toEqual([lab, light]);
+      expect(status.labs[1]).toMatchObject({ manifest: true, problems: [expect.stringMatching(/lab-phonon is already taken/)] });
+      expect(status.infos.map((i) => i.id)).toEqual(['kitten-mini', 'supertonic-3']);
+      expect(status.engines['kitten-mini']).toMatchObject({ available: true, folder: light });
+      expect(status.engines['lab-phonon']).toMatchObject({ available: true, folder: lab });
+      expect(JSON.parse(await readFile(path.join(userData, 'read-aloud', 'voice-lab.json'), 'utf8'))).toEqual({ folders: [lab, light] });
+      const offers = (await call('engines')) as (string | { id: string; budget?: unknown })[];
+      expect(offers).toEqual(['lab-phonon', expect.objectContaining({ id: 'kitten-mini', budget: expect.objectContaining({ loadedRealTimeFactor: 22 }) }), expect.objectContaining({ id: 'supertonic-3' })]);
+      for (const id of ['kitten-mini', 'supertonic-3']) {
+        expect(await call('load', id, 'low').catch((err) => `${err}\n${logs.join('\n')}`)).toEqual(ready);
+      }
+      // Forgetting the folder stops its engine and takes its engines away.
+      const after = (await call('voice-lab-clear', light)) as { folders: string[] };
+      expect(after.folders).toEqual([lab]);
+      expect(await call('engines')).toEqual(['lab-phonon']);
+      await expect(call('load', 'kitten-mini', 'low')).rejects.toThrow(/Unknown read aloud engine/);
+    } finally {
+      await ipc.dispose();
+    }
+  }, 15_000);
+
+  it.skipIf(process.platform !== 'darwin')('lets a manifest helper read only its model folders and its own code', async () => {
+    const light = await manifestLab([kitten]);
+    await writeFile(path.join(light, 'notes.txt'), 'fixture');
+    const logs: string[] = [];
+    const { status, specs } = await inspectVoiceLabs([light], new Set(['system']));
+    expect(status.engines['kitten-mini'].available).toBe(true);
+    const { host, modelDir, dispose } = await createLabHost(specs.get('kitten-mini')!, { helperDir: path.join(lab, 'helper'), log: (l) => logs.push(l), testRuntime });
+    try {
+      await host.start();
+      await host.load(modelDir, 'low');
+      const probe = async (file: string) => {
+        const before = logs.length;
+        await countSamples(host.synthesize('probe', `read-file:${file}`, 'low'));
+        return logs.slice(before).join();
+      };
+      expect(await probe(path.join(light, 'models', 'kitten-tts-mini-0.8', 'model-0.bin'))).toBe('read:ok');
+      expect(await probe(path.join(light, 'models', 'supertonic-3', 'model-0.bin'))).toMatch(/^read:denied/);
+      expect(await probe(path.join(light, 'notes.txt'))).toMatch(/^read:denied/);
+      expect(await probe(path.join(lab, 'models', 'phonon-31m-en', 'model-0.bin'))).toMatch(/^read:denied/);
+    } finally {
+      await host.stop();
+      dispose();
+    }
+  });
+
+  it('refuses a manifest whose paths leave the lab folder through a link', async () => {
+    const light = await manifestLab([kitten]);
+    await rm(path.join(light, 'models', 'kitten-tts-mini-0.8'), { recursive: true });
+    await symlink(path.join(lab, 'models', 'phonon-31m-en'), path.join(light, 'models', 'kitten-tts-mini-0.8'));
+    const status = await inspectVoiceLab(light);
+    expect(status.engines['kitten-mini']).toMatchObject({ available: false, problem: 'models/kitten-tts-mini-0.8 leads outside the lab folder' });
+  });
+
+  it.skipIf(process.platform !== 'darwin')('measures each engine idle and under a load it starts and stops, and keeps the figures', async () => {
+    const { ipc, call, userData } = labIpc([lab]);
+    try {
+      await call('voice-lab-choose');
+      const results = (await call('measure')) as { engineId: string; budget?: Record<string, unknown>; error?: string; measurement?: { loadAverage: unknown } }[];
+      expect(results.map((r) => [r.engineId, r.error])).toEqual([['lab-phonon', undefined]]);
+      expect(results[0].budget).toMatchObject({ realTimeFactor: expect.any(Number), loadedRealTimeFactor: expect.any(Number), memoryMb: expect.any(Number), firstAudioMs: expect.any(Number), measuredOn: expect.stringMatching(/CPU threads/) });
+      const kept = JSON.parse(await readFile(path.join(userData, 'read-aloud', 'measured.json'), 'utf8'));
+      expect(kept['lab-phonon']).toEqual(results[0].budget);
+      expect(((await call('voice-lab')) as { measured: Record<string, unknown> }).measured['lab-phonon']).toEqual(results[0].budget);
+    } finally {
+      await ipc.dispose();
+    }
+  }, 60_000);
 
   describe('recognition checks', () => {
     async function checkerIpc() {

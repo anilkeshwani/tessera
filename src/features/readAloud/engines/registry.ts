@@ -23,14 +23,32 @@ const RENDERER: Record<string, { available: () => boolean; create: () => Promise
 
 /** Engines the main process can run, as reported by it. Empty in the web build. */
 let nativeIds: Set<string> | null = null;
+/** Engines a lab folder describes in its `engines.json`; the main process validated them. */
+let labInfos = new Map<string, EngineInfo>();
 let nativeRefresh: Promise<void> | null = null;
 
 export function refreshNativeEngines(): Promise<void> {
   const native = window.tesseraNative?.readAloud;
   nativeRefresh = (async () => {
-    nativeIds = new Set(native ? await native.engines().catch(() => []) : []);
+    const offers = native ? await native.engines().catch(() => []) : [];
+    const ids = new Set<string>();
+    const infos = new Map<string, EngineInfo>();
+    for (const offer of offers) {
+      if (typeof offer === 'string') ids.add(offer);
+      else if (offer && typeof offer.id === 'string' && !ENGINE_CATALOG.some((e) => e.id === offer.id)) {
+        ids.add(offer.id);
+        infos.set(offer.id, { ...offer, runtime: 'helper', output: 'pcm', files: [], voiceLab: true });
+      }
+    }
+    nativeIds = ids;
+    labInfos = infos;
   })();
   return nativeRefresh;
+}
+
+/** The built-in catalog and the lab engines last reported by the main process. */
+function allInfos(): EngineInfo[] {
+  return [...ENGINE_CATALOG, ...labInfos.values()];
 }
 
 /**
@@ -43,7 +61,7 @@ export function nativeEnginesKnown(): Promise<void> {
 
 export function engineEntries(): EngineEntry[] {
   const native = typeof window !== 'undefined' ? window.tesseraNative?.readAloud : undefined;
-  return ENGINE_CATALOG.flatMap((info): EngineEntry[] => {
+  return allInfos().flatMap((info): EngineEntry[] => {
     if (info.runtime === 'renderer') {
       const r = RENDERER[info.id];
       if (!r) return [];
@@ -121,5 +139,5 @@ export class EngineSlot {
 }
 
 export function infoOf(id: string): EngineInfo | undefined {
-  return ENGINE_CATALOG.find((e) => e.id === id);
+  return ENGINE_CATALOG.find((e) => e.id === id) ?? labInfos.get(id);
 }

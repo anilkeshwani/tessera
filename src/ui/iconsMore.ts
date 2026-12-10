@@ -9,7 +9,7 @@ import {
   ArrowUpZA, Ban, BetweenHorizontalEnd, BetweenHorizontalStart, Binary, Book, BookOpen, Box, Braces, Brain,
   CaseSensitive, Check, CheckSquare, ChevronLeft, ChevronUp, Circle, CircleHelp, Clipboard, ClipboardCopy,
   ClipboardPaste, Clock, Columns2, Copy, Cpu, Download, Expand, ExternalLink, Eye, EyeOff, FastForward, FileDown,
-  FileJson, FilePlus, Filter, Flag, FolderClosed, FolderInput, FolderTree, FoldVertical, Funnel, GitFork, Grid2x2,
+  FileJson, FilePlus, Filter, Flag, FolderClosed, FolderInput, FolderTree, FoldVertical, Funnel, Gauge, GitFork, Grid2x2,
   GripVertical, Heading1, Heading2, Heading3, Highlighter, Import, Kanban, Languages, Layers, LayoutGrid,
   LayoutTemplate, ListOrdered, ListPlus, ListTodo, Locate, Lock, LogOut, Map as MapIcon, Maximize, Maximize2,
   MessageSquare, MessageSquareQuote, MicVocal, Minimize2, Minus, Monitor, Moon, MoveRight, Music, Network, Palette,
@@ -51,5 +51,5 @@ export const MORE_ICONS: Record<string, IconNode> = {
   'text-cursor-input': TextCursorInput, timer: Timer, 'toggle-left': ToggleLeft, trash: Trash, 'trash-2': Trash2,
   underline: Underline, unlink: Unlink, upload: Upload, vault: Vault, 'wand-2': Wand2, workflow: Workflow, wrench:
   Wrench, pause: Pause, 'skip-back': SkipBack, 'skip-forward': SkipForward, 'fast-forward': FastForward, rewind: Rewind,
-  locate: Locate, 'mic-vocal': MicVocal, 'file-down': FileDown,
+  locate: Locate, 'mic-vocal': MicVocal, 'file-down': FileDown, gauge: Gauge,
 };

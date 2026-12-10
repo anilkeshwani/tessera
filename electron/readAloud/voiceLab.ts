@@ -2,8 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HelperHost } from './helperHost';
+import type { EngineInfo } from '../../src/features/readAloud/engines/types';
+import { HelperHost, sandboxedCommand } from './helperHost';
 import type { HostOptions } from './host';
+import { LAB_MANIFEST, MAX_MANIFEST_BYTES, parseLabManifest, SANDBOX_ALLOWANCES, type ManifestEngine } from './labManifest';
 
 /**
  * The voice lab trial: neural engines that run from a lab folder the user picks (its Python
@@ -45,10 +47,16 @@ export interface VoiceLabEngineStatus {
 
 export interface VoiceLabStatus {
   folder: string | null;
-  /** True when the folder has the lab's layout. Engines may still be missing. */
+  /** True when the folder has a lab layout. Engines may still be missing. */
   valid: boolean;
   problems: string[];
+  /** The folder describes its engines in `engines.json`. */
+  manifest: boolean;
   engines: Record<string, VoiceLabEngineStatus>;
+  /** How to start each engine the folder offers. */
+  specs: LabEngineSpec[];
+  /** Descriptions of the folder's manifest engines. */
+  infos: EngineInfo[];
 }
 
 export interface ResolvedEnv {
@@ -158,16 +166,84 @@ async function manifestBytes(file: string, dir: string): Promise<number> {
   return bytes;
 }
 
-/** Checks the folder's layout: the lab helper, the environments and each engine's model folder against its manifest. */
-export async function inspectVoiceLab(folder: string | null): Promise<VoiceLabStatus> {
-  const status: VoiceLabStatus = { folder, valid: false, problems: [], engines: {} };
-  for (const id of Object.keys(VOICE_LAB_ENGINES)) status.engines[id] = { available: false, bytes: 0, problem: 'No voice lab folder' };
-  if (!folder) return status;
+/** One engine a lab folder offers, with what it takes to start its helper. */
+export type LabEngineSpec =
+  | { id: string; folder: string; kind: 'builtin'; layout: VoiceLabEngineLayout }
+  | { id: string; folder: string; kind: 'manifest'; engine: ManifestEngine };
+
+/** Checks a model folder against its manifest and returns its real path and size. */
+async function modelFolder(root: string, dir: string): Promise<{ path: string; bytes: number }> {
+  const full = path.join(root, 'models', dir);
+  if (!(await isDir(full))) throw new Error(`Model folder missing: models/${dir}`);
+  const real = await realpath(full);
+  if (!contains(root, real)) throw new Error(`models/${dir} leads outside the lab folder`);
+  try {
+    return { path: real, bytes: await manifestBytes(path.join(root, 'models', `${dir}.manifest.json`), real) };
+  } catch (err) {
+    throw new Error(`models/${dir}: ${(err as Error).message}`);
+  }
+}
+
+/** A file inside the lab, by its relative path, resolved and confined to the lab folder. */
+async function labFile(root: string, rel: string, what: string): Promise<string> {
+  const full = path.join(root, rel);
+  if (!(await isFile(full))) throw new Error(`${what} ${rel} is missing`);
+  const real = await realpath(full);
+  if (!contains(root, real)) throw new Error(`${what} ${rel} leads outside the lab folder`);
+  return real;
+}
+
+async function inspectManifestLab(root: string, status: VoiceLabStatus, reserved: Set<string>): Promise<void> {
+  status.manifest = true;
+  let text: string;
+  try {
+    const file = path.join(root, LAB_MANIFEST);
+    if ((await stat(file)).size > MAX_MANIFEST_BYTES) throw new Error('too large');
+    text = await readFile(file, 'utf8');
+  } catch {
+    status.problems.push(`${LAB_MANIFEST} could not be read.`);
+    return;
+  }
+  const parsed = parseLabManifest(text, reserved);
+  status.problems.push(...parsed.problems);
+  if (!(await isDir(path.join(root, 'models')))) status.problems.push('The models folder is missing.');
+  status.valid = parsed.engines.length > 0 && (await isDir(path.join(root, 'models')));
+  for (const engine of parsed.engines) {
+    const id = engine.info.id;
+    status.infos.push(engine.info);
+    status.specs.push({ id, folder: root, kind: 'manifest', engine });
+    let bytes = 0;
+    try {
+      if (engine.launch.env) await resolveEnv(root, engine.launch.env);
+      await labFile(root, engine.launch.script ?? engine.launch.command!, engine.launch.script ? 'Helper script' : 'Helper program');
+      for (const dir of engine.models) bytes += (await modelFolder(root, dir)).bytes;
+      status.engines[id] = status.valid ? { available: true, bytes } : { available: false, bytes, problem: 'The folder is not a voice lab folder' };
+    } catch (err) {
+      status.engines[id] = { available: false, bytes, problem: (err as Error).message };
+    }
+  }
+}
+
+/**
+ * Checks one lab folder. A folder with `engines.json` describes its own engines; any other folder
+ * must have the built-in lab layout (the lab helper, the environments and each engine's model
+ * folder against its manifest). `reserved` holds ids a manifest engine may not take.
+ */
+export async function inspectVoiceLab(folder: string | null, reserved: Set<string> = new Set()): Promise<VoiceLabStatus> {
+  const status: VoiceLabStatus = { folder, valid: false, problems: [], manifest: false, engines: {}, specs: [], infos: [] };
+  if (!folder) {
+    for (const id of Object.keys(VOICE_LAB_ENGINES)) status.engines[id] = { available: false, bytes: 0, problem: 'No voice lab folder' };
+    return status;
+  }
   let root: string;
   try {
     root = await realpath(folder);
   } catch {
     status.problems.push('The folder does not exist.');
+    return status;
+  }
+  if (await isFile(path.join(root, LAB_MANIFEST))) {
+    await inspectManifestLab(root, status, reserved);
     return status;
   }
   if (!(await isFile(path.join(root, 'helper', 'tts_helper.py')))) status.problems.push('helper/tts_helper.py is missing, so this does not look like the voice lab folder.');
@@ -184,6 +260,7 @@ export async function inspectVoiceLab(folder: string | null): Promise<VoiceLabSt
   if (envs.get('notorch')) status.problems.push(envs.get('notorch')!);
   status.valid = status.problems.length === 0;
   for (const [id, layout] of Object.entries(VOICE_LAB_ENGINES)) {
+    status.specs.push({ id, folder: root, kind: 'builtin', layout });
     const envProblem = envs.get(layout.env);
     if (!status.valid || envProblem) {
       status.engines[id] = { available: false, bytes: 0, problem: envProblem ?? 'The folder is not a voice lab folder' };
@@ -192,21 +269,57 @@ export async function inspectVoiceLab(folder: string | null): Promise<VoiceLabSt
     let bytes = 0;
     let problem: string | undefined;
     for (const dir of [layout.dir, ...(layout.extra ?? [])]) {
-      const full = path.join(root, 'models', dir);
-      if (!(await isDir(full))) {
-        problem = `Model folder missing: models/${dir}`;
-        break;
-      }
       try {
-        bytes += await manifestBytes(path.join(root, 'models', `${dir}.manifest.json`), full);
+        bytes += (await modelFolder(root, dir)).bytes;
       } catch (err) {
-        problem = `models/${dir}: ${(err as Error).message}`;
+        problem = (err as Error).message;
+        if (problem.startsWith('Model folder missing')) break;
+        bytes = 0;
         break;
       }
     }
     status.engines[id] = problem ? { available: false, bytes, problem } : { available: true, bytes };
   }
   return status;
+}
+
+export interface VoiceLabsStatus {
+  folders: string[];
+  labs: { folder: string; valid: boolean; problems: string[]; manifest: boolean; engines: string[] }[];
+  engines: Record<string, VoiceLabEngineStatus & { folder?: string }>;
+  infos: EngineInfo[];
+}
+
+/**
+ * Checks every chosen lab folder. An engine runs from the first folder that has it in working order.
+ * A manifest engine whose id an earlier folder already offers is refused with a problem.
+ */
+export async function inspectVoiceLabs(folders: string[], reserved: Set<string>): Promise<{ status: VoiceLabsStatus; specs: Map<string, LabEngineSpec> }> {
+  const status: VoiceLabsStatus = { folders, labs: [], engines: {}, infos: [] };
+  const specs = new Map<string, LabEngineSpec>();
+  const manifestIds = new Set(reserved);
+  if (!folders.length) {
+    const none = await inspectVoiceLab(null);
+    status.engines = none.engines;
+    return { status, specs };
+  }
+  for (const folder of folders) {
+    const lab = await inspectVoiceLab(folder, manifestIds);
+    for (const info of lab.infos) {
+      manifestIds.add(info.id);
+      status.infos.push(info);
+    }
+    for (const spec of lab.specs) {
+      const e = lab.engines[spec.id];
+      const have = status.engines[spec.id];
+      if (!have || (!have.available && e?.available)) {
+        status.engines[spec.id] = { ...e, folder };
+        specs.set(spec.id, spec);
+      }
+    }
+    status.labs.push({ folder, valid: lab.valid, problems: lab.problems, manifest: lab.manifest, engines: lab.specs.map((x) => x.id) });
+  }
+  return { status, specs };
 }
 
 const quote = (p: string) => JSON.stringify(p);
@@ -223,6 +336,8 @@ export interface VoiceLabProfileInput {
   tmp: string;
   /** Paths as written before symlinks resolve; their folders may be looked up, not read. */
   links: string[];
+  /** Profile lines from the allowances a lab manifest asked for (`SANDBOX_ALLOWANCES`). */
+  extra?: string[];
 }
 
 /**
@@ -250,12 +365,13 @@ export function voiceLabProfile(p: VoiceLabProfileInput): string {
     '(allow file-ioctl (literal "/dev/null"))',
     '(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient" "IOSurfaceRootUserClient"))',
     '(allow mach-lookup (global-name "com.apple.MTLCompilerService"))',
+    ...(p.extra ?? []),
     '(deny network*)',
   ].join('\n');
 }
 
 export interface VoiceLabHostOptions extends HostOptions {
-  /** The folder holding tessera_voice_helper.py. */
+  /** The folder holding tessera_voice_helper.py, which runs the built-in lab engines. */
   helperDir: string;
   /** Vault folders, which the helper must never read. */
   vaults?: string[];
@@ -263,58 +379,128 @@ export interface VoiceLabHostOptions extends HostOptions {
   testRuntime?: string;
 }
 
+const PYTHON_ENV = {
+  HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_DATASETS_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1',
+  PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1', TOKENIZERS_PARALLELISM: 'false',
+};
+
 /**
  * Starts the helper for one engine. Each engine gets its own process, so a switch releases all of
- * its memory, which an in-process unload does not reliably do.
+ * its memory, which an in-process unload does not reliably do. The helper may read only that
+ * engine's model folders, its interpreter and its helper code; nothing else in the lab folder.
  */
-export async function createVoiceLabHost(folder: string, engineId: string, opts: VoiceLabHostOptions): Promise<{ host: HelperHost; modelDir: string; dispose(): void }> {
-  const layout = engineId === VOICE_LAB_CHECKER_ID ? VOICE_LAB_CHECKER : VOICE_LAB_ENGINES[engineId];
-  if (!layout) throw new Error('Not a voice lab engine');
-  const root = await realpath(folder);
-  const modelDir = path.join(root, 'models', layout.dir);
-  if (!(await isDir(modelDir))) throw new Error(`Model folder missing: models/${layout.dir}`);
+export async function createLabHost(spec: LabEngineSpec, opts: VoiceLabHostOptions): Promise<{ host: HelperHost; modelDir: string; dispose(): void }> {
+  const root = await realpath(spec.folder);
   const guard = await readGuard(opts.vaults);
-  checkReadRoot(root, guard);
-  const env = await resolveEnv(root, layout.env, guard);
-  const helperDir = await realpath(opts.helperDir);
-  const executables = [...env.executables];
-  const readRoots = [root, ...env.readRoots, helperDir];
+  const models = spec.kind === 'builtin' ? [spec.layout.dir, ...(spec.layout.extra ?? [])] : spec.engine.models;
+  const modelDirs: string[] = [];
+  for (const dir of models) {
+    const full = path.join(root, 'models', dir);
+    if (!(await isDir(full))) throw new Error(`Model folder missing: models/${dir}`);
+    const real = await realpath(full);
+    if (!contains(root, real)) throw new Error(`models/${dir} leads outside the lab folder`);
+    checkReadRoot(real, guard);
+    modelDirs.push(real);
+  }
+  const modelDir = modelDirs[0];
+  const executables: string[] = [];
+  const readRoots: string[] = [...modelDirs];
+  const links: string[] = [path.join(root, 'models')];
+  let command: string;
+  let args: string[];
+  let env: Record<string, string> = {};
+  let allowances: string[] = [];
+  if (spec.kind === 'builtin') {
+    const e = await resolveEnv(root, spec.layout.env, guard);
+    const helperDir = await realpath(opts.helperDir);
+    executables.push(...e.executables);
+    readRoots.push(...e.readRoots, helperDir);
+    links.push(...e.links);
+    command = e.python;
+    args = ['-u', path.join(helperDir, 'tessera_voice_helper.py'), '--engine', spec.layout.helperName, '--model-dir', modelDir, '--id', spec.id];
+    env = PYTHON_ENV;
+  } else {
+    const { launch } = spec.engine;
+    const code = await labFile(root, launch.script ?? launch.command!, launch.script ? 'Helper script' : 'Helper program');
+    // The helper's own code: the folder its script or program sits in.
+    const codeDir = path.dirname(code);
+    if (codeDir === root) throw new Error('A helper must sit in a folder of its own inside the lab folder');
+    checkReadRoot(codeDir, guard);
+    readRoots.push(codeDir);
+    links.push(path.join(root, launch.script ?? launch.command!));
+    if (launch.env) {
+      const e = await resolveEnv(root, launch.env, guard);
+      executables.push(...e.executables);
+      readRoots.push(...e.readRoots);
+      links.push(...e.links);
+      command = e.python;
+      args = ['-u', code];
+      env = PYTHON_ENV;
+    } else {
+      executables.push(path.join(root, launch.command!), code);
+      command = code;
+      args = [];
+    }
+    args.push(...launch.args, '--model-dir', modelDir, '--id', spec.id);
+    allowances = spec.engine.sandbox.flatMap((a) => SANDBOX_ALLOWANCES[a] ?? []);
+  }
   if (opts.testRuntime) {
     const runtime = await realpath(opts.testRuntime);
     executables.push(runtime);
     readRoots.push(path.dirname(path.dirname(runtime)));
   }
   const tmp = await realpath(mkdtempSync(path.join(os.tmpdir(), 'tessera-voice-')));
-  const profile = voiceLabProfile({ executables, readRoots, tmp, links: env.links });
+  const profile = voiceLabProfile({ executables: [...new Set(executables)], readRoots: [...new Set(readRoots)], tmp, links: [...new Set(links)], extra: allowances });
   const host = new HelperHost({
-    engineId,
-    command: env.python,
-    args: ['-u', path.join(helperDir, 'tessera_voice_helper.py'), '--engine', layout.helperName, '--model-dir', modelDir, '--id', engineId],
+    engineId: spec.id,
+    command,
+    args,
     cwd: tmp,
-    env: {
-      HOME: tmp, TMPDIR: tmp, HF_HOME: path.join(tmp, 'hf'), XDG_CACHE_HOME: path.join(tmp, 'cache'),
-      HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_DATASETS_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1',
-      PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1', TOKENIZERS_PARALLELISM: 'false',
-    },
+    env: { HOME: tmp, TMPDIR: tmp, HF_HOME: path.join(tmp, 'hf'), XDG_CACHE_HOME: path.join(tmp, 'cache'), ...env },
   }, { ...opts, sandboxProfile: profile, startTimeoutMs: opts.startTimeoutMs ?? 30_000 });
   return { host, modelDir, dispose: () => rmSync(tmp, { recursive: true, force: true }) };
 }
 
-/** Where the chosen folder is kept: the app's data folder, never the vault. */
+/** Starts a built-in lab engine, or the recognition checker, from a lab folder with the built-in layout. */
+export async function createVoiceLabHost(folder: string, engineId: string, opts: VoiceLabHostOptions): Promise<{ host: HelperHost; modelDir: string; dispose(): void }> {
+  const layout = engineId === VOICE_LAB_CHECKER_ID ? VOICE_LAB_CHECKER : VOICE_LAB_ENGINES[engineId];
+  if (!layout) throw new Error('Not a voice lab engine');
+  return createLabHost({ id: engineId, folder, kind: 'builtin', layout }, opts);
+}
+
+/** Where the chosen folders are kept: the app's data folder, never the vault. */
 export class VoiceLabStore {
   constructor(private readonly file: string) {}
 
-  async folder(): Promise<string | null> {
+  /** The chosen folders. Reads the one-folder file of earlier versions too. */
+  async folders(): Promise<string[]> {
     try {
-      const v = JSON.parse(await readFile(this.file, 'utf8')) as { folder?: unknown };
-      return typeof v.folder === 'string' && path.isAbsolute(v.folder) ? v.folder : null;
+      const v = JSON.parse(await readFile(this.file, 'utf8')) as { folder?: unknown; folders?: unknown };
+      const list = Array.isArray(v.folders) ? v.folders : [v.folder];
+      return [...new Set(list.filter((f): f is string => typeof f === 'string' && path.isAbsolute(f)))].slice(0, 8);
     } catch {
-      return null;
+      return [];
     }
   }
 
-  async setFolder(folder: string | null): Promise<void> {
+  async setFolders(folders: string[]): Promise<void> {
     await mkdir(path.dirname(this.file), { recursive: true });
-    await writeFile(this.file, JSON.stringify({ folder }, null, 2));
+    await writeFile(this.file, JSON.stringify({ folders }, null, 2));
   }
+}
+
+/**
+ * The GPU half of the measurement load: `gpu_load.py` from the app's helper folder, run by a built-in
+ * lab's MLX environment under the same sandbox as a helper. Null when no such environment exists.
+ */
+export async function gpuLoadCommand(folder: string, opts: VoiceLabHostOptions): Promise<{ command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; dispose(): void } | null> {
+  const root = await realpath(folder);
+  const guard = await readGuard(opts.vaults);
+  const e = await resolveEnv(root, 'mlx', guard).catch(() => null);
+  if (!e) return null;
+  const helperDir = await realpath(opts.helperDir);
+  const tmp = await realpath(mkdtempSync(path.join(os.tmpdir(), 'tessera-voice-')));
+  const profile = voiceLabProfile({ executables: e.executables, readRoots: [...e.readRoots, helperDir], tmp, links: e.links });
+  const boxed = sandboxedCommand(e.python, ['-u', path.join(helperDir, 'gpu_load.py')], process.platform, profile);
+  return { ...boxed, cwd: tmp, env: { PATH: '/usr/bin:/bin', HOME: tmp, TMPDIR: tmp, ...PYTHON_ENV }, dispose: () => rmSync(tmp, { recursive: true, force: true }) };
 }

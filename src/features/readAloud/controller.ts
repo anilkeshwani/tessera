@@ -3,7 +3,7 @@ import type { App } from '@/core/app';
 import { stem } from '@/core/path';
 import { openDocs } from '@/editor/doc/openDocs';
 import { EngineSlot, infoOf, nativeEnginesKnown, visibleEngines } from './engines/registry';
-import type { Engine, VoiceInfo } from './engines/types';
+import { EngineLoadError, type Engine, type VoiceInfo } from './engines/types';
 import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
 import { durationCheck, recognitionCheck } from './player/recognitionCheck';
@@ -54,6 +54,9 @@ export class ReadAloudController {
   readonly loadMessage!: Accessor<string | null>;
   /** A short state from the session, such as "Voice engine stopped; restarting". */
   readonly notice!: Accessor<string | null>;
+  /** A link shown beside the notice, such as one to the settings that fix it. Cleared with the notice. */
+  readonly noticeAction!: Accessor<{ label: string; run: () => void } | null>;
+  private setNoticeAction!: (a: { label: string; run: () => void } | null) => void;
   /** True once this reading has played audio; waiting after that is "catching up". */
   readonly played!: Accessor<boolean>;
   /** Chunks retried or skipped by the runaway guard in this reading. */
@@ -108,10 +111,16 @@ export class ReadAloudController {
     const [voices, setVoices] = createSignal<VoiceInfo[]>([]);
     const [loadMessage, setLoadMessage] = createSignal<string | null>(null);
     const [notice, setNotice] = createSignal<string | null>(null);
+    const [noticeAction, setNoticeAction] = createSignal<{ label: string; run: () => void } | null>(null);
+    this.setNoticeAction = setNoticeAction;
     const [played, setPlayed] = createSignal(false);
     const [guards, setGuards] = createSignal(0);
-    Object.assign(this, { status, path, units, index, end, rate, engineId, voiceId, voices, loadMessage, notice, played, guards });
-    this.set = { status: setStatus, path: setPath, units: setUnits, index: setIndex, end: setEnd, rate: setRate, engineId: setEngineId, voiceId: setVoiceId, voices: setVoices, loadMessage: setLoadMessage, notice: setNotice, played: setPlayed, guards: setGuards };
+    Object.assign(this, { status, path, units, index, end, rate, engineId, voiceId, voices, loadMessage, notice, noticeAction, played, guards });
+    const setNoticeOnly = (m: string | null) => {
+      setNotice(m);
+      setNoticeAction(null);
+    };
+    this.set = { status: setStatus, path: setPath, units: setUnits, index: setIndex, end: setEnd, rate: setRate, engineId: setEngineId, voiceId: setVoiceId, voices: setVoices, loadMessage: setLoadMessage, notice: setNoticeOnly, played: setPlayed, guards: setGuards };
   }
 
   private setStatus(s: ReadStatus): void {
@@ -124,7 +133,7 @@ export class ReadAloudController {
    * Stops waiting for an engine that does not answer: the player stays at the sentence, paused, with
    * a short message, and play starts the engine afresh from there.
    */
-  private giveUp(message: string): void {
+  private giveUp(message: string, action?: { label: string; run: () => void }): void {
     this.startGen++;
     this.session?.stop();
     this.session = null;
@@ -133,8 +142,23 @@ export class ReadAloudController {
     void this.slot.abandon();
     this.set.loadMessage(null);
     // The player truncates long text, so the action comes before the reason.
-    this.set.notice(`Press play to try again. ${message}`);
+    this.set.notice(action ? message : `Press play to try again. ${message}`);
+    if (action) this.setNoticeAction(action);
     this.setStatus('paused');
+  }
+
+  /** The chosen lab engine needs a voice lab folder: say so with a link; play tries again once one is chosen. */
+  private needLab(): void {
+    this.giveUp('Choose the voice lab folder in settings.', { label: 'Settings', run: () => this.app.ui.openSettings('read-aloud') });
+  }
+
+  /** True when `id` is a lab engine and no lab folder is chosen, so no lab engine can run. */
+  private async labMissing(id: string): Promise<boolean> {
+    const info = infoOf(id);
+    const lab = window.tesseraNative?.readAloud?.voiceLab;
+    if ((info && !info.voiceLab) || !lab) return false;
+    const status = await lab().catch(() => null);
+    return !!status && status.folders.length === 0;
   }
 
   /** The note text the units were prepared from. */
@@ -278,6 +302,10 @@ export class ReadAloudController {
     await nativeEnginesKnown();
     if (gen !== this.startGen) return;
     const usable = visibleEngines();
+    if (!usable.some((e) => e.info.id === id) && (await this.labMissing(id))) {
+      if (gen === this.startGen) this.needLab();
+      return;
+    }
     if (!usable.some((e) => e.info.id === id)) {
       const fallback = usable.find((e) => e.info.id === 'system') ?? usable[0];
       if (!fallback) {
@@ -297,6 +325,13 @@ export class ReadAloudController {
       if (gen !== this.startGen) return;
       // Another load (settings preloading a newer choice) replaced this one: start with the engine now chosen.
       if ((err as Error).name === 'SupersededError') return this.begin(unit, gen);
+      if (err instanceof EngineLoadError && err.code === 'no-lab') return this.needLab();
+      if (err instanceof EngineLoadError) {
+        // Starting it again only crashes it again: no retry prompt.
+        this.stop();
+        this.app.ui.notice(`${infoOf(id)?.name ?? id} keeps stopping. Choose another engine or restart the app.`, { kind: 'error' });
+        return;
+      }
       this.giveUp(`Could not start ${infoOf(id)?.name ?? id}: ${(err as Error).message.replace(/\.?$/, '.')}`);
       return;
     } finally {

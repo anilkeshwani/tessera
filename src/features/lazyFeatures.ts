@@ -480,6 +480,7 @@ export const readAloudLazyFeature = lazyFeature(
       { id: 'read-aloud:choose-voice', icon: 'mic-vocal' },
       { id: 'read-aloud:rate-voice', icon: 'star', conditional: true },
       { id: 'read-aloud:export-ratings', icon: 'file-down' },
+      { id: 'read-aloud:measure-engines', icon: 'gauge', conditional: true },
       { id: 'read-aloud:toggle-developer-options', hidden: true },
       { id: 'read-aloud:read-from-here', icon: 'audio-lines', hidden: true },
       { id: 'read-aloud:read-section-here', icon: 'heading', hidden: true },

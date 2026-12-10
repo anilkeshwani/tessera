@@ -111,6 +111,7 @@ export const COMMAND_NAMES: Record<string, string> = {
   'read-aloud:choose-voice': 'Read aloud: choose voice',
   'read-aloud:rate-voice': 'Read aloud: rate this voice',
   'read-aloud:export-ratings': 'Read aloud: export engine trial notes',
+  'read-aloud:measure-engines': 'Read aloud: measure engines on this Mac',
   'read-aloud:toggle-developer-options': 'Read aloud: toggle developer options',
   'read-aloud:read-from-here': 'Read aloud: read from here',
   'read-aloud:read-section-here': 'Read aloud: read this section',

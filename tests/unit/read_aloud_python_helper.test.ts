@@ -38,7 +38,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 async function exchange(commands: Frame['header'][], until: (f: Frame) => boolean): Promise<Frame[]> {
   const dir = fileURLToPath(new URL('.', import.meta.url));
-  const child = spawn(python!, ['-c', STUB, HELPER, dir], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(python!, ['-c', STUB, HELPER, dir], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
   const decoder = new FrameDecoder();
   const frames: Frame[] = [];
   let stderr = '';

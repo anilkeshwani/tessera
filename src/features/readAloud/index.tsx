@@ -16,6 +16,23 @@ const DEV_FLAG = 'tessera:read-aloud-dev';
 const SettingsTab = lazy(() => import('./ui/SettingsTab'));
 const StatusItem = lazy(() => import('./ui/StatusItem'));
 
+/** Runs the engine measurement in the main process, with progress as notices and the table at the end. */
+async function measureEngines(app: App, native: NonNullable<NonNullable<Window['tesseraNative']>['readAloud']>, stopReading: () => void): Promise<void> {
+  stopReading();
+  const off = native.onMeasure?.((line) => app.ui.notice(line, { timeout: 4000 }));
+  app.ui.notice('Measuring engines. Reading stays off until this finishes.');
+  try {
+    const results = await native.measureEngines!();
+    const done = results.filter((r) => r.budget).length;
+    const failed = results.filter((r) => r.error).map((r) => r.engineId);
+    app.ui.notice(results.length ? `Measured ${done} of ${results.length} engines.${failed.length ? ` Failed: ${failed.join(', ')}.` : ''} Settings > Read aloud shows the figures.` : 'No voice lab engine is available to measure.');
+  } catch (err) {
+    app.ui.notice(`Measuring engines failed: ${(err as Error).message}`, { kind: 'error' });
+  } finally {
+    off?.();
+  }
+}
+
 export const readAloudFeature: Feature = {
   id: READ_ALOUD_ID,
   name: 'Read aloud',
@@ -71,6 +88,17 @@ export const readAloudFeature: Feature = {
       { id: 'read-aloud:choose-voice', name: 'Read aloud: choose voice', icon: 'mic-vocal', run: () => withRuntime((r) => r.chooseVoice()) },
       { id: 'read-aloud:rate-voice', name: 'Read aloud: rate this voice', icon: 'star', check: when(active, (r) => r.rateVoice()) },
       { id: 'read-aloud:export-ratings', name: 'Read aloud: export engine trial notes', icon: 'file-down', run: () => withRuntime((r) => r.exportRatings()) },
+      {
+        id: 'read-aloud:measure-engines',
+        name: 'Read aloud: measure engines on this Mac',
+        icon: 'gauge',
+        check: (checking) => {
+          const native = window.tesseraNative?.readAloud;
+          if (!native?.measureEngines) return false;
+          if (!checking) void measureEngines(app, native, () => runtime()?.ctl.stop());
+          return true;
+        },
+      },
       {
         id: 'read-aloud:toggle-developer-options',
         name: 'Read aloud: toggle developer options',

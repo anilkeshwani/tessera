@@ -209,6 +209,19 @@
   text-overflow: ellipsis;
 }
 
+.ra-notice-action {
+  grid-column: 1 / -1;
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-accent, var(--interactive-accent));
+  font-size: var(--ra-figure-size);
+  line-height: 16px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .ra-chip {
   height: 26px;
   padding: 0 var(--space-2);
@@ -393,3 +406,9 @@
   font: inherit;
 }
 .ra-rating-actions { margin-top: 0; }
+
+.ra-experimental > summary {
+  padding: var(--space-2) 0;
+  color: var(--text-muted);
+  cursor: pointer;
+}

@@ -3,7 +3,7 @@ import type { App } from '@/core/app';
 import type { NativeReadAloudFiles, NativeVoiceLabStatus } from '@/platform/tesseraNative';
 import { Button, Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives';
 import { engineEntries, refreshNativeEngines, visibleEngines } from '../engines/registry';
-import type { EngineInfo } from '../engines/types';
+import { COMFORTABLE_MEMORY_MB, COMFORTABLE_REAL_TIME, listsAsSteady, type EngineBudget, type EngineInfo } from '../engines/types';
 import { VOICE_LAB_CATALOG } from '../engines/voiceLabCatalog';
 import type { ReadAloudRuntime } from '../runtime';
 import { RATE_STEPS, readSettings, writeSettings, type ReadAloudSettings } from '../settings';
@@ -17,6 +17,15 @@ function speedHint(info: EngineInfo): string {
   if (info.keepsUpTo === undefined) return info.speed ?? '';
   const keeps = info.keepsUpTo >= 3 ? 'keeps up at any speed' : `keeps up to ${formatRate(info.keepsUpTo)}`;
   return info.speed ? `${info.speed}, ${keeps}` : keeps;
+}
+
+const times = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)}x`;
+
+/** The measured budget as one line: speed idle and under load, memory and first audio. */
+export function budgetText(b: EngineBudget | undefined): string {
+  if (!b) return 'Not measured under load yet';
+  const memory = b.memoryMb >= 1000 ? `${(b.memoryMb / 1024).toFixed(1)} GB` : `${Math.round(b.memoryMb)} MB`;
+  return `${times(b.realTimeFactor)} real time idle, ${times(b.loadedRealTimeFactor)} under load · ${memory} · first audio ${Math.round(b.firstAudioMs)} ms`;
 }
 
 export function formatBytes(n: number): string {
@@ -94,7 +103,7 @@ export function confirmDownload(app: App, info: EngineInfo): Promise<boolean> {
   });
 }
 
-function EngineRow(props: { app: App; info: EngineInfo; selected: boolean; onSelect: () => void }) {
+function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; selected: boolean; onSelect: () => void }) {
   const native = window.tesseraNative?.readAloud;
   const needsFiles = props.info.files.length > 0;
   const [files, { refetch }] = createResource(async (): Promise<NativeReadAloudFiles | null> => (needsFiles && native ? native.files(props.info.id) : null));
@@ -139,8 +148,11 @@ function EngineRow(props: { app: App; info: EngineInfo; selected: boolean; onSel
       <div class="ra-engine-meta">
         <span>{props.info.description}</span>
         <span class="ra-engine-figures">
-          {props.info.voiceLab ? `${props.info.maker} · ${speedHint(props.info)}` : size()} · {props.info.license.id}
+          {props.info.voiceLab ? [props.info.maker, props.info.runtimeName].filter(Boolean).join(' · ') : size()} · {props.info.license.id}
         </span>
+        <Show when={props.info.voiceLab}>
+          <span class="ra-engine-figures ra-engine-budget">{budgetText(props.budget)}</span>
+        </Show>
       </div>
       <div class="ra-engine-actions">
         <Show when={needsFiles && native}>
@@ -212,6 +224,21 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       return entry.info.voices;
     },
   );
+  /** The budget measured on this Mac, else the catalog's or the lab's. */
+  const budgetOf = (info: EngineInfo) => lab()?.measured[info.id] ?? info.budget;
+  const isExperimental = (info: EngineInfo) => !!info.voiceLab && !listsAsSteady(info, budgetOf(info));
+  const steady = () => (engines() ?? []).map((e) => e.info).filter((i) => !isExperimental(i));
+  const experimental = () => (engines() ?? []).map((e) => e.info).filter(isExperimental);
+  const labInfos = () => [...VOICE_LAB_CATALOG, ...(lab()?.infos ?? [])];
+  const [measuring, setMeasuring] = createSignal(false);
+  const measure = async () => {
+    setMeasuring(true);
+    try {
+      await app.commands.execute('read-aloud:measure-engines');
+    } finally {
+      setMeasuring(false);
+    }
+  };
   const currentInfo = () => engines()?.find((e) => e.info.id === s().engine)?.info;
   const normalizeOn = () => s().normalize[s().engine] ?? currentInfo()?.normalize ?? true;
   const ratingCount = () => loadRatings().length;
@@ -238,7 +265,17 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
     <div class="settings-tab ra-settings">
       <SettingHeading>Engine</SettingHeading>
       <div class="ra-engines" role="radiogroup" aria-label="Speech engine">
-        <For each={engines()?.map((e) => e.info)}>{(info) => <EngineRow app={app} info={info} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
+        <For each={steady()}>{(info) => <EngineRow app={app} info={info} budget={budgetOf(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
+        <Show when={experimental().length}>
+          <details class="ra-experimental">
+            <summary>
+              Experimental, may stutter ({experimental().length})
+              <Show when={experimental().some((i) => i.id === s().engine)}> · selected</Show>
+            </summary>
+            <p class="setting-row-desc">{`Measured below ${COMFORTABLE_REAL_TIME}x real time beside a background load, or above ${COMFORTABLE_MEMORY_MB / 1024} GB of memory, or not measured yet. They can fall behind when the Mac is busy.`}</p>
+            <For each={experimental()}>{(info) => <EngineRow app={app} info={info} budget={budgetOf(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
+          </details>
+        </Show>
       </div>
       <Show when={!window.tesseraNative && hiddenDesktop()}>
         <p class="setting-row-desc">More engines are available in the desktop app.</p>
@@ -247,20 +284,36 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
         <section aria-label="Voice lab trial">
           <SettingHeading>Voice lab trial</SettingHeading>
           <p class="setting-row-desc">This trial uses the Python environment and model files in a voice lab folder on this Mac, with no downloads or text sent off the device.</p>
-          <SettingRow name="Voice lab folder" description={<span class="ra-lab-path">{lab()?.folder ?? (lab.loading ? 'Checking folder…' : 'No folder chosen')}</span>}>
+          <For each={lab()?.labs ?? []}>
+            {(l) => (
+              <>
+                <SettingRow name={l.manifest ? 'Voice lab folder (engines.json)' : 'Voice lab folder'} description={<span class="ra-lab-path">{l.folder}</span>}>
+                  <Show when={native?.clearVoiceLab}>
+                    <Button variant="ghost" disabled={changingFolder()} onClick={() => void changeFolder(() => native!.clearVoiceLab!(l.folder))}>Forget folder</Button>
+                  </Show>
+                </SettingRow>
+                <Show when={l.problems.length}>
+                  <ul class="ra-lab-warnings">
+                    <For each={l.problems}>{(problem) => <li>{problem}</li>}</For>
+                  </ul>
+                </Show>
+              </>
+            )}
+          </For>
+          <SettingRow
+            name={lab()?.labs.length ? 'Another voice lab folder' : 'Voice lab folder'}
+            description={<span class="ra-lab-path">{lab.loading ? 'Checking folders…' : lab()?.labs.length ? 'Each folder runs its engines in its own sandbox.' : 'No folder chosen'}</span>}
+          >
             <div class="ra-lab-actions">
               <Show when={native?.chooseVoiceLab}>
-                <Button disabled={lab.loading || changingFolder()} onClick={() => void changeFolder(() => native!.chooseVoiceLab!())}>Choose folder</Button>
-              </Show>
-              <Show when={lab()?.folder && native?.clearVoiceLab}>
-                <Button variant="ghost" disabled={changingFolder()} onClick={() => void changeFolder(() => native!.clearVoiceLab!())}>Forget folder</Button>
+                <Button disabled={lab.loading || changingFolder()} onClick={() => void changeFolder(() => native!.chooseVoiceLab!())}>{lab()?.labs.length ? 'Add folder' : 'Choose folder'}</Button>
               </Show>
             </div>
           </SettingRow>
-          <Show when={lab()?.problems.length}>
-            <ul class="ra-lab-warnings">
-              <For each={lab()?.problems}>{(problem) => <li>{problem}</li>}</For>
-            </ul>
+          <Show when={native?.measureEngines && lab()?.labs.length}>
+            <SettingRow name="Measure engines on this Mac" description="Reads a fixed passage with each available lab engine, idle and beside a background load the app makes, and keeps the figures for the engine list. Takes about a minute per engine; reading stops while it runs.">
+              <Button disabled={measuring()} onClick={() => void measure()}>{measuring() ? 'Measuring…' : 'Measure'}</Button>
+            </SettingRow>
           </Show>
           <Show when={props.developerOptions && native?.check}>
             <SettingRow name="Recognition check" description="Transcribes each chunk with the lab's Whisper before it plays and synthesizes it again when the words do not match. Uses about 1.5 GB more memory and slows synthesis.">
@@ -275,7 +328,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
             </SettingRow>
           </Show>
           <div class="ra-engines">
-            <For each={VOICE_LAB_CATALOG}>
+            <For each={labInfos()}>
               {(info) => {
                 const status = () => lab()?.engines[info.id];
                 const defaultMode = CHUNK_MODES.find((mode) => mode.value === chunkModeOf(info.chunking))!.label.toLowerCase();
@@ -286,7 +339,8 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
                         {info.name}
                         <Show when={info.trialOnly}><span class="sg-badge">Trial only</span></Show>
                       </div>
-                      <span>{info.maker} · {speedHint(info)}</span>
+                      <span>{[info.maker, info.runtimeName].filter(Boolean).join(' · ')}{info.speed ? ` · ${speedHint(info)}` : ''}</span>
+                      <span class="ra-engine-figures">{budgetText(budgetOf(info))}{listsAsSteady(info, budgetOf(info)) ? '' : ' · experimental'}</span>
                       <span class="ra-engine-figures">
                         <Show when={status()}>{(engine) => <>{formatBytes(engine().bytes)} on disk · </>}</Show>
                         {info.license.id}

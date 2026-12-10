@@ -50,9 +50,9 @@ test('runs voice lab engines from a chosen folder and leaves no helper behind', 
       const ra = window.tesseraNative!.readAloud!;
       const before = await ra.voiceLab!();
       const after = await ra.chooseVoiceLab!();
-      return { before: before.folder, valid: after.valid, engines: after.engines, list: await ra.engines() };
+      return { before: before.folders, valid: after.labs[0]?.valid, engines: after.engines, list: await ra.engines() };
     });
-    expect(status.before).toBeNull();
+    expect(status.before).toEqual([]);
     expect(status.valid).toBe(true);
     expect(status.engines['lab-phonon']).toMatchObject({ available: true, bytes: 2000 });
     expect(status.engines['lab-ming']).toMatchObject({ available: false, problem: 'Model folder missing: models/ming-3.0-tts-0.5b-bf16' });

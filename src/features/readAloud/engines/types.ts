@@ -86,8 +86,54 @@ export interface EngineInfo {
   loudness?: number;
   /** The license does not allow commercial use, so the engine is offered for a personal trial only. */
   trialOnly?: boolean;
-  /** Runs from the voice lab folder chosen in settings (desktop app only). */
+  /** Runs from a voice lab folder chosen in settings (desktop app only). */
   voiceLab?: boolean;
+  /** What the engine costs on a measured Mac; see `isComfortable`. */
+  budget?: EngineBudget;
+  /** What runs the model, for the settings list: "MLX", "ONNX Runtime", "Core ML". */
+  runtimeName?: string;
+}
+
+/**
+ * What an engine costs, measured by "Read aloud: measure engines on this Mac" or by the lab:
+ * one fixed passage read sentence by sentence, with the machine idle and beside a synthetic load.
+ */
+export interface EngineBudget {
+  /** Seconds of audio per second of synthesis, idle. */
+  realTimeFactor: number;
+  /** The same beside the synthetic background load. */
+  loadedRealTimeFactor: number;
+  /** Peak memory of the helper in MB: the larger of its resident size and what MLX reports. */
+  memoryMb: number;
+  /** Median time from request to the first audio of a sentence, idle, in milliseconds. */
+  firstAudioMs: number;
+  /** The machine and date: "Apple M5, 2026-12-09". */
+  measuredOn: string;
+}
+
+/** An engine is comfortable when it stays 4x ahead of real time under load and uses under 1 GB. */
+export const COMFORTABLE_REAL_TIME = 4;
+export const COMFORTABLE_MEMORY_MB = 1024;
+
+/** True for an engine measured to run without stutter on a busy machine. Unmeasured engines are not. */
+export function isComfortable(budget: EngineBudget | undefined): boolean {
+  return !!budget && budget.loadedRealTimeFactor >= COMFORTABLE_REAL_TIME && budget.memoryMb < COMFORTABLE_MEMORY_MB;
+}
+
+/**
+ * Whether settings lists the engine with the steady ones. Without a measured budget, an engine counts
+ * as steady only when its idle speed on the reference Mac is twice the threshold, leaving room for load.
+ */
+export function listsAsSteady(info: EngineInfo, budget = info.budget): boolean {
+  return budget ? isComfortable(budget) : (info.realTimeFactor ?? 0) >= 2 * COMFORTABLE_REAL_TIME;
+}
+
+/** A load that failed in a way a plain retry cannot fix. */
+export class EngineLoadError extends Error {
+  constructor(readonly code: 'no-lab' | 'keeps-stopping', message: string) {
+    super(message);
+    this.name = 'EngineLoadError';
+  }
 }
 
 export interface SynthRequest {

@@ -136,6 +136,9 @@ export function Transport(props: { app: App; rt: ReadAloudRuntime }) {
             </div>
             <span class="ra-figure ra-count">{`${pos() + 1}/${total()}`}</span>
             <span class="ra-figure ra-left" title={timeFigure()}>{timeFigure()}</span>
+            <Show when={ctl.noticeAction()}>
+              {(a) => <button type="button" class="ra-notice-action" onClick={() => a().run()}>{a().label}</button>}
+            </Show>
           </div>
           <button type="button" class="ra-chip ra-rate" onClick={rateMenu} aria-label={`Speed ${formatRate(ctl.rate())}`} title="Speed">
             {formatRate(ctl.rate())}

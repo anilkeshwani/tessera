@@ -19,15 +19,17 @@ const TOGGLE_DEV = 'read-aloud:toggle-developer-options';
 
 async function stubVoiceLab(page: Page, chosen = false) {
   const empty: NativeVoiceLabStatus = {
-    folder: null,
-    valid: false,
-    problems: [],
+    folders: [],
+    labs: [],
+    infos: [],
+    measured: {},
     engines: Object.fromEntries(ENGINES.map(({ id }) => [id, { available: false, bytes: 0, problem: 'No voice lab folder' }])),
   };
   const selected: NativeVoiceLabStatus = {
-    folder: FOLDER,
-    valid: true,
-    problems: [WARNING],
+    folders: [FOLDER],
+    labs: [{ folder: FOLDER, valid: true, problems: [WARNING], manifest: false, engines: ENGINES.map(({ id }) => id) }],
+    infos: [],
+    measured: {},
     engines: Object.fromEntries(ENGINES.map(({ id, bytes }) => [id, bytes ? { available: true, bytes } : { available: false, bytes, problem: PROBLEM }])),
   };
 
@@ -106,9 +108,14 @@ test.describe('read aloud voice lab', () => {
     }
     await expect(section.locator('[data-engine="lab-phonon"]')).toContainText(PROBLEM);
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
+    // Light engines first; the heavy ones sit in a collapsed group.
+    await expect(picker.locator('[data-engine="lab-kokoro"]')).toBeVisible();
     const breeze = picker.locator('[data-engine="lab-breeze"]');
+    await expect(breeze).toBeHidden();
+    await picker.getByText(/^Experimental, may stutter \(4\)/).click();
     await expect(breeze.getByRole('radio')).toBeEnabled();
-    await expect(breeze).toContainText(/BreezeBlue · 1\.1x real time/);
+    await expect(breeze).toContainText('BreezeBlue · BreezeBlue Research and Non-Commercial License');
+    await expect(breeze).toContainText('Not measured under load yet');
     await expect(breeze.getByText('Trial only', { exact: true })).toBeVisible();
     await expect(picker.getByRole('radio', { name: /Phonon/ })).toHaveCount(0);
     for (const skin of ['', 'builtin:mosaic', 'builtin:editorial', 'builtin:instrument']) {

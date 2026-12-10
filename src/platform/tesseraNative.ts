@@ -1,4 +1,5 @@
 import type { DirEntry, FileStat, FsEvent, WriteTextOptions } from '@/core/fs/VaultFS';
+import type { EngineBudget, EngineInfo } from '@/features/readAloud/engines/types';
 import type { NativeGit } from './gitNative';
 
 /** A vault folder on this computer; `path` is absolute. */
@@ -178,6 +179,13 @@ export interface TesseraNative {
   };
 }
 
+/** One engine's figures from "measure engines on this Mac". */
+export interface NativeMeasurement {
+  engineId: string;
+  budget?: EngineBudget;
+  error?: string;
+}
+
 export interface NativeReadAloudFiles {
   engineId: string;
   files: { name: string; bytes: number; present: boolean; partialBytes: number }[];
@@ -202,16 +210,38 @@ export type NativeReadAloudEvent =
   | { type: 'done' }
   | { type: 'error'; message: string };
 
-export interface NativeVoiceLabStatus {
-  folder: string | null;
+/** One voice lab folder: its layout check and the engines it offers. */
+export interface NativeVoiceLab {
+  folder: string;
+  /** True when the folder has a lab layout. Engines may still be missing. */
   valid: boolean;
   problems: string[];
-  engines: Record<string, { available: boolean; bytes: number; problem?: string }>;
+  /** The folder describes its engines in `engines.json`. */
+  manifest: boolean;
+  /** Ids of the engines this folder offers. */
+  engines: string[];
 }
 
+export interface NativeVoiceLabStatus {
+  /** The chosen folders, in the order they were added. */
+  folders: string[];
+  labs: NativeVoiceLab[];
+  engines: Record<string, { available: boolean; bytes: number; problem?: string; folder?: string }>;
+  /** Engines described by a lab's `engines.json`, which the built-in catalog does not know. */
+  infos: EngineInfo[];
+  /** Budgets measured on this Mac by "measure engines", by engine id; they replace the catalog's. */
+  measured: Record<string, EngineBudget>;
+}
+
+/** Why a load failed, when a retry cannot help or something else must change first. */
+export type NativeLoadFailure = 'no-lab' | 'keeps-stopping';
+
+/** One engine the main process can run: a catalog id, or a lab engine's description. */
+export type NativeEngineOffer = string | EngineInfo;
+
 export interface NativeReadAloud {
-  /** Ids of the catalog engines this app can run in the main process or a helper. */
-  engines(): Promise<string[]>;
+  /** The engines this app can run in the main process or a helper: catalog ids and lab manifest engines. */
+  engines(): Promise<NativeEngineOffer[]>;
   files(engineId: string): Promise<NativeReadAloudFiles>;
   /** Downloads the engine's declared files; the main process takes no URL from the renderer. */
   download(engineId: string): Promise<void>;
@@ -222,18 +252,30 @@ export interface NativeReadAloud {
   onProgress(cb: (p: NativeReadAloudProgress) => void): () => void;
   /**
    * Starts the engine, stopping any other one first. `voice` lets a helper warm up with the voice that
-   * will read. Resolves `{ superseded: true }` when a later load replaced this one before it finished.
+   * will read. Resolves `{ superseded: true }` when a later load replaced this one before it finished,
+   * and `{ failed }` when the user must change something before a retry can work.
    */
-  load(engineId: string, voice?: string): Promise<{ sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[]; superseded?: undefined } | { superseded: true }>;
+  load(engineId: string, voice?: string): Promise<
+    | { sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[]; superseded?: undefined; failed?: undefined }
+    | { superseded: true; failed?: undefined }
+    | { failed: NativeLoadFailure; message: string; superseded?: undefined }
+  >;
   /** Stops the engine, or with `engineId` only when that engine is the one running. */
   unload(engineId?: string): Promise<void>;
   /** Starts a request; its events arrive through `onEvent` under `requestId`. */
   synthesize(requestId: string, engineId: string, text: string, voice: string, context?: { before?: string; after?: string }, attempt?: number): Promise<void>;
-  /** The voice lab trial folder and which of its engines can run (desktop only). */
+  /** The voice lab folders and which of their engines can run (desktop only). */
   voiceLab?(): Promise<NativeVoiceLabStatus>;
-  /** Opens the native folder picker for the voice lab folder and returns the new status. */
+  /** Opens the native folder picker and adds the folder as a voice lab; returns the new status. */
   chooseVoiceLab?(): Promise<NativeVoiceLabStatus>;
-  clearVoiceLab?(): Promise<NativeVoiceLabStatus>;
+  /** Forgets one voice lab folder, or all of them without `folder`. */
+  clearVoiceLab?(folder?: string): Promise<NativeVoiceLabStatus>;
+  /**
+   * Runs each available lab engine on a fixed passage, idle and beside a synthetic load, and keeps
+   * the figures. Stops the engine that is loaded first. Progress arrives through `onMeasure`.
+   */
+  measureEngines?(): Promise<NativeMeasurement[]>;
+  onMeasure?(cb: (line: string) => void): () => void;
   /** Transcribes one chunk with the voice lab's Whisper, for the recognition check (desktop only). */
   check?(requestId: string, samples: Float32Array, sampleRate: number): Promise<{ text: string; seconds: number }>;
   /** Stops the recognition helper and frees its memory. */

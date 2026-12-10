@@ -1,11 +1,13 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron';
-import { catalogEntry } from '../../src/features/readAloud/engines/catalog';
-import type { SynthEvent } from '../../src/features/readAloud/engines/types';
+import { catalogEntry, ENGINE_CATALOG } from '../../src/features/readAloud/engines/catalog';
+import type { EngineBudget, EngineInfo, SynthEvent } from '../../src/features/readAloud/engines/types';
 import { ModelDownloads } from './downloads';
 import { HelperHost } from './helperHost';
 import type { ReadAloudHost, SynthHandle } from './host';
-import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_CHECKER_ID, VOICE_LAB_ENGINES, VoiceLabStore, type VoiceLabStatus } from './voiceLab';
+import { measureEngine, machineName, startBackgroundLoad, type EngineMeasurement } from './measure';
+import { createLabHost, createVoiceLabHost, gpuLoadCommand, inspectVoiceLabs, VOICE_LAB_CHECKER_ID, VOICE_LAB_ENGINES, VoiceLabStore, type LabEngineSpec, type VoiceLabsStatus } from './voiceLab';
 
 /**
  * Read aloud in the main process: model downloads and engines that run here or in a helper process.
@@ -52,14 +54,33 @@ export function testHelperHosts(env: NodeJS.ProcessEnv, packaged: boolean, execP
   };
 }
 
-/** What a load returns when a later load replaced it before it finished; the renderer ignores it. */
-export type LoadResult = { sampleRate: number; voices: unknown[]; superseded?: undefined } | { superseded: true };
+/**
+ * What a load returns: the engine's figures; `superseded` when a later load replaced it before it
+ * finished (the renderer ignores it); or `failed` when the user must change something first.
+ */
+export type LoadResult =
+  | { sampleRate: number; voices: unknown[]; superseded?: undefined }
+  | { superseded: true }
+  | { failed: 'no-lab' | 'keeps-stopping'; message: string };
 const SUPERSEDED = { superseded: true } as const;
+
+/** A load failure the renderer handles by its code; it crosses IPC as data, not as an error message. */
+class LoadFailure extends Error {
+  constructor(readonly code: 'no-lab' | 'keeps-stopping', message: string) {
+    super(message);
+  }
+}
+
+export const NO_LAB_FOLDER = 'Choose the voice lab folder in settings.';
+const KEEPS_STOPPING = 'The voice engine keeps stopping. Choose another engine or restart the app.';
+
+/** Ids no lab manifest may take: every engine the app itself knows. */
+const RESERVED_IDS = new Set([...ENGINE_CATALOG.map((e) => e.id), VOICE_LAB_CHECKER_ID]);
 
 const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-function engineId(v: unknown): string {
-  if (typeof v !== 'string' || !ENGINE_ID.test(v) || !catalogEntry(v)) throw new Error('Unknown read aloud engine');
+function engineId(v: unknown, labIds?: ReadonlySet<string>): string {
+  if (typeof v !== 'string' || !ENGINE_ID.test(v) || !(catalogEntry(v) || labIds?.has(v))) throw new Error('Unknown read aloud engine');
   return v;
 }
 
@@ -75,12 +96,32 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     files: (id) => catalogEntry(id)?.files,
   });
   const labStore = new VoiceLabStore(path.join(deps.userData, 'read-aloud', 'voice-lab.json'));
-  let labCache: { at: number; status: Promise<VoiceLabStatus> } | null = null;
-  const labStatus = (fresh = false): Promise<VoiceLabStatus> => {
-    if (!deps.voiceLab) return inspectVoiceLab(null);
-    if (fresh || !labCache || Date.now() - labCache.at > 10_000) labCache = { at: Date.now(), status: labStore.folder().then(inspectVoiceLab) };
-    return labCache.status;
+  const measuredFile = path.join(deps.userData, 'read-aloud', 'measured.json');
+  type Labs = { status: VoiceLabsStatus; specs: Map<string, LabEngineSpec> };
+  let labCache: { at: number; labs: Promise<Labs> } | null = null;
+  /** Ids of the manifest engines in the last lab check, which `engineId` accepts besides the catalog. */
+  let labIds = new Set<string>();
+  const labs = (fresh = false): Promise<Labs> => {
+    if (!deps.voiceLab) return inspectVoiceLabs([], RESERVED_IDS);
+    if (fresh || !labCache || Date.now() - labCache.at > 10_000) {
+      const next = labStore.folders().then((folders) => inspectVoiceLabs(folders, RESERVED_IDS));
+      labCache = { at: Date.now(), labs: next };
+      void next.then((l) => { labIds = new Set(l.status.infos.map((i) => i.id)); }, () => {});
+    }
+    return labCache.labs;
   };
+  const measured = async (): Promise<Record<string, EngineBudget>> => {
+    try {
+      const v = JSON.parse(await readFile(measuredFile, 'utf8')) as unknown;
+      return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, EngineBudget>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const labStatus = async (fresh = false) => ({ ...(await labs(fresh)).status, measured: await measured() });
+  /** True for an engine that runs from a lab folder: built in or from a manifest. */
+  const isLab = (id: string) => !!VOICE_LAB_ENGINES[id] || labIds.has(id);
+  const knownId = (v: unknown) => engineId(v, labIds);
   const aborts = new Map<string, AbortController>();
   type Current = { id: string; host: ReadAloudHost; ready: Promise<{ sampleRate: number; voices: unknown[] }>; started: boolean; dispose?: () => void; sender?: number };
   let current: Current | null = null;
@@ -123,11 +164,13 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       if (info.files.length && !(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
       return { host: make(dir), modelDir: dir };
     }
-    if (deps.voiceLab && VOICE_LAB_ENGINES[eid]) {
-      const status = await labStatus(true);
+    if (deps.voiceLab && isLab(eid)) {
+      const { status, specs } = await labs(true);
+      if (!status.folders.length) throw new LoadFailure('no-lab', NO_LAB_FOLDER);
       const engine = status.engines[eid];
-      if (!status.folder || !engine?.available) throw new Error(engine?.problem ?? 'Choose the voice lab folder in Settings > Read aloud');
-      return createVoiceLabHost(status.folder, eid, {
+      const spec = specs.get(eid);
+      if (!spec || !engine?.available) throw new Error(engine?.problem ?? 'No chosen voice lab folder offers this engine');
+      return createLabHost(spec, {
         helperDir: deps.voiceLab.helperDir,
         vaults: deps.voiceLab.vaults?.(),
         testRuntime: deps.voiceLab.testRuntime,
@@ -146,36 +189,98 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     const now = Date.now();
     const recent = (crashes.get(eid) ?? []).filter((t) => now - t < CRASH_WINDOW_MS);
     crashes.set(eid, recent);
-    if (recent.length > MAX_CRASHES) throw new Error('The voice engine keeps stopping. Choose another engine or restart the app.');
+    if (recent.length > MAX_CRASHES) throw new LoadFailure('keeps-stopping', KEEPS_STOPPING);
     if (recent.length) await new Promise((r) => setTimeout(r, Math.min(8000, 500 * 2 ** (recent.length - 1))));
   };
 
-  deps.handle('read-aloud:engines', async () => {
-    const lab = await labStatus();
-    const labIds = Object.entries(lab.engines).filter(([, e]) => e.available).map(([id]) => id);
-    return [...Object.keys(hosts), ...labIds].filter((id) => !!catalogEntry(id));
+  /** Catalog ids, plus each lab manifest engine as its validated description. */
+  deps.handle('read-aloud:engines', async (): Promise<(string | EngineInfo)[]> => {
+    const { status } = await labs();
+    const infos = new Map(status.infos.map((i) => [i.id, i]));
+    const available = Object.entries(status.engines).filter(([, e]) => e.available).map(([id]) => id);
+    const offers: (string | EngineInfo)[] = Object.keys(hosts).filter((id) => !!catalogEntry(id));
+    for (const id of available) {
+      if (catalogEntry(id)) offers.push(id);
+      else if (infos.has(id)) offers.push(infos.get(id)!);
+    }
+    return offers;
   });
 
   deps.handle('read-aloud:voice-lab', () => labStatus(true));
+
+  /** A change of folders can take away the running engine's files: stop lab helpers first. */
+  const changeFolders = async (folders: string[]) => {
+    if (current && isLab(current.id)) await stopAll();
+    await stopChecker();
+    await labStore.setFolders(folders);
+    return labStatus(true);
+  };
 
   deps.handle('read-aloud:voice-lab-choose', async (e) => {
     if (!deps.voiceLab) throw new Error('The voice lab needs the desktop app');
     const folder = await deps.voiceLab.chooseFolder(e.sender);
     if (!folder) return labStatus();
-    const status = await inspectVoiceLab(folder);
     // Keep an unusable choice too, so settings can say what is wrong with it.
-    await labStore.setFolder(folder);
-    if (current && VOICE_LAB_ENGINES[current.id]) await stopAll();
-    await stopChecker();
-    labCache = { at: Date.now(), status: Promise.resolve(status) };
-    return status;
+    const folders = await labStore.folders();
+    return changeFolders(folders.includes(folder) ? folders : [...folders, folder].slice(-8));
   });
 
-  deps.handle('read-aloud:voice-lab-clear', async () => {
-    if (current && VOICE_LAB_ENGINES[current.id]) await stopAll();
-    await stopChecker();
-    await labStore.setFolder(null);
-    return labStatus(true);
+  deps.handle('read-aloud:voice-lab-clear', async (_e, folder: unknown) => {
+    const folders = await labStore.folders();
+    return changeFolders(typeof folder === 'string' ? folders.filter((f) => f !== folder) : []);
+  });
+
+  /**
+   * "Measure engines on this Mac": one engine at a time, nothing else loaded, in the same queue as
+   * loads so a read cannot start an engine halfway. Figures go to measured.json in the app's data folder.
+   */
+  deps.handle('read-aloud:measure', async (e) => {
+    if (!deps.voiceLab) throw new Error('Measuring engines needs the desktop app');
+    const voiceLab = deps.voiceLab;
+    loadGen++;
+    return serial(async () => {
+      await stopCurrent();
+      await stopChecker();
+      const { status, specs } = await labs(true);
+      const say = (line: string) => {
+        deps.log?.(line);
+        if (!e.sender.isDestroyed()) e.sender.send('tessera:read-aloud-measure', line);
+      };
+      const infos = new Map(status.infos.map((i) => [i.id, i]));
+      const gpuFolder = status.labs.find((l) => l.valid && !l.manifest)?.folder;
+      const results: { engineId: string; budget?: EngineBudget; error?: string; measurement?: EngineMeasurement }[] = [];
+      const opts = { helperDir: voiceLab.helperDir, vaults: voiceLab.vaults?.(), testRuntime: voiceLab.testRuntime, log: deps.log };
+      for (const [id, spec] of specs) {
+        if (!status.engines[id]?.available) continue;
+        const info = catalogEntry(id) ?? infos.get(id);
+        say(`Measuring ${info?.name ?? id}`);
+        const gpu = gpuFolder ? await gpuLoadCommand(gpuFolder, opts).catch(() => null) : null;
+        try {
+          const m = await measureEngine(id, {
+            make: async () => {
+              const seen: { mlxGb?: number } = {};
+              const made = await createLabHost(spec, { ...opts, info: (h) => { if (h.t === 'loaded' && typeof h.mlxActiveGb === 'number') seen.mlxGb = h.mlxActiveGb; } });
+              return { ...made, info: seen };
+            },
+            voice: info?.voices[0]?.id ?? '',
+            load: () => startBackgroundLoad({ node: process.execPath, nodeEnv: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, gpu: gpu ?? undefined }),
+            machine: machineName(),
+          });
+          results.push({ engineId: id, budget: m.budget, measurement: m });
+          say(`${info?.name ?? id}: ${m.budget.realTimeFactor}x idle, ${m.budget.loadedRealTimeFactor}x under load, ${m.budget.memoryMb} MB`);
+        } catch (err) {
+          results.push({ engineId: id, error: (err as Error).message });
+          say(`${info?.name ?? id} failed: ${(err as Error).message}`);
+        } finally {
+          gpu?.dispose();
+        }
+      }
+      const kept = await measured();
+      for (const r of results) if (r.budget) kept[r.engineId] = r.budget;
+      await mkdir(path.dirname(measuredFile), { recursive: true });
+      await writeFile(measuredFile, JSON.stringify(kept, null, 2));
+      return results;
+    });
   });
 
   deps.handle('read-aloud:files', (_e, id: unknown) => downloads.status(engineId(id)));
@@ -220,7 +325,17 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
   };
 
   deps.handle('read-aloud:load', async (e, id: unknown, voice: unknown): Promise<LoadResult> => {
-    const eid = engineId(id);
+    await labs();
+    const eid = knownId(id);
+    try {
+      return await load(e, eid, voice);
+    } catch (err) {
+      if (err instanceof LoadFailure) return { failed: err.code, message: err.message };
+      throw err;
+    }
+  });
+
+  const load = async (e: IpcMainInvokeEvent, eid: string, voice: unknown): Promise<LoadResult> => {
     const gen = ++loadGen;
     watch(e.sender);
     const entry = await serial(async (): Promise<Current | null> => {
@@ -267,7 +382,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       });
       throw err;
     }
-  });
+  };
 
   deps.handle('read-aloud:unload', (_e, id: unknown) => serial(async () => {
     // A release of an engine the user already left must not stop the one that replaced it.
@@ -277,7 +392,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
 
   deps.handle('read-aloud:synthesize', (e, rid: unknown, id: unknown, body: unknown, voice: unknown, context: unknown, attempt: unknown) => {
     const requestId = text(rid, 'request id', 100);
-    const eid = engineId(id);
+    const eid = knownId(id);
     if (current?.id !== eid) throw new Error('The engine is not loaded');
     if (!current.host.running) throw new Error(ENGINE_STOPPED);
     const host = current.host;
@@ -317,9 +432,10 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
   /** Starts the recognition helper once; concurrent checks share the pending start. */
   const startChecker = (sender: WebContents): Checker => {
     const ready = (async () => {
-      const status = deps.voiceLab ? await labStatus(true) : null;
-      if (!deps.voiceLab || !status?.folder || !status.valid) throw new Error('The recognition check needs the voice lab folder');
-      const made = await createVoiceLabHost(status.folder, VOICE_LAB_CHECKER_ID, { helperDir: deps.voiceLab.helperDir, vaults: deps.voiceLab.vaults?.(), testRuntime: deps.voiceLab.testRuntime, log: deps.log, startTimeoutMs: 60_000 });
+      const status = deps.voiceLab ? (await labs(true)).status : null;
+      const folder = status?.labs.find((l) => l.valid && !l.manifest)?.folder;
+      if (!deps.voiceLab || !folder) throw new Error('The recognition check needs the voice lab folder');
+      const made = await createVoiceLabHost(folder, VOICE_LAB_CHECKER_ID, { helperDir: deps.voiceLab.helperDir, vaults: deps.voiceLab.vaults?.(), testRuntime: deps.voiceLab.testRuntime, log: deps.log, startTimeoutMs: 60_000 });
       try {
         await made.host.start();
         await made.host.load(made.modelDir);
