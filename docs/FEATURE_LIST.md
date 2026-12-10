@@ -39,7 +39,7 @@ Status values: **Built** (works and has tests), **Partial** (works with the gaps
 | Properties editor with typed values | Built | Long values fade at the point where they are cut off. Properties collapse to a one-line summary in live preview and reading view, with a saved choice per note and an editor setting for untoggled notes; date and date-time properties show in a chosen format (system default, five presets or a custom pattern) with optional relative dates. See [PROPERTIES_DISPLAY.md](PROPERTIES_DISPLAY.md) |
 | Link, tag, heading and block autocomplete | Built | |
 | Slash commands and formatting toolbar (mobile) | Built | |
-| Vim key bindings | Planned | |
+| Vim key bindings | Not planned | Decided by the owner on 2026-12-10 |
 | Spellcheck | Built | Uses the system spellchecker in the macOS app |
 
 ### Navigation and panes
@@ -192,7 +192,7 @@ The owner added these on 2026-12-07. Each one finishes a feature that is built o
 | 36 | Settings window polish | Counts beside the settings nav items and borderless fields in skinned settings | Gap in the skinned settings window | Built |
 | 37 | Obsidian plugin compatibility | Run Obsidian community plugins; Tessera has its own plugin API today | Gap in plugins | Planned |
 | 38 | iOS and Android apps | Resume the mobile builds; the Android APK builds in CI and the iOS build is unverified | Gap in platforms | Planned |
-| 39 | Vim key bindings | Vim mode in the editor | Gap in the editor | Planned |
+| 39 | Vim key bindings | Vim mode in the editor | Gap in the editor | Not planned: decided by the owner on 2026-12-10 |
 | 40 | Remote vaults over SSH | Open a vault on another machine through SSH, with file access, search and Git running on the remote host | Requested by the project owner | Partial |
 
 ### Instant vault search
