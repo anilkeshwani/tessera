@@ -36,7 +36,8 @@ async function bootHome(page: Page, options: {
     if (bookmarks) await write('.tessera/bookmarks.json', JSON.stringify({ items: bookmarks }));
     if (saved || recent) {
       const file = Object.keys(files ?? {})[0];
-      await write('.tessera/workspace.json', JSON.stringify({
+      // Phone and desktop layouts keep separate files; the app reads the one for its layout.
+      for (const name of ['workspace.json', 'workspace-mobile.json']) await write(`.tessera/${name}`, JSON.stringify({
         version: 1,
         main: { kind: 'group', id: 'main', tabs: saved ? ['note'] : [], active: saved ? 'note' : null },
         activeGroup: 'main',
@@ -118,7 +119,8 @@ async function textContrast(page: Page): Promise<number> {
   });
 }
 
-test('opens Home on an empty workspace and follows activity live', async ({ app: page }) => {
+test('opens Home on an empty workspace and follows activity live', async ({ app: page, isMobile }) => {
+  test.skip(!!isMobile, 'Shortcut hints, modifier clicks and Home beside a note in a split pane exist only in the desktop layout');
   await page.clock.install();
   await bootHome(page, { files: {
     [FIELD]: '---\ntitle: Basalt survey\n---\n# Fieldwork\n\n#site/basalt',
@@ -218,7 +220,7 @@ test('opens Home on an empty workspace and follows activity live', async ({ app:
   await expect(page.locator('.home-count')).toHaveText('2 notes');
 });
 
-test('restores a saved note and can leave the workspace blank', async ({ app: page }) => {
+test('restores a saved note and can leave the workspace blank', async ({ app: page, isMobile }) => {
   await bootHome(page, { files: { [FIELD]: '# Fieldwork' }, saved: true });
   await expect.poll(() => activeFile(page)).toBe(FIELD);
   await expectLeaves(page, ['markdown']);
@@ -244,6 +246,8 @@ test('restores a saved note and can leave the workspace blank', async ({ app: pa
   await page.waitForFunction(() => !!window.__tessera);
   await expectLeaves(page, []);
 
+  // Phones have no ribbon; their Menu sheet carries the ribbon actions.
+  if (isMobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Open home', exact: true }).click();
   await expect(page.locator('.home')).toBeVisible();
   await expect(section(page, 'Getting started')).toHaveCount(0);

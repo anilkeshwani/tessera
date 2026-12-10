@@ -41,6 +41,8 @@ async function expectIcon(control: Locator, name: string) {
 
 test('pane icons follow commands, menus, tabs and mobile drawers', async ({ app: page }) => {
   test.setTimeout(90_000);
+  // Ribbon and sidebars first, then the phone drawers after narrowing the viewport below.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await start(page);
   const files = page.locator('[data-ribbon-item="view:file-explorer"]');
   await expectIcon(files, 'files');

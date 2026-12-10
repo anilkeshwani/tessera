@@ -35,6 +35,15 @@ async function choose(page: Page, button: string, query: string, option: string)
   await expect(page.locator('.modal-suggest')).toHaveCount(0);
 }
 
+async function openProperties(page: Page, isMobile: boolean) {
+  if (isMobile) {
+    // A database pane narrower than 760 px folds Filter, Sort, Group and Properties into this menu,
+    // which a phone shows as a sheet of buttons.
+    await page.getByRole('button', { name: 'More database actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  } else await page.locator('.db-toolbar').getByRole('button', { name: 'Properties', exact: true }).click();
+}
+
 const active = (page: Page) => page.evaluate(() => window.__tessera!.workspace.activeFile());
 const exists = (page: Page, path: string) => page.evaluate((p) => window.__tessera!.vault.exists(p), path);
 
@@ -117,11 +126,11 @@ test('uses folder rules from the explorer context menu and new-note button', asy
   expect(await read(page, 'Projects/Untitled 1.md')).toContain('# Untitled 1');
 });
 
-test('saves a view template in the base and keeps template and filter properties on new rows', async ({ app: page }) => {
+test('saves a view template in the base and keeps template and filter properties on new rows', async ({ app: page, isMobile }) => {
   await start(page);
   await seed(page, { 'Projects/Tracker.base': '# Invented tracker\nfilters:\n  and:\n    - file.inFolder("Projects")\n    - status == "ready"\nviews:\n  - type: table\n    name: Tasks\n    order: [file.name, status, owner]\n' });
   await page.evaluate(() => window.__tessera!.workspace.openFile('Projects/Tracker.base'));
-  await page.locator('.db-toolbar').getByRole('button', { name: 'Properties', exact: true }).click();
+  await openProperties(page, !!isMobile);
   await choose(page, 'Choose view template', 'Row', 'Templates/Row.md');
   await expect.poll(() => read(page, 'Projects/Tracker.base')).toContain('template: Templates/Row.md');
   expect(await read(page, 'Projects/Tracker.base')).toContain('tessera:');
@@ -134,7 +143,7 @@ test('saves a view template in the base and keeps template and filter properties
   expect(text).toContain('Database text.');
   expect(text).not.toContain('Folder text');
   await page.getByRole('button', { name: 'Close side peek' }).click();
-  await page.locator('.db-toolbar').getByRole('button', { name: 'Properties', exact: true }).click();
+  await openProperties(page, !!isMobile);
   await page.getByRole('button', { name: 'Use default rules', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('toolbar', { name: 'Database tools' }).getByRole('button', { name: 'New page', exact: true }).click();

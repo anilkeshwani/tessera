@@ -30,7 +30,7 @@ const fieldStyle = (page: Page) =>
   });
 
 test.describe('settings nav counts and field style', () => {
-  test('counts installed snippets live and names them', async ({ app: page }) => {
+  test('counts installed snippets live and names them', async ({ app: page, isMobile }) => {
     await boot(page);
     await open(page);
     const snippets = page.locator('.settings-nav-item[data-tab=snippets]');
@@ -43,6 +43,8 @@ test.describe('settings nav counts and field style', () => {
     });
     await expect(snippets.locator('.settings-nav-count')).toHaveText('2');
     await expect(snippets).toHaveAttribute('aria-label', 'CSS snippets, 2 installed');
+    // Phone settings open on the tab's page; Back shows the section list.
+    if (isMobile) await page.locator('.modal-settings button[aria-label="Back"]:visible').click();
     await expect(page.getByRole('button', { name: 'CSS snippets, 2 installed' })).toBeVisible();
   });
 

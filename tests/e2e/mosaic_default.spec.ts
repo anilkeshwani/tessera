@@ -9,13 +9,16 @@ const chrome = (page: Page) => page.locator('body').evaluate((el) => getComputed
 const activeTheme = (page: Page) => page.evaluate(() => window.__tessera!.settings.store.appearance.themeName);
 
 for (const [colorScheme, background] of [['light', 'rgb(223, 228, 223)'], ['dark', 'rgb(15, 20, 22)']] as const) {
-  test(`the picker and a fresh vault paint Mosaic in ${colorScheme} before the theme controller loads`, async ({ app: page }) => {
+  test(`the picker and a fresh vault paint Mosaic in ${colorScheme} before the theme controller loads`, async ({ app: page, isMobile }) => {
     await page.emulateMedia({ colorScheme });
     let release!: () => void;
     const controller = new Promise<void>((resolve) => { release = resolve; });
+    let served!: () => void;
+    const controllerServed = new Promise<void>((resolve) => { served = resolve; });
     await page.route(/\/assets\/controller-[^/]+\.js$/, async (route) => {
       await controller;
       await route.fallback();
+      served();
     });
     try {
       await page.goto(ORIGIN);
@@ -23,7 +26,9 @@ for (const [colorScheme, background] of [['light', 'rgb(223, 228, 223)'], ['dark
       await expect(root(page)).toHaveAttribute('data-layout-start-screen', 'mosaic');
       await expect(root(page)).toHaveClass(`theme-${colorScheme}`);
       expect(await chrome(page)).toBe(background);
-      await expect(page.locator('.start-panel')).toHaveCSS('display', 'grid');
+      // Phones stack the Mosaic start panel; the shadow is Mosaic's in both layouts.
+      await expect(page.locator('.start-panel')).toHaveCSS('display', page.viewportSize()!.width <= 700 ? 'block' : 'grid');
+      await expect(page.locator('.start-panel')).not.toHaveCSS('box-shadow', 'none');
 
       await page.getByRole('button', { name: 'Create new vault' }).click();
       await page.getByPlaceholder('Vault name').fill('Lantern Cove');
@@ -32,7 +37,8 @@ for (const [colorScheme, background] of [['light', 'rgb(223, 228, 223)'], ['dark
       await expect(root(page)).toHaveAttribute('data-layout-folder-color', 'on');
       expect(await chrome(page)).toBe(background);
       expect(await activeTheme(page)).toBe(mosaic);
-      const position = () => page.locator('.ws-sidebar.is-left .ws-sidebar-body').evaluate((el) => el.getBoundingClientRect().top);
+      // Phones keep the sidebar in a closed drawer, so the main area stands in for it.
+      const position = () => page.locator(isMobile ? '.mb-main' : '.ws-sidebar.is-left .ws-sidebar-body').evaluate((el) => el.getBoundingClientRect().top);
       const initialTop = await position();
       const [alias, token] = await root(page).evaluate((el) => {
         const css = getComputedStyle(el);
@@ -42,7 +48,11 @@ for (const [colorScheme, background] of [['light', 'rgb(223, 228, 223)'], ['dark
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => [...document.fonts].filter((font) => font.status === 'loaded').map((font) => font.family))).toContain('Figtree');
       release();
-      await expect(page.locator('.skin-vault-meta')).toHaveText('0 notes');
+      // Phones have no sidebar vault summary to wait on, so they wait for the controller itself.
+      if (isMobile) {
+        await controllerServed;
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      } else await expect(page.locator('.skin-vault-meta')).toHaveText('0 notes');
       expect(await position()).toBe(initialTop);
       expect(await chrome(page)).toBe(background);
     } finally {
