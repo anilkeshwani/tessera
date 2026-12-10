@@ -391,3 +391,23 @@
     --duration-recede: 0ms;
   }
 }
+
+/* read aloud: a ruled strip with the note title in italic serif and an underline for the sentence */
+.theme-light,
+.theme-dark {
+  --ra-bg: var(--bg-primary);
+  --ra-border: var(--text-normal);
+  --ra-radius: 0px;
+  --ra-shadow: none;
+  --ra-title-font: var(--font-text);
+  --ra-title-style: italic;
+  --ra-chip-bg: transparent;
+  --ra-chip-radius: 0px;
+  --ra-track: var(--border);
+  --ra-track-height: 1px;
+  --ra-fill: var(--text-normal);
+  --ra-glyph: var(--text-muted);
+  --ra-highlight-bg: transparent;
+  --ra-highlight-line: var(--accent);
+  --ra-highlight-line-width: 1.5px;
+}

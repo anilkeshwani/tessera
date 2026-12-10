@@ -334,6 +334,20 @@ Most canvas editing keys (undo, redo, select all, duplicate, group, delete, clea
 | `export:vault-zip` | Export: Download the vault as a ZIP file | unbound | unbound | - | Tessera |
 | `export:note-html` | Export: Download this note as HTML | unbound | unbound | - | Tessera |
 | `uri:copy-link` | URI: Copy link to this note | unbound | unbound | - | Tessera |
+| `read-aloud:toggle` | Read aloud: play or pause | `Cmd+K A` | `Ctrl+K A` | - | Tessera |
+| `read-aloud:read-note` | Read aloud: read note from the top | unbound | unbound | - | Tessera |
+| `read-aloud:read-from-cursor` | Read aloud: read from cursor | unbound | unbound | - | Tessera |
+| `read-aloud:read-section` | Read aloud: read current section | unbound | unbound | - | Tessera |
+| `read-aloud:read-selection` | Read aloud: read selection | unbound | unbound | - | Tessera |
+| `read-aloud:stop` | Read aloud: stop | unbound | unbound | - | Tessera |
+| `read-aloud:next-sentence` | Read aloud: next sentence | unbound | unbound | - | Tessera |
+| `read-aloud:previous-sentence` | Read aloud: previous sentence | unbound | unbound | - | Tessera |
+| `read-aloud:faster` | Read aloud: speed up | unbound | unbound | - | Tessera |
+| `read-aloud:slower` | Read aloud: slow down | unbound | unbound | - | Tessera |
+| `read-aloud:go-to-note` | Read aloud: go to the note being read | unbound | unbound | - | Tessera |
+| `read-aloud:choose-voice` | Read aloud: choose voice | unbound | unbound | - | Tessera |
+| `read-aloud:rate-voice` | Read aloud: rate this voice | unbound | unbound | - | Tessera |
+| `read-aloud:export-ratings` | Read aloud: export engine trial notes | unbound | unbound | - | Tessera |
 
 ### Window
 

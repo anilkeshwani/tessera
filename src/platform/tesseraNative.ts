@@ -1,4 +1,5 @@
 import type { DirEntry, FileStat, FsEvent, WriteTextOptions } from '@/core/fs/VaultFS';
+import type { EngineBudget, EngineInfo } from '@/features/readAloud/engines/types';
 import type { NativeGit } from './gitNative';
 
 /** A vault folder on this computer; `path` is absolute. */
@@ -152,6 +153,8 @@ export interface TesseraNative {
   // --- end sync ---
   /** The system git binary, run by the main process; see electron/git.ts. */
   git?: NativeGit;
+  /** Read aloud: model downloads and engines that run in the main process or a helper; see docs/READ_ALOUD.md. */
+  readAloud?: NativeReadAloud;
   /** Remote vaults over SSH; see docs/REMOTE_VAULTS.md and electron/remote/manager.ts. */
   remote?: {
     /** `Host` aliases from `~/.ssh/config`; empty when the file is missing or unreadable. */
@@ -184,6 +187,113 @@ export interface TesseraNative {
     /** Called when the user clicks a notification (`action` undefined) or one of its action buttons (`action` is that action's id). */
     onAction(cb: (id: string, action?: string) => void): () => void;
   };
+}
+
+/** One engine's figures from "measure engines on this Mac". */
+export interface NativeMeasurement {
+  engineId: string;
+  budget?: EngineBudget;
+  error?: string;
+}
+
+export interface NativeReadAloudFiles {
+  engineId: string;
+  files: { name: string; bytes: number; present: boolean; partialBytes: number }[];
+  complete: boolean;
+  totalBytes: number;
+  presentBytes: number;
+}
+
+export interface NativeReadAloudProgress {
+  engineId: string;
+  file: string;
+  received: number;
+  total: number;
+  overallReceived: number;
+  overallTotal: number;
+}
+
+/** Audio and timings of one synthesis request, or its end. Samples are mono Float32. */
+export type NativeReadAloudEvent =
+  | { type: 'audio'; samples: Float32Array; sampleRate: number }
+  | { type: 'words'; words: { from: number; to: number; start: number; end: number }[] }
+  | { type: 'done' }
+  | { type: 'error'; message: string };
+
+/** One voice lab folder: its layout check and the engines it offers. */
+export interface NativeVoiceLab {
+  folder: string;
+  /** True when the folder has a lab layout. Engines may still be missing. */
+  valid: boolean;
+  problems: string[];
+  /** The folder describes its engines in `engines.json`. */
+  manifest: boolean;
+  /** Ids of the engines this folder offers. */
+  engines: string[];
+}
+
+export interface NativeVoiceLabStatus {
+  /** The chosen folders, in the order they were added. */
+  folders: string[];
+  labs: NativeVoiceLab[];
+  engines: Record<string, { available: boolean; bytes: number; problem?: string; folder?: string }>;
+  /** Engines described by a lab's `engines.json`, which the built-in catalog does not know. */
+  infos: EngineInfo[];
+  /** Budgets measured on this Mac by "measure engines", by engine id; they replace the catalog's. */
+  measured: Record<string, EngineBudget>;
+}
+
+/** Why a load failed, when a retry cannot help or something else must change first. */
+export type NativeLoadFailure = 'no-lab' | 'keeps-stopping';
+
+/** One engine the main process can run: a catalog id, or a lab engine's description. */
+export type NativeEngineOffer = string | EngineInfo;
+
+export interface NativeReadAloud {
+  /** The engines this app can run in the main process or a helper: catalog ids and lab manifest engines. */
+  engines(): Promise<NativeEngineOffer[]>;
+  files(engineId: string): Promise<NativeReadAloudFiles>;
+  /** Downloads the engine's declared files; the main process takes no URL from the renderer. */
+  download(engineId: string): Promise<void>;
+  cancelDownload(engineId: string): Promise<void>;
+  removeFiles(engineId: string): Promise<void>;
+  /** The bytes of one downloaded, checksum-verified file of the engine, by its declared name. */
+  modelFile(engineId: string, name: string): Promise<ArrayBuffer>;
+  onProgress(cb: (p: NativeReadAloudProgress) => void): () => void;
+  /**
+   * Starts the engine, stopping any other one first. `voice` lets a helper warm up with the voice that
+   * will read. Resolves `{ superseded: true }` when a later load replaced this one before it finished,
+   * and `{ failed }` when the user must change something before a retry can work.
+   */
+  load(engineId: string, voice?: string): Promise<
+    | { sampleRate: number; voices: { id: string; name: string; lang: string; description?: string }[]; superseded?: undefined; failed?: undefined }
+    | { superseded: true; failed?: undefined }
+    | { failed: NativeLoadFailure; message: string; superseded?: undefined }
+  >;
+  /** Stops the engine, or with `engineId` only when that engine is the one running. */
+  unload(engineId?: string): Promise<void>;
+  /** Starts a request; its events arrive through `onEvent` under `requestId`. */
+  synthesize(requestId: string, engineId: string, text: string, voice: string, context?: { before?: string; after?: string }, attempt?: number): Promise<void>;
+  /** The voice lab folders and which of their engines can run (desktop only). */
+  voiceLab?(): Promise<NativeVoiceLabStatus>;
+  /** Opens the native folder picker and adds the folder as a voice lab; returns the new status. */
+  chooseVoiceLab?(): Promise<NativeVoiceLabStatus>;
+  /** Forgets one voice lab folder, or all of them without `folder`. */
+  clearVoiceLab?(folder?: string): Promise<NativeVoiceLabStatus>;
+  /**
+   * Runs each available lab engine on a fixed passage, idle and beside a synthetic load, and keeps
+   * the figures. Stops the engine that is loaded first. Progress arrives through `onMeasure`.
+   */
+  measureEngines?(): Promise<NativeMeasurement[]>;
+  onMeasure?(cb: (line: string) => void): () => void;
+  /** Transcribes one chunk with the voice lab's Whisper, for the recognition check (desktop only). */
+  check?(requestId: string, samples: Float32Array, sampleRate: number): Promise<{ text: string; seconds: number }>;
+  /** Stops the recognition helper and frees its memory. */
+  stopCheck?(): Promise<void>;
+  cancel(requestId: string): void;
+  onEvent(cb: (requestId: string, ev: NativeReadAloudEvent) => void): () => void;
+  /** Adds "Read aloud" entries to the native context menu of note text in this window. */
+  setContextMenu(on: boolean): void;
 }
 
 export interface NativeSyncRequest {

@@ -1,0 +1,17 @@
+Stress set for read-aloud engines.
+
+Heteronyms. I read the report yesterday, and I will read it again tomorrow. The lead pipe was heavy, so Jonas will lead the team to the basement. They live in a small town, and tonight the band will perform live. The wind was strong, so she had to wind the cable twice around the post. He did not object to the object on the table.
+
+A question after a statement. The meeting is at noon. Are you coming? You said you would be there. Did you change your mind?
+
+A list of three. For the trip she packed a map, a flashlight and a warm blanket.
+
+An aside in parentheses. The proposal (which nobody had read in full) passed without a single objection.
+
+An ellipsis. He opened the door, looked around... and then closed it again without a word.
+
+Emphasis. I did not say she stole the money. I said she took the money, which is not at all the same thing. This is the only thing that matters, and it matters a lot.
+
+A URL domain. For the full schedule, visit example dot org slash events, or write to support at example dot com.
+
+A version number. The fix shipped in version three point fourteen point two, and the earlier two point zero point one release is no longer supported.

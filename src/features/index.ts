@@ -35,6 +35,7 @@ import {
   webViewerLazyFeature,
   workspacesLazyFeature,
   graphLazyFeature,
+  readAloudLazyFeature,
 } from './lazyFeatures';
 import { remoteFeature } from './remote';
 import { uriFeature } from './workflow/uri';
@@ -75,6 +76,7 @@ export const FEATURES: Feature[] = [
   workspacesLazyFeature,
   slidesLazyFeature,
   audioLazyFeature,
+  readAloudLazyFeature,
   webViewerLazyFeature,
   importExportLazyFeature,
   uriFeature,

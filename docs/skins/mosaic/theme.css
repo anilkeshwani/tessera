@@ -349,3 +349,16 @@
     --duration-settle: 0ms;
   }
 }
+
+/* read aloud: the player is a floating tile with the grout's corner radius */
+.theme-light,
+.theme-dark {
+  --ra-bg: var(--tile-bg);
+  --ra-border: var(--tile-border);
+  --ra-radius: var(--tile-radius);
+  --ra-shadow: var(--tile-shadow);
+  --ra-height: 44px;
+  --ra-chip-radius: var(--radius-m);
+  --ra-track-height: 4px;
+  --ra-highlight-bg: color-mix(in srgb, var(--accent) 18%, transparent);
+}

@@ -178,7 +178,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) | Planned |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) | Planned |
 | 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Built |
-| 32 | Read aloud | See "Read aloud with on-device speech" below | Requested by the project owner | Planned |
+| 32 | Read aloud | See "Read aloud with on-device speech" below and `docs/READ_ALOUD.md` | Requested by the project owner | Partial: the player, highlight, text preparation, system voices, model downloads and the helper process interface are built; the neural engines are in trial |
 
 ### Tier 3: gaps in built features
 
@@ -209,17 +209,17 @@ Status: Planned, requested by the owner on 2026-12-03. Not started.
 
 ### Read aloud with on-device speech
 
-Planned, not built. Tessera reads a whole note, a section or a selected paragraph aloud with a neural voice that runs on the device. No text leaves the machine.
+Partial. Tessera reads a whole note, a section or a selection aloud with a voice that runs on the device. No text leaves the machine. `docs/READ_ALOUD.md` describes the design, the engine interface and the text rules.
 
-- Commands: read the note from the top, read from the cursor, read the current section (the heading the cursor is under), read the selection, pause, resume, stop, next and previous sentence. They sit in the command palette, the note's menu and the context menu of a heading or selection.
-- A small player in the status bar shows play state and speed (0.75x to 2x) and lets the user pick a voice.
-- The sentence being spoken is highlighted in reading view and live preview, and the view scrolls to follow it.
-- Engine: Kokoro-82M (Apache-2.0, about 80 to 90 MB as a quantized ONNX file, eight languages) runs through ONNX Runtime in a worker or utility process. The model downloads once on first use, after the user agrees, and is stored outside the vault.
-- Fallback with no download: the system voices through the Web Speech API or `AVSpeechSynthesizer`. Piper (GPL-3.0, 20 to 60 MB per voice, about 40 languages) is the option for languages Kokoro lacks.
-- Text preparation works on the parsed Markdown, never the raw text: split into sentences that keep their source offsets, read link text and skip URLs, announce code blocks instead of reading them, say "equation" or a spoken form for math, strip emphasis markers, pause after headings and list items, and expand numbers, dates and abbreviations.
-- Synthesis runs one or two sentences ahead of playback so audio starts after the first sentence. Pause resumes at the start of the current sentence, and editing the note cancels pending synthesis.
-- The engine and model load on first use and stay out of the startup bundle. Encrypted notes are read only while unlocked, and audio is never cached to disk.
-- To check before building: Kokoro's measured speed and memory on Apple Silicon, the license of its phonemizer (espeak-ng is GPL-3.0, which fits a GPL-3.0 app), and whether neural voices can give word timings (the system voices can).
+- Built: commands for the note, the cursor, the current section and the selection, play or pause (`Cmd+K A`), stop, next and previous sentence, speed and going back to the note being read. "Read aloud" is in the note's and file's menu; in the desktop app the context menu of note text has "Read Aloud from Here", "Read Section Aloud" and "Read Selection Aloud".
+- Built: a small player at the bottom of the window while reading, with play and pause, previous and next sentence, progress and time left, speed from 0.75x to 3x with the pitch kept, the voice and engine picker and stop. It can shrink into its status bar item. Each skin styles it through tokens.
+- Built: the sentence being read is highlighted in reading view and live preview, the view follows it until the user scrolls away, and clicking a sentence jumps to it. Editing the note while it is read keeps the position.
+- Built: text preparation on the parsed Markdown with source offsets, shared by all engines: link text without URLs, cues for code, tables, math and embeds, footnote markers skipped, web clipper leftovers dropped, and number, date and abbreviation expansion that each engine can switch off.
+- Built: the system voices through Web Speech (on-device voices only), with no download. Audio of other engines is synthesized up to two sentences ahead and played gaplessly through Web Audio.
+- Built: the engine interface for engines in the page, in the Electron main process and in helper processes over a framed stdio protocol (helpers cannot open network sockets on macOS), a model download manager with consent, resume and checksum checks, and an engine trial with ratings exported as a note.
+- Planned: the neural engines (Kokoro-82M and the others chosen in the trial), each as an adapter. Kokoro's speed, memory and phonemizer license are still to be checked.
+- Planned: word-level highlight and a sleep timer.
+- Audio and models stay out of the vault, the engines load on first use and stay out of the startup bundle, and audio is never cached to disk.
 
 ### Encryption for files and folders
 

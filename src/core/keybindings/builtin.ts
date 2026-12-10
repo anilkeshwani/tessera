@@ -4,7 +4,7 @@ export const BUILTIN_COMMAND_PREFIXES = [
   'graph:', 'canvas:', 'bases:', 'theme:', 'themes:', 'snippets:', 'plugins:', 'obsidian-import:', 'sync:', 'window:',
   'backlinks:', 'outgoing-links:', 'tags-view:', 'outline:', 'properties:', 'footnotes:', 'bookmarks:', 'daily-notes:',
   'templates:', 'unique-note:', 'note-composer:', 'file-recovery:', 'slides:', 'audio-recorder:', 'web-viewer:', 'import:',
-  'export:', 'uri:', 'random-note:',
+  'export:', 'uri:', 'random-note:', 'read-aloud:',
 ];
 
 export function isBuiltinCommand(id: string): boolean {
