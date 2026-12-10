@@ -22,7 +22,7 @@ Several icon libraries show vendors' product marks (AWS, Azure, Google Cloud, Ci
 
 ### Diagram templates
 
-The template chooser offers 101 of draw.io's templates from `templates/` in the release (basic, business, charts, engineering, flowcharts, layout, maps, other, software, tables, UML, Venn and wireframes; 656 KB). JGraph publishes them under the Creative Commons Attribution 4.0 International license, shipped as `drawio/32.8.3/templates/LICENSE`. `scripts/fetch_drawio.mjs` drops their preview images and writes `templates/index.json` with each template's category, title and file; the chooser draws previews from the XML. The chooser footer reads "draw.io templates by JGraph, CC BY 4.0". A diagram started from one carries no notice inside the file; whether CC BY 4.0 asks for one there is open for the owner to decide. `"templates": false` in `scripts/drawio_vendor.json` leaves them out.
+The template chooser offers 101 of draw.io's templates from `templates/` in the release (basic, business, charts, engineering, flowcharts, layout, maps, other, software, tables, UML, Venn and wireframes; 656 KB). JGraph publishes them under the Creative Commons Attribution 4.0 International license, shipped as `drawio/32.8.3/templates/LICENSE`. `scripts/fetch_drawio.mjs` drops their preview images and writes `templates/index.json` with each template's category, title and file; the chooser draws previews from the XML. The attribution lives in two places by the owner's decision: the chooser footer, which reads "draw.io templates by JGraph, CC BY 4.0", and this document. No notice is written into a diagram started from a template. `"templates": false` in `scripts/drawio_vendor.json` leaves them out.
 
 ### Code bundled inside `app.min.js`
 
@@ -40,11 +40,11 @@ The minified editor contains these libraries, with their notices kept in the fil
 
 ## Optional extensions
 
-Including the extensions is pending the owner's confirmation. Until then the build ships them so they can be tested; setting `"extensions": false` in `scripts/drawio_vendor.json` removes every file listed here from the vendor folder and the build, and the menu items that need them report that they are unavailable.
+The build ships the extensions by the owner's decision, with the license texts and source pointers beside them. Setting `"extensions": false` in `scripts/drawio_vendor.json` removes every file listed here from the vendor folder and the build, and the menu items that need them report that they are unavailable.
 
 | Field | Value |
 |---|---|
-| Files | `js/extensions.min.js` (libavoid is compiled into it, not a separate file) (4,803,314 bytes, SHA-256 `e99aa9991e5866a537f5e262d599914cd1782c98c8df6f7b6c461543a6884623`), `js/gliffy/drawio-gliffy.min.js` (626,383 bytes, SHA-256 `beb365012897304abb014e37fa0799e93daea21e91385c4ad248874fca8e9685`), `js/libavoid-js/LICENSE`, `js/libavoid-js/README.md` |
+| Files | `js/extensions.min.js` (libavoid is compiled into it, not a separate file) (4,803,314 bytes, SHA-256 `e99aa9991e5866a537f5e262d599914cd1782c98c8df6f7b6c461543a6884623`), `js/gliffy/drawio-gliffy.min.js` (626,383 bytes, SHA-256 `beb365012897304abb014e37fa0799e93daea21e91385c4ad248874fca8e9685`), `js/libavoid-js/LICENSE`, `js/libavoid-js/README.md`; the build adds `js/elk/LICENSE.md` and `js/extensions.NOTICE.txt` from `scripts/drawio_notices/` (`EXTENSION_NOTICES` in `scripts/vite_drawio_plugin.mjs`) |
 | Source | the same pinned draw.io archive as above |
 | Loading | the frame injects `extensions.min.js` the first time an import, Mermaid insert, layout or routing command runs, and `drawio-gliffy.min.js` the first time a Gliffy file is imported. Opening the editor loads neither |
 | Network | none. Both files load from the app's own folder under the frame's `connect-src 'none'` policy |
@@ -61,12 +61,12 @@ The draw.io build concatenates these into one file. The notices below are the on
 | JSZip | MIT or GPLv3, with pako under MIT | `(c) 2009-2016 Stuart Knightley`, "Dual licenced under the MIT license or GPLv3" in the file |
 | Bridge.NET runtime (org chart layout) | Not named in the file, which points to Bridge.NET's license file; Apache-2.0 upstream, unconfirmed for this build | `Copyright 2008-2016 Object.NET, Inc.` and a pointer to its license in the file |
 | `@drawio/mermaid` 0.1.0 (Mermaid to draw.io converter, with Dagre) | Not stated in the file; Mermaid and Dagre are MIT upstream, unconfirmed for this build | the file points to `dagre.min.js.LEGAL.txt`, which the archive does not contain |
-| `@drawio/elk` 0.1.0, a build of the Eclipse Layout Kernel | EPL-2.0 | the file names the Eclipse Layout Kernel and its `org.eclipse.elk` packages but carries no license text; the EPL-2.0 text below comes from `elkjs` 0.12.2 in this repository's dependencies, the JavaScript distribution of the same project |
+| `@drawio/elk` 0.1.0, a build of the Eclipse Layout Kernel | EPL-2.0 | the file names the Eclipse Layout Kernel and its `org.eclipse.elk` packages but carries no license text; the build ships the EPL-2.0 text from `elkjs` 0.12.2, the JavaScript distribution of the same project, as `js/elk/LICENSE.md`, and the source pointer in `js/extensions.NOTICE.txt` |
 | libavoid from Adaptagrams, compiled to JavaScript and concatenated into `extensions.min.js` | LGPL-2.1 | `js/libavoid-js/LICENSE` and `js/libavoid-js/README.md`, shipped beside the bundle; the full text is below |
 
 `drawio-gliffy.min.js` carries only `Copyright (c) 2006-2026, JGraph Ltd.` and falls under the archive's Apache-2.0 license.
 
-libavoid is not a separate file here: draw.io's build concatenates it into `extensions.min.js` with Apache-2.0 and MIT code. LGPL-2.1 asks that users can replace the library with their own build; with the concatenated bundle that means replacing or rebuilding `extensions.min.js`, which the owner should weigh. The license text ships beside it. ELK under EPL-2.0 needs the license text and a pointer to the source (`https://github.com/eclipse/elk`). These are the owner's decision points.
+libavoid is not a separate file here: draw.io's build concatenates it into `extensions.min.js` with Apache-2.0 and MIT code. LGPL-2.1 lets users replace the library with their own build; with the concatenated bundle that means rebuilding and replacing `extensions.min.js`, which the app loads by name. `js/extensions.NOTICE.txt` says how and points to the sources: Adaptagrams for libavoid (`https://github.com/mjwybrow/adaptagrams`), the pinned draw.io archive for the prebuilt `libavoid.min.js` and the concatenation order (`etc/build/github-build.xml`), and `https://github.com/eclipse/elk` for ELK. The archive does not contain draw.io's C++ binding for libavoid. The org chart layout (`js/orgchart.min.js` with its OrgChart.Layout assembly) is not vendored, because the archive carries no license texts for it.
 
 ### GNU Lesser General Public License 2.1 (libavoid)
 

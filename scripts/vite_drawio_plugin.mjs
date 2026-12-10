@@ -15,6 +15,14 @@ export { FRAME_CSP };
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FRAME_DIR = join(ROOT, 'src/features/diagrams/frame');
 
+const NOTICES_DIR = join(ROOT, 'scripts/drawio_notices');
+/**
+ * License text and source pointers the release archive lacks for code inside `extensions.min.js`,
+ * copied beside it (docs/THIRD_PARTY_DIAGRAMS.md). Keys are in `scripts/drawio_notices/`, values
+ * are relative to `drawio/<version>/`.
+ */
+export const EXTENSION_NOTICES = { 'extensions-NOTICE.txt': 'js/extensions.NOTICE.txt', 'elk-LICENSE.md': 'js/elk/LICENSE.md' };
+
 /** The engine files the frame loads, in order, relative to `drawio/<version>/`. */
 export const ENGINE_SCRIPTS = ['js/app.min.js', 'js/stencils.min.js', 'js/shapes-14-6-5.min.js'];
 
@@ -91,6 +99,7 @@ export function drawioPlugin() {
       if (!prev.includes(`/${FRAME_PAGE}`)) writeFileSync(headersFile, prev + (prev && !prev.endsWith('\n') ? '\n' : '') + rule);
       const target = join(root, outDir, 'drawio', spec.version);
       cpSync(vendorDir, target, { recursive: true, filter: (src) => !src.endsWith('.complete') });
+      if (spec.extensions) for (const [from, to] of Object.entries(EXTENSION_NOTICES)) cpSync(join(NOTICES_DIR, from), join(target, to));
     },
     configureServer(server) {
       let frame = null;
