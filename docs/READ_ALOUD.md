@@ -107,7 +107,7 @@ Only one engine holds memory at a time: choosing another releases the first (a h
 | Test tones (`test-tones`) | Renderer | A tone per word with exact durations and word timings. Hidden unless `localStorage['tessera:read-aloud-test-engine']` is `'1'`. |
 | Test helper (`test-helper`) | Helper process | The fake helper of the Electron tests (`tests/fixtures/readAloud/fake_helper.mjs`). Offered only by an unpackaged build started with `TESSERA_READ_ALOUD_TEST_HELPER` set to the script. |
 | Phonon 31M (`phonon`) | Renderer, WebAssembly in a Web Worker | The recommended neural engine. The app downloads its model files when the user asks and runs them with the `phonon-tts` package that ships in the app. Desktop app only. See "Phonon in the app window". |
-| Other downloadable engines (`kitten-nano`, `kitten-mini`, `pocket`, `kokoro`, `supertonic`) | Helper process | Neural engines whose model files the app downloads when the user asks. Tessera ships none of their files and no runtime for them. See "Downloadable engines". |
+| Other downloadable engines (`kitten-nano`, `kitten-mini`, `pocket`, `kokoro`, `supertonic`) | Helper process | Neural engines whose model files the app downloads when the user asks, together with a Python runtime pack. Tessera ships none of their files and no runtime for them. See "Downloadable engines" and "Runtime packs". |
 | Voice lab engines (`lab-ming`, `lab-breeze`, `lab-voxtral`, `lab-qwen3`, `lab-phonon`, `lab-kokoro`, and the engines a folder's `engines.json` describes) | Helper process | Neural engines for the listening trial, run from voice lab folders the user chooses. Tessera bundles none of them. See "Voice lab trial". |
 
 The system voices are a `speaker` engine. Of the routes to macOS voices with no new dependency, `speechSynthesis` in the renderer is the only one that works: `AVSpeechSynthesizer` hands out buffers only to native code, and `say` writes audio only to a file (it refuses a pipe), which would put audio on disk. The trade-off: Tessera cannot time-stretch, mix or schedule that audio, so the system voices get the same controls but pause restarts the sentence, and Now Playing may not appear. A small Swift helper on `AVSpeechSynthesizer.write` would bring them into the PCM pipeline as a `helper` engine; it needs a Swift toolchain in the build.
@@ -186,7 +186,7 @@ Model files live in the app's data folder (`read-aloud/models/<engine id>/` unde
 
 ### Downloadable engines
 
-Every neural engine stays an option without a hand-built lab folder for its model files: Settings > Read aloud > Neural voices lists each one with its state, and a Download button fetches its files. Phonon is the recommended one and is listed first. Picking an engine that could run on this Mac but is not installed opens the same dialog as its Download button; after the download the engine is the chosen one, so the first neural read is one dialog and then playback. A user who has never chosen an engine also gets Phonon once its files are installed. Nothing is fetched until the user agrees in the dialog, which names each source repository with its pinned revision, the number of files, the size and the license. Cancel leaves the choice where it was. The system voices stay the default, and a read with an engine that is not installed falls back to them and never starts a download.
+Every neural engine stays an option without a hand-built lab folder for its model files: Settings > Read aloud > Neural voices lists each one with its state, and a Download button fetches its files. Phonon is the recommended one and is listed first. Picking an engine that could run on this Mac but is not installed opens the same dialog as its Download button; after the download the engine is the chosen one, so the first neural read is one dialog and then playback. A user who has never chosen an engine also gets Phonon once its files are installed. Nothing is fetched until the user agrees in the dialog, which names each source repository with its pinned revision, the number of files, the size and the license, and for an engine with a runtime pack every part of the pack with its size, license and source. Cancel leaves the choice where it was. The system voices stay the default, and a read with an engine that is not installed falls back to them and never starts a download.
 
 | Engine | Download | Source (Hugging Face, pinned revision) | License | Notes |
 | --- | --- | --- | --- | --- |
@@ -204,9 +204,9 @@ Settings show one of these states per engine (`downloadableState`):
 | State | Meaning | Buttons |
 | --- | --- | --- |
 | Available, with the download size | The Mac can run it and the files are not there | Download, or Resume download after a cancelled or failed one |
-| Installed, with the size on disk | Every file is present and verified; the engine can be chosen | Remove |
-| Not for this Mac | The processor is not one the engine lists (`arch`). On an Intel Mac this is every engine except Phonon | none |
-| No chosen voice lab folder can run this engine | No runtime resolves (see below). Without a voice lab folder this is every engine except Phonon | Remove, when files are left |
+| Installed, with the size on disk | Every model file is present and verified and every part of the runtime pack is unpacked; the engine can be chosen | Remove |
+| Not for this Mac | The processor is not one the engine lists (`arch`), or macOS is older than its runtime pack needs. The line gives the reason: "it needs Apple silicon" or "it needs macOS 14 or later". On an Intel Mac this is every engine except Phonon | none |
+| No chosen voice lab folder can run this engine | An engine with neither a runtime in the app nor a runtime pack, and no lab runtime resolves (see below). No engine in the catalog is in this state | Remove, when files are left |
 | The model folder cannot be read | The engine's folder is a link or holds something unexpected | Remove |
 
 The main process refuses a download for an engine that could not run afterwards, and offers an engine to the player only when its files are complete and a runtime resolves. Remove also cancels a download that is running and deletes what a stopped one left. Settings that are reopened during a download show its progress and Cancel again.
@@ -233,9 +233,52 @@ Threads are off. The threaded build measured 12 to 15 times real time on three t
 
 #### The runtime seam
 
-Phonon is the only downloadable engine with a runtime in the app. The other five run with the Python environment and helper of a voice lab folder: `runsWith` in `engineFiles.ts` names the lab engines whose helper reads the same files, `labRuntime` in `voiceLab.ts` picks the first one a chosen folder offers with a working environment and helper, and `createLabHost` starts it with `modelDirs` pointing at the downloaded folders in place of the lab's own. The helper runs under the same sandbox profile, with the downloaded folders as its only model folders and networking denied; the app does the download, never the engine. Until a voice lab folder is chosen, those five are listed with "No chosen voice lab folder can run this engine" and no Download button. `makeHost` in `ipc.ts` is where a shipped or downloaded runtime would be tried before the lab's.
+Phonon has its runtime in the app, and the other five have a runtime pack (see "Runtime packs"). A downloadable engine with neither would run with the Python environment and helper of a voice lab folder: `runsWith` in `engineFiles.ts` names the lab engines whose helper reads the same files, `labRuntime` in `voiceLab.ts` picks the first one a chosen folder offers with a working environment and helper, and `createLabHost` starts it with `modelDirs` pointing at the downloaded folders in place of the lab's own. The helper runs under the same sandbox profile, with the downloaded folders as its only model folders and networking denied; the app does the download, never the engine. `makeHost` in `ipc.ts` tries an engine's runtime pack first and uses a lab runtime only for an engine that has no pack.
 
 To add a downloadable engine, add its files to `DOWNLOADABLE_ENGINES`, its `EngineInfo` with `downloadable: true` to `DOWNLOADABLE_CATALOG`, and check with a folder that holds only the listed files that the engine loads and speaks. An engine that runs in the app window also sets `renderer: true` in `DOWNLOADABLE_ENGINES` and `runtime: 'renderer'` in its `EngineInfo`, and registers its adapter in the `RENDERER` table.
+
+#### Runtime packs
+
+Kitten Nano and Mini, Kokoro, Supertonic and Pocket TTS run on Python libraries. Download fetches the engine's runtime pack together with its model files, so these engines need no lab folder. Phonon needs no pack: it runs in the app window. Packs are for Apple silicon Macs on macOS 14 or later: ONNX Runtime 1.32 and PyTorch 2.15 publish no Intel Mac wheel, and their Apple silicon wheels need macOS 14. On any other Mac the engine shows "Not for this Mac" with the reason and nothing is downloaded.
+
+A pack is a list of parts in `electron/readAloud/runtimeCatalog.ts`. A part is one archive with its URL, size, SHA-256, unpacked size, file count and license:
+
+- The interpreter: CPython 3.12.14 from the python-build-standalone release `20260814` (`install_only_stripped`, 25 MB), a relocatable build that runs from any folder.
+- Wheels: the files PyPI publishes for CPython 3.12 on Apple silicon, or for any platform, at exact versions. spaCy's small English model comes from its GitHub release page. A pack lists the distributions its engine imports while it loads and speaks, and nothing else; no source distribution is accepted, because one would need a build step.
+- The engine adapters (`electron/readAloud/voiceLab/pack_engines.py`) and the helper ship inside Tessera.
+
+| Engine | Runtime parts | Download, first engine | Unpacked on disk | What a later engine adds |
+| --- | --- | --- | --- | --- |
+| Kitten Nano, Kitten Mini | Python and 17 wheels | 72 MB | 204 MB | The two Kitten engines share every part |
+| Kokoro | Python and 40 wheels | 91 MB | 260 MB | 33 MB after Kitten |
+| Supertonic | Python and 3 wheels | 58 MB | 169 MB | 52 KB after Kitten or Kokoro |
+| Pocket TTS | Python and 24 wheels | 220 MB | 854 MB | 179 MB after the others; the PyTorch wheel is 139 MB of it |
+
+`docs/THIRD_PARTY_READ_ALOUD.md` lists every part with its license.
+
+Parts are stored one folder each, under `read-aloud/runtime/parts/<name>-<version>/` in the app's data folder, so engines share the interpreter and every wheel they have in common (NumPy, ONNX Runtime and others): a second engine fetches only the parts that are not there, and the dialog says how much that is. `RuntimePacks` in `electron/readAloud/runtimePacks.ts` does the work:
+
+- Install. Each missing archive is downloaded by the model download manager (HTTPS, resumable, discarded on a SHA-256 mismatch) into `read-aloud/runtime/archives/`, unpacked into a temporary folder beside its target, given a `part.json` marker with the archive's SHA-256, and renamed into place. The archive is then deleted. Installing runs nothing from the archive: no `pip`, no dependency resolution, no build step and no install script. A wheel is a zip file, and its content is the importable package.
+- Unpack. `electron/readAloud/archives.ts` reads zip and tar.gz with `node:zlib` alone. It refuses any entry name that is absolute, holds `..`, a backslash or a control character, or clashes with another entry on a case-insensitive disk. It never creates a symbolic link, hard link or device, strips every mode bit except "executable", writes only new files into a folder it created, and stops at the file count and byte count the catalog records. Zip members are checked against their CRC-32 and declared size. pip, `ensurepip`, IDLE and Tk are left out of the interpreter, and a wheel's `.data` folder (scripts, headers) is left out too.
+- Verify. A part counts as installed when its folder and `content` folder are real folders and its marker names the SHA-256 the catalog pins. The helper cannot change a part: its sandbox allows writes only in its own temp folder.
+- Upgrade. A part's folder name holds its version. When an app update pins another version, the engine shows as not installed, Download fetches only the changed parts, and the old folders are deleted.
+- Remove. Removing an engine deletes its model files and every part that no other installed engine uses.
+
+`createPackHost` starts the helper as `python3.12 -I -S -B -u tessera_voice_helper.py --engine <adapter> --model-dir <folder> --id <engine id> --site <wheel folder> ...`. `-I` isolates Python from every `PYTHON*` variable and from the user's site folder, `-S` skips `site` so no `.pth` file is run, and `-B` stops it from writing bytecode. The helper appends the wheel folders to `sys.path` itself. The environment holds only `PATH=/usr/bin:/bin`, a private `HOME` and `TMPDIR`, a language setting and the offline switches of the Hugging Face libraries. The process runs under the lab helper's sandbox profile (`voiceLabProfile`): no network, no program except the pack's interpreter, reads limited to that engine's parts, its model folders, the helper code and system libraries, and writes limited to its temp folder. The adapters call `onnxruntime.disable_telemetry_events()`; ONNX Runtime 1.32 has a telemetry client, and the sandbox denies it the network in any case.
+
+Measured on an Apple M5 on 2026-12-10 with other work running (load average 14 to 28), from a folder that held only the downloaded model and pack, under the sandbox, five sentences per engine:
+
+| Engine | Times real time | First audio | Load, first run | Load, later runs |
+| --- | --- | --- | --- | --- |
+| Kitten Nano | 9.2 | 0.3 to 1.3 s | 6.2 s | not measured |
+| Kitten Mini | 4.2 | 0.8 to 2.8 s | not measured | 4.4 s |
+| Kokoro | 1.3 to 1.8 | 1.8 to 11.4 s | 34 s | 4.4 s |
+| Supertonic | 3.7 | 1.0 to 3.6 s | not measured | 1.6 s |
+| Pocket TTS | 2.3 to 2.5 | 0.05 to 0.17 s | 54 s | 16 s |
+
+Kitten, Kokoro and Supertonic return a sentence whole, so their first audio is the time to make the sentence. The helper counted no network attempt from Python in any run.
+
+To pin other versions, list the engine's distributions at exact versions, take each wheel's URL, size and SHA-256 from PyPI's JSON API (`https://pypi.org/pypi/<name>/<version>/json`), measure its unpacked size and file count, and check from a folder that holds only the downloaded parts that the engine loads and speaks a varied text under the sandbox. A distribution that an engine imports only for some texts shows up there as an import error.
 
 ### Adding an engine
 
@@ -483,7 +526,7 @@ Settings > Read aloud lists each engine with its description, size ("Built in" o
 
 - Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS, and voice lab helpers cannot read files under the home folder outside their engine's model folders, interpreter and helper code.
 - Audio exists only in memory: synthesized chunks sit in a cache of at most 48 chunks for the current reading and are dropped when it stops.
-- The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog. Phonon's runtime ships with the app and reads the model from the app's own origin; `tests/e2e/read_aloud_phonon.spec.ts` fails on any request outside it.
+- The only network access is a download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalogs: model files from Hugging Face, and runtime pack parts from PyPI and GitHub. Phonon's runtime ships with the app and reads the model from the app's own origin; `tests/e2e/read_aloud_phonon.spec.ts` fails on any request outside it.
 - Ratings stay in local storage until the user exports them into the vault.
 
 ## Startup cost
@@ -504,9 +547,8 @@ The entry chunk holds only the feature's id, name and description, a `background
 
 ## Not built
 
-- A speech runtime for the downloadable engines other than Phonon, which run with a voice lab folder's Python until one exists. Measured on an Apple M5 under load:
-  - Supertonic, Kitten and Kokoro need ONNX Runtime with Python packages of 34, 46 and 64 MB to download (108, 142 and 191 MB unpacked). ONNX Runtime 1.32 has no Intel Mac build.
-  - Pocket TTS needs PyTorch: a 139 MB wheel, about 600 MB unpacked, Apple silicon only at the pinned version.
+- Runtime packs for Intel Macs: ONNX Runtime 1.32 and PyTorch 2.15 have no Intel Mac wheel.
+- A full re-check of unpacked runtime files at every start. A part is trusted by its marker, written after its archive matched the pinned SHA-256.
 - Phonon in the web build, and Phonon on more than one thread (see "Phonon in the app window").
 - Measuring a downloadable engine on this Mac: "Measure engines" covers voice lab engines only, so the list shows the lab's figures, and for Phonon the figures from the reference Mac.
 - Word-level highlight. Engines may return word timings and the player uses them for sentence timing; the highlight stays per sentence.
