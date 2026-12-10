@@ -12,7 +12,9 @@ test.describe('diagram performance', () => {
 
   for (const n of [1000, 10000]) {
     test(`${n} shapes: open, drag 200, pan, zoom, memory`, async ({ app: page }) => {
-      await page.setViewportSize({ width: 1400, height: 900 });
+      // DIAGRAM_PERF_MATCH=1 narrows the window so the canvas matches stock's (928 by 800 pixels) and
+      // both draw the same shapes at the same scale.
+      await page.setViewportSize(process.env.DIAGRAM_PERF_MATCH ? { width: 1246, height: 910 } : { width: 1400, height: 900 });
       await boot(page);
       await seed(page, { [`Synthetic ${n}.drawio`]: synthetic(n), [`Second ${n}.drawio`]: synthetic(n) });
       const t0 = Date.now();
