@@ -192,17 +192,21 @@ test('math in lists, callouts, quotes and table cells renders unclipped in both 
 test('clicks below a tall equation land on the clicked line', async ({ fixturePage: page }) => {
   await open(page, 'mode=live');
   // CodeMirror's height map must match the DOM for every line below the widgets: the offset between a line's block top and its drawn top stays constant.
-  const drift = await page.evaluate(() => {
+  // The drawn top is the .cm-line box, because a glyph's top inside its line depends on the platform's font metrics.
+  const diffs = await page.evaluate(() => {
     const view = (window as unknown as { findView(el: Element | null): any }).findView(document.querySelector('.cm-content'));
+    const origin = view.scrollDOM.getBoundingClientRect().top - view.scrollDOM.scrollTop + view.documentPadding.top;
     const diffs: number[] = [];
     for (let n = 2; n <= view.state.doc.lines; n++) {
       const l = view.state.doc.line(n);
-      const c = view.coordsAtPos(l.from);
-      if (c) diffs.push(c.top - (view.lineBlockAt(l.from).top + view.scrollDOM.getBoundingClientRect().top - view.scrollDOM.scrollTop + view.documentPadding.top));
+      const { node } = view.domAtPos(l.from);
+      const line = (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.cm-line');
+      if (line) diffs.push(line.getBoundingClientRect().top - (view.lineBlockAt(l.from).top + origin));
     }
-    return Math.max(...diffs) - Math.min(...diffs);
+    return diffs;
   });
-  expect(drift).toBeLessThan(6);
+  expect(diffs.length).toBeGreaterThan(20);
+  expect(Math.max(...diffs) - Math.min(...diffs)).toBeLessThan(2);
   const line = page.locator('.cm-line', { hasText: 'Closing paragraph' });
   await line.scrollIntoViewIfNeeded();
   const box = (await line.boundingBox())!;

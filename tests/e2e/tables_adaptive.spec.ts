@@ -18,7 +18,8 @@ async function start(page: Page, text = source) {
 }
 const widths = (page: Page) => page.locator('.lp-table-widget:visible .lp-table col').evaluateAll(cols => cols.map(col => col.getBoundingClientRect().width));
 
-test('adapts to labels, prose and pane width without moving columns during cell edits', async ({ app: page }) => {
+test('adapts to labels, prose and pane width without moving columns during cell edits', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'the two columns\' minimum widths already fill the 348 px phone pane, so there is no spare width to adapt');
   await start(page);
   const scroll = page.locator('.lp-table-scroll');
   await expect.poll(async () => {

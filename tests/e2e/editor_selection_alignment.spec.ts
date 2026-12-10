@@ -58,7 +58,9 @@ for (const [label, theme, layout] of CASES) {
     await page.waitForSelector('.md-view[data-mode="live"] .cm-content');
     await page.locator('.cm-line', { hasText: 'Short paragraph one' }).click();
     await page.keyboard.press('Home');
-    await page.keyboard.press('Meta+Shift+ArrowDown');
+    // Select to the end of the note with the platform's own chord.
+    const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+    await page.keyboard.press(mac ? 'Meta+Shift+ArrowDown' : 'Control+Shift+End');
     await expect(page.locator('.cm-selectionBackground').first()).toBeVisible();
     await page.waitForTimeout(300);
     const { textLeft, lefts } = await page.evaluate(() => {
