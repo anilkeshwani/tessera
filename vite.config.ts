@@ -4,6 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
+import { drawioPlugin } from './scripts/vite_drawio_plugin.mjs';
 
 // TESSERA_VERSION labels a build that package.json does not describe, such as a release candidate.
 const APP_VERSION: string = process.env.TESSERA_VERSION || JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -36,7 +37,13 @@ function pdfjsAssets(): Plugin {
 const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer|@capacitor)\//;
 const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
-    || /\/src\/features\/pdf\/|\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id));
+    || /\/src\/features\/pdf\/|\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id)
+    || isEngineOnly(id));
+// The diagram editor, its dialogs, embeds and diff canvases do nothing without the engine, which the
+// service worker cannot serve (see docs/DIAGRAMS.md), so they are cached on first use. The file
+// reader and the command table serve search, links and the shortcut editor offline.
+const isEngineOnly = (id: string) => /\/src\/features\/diagrams\/|\/scripts\/drawio_vendor\.json/.test(id)
+  && !/\/src\/features\/diagrams\/(model\/(?!openLimits)|commandTable\.ts)/.test(id);
 
 // Lazy modules that load on the same trigger share one chunk, so the service worker precaches
 // fewer files (tests/e2e/pwa_service_worker.spec.ts). Only the listed modules move; what they
@@ -55,6 +62,8 @@ const CHUNK_GROUPS: [RegExp, string][] = [
   // The PDF reader, its embeds, the demo PDF generator and PDF.js: one lazy chunk, so the entry's
   // preload map names it once.
   [/\/src\/features\/pdf\/|\/node_modules\/pdfjs-dist\//, 'pdf'],
+  // The diagram editor fetches its dialogs in idle time after a diagram opens (session.ts).
+  [/\/src\/features\/diagrams\/(ui\/(\w+Dialogs?|TablePicker|TemplateChooser|clipboardExport)\.tsx?|templates\/\w+\.ts|exportPrefs\.ts|pdf\.ts)$/, 'diagramDialogs'],
   [/\/src\/features\/panes\/(shared\/|search\/(state|searchLogic)\.ts$|backlinks\/mentions\.ts$|outline\/(section|headingText)\.ts$|bookmarks\/open\.ts$)/, 'panesShared'],
 ];
 
@@ -83,6 +92,8 @@ export default defineConfig(({ mode }) => {
     plugins: [
       solid(),
       pdfjsAssets(),
+      // The diagram editor's engine frame, built outside Rollup (see docs/DIAGRAMS.md).
+      drawioPlugin(),
       // The service worker belongs to the web shell only. Updates wait until the next launch unless the UI applies them.
       ...(shell
         ? []
@@ -93,11 +104,19 @@ export default defineConfig(({ mode }) => {
               manifest: false,
               workbox: {
                 globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm,webmanifest}'],
-                globIgnores: ['assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4,newsreader,instrument-sans,figtree,bricolage-grotesque,commit-mono}-*'],
+                globIgnores: ['drawio/**', 'diagrams/**', 'assets/lazy/**', 'assets/KaTeX_*', 'assets/{inter,fira-code,jetbrains-mono,source-serif-4,newsreader,instrument-sans,figtree,bricolage-grotesque,commit-mono}-*'],
                 navigateFallback: '/index.html',
+                // The diagram frame must get its own page and policy header, never the app shell.
+                navigateFallbackDenylist: [/^\/diagrams\//, /^\/drawio\//],
                 cleanupOutdatedCaches: true,
                 maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
                 runtimeCaching: [
+                  {
+                    // Files the app page fetches from the engine folder, such as templates. The sandboxed frame's own loads bypass the worker.
+                    urlPattern: ({ url }) => url.pathname.startsWith('/drawio/') || url.pathname.startsWith('/diagrams/'),
+                    handler: 'StaleWhileRevalidate',
+                    options: { cacheName: 'tessera-diagrams', expiration: { maxEntries: 2000 } },
+                  },
                   {
                     // Hashed file names never change content, so the first fetched copy is kept.
                     urlPattern: ({ url }) => url.pathname.startsWith('/assets/lazy/') || url.pathname.startsWith('/assets/KaTeX_') || /^\/assets\/(inter|fira-code|jetbrains-mono|source-serif-4|newsreader|instrument-sans|figtree|bricolage-grotesque|commit-mono)-/.test(url.pathname),

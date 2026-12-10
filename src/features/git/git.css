@@ -741,6 +741,15 @@
   flex: 1;
 }
 
+.gd-diagram-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .gd-tag {
   padding: 0 var(--space-1-5);
   border-radius: var(--radius-s);

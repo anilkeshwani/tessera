@@ -1,0 +1,56 @@
+<mxfile host="drawio" version="24.0.0">
+  <diagram id="rt-1" name="Services">
+    <mxGraphModel dx="900" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="layer-2" value="Notes" parent="0" />
+        <object label="API &amp;amp; gateway" link="[[Gateway runbook|Runbook]]" owner="Platform" tier="1" id="api">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+            <mxGeometry x="40" y="40" width="140" height="60" as="geometry" />
+          </mxCell>
+        </object>
+        <UserObject label="Queue" tooltip="Holds jobs" id="queue">
+          <mxCell style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;" vertex="1" parent="1">
+            <mxGeometry x="260" y="30" width="80" height="80" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <mxCell id="grp" value="Workers" style="swimlane;whiteSpace=wrap;html=1;startSize=24;" vertex="1" parent="1">
+          <mxGeometry x="400" y="20" width="220" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="w1" value="Worker &lt;b&gt;A&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;" vertex="1" parent="grp">
+          <mxGeometry x="20" y="40" width="80" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="enqueue" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="api" target="queue">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="220" y="70" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e1-label" value="async" style="edgeLabel;html=1;align=center;" vertex="1" connectable="0" parent="e1">
+          <mxGeometry x="-0.2" relative="1" as="geometry">
+            <mxPoint y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;" edge="1" parent="1" source="queue" target="w1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="note" value="Draft" style="shape=note;whiteSpace=wrap;html=1;" vertex="1" parent="layer-2" visible="0">
+          <mxGeometry x="40" y="200" width="100" height="60" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="rt-2" name="Second page">
+    <mxGraphModel grid="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t" value="Only shape" style="text;html=1;" vertex="1" parent="1">
+          <mxGeometry x="10" y="10" width="80" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

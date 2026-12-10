@@ -48,6 +48,8 @@ export function createContext(os: OS, target: Element | null, hooks: ContextHook
     // A database card's side peek floats over the canvas tab; its keys are its own.
     f.canvasFocus = free && leafType === 'canvas' && !el?.closest('.db-peek');
     f.basesFocus = free && leafType === 'base';
+    // The diagram engine runs in a frame and forwards the keys the app claims; the frame element is the target.
+    f.diagramFocus = free && leafType === 'diagram';
     return f;
   };
   return (key) => {

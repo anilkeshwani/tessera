@@ -1,0 +1,74 @@
+.dg-print-fields {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.dg-print-percent {
+  inline-size: calc(3 * var(--space-8));
+}
+
+.dg-print-note,
+.dg-print-error {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-ui-small);
+}
+
+.dg-print-note { color: var(--text-muted); }
+.dg-print-error { color: var(--text-error); }
+.dg-print-actions { flex-wrap: wrap; }
+
+.is-mobile .dg-print-dialog :is(.btn, .select, .text-input, .toggle) {
+  min-block-size: calc(5 * var(--space-2));
+}
+
+@media screen {
+  .dg-print-root {
+    position: fixed;
+    inset-inline-start: -100vw;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+@media print {
+  body:has(> .dg-print-root) > :not(.dg-print-root) { display: none !important; }
+
+  html:has(.dg-print-root),
+  body:has(> .dg-print-root) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: none !important;
+  }
+
+  .dg-print-root { print-color-adjust: exact; }
+
+  .dg-print-sheet {
+    box-sizing: border-box;
+    width: var(--dg-print-width);
+    height: var(--dg-print-height);
+    padding: var(--dg-print-margin);
+    break-after: page;
+  }
+
+  .dg-print-sheet:last-child { break-after: auto; }
+
+  .dg-print-area {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: safe center;
+    width: var(--dg-print-area-width);
+    height: var(--dg-print-area-height);
+    overflow: hidden;
+  }
+
+  .dg-print-area img {
+    display: block;
+    max-width: none;
+    object-fit: contain;
+  }
+}

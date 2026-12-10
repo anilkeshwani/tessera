@@ -1,4 +1,4 @@
-import type { BlockRef, FileCache, FootnoteRef, HeadingRef, LinkRef, Pos, SectionRef, SectionType, TagRef, TaskRef } from './types';
+import type { BlockRef, DiagramLinkLocation, FileCache, FootnoteRef, HeadingRef, LinkRef, Pos, SectionRef, SectionType, TagRef, TaskRef } from './types';
 
 /**
  * A note's FileCache in about a sixth of the memory: every number in one byte array and every string
@@ -11,6 +11,8 @@ export interface PackedCache {
   b: Uint8Array;
   s: string;
   fm?: Record<string, unknown>;
+  diagramLinks?: Record<number, DiagramLinkLocation>;
+  diagramIncomplete?: true;
 }
 
 /** Bump when the layout below changes; persisted packs carry it in their first byte. */
@@ -158,6 +160,8 @@ function decodeLinkGroup(p: PackedCache, g: number): LinkRef[] {
     }
     if (flags & L_FMKEY) ref.frontmatterKey = frontmatterKey;
     if (flags & L_TYPE) ref.type = type;
+    const location = g === G_LINKS ? p.diagramLinks?.[out.length] : undefined;
+    if (location) ref.diagram = location;
     out.push(ref);
   });
   return out;
@@ -253,6 +257,7 @@ export function unpack(p: PackedCache): FileCache {
   const fmPos = packedFrontmatterPos(p);
   if (fmPos) out.frontmatterPos = fmPos;
   if (p.fm !== undefined) out.frontmatter = p.fm;
+  if (p.diagramIncomplete) out.diagramIncomplete = true;
   return out;
 }
 
@@ -292,5 +297,6 @@ export function lazyCache(p: PackedCache): FileCache {
   };
   if (nums(p)[H_FMPOS]) c.frontmatterPos = packedFrontmatterPos(p);
   if (p.fm !== undefined) c.frontmatter = p.fm;
+  if (p.diagramIncomplete) c.diagramIncomplete = true;
   return c;
 }

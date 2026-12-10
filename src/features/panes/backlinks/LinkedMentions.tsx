@@ -180,6 +180,21 @@ export function LinkedMentions(props: {
 
   const RefRow = (p: { b: Backlink; r: LinkRef; last: boolean }) => {
     const { b, r } = p;
+    // A shape in a diagram: the row names the page and shape, and opens the diagram on that shape.
+    if (r.diagram) {
+      const d = r.diagram;
+      return (
+        <div class="bl-ref-row" classList={{ 'is-last': p.last }}>
+          <button
+            type="button"
+            class="bl-ref"
+            onClick={(e) => openFileFor(props.app, b.source, e, { state: { reveal: { cellId: d.cellId, pageId: d.pageId, pageIndex: d.pageIndex, at: Date.now() } } })}
+          >
+            <span class="bl-context"><span class="bl-context-line">{`${d.pageName || `Page ${d.pageIndex + 1}`}: `}<mark class="bl-hit">{d.label || '(unlabeled shape)'}</mark></span></span>
+          </button>
+        </div>
+      );
+    }
     // Canvas links have no text position, so they show the link itself.
     const bare = r.frontmatterKey !== undefined || b.source.toLowerCase().endsWith('.canvas');
     return (

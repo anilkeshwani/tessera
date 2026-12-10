@@ -50,6 +50,7 @@ export const FLAG_DIM = 1;
 export const FLAG_HIGHLIGHT = 2;
 export const FLAG_HIDDEN = 4;
 export const FLAG_PINNED = 8;
+export const FLAG_DIAGRAM = 16;
 
 export interface DrawOptions {
   arrows: boolean;
@@ -82,6 +83,7 @@ export interface DrawOptions {
 
 /** Half side of a square node with the area of a circle of radius 1: sqrt(pi) / 2. */
 export const SQUARE_HALF = 0.8862;
+export const DIAMOND_HALF = Math.sqrt(Math.PI / 2);
 
 /**
  * Draws nodes and links. Topology and colors change rarely; positions change on every layout

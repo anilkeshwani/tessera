@@ -15,3 +15,6 @@ dist-*/
 
 # Design direction screenshots are regenerated from the mockups
 docs/design_directions/*/shots/
+
+# draw.io engine for the diagram editor, fetched by scripts/fetch_drawio.mjs
+vendor/

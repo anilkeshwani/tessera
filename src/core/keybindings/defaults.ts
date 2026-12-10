@@ -12,6 +12,7 @@ const ED = 'editorTextFocus';
 const MD = "activeViewType == 'markdown'";
 const PANEL = 'searchPanelFocus';
 const CV = 'canvasFocus';
+const DG = 'diagramFocus';
 
 const r = (command: string, key: string | { mac?: string; win?: string; linux?: string; key?: string }, when?: string): KeybindingRule => {
   if (typeof key === 'string' && key.startsWith('mod+k ')) when = when ? `(${when}) && !visualEditorTextFocus` : '!visualEditorTextFocus';
@@ -33,7 +34,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('switcher:open', 'mod+o'),
   r('switcher:open', 'mod+p'),
   r('editor:go-to-heading', 'mod+shift+o', MD),
-  r('editor:go-to-line', 'ctrl+g', `${MD} && !${CV}`),
+  r('editor:go-to-line', 'ctrl+g', `${MD} && !${CV} && !${DG}`),
   r('app:go-back', { mac: 'ctrl+-', win: 'alt+left', linux: 'ctrl+alt+-' }),
   r('app:go-forward', { mac: 'ctrl+shift+-', win: 'alt+right', linux: 'ctrl+shift+-' }),
   r('editor:follow-link', 'f12', ED),
@@ -137,11 +138,11 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('global-search:open', 'mod+shift+f'),
   // Cmd+Shift+H, the usual replace-in-files key, is Highlight here (docs/KEYBOARD_SHORTCUTS.md, D6).
   r('global-search:replace', 'mod+alt+shift+f'),
-  r('editor:find', 'mod+f'),
+  r('editor:find', 'mod+f', `!${DG}`),
   r('editor:replace', 'mod+alt+f'),
   r('editor:replace', { win: 'ctrl+h' }),
   // Reading view has no CodeMirror ancestor, so `editorFocus` alone would leave these keys dead there.
-  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || (${MD} && !${CV})`),
+  r('editor:find-next', { mac: 'meta+g', win: 'f3' }, `editorFocus || (${MD} && !${CV} && !${DG})`),
   r('editor:find-previous', { mac: 'meta+shift+g', win: 'shift+f3' }, `editorFocus || ${MD}`),
   r('editor:find-toggle-case', { mac: 'meta+alt+c', win: 'alt+c' }, PANEL),
   r('editor:find-toggle-regex', { mac: 'meta+alt+r', win: 'alt+r' }, PANEL),
@@ -169,6 +170,61 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('canvas:zoom-in', 'shift+=', CV),
   r('canvas:zoom-out', '-', CV),
 
+  // Diagram view keys, active while a diagram (not a label being edited) has focus
+  r('diagrams:new', 'mod+k n'),
+  r('diagrams:undo', 'mod+z', DG),
+  r('diagrams:redo', 'mod+shift+z', DG),
+  r('diagrams:redo', 'mod+y', DG),
+  r('diagrams:select-all', 'mod+a', DG),
+  r('diagrams:duplicate', 'mod+d', DG),
+  r('diagrams:group', 'mod+g', DG),
+  r('diagrams:ungroup', 'mod+shift+u', DG),
+  r('diagrams:delete', 'delete', DG),
+  r('diagrams:delete', 'backspace', DG),
+  r('diagrams:find', 'mod+f', DG),
+  r('diagrams:zoom-in', '=', DG),
+  r('diagrams:zoom-out', '-', DG),
+  r('diagrams:zoom-to-fit', 'shift+1', DG),
+  r('diagrams:zoom-to-selection', 'shift+2', DG),
+  r('diagrams:reset-zoom', 'shift+0', DG),
+  r('diagrams:select-tool', 'v', DG),
+  r('diagrams:hand-tool', 'h', DG),
+  r('diagrams:toggle-library', 'mod+shift+k', DG),
+  r('diagrams:insert-rectangle', 'r', DG),
+  r('diagrams:insert-ellipse', 'o', DG),
+  r('diagrams:insert-text', 't', DG),
+  r('diagrams:insert-note', 'n', DG),
+  r('diagrams:toggle-layers', 'mod+shift+l', DG),
+  r('diagrams:toggle-minimap', 'mod+shift+m', DG),
+  r('diagrams:copy-style', 'mod+alt+c', DG),
+  r('diagrams:paste-style', 'mod+alt+v', DG),
+  // Stock draw.io keys where they are free in Tessera; the others move to a nearby key because
+  // Tessera's own keys (sidebar, global search, backlinks, file explorer) keep working in diagrams.
+  r('diagrams:save-now', 'mod+s', DG),
+  r('diagrams:print', 'mod+alt+p', DG),
+  r('diagrams:edit-style', 'mod+alt+e', DG),
+  r('diagrams:edit-data', 'mod+alt+m', DG),
+  r('diagrams:edit-link', 'alt+shift+l', DG),
+  r('diagrams:edit-geometry', 'mod+alt+shift+m', DG),
+  r('diagrams:bring-forward', 'mod+]', DG),
+  r('diagrams:send-backward', 'mod+[', DG),
+  r('diagrams:bring-to-front', 'mod+alt+shift+]', DG),
+  r('diagrams:send-to-back', 'mod+alt+shift+[', DG),
+  r('diagrams:select-vertices', 'mod+shift+i', DG),
+  r('diagrams:select-edges', 'mod+alt+shift+e', DG),
+  r('diagrams:select-none', 'mod+shift+a', DG),
+  r('diagrams:copy-text-style', 'mod+alt+shift+c', DG),
+  r('diagrams:paste-text-style', 'mod+alt+shift+v', DG),
+  r('diagrams:toggle-bold', 'mod+alt+shift+b', DG),
+  r('diagrams:toggle-italic', 'mod+i', DG),
+  r('diagrams:toggle-underline', 'mod+u', DG),
+  r('diagrams:turn', 'mod+alt+r', DG),
+  r('diagrams:lock-unlock', 'mod+l', DG),
+  r('diagrams:enter-group', 'mod+shift+end', DG),
+  r('diagrams:exit-group', 'mod+shift+home', DG),
+  r('diagrams:home-group', 'mod+home', DG),
+  r('diagrams:present', 'mod+alt+enter', DG),
+
   // Notes workflow
   r('daily-notes:open-today', 'mod+k d'),
   r('templates:insert', 'mod+k t', ED),
@@ -187,7 +243,7 @@ export { BUILTIN_COMMAND_PREFIXES, isBuiltinCommand } from './builtin';
 
 /** Cheat sheet and shortcut editor sections, in display order. */
 export const CATEGORIES = [
-  'General', 'Navigation', 'Tabs and panes', 'Sidebars and panes', 'File explorer', 'Editor', 'Search', 'Graph', 'Canvas', 'Databases',
+  'General', 'Navigation', 'Tabs and panes', 'Sidebars and panes', 'File explorer', 'Editor', 'Search', 'Graph', 'Canvas', 'Diagrams', 'Databases',
   'Notes workflow', 'Window', 'Plugins',
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -208,7 +264,7 @@ const PREFIX: [string, Category][] = [
   ['outgoing-links:', 'Sidebars and panes'], ['tags-view:', 'Sidebars and panes'], ['outline:', 'Sidebars and panes'],
   ['properties:', 'Sidebars and panes'], ['footnotes:', 'Sidebars and panes'], ['file-explorer:', 'File explorer'],
   ['editor:find', 'Search'], ['global-search:', 'Search'], ['search:', 'Search'], ['editor:', 'Editor'], ['graph:', 'Graph'],
-  ['canvas:', 'Canvas'], ['bases:', 'Databases'], ['window:', 'Window'], ['app:', 'File explorer'],
+  ['canvas:', 'Canvas'], ['diagrams:', 'Diagrams'], ['bases:', 'Databases'], ['window:', 'Window'], ['app:', 'File explorer'],
 ];
 const WORKFLOW = ['daily-notes:', 'templates:', 'unique-note:', 'note-composer:', 'bookmarks:', 'file-recovery:', 'slides:', 'audio-recorder:', 'web-viewer:', 'import:', 'export:', 'uri:'];
 

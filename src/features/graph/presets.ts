@@ -60,6 +60,7 @@ const optionSchema: { [K in keyof LocalGraphOptions]-?: (value: unknown) => Loca
   showTags: bool,
   showAttachments: bool,
   showCanvases: bool,
+  showDiagrams: bool,
   existingOnly: bool,
   showOrphans: bool,
   groups: (v) => list(v, MAX_GRAPH_GROUPS).map((raw) => {

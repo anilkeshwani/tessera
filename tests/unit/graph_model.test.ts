@@ -29,6 +29,25 @@ const edges = (m: ReturnType<typeof buildGraph>) => {
 };
 
 describe('buildGraph', () => {
+  it('shows diagram nodes by default and draws one edge per linked note', () => {
+    const files = [
+      { path: 'A.md', ext: 'md', ctime: 1 },
+      { path: 'X.DRAWIO', ext: 'drawio', ctime: 2 },
+      { path: 'Y.dio', ext: 'dio', ctime: 3 },
+      { path: 'Z.drawio.xml', ext: 'xml', ctime: 4 },
+      { path: 'Image.drawio.svg', ext: 'svg', ctime: 5 },
+      { path: 'Board.canvas', ext: 'canvas', ctime: 6 },
+    ];
+    const resolvedLinks = new Map([['X.DRAWIO', new Map([['A.md', 2]])], ['Z.drawio.xml', new Map([['A.md', 1]])]]);
+    const src = { files, resolvedLinks, unresolvedLinks: new Map() };
+    const filter = { ...ALL, showAttachments: false };
+    const model = buildGraph(src, filter);
+    expect(model.ids).toEqual(['A.md', 'X.DRAWIO', 'Y.dio', 'Z.drawio.xml', 'Board.canvas']);
+    expect(Array.from(model.kinds)).toEqual([NodeKind.Note, NodeKind.Diagram, NodeKind.Diagram, NodeKind.Diagram, NodeKind.Note]);
+    expect(edges(model)).toEqual(['X.DRAWIO->A.md', 'Z.drawio.xml->A.md']);
+    expect(buildGraph(src, { ...filter, showDiagrams: false, showAttachments: true }).ids).toEqual(['A.md', 'Board.canvas', 'Image.drawio.svg']);
+  });
+
   it('builds notes, attachments, unresolved and tag nodes with deduplicated links', () => {
     const m = buildGraph(source(), ALL);
     expect(new Set(m.ids)).toEqual(new Set(['A.md', 'B.md', 'sub/C.md', 'Lonely.md', 'private/D.md', 'img/pic.png', '?missing', '#project', '#idea']));

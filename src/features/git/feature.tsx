@@ -13,6 +13,7 @@ import { gitCommands } from './commands';
 import { installGutter } from './gutter/controller';
 import { diffNavFor } from './diff/navigation';
 import { openDiff, DIFF_VIEW, specOf } from './diff/open';
+import { isDiagramDiff } from './diff/diagramDiffCheck';
 import { historyViewDefinition } from './history/view';
 import { openHistory } from './history/open';
 import { gitStatusBarItem } from './statusItem';
@@ -22,6 +23,7 @@ import './git.css';
 const SourceControlPane = lazy(() => import('./pane/SourceControlPane').then((m) => ({ default: m.SourceControlPane })));
 const NoteChangesBadge = lazy(() => import('./header/NoteChangesBadge').then((m) => ({ default: m.NoteChangesBadge })));
 const DiffView = lazy(() => import('./diff/DiffView').then((m) => ({ default: m.DiffView })));
+const DiagramDiffHost = lazy(() => import('./diff/diagramDiffHost').then((m) => ({ default: m.DiagramDiffHost })));
 
 /** Icons only Git uses ship in this chunk instead of the startup registry. */
 function registerIcons(): void {
@@ -152,7 +154,9 @@ export const gitFeature: Feature = {
         title: (s) => specOf(s.state)?.title ?? 'Changes',
         component: (props) => (
           <Suspense fallback={<div class="lazy-placeholder" />}>
-            <DiffView app={app} store={store} leaf={props.leaf} />
+            <Show when={isDiagramDiff(app, specOf(props.leaf.viewState().state)) && specOf(props.leaf.viewState().state)} keyed fallback={<DiffView app={app} store={store} leaf={props.leaf} />}>
+              {(spec) => <DiagramDiffHost app={app} store={store} leaf={props.leaf} spec={spec} />}
+            </Show>
           </Suspense>
         ),
       }),

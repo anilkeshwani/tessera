@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import type { PackedCache } from './packed';
 import { pack } from './packWrite';
-import { parseSource } from './canvasLinks';
+import { parseSource } from './parseSource';
 import type { FileCache } from './types';
 
 export interface ParseRequest {

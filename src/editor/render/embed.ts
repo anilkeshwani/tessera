@@ -1,7 +1,7 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
 import { folderNote } from '@/core/folderNotes';
-import { loadBases, loadCanvas, parseLinktext, parseMarkdown, resolveSubpath } from '@/editor/deps';
+import { loadBases, loadCanvas, loadDiagramEmbed, parseLinktext, parseMarkdown, resolveSubpath } from '@/editor/deps';
 import { openDocs } from '@/editor/doc/openDocs';
 import { embedKind, parseEmbedSize, parseWikilinkInner, wikilinkDisplay } from '@/editor/syntax/patterns';
 import { lucideIcon } from './icons';
@@ -162,6 +162,20 @@ export function renderLinkTarget(app: App, linktext: string, sourcePath: string,
         if (disposed) return;
         unmount = renderCanvasEmbed(app, host, { path: target });
       }
+      return;
+    }
+
+    if (kind === 'other' && (ext === 'drawio' || ext === 'dio')) {
+      container.classList.add('mod-diagram');
+      const host = el(doc, 'div', 'md-embed-diagram');
+      container.replaceChildren(host);
+      const { renderDiagramEmbed } = await loadDiagramEmbed();
+      if (disposed) return;
+      const embed = renderDiagramEmbed(app, host, { path: target, page: subpath.replace(/^#/, '').trim() || undefined, eager: opts.static });
+      unmount = embed.dispose;
+      if (!opts.static) openOnClick(app, host, linktext, sourcePath);
+      // One-shot renders (export, rich copy, slides) render off screen and wait for the image.
+      else await embed.ready;
       return;
     }
 

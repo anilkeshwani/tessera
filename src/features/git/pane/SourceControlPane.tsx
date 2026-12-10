@@ -11,6 +11,7 @@ import * as act from '../actions';
 import { badgeOf, groupChanges, primaryAction, type GroupId } from '../commitState';
 import { diffTitle } from '../diff/labels';
 import { openDiff } from '../diff/open';
+import { previousStatusPath } from '../entryModel';
 import { openHistory } from '../history/open';
 import { noGitText, type GitStoreImpl } from '../store';
 import { paneRows, type PaneRow } from './tree';
@@ -123,8 +124,9 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
   };
 
   const openChanges = (g: GroupId, f: GitFileChange, target?: 'tab') => {
-    if (g === 'staged') openDiff(app, { request: { kind: 'staged', paths: [f.path] }, title: diffTitle.staged(f.path), actions: true }, { target });
-    else openDiff(app, { request: { kind: 'worktree', paths: [f.path] }, title: diffTitle.worktree(f.path), actions: g === 'changes' }, { target });
+    const kind = g === 'staged' ? 'staged' : 'worktree';
+    const title = kind === 'staged' ? diffTitle.staged(f.path) : diffTitle.worktree(f.path);
+    openDiff(app, { request: { kind, paths: [f.path] }, oldPath: previousStatusPath(f, kind), title, actions: g === 'staged' || g === 'changes' }, { target });
   };
   const openNote = (f: GitFileChange) => {
     const p = store.toVaultPath(f.path);

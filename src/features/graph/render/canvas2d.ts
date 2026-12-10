@@ -1,4 +1,4 @@
-import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
+import { DIAMOND_HALF, FLAG_DIAGRAM, FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type DrawOptions, type GraphRenderer, type Rgba } from './types';
 
 const css = (c: Rgba, alphaScale = 1) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] * alphaScale})`;
 
@@ -165,6 +165,13 @@ export class Canvas2DRenderer implements GraphRenderer {
       if (cr > 0) ctx.roundRect(x - h, y - h, h * 2, h * 2, Math.min(cr, h * 0.6));
       else ctx.rect(x - h, y - h, h * 2, h * 2);
     };
+    const diamond = (x: number, y: number, h: number) => {
+      ctx.moveTo(x + h, y);
+      ctx.lineTo(x, y + h);
+      ctx.lineTo(x - h, y);
+      ctx.lineTo(x, y - h);
+      ctx.closePath();
+    };
     const dimmed = (i: number) => hover >= 0 && i !== hover && !(flags[i] & FLAG_HIGHLIGHT);
     for (const pass of [true, false]) {
       if (pass && hover < 0) continue;
@@ -179,8 +186,11 @@ export class Canvas2DRenderer implements GraphRenderer {
           const x = pos[i * 2] * z + ox;
           const y = pos[i * 2 + 1] * z + oy;
           const r = screenRadius(radii[i], z, lin);
-          if (x + r < 0 || x - r > W || y + r < 0 || y - r > H) continue;
-          if (square) {
+          const extent = f & FLAG_DIAGRAM ? r * DIAMOND_HALF : r;
+          if (x + extent < 0 || x - extent > W || y + extent < 0 || y - extent > H) continue;
+          if (f & FLAG_DIAGRAM) {
+            diamond(x, y, extent);
+          } else if (square) {
             box(x, y, r * SQUARE_HALF);
           } else {
             ctx.moveTo(x + r, y);
@@ -210,7 +220,8 @@ export class Canvas2DRenderer implements GraphRenderer {
         const y = pos[i * 2 + 1] * z + oy;
         const r = screenRadius(radii[i], z, lin) * (hollow ? 1.2 : 1);
         ctx.beginPath();
-        box(x, y, r * SQUARE_HALF);
+        if (flags[i] & FLAG_DIAGRAM) diamond(x, y, r * DIAMOND_HALF);
+        else box(x, y, r * SQUARE_HALF);
         ctx.fillStyle = css(t.accent);
         ctx.fill();
       }
@@ -222,7 +233,8 @@ export class Canvas2DRenderer implements GraphRenderer {
       const y = pos[i * 2 + 1] * z + oy;
       const r = screenRadius(radii[i], z, lin);
       ctx.beginPath();
-      if (square) {
+      if (flags[i] & FLAG_DIAGRAM) diamond(x, y, (r + 1.25 + width / 2) * DIAMOND_HALF);
+      else if (square) {
         const h = r * SQUARE_HALF + 1.25 + width / 2;
         ctx.rect(x - h, y - h, h * 2, h * 2);
       } else ctx.arc(x, y, r + 1.25 + width / 2, 0, Math.PI * 2);

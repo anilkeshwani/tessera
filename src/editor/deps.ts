@@ -11,4 +11,5 @@ export { updateFrontmatter } from '@/core/frontmatter';
 // bundle while `src/features/index.ts` imports the same modules statically for FEATURES.
 export const loadBases = () => import('@/features/bases');
 export const loadCanvas = () => import('@/features/canvas');
+export const loadDiagramEmbed = () => import('@/features/diagrams/embed');
 export const loadPanes = () => import('@/features/panes');

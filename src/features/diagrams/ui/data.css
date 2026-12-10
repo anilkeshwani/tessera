@@ -1,0 +1,88 @@
+.dg-data-dialog .dg-data-body {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow: auto;
+}
+.dg-data-body .dialog-actions { flex-wrap: wrap; margin-top: var(--space-2); }
+.dg-data-id, .dg-data-chips, .dg-data-chip, .dg-data-point-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dg-data-id code, .dg-data-label, .dg-data-chip, .dg-data-action-list { overflow-wrap: anywhere; }
+.dg-data-id code { user-select: text; }
+.dg-data-label { color: var(--text-muted); white-space: pre-wrap; }
+.dg-data-field { display: grid; gap: var(--space-1); min-width: 0; }
+.dg-data-body .text-input, .dg-tags .text-input { width: 100%; min-width: 0; }
+.dg-data-body textarea.text-input {
+  height: auto;
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  resize: vertical;
+}
+.dg-data-table { width: 100%; border-spacing: var(--space-1); table-layout: fixed; }
+.dg-data-table th { text-align: left; font-weight: var(--font-weight-strong); }
+.dg-data-table :is(th, td) { vertical-align: top; }
+.dg-data-table thead td { width: var(--hit-target); }
+.dg-data-table .icon-btn { vertical-align: top; }
+.dg-data-error { color: var(--text-error); font-size: var(--font-size-ui-small); }
+.dg-data-body .dg-data-setting { padding-inline: 0; }
+.dg-data-chips { flex-wrap: wrap; }
+.dg-data-chips:empty { display: none; }
+.dg-data-chip {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline-start: var(--space-2);
+  background: var(--bg-secondary);
+  border-radius: var(--radius-pill);
+}
+.dg-data-segments { flex-wrap: wrap; width: fit-content; }
+.dg-data-segments .dg-seg-btn { padding-inline: var(--space-2); }
+.dg-data-segments .dg-seg-btn.is-on { color: var(--text-accent); box-shadow: inset 0 -2px 0 var(--text-accent), inset 0 0 0 var(--border-width) var(--border-strong, var(--border)), var(--shadow-s); }
+.dg-data-targets, .dg-data-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-row);
+}
+.dg-data-targets { display: grid; gap: var(--space-1); }
+.dg-data-targets label { display: flex; align-items: center; gap: var(--space-1); overflow-wrap: anywhere; }
+.dg-data-action-list { margin: 0; padding-inline-start: var(--space-5); }
+.dg-data-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.dg-data-field small { color: var(--text-muted); font-size: var(--font-size-ui-xs); }
+.dg-data-waypoints th { width: var(--space-6); }
+.dg-data-waypoints td:last-child { width: calc(3 * (var(--hit-target) + var(--space-1))); }
+.dg-data-point-actions { flex-wrap: wrap; }
+.dg-tags { right: var(--dg-gap); bottom: auto; max-height: 60%; }
+.dg-root:has(.dg-inspector) .dg-tags { right: calc(var(--dg-gap) * 2 + var(--dg-panel-w)); }
+.dg-root:has(.dg-layers) .dg-tags { top: auto; bottom: var(--dg-gap); max-height: 45%; }
+.dg-tags-body { padding-bottom: var(--space-2); }
+.dg-tags-body .text-input { margin-bottom: var(--space-1); }
+.dg-tags-edit {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--border-width) solid var(--border);
+}
+@container (max-width: 640px) {
+  .dg-root:has(.dg-inspector) .dg-tags { right: var(--dg-gap); }
+}
+.dg-tags { max-width: calc(100% - 2 * var(--dg-gap)); }
+.is-mobile :is(.dg-data-body, .dg-tags) :is(.icon-btn, .dg-icon-btn, .dg-seg-btn, .btn, .text-input, .select) {
+  min-height: var(--space-10);
+}
+.is-mobile :is(.dg-data-body, .dg-tags) :is(.icon-btn, .dg-icon-btn) { min-width: var(--space-10); }
+.is-mobile .dg-data-setting .toggle::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(var(--toggle-width), var(--space-10));
+  height: max(var(--toggle-height), var(--space-10));
+  transform: translate(-50%, -50%);
+}
+.is-mobile .dg-data-table thead td, .is-mobile .dg-data-waypoints td:last-child { width: var(--space-10); }
+.is-mobile .dg-data-targets label { min-height: var(--space-10); }

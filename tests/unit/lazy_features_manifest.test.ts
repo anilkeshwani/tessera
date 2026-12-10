@@ -92,6 +92,7 @@ const REAL: Record<string, () => Promise<Feature>> = {
   bases: async () => (await import('@/features/bases')).basesLazyImpl,
   canvas: async () => (await import('@/features/canvas')).canvasFeature,
   graph: async () => (await import('@/features/graph/feature')).graphFeature,
+  diagrams: async () => (await import('@/features/diagrams')).diagramsFeature,
   sync: async () => (await import('@/features/sync')).syncFeature,
   'daily-notes': async () => (await import('@/features/workflow/daily')).dailyNotesFeature,
   templates: async () => (await import('@/features/workflow/templates')).templatesFeature,

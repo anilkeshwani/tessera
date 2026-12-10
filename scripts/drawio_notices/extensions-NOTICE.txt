@@ -1,0 +1,22 @@
+Third-party code in extensions.min.js (draw.io 32.8.3)
+
+extensions.min.js is copied unchanged from the draw.io release archive:
+https://github.com/jgraph/drawio/archive/refs/tags/v32.8.3.tar.gz
+(SHA-256 9bfe5ea59b3a23a84c96736a39bc17fe2291658e86c92033efca7cc61623c5f4)
+draw.io's build file etc/build/github-build.xml in that archive concatenates it.
+
+libavoid (Adaptagrams), LGPL-2.1
+  Compiled to JavaScript and concatenated into extensions.min.js.
+  License text and build notes: libavoid-js/LICENSE and libavoid-js/README.md in this folder.
+  Source of the library: https://github.com/mjwybrow/adaptagrams (folder cola/libavoid).
+  The archive above holds the prebuilt libavoid.min.js and libavoid-routing.js that
+  extensions.min.js concatenates (src/main/webapp/js/libavoid-js/), but not the C++ binding.
+  To use a modified libavoid, build it to JavaScript, concatenate extensions.min.js again in
+  the order etc/build/github-build.xml gives and replace this file; the app loads it by name.
+
+Eclipse Layout Kernel (@drawio/elk 0.1.0+commit.7e2c2cf), EPL-2.0
+  License text: elk/LICENSE.md in this folder.
+  Source: https://github.com/eclipse/elk
+
+The rest of extensions.min.js is under the archive's Apache-2.0 license (LICENSE.txt in the
+version folder), except JSZip (MIT or GPLv3, notice kept in the file).

@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { buildVault, FACTS } from '../../scripts/generate_remote_test_vault.mjs';
 
 /** Files the generator writes, `.tessera/settings.json` included. Update it with the generator. */
-const EXPECTED_FILE_COUNT = 150;
+const EXPECTED_FILE_COUNT = 156;
 
 const scratch: string[] = [];
 afterAll(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));

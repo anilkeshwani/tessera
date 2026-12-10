@@ -1,0 +1,47 @@
+{
+  "name": "drawio",
+  "version": "32.8.3",
+  "url": "https://github.com/jgraph/drawio/archive/refs/tags/v32.8.3.tar.gz",
+  "sha256": "9bfe5ea59b3a23a84c96736a39bc17fe2291658e86c92033efca7cc61623c5f4",
+  "root": "drawio-32.8.3",
+  "include": [
+    "LICENSE",
+    "README.md",
+    "VERSION",
+    "src/main/webapp/js/app.min.js",
+    "src/main/webapp/js/stencils.min.js",
+    "src/main/webapp/js/shapes-14-6-5.min.js",
+    "src/main/webapp/styles/grapheditor.css",
+    "src/main/webapp/styles/fonts",
+    "src/main/webapp/mxgraph/css",
+    "src/main/webapp/mxgraph/images",
+    "src/main/webapp/img",
+    "src/main/webapp/resources/dia.txt",
+    "src/main/webapp/math4/es5",
+    "src/main/webapp/stencils/LICENSE",
+    "src/main/webapp/shapes/LICENSE"
+  ],
+  "extensions": true,
+  "extensionFiles": [
+    "src/main/webapp/js/extensions.min.js",
+    "src/main/webapp/js/gliffy/drawio-gliffy.min.js",
+    "src/main/webapp/js/libavoid-js/LICENSE",
+    "src/main/webapp/js/libavoid-js/README.md"
+  ],
+  "templates": true,
+  "templateFolders": [
+    "basic",
+    "business",
+    "charts",
+    "engineering",
+    "flowcharts",
+    "layout",
+    "maps",
+    "other",
+    "software",
+    "tables",
+    "uml",
+    "venn",
+    "wireframes"
+  ]
+}

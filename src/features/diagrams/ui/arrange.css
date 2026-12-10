@@ -1,0 +1,80 @@
+.modal.dg-insert-mermaid-dialog { max-width: 480px; }
+.modal.dg-arrange-dialog { max-width: 680px; }
+.dg-insert-mermaid-dialog .dialog-body,
+.dg-arrange-dialog .dialog-body { overflow: auto; }
+
+.dg-insert-mermaid-text {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-secondary);
+  color: var(--text-normal);
+  font: var(--font-size-ui-small) / 1.5 var(--font-mono);
+}
+
+.dg-insert-mermaid-text::placeholder { color: var(--text-muted); opacity: 1; }
+
+.dg-insert-mermaid-text:focus-visible,
+.dg-arrange-choice:focus-visible { outline: var(--focus-ring); }
+
+.dg-arrange-body {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) 3fr;
+  gap: var(--space-3);
+}
+
+.dg-arrange-choices {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.dg-arrange-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-height);
+  padding-inline: var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+}
+
+.dg-arrange-choice:hover { background: var(--row-hover); }
+.dg-arrange-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dg-arrange-preview {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 160px;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+}
+
+.dg-arrange-preview img {
+  width: 100%;
+  height: 100%;
+  max-height: 360px;
+  object-fit: contain;
+}
+
+.is-mobile .dg-arrange-choice { min-height: var(--hit-target-l); }
+
+@media (max-width: 560px) {
+  .dg-arrange-body { grid-template-columns: 1fr; }
+  .dg-arrange-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dg-arrange-preview img { max-height: 200px; }
+}

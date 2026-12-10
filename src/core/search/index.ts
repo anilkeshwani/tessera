@@ -1,5 +1,6 @@
 import { subscribeIndexedText } from '../metadata';
 import type { MetadataCache } from '../metadata/types';
+import { isDiagramPath } from '../metadata/sourceFormat';
 import { isMarkdown } from '../path';
 import type { SettingsStore } from '../settings';
 import type { Vault, VaultEntry } from '../vault';
@@ -14,7 +15,7 @@ export { parseQuery, validateQuery, type QueryNode } from './query';
 const BATCH = 500;
 
 function hasText(path: string): boolean {
-  return isMarkdown(path) || path.toLowerCase().endsWith('.canvas');
+  return isMarkdown(path) || path.toLowerCase().endsWith('.canvas') || isDiagramPath(path);
 }
 
 interface Backend {

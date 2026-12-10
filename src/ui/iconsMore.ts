@@ -8,21 +8,21 @@ import {
   Activity, Archive, ArrowDown, ArrowDownAZ, ArrowDownToLine, ArrowDownUp, ArrowLeftToLine, ArrowRightToLine, ArrowUp,
   ArrowUpZA, Ban, BetweenHorizontalEnd, BetweenHorizontalStart, Binary, Book, BookOpen, Box, Braces, Brain,
   CaseSensitive, Check, CheckSquare, ChevronLeft, ChevronUp, Circle, CircleHelp, Clipboard, ClipboardCopy,
-  ClipboardPaste, Clock, Columns2, Copy, Cpu, Download, Expand, ExternalLink, Eye, EyeOff, FileJson, FilePlus, Filter,
+  ClipboardPaste, Clock, Columns2, Copy, Cpu, Download, Expand, ExternalLink, Eye, EyeOff, FileJson, FilePlus, FileUp, Filter,
   Flag, FoldVertical, FolderClosed, FolderInput, FolderTree, Funnel, GitFork, Grid2x2, GripVertical, Heading1,
   Heading2, Heading3, Highlighter, Import, Kanban, Languages, Layers, LayoutGrid, LayoutTemplate, ListOrdered,
   ListPlus, ListTodo, Lock, LogOut, Map as MapIcon, Maximize, Maximize2, MessageSquare, MessageSquareQuote, Minimize2,
   Minus, Monitor, Moon, MoveRight, Music, Network, Palette, PanelBottom, Pencil, PencilLine, Pilcrow, PinOff, Play,
-  Presentation, Printer, Puzzle, Quote, Regex, Repeat, Replace, RotateCcw, RotateCw, Rows2, Save, Scissors, Send,
+  Presentation, Printer, Puzzle, Quote, Regex, Repeat, Replace, RotateCcw, RotateCw, Route, Rows2, Save, Scissors, Send,
   Shapes, Share, Share2, Shuffle, Sigma, Smartphone, SortAsc, SortDesc, SplitSquareHorizontal, SplitSquareVertical,
   SquareCheck, SquareCode, Star, Strikethrough, Sun, SunMoon, Superscript, Table, Tag, Terminal, TextCursor,
   TextCursorInput, TextSelect, Timer, ToggleLeft, Trash, Trash2, TriangleAlert, Underline, UnfoldVertical, Unlink,
-  Upload, Vault, Wand2, WholeWord, Workflow, Wrench
+  Upload, Vault, Wand2, WholeWord, Wrench
 } from 'lucide';
 
 
 export const MORE_ICONS: Record<string, IconNode> = {
-  'triangle-alert': TriangleAlert, ban: Ban, 'file-json': FileJson, 'case-sensitive': CaseSensitive, regex: Regex,
+  'triangle-alert': TriangleAlert, ban: Ban, 'file-json': FileJson, 'file-up': FileUp, 'case-sensitive': CaseSensitive, regex: Regex,
   'whole-word': WholeWord, 'text-cursor': TextCursor, 'text-select': TextSelect, 'between-horizontal-end':
   BetweenHorizontalEnd, 'between-horizontal-start': BetweenHorizontalStart, 'arrow-down-to-line': ArrowDownToLine,
   'arrow-right-to-line': ArrowRightToLine, 'arrow-left-to-line': ArrowLeftToLine, 'clipboard-paste': ClipboardPaste,
@@ -43,11 +43,11 @@ export const MORE_ICONS: Record<string, IconNode> = {
   MoveRight, music: Music, network: Network, palette: Palette, 'panel-bottom': PanelBottom, pencil: Pencil,
   'pencil-line': PencilLine, pilcrow: Pilcrow, 'pin-off': PinOff, play: Play, presentation: Presentation, printer:
   Printer, puzzle: Puzzle, quote: Quote, repeat: Repeat, replace: Replace, 'rotate-ccw': RotateCcw, 'rotate-cw':
-  RotateCw, 'rows-2': Rows2, save: Save, scissors: Scissors, send: Send, share: Share, 'share-2': Share2, shapes:
+  RotateCw, 'rows-2': Rows2, route: Route, save: Save, scissors: Scissors, send: Send, share: Share, 'share-2': Share2, shapes:
   Shapes, shuffle: Shuffle, smartphone: Smartphone, 'sort-asc': SortAsc, 'sort-desc': SortDesc,
   'split-square-horizontal': SplitSquareHorizontal, 'split-square-vertical': SplitSquareVertical, star: Star,
   strikethrough: Strikethrough, sun: Sun, 'sun-moon': SunMoon, table: Table, tag: Tag, terminal: Terminal,
   'text-cursor-input': TextCursorInput, timer: Timer, 'toggle-left': ToggleLeft, trash: Trash, 'trash-2': Trash2,
-  underline: Underline, unlink: Unlink, upload: Upload, vault: Vault, 'wand-2': Wand2, workflow: Workflow, wrench:
+  underline: Underline, unlink: Unlink, upload: Upload, vault: Vault, 'wand-2': Wand2, wrench:
   Wrench,
 };

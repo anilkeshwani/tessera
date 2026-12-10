@@ -16,6 +16,11 @@ export function noteDiffKind(change: GitFileChange): 'worktree' | 'staged' {
   return change.untracked || change.conflicted || change.worktree !== '.' || change.index === '.' ? 'worktree' : 'staged';
 }
 
+export function previousStatusPath(change: GitFileChange, kind: 'worktree' | 'staged'): string | undefined {
+  const status = kind === 'staged' ? change.index : change.worktree;
+  return status === 'R' || status === 'C' ? change.origPath : undefined;
+}
+
 /** A file can have history unless it is new to the repository. */
 export function hasHistory(status: GitStatus | null, repoPath: string): boolean {
   if (!status?.head) return false;

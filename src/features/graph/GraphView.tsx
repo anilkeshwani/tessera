@@ -1,6 +1,7 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { App } from '@/core/app';
+import { isDiagramPath } from '@/core/metadata/sourceFormat';
 import { watchLayout } from '@/core/skin/layout';
 import type { Leaf, MenuItem, ViewProps } from '@/ui/api';
 import { Icon } from '@/ui/Icon';
@@ -205,13 +206,13 @@ export function GraphSurface(props: GraphSurfaceProps) {
     setSearchError(error);
     const match = q && !error ? await runner.matcher(q) : null;
     if (token !== buildToken) return;
-    const filter = { showTags: o.showTags, showAttachments: o.showAttachments, showCanvases: o.showCanvases !== false, existingOnly: o.existingOnly, showOrphans: local ? true : o.showOrphans, excluded: app.settings.store.files.excluded, match };
+    const filter = { showTags: o.showTags, showAttachments: o.showAttachments, showCanvases: o.showCanvases !== false, showDiagrams: o.showDiagrams !== false, existingOnly: o.existingOnly, showOrphans: local ? true : o.showOrphans, excluded: app.settings.store.files.excluded, match };
     let next: GraphModel;
     if (local) {
-      const key = JSON.stringify([filter.showTags, filter.showAttachments, filter.showCanvases, filter.existingOnly, q, filter.excluded]);
+      const key = JSON.stringify([filter.showTags, filter.showAttachments, filter.showCanvases, filter.showDiagrams, filter.existingOnly, q, filter.excluded]);
       if (!full || full.key !== key) full = { key, model: buildGraph(sourceFromApp(app), filter) };
       const center = graphCenter();
-      next = (center && localGraph(full.model, center, { depth: o.depth, incoming: o.incoming, outgoing: o.outgoing, neighborLinks: o.neighborLinks })) || emptyModel(center, app);
+      next = (center && localGraph(full.model, center, { depth: o.depth, incoming: o.incoming, outgoing: o.outgoing, neighborLinks: o.neighborLinks })) || emptyModel(center, app, filter.showDiagrams);
     } else {
       next = buildGraph(sourceFromApp(app), filter);
     }
@@ -225,7 +226,7 @@ export function GraphSurface(props: GraphSurfaceProps) {
   // Data-affecting options rebuild the model; display and force options do not.
   createEffect(
     on(
-      () => [opts.search, opts.showTags, opts.showAttachments, opts.showCanvases, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), graphCenter(), initialized()],
+      () => [opts.search, opts.showTags, opts.showAttachments, opts.showCanvases, opts.showDiagrams, opts.existingOnly, opts.showOrphans, opts.depth, opts.incoming, opts.outgoing, opts.neighborLinks, JSON.stringify(opts.groups), graphCenter(), initialized()],
       () => { if (initialized()) scheduleRebuild(ready() ? 30 : 0); },
     ),
   );
@@ -420,13 +421,14 @@ export function GraphSurface(props: GraphSurfaceProps) {
 }
 
 /** A one-node model for a local graph whose center has no links. */
-function emptyModel(center: string | null, app: App): GraphModel {
-  if (!center || !app.vault.get(center)) {
+function emptyModel(center: string | null, app: App, showDiagrams: boolean): GraphModel {
+  const diagram = center && isDiagramPath(center);
+  if (!center || !app.vault.get(center) || (diagram && !showDiagrams)) {
     return { ids: [], labels: [], kinds: new Uint8Array(0), ctimes: new Float64Array(0), links: new Uint32Array(0), linkCount: 0, degree: new Uint32Array(0), index: new Map() };
   }
   const label = app.titles?.get()?.displayTitle(center) ?? center.replace(/^.*\//, '').replace(/\.(md|markdown)$/i, '');
   return {
-    ids: [center], labels: [label], kinds: new Uint8Array([NodeKind.Note]), ctimes: new Float64Array([0]),
+    ids: [center], labels: [label], kinds: new Uint8Array([diagram ? NodeKind.Diagram : NodeKind.Note]), ctimes: new Float64Array([0]),
     links: new Uint32Array(0), linkCount: 0, degree: new Uint32Array(1), index: new Map([[center, 0]]),
   };
 }
