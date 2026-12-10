@@ -408,6 +408,20 @@ export class PdfReader {
     });
   }
 
+  /** The page that fills most of the viewport; the earlier page wins a tie. */
+  private mostVisible(top: number, h: number): number {
+    let best = this.pageAt(top);
+    let bestShown = -Infinity;
+    for (let i = best, last = this.pageAt(top + h); i <= last; i++) {
+      const shown = Math.min(top + h, this.tops[i] + this.info[i].h * this.zoom) - Math.max(top, this.tops[i]);
+      if (shown > bestShown) {
+        best = i;
+        bestShown = shown;
+      }
+    }
+    return best;
+  }
+
   /** Pages within one screen above and below the viewport. */
   private window(): { first: number; last: number; keepFirst: number; keepLast: number } {
     if (this.mode === 'single') return { first: this.current, last: this.current, keepFirst: this.current, keepLast: this.current };
@@ -422,7 +436,7 @@ export class PdfReader {
     if (this.destroyed || !this.tops.length) return;
     const top = this.scroller.scrollTop;
     const h = this.scroller.clientHeight || 800;
-    const cur = this.mode === 'single' ? this.current : this.pageAt(top + h * 0.35);
+    const cur = this.mode === 'single' ? this.current : this.mostVisible(top, h);
     if (cur !== this.current) {
       this.current = cur;
       this.hooks.onPageChange(cur);
