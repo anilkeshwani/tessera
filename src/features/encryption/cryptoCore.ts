@@ -49,8 +49,8 @@ export interface CryptoApi {
   rewrap(lockId: string, password: string, logN?: number, current?: string): Promise<string>;
   /**
    * New lock and recovery keys; the old lock keys become retired. Returns what to write; the new
-   * keys take effect only on `commitRotation`, after the caller wrote the key file. Needs `current`,
-   * or else a password or recovery key entered for this lock in the last minute (used once).
+   * keys take effect only on `commitRotation`, after the caller wrote the key file. `current` (the
+   * current password or the recovery key) is required.
    */
   rotate(lockId: string, password: string, logN?: number, current?: string): Promise<{ keyFile: string; recoveryWrap: string; recoveryKey: string; info: UnlockInfo }>;
   commitRotation(lockId: string): Promise<void>;
@@ -89,13 +89,9 @@ export function createCryptoCore(): CryptoApi {
   const full = (key: LockKey, h: HeaderInput): FileHeader => ({ v: 1, lock: key.uid, ...h });
   // The key file each lock was last opened or written with, to check a password against it.
   const wrapped = new Map<string, string>();
-  // When a lock last received a password or recovery key; one later key change may rely on it.
-  const fresh = new Map<string, number>();
-  const FRESH_MS = 60_000;
   const opened = (lockId: string, key: LockKey, keyFile?: string) => {
     keys.set(lockId, key);
     if (keyFile) wrapped.set(lockId, keyFile);
-    fresh.set(lockId, Date.now());
   };
   const proves = async (lockId: string, key: LockKey, current: string): Promise<boolean> => {
     if (/^AGE-SECRET-KEY-/i.test(current.replace(/\s+/g, ''))) {
@@ -112,12 +108,7 @@ export function createCryptoCore(): CryptoApi {
   };
   const authorize = async (lockId: string, current: string | undefined) => {
     const key = need(lockId);
-    if (current === undefined) {
-      const at = fresh.get(lockId);
-      fresh.delete(lockId);
-      if (at !== undefined && Date.now() - at < FRESH_MS) return key;
-      throw new EncryptionError('wrong-key', 'Enter the current password first.');
-    }
+    if (current === undefined) throw new EncryptionError('wrong-key', 'Enter the current password first.');
     if (!(await proves(lockId, key, current))) throw new EncryptionError('wrong-key', 'The current password is wrong.');
     return key;
   };
@@ -138,7 +129,6 @@ export function createCryptoCore(): CryptoApi {
       return infoOf(key);
     },
     async rewrap(lockId, password, logN, current) {
-      if (current === undefined) throw new EncryptionError('wrong-key', 'Enter the current password first.');
       const key = await authorize(lockId, current);
       const file = await wrapKey(key, password, logN);
       wrapped.set(lockId, file);
@@ -193,7 +183,7 @@ export function createCryptoCore(): CryptoApi {
       if (!k) return;
       keys.delete(oldId);
       keys.set(newId, k);
-      for (const m of [wrapped, fresh, pending] as Map<string, unknown>[]) {
+      for (const m of [wrapped, pending] as Map<string, unknown>[]) {
         if (!m.has(oldId)) continue;
         m.set(newId, m.get(oldId));
         m.delete(oldId);
@@ -203,13 +193,11 @@ export function createCryptoCore(): CryptoApi {
       keys.delete(lockId);
       pending.delete(lockId);
       wrapped.delete(lockId);
-      fresh.delete(lockId);
     },
     async lockAll() {
       keys.clear();
       pending.clear();
       wrapped.clear();
-      fresh.clear();
     },
     async unlocked() {
       return [...keys.keys()];

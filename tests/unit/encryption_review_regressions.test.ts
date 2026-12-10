@@ -67,7 +67,7 @@ describe('encryption review findings', { timeout: 60_000 }, () => {
     let rewritten = 0;
     vault.on('modify', () => rewritten++);
     let settled = false;
-    void svc.changePasswordAndReencrypt(lock.id, 'pw2').then(() => (settled = true), () => (settled = true));
+    void svc.changePasswordAndReencrypt(lock.id, 'pw2', { current: 'pw' }).then(() => (settled = true), () => (settled = true));
     for (let i = 0; i < 200 && rewritten < 1; i++) await new Promise((r) => setTimeout(r, 25));
     expect(rewritten).toBeGreaterThan(0);
     // Either the recovery key is already in the user's hands, or the old one still opens the file.

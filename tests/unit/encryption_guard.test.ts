@@ -230,8 +230,9 @@ describe('lock replacement, credentials and key files', { timeout: 60_000 }, () 
     await expect(svc.crypto.authorize(lock.id, 'wrong')).rejects.toMatchObject({ kind: 'wrong-key' });
     await svc.crypto.authorize(lock.id, 'pw');
     await svc.crypto.authorize(lock.id, recoveryKey.toLowerCase().replace(/(.{8})/g, '$1 '));
-    // A fresh unlock lets one key change through; the next needs the password again.
-    await svc.crypto.rotate(lock.id, 'pw2', FAST);
+    // A fresh unlock is no credential: every key change needs the password or the recovery key.
+    await expect(svc.crypto.rotate(lock.id, 'pw2', FAST)).rejects.toMatchObject({ kind: 'wrong-key' });
+    await svc.crypto.rotate(lock.id, 'pw2', FAST, 'pw');
     await svc.crypto.cancelRotation(lock.id);
     await expect(svc.crypto.rotate(lock.id, 'pw3', FAST)).rejects.toMatchObject({ kind: 'wrong-key' });
   });
