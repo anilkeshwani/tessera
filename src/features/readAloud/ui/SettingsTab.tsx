@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createResource, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import type { App } from '@/core/app';
 import type { NativeReadAloudFiles, NativeVoiceLabStatus } from '@/platform/tesseraNative';
 import { Button, Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives';
@@ -267,7 +267,8 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       <div class="ra-engines" role="radiogroup" aria-label="Speech engine">
         <For each={steady()}>{(info) => <EngineRow app={app} info={info} budget={budgetOf(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />}</For>
         <Show when={experimental().length}>
-          <details class="ra-experimental">
+          {/* Collapsed unless the chosen engine is inside, so the choice stays visible. */}
+          <details class="ra-experimental" open={untrack(() => experimental().some((i) => i.id === s().engine))}>
             <summary>
               Experimental, may stutter ({experimental().length})
               <Show when={experimental().some((i) => i.id === s().engine)}> · selected</Show>

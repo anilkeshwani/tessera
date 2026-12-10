@@ -224,15 +224,82 @@ The lab puts the noise floor of this Whisper measure at 1 to 2 points, and no mo
 
 Multi-sentence modes keep the first sentence alone. Breeze, Voxtral and Qwen3 stream, and their first block came 0.24 to 0.67 s after the request whatever the chunk length; Kokoro and Ming return a chunk whole, and their first audio grew with length (Kokoro's median 0.18 s under 80 characters, 0.99 s over 200).
 
-### The folder
+### The folders
 
-`electron/readAloud/voiceLab.ts` checks the chosen folder before offering any engine:
+Settings > Read aloud > Voice lab trial keeps a list of lab folders: "Choose folder" adds the first, "Add folder" adds more (at most 8), and "Forget folder" removes one. The list is stored in the app's data folder (`read-aloud/voice-lab.json` under Electron's `userData`, `{ "folders": [...] }`; the one-folder `{ "folder": ... }` of earlier versions still reads), never in the vault. Each folder is checked on its own, and each engine runs from the first folder that has it in working order. Removing a folder stops a lab engine that is running and drops that folder's engines from the list.
+
+A folder without `engines.json` must have the built-in lab layout, which `electron/readAloud/voiceLab.ts` checks before offering any engine:
 
 - `helper/tts_helper.py` exists (the lab's own helper, as a sign that this is the lab folder);
 - `env/notorch` (and `env/mlx` for Kokoro, which needs spaCy and misaki that only that environment has) has `bin/python` and a `pyvenv.cfg` whose `home` names the base interpreter;
 - each engine's folder under `models/` exists and every file in `models/<folder>.manifest.json` is present with its recorded size (sizes only; hashing 12 GB on every check would take minutes).
 
-An engine is listed when its folder passes. The chosen path is stored in the app's data folder (`read-aloud/voice-lab.json` under Electron's `userData`), never in the vault. Problems show in settings in plain words, such as "Model folder missing: models/phonon-31m-en".
+An engine is listed when its folder passes. Problems show in settings under their folder in plain words, such as "Model folder missing: models/phonon-31m-en".
+
+### Lab manifests
+
+A folder with `engines.json` at its top describes its own engines and the helpers that run them; the built-in layout check does not apply. The light lab (`tessera-tts-lab-light`, with Kokoro, Phonon, Pocket TTS, Supertonic 3 and two Kitten TTS models) is meant to be one. The file comes from a folder the user picked, so `electron/readAloud/labManifest.ts` treats it as untrusted: the schema is closed (an unknown field refuses the engine, or the file at the top level), text is plain and short, and a broken engine is refused on its own while the others still count.
+
+```json
+{
+  "schema": 1,
+  "engines": [
+    {
+      "id": "kitten-mini",
+      "name": "Kitten TTS Mini 0.8",
+      "maker": "KittenML",
+      "description": "Small ONNX model, 24 kHz.",
+      "runtime": "ONNX Runtime",
+      "languages": ["en-US"],
+      "voices": [{ "id": "expr-voice-2-f", "name": "Voice 2", "lang": "en-US", "description": "warm" }],
+      "sampleRate": 24000,
+      "license": { "id": "Apache-2.0", "summary": "Apache-2.0 (license file in the model repository).", "url": "https://huggingface.co/KittenML/kitten-tts-mini-0.8" },
+      "launch": { "env": "light", "script": "helper/tessera_voice_helper.py", "args": ["--engine", "kitten-mini"] },
+      "models": ["kitten-tts-mini-0.8"],
+      "measured": { "realTimeFactor": 40, "loadedRealTimeFactor": 22, "memoryMb": 310, "firstAudioMs": 90, "measuredOn": "Apple M5, 2026-12-10, load 5 CPU threads + GPU" }
+    }
+  ]
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `id` | Lowercase letters, digits and dashes, 2 to 48 characters, starting with a letter. It may not be an id the app uses (`system`, `lab-kokoro` and the rest of the built-in catalog) or one an earlier engine or folder already offers. |
+| `name`, `maker`, `description`, `runtime` | Plain text without `<`, `>` or control characters: at most 60, 60, 300 and 32 characters. `maker` and `runtime` may be left out. |
+| `languages` | 1 to 16 BCP 47 tags. Without `latinOnly`, an engine whose languages all start with `en` reads only Latin script. |
+| `voices` | 1 to 64 voices with distinct `id` (letters, digits, `_`, `.`, `-`), a `name`, a `lang` and an optional short `description`. The first is the default. |
+| `sampleRate` | A whole number from 8000 to 192000. |
+| `license` | `id` (60 characters), `summary` (400) and an optional `https` `url`. Settings show the id on the engine row and the summary in the voice lab list. |
+| `launch` | Either `env` (a folder under `env/` with a `pyvenv.cfg`) and `script`, or `command` (a program inside the lab folder), plus up to 16 `args`. Paths are relative, without `..`, and must resolve inside the lab folder. The helper must sit in a folder of its own (not the lab's top folder), and that folder is all of its code the helper may read. |
+| `models` | 1 to 8 folders under `models/`, each with `models/<folder>.manifest.json` as in the built-in layout. The first is passed as `--model-dir`. |
+| `measured` | Optional budget: idle and loaded real-time factor, peak memory in MB, median first audio in ms and where it was measured. |
+| `normalize`, `latinOnly`, `trialOnly` | Optional booleans. `normalize` defaults to true (Tessera's normalizer runs before the helper). |
+| `loudness` | Optional typical loudness in LUFS, from -60 to 0. |
+| `chunking` | Optional, and only `"sentence"`. |
+| `sandbox` | Optional sandbox allowances by name. The app grants none yet (`SANDBOX_ALLOWANCES` is empty); a name is added only when a real helper run fails on a specific denial, with a probe in `tests/unit/read_aloud_voice_lab_sandbox.test.ts`. Networking is never an allowance. |
+
+The app starts a manifest engine as `env/<env>/bin/python -u <script> <args> --model-dir <models/first> --id <id>`, or `<command> <args> --model-dir <models/first> --id <id>`, under the same profile as the built-in helper. A manifest cannot name a Mach service, an IOKit class or any path outside its folder.
+
+### What a helper must implement
+
+`HelperHost` and `ReadAloudHost` assume nothing about the language of a helper: they start a program, speak the framed protocol on its stdin and stdout and read its stderr as log lines. A Swift, Rust or C++ binary, or an ONNX Runtime or Core ML runner, works when it:
+
+- reads frames from stdin and writes frames to stdout (a 4-byte little-endian header length, a 4-byte payload length, a UTF-8 JSON header with a string `t`, then the payload), with nothing else on stdout;
+- sends `ready` first, within 30 s: `{ t: "ready", protocol: 1, engine, sampleRate, voices }` (an empty `voices` keeps the manifest's);
+- answers `load` (`modelDir`, optional `voice`) with `loaded` once the model is ready, or `error`; the `modelDir` must equal the `--model-dir` it was started with;
+- answers each `synth` (`id`, `text`, `voice`, optional `context`, `attempt`) with `audio` frames (`id`, `seq`, `sampleRate`, payload of mono float32 little-endian samples) and then `done`, or an `error` with the `id`;
+- answers `cancel` with `cancelled` (`id`) and sends nothing more for that id;
+- exits when stdin closes or on `shutdown`;
+- writes no note text to stderr or into error messages: the host withholds lines that quote three words in a row of recent text, or all of a text of one or two words, but a helper should not rely on that;
+- needs nothing outside its model folders, its own folder and its interpreter, opens no socket and writes only under `TMPDIR`.
+
+The Python assumptions live in `createLabHost` in `electron/readAloud/voiceLab.ts`, not in the host: an `env` launch resolves `pyvenv.cfg`, runs `python -u` and sets the Hugging Face offline and `PYTHON*` variables. A `command` launch gets only `HOME`, `TMPDIR`, `HF_HOME` and `XDG_CACHE_HOME`, all pointing at its temporary folder. The `loaded` fields `loadSeconds`, `mlxActiveGb` and `netAttempts` are optional; a native helper may leave them out.
+
+### Engine budgets
+
+The owner's rule is that read aloud should offer engines that stay comfortably within the machine's budget. An engine is comfortable when it makes audio at least 4 times faster than real time beside a synthetic background load and peaks under 1 GB (`isComfortable` in `engines/types.ts`). Settings list comfortable engines first and the rest in a collapsed group, "Experimental, may stutter". Each lab engine row shows its budget ("16x real time idle, 9x under load · 420 MB · first audio 120 ms") and its license. An engine without a measured budget counts as comfortable only when its catalog speed on the reference Mac is at least 8 times real time (Phonon and Kokoro); the other four built-in engines sit in the experimental group until measured.
+
+"Read aloud: measure engines on this Mac" (the command, or "Measure" in the voice lab settings) measures every available lab engine, one at a time, with reading stopped (`electron/readAloud/measure.ts`). Each engine loads in its sandboxed helper and reads a fixed passage of eight sentences twice: once idle, once beside a load the app starts itself, made of busy Node worker threads on half the cores and, when a built-in lab has `env/mlx`, `gpu_load.py` running matrix products for half of every 100 ms under the helper's sandbox. The app stops the load after each engine, and on quit. The figures (idle and loaded real-time factor, peak memory as the larger of the helper's resident size and the MLX allocation after load, median first audio idle) go to `read-aloud/measured.json` in the app's data folder and replace the catalog's or the manifest's.
 
 ### The helper
 
@@ -244,12 +311,14 @@ An engine is listed when its folder passes. The chosen path is stored in the app
 - exits at once when stdin closes, so it cannot outlive the app even if the app is killed;
 - receives text, a voice id and the model folder it was started with, never a vault path.
 
-The main process starts it as `<lab>/env/<env>/bin/python -u <helper>/tessera_voice_helper.py --engine NAME --model-dir DIR --id ENGINE_ID` under `sandbox-exec` with a profile that denies everything it does not list (`voiceLabProfile` in `electron/readAloud/voiceLab.ts`). It may run only the environment's `python` and the interpreter it resolves to, so it cannot start `open`, `defaults`, a shell or any other program. It may read the lab folder, the real paths of the environment and the base interpreter (`uv` keeps it in `~/.local/share/uv/python`), the helper folder, its temporary folder and system folders (frameworks, libraries and the dyld cache, which the loader and Metal need), and it may look up the names of the folders above those. It writes only to its temporary folder. Networking is denied, and so are Apple events and every Mach service except the Metal shader compiler, which keeps preferences, the pasteboard and Launch Services out of reach; MLX also needs the GPU's user clients. Before it starts a helper, the app refuses an interpreter folder that lacks a Python standard library (`lib/python3.X/os.py`) and any folder the helper would read that is or holds the home folder or a vault, because a crafted `pyvenv.cfg` could name any folder. Where `sandbox-exec` is missing the helper does not start. `tests/unit/read_aloud_voice_lab_sandbox.test.ts` runs probes under the profile, and all six engines and the recognition check load and speak under it (`runs/sandbox_check_2026-12-09/` in the lab). The environment sets `HOME`, `TMPDIR`, `HF_HOME` and `XDG_CACHE_HOME` to the temporary folder, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` to 1 and `PYTHONDONTWRITEBYTECODE` to 1, and drops proxy variables.
+The main process starts it as `<lab>/env/<env>/bin/python -u <helper>/tessera_voice_helper.py --engine NAME --model-dir DIR --id ENGINE_ID` under `sandbox-exec` with a profile that denies everything it does not list (`voiceLabProfile` in `electron/readAloud/voiceLab.ts`). It may run only the environment's `python` and the interpreter it resolves to, so it cannot start `open`, `defaults`, a shell or any other program. It may read the engine's own model folders (Phonon also reads `models/phonon-voices`), the real paths of the environment and the base interpreter (`uv` keeps it in `~/.local/share/uv/python`), the helper folder, its temporary folder and system folders (frameworks, libraries and the dyld cache, which the loader and Metal need), and it may look up the names of the folders above those. It writes only to its temporary folder. Networking is denied, and so are Apple events and every Mach service except the Metal shader compiler, which keeps preferences, the pasteboard and Launch Services out of reach; MLX also needs the GPU's user clients. Before it starts a helper, the app refuses an interpreter folder that lacks a Python standard library (`lib/python3.X/os.py`) and any folder the helper would read that is or holds the home folder or a vault, because a crafted `pyvenv.cfg` could name any folder. Where `sandbox-exec` is missing the helper does not start. `tests/unit/read_aloud_voice_lab_sandbox.test.ts` runs probes under the profile, and all six engines and the recognition check load and speak under it (`runs/sandbox_check_2026-12-09/` in the lab). The environment sets `HOME`, `TMPDIR`, `HF_HOME` and `XDG_CACHE_HOME` to the temporary folder, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` to 1 and `PYTHONDONTWRITEBYTECODE` to 1, and drops proxy variables.
 
 ### Lifecycle
 
 - Opening the voice menu, picking an engine in settings or starting to read loads the engine. After reading stops, the engine stays loaded for 5 minutes, then the renderer releases it and the helper exits.
 - Closing the window that loaded the engine stops the helper; quitting the app stops it with `shutdown`, and after 2 s with SIGKILL.
+- A helper must say `ready` within 30 s (60 s for the recognition helper), finish `load` within 180 s and answer a recognition check within 60 s; past a deadline the main process kills it and the load or check fails with the reason. The renderer bounds a recognition check at 75 s.
+- When a load fails, or the player has waited 240 s at "Preparing voice" (longer than the main process's worst case, so its own message comes first), the player pauses at the sentence with "Press play to try again." and the reason; play starts the engine afresh from that sentence. Two failures say what will help instead: with no voice lab folder chosen, the player says "Choose the voice lab folder in settings." with a Settings link, and play tries again after a folder is chosen; when the engine keeps stopping, reading stops with an error notice and no retry prompt.
 - If the helper dies, the request in flight ends with "Voice engine stopped; restarting", the player shows that text, loads the engine again and retries the chunk. The main process waits 0.5, 1, 2 then 4 s before successive restarts within two minutes; at the fifth crash in that window it gives up with "The voice engine keeps stopping".
 
 ### Trying chunk sizes
@@ -312,7 +381,7 @@ Settings > Read aloud lists each engine with its description, size ("Built in" o
 
 ## Privacy
 
-- Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS, and voice lab helpers cannot read files under the home folder outside the lab folder.
+- Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS, and voice lab helpers cannot read files under the home folder outside their engine's model folders, interpreter and helper code.
 - Audio exists only in memory: synthesized chunks sit in a cache of at most 48 chunks for the current reading and are dropped when it stops.
 - The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog.
 - Ratings stay in local storage until the user exports them into the vault.
