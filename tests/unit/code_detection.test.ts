@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import { detectCode, DetectionCache, MAX_CODE_LENGTH } from '@/editor/code/detect';
 import { negativeCodeSamples, positiveCodeSamples } from './fixtures/code_detection_corpus';
@@ -51,7 +52,7 @@ describe('conservative code detection', () => {
         expect(result).toBeNull();
       }
       times.sort((a, b) => a - b);
-      expect(times[2], name).toBeLessThan(100);
+      expect(times[2], name).toBeLessThan(budgetMs(100));
     }
   });
 });

@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { createMetadataCache, metadataIdle } from '@/core/metadata';
@@ -147,8 +148,8 @@ describe('performance on 10,000 notes with 50,000 tasks', () => {
     const today = runQuery(parseQuery('not done\ndue on or before today', base + 8), index.all(), { today: base + 8, blocked: index.blocked });
     const viewMs = performance.now() - vStart;
     console.log(`TASKS_PERF ${JSON.stringify({ notes: 10_000, tasks: 50_000, metadataPlusTaskIndexMs: Math.round(total), taskIndexBuildMs: Math.round(index.buildMs), queryMs: +queryMs.toFixed(1), todayViewMs: +viewMs.toFixed(1), matched: r.total, today: today.total })}`);
-    expect(index.buildMs).toBeLessThan(3000);
-    expect(queryMs).toBeLessThan(100);
+    expect(index.buildMs).toBeLessThan(budgetMs(3000));
+    expect(queryMs).toBeLessThan(budgetMs(100));
   }, 120_000);
 });
 

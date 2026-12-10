@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import type { App } from '@/core/app';
 import { createTagsProvider, isSubsequence, TAG_SCORE_LIMIT } from '@/features/core/palette/tagsProvider';
@@ -66,6 +67,6 @@ describe('tags provider on a very large vault', () => {
     typed.query('tide');
     const perKey = (performance.now() - t) / 3;
     // The unbounded version took 54 to 74 ms per key here; the bound is generous so a busy machine does not flake.
-    expect(perKey).toBeLessThan(25);
+    expect(perKey).toBeLessThan(budgetMs(25));
   });
 });

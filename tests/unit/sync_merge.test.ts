@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import { diffLines, merge3, splitLines } from '../../src/core/sync/diff3';
 import { mergeFile } from '../../src/core/sync/merge';
@@ -39,7 +40,7 @@ describe('diffLines', () => {
     const b = a.map((l, i) => (i % 500 === 0 ? `changed ${i}\n` : l));
     const t = performance.now();
     expect(diffLines(a, b)).toHaveLength(40);
-    expect(performance.now() - t).toBeLessThan(2000);
+    expect(performance.now() - t).toBeLessThan(budgetMs(2000));
   });
 });
 

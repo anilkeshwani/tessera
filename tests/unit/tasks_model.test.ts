@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import { addMonths, dayOf, formatDay, localTime, parseDay, weekday } from '@/features/panes/tasks/model/days';
 import { describe as describeText, parseLine, readFields, setField, setStatus } from '@/features/panes/tasks/model/fields';
@@ -308,7 +309,7 @@ describe('rules from note text cannot stall the app', () => {
   const quick = (fn: () => unknown) => {
     const t = performance.now();
     fn();
-    expect(performance.now() - t).toBeLessThan(20);
+    expect(performance.now() - t).toBeLessThan(budgetMs(20));
   };
   it('refuses huge intervals', () => {
     for (const t of ['every 999999999999 weeks on Monday', 'every 1001 days', 'every 99999 months on the 1st', 'every 5000 years']) expect(parseRule(t), t).toBeNull();
@@ -339,6 +340,6 @@ describe('long lines', () => {
     const text = 'a '.repeat(1000) + '📅 2026-12-24 ' + '[x:: '.repeat(100_000) + ' '.repeat(400_000);
     const t = performance.now();
     expect(taskFromText('a', 0, ' ', text).due).toBe(D('2026-12-24'));
-    expect(performance.now() - t).toBeLessThan(50);
+    expect(performance.now() - t).toBeLessThan(budgetMs(50));
   });
 });

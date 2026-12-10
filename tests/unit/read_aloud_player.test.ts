@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestEngine, TEST_SAMPLE_RATE, TEST_WORD_SECONDS, testSampleCount } from '@/features/readAloud/engines/testEngine';
 import type { PcmEngine, SpeakerEngine, SpeakRequest } from '@/features/readAloud/engines/types';
@@ -145,7 +146,7 @@ describe('time stretch', () => {
     const x = new Float32Array(sr * 10).map((_, i) => Math.sin(i / 7) * Math.sin(i / 3000));
     const t0 = performance.now();
     timeStretch(x, sr, 1.75);
-    expect(performance.now() - t0).toBeLessThan(400);
+    expect(performance.now() - t0).toBeLessThan(budgetMs(400));
   });
 });
 

@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { makeSyntheticPdf, truncatePdf } from '@/features/pdf/synthetic';
@@ -85,7 +86,7 @@ describe('makeSyntheticPdf structure', () => {
     const t0 = performance.now();
     const big = makeSyntheticPdf({ pages: 1000 });
     const ms = performance.now() - t0;
-    expect(ms).toBeLessThan(1500);
+    expect(ms).toBeLessThan(budgetMs(1500));
     expect(big.length).toBeLessThan(3_000_000);
   });
 });

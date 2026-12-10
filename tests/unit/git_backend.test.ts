@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -670,6 +671,6 @@ describe.skipIf(!found)('git backend timings', () => {
     await svc.status(id);
     const t = performance.now();
     await svc.status(id);
-    expect(performance.now() - t).toBeLessThan(1000);
+    expect(performance.now() - t).toBeLessThan(budgetMs(1000));
   });
 });
