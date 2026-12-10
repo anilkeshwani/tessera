@@ -25,7 +25,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # Test hooks such as window.__tesseraEncryption exist only in builds made for the browser tests.
       - run: npm run build
+        env:
+          VITE_E2E_HOOKS: '1'
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: End-to-end tests
@@ -38,3 +41,38 @@ jobs:
             test-results/
             playwright-report/
           if-no-files-found: ignore
+
+  # Release gate: files written by Tessera must decrypt with the reference age binary.
+  encryption-interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install age 1.4.0
+        run: |
+          curl -fsSL -o age.tar.gz https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          tar xzf age.tar.gz
+          echo "$PWD/age" >> "$GITHUB_PATH"
+      - name: Write a locked vault with Tessera
+        run: TESSERA_AGE_FIXTURE_DIR=$RUNNER_TEMP/vault npx vitest run tests/unit/encryption_cli_fixture.test.ts
+      - name: Decrypt with the recovery key
+        working-directory: ${{ runner.temp }}/vault
+        run: |
+          age -d -i journal-recovery.txt "Journal/2026-12-09.md.age" | tail -n +2 > out.md
+          printf '# Wednesday\n\nInterop text.\n' | cmp - out.md
+          age -d -i journal-recovery.txt "Journal/scan.bin.age" | tail -n +2 | cmp - <(printf '\0\001binary\n')
+          age -d -i plans-recovery.txt "Ideas/Plans.md.age" | tail -n +2 | cmp - <(printf 'Plans text\n')
+      - name: Decrypt with the password-protected key file
+        working-directory: ${{ runner.temp }}/vault
+        shell: bash
+        run: |
+          # age reads the password from a terminal; `script` provides one.
+          printf 'interop password\n' | script -qec 'age -d -i Journal/.tessera-key.age -o key-out.md Journal/2026-12-09.md.age' /dev/null
+          tail -n +2 key-out.md | cmp - <(printf '# Wednesday\n\nInterop text.\n')
+          printf 'interop password\n' | script -qec 'age -d -i Ideas/.Plans.md.age.tessera-key.age -o plans-out.md Ideas/Plans.md.age' /dev/null
+          tail -n +2 plans-out.md | cmp - <(printf 'Plans text\n')

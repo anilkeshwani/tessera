@@ -73,6 +73,8 @@ export function createSearchHost(
   let loaded = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving = false;
+  /** Set by a deletion: the next save runs whatever the number of changes. */
+  let mustSave = false;
 
   /** Starts reading the persisted pieces; the first is fetched at once so it is ready when the listing arrives. */
   const read = () => {
@@ -92,7 +94,7 @@ export function createSearchHost(
     running = null;
   };
   const maybeSave = () => {
-    if (!store || !loaded || saveTimer || saving || core.changed < Math.max(PERSIST_MIN, core.size * PERSIST_SHARE)) return;
+    if (!store || !loaded || saveTimer || saving || (!mustSave && core.changed < Math.max(PERSIST_MIN, core.size * PERSIST_SHARE))) return;
     saveTimer = setTimeout(save, PERSIST_DELAY_MS);
   };
   const reportIfSettled = () => {
@@ -104,6 +106,7 @@ export function createSearchHost(
     if (running || next) return void (saveTimer = setTimeout(save, PERSIST_DELAY_MS));
     if (!store || !loaded) return;
     saving = true;
+    mustSave = false;
     store
       .save(core.snapshotChunks(CHUNK_DOCS))
       .catch((err) => console.warn('search index could not be persisted', err))
@@ -155,6 +158,8 @@ export function createSearchHost(
         break;
       case 'delete':
         core.delete(msg.paths);
+        // A deleted note's text must not outlive it on disk (an encrypted note's plaintext, say).
+        mustSave = true;
         maybeSave();
         break;
       case 'rename':

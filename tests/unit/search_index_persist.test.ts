@@ -149,6 +149,22 @@ describe('search index persistence: IndexedDB', () => {
     );
   });
 
+  it('rewrites the stored index soon after a single deletion, so the deleted text leaves disk', async () => {
+    const items = vault(60);
+    const host = createSearchHost(() => {});
+    host({ type: 'open', vault: 'persist-delete' });
+    host({ type: 'set', items: listing(items) });
+    host({ type: 'restore', id: 1 });
+    host({ type: 'set', items });
+    host({ type: 'loaded' });
+    const { openSnapshotStore } = await import('@/core/search/persist');
+    const store = openSnapshotStore('persist-delete')!;
+    await vi.waitFor(async () => expect((await store.load())?.paths.length).toBe(60), { timeout: 5000, interval: 100 });
+    // One deletion is far below the change count that normally triggers a write.
+    host({ type: 'delete', paths: [items[3].path] });
+    await vi.waitFor(async () => expect((await store.load())?.paths).not.toContain(items[3].path), { timeout: 5000, interval: 100 });
+  });
+
   it('reads only changed notes on a second launch', async () => {
     const files = Object.fromEntries((generateVault(40, 5) as { path: string; text: string }[]).map((f) => [f.path, f.text]));
     const fs = new MemoryFS('persist-engine', files);

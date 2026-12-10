@@ -4,6 +4,7 @@ import { mergeFile, type Side } from './merge';
 import { BUILTIN_IGNORES, conflictPath, LIMITS, unsafeRemotePath } from './paths';
 import { diffTrees, listTree, updateTree, type BlobRef, type GitCtx, type TreeChange } from './treeOps';
 import type { ActivityRecord, CommitInfo, ConflictRecord, GitApi, GitHttpClient, SyncConfig, SyncProgress, SyncResult } from './types';
+import { writeFromOutside } from '@/core/fs/writeGuard';
 
 /** Device-local state lives inside `.git`, so it is never committed and never leaves this device. */
 export const STATE_DIR = '.git/tessera-sync';
@@ -629,7 +630,8 @@ export class SyncEngine {
   }
 
   private async writeFile(path: string, data: Uint8Array, existed: boolean, events: FsEvent[]): Promise<void> {
-    const stat: FileStat = await this.o.fs.writeBinary(path, data);
+    // Another device's file: a write guard flags it where it would refuse a local write.
+    const stat: FileStat = await writeFromOutside(this.o.fs, path, () => this.o.fs.writeBinary(path, data));
     events.push({ type: existed ? 'modify' : 'create', path, stat });
   }
 

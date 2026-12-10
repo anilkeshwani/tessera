@@ -438,8 +438,12 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
       syncGutter(view);
       view.requestMeasure();
       if (hadFocus && leaf.active() && !app.commands.contextFor(null)('modalOpen')) view.focus();
+      const before = document.activeElement;
       if (leaf.active()) focusFrame = requestAnimationFrame(() => {
         focusFrame = 0;
+        // A control in this note that took focus since the open (the properties header) keeps it.
+        const now = document.activeElement;
+        if (now && now !== before && now !== view?.contentDOM && root.contains(now)) return;
         if (leaf.active() && !app.commands.contextFor(null)('modalOpen')) view?.focus();
       });
     }

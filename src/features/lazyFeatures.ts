@@ -541,3 +541,5 @@ export const readAloudLazyFeature = lazyFeature(
     background: true,
   },
 );
+
+export { encryptionLazyFeature } from './encryption/manifest';

@@ -24,7 +24,8 @@ export interface VaultEntry {
 }
 
 export type VaultEvents = {
-  create: [entry: VaultEntry];
+  /** `external` is true for a file that appeared outside the app (watcher, sync). */
+  create: [entry: VaultEntry, external?: boolean];
   modify: [entry: VaultEntry];
   /** `external` is true when the file vanished outside the app (watcher, sync), not through `delete`. */
   delete: [entry: VaultEntry, external?: boolean];
@@ -205,10 +206,19 @@ export class Vault extends Emitter<VaultEvents> {
     return this.fs.resourceUrl(path);
   }
 
+  /**
+   * Set by the encryption feature for paths inside a lock: writes there encrypted (and resolves to
+   * the entry it wrote), rejects to refuse, or returns or resolves to undefined to let the write through.
+   * `restore` moves a file out of the vault trash (`from`) to `path`.
+   */
+  guard?: (op: 'create' | 'modify' | 'rename' | 'folder' | 'restore', path: string, data?: string | Uint8Array, from?: string) => Promise<VaultEntry | undefined> | undefined;
+
   /** On a remote vault a text create is exclusive unless `opts.expect` says otherwise: the local index can miss a server file. */
   async create(path: string, data: string | Uint8Array = '', opts?: WriteTextOptions): Promise<VaultEntry> {
     path = normalizePath(path);
     if (this.entries.has(path)) throw new Error(`"${path}" already exists`);
+    const g = await this.guard?.('create', path, data);
+    if (g) return g;
     if (this.fs.kind === 'remote' && !opts?.expect) opts = { ...opts, expect: { absent: true } };
     const stat = typeof data === 'string' ? await this.fs.writeText(path, data, opts) : await this.fs.writeBinary(path, data);
     return this.applyWrite(path, stat);
@@ -216,6 +226,9 @@ export class Vault extends Emitter<VaultEvents> {
 
   /** Overwrites a file, creating it when missing. `opts` applies to text only. */
   async modify(path: string, data: string | Uint8Array, opts?: WriteTextOptions): Promise<VaultEntry> {
+    path = normalizePath(path);
+    const g = await this.guard?.('modify', path, data);
+    if (g) return g;
     const stat = typeof data === 'string' ? await this.fs.writeText(path, data, opts) : await this.fs.writeBinary(path, data);
     return this.applyWrite(path, stat);
   }
@@ -263,6 +276,8 @@ export class Vault extends Emitter<VaultEvents> {
     path = normalizePath(path);
     const existing = this.entries.get(path);
     if (existing) return existing;
+    const g = await this.guard?.('folder', path);
+    if (g) return g;
     await this.fs.mkdir(path);
     const now = Date.now();
     return this.applyWrite(path, { type: 'folder', size: 0, mtime: now, ctime: now });
@@ -270,10 +285,13 @@ export class Vault extends Emitter<VaultEvents> {
 
   /** Moves or renames a file or folder. Does not rewrite links; see FileManager for that. */
   async rename(path: string, newPath: string): Promise<VaultEntry> {
+    path = normalizePath(path);
     newPath = normalizePath(newPath);
     const entry = this.entries.get(path);
     if (!entry) throw new Error(`"${path}" does not exist`);
     if (path === newPath) return entry;
+    const g = await this.guard?.('rename', newPath, undefined, path);
+    if (g) return g;
     const caseOnly = path.toLowerCase() === newPath.toLowerCase();
     if (this.entries.has(newPath) && !caseOnly) throw new Error(`"${newPath}" already exists`);
     if (entry.isFolder && isInside(newPath, path)) throw new Error('Cannot move a folder into itself');
@@ -320,7 +338,9 @@ export class Vault extends Emitter<VaultEvents> {
   }
 
   async restoreTrash(recovery: string, path: string): Promise<void> {
+    path = normalizePath(path);
     if (!recovery.startsWith('.trash/')) throw new Error('Invalid recovery path');
+    if (await this.guard?.('restore', path, undefined, recovery)) return;
     if (await this.fs.stat(path)) throw new Error(`"${path}" already exists`);
     const stat = await this.fs.stat(recovery);
     if (!stat || stat.type !== 'file') throw new Error('The recovery file is missing');
@@ -379,7 +399,7 @@ export class Vault extends Emitter<VaultEvents> {
       this.ownWrites.delete(ev.path);
       const existing = this.entries.get(ev.path);
       if (!existing) {
-        this.emit('create', this.track(ev.path, ev.stat));
+        this.emit('create', this.track(ev.path, ev.stat), true);
       } else if (!existing.isFolder && (existing.stat.mtime !== ev.stat.mtime || existing.stat.size !== ev.stat.size)) {
         existing.stat = ev.stat;
         this.emit('modify', existing);

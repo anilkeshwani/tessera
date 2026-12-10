@@ -28,7 +28,8 @@ interface KindState {
 /** Quiet time after a settings change before the vault is rematched, so typing a format scans once. */
 export const REMATCH_DELAY = 250;
 
-const isNote = (e: VaultEntry) => !e.isFolder && (e.ext === 'md' || e.ext === 'markdown');
+// An encrypted note (`2026-12-09.md.age`) is the period's note as much as its plain twin would be.
+const isNote = (e: VaultEntry) => !e.isFolder && /\.(md|markdown)(\.age)?$/i.test(e.path);
 
 function localDay(ms: number): number | null {
   return ms > 0 ? dayFromDate(new Date(ms)) : null;
@@ -158,7 +159,7 @@ export class PeriodicIndex {
   }
 
   private matchInto(st: KindState, path: string): boolean {
-    const start = st.match(path);
+    const start = st.match(path.replace(/\.age$/i, ''));
     if (start === null) return false;
     const list = st.notes.get(start);
     if (!list) st.notes.set(start, [path]);

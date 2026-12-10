@@ -66,11 +66,12 @@ export async function openPeriodNote(app: App, kind: PeriodKind, start: number, 
   const label = PERIOD_LABEL[kind].adjective.toLowerCase();
   if (!ensureEnabled(app, kind)) return null;
   try {
-    const path = periodNotePathNow(app, kind, start);
+    let path = periodNotePathNow(app, kind, start);
     let created: string | null = null;
     if (!app.vault.exists(path)) {
       created = await periodNoteContent(app, kind, start, path);
-      await createNoteAt(app, path, created);
+      // Inside a locked folder the vault writes the note encrypted, at another path.
+      path = (await createNoteAt(app, path, created)).path;
     }
     await app.workspace.openFile(path, opts);
     return { path, created };
