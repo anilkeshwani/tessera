@@ -28,8 +28,12 @@ describe('Obsidian import: app.json', () => {
     });
   });
   it('maps editor and appearance options', () => {
-    expect(r.patch.editor).toMatchObject({ strictLineBreaks: true, vimMode: true, indentWithTabs: false, tabSize: 2, spellcheck: false, lineNumbers: true, defaultMode: 'source', properties: 'hidden' });
+    expect(r.patch.editor).toMatchObject({ strictLineBreaks: true, indentWithTabs: false, tabSize: 2, spellcheck: false, lineNumbers: true, defaultMode: 'source', properties: 'hidden' });
     expect(r.patch.appearance).toMatchObject({ readableLineLength: false, showInlineTitle: false });
+  });
+  it('reports Vim key bindings as skipped', () => {
+    expect(r.patch.editor).not.toHaveProperty('vimMode');
+    expect(r.skipped).toContainEqual({ item: 'app.json: Vim key bindings', reason: 'Tessera has no Vim mode' });
   });
   it('keeps plain exclude entries and reports pattern filters as skipped', () => {
     expect(r.patch.files.excluded).toEqual(['Archive']);

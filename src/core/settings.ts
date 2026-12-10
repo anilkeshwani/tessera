@@ -77,7 +77,6 @@ export interface Settings {
     dateTimeFormat: string;
     relativeDates: boolean;
     strictLineBreaks: boolean;
-    vimMode: boolean;
     showIndentGuides: boolean;
     /** Show the note's backlinks under it in live preview and reading view. */
     backlinksInDocument: boolean;
@@ -167,7 +166,7 @@ export const DEFAULT_SETTINGS: Settings = {
   editor: {
     defaultMode: 'live', lineNumbers: false, spellcheck: true, autoPairBrackets: true, autoPairMarkdown: true,
     smartLists: true, foldHeadings: true, foldIndent: true, indentWithTabs: true, tabSize: 4,
-    properties: 'visible', strictLineBreaks: false, vimMode: false, showIndentGuides: true,
+    properties: 'visible', strictLineBreaks: false, showIndentGuides: true,
     dateFormat: '', dateTimeFormat: '', relativeDates: false,
     backlinksInDocument: false, editEmbedsInPlace: true,
   },

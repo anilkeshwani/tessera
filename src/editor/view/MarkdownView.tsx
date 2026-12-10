@@ -304,7 +304,6 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
         Prec.lowest(keymap.of([{
           key: 'Escape',
           run: () => {
-            if (app.settings.store.editor.vimMode) return false;
             const tab = document.querySelector<HTMLElement>(`.ws-tab[data-leaf="${CSS.escape(leaf.id)}"]`);
             if (!tab) return false;
             tab.focus();
