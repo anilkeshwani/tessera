@@ -33,8 +33,9 @@ test('edits inline Markdown, completes wikilinks and escapes pipes', async ({ ap
   expect(await value(page)).toContain('`a\\|b`');
   await page.keyboard.insertText('[[Orchard');
   await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
-  await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
-  expect(await value(page)).toContain('[[Orchard handbook]]');
+  // Emulated Android applies Enter a frame late, so wait for the completion before Escape.
+  await page.keyboard.press('Enter'); await expect.poll(() => value(page)).toContain('[[Orchard handbook]]');
+  await page.keyboard.press('Escape');
   await replace(page, 1, 0, 'Bold command'); await page.keyboard.press('ControlOrMeta+a');
   await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-bold')); await page.keyboard.press('Tab');
   await expect(cell(page, 1, 0).locator('strong')).toHaveText('Bold command');
