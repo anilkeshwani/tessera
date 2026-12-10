@@ -37,7 +37,6 @@ export default function EditorTab(props: { app: App }) {
       <DateFormats app={app} />
       {toggle('spellcheck', 'Spellcheck', 'Underline misspelled words while you type.')}
       {toggle('strictLineBreaks', 'Strict line breaks', 'Single line breaks are ignored in reading view, as in standard Markdown.')}
-      {toggle('vimMode', 'Vim key bindings', 'Edit with Vim modes and motions.')}
 
       <SettingHeading>Display</SettingHeading>
       {toggle('lineNumbers', 'Line numbers')}

@@ -151,7 +151,7 @@ export function mapAppJson(raw: unknown, c: Collector): void {
     if (v !== undefined) c.set(group, to, v as ImportPatch[G][K], label);
   };
   bool('strictLineBreaks', 'editor', 'strictLineBreaks', 'Strict line breaks');
-  bool('vimMode', 'editor', 'vimMode', 'Vim key bindings');
+  if (read(c, raw, f, 'vimMode', isBool) === true) c.skip(`${f}: Vim key bindings`, 'Tessera has no Vim mode');
   bool('useTab', 'editor', 'indentWithTabs', 'Indent with tabs');
   bool('spellcheck', 'editor', 'spellcheck', 'Spellcheck');
   bool('showLineNumber', 'editor', 'lineNumbers', 'Line numbers');
