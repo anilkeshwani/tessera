@@ -157,10 +157,16 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
   const total = () => props.pack?.totalBytes ?? props.info.files.reduce((n, f) => n + f.bytes, 0);
   const size = () => (needsFiles ? formatBytes(total()) : 'Built in');
   const ready = () => !needsFiles || (!!files()?.complete && !props.pack?.reason);
+  /** Bytes on disk of an engine that is not complete: verified files and stopped downloads. */
+  const left = () => (files()?.presentBytes ?? 0) + (props.pack?.partialBytes ?? 0);
   const canDownload = () => !props.info.downloadable || (!!props.pack && !props.pack.reason);
 
   const download = async () => {
-    if (!native || !(await confirmDownload(props.app, props.info, props.pack))) return;
+    if (native && (await confirmDownload(props.app, props.info, props.pack))) await run();
+  };
+  /** Starts the download, or joins the one already running, and follows it to its end. */
+  const run = async () => {
+    if (!native) return;
     const off = native.onProgress((p) => {
       if (p.engineId === props.info.id) setProgress(p.overallTotal ? p.overallReceived / p.overallTotal : null);
     });
@@ -176,11 +182,17 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
       refetch();
     }
   };
+  // Settings were reopened while a download ran: show its progress and Cancel again.
+  if (untrack(() => props.pack?.downloading)) void run();
   const remove = async () => {
     if (!native) return;
-    const ok = await props.app.ui.confirm({ title: `Delete ${props.info.name}'s files?`, message: `This frees ${size()}. You can download them again later.`, confirmLabel: 'Delete', danger: true });
+    const ok = await props.app.ui.confirm({ title: `Delete ${props.info.name}'s files?`, message: files()?.complete ? `This frees ${size()}. You can download them again later.` : 'This deletes what was downloaded so far.', confirmLabel: 'Delete', danger: true });
     if (!ok) return;
-    await native.removeFiles(props.info.id);
+    try {
+      await native.removeFiles(props.info.id);
+    } catch (err) {
+      props.app.ui.notice(`Could not remove ${props.info.name}: ${(err as Error).message}`, { kind: 'error' });
+    }
     refetch();
   };
 
@@ -222,9 +234,9 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
             }
           >
             <Show when={!files()?.complete && canDownload()}>
-              <Button type="button" onClick={() => void download()}>{files()?.presentBytes ? 'Resume download' : 'Download'}</Button>
+              <Button type="button" onClick={() => void download()}>{left() ? 'Resume download' : 'Download'}</Button>
             </Show>
-            <Show when={files()?.complete || (props.pack && props.pack.presentBytes > 0)}>
+            <Show when={files()?.complete || (props.pack && left() > 0)}>
               <Button type="button" variant="ghost" onClick={() => void remove()}>
                 {props.info.downloadable ? 'Remove' : 'Delete files'}
               </Button>

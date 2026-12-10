@@ -56,10 +56,15 @@ export interface DownloadableStatus {
   complete: boolean;
   totalBytes: number;
   presentBytes: number;
+  /** Bytes of files whose download stopped partway. */
+  partialBytes: number;
+  /** A download of this engine is running. */
+  downloading: boolean;
   /** Where the files come from: one line per repository and revision. */
   sources: { name: string; url: string; files: number; bytes: number }[];
 }
 
+const DAMAGED = 'The model folder cannot be read. Remove it and download again.';
 const NOT_FOR_THIS_MAC = 'Not for this Mac: it needs Apple silicon.';
 const NO_RUNTIME = 'No chosen voice lab folder can run this engine.';
 
@@ -149,13 +154,18 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
   const isLab = (id: string) => !!VOICE_LAB_ENGINES[id] || labIds.has(id);
   const downloadableStatus = async (id: string, l: Labs): Promise<DownloadableStatus> => {
     const p = pack(id)!;
-    const files = await downloads.status(id);
     const supported = p.arch.includes(arch);
     const runtime = supported && !!(await labRuntime(l.specs, p.runsWith));
+    // A folder that cannot be read (a link, a file in its place) must not hide the other engines.
+    const files = await downloads.status(id).catch(() => null);
+    const totalBytes = p.folders.reduce((n, f) => n + f.files.reduce((m, x) => m + x[1], 0), 0);
     return {
       engineId: id, supported, runtime,
-      reason: !supported ? NOT_FOR_THIS_MAC : !runtime ? NO_RUNTIME : undefined,
-      complete: files.complete, totalBytes: files.totalBytes, presentBytes: files.presentBytes,
+      reason: !supported ? NOT_FOR_THIS_MAC : !files ? DAMAGED : !runtime ? NO_RUNTIME : undefined,
+      complete: !!files?.complete, totalBytes, presentBytes: files?.presentBytes ?? 0,
+      // An unreadable folder counts as leftovers, so settings still offer Remove.
+      partialBytes: files ? files.files.reduce((n, f) => n + f.partialBytes, 0) : 1,
+      downloading: aborts.has(id),
       sources: p.folders.map((f) => ({ name: f.repo, url: folderUrl(f), files: f.files.length, bytes: f.files.reduce((n, x) => n + x[1], 0) })),
     };
   };
@@ -258,10 +268,9 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     const available = Object.entries(status.engines).filter(([, e]) => e.available).map(([id]) => id);
     const offers: (string | EngineInfo)[] = Object.keys(hosts).filter((id) => !!catalogEntry(id));
     // A downloadable engine is offered once its files are installed and something can run them.
-    for (const id of deps.voiceLab ? Object.keys(packs) : []) {
-      if (!pack(id)) continue;
-      const s = await downloadableStatus(id, l);
-      if (s.complete && s.runtime) offers.push(id);
+    const ids = deps.voiceLab ? Object.keys(packs).filter((id) => !!pack(id)) : [];
+    for (const s of await Promise.all(ids.map((id) => downloadableStatus(id, l)))) {
+      if (s.complete && s.runtime) offers.push(s.engineId);
     }
     for (const id of available) {
       if (catalogEntry(id)) offers.push(id);
@@ -278,7 +287,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
     if (!deps.voiceLab) return [];
     const l = await labs(true);
     const all = await Promise.all(Object.keys(packs).filter((id) => !!pack(id)).map((id) => downloadableStatus(id, l)));
-    return l.status.folders.length || all.some((s) => s.presentBytes > 0) ? all : [];
+    return l.status.folders.length || all.some((s) => s.presentBytes + s.partialBytes > 0) ? all : [];
   });
 
   deps.handle('read-aloud:voice-lab', () => labStatus(true));
@@ -367,7 +376,8 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       const s = await downloadableStatus(eid, await labs(true));
       if (s.reason) throw new Error(s.reason);
     }
-    const ctrl = new AbortController();
+    // A second request joins the running download, so it must keep that download's controller.
+    const ctrl = aborts.get(eid) ?? new AbortController();
     aborts.set(eid, ctrl);
     try {
       await downloads.download(eid, (p) => !e.sender.isDestroyed() && e.sender.send('tessera:read-aloud-progress', p), ctrl.signal);
@@ -387,6 +397,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
 
   deps.handle('read-aloud:remove-files', async (_e, id: unknown) => {
     const eid = engineId(id);
+    aborts.get(eid)?.abort();
     if (current?.id === eid) await stopAll();
     await downloads.remove(eid);
   });

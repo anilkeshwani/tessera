@@ -205,8 +205,9 @@ Settings show one of these states per engine (`downloadableState`):
 | Installed, with the size on disk | Every file is present and verified; the engine can be chosen | Remove |
 | Not for this Mac | The processor is not one the engine lists (`arch`) | none |
 | No chosen voice lab folder can run this engine | No runtime resolves (see below) | Remove, when files are left |
+| The model folder cannot be read | The engine's folder is a link or holds something unexpected | Remove |
 
-The main process refuses a download for an engine that could not run afterwards, and offers an engine to the player only when its files are complete and a runtime resolves.
+The main process refuses a download for an engine that could not run afterwards, and offers an engine to the player only when its files are complete and a runtime resolves. Remove also cancels a download that is running and deletes what a stopped one left. Settings that are reopened during a download show its progress and Cancel again.
 
 #### The runtime seam
 

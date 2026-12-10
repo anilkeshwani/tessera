@@ -189,7 +189,7 @@ describe('downloadable engines in the main process', () => {
   it('reports a chosen lab as able to run the engine, with sources and size, before anything is downloaded', async () => {
     const { call, status } = await chosen();
     expect(await status()).toEqual([{
-      engineId: ID, supported: true, runtime: true, complete: false, totalBytes, presentBytes: 0,
+      engineId: ID, supported: true, runtime: true, reason: undefined, partialBytes: 0, downloading: false, complete: false, totalBytes, presentBytes: 0,
       sources: [{ name: 'test/repo', url: `https://huggingface.co/test/repo/tree/${REVISION}`, files: 2, bytes: totalBytes }],
     }]);
     expect(await offers(call)).toEqual([]);
@@ -302,5 +302,51 @@ describe('downloadable engines in the main process', () => {
     await call('remove-files', ID);
     await expect(readdir(modelDir)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await status()).toEqual([]);
+  });
+  it('reports a stopped download, keeps it listed without a lab folder and removes it', async () => {
+    mode = 'stall';
+    const { call, send, modelDir, status } = await chosen();
+    const settled = call('download', ID).catch((err: Error) => err);
+    await vi.waitFor(() => {
+      expect(send.mock.calls.some(([channel, p]) => channel === 'tessera:read-aloud-progress' && p.file === 'kitten-x/onnx/model.bin' && p.received > 0)).toBe(true);
+    }, { timeout: 3000, interval: 10 });
+    expect(await status()).toEqual([expect.objectContaining({ downloading: true })]);
+    // A second request joins the running download and must not take its cancel away.
+    const joined = call('download', ID).catch((err: Error) => err);
+    await new Promise((r) => setTimeout(r, 200));
+    await call('cancel-download', ID);
+    expect(await settled).toMatchObject({ name: 'AbortError' });
+    expect(await joined).toMatchObject({ name: 'AbortError' });
+    const [after] = await status();
+    expect(after.downloading).toBe(false);
+    expect(after.partialBytes).toBeGreaterThan(0);
+    await call('voice-lab-clear', lab);
+    expect(await status()).toEqual([expect.objectContaining({ engineId: ID, complete: false, reason: NO_RUNTIME })]);
+    await call('remove-files', ID);
+    await expect(readdir(modelDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await status()).toEqual([]);
+  });
+
+  it('cancels a running download when the files are removed', async () => {
+    mode = 'stall';
+    const { call, send, modelDir } = await chosen();
+    const settled = call('download', ID).catch((err: Error) => err);
+    await vi.waitFor(() => {
+      expect(send.mock.calls.some(([channel, p]) => channel === 'tessera:read-aloud-progress' && p.file === 'kitten-x/onnx/model.bin' && p.received > 0)).toBe(true);
+    }, { timeout: 3000, interval: 10 });
+    await call('remove-files', ID);
+    expect(await settled).toMatchObject({ name: 'AbortError' });
+    await expect(readdir(modelDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps listing engines when a model folder cannot be read, and lets it be removed', async () => {
+    const { call, status, modelDir } = await chosen();
+    await mkdir(path.dirname(modelDir), { recursive: true });
+    await symlink(os.tmpdir(), modelDir);
+    expect(await offers(call)).toEqual([]);
+    expect(await status()).toEqual([expect.objectContaining({ engineId: ID, complete: false, reason: 'The model folder cannot be read. Remove it and download again.' })]);
+    await expect(call('download', ID)).rejects.toThrow('cannot be read');
+    await call('remove-files', ID);
+    expect(await status()).toEqual([expect.objectContaining({ complete: false, reason: undefined })]);
   });
 });

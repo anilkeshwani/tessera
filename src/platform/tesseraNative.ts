@@ -257,6 +257,10 @@ export interface NativeDownloadable {
   complete: boolean;
   totalBytes: number;
   presentBytes: number;
+  /** Bytes of files whose download stopped partway. */
+  partialBytes?: number;
+  /** A download of this engine is running. */
+  downloading?: boolean;
   /** Where the files come from: one line per repository and revision. */
   sources: { name: string; url: string; files: number; bytes: number }[];
 }
