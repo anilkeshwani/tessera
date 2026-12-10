@@ -393,4 +393,73 @@ test.describe('encryption', () => {
     }, PASSWORD);
     expect(text).toContain(TYPED);
   });
+
+  test('a plain file inside a lock is marked in its tab and one click encrypts it', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Vaulted/First.md': 'first\n', 'Vaulted/Second.md': `# Second Headmarkerq\n\n${SECRET}\n` });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('folder', 'Vaulted', pw, { hint: '', names: 'visible', logN: 12 });
+      // Only one file is converted: the other stands for a file a sync tool put there.
+      await svc.encryptFile(lock, 'Vaulted/First.md');
+      await window.__tessera!.workspace.openFile('Vaulted/Second.md');
+    }, PASSWORD);
+    const flag = page.getByTestId('encryption-not-encrypted');
+    await expect(flag).toBeVisible();
+    await expect(flag).toContainText('Not encrypted');
+    await flag.getByRole('button', { name: 'Encrypt now' }).click();
+    await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile()), { timeout: 15_000 }).toBe('Vaulted/Second.md.age');
+    await expect(flag).toHaveCount(0);
+    await page.waitForTimeout(2_500);
+    expect(await scanOpfs(page, [SECRET])).toEqual([]);
+    expect(await scanBrowserStores(page, [SECRET])).toEqual([]);
+    // Open at a heading: the layout, recent files and metadata keep the path, never the heading text.
+    await page.evaluate(async () => {
+      const app = window.__tessera!;
+      await app.workspace.openLink('Vaulted/Second.md.age#Second Headmarkerq', '');
+    });
+    await page.waitForTimeout(1_500);
+    expect(await scanOpfs(page, [SECRET, 'Headmarkerq'])).toEqual([]);
+    expect(await scanBrowserStores(page, [SECRET, 'Headmarkerq'])).toEqual([]);
+  });
+
+  test('a remote or mobile vault shows the lock, explains itself and offers no password field', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Vaulted/First.md': 'first\n', 'Plain.md': 'plain\n' });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('folder', 'Vaulted', pw, { hint: '', names: 'visible', logN: 12 });
+      await svc.encryptAll(lock);
+      await svc.lock(lock.id);
+      Object.defineProperty(svc.fs, 'kind', { value: 'remote', configurable: true });
+      await window.__tessera!.workspace.openFile('Vaulted/First.md.age');
+    }, PASSWORD);
+    const view = page.getByTestId('encrypted-locked-view');
+    await expect(view).toContainText('does not unlock or create encrypted items in a vault on a remote host');
+    await expect(view.locator('input')).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Unlock' })).toHaveCount(0);
+    // Creating a lock is refused with the same reason, and no dialog opens.
+    await page.evaluate(() => (window.__tessera!.workspace.openFile('Plain.md'), undefined));
+    await page.evaluate(() => window.__tessera!.commands.execute('encryption:encrypt-note'));
+    await expect(page.getByText('does not unlock or create encrypted items').last()).toBeVisible();
+    await expect(page.getByTestId('encryption-setup')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__tessera!.vault.exists('Plain.md'))).toBe(true);
+  });
+
+  test('settings and the first setup dialog say that encryption is experimental', async ({ app: page }) => {
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Plain.md': 'plain\n' });
+    await page.evaluate(async () => {
+      await window.__tessera!.workspace.openFile('Plain.md');
+      await window.__tessera!.commands.execute('encryption:encrypt-note');
+    });
+    const dialog = page.getByTestId('encryption-setup');
+    await expect(dialog.getByTestId('encryption-experimental')).toContainText('Encryption is experimental');
+    await expect(dialog.getByTestId('encryption-experimental')).toContainText('Limits');
+  });
 });

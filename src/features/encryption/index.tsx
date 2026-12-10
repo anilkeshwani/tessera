@@ -788,6 +788,31 @@ export const encryptionFeature: Feature = {
       app.commands.register({ id: 'encryption:new-recovery-key', name: 'Encryption: Make a new recovery key', icon: 'lock', run: () => ctl.pickLock((l) => ctl.newRecoveryKey(l)) }),
       app.workspace.registerSettingsTab({ id: 'encryption', title: 'Encryption', icon: 'lock', order: 35, section: 'options', component: () => <SettingsTab ctl={ctl} /> }),
       app.workspace.registerFileMenu((paths) => fileMenu(ctl, paths)),
+      // A plain file inside a folder lock says so in its own tab, with the one-click fix.
+      app.workspace.registerHeaderItem({
+        id: 'encryption:not-encrypted',
+        order: 4,
+        component: (p) => {
+          const flagged = () => {
+            svc.version();
+            const f = p.leaf.viewState().file;
+            const lock = f && !isEncrypted(f) && app.vault.exists(f) ? svc.lockOf(f) : undefined;
+            return f && lock?.kind === 'folder' ? { f, lock } : undefined;
+          };
+          return (
+            <Show when={flagged()}>
+              {(x) => (
+                <span class="enc-flag" data-testid="encryption-not-encrypted">
+                  <Icon name="triangle-alert" size={13} /> Not encrypted
+                  <button type="button" class="enc-link" onClick={() => void ctl.encryptFlagged(x().lock, x().f)}>
+                    Encrypt now
+                  </button>
+                </span>
+              )}
+            </Show>
+          );
+        },
+      }),
       installIdleLock(ctl),
     );
     return () => {
