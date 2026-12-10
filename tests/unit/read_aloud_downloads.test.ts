@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -261,6 +261,64 @@ describe('model downloads', () => {
     await downloads.download('fake', noop);
     expect(requests.map(({ route }) => route)).toEqual(['/normal']);
   });
+  describe('nested file names', () => {
+    const nested = () => declared('/range', { name: 'sub/deeper/model.bin' });
+
+    it('downloads, verifies, reads, lists and removes a nested file', async () => {
+      const downloads = manager([nested()]);
+      await downloads.download('fake', noop);
+      const dir = downloads.dir('fake');
+      expect(await readFile(path.join(dir, 'sub', 'deeper', 'model.bin'))).toEqual(body);
+      expect(JSON.parse(await readFile(path.join(dir, 'verified.json'), 'utf8'))).toEqual({
+        'sub/deeper/model.bin': { bytes: body.length, sha256 },
+      });
+      expect(await downloads.status('fake')).toMatchObject({ complete: true, presentBytes: body.length });
+      expect(await downloads.read('fake', 'sub/deeper/model.bin')).toEqual(body);
+      expect(await downloads.installed()).toEqual(['fake']);
+      await downloads.remove('fake');
+      expect(await downloads.installed()).toEqual([]);
+      await expect(readdir(dir)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('resumes a nested partial file', async () => {
+      const downloads = manager([nested()]);
+      const folder = path.join(downloads.dir('fake'), 'sub', 'deeper');
+      await mkdir(folder, { recursive: true });
+      await writeFile(path.join(folder, 'model.bin.part'), body.subarray(0, 700));
+      expect((await downloads.status('fake')).files[0].partialBytes).toBe(700);
+      await downloads.download('fake', noop);
+      expect(requests.map(({ range }) => range)).toEqual(['bytes=700-']);
+      expect(await readFile(path.join(folder, 'model.bin'))).toEqual(body);
+    });
+
+    it('refuses a folder on the way that is a link and writes nothing outside the engine folder', async () => {
+      const downloads = manager([nested()]);
+      const outside = await mkdtemp(path.join(tmpdir(), 'tessera-read-aloud-outside-'));
+      try {
+        await mkdir(downloads.dir('fake'), { recursive: true });
+        await symlink(outside, path.join(downloads.dir('fake'), 'sub'));
+        await expect(downloads.download('fake', noop)).rejects.toThrow('Invalid model directory');
+        expect(requests).toEqual([]);
+        expect(await readdir(outside)).toEqual([]);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+
+    it('refuses a folder on the way that is a file', async () => {
+      const downloads = manager([nested()]);
+      await mkdir(downloads.dir('fake'), { recursive: true });
+      await writeFile(path.join(downloads.dir('fake'), 'sub'), 'x');
+      await expect(downloads.download('fake', noop)).rejects.toThrow('Invalid model directory');
+      expect(requests).toEqual([]);
+    });
+
+    it('refuses a name that is also a folder of another name before any request', async () => {
+      const downloads = manager([declared('/normal', { name: 'a' }), declared('/range', { name: 'a/b.bin' })]);
+      await expect(downloads.download('fake', noop)).rejects.toThrow('Conflicting model file name');
+      expect(requests).toEqual([]);
+    });
+  });
 });
 
 describe('checkDeclaredFile', () => {
@@ -275,8 +333,13 @@ describe('checkDeclaredFile', () => {
     }
   });
 
-  it.each(['../model.bin', 'sub/model.bin', 'sub\\model.bin', '.hidden', 'verified.json', 'model.bin\n'])('rejects name %j', (name) => {
+  it.each(['../model.bin', 'sub\\model.bin', '.hidden', 'verified.json', 'model.bin\n', 'sub//model.bin', 'sub/../model.bin', '/abs.bin', 'sub/.hidden', 'a/b/c/d/e/f/g/h/i.bin', 'sub/'])('rejects name %j', (name) => {
     expect(checkDeclaredFile({ ...valid, name })).not.toBeNull();
+  });
+
+  it('accepts nested names of up to eight parts', () => {
+    expect(checkDeclaredFile({ ...valid, name: 'sub/model.bin' })).toBeNull();
+    expect(checkDeclaredFile({ ...valid, name: 'a/b/c/d/e/f/g/h.bin' })).toBeNull();
   });
 
   it.each([

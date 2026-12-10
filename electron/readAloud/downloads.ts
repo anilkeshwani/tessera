@@ -32,7 +32,9 @@ export interface EngineFilesStatus {
 }
 
 const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** One part of a file name. A name is up to eight parts joined by `/`: a file, or a file in folders. */
+const NAME_PART = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+const MAX_NAME = 240;
 const SHA256 = /^[a-f0-9]{64}$/;
 const MANIFEST = 'verified.json';
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -54,10 +56,14 @@ function nameKey(name: string): string {
   return process.platform === 'win32' ? lower.replace(/\.+$/, '') : lower;
 }
 
+function validName(name: unknown): name is string {
+  if (typeof name !== 'string' || name.length > MAX_NAME) return false;
+  const parts = name.split('/');
+  return parts.length <= 8 && parts.every((part) => NAME_PART.test(part));
+}
+
 export function checkDeclaredFile(f: ModelFile, allowHttpLoopback?: boolean): string | null {
-  if (typeof f.name !== 'string' || !FILE_NAME.test(f.name) || nameKey(f.name) === MANIFEST) {
-    return 'Invalid model file name';
-  }
+  if (!validName(f.name) || nameKey(f.name) === MANIFEST) return 'Invalid model file name';
   if (typeof f.sha256 !== 'string' || !SHA256.test(f.sha256)) return 'Invalid model SHA-256';
   if (!Number.isSafeInteger(f.bytes) || f.bytes <= 0) return 'Invalid model byte count';
   try {
@@ -79,6 +85,29 @@ async function entry(file: string) {
     if (!isMissing(err)) throw err;
     return undefined;
   }
+}
+
+/**
+ * The path of a declared file inside the engine folder. A folder on the way that is a link or a
+ * file is refused, so a nested name can never read or write outside the engine folder. With
+ * `create` the folders are made; without it a missing folder gives null.
+ */
+async function nestedPath(dir: string, name: string, create: boolean): Promise<string | null> {
+  const parts = name.split('/');
+  let current = dir;
+  for (const part of parts.slice(0, -1)) {
+    current = path.join(current, part);
+    let stat = await entry(current);
+    if (!stat && create) {
+      await mkdir(current).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'EEXIST') throw err;
+      });
+      stat = await entry(current);
+    }
+    if (!stat) return null;
+    if (!stat.isDirectory()) throw new Error('Invalid model directory');
+  }
+  return path.join(current, parts[parts.length - 1]);
 }
 
 async function readVerified(dir: string): Promise<Verified> {
@@ -172,7 +201,9 @@ export class ModelDownloads {
     const file = status.files.find((f) => f.name === name);
     if (!file) throw new Error('Not a declared model file');
     if (!file.present) throw new Error('The model file is not downloaded');
-    return readFile(path.join(this.dir(engineId), file.name));
+    const full = await nestedPath(this.dir(engineId), file.name, false);
+    if (!full) throw new Error('The model file is not downloaded');
+    return readFile(full);
   }
 
   download(engineId: string, onProgress: (p: DownloadProgress) => void, signal?: AbortSignal): Promise<void> {
@@ -203,8 +234,9 @@ export class ModelDownloads {
       const engines = await readdir(this.root, { withFileTypes: true });
       const installed = await Promise.all(engines.filter((e) => e.isDirectory() && ENGINE_ID.test(e.name)).map(async (e) => {
         try {
-          const files = await readdir(path.join(this.root, e.name), { withFileTypes: true });
-          return files.some((f) => f.isFile() && FILE_NAME.test(f.name) && nameKey(f.name) !== MANIFEST) ? e.name : null;
+          const files = await readdir(path.join(this.root, e.name), { withFileTypes: true, recursive: true });
+          const top = path.join(this.root, e.name);
+          return files.some((f) => f.isFile() && !(f.parentPath === top && nameKey(f.name) === MANIFEST)) ? e.name : null;
         } catch (err) {
           if (!isMissing(err)) throw err;
           return null;
@@ -221,7 +253,7 @@ export class ModelDownloads {
     const declared = this.opts.files(engineId);
     if (!declared) throw new Error(`Unknown engine id: ${engineId}`);
     const names = new Set<string>([MANIFEST]);
-    return declared.map((f) => {
+    const files = declared.map((f) => {
       const problem = checkDeclaredFile(f, this.opts.allowHttpLoopback);
       if (problem) throw new Error(problem);
       for (const name of [nameKey(f.name), nameKey(f.name + '.part')]) {
@@ -230,6 +262,14 @@ export class ModelDownloads {
       }
       return { ...f };
     });
+    // A name may not also be a folder of another name.
+    for (const f of files) {
+      const parts = f.name.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        if (names.has(nameKey(parts.slice(0, i).join('/')))) throw new Error(`Conflicting model file name: ${f.name}`);
+      }
+    }
+    return files;
   }
 
   private async checkDirectory(dir: string): Promise<void> {
@@ -239,8 +279,8 @@ export class ModelDownloads {
 
   private async fileStatus(engineId: string, dir: string, declared: ModelFile[], verified: Verified): Promise<EngineFilesStatus> {
     const files = await Promise.all(declared.map(async ({ name, bytes, sha256 }) => {
-      const file = path.join(dir, name);
-      const [final, part] = await Promise.all([entry(file), entry(file + '.part')]);
+      const file = await nestedPath(dir, name, false);
+      const [final, part] = file ? await Promise.all([entry(file), entry(file + '.part')]) : [undefined, undefined];
       const record = Object.hasOwn(verified, name) ? verified[name] : undefined;
       return {
         name, bytes,
@@ -308,7 +348,7 @@ export class ModelDownloads {
   }
 
   private async downloadFile(dir: string, file: ModelFile, report: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
-    const final = path.join(dir, file.name);
+    const final = (await nestedPath(dir, file.name, true))!;
     const part = final + '.part';
     const stat = await entry(part);
     if (stat && !stat.isFile()) throw new Error(`Invalid partial file for ${file.name}`);
