@@ -46,8 +46,14 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
     const section = page.getByRole('region', { name: 'Voice lab trial' });
     await expect(picker).toBeVisible();
-    // Before a folder is chosen only Phonon, which runs in the app window, can run.
-    expect((await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!())).filter((p) => p.runtime).map((p) => p.engineId)).toEqual(['phonon']);
+    // Before a folder is chosen Phonon, which runs in the app window, can run, and the engines with a
+    // runtime pack are listed with their parts; nothing is fetched.
+    const listed = await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!());
+    expect(listed.find((p) => p.engineId === 'phonon')!.runtime).toBe(true);
+    const nano = listed.find((p) => p.engineId === 'kitten-nano')!;
+    expect(nano.complete).toBe(false);
+    if (nano.supported) expect(nano.runtimeParts!.some((p) => p.name.startsWith('CPython') && !p.installed)).toBe(true);
+    else expect(nano.reason).toContain('Not for this Mac');
 
     // The first folder: its two small engines sit under "Light engines", and a user who never
     // picked an engine gets the fastest steady one.

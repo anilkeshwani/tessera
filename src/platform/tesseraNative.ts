@@ -263,6 +263,12 @@ export interface NativeDownloadable {
   downloading?: boolean;
   /** Where the files come from: one line per repository and revision. */
   sources: { name: string; url: string; files: number; bytes: number }[];
+  /** Bytes of the model files alone; `totalBytes` adds the runtime parts still to fetch. */
+  modelBytes?: number;
+  /** The engine's runtime pack: each part with its license and source, whether it is installed and whether other engines use it. */
+  runtimeParts?: { name: string; version: string; license: string; url: string; bytes: number; unpackedBytes: number; installed: boolean; shared: boolean }[];
+  /** License and use notes the download dialog shows in full. */
+  notices?: string[];
 }
 
 /** Why a load failed, when a retry cannot help or something else must change first. */

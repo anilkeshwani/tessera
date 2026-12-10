@@ -56,6 +56,24 @@ const hostOf = (url: string) => {
 /** The pinned revision in a repository URL (`.../tree/<revision>`), shortened as Git does. */
 const revisionOf = (url: string) => /\/tree\/([0-9a-f]{7,64})$/.exec(url)?.[1].slice(0, 12) ?? '';
 
+type RuntimePartInfo = NonNullable<NativeDownloadable['runtimeParts']>[number];
+
+/** What the runtime costs now and later: the download, the space on disk and what other engines reuse. */
+export function runtimeNote(parts: RuntimePartInfo[]): string {
+  const missing = parts.filter((p) => !p.installed);
+  const disk = formatBytes(parts.reduce((n, p) => n + p.unpackedBytes, 0));
+  const made = `Python and ${parts.length - 1} ${parts.length === 2 ? 'package' : 'packages'}`;
+  if (!missing.length) return `Its runtime (${made}, ${disk} on disk) is already installed.`;
+  const download = formatBytes(missing.reduce((n, p) => n + p.bytes, 0));
+  const reused = parts.length - missing.length;
+  const shared = missing.filter((p) => p.shared).length;
+  return [
+    `It also needs a runtime: ${made}, ${download} to download and ${disk} on disk in all.`,
+    reused ? `Already installed and not fetched again: ${reused} of its ${parts.length} parts.` : '',
+    shared ? `This is a one-time download: other engines reuse ${shared === missing.length ? 'every part' : `${shared} of the ${missing.length} parts`} fetched now.` : '',
+  ].filter(Boolean).join(' ');
+}
+
 /**
  * Asks before any download, naming what is fetched, its size, where it comes from and the license:
  * every file of a catalog engine, or each repository and revision of a downloadable engine.
@@ -69,6 +87,8 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
       resolve(v);
     };
     const total = pack ? pack.totalBytes : info.files.reduce((n, f) => n + f.bytes, 0);
+    const parts = pack?.runtimeParts ?? [];
+    const modelBytes = pack?.modelBytes ?? total;
     const h = app.ui.modal({
       title: `Download ${info.name}?`,
       class: 'ra-download-dialog',
@@ -77,7 +97,7 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
         return (
           <div class="ra-download">
             <p>
-              {info.name} needs {formatBytes(total)} of model files. They are stored in the app's data folder, outside your vault, and can be deleted here at any time. Speech is made on this device; no text leaves it.
+              {info.name} needs {formatBytes(modelBytes)} of model files. They are stored in the app's data folder, outside your vault, and can be deleted here at any time. Speech is made on this device; no text leaves it.
             </p>
             <Show when={pack}>
               <p>Each file is checked against a recorded SHA-256 checksum before it is used.</p>
@@ -103,6 +123,36 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
                   </For>
                 </tbody>
               </table>
+            </Show>
+            <Show when={parts.length}>
+              <p class="ra-runtime-note">
+                {runtimeNote(parts)} Each archive is checked against a recorded SHA-256 checksum and then unpacked; nothing in it is run to install it. The engine runs in a sandbox with no network access.
+              </p>
+              <div class="ra-runtime-parts">
+                <table class="ra-files">
+                  <thead>
+                    <tr>
+                      <th>Runtime part</th>
+                      <th>Size</th>
+                      <th>License</th>
+                      <th>Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={parts}>
+                      {(part) => (
+                        <tr>
+                          <td>{part.name} {part.version}</td>
+                          <td>{part.installed ? 'Installed' : formatBytes(part.bytes)}</td>
+                          <td>{part.license}</td>
+                          <td title={part.url}>{hostOf(part.url)}</td>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+              </div>
+              <For each={pack!.notices ?? []}>{(note) => <p class="ra-license">{note}</p>}</For>
             </Show>
             <table class="ra-files" hidden={!!pack}>
               <thead>
@@ -391,7 +441,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
         <For each={builtIn()}>{row}</For>
         <Show when={downloadable().length}>
           <p class="ra-engine-group">Neural voices</p>
-          <p class="setting-row-desc">Each engine is downloaded only after you agree in a dialog that names the Hugging Face repositories, revisions and size, and is stored in the app's data folder. Phonon runs inside the app. During the trial the other engines run with the Python environment of a voice lab folder.</p>
+          <p class="setting-row-desc">Each engine is downloaded only after you agree in a dialog that names its sources, revisions and size, and is stored in the app's data folder. Phonon runs inside the app. An engine that needs a Python runtime downloads that too, once, and engines share what they can.</p>
           <For each={downloadable()}>{row}</For>
         </Show>
         <Show when={light().length}>

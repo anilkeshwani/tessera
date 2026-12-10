@@ -27,6 +27,16 @@ async function stubDownloadable(page: Page, empty = false) {
       pack({ engineId: 'kitten-nano', complete: true, totalBytes: 27_700_000, presentBytes: 27_700_000 }),
       pack({ engineId: 'phonon', totalBytes: 71_499_253, sources }),
       pack({ engineId: 'kitten-mini', runtime: false, reason: 'No chosen voice lab folder can run this engine.', totalBytes: 81_500_000 }),
+      pack({
+        engineId: 'supertonic', totalBytes: 401_000_000 + 9_900_000, modelBytes: 401_000_000,
+        sources: [{ name: 'Supertone/supertonic-3', url: 'https://huggingface.co/Supertone/supertonic-3/tree/3cadd1ee6394adea1bd021217a0e650ede09a323', files: 17, bytes: 401_000_000 }],
+        runtimeParts: [
+          { name: 'CPython (python-build-standalone)', version: '3.12.14', license: 'PSF-2.0', url: 'https://github.com/astral-sh/python-build-standalone/releases/download/x/cpython.tar.gz', bytes: 25_000_000, unpackedBytes: 65_000_000, installed: true, shared: true },
+          { name: 'onnxruntime', version: '1.32.0', license: 'MIT', url: 'https://files.pythonhosted.org/packages/x/onnxruntime.whl', bytes: 22_500_000, unpackedBytes: 80_000_000, installed: true, shared: true },
+          { name: 'numpy', version: '2.5.5', license: 'BSD-3-Clause', url: 'https://files.pythonhosted.org/packages/x/numpy.whl', bytes: 9_900_000, unpackedBytes: 30_000_000, installed: false, shared: true },
+        ],
+        notices: ['Audio you publish or share must be labeled as machine generated.'],
+      }),
     ];
     const offered = ['kitten-nano'];
     window.__downloadCalls = [];
@@ -138,6 +148,33 @@ test.describe('read aloud downloadable engines', () => {
     expect(await page.evaluate(() => window.__tessera!.settings.data<{ engine?: string }>('read-aloud', {}).engine)).toBe('phonon');
 
     expect(outside).toEqual([]);
+  });
+
+  test('the dialog of an engine with a runtime pack names every part, its license and what is reused', async ({ app: page }) => {
+    await boot(page);
+    await stubDownloadable(page);
+    await openSettings(page);
+    const engine = page.getByRole('radiogroup', { name: 'Speech engine' }).locator('[data-engine="supertonic"]');
+    await expect(engine).toContainText('Available · 411 MB download');
+    await engine.getByRole('button', { name: 'Download', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Download Supertonic 3?' });
+    await expect(dialog).toContainText('needs 401 MB of model files');
+    await expect(dialog).toContainText('It also needs a runtime: Python and 2 packages, 10 MB to download and 175 MB on disk in all.');
+    await expect(dialog).toContainText('Already installed and not fetched again: 2 of its 3 parts.');
+    await expect(dialog).toContainText('This is a one-time download: other engines reuse every part fetched now.');
+    await expect(dialog).toContainText('nothing in it is run to install it');
+    const rows = dialog.locator('.ra-runtime-parts tbody tr');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('CPython (python-build-standalone) 3.12.14');
+    await expect(rows.nth(0)).toContainText('Installed');
+    await expect(rows.nth(0)).toContainText('github.com');
+    await expect(rows.nth(2)).toContainText('numpy 2.5.5');
+    await expect(rows.nth(2)).toContainText('BSD-3-Clause');
+    await expect(rows.nth(2)).toContainText('files.pythonhosted.org');
+    await expect(dialog).toContainText('must be labeled as machine generated');
+    await expect(dialog.getByRole('button', { name: 'Download 411 MB' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(await page.evaluate(() => window.__downloadCalls)).toEqual([]);
   });
 
   test('hides the group when no downloadable engine is listed', async ({ app: page }) => {

@@ -4,16 +4,41 @@ import { refreshNativeEngines, trialDefaultEngine } from '@/features/readAloud/e
 
 const g = globalThis as unknown as { window?: unknown };
 let downloadableState: typeof import('@/features/readAloud/ui/SettingsTab').downloadableState;
+let runtimeNote: typeof import('@/features/readAloud/ui/SettingsTab').runtimeNote;
 
 // The settings module registers Solid event delegation on import, which needs a document.
 beforeAll(async () => {
   g.window = { document: { addEventListener() {} } };
-  ({ downloadableState } = await import('@/features/readAloud/ui/SettingsTab'));
+  ({ downloadableState, runtimeNote } = await import('@/features/readAloud/ui/SettingsTab'));
   delete g.window;
 });
 
 const pack = (over: Partial<NativeDownloadable> = {}): NativeDownloadable => ({
   engineId: 'phonon', supported: true, runtime: true, complete: false, totalBytes: 110_000_000, presentBytes: 0, sources: [], ...over,
+});
+
+describe('runtimeNote', () => {
+  const part = (over: Partial<NonNullable<NativeDownloadable['runtimeParts']>[number]> = {}) => ({
+    name: 'numpy', version: '2.5.5', license: 'BSD-3-Clause', url: 'https://files.pythonhosted.org/x.whl', bytes: 10_000_000, unpackedBytes: 30_000_000, installed: false, shared: false, ...over,
+  });
+
+  it('gives the download and disk size of a runtime nothing else has fetched yet', () => {
+    expect(runtimeNote([part({ shared: true }), part({ shared: true }), part()]))
+      .toBe('It also needs a runtime: Python and 2 packages, 30 MB to download and 90 MB on disk in all. This is a one-time download: other engines reuse 2 of the 3 parts fetched now.');
+  });
+
+  it('says what is already installed and not fetched again', () => {
+    expect(runtimeNote([part({ installed: true }), part({ shared: true })]))
+      .toBe('It also needs a runtime: Python and 1 package, 10 MB to download and 60 MB on disk in all. Already installed and not fetched again: 1 of its 2 parts. This is a one-time download: other engines reuse every part fetched now.');
+  });
+
+  it('claims no reuse for parts only this engine needs', () => {
+    expect(runtimeNote([part(), part()])).not.toContain('reuse');
+  });
+
+  it('says so when the whole runtime is installed', () => {
+    expect(runtimeNote([part({ installed: true }), part({ installed: true })])).toBe('Its runtime (Python and 1 package, 60 MB on disk) is already installed.');
+  });
 });
 
 describe('downloadableState', () => {
