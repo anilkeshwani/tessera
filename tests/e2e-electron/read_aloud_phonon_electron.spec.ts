@@ -65,13 +65,14 @@ test('lists Phonon with no lab folder, serves no file before a download and star
     await expect(dialog).toContainText('0a1604157a6c');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(row.getByRole('radio')).not.toBeChecked();
+    await expect(picker.getByRole('radio', { checked: true })).toHaveCount(1);
     await page.keyboard.press('Escape');
 
     const refused = await page.evaluate(async () => {
       const status = async (path: string) => (await fetch(`${location.origin}/read-aloud-model/phonon/${path}`)).status;
-      return [await status('phonon-31m-en/model.q8.gguf'), await status('phonon-voices/voices.jsonl'), await status('phonon-31m-en/%2e%2e/%2e%2e/verified.json')];
+      return [await status('phonon-31m-en/model.q8.gguf'), await status('phonon-voices/voices.jsonl')];
     });
-    expect(refused).toEqual([404, 404, 404]);
+    expect(refused).toEqual([404, 404]);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(false);
 
     // The package is plain files in the app's own folder. Loading a model that is not installed
@@ -129,6 +130,12 @@ test('reads a note with an installed Phonon and makes no network request', async
       return { status: res.status, length: res.headers.get('content-length'), json: typeof (await res.json()) };
     });
     expect(served).toEqual({ status: 200, length: '4634', json: 'object' });
+    // The folder holds more than model files; only declared ones are served.
+    const refused = await page.evaluate(async () => {
+      const status = async (path: string) => (await fetch(`${location.origin}/read-aloud-model/phonon/${path}`)).status;
+      return [await status('verified.json'), await status('phonon-31m-en/LICENSE.txt'), await status('phonon-31m-en/%2e%2e/verified.json')];
+    });
+    expect(refused).toEqual([404, 404, 404]);
 
     // A user who never chose an engine gets the installed recommended one.
     await page.evaluate(() => window.__tessera!.commands.execute('read-aloud:read-note'));

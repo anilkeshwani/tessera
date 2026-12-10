@@ -77,7 +77,7 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     await expect(fxLight.getByText('Trial only', { exact: true })).toBeVisible();
     await expect(section.locator('[data-engine="fx-light"]')).toContainText('published output must be labeled as machine generated');
     // The steady manifest engine comes first among the light ones.
-    await expect(picker.locator('.ra-engine-group ~ [data-engine]').first()).toHaveAttribute('data-engine', 'fx-light');
+    await expect(picker.locator('.ra-engine-group:text-is("Light engines") ~ [data-engine]').first()).toHaveAttribute('data-engine', 'fx-light');
     const fxHeavy = picker.locator('[data-engine="fx-heavy"]');
     await expect(fxHeavy).toBeHidden();
     await picker.getByText(/^Experimental, may stutter \(1\)/).click();
