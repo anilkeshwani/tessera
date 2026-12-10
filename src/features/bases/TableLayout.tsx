@@ -414,10 +414,9 @@ export function TableLayout(props: LayoutProps) {
     setEditing({ ...p, initial });
   };
 
-  const finishEdit = (p: CellPos, move?: 'right' | 'left' | 'down' | null) => {
-    // A save resolves after its write, by which time another cell's editor may be open.
-    const e = editing();
-    if (!e || e.path !== p.path || e.col !== p.col) return;
+  const finishEdit = (session: ReturnType<typeof editing>, move?: 'right' | 'left' | 'down' | null) => {
+    // A save resolves after its write, by which time another editor, even on this cell, may be open.
+    if (editing() !== session) return;
     setEditing(null);
     scroller.focus({ preventScroll: true });
     if (move === 'right') moveFocus(0, 1);
@@ -629,6 +628,10 @@ export function TableLayout(props: LayoutProps) {
     const editable = () => props.ctl.writable() && isEditable(p.info.col, p.row, p.info.type);
     let el!: HTMLDivElement;
     const t = p.info.type;
+    const Editor = () => {
+      const session = editing();
+      return <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={session?.initial} onDone={(move) => finishEdit(session, move)} />;
+    };
     return (
       <div
         ref={el}
@@ -650,7 +653,7 @@ export function TableLayout(props: LayoutProps) {
       >
         <Show
           when={!(isEditing() && (t === 'text' || t === 'number' || t === 'url' || t === 'title'))}
-          fallback={<CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={(move) => finishEdit(pos, move)} />}
+          fallback={<Editor />}
         >
           <Show when={t === 'title'} fallback={
             <Show
@@ -695,7 +698,7 @@ export function TableLayout(props: LayoutProps) {
             </div>
           </Show>
           <Show when={isEditing() && (t === 'date' || t === 'datetime' || t === 'select' || t === 'multiselect' || t === 'tags')}>
-            <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={editing()?.initial} onDone={(move) => finishEdit(pos, move)} />
+            <Editor />
           </Show>
         </Show>
       </div>
@@ -901,7 +904,8 @@ export function TableLayout(props: LayoutProps) {
           <div ref={bodyFocus.ref} class="db-tbody" role="rowgroup" style={{ height: `${bodyH()}px` }}>
             <For each={visibleItems()}>
               {(entry) => {
-                const item = entry.item;
+                // The window changes on every scroll frame; the row only updates when its item does.
+                const item = createMemo(entry.item);
                 const index = () => visibleIndex().get(entry.key) ?? 0;
                 return (
                   <div class="db-row-pos" style={{ transform: `translateY(${offsets()[index()]}px)` }}>

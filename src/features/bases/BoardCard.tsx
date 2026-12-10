@@ -31,7 +31,8 @@ export function BoardCard(p: {
 }) {
   const { app, ctl, peek } = p.layout;
   const title = () => boardTitle(p.layout, p.row);
-  const [editing, setEditing] = createSignal<string | null>(null);
+  // A new object per opening, so a late save from an earlier editor on the same field is told apart.
+  const [editing, setEditing] = createSignal<{ id: string } | null>(null);
   const menu = (at: MouseEvent | { x: number; y: number }) => app.ui.menu(rowOpenMenu(app, p.row.path, peek), at);
   const isControl = (target: EventTarget | null) => (target as HTMLElement)?.closest('button, a, input, select, textarea');
   // A field lives as long as its column's id and type, so an open editor survives a re-evaluation.
@@ -45,7 +46,7 @@ export function BoardCard(p: {
     const editable = () => ctl.writable() && isEditable(col(), p.row, type);
     const start = () => {
       if (type !== 'checkbox') {
-        setEditing(id);
+        setEditing({ id });
         return;
       }
       const { name, label } = col();
@@ -55,19 +56,19 @@ export function BoardCard(p: {
     return (
       <div class="db-board-field" title={col().label}>
         <Show when={type === 'checkbox' || type === 'number'}><span class="db-board-field-prefix">{col().label}</span></Show>
-        <div class="db-board-field-value" classList={{ 'is-editing': editing() === id }}>
-          <Show when={editing() === id} fallback={
+        <div class="db-board-field-value" classList={{ 'is-editing': editing()?.id === id }}>
+          <Show when={editing()?.id === id ? editing() : null} keyed fallback={
             <Show when={value() !== null && value() !== undefined && value() !== ''} fallback={<span class="db-board-field-empty">Empty</span>}>
               <BoardCardValue layout={p.layout} row={p.row} info={f.info} value={value()} />
             </Show>
-          }>
+          }>{(session) => (
             <CellEditor app={app} ctl={ctl} row={p.row} column={col()} type={type} anchor={anchor} onDone={() => {
-              // A save resolves after its write, by which time another field's editor may be open.
-              if (editing() !== id) return;
+              // A save resolves after its write, by which time another editor may be open.
+              if (editing() !== session) return;
               setEditing(null);
               if (anchor.isConnected) anchor.focus({ preventScroll: true });
             }} />
-          </Show>
+          )}</Show>
         </div>
         <Show when={editable()}>
           <button ref={anchor} type="button" class="db-icon-btn db-board-field-edit" aria-label={`Edit ${col().label}`} title={`Edit ${col().label}`} onClick={start}>
