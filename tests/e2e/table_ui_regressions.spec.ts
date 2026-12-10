@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './harness';
 import { boot, pickTheme, settle } from './skin_acceptance_support';
+import { artifactName } from './artifact_name';
 
 const NOTE = 'Invented table survey.md';
 const skins = ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic'] as const;
@@ -46,7 +47,7 @@ test('wide tables align with the text column and cue horizontal overflow in ever
         for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight');
         await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
         await expect.poll(() => fades(page)).toEqual([1, 1]);
-        await page.screenshot({ animations: 'disabled', path: info.outputPath(`overflow-${skin || 'default'}-${scheme}-${mode}.png`) });
+        await page.screenshot({ animations: 'disabled', path: info.outputPath(artifactName(`overflow-${skin || 'default'}-${scheme}-${mode}.png`)) });
         await scroll.evaluate(el => el.scrollLeft = el.scrollWidth);
         await expect.poll(() => fades(page)).toEqual([1, 0]);
         await scroll.evaluate(el => el.scrollLeft = 0);
@@ -121,7 +122,7 @@ test('table menus group actions, filter axes and keep keyboard submenus inside t
         await expect(page.locator('.menu').last().locator('.is-focused')).toHaveText('Align left');
       }
       await expect(item('Align center')).toBeVisible();
-      await page.screenshot({ animations: 'disabled', path: info.outputPath(`menu-${skin || 'default'}-${scheme}.png`) });
+      await page.screenshot({ animations: 'disabled', path: info.outputPath(artifactName(`menu-${skin || 'default'}-${scheme}.png`)) });
       await item('Align center').click();
       await expect(panel()).toHaveCount(0);
       await expect(cell(page, -1)).toHaveCSS('text-align', 'center');
@@ -199,7 +200,7 @@ test('typing table in the palette finds insertion in every editing mode and acti
         await page.keyboard.press('ControlOrMeta+Shift+p');
         await page.locator('.suggest-input').fill('table');
         await expect(page.locator('.suggest-item').filter({ hasText: 'Insert table' })).toBeVisible();
-        await page.screenshot({ animations: 'disabled', path: info.outputPath(`palette-${skin || 'default'}-${scheme}-${mode}.png`) });
+        await page.screenshot({ animations: 'disabled', path: info.outputPath(artifactName(`palette-${skin || 'default'}-${scheme}-${mode}.png`)) });
         await page.keyboard.press('Escape');
       }
     }

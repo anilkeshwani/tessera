@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, ORIGIN, test } from './harness';
+import { artifactName } from './artifact_name';
 
 // Screenshots of the explorer and every sidebar pane on a synthetic vault: deep nesting, a folder with
 // 500 children, a note with 300 backlinks, 400 nested tags, a long outline and a search with thousands
@@ -101,7 +102,7 @@ const reveal = (page: Page, id: string) => page.evaluate((p) => window.__tessera
 async function shot(page: Page, theme: string, name: string, side?: 'left' | 'right'): Promise<void> {
   await page.mouse.move(700, 450);
   await page.waitForTimeout(300);
-  const path = `${DIR}/${theme}-${name}.png`;
+  const path = `${DIR}/${artifactName(`${theme}-${name}`)}.png`;
   if (!side) return void (await page.screenshot({ path }));
   await page.locator(`.ws-sidebar.is-${side}`).screenshot({ path });
 }

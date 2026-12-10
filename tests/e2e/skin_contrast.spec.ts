@@ -3,6 +3,7 @@ import { expect, test } from './harness';
 import {
   boot, closeOverlays, command, openGraph, openMainNote, pickTheme, SKIN_IDS, settle, type Scheme,
 } from './skin_acceptance_support';
+import { artifactName } from './artifact_name';
 
 /*
  * WCAG AA contrast audit of each skin in light and dark: every visible text node on the main, search,
@@ -191,7 +192,7 @@ for (const skin of SKIN_IDS) {
         counts[screen] = r.checked;
         unresolved[screen] = r.unresolved;
         if (r.findings.length) all[screen] = r.findings;
-        await page.screenshot({ path: test.info().outputPath(`${screen}.png`) });
+        await page.screenshot({ path: test.info().outputPath(artifactName(`${screen}.png`)) });
         await closeOverlays(page);
       };
       await run('main', async () => {

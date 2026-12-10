@@ -4,6 +4,7 @@ import { test, expect } from './harness';
 import { boot, settle } from './skin_acceptance_support';
 import { fenceContexts, PYTHON_CODE } from '../unit/fixtures/code_fences';
 import { colorDifference, contrast, DISTINCT_SYNTAX_COLORS, SYNTAX_COLORS } from '../codeSyntaxColors';
+import { artifactName } from './artifact_name';
 
 const PATH = 'Fieldwork/Code colors.md';
 const MODES = ['live', 'reading', 'visual'] as const;
@@ -154,7 +155,7 @@ test('syntax colors meet contrast and separation in every skin', async ({ app: p
     for (const value of MODES) {
       await mode(page, value);
       await expect.poll(async () => (await blocks(page)).map(b => b.colored)).toEqual([true, true, true, false, false]);
-      await page.screenshot({ path: info.outputPath(`code-${skin}-${scheme}-${value}.png`) });
+      await page.screenshot({ path: info.outputPath(artifactName(`code-${skin}-${scheme}-${value}.png`)) });
     }
   }
 });

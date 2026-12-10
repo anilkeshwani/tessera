@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './harness';
 import { boot, closeOverlays, openMainNote, pickTheme, settle } from './skin_acceptance_support';
+import { artifactName } from './artifact_name';
 
 const NOTE = 'Review/Record 02.md';
 const LONG = 'The northern tide pool holds ribbon snails beneath the ledge after the morning survey and this long observation stays on one line until edited.';
@@ -12,7 +13,7 @@ async function shot(page: Page, info: TestInfo, name: string) {
       if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
     }
   });
-  await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
+  await page.screenshot({ path: info.outputPath(artifactName(`${name}.png`)), animations: 'disabled' });
 }
 
 async function contrast(page: Page, selectors: string[]) {

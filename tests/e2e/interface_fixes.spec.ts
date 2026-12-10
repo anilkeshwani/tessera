@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './harness';
 import { boot, pickTheme } from './skin_acceptance_support';
+import { artifactName } from './artifact_name';
 
 const SKINS = ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic'] as const;
 const PATH = 'Interface survey.md';
@@ -129,7 +130,7 @@ for (const skin of SKINS) test(`${skin || 'default'}: visual controls and proper
     });
     await select(page, 'Selected words');
     await page.mouse.move(0, 0);
-    await page.screenshot({ path: info.outputPath(`interface-${scheme}.png`) });
+    await page.screenshot({ path: info.outputPath(artifactName(`interface-${scheme}.png`)) });
   }
 });
 
