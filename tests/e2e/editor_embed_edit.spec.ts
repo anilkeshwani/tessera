@@ -258,7 +258,7 @@ test.describe('editing embeds in place', () => {
     await flushAll(page);
     expect(await disk(page, 'Embed src.md')).toBe(SOURCE);
     expect(await disk(page, 'Embed host.md')).toContain('Line above the embeds. Host edit.');
-    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press('ControlOrMeta+Shift+Z');
     await expect(page.locator('.lp-embed.is-editing .cm-content')).toContainText('Embed edit.');
     // After leaving, Cmd+Z undoes the host's typing and does not touch the source.
     await page.keyboard.press('Escape');

@@ -140,6 +140,12 @@ All seven are built. The backlog below holds what comes next.
 |---|---|
 | Re-record the tour videos on the website. They show Tessera 0.2.0, and the manual documents 0.6.0. | Planned |
 
+### Open decisions
+
+| Question | Status |
+|---|---|
+| Database calendar on a phone: the month grid shows one row of entries per week, so a multi-day entry can sit behind "+1 more" in its first week. Decide whether multi-day entries take the visible row, then add a phone test for the chosen layout. | Deferred by the owner on 2026-12-10 |
+
 ## Backlog from user research
 
 Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. The Status column says what is built. Planned items follow in the order listed.

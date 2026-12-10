@@ -166,7 +166,7 @@ for (const theme of themes) for (const scheme of ['light', 'dark'] as const) {
       await page.locator('.db-scroll').focus();
       await page.keyboard.press('ControlOrMeta+z');
       await expect.poll(() => read(page, 'Layout fixture/Alpha.md')).toBe(original);
-      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await page.keyboard.press('ControlOrMeta+Shift+Z');
       await expect.poll(() => read(page, 'Layout fixture/Alpha.md')).toBe(changed);
     });
 
