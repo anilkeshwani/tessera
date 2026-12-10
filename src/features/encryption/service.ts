@@ -908,11 +908,12 @@ export class EncryptionService {
    */
   /**
    * Keeps text that could not be saved into the note `path` as a new encrypted note beside it,
-   * under the same lock. Resolves with the copy's path.
+   * under the same lock. Resolves with the copy's path. The name is one `copyOrigin` reads as a
+   * copy, so the copy of a note with its own lock shares that lock.
    */
   keepUnsaved(path: string, text: string): Promise<string> {
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '');
-    return this.createText(this.logicalPath(path).replace(/(\.[^./]+)?$/, ` (unsaved ${stamp})$1`), text);
+    return this.createText(this.logicalPath(path).replace(/(\.[^./]+)?$/, ` (conflict unsaved ${stamp})$1`), text);
   }
 
   async createText(plain: string, data: string | Uint8Array): Promise<string> {

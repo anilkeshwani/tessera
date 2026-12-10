@@ -156,7 +156,8 @@ Tessera 0.5.0 and earlier open a vault that holds encrypted notes without changi
 
 ## Limits
 
-- When a note cannot be saved as its lock closes on its own (idle time, sleep, **Lock all**), Tessera writes your text as an encrypted copy named `<note> (unsaved <date>)` beside it and then locks. Locking one item by hand stays open instead and tells you.
+- Two windows on one vault each hold their own keys: locking in one window does not lock the other, and a window learns of a lock made in another window only when it sees the lock's first encrypted file or is reloaded.
+- When a note cannot be saved as its lock closes on its own (idle time, sleep, **Lock all**), Tessera writes your text as an encrypted copy named `<note> (conflict unsaved <date>)` beside it and then locks. Locking one item by hand stays open instead and tells you.
 - After you copy the recovery key, Tessera empties the clipboard a minute later if it still holds the key. Some browsers do not let a page read the clipboard; there it is left alone.
 - Encryption is experimental: the settings tab and the first setup dialog say so.
 - Remote (SSH) and mobile vaults do not unlock or create locks.

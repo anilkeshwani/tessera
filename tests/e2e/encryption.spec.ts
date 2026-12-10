@@ -409,6 +409,7 @@ test.describe('encryption', () => {
     const flag = page.getByTestId('encryption-not-encrypted');
     await expect(flag).toBeVisible();
     await expect(flag).toContainText('Not encrypted');
+    await page.screenshot({ path: 'test-results/encryption/flagged-file-header.png' });
     await flag.getByRole('button', { name: 'Encrypt now' }).click();
     await expect.poll(() => page.evaluate(() => window.__tessera!.workspace.activeFile()), { timeout: 15_000 }).toBe('Vaulted/Second.md.age');
     await expect(flag).toHaveCount(0);
@@ -420,6 +421,8 @@ test.describe('encryption', () => {
       const app = window.__tessera!;
       await app.workspace.openLink('Vaulted/Second.md.age#Second Headmarkerq', '');
     });
+    expect(await page.evaluate(() => window.__tessera!.workspace.activeFile())).toBe('Vaulted/Second.md.age');
+    expect((await scanAppState(page, ['Headmarkerq'])).filter((h) => !h.startsWith('workspace'))).toEqual([]);
     await page.waitForTimeout(1_500);
     expect(await scanOpfs(page, [SECRET, 'Headmarkerq'])).toEqual([]);
     expect(await scanBrowserStores(page, [SECRET, 'Headmarkerq'])).toEqual([]);
@@ -441,6 +444,7 @@ test.describe('encryption', () => {
     const view = page.getByTestId('encrypted-locked-view');
     await expect(view).toContainText('does not unlock or create encrypted items in a vault on a remote host');
     await expect(view.locator('input')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/encryption/unsupported-vault.png' });
     await expect(view.getByRole('button', { name: 'Unlock' })).toHaveCount(0);
     // Creating a lock is refused with the same reason, and no dialog opens.
     await page.evaluate(() => (window.__tessera!.workspace.openFile('Plain.md'), undefined));
@@ -461,5 +465,44 @@ test.describe('encryption', () => {
     const dialog = page.getByTestId('encryption-setup');
     await expect(dialog.getByTestId('encryption-experimental')).toContainText('Encryption is experimental');
     await expect(dialog.getByTestId('encryption-experimental')).toContainText('Limits');
+    await page.screenshot({ path: 'test-results/encryption/first-setup-experimental.png' });
+  });
+
+  test('a note that cannot be saved keeps a manual lock open, and an automatic lock keeps its text encrypted', async ({ app: page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await ready(page);
+    await seed(page, { 'Vaulted/First.md': 'first\n' });
+    await page.evaluate(async (pw) => {
+      const svc = window.__tesseraEncryption;
+      const { lock } = await svc.createLock('folder', 'Vaulted', pw, { hint: '', names: 'visible', logN: 12 });
+      await svc.encryptAll(lock);
+      await window.__tessera!.workspace.openFile('Vaulted/First.md.age');
+    }, PASSWORD);
+    const editor = page.locator('.enc-view .cm-content');
+    await editor.click();
+    // From here every save of the note fails, as on a full disk.
+    await page.evaluate(() => {
+      const svc = window.__tesseraEncryption;
+      svc.writeText = () => Promise.reject(new Error('disk full'));
+    });
+    await page.keyboard.type(TYPED);
+    await page.evaluate(() => window.__tessera!.ui.openSettings('encryption'));
+    await page.locator('.enc-lock-row').getByRole('button', { name: 'Lock', exact: true }).click();
+    await expect(page.getByText('could not be saved, so it stays unlocked')).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(() => window.__tesseraEncryption.anyUnlocked())).toBe(true);
+    await page.evaluate(() => window.__tessera!.commands.execute('encryption:lock-all'));
+    await expect.poll(() => page.evaluate(() => window.__tesseraEncryption.anyUnlocked()), { timeout: 15_000 }).toBe(false);
+    const copies = await page.evaluate(() => [...window.__tessera!.vault.all()].map((e) => e.path).filter((p) => /conflict unsaved/.test(p)));
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatch(/^Vaulted\/First \(conflict unsaved [^/]*\)\.md\.age$/);
+    expect(await scanOpfs(page, [TYPED])).toEqual([]);
+    const text = await page.evaluate(async ([pw, p]) => {
+      const svc = window.__tesseraEncryption;
+      delete svc.writeText;
+      for (const id of svc.locks.keys()) await svc.unlock(id, pw);
+      return svc.readText(p);
+    }, [PASSWORD, copies[0]]);
+    expect(text).toContain(TYPED);
   });
 });

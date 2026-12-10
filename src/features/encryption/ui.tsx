@@ -6,7 +6,7 @@ import { Icon } from '@/ui/Icon';
 import { EncryptionError, type NamesMode } from './lockFormat';
 import { displayName } from './paths';
 import type { EncryptionService, FileResult, LockInfo, Progress } from './service';
-import { copySecret } from './clipboard';
+import { clipboardReadable, copySecret } from './clipboard';
 import { strengthOf } from './strength';
 
 export const NO_RECOVERY = 'There is no password reset. Without the password or the recovery key, nobody can open this content, including you.';
@@ -194,7 +194,7 @@ export function RecoveryKeyPanel(props: { title: string; recoveryKey: string; on
       <p class="dialog-message">This key opens “{props.title}” if you forget the password. Tessera does not keep a copy, and it is shown only now.</p>
       <pre class="enc-key" data-testid="recovery-key">{groupKey(props.recoveryKey)}</pre>
       <div class="enc-key-actions">
-        <Button icon="copy" onClick={() => void (navigator.clipboard ? copySecret(props.recoveryKey, navigator.clipboard, 60_000).then(() => setCopied(true)) : undefined)}>{copied() ? 'Copied' : 'Copy'}</Button>
+        <Button icon="copy" onClick={() => void (navigator.clipboard ? copySecret(props.recoveryKey, navigator.clipboard, 60_000, clipboardReadable).then(() => setCopied(true)) : undefined)}>{copied() ? 'Copied' : 'Copy'}</Button>
         <Button icon="download" onClick={() => downloadText(`Recovery key - ${props.title}.txt`, `${props.recoveryKey}\n`)}>Save as file</Button>
         <Button icon="printer" onClick={() => printKey(props.title, props.recoveryKey)}>Print</Button>
       </div>

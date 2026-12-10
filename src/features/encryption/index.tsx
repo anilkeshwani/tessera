@@ -60,6 +60,7 @@ const failed = (results: FileResult[]) => results.filter((r) => r.state === 'fai
 
 class Controller {
   auto?: AutoEncrypter;
+  private lockingAll = false;
 
   constructor(
     readonly app: App,
@@ -78,10 +79,16 @@ class Controller {
 
   /** The idle timer, sleep and "Lock all". These always lock; unsaved text is kept as an encrypted copy first. */
   async lockAll(): Promise<void> {
-    if (!this.svc.anyUnlocked()) return;
-    for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.flushLock(id, false);
-    await this.auto?.flush();
-    await this.svc.lockAll();
+    // The idle timer asks again every few seconds; one run at a time.
+    if (!this.svc.anyUnlocked() || this.lockingAll) return;
+    this.lockingAll = true;
+    try {
+      for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.flushLock(id, false);
+      await this.auto?.flush();
+      await this.svc.lockAll();
+    } finally {
+      this.lockingAll = false;
+    }
   }
 
   private flushLock(id: string, manual: boolean): Promise<boolean> {
@@ -90,7 +97,12 @@ class Controller {
     return saveBeforeLock(
       paths,
       {
-        flush: async (p) => void (await docs?.get(p)?.flush()),
+        // The editor's flush reports a failed save itself and resolves; unsaved edits show as `dirty`.
+        flush: async (p) => {
+          const m = docs?.get(p);
+          await m?.flush();
+          if (m?.dirty) throw new Error('the note is not saved');
+        },
         text: (p) => docs?.get(p)?.text(),
         keep: (p, t) => this.svc.keepUnsaved(p, t),
         notice: (m) => void this.app.ui.notice(m, { kind: 'error', timeout: 0 }),

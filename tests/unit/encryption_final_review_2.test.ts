@@ -160,10 +160,18 @@ describe('final review, second pass', { timeout: 60_000 }, () => {
   it('the unsaved copy of a locked note is ciphertext under the same lock', async () => {
     const { fs, svc, lock } = await setup();
     const copy = await svc.keepUnsaved('Box/a.md.age', `${SECRET} unsaved`);
-    expect(copy).toMatch(/^Box\/a \(unsaved[^/]*\)\.md\.age$/);
+    expect(copy).toMatch(/^Box\/a \(conflict unsaved[^/]*\)\.md\.age$/);
     expect(await secretIn(fs, '')).toEqual([]);
     expect((await svc.open(copy)).text).toBe(`${SECRET} unsaved`);
     expect(svc.lockOf(copy)?.id).toBe(lock.id);
+    // A note with its own lock: the copy shares that lock.
+    await svc.vault.create('Out/solo.md', 'solo');
+    const { lock: note } = await svc.createLock('note', 'Out/solo.md.age', 'pw', { hint: '', names: 'visible', logN: FAST });
+    await svc.encryptFile(note, 'Out/solo.md');
+    const soloCopy = await svc.keepUnsaved('Out/solo.md.age', `${SECRET} solo`);
+    expect(svc.lockOf(soloCopy)?.id).toBe(note.id);
+    expect((await svc.open(soloCopy)).text).toBe(`${SECRET} solo`);
+    expect(await secretIn(fs, '')).toEqual([]);
   });
 
   it('clears a copied secret from the clipboard after a delay, unless something else was copied', async () => {
@@ -179,10 +187,13 @@ describe('final review, second pass', { timeout: 60_000 }, () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(board).toBe('something else');
     // Where the clipboard cannot be read, Tessera cannot tell and leaves it alone.
-    const blind = { writeText: async (t: string) => void (board = t), readText: async () => Promise.reject(new Error('denied')) };
-    await copySecret('AGE-SECRET-KEY-PQ-1X', blind, 60_000);
+    let reads = 0;
+    const blind = { writeText: async (t: string) => void (board = t), readText: async () => (reads++, board) };
+    await copySecret('AGE-SECRET-KEY-PQ-1X', blind, 60_000, async () => false);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(board).toBe('AGE-SECRET-KEY-PQ-1X');
+    // Reading without permission would raise a browser prompt a minute after the click.
+    expect(reads).toBe(0);
   });
 
   it('a lock that lands while a save is in flight leaves ciphertext, old or new', async () => {
