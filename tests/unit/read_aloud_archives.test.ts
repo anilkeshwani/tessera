@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
@@ -218,5 +219,53 @@ describe('unpackTarGz', () => {
     const ctrl = new AbortController();
     ctrl.abort();
     await expect(unpackTarGz(archive(makeTarGz([{ name: 'a', data: 'a' }])), path.join(dir, 'out'), { ...LIMITS, signal: ctrl.signal })).rejects.toThrow();
+  });
+});
+
+describe('limits and checks added after the security review', () => {
+  const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+  it('counts folders, so an archive of folders alone is refused', async () => {
+    const dirs = Array.from({ length: 200 }, (_, i) => ({ name: `d${i}/`, type: '5' }));
+    await expect(tar(dirs, { maxFiles: 1, maxBytes: 10 })).rejects.toThrow(/more folders/);
+    expect((await readdir(path.join(dir, 'out'))).length).toBeLessThanOrEqual(65);
+  });
+
+  it('counts the folders of a zip the same way', async () => {
+    const dirs = Array.from({ length: 200 }, (_, i) => ({ name: `d${i}/` }));
+    await expect(zip(dirs, { maxFiles: 1, maxBytes: 10 })).rejects.toThrow(/more folders/);
+  });
+
+  it('caps the data of skipped entries and link bodies', async () => {
+    const big = Buffer.alloc(300_000);
+    const opts = { maxFiles: 5, maxBytes: 100_000, maxSkippedBytes: 100_000, skip: (name: string) => name.startsWith('skip/') };
+    await expect(unpackTarGz(archive(makeTarGz([{ name: 'skip/a', data: Buffer.alloc(1_200_000) }])), path.join(dir, 'out0'), { ...LIMITS, maxBytes: 100_000, skip: opts.skip })).rejects.toThrow(/skipped data/);
+    await expect(unpackTarGz(archive(makeTarGz([{ name: 'skip/a', data: big }])), path.join(dir, 'out'), opts)).rejects.toThrow(/skipped data/);
+    await expect(unpackTarGz(archive(makeTarGz([{ name: 'l', type: '2', link: 'x', data: big }])), path.join(dir, 'out2'), opts)).rejects.toThrow(/skipped data/);
+    const ok = await unpackTarGz(archive(makeTarGz([{ name: 'skip/a', data: big }, { name: 'b', data: 'b' }])), path.join(dir, 'out3'), { ...opts, maxSkippedBytes: 400_000 });
+    expect(ok.files).toBe(1);
+  });
+
+  it('hashes the archive it opened and refuses another one before writing', async () => {
+    const zipBytes = makeZip([{ name: 'a.txt', data: 'a' }]);
+    const tarBytes = makeTarGz([{ name: 'a.txt', data: 'a' }]);
+    await expect(unpackZip(archive(zipBytes), path.join(dir, 'out'), { ...LIMITS, sha256: sha(tarBytes) })).rejects.toThrow(/checksum/);
+    await expect(unpackTarGz(archive(tarBytes), path.join(dir, 'out'), { ...LIMITS, sha256: sha(zipBytes) })).rejects.toThrow(/checksum/);
+    expect(await tree()).toEqual([]);
+    expect((await unpackZip(archive(zipBytes), path.join(dir, 'z'), { ...LIMITS, sha256: sha(zipBytes) })).files).toBe(1);
+    expect((await unpackTarGz(archive(tarBytes), path.join(dir, 't'), { ...LIMITS, sha256: sha(tarBytes).toUpperCase() })).files).toBe(1);
+  });
+
+  it('reads a name prefix only from a POSIX header, never from GNU time fields', async () => {
+    await tar([{ name: 'file.txt', data: 'x', magic: 'ustar  \0', tail: '15123456701\0' }]);
+    expect(await tree()).toEqual(['out', 'out/file.txt']);
+    await unpackTarGz(archive(makeTarGz([{ name: 'file.txt', data: 'x', tail: 'pre' }])), path.join(dir, 'p'), LIMITS);
+    expect((await readdir(path.join(dir, 'p'), { recursive: true })).sort()).toEqual(['pre', 'pre/file.txt']);
+  });
+
+  it('refuses a zip name that other readers would decode differently', async () => {
+    await expect(zip([{ name: 'caf\u00e9.txt', data: 'x', flags: 0 }])).rejects.toThrow(/not ASCII/);
+    await zip([{ name: 'caf\u00e9.txt', data: 'x' }]);
+    expect(await tree()).toEqual(['out', 'out/caf\u00e9.txt']);
   });
 });

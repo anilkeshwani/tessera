@@ -229,7 +229,7 @@ export class RuntimePacks {
     const temp = path.join(this.partsDir, `.tmp-${id}-${randomUUID()}`);
     try {
       await mkdir(temp);
-      const limits = { maxFiles: part.files, maxBytes: part.unpackedBytes, signal };
+      const limits = { maxFiles: part.files, maxBytes: part.unpackedBytes, sha256: part.sha256, signal };
       const result = part.kind === 'python'
         ? await unpackTarGz(archive, path.join(temp, CONTENT), { ...limits, skip: (name) => PYTHON_SKIP.test(name) })
         : await unpackZip(archive, path.join(temp, CONTENT), { ...limits, skip: wheelSkip });
@@ -252,7 +252,9 @@ export class RuntimePacks {
     const engine = this.engine(engineId);
     if (!engine) throw new Error(`No runtime pack for ${engineId}`);
     const ids = this.partIds(engineId);
-    const inside = (await realpath(this.partsDir).catch(() => this.partsDir)) + path.sep;
+    // `runtime` and `parts` must be real folders: a link there would move every read root elsewhere.
+    const parent = await realpath(path.dirname(this.root)).catch(() => path.dirname(this.root));
+    const inside = path.join(parent, path.basename(this.root), 'parts') + path.sep;
     const roots = new Map<string, string>();
     for (const id of ids) {
       if (!(await this.installed(id))) throw new Error('The runtime is not downloaded');
@@ -324,7 +326,10 @@ export async function createPackHost(runtime: EngineRuntime, pack: RuntimePackPa
   const tmp = await realpath(mkdtempSync(path.join(os.tmpdir(), 'tessera-voice-')));
   const profile = voiceLabProfile({
     executables: [pack.python, ...(testRuntime ? [testRuntime] : [])],
-    readRoots: [...new Set([...pack.readRoots, ...modelDirs, helperDir, ...(testRuntime ? [path.dirname(path.dirname(testRuntime))] : [])])],
+    readRoots: [...new Set([...pack.readRoots, helperDir, ...(testRuntime ? [path.dirname(path.dirname(testRuntime))] : [])])],
+    // Model folders hold data only, and every pack engine computes on the processor.
+    dataRoots: modelDirs,
+    gpu: false,
     tmp,
     links: [],
   });

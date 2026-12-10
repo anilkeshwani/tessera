@@ -338,6 +338,10 @@ export interface VoiceLabProfileInput {
   links: string[];
   /** Profile lines from the allowances a lab manifest asked for (`SANDBOX_ALLOWANCES`). */
   extra?: string[];
+  /** Folders the helper may read but not load code from. */
+  dataRoots?: string[];
+  /** False for a helper that computes on the processor: the GPU clients and the Metal compiler stay out of reach. */
+  gpu?: boolean;
 }
 
 /**
@@ -349,7 +353,8 @@ export interface VoiceLabProfileInput {
  */
 export function voiceLabProfile(p: VoiceLabProfileInput): string {
   const subpaths = (dirs: string[]) => dirs.map((d) => `(subpath ${quote(d)})`).join(' ');
-  const ancestors = [...p.readRoots, p.tmp, ...p.links].map((d) => `(path-ancestors ${quote(d)})`).join(' ');
+  const dataRoots = p.dataRoots ?? [];
+  const ancestors = [...p.readRoots, ...dataRoots, p.tmp, ...p.links].map((d) => `(path-ancestors ${quote(d)})`).join(' ');
   const devices = ['/dev/null', '/dev/zero', '/dev/random', '/dev/urandom', '/private/etc/localtime'].map((d) => `(literal ${quote(d)})`).join(' ');
   return [
     '(version 1)',
@@ -359,12 +364,14 @@ export function voiceLabProfile(p: VoiceLabProfileInput): string {
     '(allow signal (target self))',
     '(allow sysctl-read)',
     `(allow file-read-metadata ${ancestors})`,
-    `(allow file-read* (literal "/") ${devices} (subpath "/dev/fd") ${subpaths([...SYSTEM_READS, ...p.readRoots, p.tmp])})`,
+    `(allow file-read* (literal "/") ${devices} (subpath "/dev/fd") ${subpaths([...SYSTEM_READS, ...p.readRoots, ...dataRoots, p.tmp])})`,
     `(allow file-map-executable ${subpaths([...SYSTEM_READS, ...p.readRoots])})`,
     `(allow file-write* (subpath ${quote(p.tmp)}) (literal "/dev/null"))`,
     '(allow file-ioctl (literal "/dev/null"))',
-    '(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient" "IOSurfaceRootUserClient"))',
-    '(allow mach-lookup (global-name "com.apple.MTLCompilerService"))',
+    ...(p.gpu === false ? [] : [
+      '(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient" "IOSurfaceRootUserClient"))',
+      '(allow mach-lookup (global-name "com.apple.MTLCompilerService"))',
+    ]),
     ...(p.extra ?? []),
     '(deny network*)',
   ].join('\n');

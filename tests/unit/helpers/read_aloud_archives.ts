@@ -12,6 +12,8 @@ export interface ZipItem {
   localName?: string;
   declaredSize?: number;
   crc?: number;
+  /** General purpose flags; by default the UTF-8 flag for a name that is not ASCII, as archivers set it. */
+  flags?: number;
 }
 
 export function makeZip(items: ZipItem[]): Buffer {
@@ -27,7 +29,10 @@ export function makeZip(items: ZipItem[]): Buffer {
     const size = item.declaredSize ?? data.length;
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
+    // eslint-disable-next-line no-control-regex
+    const flags = item.flags ?? (/[^\u0000-\u007f]/.test(item.name) ? 0x800 : 0);
     local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(flags, 6);
     local.writeUInt16LE(item.store ? 0 : 8, 8);
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(packed.length, 18);
@@ -37,6 +42,7 @@ export function makeZip(items: ZipItem[]): Buffer {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE((3 << 8) | 20, 4);
     central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(flags, 8);
     central.writeUInt16LE(item.store ? 0 : 8, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(packed.length, 20);
@@ -65,6 +71,10 @@ export interface TarItem {
   type?: string;
   link?: string;
   mode?: number;
+  /** The format mark at byte 257; POSIX `ustar\0` by default, GNU tar writes `ustar  \0`. */
+  magic?: string;
+  /** Raw bytes for the header's last field (the POSIX name prefix, GNU's times). */
+  tail?: string;
 }
 
 export function makeTarGz(items: TarItem[]): Buffer {
@@ -81,7 +91,8 @@ export function makeTarGz(items: TarItem[]): Buffer {
     header.write('        ', 148);
     header.write(item.type ?? '0', 156);
     if (item.link) header.write(item.link, 157, 100);
-    header.write('ustar\0' + '00', 257);
+    header.write(item.magic ?? 'ustar\0' + '00', 257);
+    if (item.tail) header.write(item.tail, 345, 155);
     let sum = 0;
     for (const byte of header) sum += byte;
     header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);

@@ -9,7 +9,7 @@ import type { EngineRuntime, RuntimePart } from './runtimePacks';
  */
 
 export const RUNTIME_PARTS: Record<string, RuntimePart> = {
-  'cpython-3-12-14-20260814': { name: 'CPython (python-build-standalone)', version: '3.12.14+20260814', kind: 'python', bytes: 24991356, files: 1653, unpackedBytes: 65084196, license: 'PSF-2.0, with the licenses of the libraries the build bundles (OpenSSL, SQLite, zlib and others)',
+  'cpython-3-12-14-20260814': { name: 'CPython (python-build-standalone)', version: '3.12.14+20260814', kind: 'python', bytes: 24991356, files: 544, unpackedBytes: 46391376, license: 'PSF-2.0, with the licenses of the libraries the build bundles (OpenSSL, SQLite, zlib and others)',
     sha256: 'dd5b76ab11451a4a4367c17c61d944dded56b425396b07f102922a7ebef7d55f',
     url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20260814/cpython-3.12.14%2B20260814-aarch64-apple-darwin-install_only_stripped.tar.gz' },
   'cffi-2-1-1': { name: 'cffi', version: '2.1.1', kind: 'wheel', bytes: 184719, files: 31, unpackedBytes: 615840, license: 'MIT-0',
@@ -111,7 +111,7 @@ export const RUNTIME_PARTS: Record<string, RuntimePart> = {
   'murmurhash-1-0-16': { name: 'murmurhash', version: '1.0.16', kind: 'wheel', bytes: 30890, files: 16, unpackedBytes: 102503, license: 'MIT',
     sha256: '14be1d88e9cad035117a689413a9f2503fc44b92894174d0bc5da850938aa433',
     url: 'https://files.pythonhosted.org/packages/35/89/42e7c3d8f386340b473497b7656ca677f45d7373472bd63b932e3d225d3e/murmurhash-1.0.16-cp312-cp312-macosx_11_0_arm64.whl' },
-  'num2words-0-5-14': { name: 'num2words', version: '0.5.14', kind: 'wheel', bytes: 163525, files: 68, unpackedBytes: 545155, license: 'LGPL-2.1',
+  'num2words-0-5-14': { name: 'num2words', version: '0.5.14', kind: 'wheel', bytes: 163525, files: 67, unpackedBytes: 542191, license: 'LGPL-2.1',
     sha256: '1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d',
     url: 'https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl' },
   'packaging-26-4': { name: 'packaging', version: '26.4', kind: 'wheel', bytes: 140049, files: 29, unpackedBytes: 533676, license: 'Apache-2.0 OR BSD-2-Clause',
@@ -186,7 +186,7 @@ export const RUNTIME_PARTS: Record<string, RuntimePart> = {
   'sentencepiece-0-2-3': { name: 'sentencepiece', version: '0.2.3', kind: 'wheel', bytes: 1426879, files: 16, unpackedBytes: 3448145, license: 'Apache-2.0',
     sha256: '9b39b16b889c9d3be4f00f1a0a4283ee81ad8af745d48023e5ab18c724019c08',
     url: 'https://files.pythonhosted.org/packages/f8/a9/8dbb891f51a80f1f47afa3d5336b165e269c4fa87f47b7fba6fc34a4a6a0/sentencepiece-0.2.3-cp312-cp312-macosx_11_0_arm64.whl' },
-  'sympy-1-14-0': { name: 'sympy', version: '1.14.0', kind: 'wheel', bytes: 6299353, files: 1570, unpackedBytes: 26841861, license: 'BSD-3-Clause',
+  'sympy-1-14-0': { name: 'sympy', version: '1.14.0', kind: 'wheel', bytes: 6299353, files: 1569, unpackedBytes: 26835202, license: 'BSD-3-Clause',
     sha256: 'e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5',
     url: 'https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl' },
   'tokenizers-0-23-3': { name: 'tokenizers', version: '0.23.3', kind: 'wheel', bytes: 3101381, files: 31, unpackedBytes: 9991558, license: 'Apache-2.0',

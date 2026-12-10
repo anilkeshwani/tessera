@@ -112,6 +112,24 @@ describe.skipIf(!canSandbox)('the voice lab sandbox, probed', () => {
   });
 });
 
+describe('the profile of a runtime pack helper', () => {
+  it('leaves the GPU out and lets data folders be read but not loaded as code', () => {
+    const base = { executables: ['/x/python'], readRoots: ['/x/pack'], tmp: '/x/tmp', links: [] };
+    const lab = voiceLabProfile(base);
+    expect(lab).toContain('AGXDeviceUserClient');
+    expect(lab).toContain('com.apple.MTLCompilerService');
+    const pack = voiceLabProfile({ ...base, dataRoots: ['/x/models'], gpu: false });
+    expect(pack).not.toMatch(/iokit-open|mach-lookup/);
+    const line = (rule: string) => pack.split('\n').find((l) => l.startsWith(`(allow ${rule} `))!;
+    expect(line('file-read*')).toContain('(subpath "/x/models")');
+    expect(line('file-read-metadata')).toContain('(path-ancestors "/x/models")');
+    expect(line('file-map-executable')).toContain('(subpath "/x/pack")');
+    expect(line('file-map-executable')).not.toContain('/x/models');
+    expect(line('file-write*')).not.toContain('/x/models');
+    expect(pack.endsWith('(deny network*)')).toBe(true);
+  });
+});
+
 describe('interpreter folders the helper may read', () => {
   /** A lab environment whose interpreter lives in `prefix`, laid out as uv and python.org install it. */
   async function env(name: string, prefix: string, landmark = true) {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +20,13 @@ export interface UnpackOptions {
   maxBytes: number;
   /** Entries left out, by their checked name, for example a wheel's scripts. */
   skip?: (name: string) => boolean;
+  /** The most bytes skipped entries and link bodies may hold; `maxBytes` and one megabyte when left out. */
+  maxSkippedBytes?: number;
+  /**
+   * The archive's SHA-256. When given, the open archive is hashed before anything is unpacked, so
+   * a file swapped in after the download was verified is refused.
+   */
+  sha256?: string;
   signal?: AbortSignal;
 }
 
@@ -30,6 +38,9 @@ export interface UnpackResult {
 }
 
 const MAX_DEPTH = 32;
+/** Folders an archive may add beyond one per file, for the few that hold empty folders. */
+const SPARE_DIRS = 64;
+const SPARE_SKIPPED_BYTES = 1024 * 1024;
 const MAX_SEGMENT = 255;
 const MAX_PATH = 1024;
 
@@ -69,6 +80,7 @@ class Target {
   private readonly files = new Set<string>();
   private count = 0;
   private bytes = 0;
+  private skipped = 0;
 
   private constructor(private readonly root: string, private readonly opts: UnpackOptions) {}
 
@@ -85,6 +97,8 @@ class Target {
       if (this.files.has(key)) throw new Error(`Archive entry clashes with a file: ${parts.join('/')}`);
       current = path.join(current, parts[i]);
       if (this.dirs.has(key)) continue;
+      // Folders count too: an archive of nothing but folders would otherwise fill the disk's index.
+      if (this.dirs.size >= this.opts.maxFiles + SPARE_DIRS) throw new Error('Archive holds more folders than declared');
       // The folder is new on disk because every folder under the root is made here.
       await mkdir(current, { mode: 0o755 });
       this.dirs.add(key);
@@ -105,6 +119,12 @@ class Target {
     this.files.add(key);
     const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
     return open(path.join(dir, parts[parts.length - 1]), flags, executable ? 0o755 : 0o644);
+  }
+
+  /** Counts bytes that are read and thrown away, so a small archive cannot keep the reader busy. */
+  skip(size: number): void {
+    this.skipped += size;
+    if (this.skipped > (this.opts.maxSkippedBytes ?? this.opts.maxBytes + SPARE_SKIPPED_BYTES)) throw new Error('Archive holds more skipped data than allowed');
   }
 
   result(skippedLinks: number): UnpackResult {
@@ -129,6 +149,17 @@ function crc32(data: Buffer, value: number): number {
   let c = ~value >>> 0;
   for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
   return ~c >>> 0;
+}
+
+/** Hashes the open archive, so the bytes that are unpacked are the bytes that were checked. */
+async function checkSha256(handle: FileHandle, size: number, sha256: string | undefined, signal?: AbortSignal): Promise<void> {
+  if (sha256 === undefined) return;
+  const hash = createHash('sha256');
+  for await (const piece of slice(handle, 0, size)) {
+    checkAbort(signal);
+    hash.update(piece);
+  }
+  if (hash.digest('hex') !== sha256.toLowerCase()) throw new Error('Archive does not match its checksum');
 }
 
 const EOCD = 0x06054b50;
@@ -193,6 +224,8 @@ async function zipEntries(handle: FileHandle, fileSize: number): Promise<{ entri
     if (p + 46 + nameLength + extraLength + commentLength > central.length) throw new Error('Invalid zip directory');
     if (flags & 0x1) throw new Error('Encrypted zip entries are not supported');
     const rawName = central.subarray(p + 46, p + 46 + nameLength);
+    // Without the UTF-8 flag other zip readers decode the name as code page 437, so only ASCII is the same name everywhere.
+    if (!(flags & 0x800) && rawName.some((b) => b > 0x7f)) throw new Error('Zip entry name is not ASCII and not marked as UTF-8');
     const name = new TextDecoder('utf-8', { fatal: true }).decode(rawName);
     const entry: ZipEntry = {
       name, rawName,
@@ -231,6 +264,7 @@ export async function unpackZip(archive: string, dest: string, opts: UnpackOptio
   const handle = await open(archive, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const { size: fileSize } = await handle.stat();
+    await checkSha256(handle, fileSize, opts.sha256, opts.signal);
     const { entries, centralOffset } = await zipEntries(handle, fileSize);
     // Check every name and the totals before anything is written.
     const plan: { entry: ZipEntry; parts: string[]; isDir: boolean }[] = [];
@@ -420,6 +454,7 @@ export async function unpackTarGz(archive: string, dest: string, opts: UnpackOpt
   const handle = await open(archive, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const { size: fileSize } = await handle.stat();
+    await checkSha256(handle, fileSize, opts.sha256, opts.signal);
     const target = await Target.create(dest, opts);
     let skippedLinks = 0;
     await pipeline(slice(handle, 0, fileSize), zlib.createGunzip(), async (source: AsyncIterable<Buffer>) => {
@@ -452,18 +487,21 @@ async function readTar(reader: ByteReader, target: Target, opts: UnpackOptions):
       if (type === 'L') longName = new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/\0+$/, '');
       continue;
     }
-    const prefix = block.subarray(257, 262).toString('latin1') === 'ustar' ? tarString(block, 345, 155) : '';
+    // Only the POSIX format has a name prefix; GNU tar ("ustar  ") keeps times in those bytes.
+    const prefix = block.subarray(257, 263).toString('latin1') === 'ustar\0' ? tarString(block, 345, 155) : '';
     const name = pax.path ?? longName ?? (prefix ? `${prefix}/${tarString(block, 0, 100)}` : tarString(block, 0, 100));
     pax = {};
     longName = undefined;
     const parts = entryParts(name);
     if (type === '1' || type === '2') {
       skippedLinks++;
+      target.skip(padded);
       await reader.pass(padded, async () => {});
       continue;
     }
     if (type !== '0' && type !== '5') throw new Error(`Tar entry is not a plain file or folder: ${name}`);
     if (opts.skip?.(parts.join('/'))) {
+      target.skip(padded);
       await reader.pass(padded, async () => {});
       continue;
     }
