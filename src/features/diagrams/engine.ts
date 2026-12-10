@@ -15,6 +15,11 @@ export function frameUrl(): string {
   return new URL('diagrams/frame.html', document.baseURI).href;
 }
 
+const FRAME_DENIED_FEATURES = [
+  'focus-without-user-activation', 'clipboard-read', 'clipboard-write', 'camera', 'microphone', 'geolocation',
+  'display-capture', 'fullscreen', 'payment', 'usb', 'serial', 'hid', 'bluetooth',
+];
+
 let nextId = 0;
 
 export class EngineFrame {
@@ -47,7 +52,10 @@ export class EngineFrame {
     // Every feature is denied. Focus: a diagram file must not pull typing away from the app, so only
     // the app moves focus into the frame (`focus()` below); Chromium's default would allow it.
     // Clipboard: copy and paste stay inside the engine. The rest: a diagram needs no devices.
-    f.setAttribute('allow', "focus-without-user-activation 'none'; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; fullscreen 'none'; payment 'none'; usb 'none'; serial 'none'; hid 'none'; bluetooth 'none'");
+    // A feature the browser does not know logs a console warning (Linux Chromium has no Web
+    // Bluetooth), and it has nothing to deny there, so only known features are listed.
+    const known = (document as { featurePolicy?: { features(): string[] } }).featurePolicy?.features();
+    f.setAttribute('allow', FRAME_DENIED_FEATURES.filter((x) => !known || known.includes(x)).map((x) => `${x} 'none'`).join('; '));
     this.element = f;
     let resolveReady!: () => void;
     let rejectReady!: (e: Error) => void;
