@@ -6,7 +6,9 @@ import type { CryptoApi, HeaderInput, UnlockInfo } from './cryptoCore';
 import { EncryptionError, FORMAT_VERSION, type FileHeader, sha256Hex, isSafeLockPath, LOCK_FILE, type LockFile, type NamesMode, parseLockFile, randomId, serializeLockFile } from './lockFormat';
 import type { VaultEntry } from '@/core/vault';
 import { copyOrigin, encryptedPath, folderLockFiles, isEncrypted, noteLockFiles, partialPath, plainPath } from './paths';
-import { canonicalPath, isCiphertext, lockFileNear } from './startupGuard';
+import { isCiphertext } from './ciphertext';
+import { KEY_FILE } from './lockNames';
+import { canonicalPath, lockFileNear } from './startupGuard';
 import { isFromOutside } from '@/core/fs/writeGuard';
 import { normalizePath } from '@/core/path';
 
@@ -98,6 +100,15 @@ export const MAX_FILE_BYTES = 256 * 1024 * 1024;
 const DURABLE = { durable: true } as const;
 const REPLACED = 'This place had another lock when this device last opened it. Someone may have replaced its lock files to collect what you write here. Tessera writes nothing here until you confirm.';
 const noPlain = (lock: LockInfo) => new EncryptionError('wrong-key', `“${lock.root.split('/').pop() || 'Vault'}” is locked. Unlock it first: Tessera does not write unencrypted files into a locked folder.`);
+/** Inside a dot folder at the vault's root (settings, trash, Git data): never vault data, even under a lock on the whole vault. */
+const VAULT_DOT = /^\.[^/]*\//;
+/** Temporary files of a decryption in flight, which every storage guard on that storage lets through. */
+const ownPlainOf = new WeakMap<VaultFS, Set<string>>();
+function ownPlain(fs: VaultFS): Set<string> {
+  let set = ownPlainOf.get(fs);
+  if (!set) ownPlainOf.set(fs, (set = new Set()));
+  return set;
+}
 const folderId = (root: string) => `folder:${root}`;
 const noteId = (path: string) => `note:${path}`;
 
@@ -341,7 +352,22 @@ export class EncryptionService {
   }
 
   /** Creates the lock files and unlocks the new lock. Returns the printable recovery key. */
+  /**
+   * Why this vault neither unlocks nor creates locks, or null. On a remote host and in the mobile
+   * app nothing checks symlinks into a lock or makes key file writes durable, so locks stay locked.
+   */
+  unsupported(): string | null {
+    const k = this.fs.kind;
+    if (k !== 'remote' && k !== 'capacitor') return null;
+    return `Tessera does not unlock or create encrypted items ${k === 'remote' ? 'in a vault on a remote host' : 'in the mobile app'} yet. They stay locked here. Open this vault in the desktop app from a local folder to work with them.`;
+  }
+
+  private supported(): void {
+    const why = this.unsupported();
+    if (why) throw new EncryptionError('unsupported', why);
+  }
   async createLock(kind: 'folder' | 'note', root: string, password: string, opts: { hint: string; names: NamesMode; logN?: number }): Promise<{ lock: LockInfo; recoveryKey: string }> {
+    this.supported();
     const id = kind === 'folder' ? folderId(root) : noteId(root);
     if (this.locks.has(id)) throw new Error('This item is already locked.');
     if (kind === 'folder' && (this.lockOf(joinPath(root, 'x')) || [...this.locks.values()].some((l) => l.kind === 'folder' && isInside(l.root, root)))) throw new Error('Locked folders cannot be nested.');
@@ -446,6 +472,7 @@ export class EncryptionService {
    * and `damaged` for a bad key file. Returns warnings to show (changed keys, mismatched lock file).
    */
   async unlock(id: string, password: string): Promise<string[]> {
+    this.supported();
     const lock = this.need(id);
     if (lock.missing) throw new EncryptionError('damaged', 'The lock files of this folder are missing. Restore them from your sync history or backup, or decrypt with the recovery key outside Tessera.');
     const backup = await this.fs.readText(this.backupPath(lock)).catch(() => null);
@@ -486,6 +513,7 @@ export class EncryptionService {
 
   async unlockWithRecovery(id: string, recoveryKey: string): Promise<string[]> {
     const lock = this.need(id);
+    this.supported();
     const info = await this.crypto.unlockWithRecovery(id, lock.lockFile, recoveryKey);
     return this.afterUnlock(lock, info);
   }
@@ -965,7 +993,13 @@ export class EncryptionService {
       if (!same) return { path: enc, state: 'failed', error: `"${target}" already exists with other content. Nothing was overwritten.` };
     } else {
       const part = partialPath(target);
-      await this.fs.writeBinary(part, data);
+      // The one plaintext write the service makes inside a lock: the user asked to remove encryption.
+      ownPlain(this.fs).add(part);
+      try {
+        await this.fs.writeBinary(part, data);
+      } finally {
+        ownPlain(this.fs).delete(part);
+      }
       fault?.('write', enc);
       const back = await this.fs.readBinary(part);
       fault?.('readback', enc);
@@ -1008,12 +1042,8 @@ export class EncryptionService {
     if ((op === 'create' || op === 'modify') && isCiphertext(data)) return undefined;
     // Every spelling of a folder inside a lock (case, Unicode form, trailing dots) is that folder.
     const target = canonicalPath(this.vault, path, op !== 'rename');
-    if (!this.found) {
-      return lockFileNear(this.fs, op === 'folder' ? joinPath(target, 'x') : target).then((near) => {
-        if (!near && !this.locks.size) return undefined;
-        return (this.discovery ?? this.discover()).then(() => (this.locks.size ? this.decide(op, target, data, from, path) : undefined));
-      });
-    }
+    // Pinned locks are known only after the first search, so every write waits for it.
+    if (!this.found) return this.firstSearch(op === 'folder' ? joinPath(target, 'x') : target).then(() => this.guard(op, path, data, from));
     if (!this.locks.size) return undefined;
     try {
       return this.decide(op, target, data, from, path);
@@ -1025,7 +1055,8 @@ export class EncryptionService {
   /**
    * Wraps the write methods of the storage shared with the vault, so code that writes below Vault
    * cannot put plaintext in a lock either. It only refuses: encrypting stays with `vault.guard`.
-   * Paths with a dot segment are never vault data and pass, as do writes marked `writeFromOutside`.
+   * Inside a lock a dot name passes only when it is one of the lock's own files; writes marked
+   * `writeFromOutside` pass and are flagged.
    */
   private guardStorage(): () => void {
     type W = (...a: any[]) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1034,22 +1065,22 @@ export class EncryptionService {
     const saved = keys.map((k) => [k, Object.prototype.hasOwnProperty.call(fs, k), fs[k]] as const);
     const orig = Object.fromEntries(keys.map((k) => [k, fs[k].bind(fs)])) as Record<(typeof keys)[number], W>;
     fs.writeText = async (path: string, data: string, opts?: unknown) => {
-      if (!this.rootsAcked()) await this.sendLockRoots();
+      await this.beforeStorage(path);
       this.storageWrite(path, data);
       return orig.writeText(path, data, opts);
     };
     fs.writeBinary = async (path: string, data: Uint8Array) => {
-      if (!this.rootsAcked()) await this.sendLockRoots();
+      await this.beforeStorage(path);
       this.storageWrite(path, data);
       return orig.writeBinary(path, data);
     };
     fs.rename = async (from: string, to: string) => {
-      if (!this.rootsAcked()) await this.sendLockRoots();
+      await this.beforeStorage(to, false);
       await this.storageRename(from, to);
       return orig.rename(from, to);
     };
     fs.mkdir = async (path: string) => {
-      if (!this.rootsAcked()) await this.sendLockRoots();
+      await this.beforeStorage(joinPath(path, 'x'));
       this.storageFolder(path);
       return orig.mkdir(path);
     };
@@ -1059,6 +1090,26 @@ export class EncryptionService {
         else delete (fs as Partial<typeof fs>)[k];
       }
     };
+  }
+
+  /**
+   * Before the first search for locks has finished. The probe for lock files near `at` rejects on
+   * any disk error but "not found", so a lock that cannot be checked refuses the write.
+   */
+  private async firstSearch(at: string): Promise<void> {
+    await lockFileNear(this.fs, at);
+    await (this.discovery ?? this.discover());
+  }
+
+  /** A storage write waits for the first search for locks and for the main process to hold the list. */
+  private async beforeStorage(path: string, leaf = true): Promise<void> {
+    if (!this.found && !VAULT_DOT.test(normalizePath(path))) await this.firstSearch(canonicalPath(this.vault, path, leaf));
+    if (!this.rootsAcked()) await this.sendLockRoots();
+  }
+
+  /** A lock's own files: its lock file, key file and the key file's backup, directly in a folder lock. */
+  private ownFile(lock: LockInfo, at: string): boolean {
+    return ownPlain(this.fs).has(at) || (lock.kind === 'folder' && dirname(at) === lock.root && [LOCK_FILE, KEY_FILE, `${KEY_FILE}.previous`].includes(basename(at)));
   }
 
   private storageLock(path: string, leaf = true): LockInfo | undefined {
@@ -1072,11 +1123,12 @@ export class EncryptionService {
 
   private storageWrite(path: string, data: string | Uint8Array): void {
     const p = normalizePath(path);
-    if (!this.locks.size || p.split('/').some((s) => s.startsWith('.')) || isCiphertext(data) || isFromOutside(this.fs, p)) return;
-    const lock = this.storageLock(p);
-    if (!lock) return;
+    if (!this.locks.size || VAULT_DOT.test(p) || isCiphertext(data) || isFromOutside(this.fs, p)) return;
+    const at = canonicalPath(this.vault, p);
+    const lock = isEncrypted(at) ? this.lockOf(at) : this.folderLockAbove(at);
+    if (!lock || this.ownFile(lock, at)) return;
     // A plain file already inside (flagged) may be saved while its lock is unlocked.
-    const e = this.vault.get(canonicalPath(this.vault, p));
+    const e = this.vault.get(at);
     if (e && !e.isFolder && !isEncrypted(e.path) && this.isUnlocked(lock.id)) return;
     throw this.refusal(lock);
   }
@@ -1084,7 +1136,7 @@ export class EncryptionService {
   private async storageRename(from: string, to: string): Promise<void> {
     const a = normalizePath(from);
     const b = normalizePath(to);
-    if (!this.locks.size || b.split('/').some((s) => s.startsWith('.'))) return;
+    if (!this.locks.size || VAULT_DOT.test(b)) return;
     const toLock = this.storageLock(b, false);
     if (!toLock || this.storageLock(a)?.id === toLock.id) return;
     const st = await this.fs.stat(a);
@@ -1094,7 +1146,7 @@ export class EncryptionService {
 
   private storageFolder(path: string): void {
     const p = normalizePath(path);
-    if (!this.locks.size || !p || p.split('/').some((s) => s.startsWith('.'))) return;
+    if (!this.locks.size || !p || p.startsWith('.')) return;
     const at = canonicalPath(this.vault, p);
     const lock = this.folderLockAbove(joinPath(at, 'x'));
     if (!lock || lock.root === at || this.vault.get(at)?.isFolder || this.decrypting.has(lock.id)) return;

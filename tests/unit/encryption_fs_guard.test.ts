@@ -5,8 +5,8 @@ import { createCryptoCore } from '@/features/encryption/cryptoCore';
 import { EncryptionService, memoryRecords } from '@/features/encryption/service';
 
 // Code that writes to the vault's storage directly, below Vault, must not put plaintext in a lock
-// either. The service guards the shared storage object itself; only ciphertext, Tessera's own
-// dot files and writes marked as coming from outside (the Git sync) get through.
+// either. The service guards the shared storage object itself; only ciphertext, the lock's own
+// files and writes marked as coming from outside (the Git sync) get through.
 
 const FAST = 10;
 const SECRET = 'Zebraplaintext4417';
@@ -53,7 +53,7 @@ describe('the storage below the vault refuses plaintext inside a lock', { timeou
     });
   }
 
-  it('lets through ciphertext, lock files, renames inside the lock and Tessera’s own dot files', async () => {
+  it('lets through ciphertext, lock files and renames inside the lock, and no other dot file', async () => {
     const { fs, vault, svc, lock } = await setup();
     const ct = await fs.readBinary('Box/a.md.age');
     await fs.writeBinary('Box/copy.md.age', ct);
@@ -61,7 +61,8 @@ describe('the storage below the vault refuses plaintext inside a lock', { timeou
     await fs.writeText('Box/.tessera-lock', await fs.readText('Box/.tessera-lock'));
     await fs.writeText('Out/free.md', 'outside any lock');
     await svc.lock(lock.id);
-    await fs.writeText('Box/.notes-cache', 'a dot file is never vault data');
+    // A dot name is no exemption: only the lock's own files pass.
+    await expect(fs.writeText('Box/.notes-cache', 'plain')).rejects.toThrow(/Tessera does not write unencrypted files into a locked folder/);
     expect(vault.exists('Box/a.md.age')).toBe(true);
   });
 

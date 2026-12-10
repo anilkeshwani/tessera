@@ -7,13 +7,6 @@ import { KEY_FILE, LOCK_FILE } from './lockNames';
 // Part of the entry bundle: the guard must exist before the encryption feature loads.
 const LOCK_NAMES = [LOCK_FILE, KEY_FILE] as const;
 
-const AGE_MAGIC = 'age-encryption.org/v1\n';
-
-/** Binary age data, judged by its first line. Text is never taken for ciphertext. */
-export function isCiphertext(d: string | Uint8Array | undefined): boolean {
-  return d instanceof Uint8Array && d.length >= AGE_MAGIC.length && new TextDecoder().decode(d.subarray(0, AGE_MAGIC.length)) === AGE_MAGIC;
-}
-
 /**
  * `path` spelled the way the vault already spells it. Each folder segment that names an existing
  * folder in another case, another Unicode form or with trailing dots or spaces (which macOS and
@@ -64,25 +57,48 @@ export async function lockFileNear(fs: VaultFS, path: string): Promise<boolean> 
   return found.some(Boolean);
 }
 
+const NOT_STARTED = 'Encryption did not start, so Tessera does not write next to a lock.';
+
 /**
- * Guards vault writes from startup until the encryption feature takes over (it replaces
- * `vault.guard`). A write next to a lock file waits for the feature to load and decide; any
- * other write goes through after a few `stat` calls.
+ * Guards writes from startup until the encryption feature takes over (it replaces `vault.guard`
+ * and wraps the storage itself). A write next to a lock file, through the vault or straight to
+ * its storage, waits for the feature to load and decide; any other write goes through after a
+ * few `stat` calls. The vault's own dot folders at its root (settings, trash) are not checked.
  */
 export function installStartupGuard(vault: Vault, ensure: () => Promise<void>): () => void {
+  let on = true;
   const pre: NonNullable<Vault['guard']> = (op, path, data, from) => {
-    if (op !== 'rename' && op !== 'folder' && op !== 'restore' && isCiphertext(data)) return undefined;
     const target = canonicalPath(vault, path, op !== 'rename');
     return lockFileNear(vault.fs, op === 'folder' ? joinPath(target, 'x') : target).then(async (near) => {
       if (!near) return undefined;
       await ensure();
       const g = vault.guard;
-      if (!g || g === pre) throw new Error('Encryption did not start, so Tessera does not write next to a lock.');
+      if (!g || g === pre) throw new Error(NOT_STARTED);
       return g(op, path, data, from);
     });
   };
   if (!vault.guard) vault.guard = pre;
+  const waiting = () => on && vault.guard === pre;
+  type W = (...a: any[]) => Promise<unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const fs = vault.fs as unknown as Record<string, W>;
+  for (const k of ['writeText', 'writeBinary', 'rename', 'mkdir']) {
+    const orig = fs[k];
+    fs[k] = async (...a) => {
+      const p = normalizePath(a[k === 'rename' ? 1 : 0]);
+      if (waiting() && !/^\.[^/]*\//.test(p)) {
+        const at = canonicalPath(vault, p, k !== 'rename');
+        if (await lockFileNear(vault.fs, k === 'mkdir' ? joinPath(at, 'x') : at)) {
+          await ensure();
+          if (waiting()) throw new Error(NOT_STARTED);
+          // The feature wrapped the storage meanwhile; its check runs first and comes back here.
+          return fs[k](...a);
+        }
+      }
+      return orig.apply(fs, a);
+    };
+  }
   return () => {
+    on = false;
     if (vault.guard === pre) vault.guard = undefined;
   };
 }
