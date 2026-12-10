@@ -224,6 +224,9 @@ export class WorkspaceImpl implements Workspace {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private restored = false;
   private disposed = false;
+  /** Counts layout changes and the last one a completed write covers; they differ while a save is owed. */
+  private layoutRev = 0;
+  private savedRev = 0;
   private named: Record<string, SavedWorkspace> = {};
   private disposeRoot!: () => void;
   private cleanups: (() => void)[] = [];
@@ -848,11 +851,23 @@ export class WorkspaceImpl implements Workspace {
     // does not know stay open until the background check settles; a failed check closes nothing.
     const settled = fs.listingSettled?.() ?? null;
     let saved: SavedWorkspace | null = null;
+    let mtime = 0;
+    const file = this.layoutFile();
+    const stashKey = () => `tessera:layout-stash:${this.app.vault.cacheName}:${this.layoutFile()}`;
     try {
-      const file = this.layoutFile();
-      if (await fs.stat(file)) saved = JSON.parse(await fs.readText(file));
+      const st = await fs.stat(file);
+      if (st) {
+        saved = JSON.parse(await fs.readText(file));
+        mtime = st.mtime;
+      }
     } catch (err) {
       console.warn('workspace layout is unreadable, starting fresh', err);
+    }
+    // A page that unloaded before its save finished left a newer copy in localStorage.
+    let stashed = false;
+    if (localStorage.getItem(stashKey())) {
+      const fresh = (await import('./layoutStash')).takeLayoutStash(stashKey(), mtime);
+      if (fresh) [saved, stashed] = [fresh, true];
     }
     if (saved && saved.version === 1) this.apply(saved, !!settled);
     else {
@@ -867,12 +882,17 @@ export class WorkspaceImpl implements Workspace {
       console.warn('saved layouts are unreadable', err);
     }
     this.restored = true;
+    if (stashed) this.scheduleSave();
+    void import('./layoutStash').then((m) => {
+      if (!this.disposed) this.cleanups.push(m.installLayoutStash(stashKey, () => this.layoutRev !== this.savedRev, () => this.serialize()));
+    });
     if (settled) void settled.then((ok) => ok && !this.disposed && this.dropMissing());
   }
 
   scheduleSave(): void {
     if (!this.restored) return;
     clearTimeout(this.saveTimer);
+    this.layoutRev++;
     this.saveTimer = setTimeout(() => void this.flush(), 600);
   }
 
@@ -881,7 +901,9 @@ export class WorkspaceImpl implements Workspace {
     this.saveTimer = undefined;
     if (!this.restored) return;
     try {
+      const rev = this.layoutRev;
       await this.app.fs.writeText(this.layoutFile(), JSON.stringify(this.serialize(), null, 1));
+      this.savedRev = rev;
     } catch (err) {
       console.error('could not save workspace layout', err);
     }
