@@ -2,22 +2,23 @@
  * Renders passages through the voice lab engines exactly as the player would (text preparation,
  * normalization, sanitizing, chunking, guards, trimming, loudness and pauses) and writes WAV files the
  * owner can listen to before the trial. It drives the same HelperHost and sandbox profile as the app,
- * without Electron. Run on a Mac with the lab folder:
+ * without Electron. Run on a Mac with one or more lab folders (comma separated; a folder with
+ * engines.json offers its manifest engines):
  *
- *   npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder> --out <folder> \
+ *   npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder>[,<lab folder>] --out <folder> \
  *     [--engines lab-ming,lab-phonon] [--passages 01_news_feature,02_company_briefing or /path/to/text.txt] \
  *     [--chunking default|sentence|pair|paragraph] [--words N] [--tag name] [--raw <folder>]
  *
  * Writes <out>/<engine>/<passage>[_<tag>].wav, a .chunks.json beside it in the lab's analysis format
- * and <out>/summary[_<tag>].json. Passages come from <lab>/texts/<name>.txt. With --raw, every attempt's
+ * and <out>/summary[_<tag>].json. Passages come from texts/<name>.txt in the engine's lab. With --raw, every attempt's
  * untrimmed audio goes to <raw>/<engine>/<passage>/<chunk>_a<attempt>.wav, for offline analysis.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createVoiceLabHost, inspectVoiceLab, VOICE_LAB_ENGINES } from '../electron/readAloud/voiceLab';
-import { catalogEntry } from '../src/features/readAloud/engines/catalog';
+import { createLabHost, inspectVoiceLabs, VOICE_LAB_CHECKER_ID } from '../electron/readAloud/voiceLab';
+import { catalogEntry, ENGINE_CATALOG } from '../src/features/readAloud/engines/catalog';
 import type { ChunkPolicy, SynthEvent } from '../src/features/readAloud/engines/types';
 import { applyGain, LoudnessMatcher } from '../src/features/readAloud/player/polish';
 import { renderChunk } from '../src/features/readAloud/player/renderChunk';
@@ -35,7 +36,6 @@ function arg(name: string, fallback?: string): string | undefined {
 const lab = arg('lab');
 const out = arg('out');
 if (!lab || !out) throw new Error('--lab and --out are required');
-const engines = (arg('engines') ?? Object.keys(VOICE_LAB_ENGINES).join(',')).split(',');
 const passages = (arg('passages') ?? '01_news_feature,02_company_briefing').split(',');
 const chunking = (arg('chunking') ?? 'default') as ChunkMode | 'default';
 const maxWords = Number(arg('words') ?? 0);
@@ -70,9 +70,9 @@ function alive(pid: number): boolean {
   }
 }
 
-const passageText = (name: string) => {
-  // A name with a slash is a text file of its own; others are the lab's passages.
-  let t = readFileSync(name.includes('/') ? name : path.join(lab, 'texts', `${name}.txt`), 'utf8');
+const passageText = (name: string, folder: string) => {
+  // A name with a slash is a text file of its own; others are the passages of the engine's lab.
+  let t = readFileSync(name.includes('/') ? name : path.join(folder, 'texts', `${name}.txt`), 'utf8');
   if (maxWords) {
     // Cut at the paragraph that reaches the word budget.
     const paras = t.split('\n');
@@ -88,14 +88,19 @@ const passageText = (name: string) => {
   return t;
 };
 
-const status = await inspectVoiceLab(lab);
-if (!status.valid) throw new Error(`Not a usable lab folder: ${status.problems.join(' ')}`);
+const { status, specs } = await inspectVoiceLabs(lab.split(','), new Set([...ENGINE_CATALOG.map((e) => e.id), VOICE_LAB_CHECKER_ID]));
+for (const l of status.labs) {
+  if (!l.valid) throw new Error(`Not a usable lab folder: ${l.folder}: ${l.problems.join(' ')}`);
+  for (const problem of l.problems) console.log(`${l.folder}: ${problem}`);
+}
+const engines = (arg('engines') ?? [...specs.keys()].join(',')).split(',');
 const summary: Record<string, unknown>[] = [];
 const pids: number[] = [];
 
 for (const id of engines) {
-  const info = catalogEntry(id);
-  if (!info || !status.engines[id]?.available) {
+  const info = catalogEntry(id) ?? status.infos.find((e) => e.id === id);
+  const spec = specs.get(id);
+  if (!info || !spec || !status.engines[id]?.available) {
     summary.push({ engine: id, error: status.engines[id]?.problem ?? 'unknown engine' });
     continue;
   }
@@ -103,7 +108,9 @@ for (const id of engines) {
   const policy: ChunkPolicy = chunking === 'default' ? info.chunking : chunkPolicyFor(chunking, id);
   const infos: Record<string, unknown>[] = [];
   const t0 = Date.now();
-  const { host, modelDir, dispose } = await createVoiceLabHost(lab, id, { helperDir, info: (h) => infos.push(h), log: (l) => process.stderr.write(`[${id}] ${l}\n`) });
+  const loadBefore = os.loadavg()[0];
+  const realTimeFactor = info.realTimeFactor ?? info.budget?.loadedRealTimeFactor;
+  const { host, modelDir, dispose } = await createLabHost(spec, { helperDir, info: (h) => infos.push(h), log: (l) => process.stderr.write(`[${id}] ${l}\n`) });
   let peakRss = 0;
   try {
     await host.start();
@@ -114,7 +121,7 @@ for (const id of engines) {
     const loadMs = Date.now() - t0;
     let seq = 0;
     for (const passage of passages) {
-      const units = prepareNote(passageText(passage));
+      const units = prepareNote(passageText(passage, spec.folder));
       const chunks = makeChunks(units, policy, (u) => speechText(u, info.normalize, info.latinOnly));
       const matcher = new LoudnessMatcher();
       const parts: AssembledChunk[] = [];
@@ -147,7 +154,7 @@ for (const id of engines) {
             }
           })();
         };
-        const r = await renderChunk(synth, chunk.text, new AbortController().signal, rate, undefined, info.realTimeFactor);
+        const r = await renderChunk(synth, chunk.text, new AbortController().signal, rate, undefined, realTimeFactor);
         const wall = Date.now() - started;
         const helperWall = infos.slice(doneBefore).filter((h) => typeof h.wallSeconds === 'number').map((h) => h.wallSeconds as number);
         if (rawDir) {
@@ -175,7 +182,7 @@ for (const id of engines) {
         rows.push({
           i, text: chunk.text, units: chunk.units.length, pause_after_ms: chunk.pauseAfter,
           sentences: chunk.units.map((u) => speechText(units[u], info.normalize, info.latinOnly)), guard: r.guard,
-          tail_cut_s: r.tailCutSeconds, first_ms: r.firstAudioMs, wall_ms: wall, helper_wall_s: helperWall, load1: Number(load1.toFixed(2)), raw_s: r.rawSeconds, gain: Number(gain.toFixed(3)),
+          tail_cut_s: r.tailCutSeconds, first_ms: r.firstAudioMs, wall_ms: wall, helper_wall_s: helperWall, load1: Number(load1.toFixed(2)), raw_s: r.rawSeconds, gain: Number(gain.toFixed(3)), helper_rss_gb: Number(rssGb(pid).toFixed(3)),
         });
         parts.push({ speech, edges: r.edges, pauseAfter: chunk.pauseAfter });
       }
@@ -198,7 +205,7 @@ for (const id of engines) {
     }
     clearInterval(poll);
   } catch (err) {
-    summary.push({ engine: id, error: (err as Error).message });
+    summary.push({ engine: id, error: (err as Error).message, load1: Number(loadBefore.toFixed(1)) });
     console.log(`${id} failed: ${(err as Error).message}`);
   } finally {
     await host.stop();
@@ -206,7 +213,7 @@ for (const id of engines) {
   }
   const loaded = infos.find((h) => h.t === 'loaded');
   const netAttempts = Math.max(0, ...infos.map((h) => (typeof h.netAttempts === 'number' ? h.netAttempts : 0)));
-  summary.push({ engine: id, mlx_active_gb: loaded?.mlxActiveGb, peak_rss_gb: Number(peakRss.toFixed(2)), net_attempts: netAttempts, helper_alive_after_stop: alive(pids.at(-1) ?? 0) });
+  summary.push({ engine: id, mlx_active_gb: loaded?.mlxActiveGb, peak_rss_gb: Number(peakRss.toFixed(2)), net_attempts: netAttempts, load1_before: Number(loadBefore.toFixed(1)), load1_after: Number(os.loadavg()[0].toFixed(1)), helper_alive_after_stop: alive(pids.at(-1) ?? 0) });
   console.log(JSON.stringify(summary.at(-1)));
 }
 
