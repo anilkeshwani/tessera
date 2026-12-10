@@ -134,6 +134,12 @@ All seven are built. The backlog below holds what comes next.
 | R6 | Bulk tag editing (813) | Rename, merge and delete a tag across the vault | 4 | Built |
 | R7 | Nested properties (800) | Multi-level YAML in the properties editor and Bases | 19 | Built |
 
+### Website
+
+| Task | Status |
+|---|---|
+| Re-record the tour videos on the website. They show Tessera 0.2.0, and the manual documents 0.6.0. | Planned |
+
 ## Backlog from user research
 
 Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/ObsidianMD, Hacker News and blog posts from 2024 to 2026. X/Twitter gave little usable material. Each item names what users ask for and one source. The Status column says what is built. Planned items follow in the order listed.
@@ -152,7 +158,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 8 | Display titles | Show the H1 or a `title` property in place of the file name | [forum](https://forum.obsidian.md/t/use-h1-or-yaml-property-title-instead-of-or-in-addition-to-filename-as-display-name/687) | Built |
 | 9 | Graph presets and pinned positions | Saved filter presets and node positions that persist | [forum](https://forum.obsidian.md/t/save-node-positions-in-graph-view/1423) | Built |
 | 10 | Attachment management | Find unused attachments, per-note attachment folders, rename on paste | [forum](https://forum.obsidian.md/t/remove-unused-orphan-attachments/4856) | Built |
-| 11 | Stable live preview | No text shift when the cursor reveals syntax; code blocks inside lists | [forum](https://forum.obsidian.md/t/live-preview-better-support-of-code-blocks-in-lists/31352) | Planned |
+| 11 | Stable live preview | No text shift when the cursor reveals syntax; code blocks inside lists | [forum](https://forum.obsidian.md/t/live-preview-better-support-of-code-blocks-in-lists/31352) | Not planned: the owner discontinued the spike on 2026-12-10 (branch `spike/stable-live-preview` is kept for reference) |
 | 12 | Collapsible properties in reading view | Properties that do not push content down | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1unhgpe/what_regularly_annoys_you_about_obsidian/) | Built |
 | 13 | Periodic notes and a calendar pane | Weekly, monthly and quarterly notes with a sidebar calendar | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1i0orrr/whats_the_1_feature_you_want_to_see_on_obsidian/) | Built |
 | 14 | Folder notes and folder links | A note attached to each folder; links to folders | [forum](https://forum.obsidian.md/t/allow-links-to-folders/874) | Built |
