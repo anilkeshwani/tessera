@@ -79,14 +79,19 @@ export class WebAudioOut implements AudioOut {
     };
   }
 
-  async suspend(): Promise<void> {
+  // The context's state lags a suspend or resume still on its way, so the calls run in order
+  // and never skip on that state: a resume right after a pause must not leave the context suspended.
+  private op: Promise<void> = Promise.resolve();
+
+  suspend(): Promise<void> {
     this.anchor?.pause();
-    if (this.ctx.state === 'running') await this.ctx.suspend();
+    return (this.op = this.op.then(() => this.ctx.suspend()).catch(() => {}));
   }
 
-  async resume(): Promise<void> {
-    if (this.ctx.state !== 'running') await this.ctx.resume();
-    void this.anchor?.play().catch(() => {});
+  resume(): Promise<void> {
+    this.op = this.op.then(() => this.ctx.resume()).catch(() => {});
+    void this.op.then(() => this.anchor?.play().catch(() => {}));
+    return this.op;
   }
 
   setVolume(volume: number): void {

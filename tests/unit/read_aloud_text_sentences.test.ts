@@ -58,3 +58,9 @@ it('bounds sentences without a clause separator and preserves astral characters'
   check(longWord, ['a'.repeat(399), '𐐀bbb']);
   check(`  ${'a'.repeat(397)}    ${'b'.repeat(50)}`, ['a'.repeat(397), 'b'.repeat(50)]);
 });
+
+it('ends a sentence after a.m. or p.m. when a sentence starter follows', () => {
+  check('He arrived at 5 p.m. He left at six.', ['He arrived at 5 p.m.', 'He left at six.']);
+  check('Call at 10 a.m. The line opens then.', ['Call at 10 a.m.', 'The line opens then.']);
+  check('We meet at 5 p.m. Monday at the harbor.', ['We meet at 5 p.m. Monday at the harbor.']);
+});

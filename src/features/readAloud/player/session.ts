@@ -368,7 +368,12 @@ export class PcmSession implements Session {
         if (signal.aborted || !(err instanceof Error) || !err.message.includes(ENGINE_STOPPED) || restarts >= MAX_RESTARTS) throw err;
         // The helper died: say so in the player, start it again (the main process backs off) and retry this chunk.
         this.opts.events.notice?.(ENGINE_STOPPED);
-        if (job) job.live = undefined;
+        if (job) {
+          job.live = undefined;
+          // The new take differs from the one partly heard, so it plays whole and is never spliced onto it.
+          if (job.streamed?.started) job.streamed.attempt = -1;
+          else job.streamed = undefined;
+        }
         await this.engine.load();
         if (signal.aborted) throw err;
       }
@@ -618,8 +623,10 @@ export class PcmSession implements Session {
       const first = this.pieces.find((p) => p.end > now);
       if (first) {
         const idx = this.chunks.indexOf(first.chunk);
+        // A chunk already heard, in the pause after it, is not said again.
+        const heard = first.speechEnd <= now;
         this.clearPieces();
-        this.next = idx >= 0 ? idx : this.next;
+        this.next = idx >= 0 ? idx + (heard ? 1 : 0) : this.next;
       }
       this.tick();
       return;
@@ -649,14 +656,19 @@ export class PcmSession implements Session {
       return;
     }
     // The chunk playing now keeps its audio; its units take their new indices for the highlight.
-    for (const p of this.pieces.slice(1)) p.handle.stop();
-    this.pieces = [playing];
-    playing.chunk = { ...playing.chunk, units: playing.chunk.units.map((u) => (u >= 0 && u < map.length ? map[u] : -1)) };
-    const valid = playing.chunk.units.filter((u) => u >= 0);
-    if (!valid.length) playing.chunk.units = [Math.max(0, next - 1)];
-    else playing.chunk.units = playing.chunk.units.map((u) => (u >= 0 ? u : valid[0]));
-    this.chunks = [playing.chunk, ...(next < end ? makeChunks(units.slice(0, end), this.policy, this.opts.speechOf, next) : [])];
-    this.next = 1;
+    // A piece that ended within the last half second may still sit before it, and a streamed chunk has several pieces.
+    const old = playing.chunk;
+    const streaming = playing.partial && this.chunks[this.next] === old;
+    for (const p of this.pieces) if (p.chunk !== old) p.handle.stop();
+    this.pieces = this.pieces.filter((p) => p.chunk === old);
+    const chunk = { ...old, units: old.units.map((u) => (u >= 0 && u < map.length ? map[u] : -1)) };
+    const valid = chunk.units.filter((u) => u >= 0);
+    if (!valid.length) chunk.units = [Math.max(0, next - 1)];
+    else chunk.units = chunk.units.map((u) => (u >= 0 ? u : valid[0]));
+    for (const p of this.pieces) p.chunk = chunk;
+    this.chunks = [chunk, ...(next < end ? makeChunks(units.slice(0, end), this.policy, this.opts.speechOf, next) : [])];
+    // A chunk still streaming stays next, so its remaining audio is scheduled.
+    this.next = streaming ? 0 : 1;
     this.current = -1;
     this.dropUnneededJobs();
   }

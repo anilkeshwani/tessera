@@ -1,5 +1,8 @@
 const MAX_SENTENCE = 400;
 const ABBREVIATION = /(?:^|[^\p{L}\p{N}_])(?:dr|mr|mrs|ms|prof|sr|jr|st|e\.g|i\.e|vs|approx|inc|ltd|corp|co|no|fig|eq|pp?|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|u\.s|u\.k|a\.m|p\.m)\.$/iu;
+// After "a.m." or "p.m." a capitalized word is usually a day or a name; these words start a sentence.
+const MERIDIEM = /[ap]\.m\.$/i;
+const STARTER = /^(?:he|she|it|they|we|i|you|the|a|an|this|that|these|those|then|but|and|so|after|before|later|when|there|his|her|their|our|my|no|nobody|everyone|by|in|on|at|if)\b/i;
 const INITIAL = /(?:^|[^\p{L}\p{N}_])\p{Lu}\.$/u;
 const NEXT_SENTENCE = /[\p{Lu}\p{N}"'“‘([{]/u;
 const QUOTE_END: Readonly<Record<string, string>> = { '"': '"', "'": "'", '“': '”', '‘': '’' };
@@ -66,7 +69,8 @@ export function splitSentences(text: string): Range[] {
     if (!NEXT_SENTENCE.test(nextChar)) continue;
     if (singlePeriod) {
       const suffix = text.slice(Math.max(from, punctuationEnd - 12), punctuationEnd);
-      if (ABBREVIATION.test(suffix) || (INITIAL.test(suffix) && /\p{Lu}/u.test(nextChar))) continue;
+      const starts = MERIDIEM.test(suffix) && STARTER.test(text.slice(next, next + 12));
+      if ((ABBREVIATION.test(suffix) && !starts) || (INITIAL.test(suffix) && /\p{Lu}/u.test(nextChar))) continue;
     }
 
     appendRanges(ranges, text, from, end);

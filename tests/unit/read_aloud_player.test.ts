@@ -313,6 +313,28 @@ describe('PCM session', () => {
     s.stop();
   });
 
+  test('a rate change in the pause after a sentence does not say the sentence again', async () => {
+    const { units } = layout(['One two three.', 'Four five six seven eight nine.']);
+    units[0].pauseAfter = 350;
+    const out = new FakeOut();
+    const s = new PcmSession(createTestEngine(), out, { units, end: 2, voice: 'tone-a', rate: 1, volume: 1, speechOf, events: recorder().events });
+    await startBuffered(s);
+    const first = out.played[0];
+    const sound = soundLength(first.samples);
+    expect(first.length).toBeGreaterThan(sound);
+    // Inside the silence that follows the first sentence's speech.
+    out.t = first.at + (sound + (first.length - sound) / 2) / first.sampleRate;
+    const before = out.played.length;
+    s.setRate(2);
+    await flush();
+    const again = out.played.slice(before);
+    expect(again.length).toBeGreaterThan(0);
+    const firstAt2 = timeStretch(first.samples.subarray(0, sound), first.sampleRate, 2);
+    // What plays next is the longer second sentence.
+    expect(soundLength(again[0].samples)).toBeGreaterThan(firstAt2.length * 1.5);
+    s.stop();
+  });
+
   test('an edit to the sentence being read lets it finish, then reads on after it', async () => {
     const a = layout(['Alpha beta.', 'Gamma delta.', 'Epsilon zeta.']);
     const b = layout(['Alpha beta.', 'Gamma delta, revised.', 'Epsilon zeta.']);
