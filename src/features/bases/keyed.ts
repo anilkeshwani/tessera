@@ -13,7 +13,8 @@ type Handle<T> = Keyed<T> & { value: T };
  * these handles keeps one subtree per key and updates it in place, which keeps focus and open editors.
  * Reading `item` subscribes to the whole list, which is cheap because only rendered subtrees read it,
  * and costs no signal per item in a 10,000-row list.
- * Keys should be unique: a duplicate keeps the first position and the last value.
+ * A repeated key gets an occurrence suffix (`k`, `k#2`, `k#3`) so every entry renders; the suffix
+ * follows the entry's position among its duplicates.
  *
  * While `hold` is true, handles that stay keep their previous order and new ones go last: moving
  * a node that holds focus blurs it, which would close an editor inside a row that a sort moves.
@@ -22,13 +23,21 @@ type Handle<T> = Keyed<T> & { value: T };
 export function keyedList<T>(list: Accessor<readonly T[]>, key: (item: T) => string, hold?: Accessor<boolean>): Accessor<Keyed<T>[]> {
   let handles = new Map<string, Handle<T>>();
   const keyed = createMemo(() => {
+    const values = list();
+    const seen = new Map<string, number>();
+    const keys = values.map((value) => {
+      const k = key(value);
+      const n = (seen.get(k) ?? 0) + 1;
+      seen.set(k, n);
+      return n === 1 ? k : `${k}#${n}`;
+    });
     const next = new Map<string, Handle<T>>();
     if (hold?.()) {
-      const present = new Set(list().map(key));
+      const present = new Set(keys);
       for (const [k, handle] of handles) if (present.has(k)) next.set(k, handle);
     }
-    for (const value of list()) {
-      const k = key(value);
+    values.forEach((value, i) => {
+      const k = keys[i];
       let handle = handles.get(k);
       if (!handle) {
         const created: Handle<T> = { key: k, value, item: () => (keyed(), created.value) };
@@ -36,7 +45,7 @@ export function keyedList<T>(list: Accessor<readonly T[]>, key: (item: T) => str
       }
       handle.value = value;
       next.set(k, handle);
-    }
+    });
     handles = next;
     return [...next.values()];
   });

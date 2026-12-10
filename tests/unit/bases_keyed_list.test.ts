@@ -40,4 +40,15 @@ describe('keyedList', () => {
     expect(t.view()).toEqual([['c', 3], ['b', 20], ['a', 10]]);
     t.dispose();
   });
+
+  it('gives a repeated key an occurrence suffix so every entry renders', () => {
+    const t = setup([{ path: 'a', value: 1 }, { path: 'b', value: 2 }, { path: 'a', value: 3 }]);
+    expect(t.view()).toEqual([['a', 1], ['b', 2], ['a#2', 3]]);
+    const [first, , second] = t.list();
+    t.setRows([{ path: 'a', value: 10 }, { path: 'b', value: 20 }, { path: 'a', value: 30 }]);
+    expect(t.list()[0]).toBe(first);
+    expect(t.list()[2]).toBe(second);
+    expect(t.view()).toEqual([['a', 10], ['b', 20], ['a#2', 30]]);
+    t.dispose();
+  });
 });
