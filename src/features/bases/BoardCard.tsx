@@ -3,6 +3,7 @@ import { Icon } from '@/ui/primitives';
 import { CardCover } from './CardsLayout';
 import { CellValue, fileTitle } from './cell';
 import { CellEditor, isEditable, rawValue } from './editors';
+import { keyedList } from './keyed';
 import type { ResultRow, Value } from './engine';
 import type { ColumnInfo, LayoutProps } from './layout';
 import { openRow, rowOpenMenu, rowOpenTarget } from './rowOpen';
@@ -33,36 +34,43 @@ export function BoardCard(p: {
   const [editing, setEditing] = createSignal<string | null>(null);
   const menu = (at: MouseEvent | { x: number; y: number }) => app.ui.menu(rowOpenMenu(app, p.row.path, peek), at);
   const isControl = (target: EventTarget | null) => (target as HTMLElement)?.closest('button, a, input, select, textarea');
+  // A field lives as long as its column's id and type, so an open editor survives a re-evaluation.
+  const fields = keyedList(() => p.infos, (info) => `${info.type}:${info.col.id}`);
   const Field = (f: { info: ColumnInfo }) => {
     let anchor!: HTMLButtonElement;
-    const { col, type, index } = f.info;
-    const value = () => p.row.cells[index];
-    const editable = () => ctl.writable() && isEditable(col, p.row, type);
+    const { type } = f.info;
+    const id = f.info.col.id;
+    const col = () => f.info.col;
+    const value = () => p.row.cells[f.info.index];
+    const editable = () => ctl.writable() && isEditable(col(), p.row, type);
     const start = () => {
       if (type !== 'checkbox') {
-        setEditing(col.id);
+        setEditing(id);
         return;
       }
-      void ctl.history.write([{ path: p.row.path, values: { [col.name]: rawValue(p.row, col.name) !== true } }])
-        .catch((e: Error) => app.ui.notice(`Could not save "${col.label}": ${e.message}`, { kind: 'error' }));
+      const { name, label } = col();
+      void ctl.history.write([{ path: p.row.path, values: { [name]: rawValue(p.row, name) !== true } }])
+        .catch((e: Error) => app.ui.notice(`Could not save "${label}": ${e.message}`, { kind: 'error' }));
     };
     return (
-      <div class="db-board-field" title={col.label}>
-        <Show when={type === 'checkbox' || type === 'number'}><span class="db-board-field-prefix">{col.label}</span></Show>
-        <div class="db-board-field-value" classList={{ 'is-editing': editing() === col.id }}>
-          <Show when={editing() === col.id} fallback={
-            <Show when={p.row.cells[index] !== null && p.row.cells[index] !== undefined && p.row.cells[index] !== ''} fallback={<span class="db-board-field-empty">Empty</span>}>
+      <div class="db-board-field" title={col().label}>
+        <Show when={type === 'checkbox' || type === 'number'}><span class="db-board-field-prefix">{col().label}</span></Show>
+        <div class="db-board-field-value" classList={{ 'is-editing': editing() === id }}>
+          <Show when={editing() === id} fallback={
+            <Show when={value() !== null && value() !== undefined && value() !== ''} fallback={<span class="db-board-field-empty">Empty</span>}>
               <BoardCardValue layout={p.layout} row={p.row} info={f.info} value={value()} />
             </Show>
           }>
-            <CellEditor app={app} ctl={ctl} row={p.row} column={col} type={type} anchor={anchor} onDone={() => {
+            <CellEditor app={app} ctl={ctl} row={p.row} column={col()} type={type} anchor={anchor} onDone={() => {
+              // A save resolves after its write, by which time another field's editor may be open.
+              if (editing() !== id) return;
               setEditing(null);
               if (anchor.isConnected) anchor.focus({ preventScroll: true });
             }} />
           </Show>
         </div>
         <Show when={editable()}>
-          <button ref={anchor} type="button" class="db-icon-btn db-board-field-edit" aria-label={`Edit ${col.label}`} title={`Edit ${col.label}`} onClick={start}>
+          <button ref={anchor} type="button" class="db-icon-btn db-board-field-edit" aria-label={`Edit ${col().label}`} title={`Edit ${col().label}`} onClick={start}>
             <Icon name={type === 'checkbox' ? 'square-check' : 'pencil'} size={12} />
           </button>
         </Show>
@@ -116,7 +124,7 @@ export function BoardCard(p: {
             </button>
           </Show>
         </div>
-        <Show when={p.infos.length}><div class="db-board-fields"><For each={p.infos}>{(info) => <Field info={info} />}</For></div></Show>
+        <Show when={p.infos.length}><div class="db-board-fields"><For each={fields()}>{(field) => <Field info={field.item()} />}</For></div></Show>
       </div>
     </article>
   );

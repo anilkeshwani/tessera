@@ -4,8 +4,27 @@ import { dayKey, startOfWeek, weekday, weekNumber, type WeekSystem } from '@/fea
 import { CalendarEntry, type CalendarEntryActions } from './CalendarEntry';
 import { minutesOf, timedBlocks, weekBars, type CalendarEntry as IndexedEntry, type CalendarIndex, type CalendarMode } from './calendarEntries';
 import type { ResultRow } from './engine';
+import { keyedList } from './keyed';
 
 export type Entry = IndexedEntry<ResultRow>;
+
+// Entries are keyed by note path: a re-evaluation builds new entry objects, and remounting them
+// would close a date editor or drop focus on an entry whose note only changed.
+const entryKey = (item: { entry: Entry }) => item.entry.row.path;
+
+/** Renders the entry in one place of a list, and remounts it only when another note takes that place. */
+function EntryAt(p: { entry: () => Entry | undefined; children: (entry: Accessor<Entry>) => JSX.Element }) {
+  return (
+    <Show when={p.entry()?.row.path} keyed>{(path) => {
+      let last = p.entry()!;
+      return p.children(() => {
+        const entry = p.entry();
+        if (entry?.row.path === path) last = entry;
+        return last;
+      });
+    }}</Show>
+  );
+}
 
 export interface CalendarViewProps {
   mode: CalendarMode;
@@ -101,15 +120,17 @@ function More(p: { view: CalendarViewProps; day: number; count: number }) {
 
 function CalendarBars(p: { view: CalendarViewProps; days: number[]; lists: Entry[][]; firstTrack: number; lanes: number; month?: boolean; cellWidth?: number; unit?: number }) {
   const positions = createMemo(() => weekBars(p.days, p.lists, p.lanes, p.view.compare));
+  const bars = keyedList(() => positions().bars, entryKey);
   return (
     <>
-      <For each={positions().bars}>{({ entry, first, last, lane }) => {
-        const continued = entry.start!.day < p.days[first];
-        const endsLater = entry.last > p.days[last];
-        return <CalendarEntry actions={p.view.actions} entry={entry} day={p.days[first]}
-          month={p.month} time={p.month && (p.cellWidth ?? 0) * (last - first + 1) >= (p.unit ?? 8) * 15} continued={continued} endsLater={endsLater}
-          startEdge={!continued && entry.last > entry.start!.day} endEdge={!endsLater && entry.last > entry.start!.day}
-          style={{ 'grid-column': `${p.firstTrack + first} / ${p.firstTrack + last + 1}`, 'grid-row': p.month ? lane + 2 : lane + 1 }} />;
+      <For each={bars()}>{({ item: bar }) => {
+        const entry = () => bar().entry;
+        const continued = () => entry().start!.day < p.days[bar().first];
+        const endsLater = () => entry().last > p.days[bar().last];
+        return <CalendarEntry actions={p.view.actions} entry={entry()} day={p.days[bar().first]}
+          month={p.month} time={p.month && (p.cellWidth ?? 0) * (bar().last - bar().first + 1) >= (p.unit ?? 8) * 15} continued={continued()} endsLater={endsLater()}
+          startEdge={!continued() && entry().last > entry().start!.day} endEdge={!endsLater() && entry().last > entry().start!.day}
+          style={{ 'grid-column': `${p.firstTrack + bar().first} / ${p.firstTrack + bar().last + 1}`, 'grid-row': p.month ? bar().lane + 2 : bar().lane + 1 }} />;
       }}</For>
       <For each={p.days}>{(day, i) => (
         <div class="db-cal-overflow" style={{ 'grid-column': p.firstTrack + i(), 'grid-row': p.lanes + (p.month ? 2 : 1) }}>
@@ -238,7 +259,7 @@ export function CalendarHours(v: CalendarViewProps) {
               }
               return { buckets, extra };
             });
-            const shown = createMemo(() => [...new Set(blocks().buckets.slice(firstHour(), lastHour()).flat())]);
+            const shown = keyedList(() => [...new Set(blocks().buckets.slice(firstHour(), lastHour()).flat())], entryKey);
             const now = () => minutesOf(v.clock());
             return (
               <div class="db-cal-time-day" classList={{ 'is-today': day === v.today }}
@@ -249,14 +270,14 @@ export function CalendarHours(v: CalendarViewProps) {
                   v.create(day, Math.max(0, Math.min(1425, Math.round(y / hours() * 4) * 15)));
                 }}>
                 <For each={shownHours()}>{(hour) => <div class="db-cal-hour-line" style={{ top: `${hour * hours()}px` }} />}</For>
-                <For each={shown()}>{(block) => {
-                  const n = () => Math.min(block.columns, columns());
-                  return <CalendarEntry actions={v.actions} entry={block.entry} day={day} time vertical overlap={block.columns > 1}
-                    endEdge={block.entry.last === day} continued={block.entry.start!.day < day} endsLater={block.entry.last > day}
+                <For each={shown()}>{({ item: block }) => {
+                  const n = () => Math.min(block().columns, columns());
+                  return <CalendarEntry actions={v.actions} entry={block().entry} day={day} time vertical overlap={block().columns > 1}
+                    endEdge={block().entry.last === day} continued={block().entry.start!.day < day} endsLater={block().entry.last > day}
                     style={{
-                      top: `${block.start / 60 * hours()}px`,
-                      height: `${(block.end - block.start) / 60 * hours()}px`,
-                      left: `${block.column / n() * 100}%`,
+                      top: `${block().start / 60 * hours()}px`,
+                      height: `${(block().end - block().start) / 60 * hours()}px`,
+                      left: `${block().column / n() * 100}%`,
                       width: `${100 / n()}%`,
                     }} />;
                 }}</For>
@@ -311,10 +332,10 @@ function CalendarRows(p: {
 export function CalendarList(p: { view: CalendarViewProps; rows: Entry[]; day?: number; label: string; class?: string }) {
   const rows = {
     get count() { return p.rows.length; },
-    render: (i: number) => <Show when={p.rows[i]} keyed>{(entry) => (
-      <CalendarEntry actions={p.view.actions} entry={entry} day={p.day} time
-        startEdge={p.day === undefined} endEdge={p.day !== undefined && entry.start?.day !== entry.last} />
-    )}</Show>,
+    render: (i: number) => <EntryAt entry={() => p.rows[i]}>{(entry) => (
+      <CalendarEntry actions={p.view.actions} entry={entry()} day={p.day} time
+        startEdge={p.day === undefined} endEdge={p.day !== undefined && entry().start?.day !== entry().last} />
+    )}</EntryAt>,
   };
   return <CalendarRows rows={rows} class={p.class} label={p.label} />;
 }
@@ -355,7 +376,7 @@ export function CalendarAgenda(p: CalendarViewProps & { days: number[] }) {
             <DayButton view={p} day={r().day} label={p.names.dayHeading(r().day)} />
           </div>
         }>
-          {(entry) => <CalendarEntry actions={p.actions} entry={entry()} day={r().day} time agenda /> }
+          {(entry) => <EntryAt entry={entry}>{(current) => <CalendarEntry actions={p.actions} entry={current()} day={r().day} time agenda />}</EntryAt>}
         </Show>
       )}</Show>;
     },
