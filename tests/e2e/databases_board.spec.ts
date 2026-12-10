@@ -14,7 +14,19 @@ async function board(page: Page) {
   await boot(page);
   await seedProjects(page);
   await openFile(page, path);
-  await page.locator('.db-tab').filter({ hasText: 'Board' }).click();
+  await showBoard(page);
+}
+
+// A narrow screen replaces the view tabs with a single view switch.
+async function showBoard(page: Page) {
+  const tab = page.locator('.db-tab').filter({ hasText: 'Board' });
+  const compact = page.getByRole('button', { name: /^Switch view:/ });
+  await expect(tab.or(compact).first()).toBeVisible();
+  if (await tab.isVisible()) await tab.click();
+  else {
+    await compact.click();
+    await page.locator('.menu-item, .sheet-row', { hasText: 'Board' }).click();
+  }
   await expect(page.getByRole('region', { name: 'Board groups' })).toBeVisible();
 }
 
@@ -214,7 +226,7 @@ test('edits properties on a card and creates a card from the view template', asy
     [path]: (await read(page, path)).replace('  - type: cards', '    tessera:\n      template: Templates/Work card.md\n  - type: cards'),
   });
   await openFile(page, path);
-  await page.locator('.db-tab').filter({ hasText: 'Board' }).click();
+  await showBoard(page);
   await card(page, 'Seed swap').getByRole('button', { name: 'Edit impact' }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('textbox', { name: 'Edit impact' }).fill('High');
