@@ -134,6 +134,8 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     await picker.locator('[data-engine="lab-phonon"] input[type="radio"]').check();
     await section.getByRole('button', { name: 'Forget folder' }).click();
     await expect(section.getByText('No folder chosen')).toBeVisible();
+    // The clicked button is gone, so put focus back in the dialog before closing it.
+    await picker.locator('input[type="radio"]').first().focus();
     await page.keyboard.press('Escape');
     await expect(picker).toBeHidden();
     await page.evaluate(() => window.__tessera!.commands.execute('read-aloud:read-note'));
