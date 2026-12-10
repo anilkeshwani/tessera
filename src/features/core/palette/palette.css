@@ -48,6 +48,8 @@
   --palette-title-max: 70%;
   --palette-name-first-transform: none;
   --palette-aside-width: 0px;
+  /* Windows and Linux spell modifiers as words ("Ctrl Shift B"), which need a wider column than glyphs. */
+  --palette-aside-width-words: var(--palette-aside-width);
   --palette-category-color: inherit;
   --palette-category-order: 0;
   --palette-category-margin: 0;
@@ -225,6 +227,10 @@
 .palette .sg-row-aside {
   min-width: var(--palette-aside-width);
   justify-content: flex-end;
+}
+
+.palette:not([data-os="mac"]) .sg-row-aside {
+  min-width: var(--palette-aside-width-words);
 }
 
 .palette .sg-row-name {

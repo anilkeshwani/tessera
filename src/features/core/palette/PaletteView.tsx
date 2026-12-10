@@ -148,7 +148,7 @@ export function PaletteView(props: { app: App; scope: ScopeId; init?: PaletteIni
   const hints = () => [{ key: '↑↓', label: 'navigate' }, ...result().p.hints, { key: '⇥', label: 'scope' }, { key: 'esc', label: 'dismiss' }];
 
   return (
-    <div class="suggest palette" data-scope={scope()}>
+    <div class="suggest palette" data-scope={scope()} data-os={props.app.commands.os}>
       <div class="suggest-input-row">
         <span class="palette-prompt" aria-hidden="true">{def().prefix}</span>
         <button
