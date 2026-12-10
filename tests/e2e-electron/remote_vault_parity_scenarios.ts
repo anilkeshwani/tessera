@@ -35,6 +35,7 @@ export interface Facts {
   yirgacheffeSupplierNotes: number;
   tagNotes: Record<string, number>;
   originGuideBacklinkNotes: number;
+  originGuideBacklinkDiagrams: number;
 }
 
 const MOD = 'ControlOrMeta';
@@ -204,16 +205,9 @@ export async function attachmentViewers(page: Page): Promise<void> {
     return !!img && /logo\.svg/.test(img.src) && img.naturalWidth > 0;
   }), { timeout: 15_000 }).toBe(true);
   await page.evaluate(() => window.__tessera!.workspace.openFile('Attachments/sourcing-guide.pdf'));
-  const frame = page.locator('.vw-pdf iframe');
-  await expect(frame).toBeVisible({ timeout: 15_000 });
-  const src = await frame.getAttribute('src');
-  expect(src).toBeTruthy();
-  // The viewer loads the file through the same URL scheme as images, so its bytes must arrive intact.
-  const head = await page.evaluate(async (u) => {
-    const res = await fetch(u!);
-    return { status: res.status, magic: new TextDecoder().decode((await res.arrayBuffer()).slice(0, 5)) };
-  }, src);
-  expect(head).toEqual({ status: 200, magic: '%PDF-' });
+  // The reader shows a page count only after PDF.js has parsed the file, so its bytes arrived intact.
+  await expect(page.locator('.pdf-view .pdf-page').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.pdf-view .pdf-page-total')).toHaveText(/\/ \d+/, { timeout: 15_000 });
 }
 
 export async function readingCheckbox(page: Page, io: Io): Promise<void> {
@@ -338,7 +332,8 @@ export async function explorerSortAndCollapse(page: Page): Promise<void> {
   await row(page, 'People').click();
   await expect(row(page, 'People/Wei Chen.md')).toBeVisible();
   const ascending = await names();
-  expect(ascending).toHaveLength(10);
+  // Ten people notes and the team diagram.
+  expect(ascending).toHaveLength(11);
   await page.locator('.fx-toolbar button[aria-label="Change sort order"]').click();
   await pickMenu(page, 'File name (Z to A)');
   await expect.poll(names).toEqual([...ascending].reverse());
@@ -377,7 +372,7 @@ export async function createNoteFromUnresolvedLink(page: Page, io: Io): Promise<
 export async function backlinksAndOutgoing(page: Page, facts: Facts): Promise<unknown> {
   await openNote(page, 'Reference/Origin guide.md');
   await page.evaluate(() => window.__tessera!.workspace.revealPane('backlinks'));
-  await expect(page.locator('.bl-file')).toHaveCount(facts.originGuideBacklinkNotes, { timeout: 20_000 });
+  await expect(page.locator('.bl-file')).toHaveCount(facts.originGuideBacklinkNotes + facts.originGuideBacklinkDiagrams, { timeout: 20_000 });
   await page.locator('.ps-section-toggle', { hasText: /unlinked mentions/i }).click();
   await expect(page.locator('.bl-unlinked').first()).toContainText('this note never links to it', { timeout: 20_000 });
 
