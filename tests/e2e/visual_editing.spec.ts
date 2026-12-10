@@ -20,6 +20,11 @@ async function start(page: Page, text = '', files: Record<string, string> = {}) 
   await expect(page.locator('.is-visual-mode')).toHaveAttribute('data-visual-ready', 'true');
 }
 
+// The mobile project emulates Android, where CodeMirror defers Enter and Backspace keydowns until the virtual
+// keyboard's DOM change arrives. Playwright's keys produce no such change, so the key lands late or not at all.
+const ANDROID_KEYS = 'emulated Android defers Enter and Backspace to input events Playwright does not send';
+const NO_STATUS_BAR = 'the phone layout has no status bar';
+
 const value = (page: Page) => page.evaluate(() => window.__tessera!.workspace.activeEditor()!.getValue());
 async function select(page: Page, from: number, to = from) {
   await page.evaluate(({ from, to }) => {
@@ -30,7 +35,8 @@ async function select(page: Page, from: number, to = from) {
 }
 
 for (const fence of ['```', '~~~']) for (const language of ['', 'ts']) {
-  test(`Enter preserves the closing ${fence}${language} fence and the next block`, async ({ app: page }) => {
+  test(`Enter preserves the closing ${fence}${language} fence and the next block`, async ({ app: page, isMobile }) => {
+    test.skip(isMobile, ANDROID_KEYS);
     await start(page);
     const code = 'Intro\n\n' + fence + language + '\nconst a = 1;\n' + fence;
     const table = '| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
@@ -48,7 +54,8 @@ for (const fence of ['```', '~~~']) for (const language of ['', 'ts']) {
         if (next === table) await expect(page.locator('.lp-table-widget')).toHaveCount(1);
         await page.keyboard.press('ControlOrMeta+z');
         expect(await value(page)).toBe(doc);
-        await page.keyboard.press('ControlOrMeta+Shift+z');
+        // Capital Z is what a keyboard sends with Shift; CodeMirror reads Control+Shift with a lowercase z as Control+z on Linux.
+        await page.keyboard.press('ControlOrMeta+Shift+Z');
         await page.keyboard.type('Paragraph');
         expect(await value(page)).toBe(doc.slice(0, caret) + '\nParagraph' + doc.slice(caret));
       }
@@ -85,7 +92,8 @@ test('typing at rendered fence edges uses the adjacent empty paragraphs', async 
   }
 });
 
-test('boundary keys preserve fences when every incremental parse budget expires', async ({ app: page }) => {
+test('boundary keys preserve fences when every incremental parse budget expires', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, ANDROID_KEYS);
   await start(page);
   const code = 'Intro\n\n~~~ts\nconst count = 1;\n~~~';
   const doc = code + '\n\n| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
@@ -122,7 +130,8 @@ test('boundary keys preserve fences when every incremental parse budget expires'
   }
 });
 
-test('Enter after clicking the bottom of a rendered code block never pairs its closing fence', async ({ app: page }) => {
+test('Enter after clicking the bottom of a rendered code block never pairs its closing fence', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, ANDROID_KEYS);
   const code = 'Intro\n\n```ts\nconst a = 1;\n```';
   const doc = code + '\n\n| Name | Value |\n| :-- | --: |\n| Apple | 2 |\n';
   await start(page, doc);
@@ -157,7 +166,8 @@ test('document navigation reaches both ends with Control and macOS Command short
   expect(await value(page)).toBe(doc);
 });
 
-test('status bar mode menu stays above its trigger and closes on a second click', async ({ app: page }) => {
+test('status bar mode menu stays above its trigger and closes on a second click', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, NO_STATUS_BAR);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await start(page, 'Synthetic menu note');
   const trigger = page.locator('.ed-mode-switch').last();
@@ -177,7 +187,8 @@ test('status bar mode menu stays above its trigger and closes on a second click'
   await expect(trigger).toBeFocused();
 });
 
-test('shared bottom menus clear event anchors and top-coordinate anchors', async ({ app: page }) => {
+test('shared bottom menus clear event anchors and top-coordinate anchors', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, NO_STATUS_BAR);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await start(page, 'Synthetic menu anchors');
   for (const anchor of ['event', 'top'] as const) {
@@ -257,7 +268,8 @@ test('list gaps and nested alignment match live preview in every skin and scheme
   }
 });
 
-test('types a formatted document, keeps marks hidden and undoes a formatting action', async ({ app: page }) => {
+test('types a formatted document, keeps marks hidden and undoes a formatting action', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, ANDROID_KEYS);
   await start(page);
   await page.locator('.cm-content').click();
   await page.keyboard.type('# Survey');
@@ -329,7 +341,7 @@ test('edits links in a popover and preserves a wikilink target when its text cha
   expect(await value(page)).toBe('Clear Destination water');
 });
 
-test('switches all four modes without changing the file bytes', async ({ app: page }) => {
+test('switches all four modes without changing the file bytes', async ({ app: page, isMobile }) => {
   const original = '---\r\nkind: "survey"\r\n---\r\n\r\n## Heading\r\n\r\n**Text** and [[Note|alias]].\r\n\r\n- [ ] Task\r\n';
   await start(page, original);
   for (const mode of ['source', 'live', 'reading', 'visual']) {
@@ -337,9 +349,12 @@ test('switches all four modes without changing the file bytes', async ({ app: pa
     await expect(page.locator('.md-view')).toHaveAttribute('data-mode', mode);
     await expect(page.locator('.cm-content[data-visual]')).toHaveCount(mode === 'visual' ? 1 : 0);
   }
-  await page.getByRole('button', { name: 'Editing mode: Visual' }).first().click();
-  await expect(page.getByRole('menuitemcheckbox', { name: 'Visual' }).or(page.getByRole('menuitem', { name: 'Visual' }))).toBeVisible();
-  await page.keyboard.press('Escape');
+  // The mode button lives in the status bar, which the phone layout does not have.
+  if (!isMobile) {
+    await page.getByRole('button', { name: 'Editing mode: Visual' }).first().click();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Visual' }).or(page.getByRole('menuitem', { name: 'Visual' }))).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
   await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.save!());
   expect(await page.evaluate((path) => window.__tessera!.vault.read(path), PATH)).toBe(original);
 });
@@ -374,8 +389,10 @@ test('moves and selects over hidden syntax with arrows, word motion, Home and En
     [text.indexOf('[[Note|'), text.indexOf('[[Note|') + 7], [text.indexOf(']]'), text.indexOf(']]') + 2],
     [text.indexOf('- [ ]'), text.indexOf('- [ ]') + 5], [text.indexOf('> Quote'), text.indexOf('> Quote') + 2],
   ];
+  // Word motion is Alt+Arrow on macOS and Control+Arrow elsewhere, where Alt+Arrow is history navigation.
+  const word = await page.evaluate(() => /Mac/.test(navigator.platform)) ? 'Alt' : 'Control';
   await select(page, 5);
-  for (const key of ['Home', 'End', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Alt+ArrowRight', 'Alt+ArrowLeft', ...Array(80).fill('ArrowRight'), ...Array(15).fill('Shift+ArrowLeft')]) {
+  for (const key of ['Home', 'End', 'ArrowDown', 'ArrowDown', 'ArrowUp', `${word}+ArrowRight`, `${word}+ArrowLeft`, ...Array(80).fill('ArrowRight'), ...Array(15).fill('Shift+ArrowLeft')]) {
     await page.keyboard.press(key);
     const ranges = await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.cm.state.selection.ranges.map((r) => ({ anchor: r.anchor, head: r.head })));
     for (const r of ranges) for (const p of [r.anchor, r.head]) expect(hidden.some(([from, to]) => p > from && p < to), `${key} placed caret at ${p}`).toBe(false);
@@ -384,7 +401,8 @@ test('moves and selects over hidden syntax with arrows, word motion, Home and En
   expect(await value(page)).toBe(text);
 });
 
-test('continues a pending mark across spaces and exits it with Enter', async ({ app: page }) => {
+test('continues a pending mark across spaces and exits it with Enter', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, ANDROID_KEYS);
   await start(page);
   await page.locator('.cm-content').click();
   await page.keyboard.press('ControlOrMeta+b');
@@ -432,7 +450,8 @@ test('edits a code block without fences and exposes one HTML block through the s
   await html.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('retains a code draft and focus while another editor changes the note', async ({ app: page }) => {
+test('retains a code draft and focus while another editor changes the note', async ({ app: page, isMobile }) => {
+  test.skip(isMobile, 'needs two panes side by side; the phone shows one leaf');
   await start(page, '~~~\noriginal\n~~~\n\nFollowing paragraph');
   await page.evaluate(async (path) => {
     const app = window.__tessera!;
