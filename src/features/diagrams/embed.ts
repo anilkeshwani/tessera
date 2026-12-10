@@ -1,6 +1,6 @@
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
-import { EngineFrame } from './engine';
+import { EngineFrame, takeSpareEngine } from './engine';
 import { diagramTooLarge } from './model/openLimits';
 import { readFrameTheme } from './frameTheme';
 import './embed.css';
@@ -54,7 +54,10 @@ function engine(): EngineFrame {
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;visibility:hidden;pointer-events:none';
   document.body.appendChild(host);
-  renderer = new EngineFrame(host, { title: 'Diagram renderer' });
+  // A started spare draws at once, also when the engine's files can no longer be fetched.
+  const spare = takeSpareEngine(host, { startedOnly: true });
+  if (spare) spare.element.title = 'Diagram renderer';
+  renderer = spare ?? new EngineFrame(host, { title: 'Diagram renderer' });
   return renderer;
 }
 

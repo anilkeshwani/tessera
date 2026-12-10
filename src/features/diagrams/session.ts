@@ -29,6 +29,22 @@ const EMPTY_SELECTION: SelectionInfo = {
   containers: false, tables: false, inTable: false, text: false, image: false, locked: false,
 };
 
+let codeWarmed = false;
+
+/**
+ * Fetches the dialog and embed code once a diagram has opened, so the service worker caches it
+ * (`tessera-lazy`) and both work after the connection drops. The engine is already running then.
+ */
+function warmDiagramCode(): void {
+  if (codeWarmed || typeof requestIdleCallback !== 'function') return;
+  codeWarmed = true;
+  requestIdleCallback(() => {
+    void Promise.all([import('./ui/PageSetupDialog'), import('./embed')]).catch(() => {
+      codeWarmed = false;
+    });
+  }, { timeout: 5000 });
+}
+
 /**
  * One open diagram: the engine frame, the file it edits, saving, and the state the panels show.
  * Saving follows the canvas: a debounced write after each real change, a flush before renames and
@@ -211,6 +227,7 @@ export class DiagramSession {
       this.openMs = performance.now() - this.opened;
       performance.mark('tessera:diagram-open', { detail: { ms: this.openMs, path: this.path } });
       prewarmEngine();
+      warmDiagramCode();
     } catch (err) {
       this.fail(`Could not open this diagram: ${(err as Error).message}`, 'unreadable');
     }

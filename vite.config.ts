@@ -15,9 +15,9 @@ const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
     || /\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id)
     || isEngineOnly(id));
-// The diagram editor, its dialogs, embeds and diff canvases do nothing without the engine, which is
-// cached when a diagram first opens (see docs/DIAGRAMS.md), so they are cached then too. The file
-// reader and the command names serve search, links and the shortcut editor offline.
+// The diagram editor, its dialogs, embeds and diff canvases do nothing without the engine, which the
+// service worker cannot serve (see docs/DIAGRAMS.md), so they are cached on first use. The file
+// reader and the command table serve search, links and the shortcut editor offline.
 const isEngineOnly = (id: string) => /\/src\/features\/diagrams\/|\/scripts\/drawio_vendor\.json/.test(id)
   && !/\/src\/features\/diagrams\/(model\/(?!openLimits)|commandTable\.ts)/.test(id);
 
@@ -35,6 +35,8 @@ const CHUNK_GROUPS: [RegExp, string][] = [
   [/\/src\/features\/sync\/(SettingsTab|SetupDialog|HistoryDialog)\.tsx$/, 'syncDialogs'],
   [/\/src\/features\/workflow\/(random|unique|workspaces|slides|audio)\//, 'workflowTools'],
   [/\/src\/features\/remote\/(missingAtOpen|MissingFolderDialog|OpenRemoteDialog|hostSuggestions|errorText)\.tsx?$|\/src\/features\/remote\/remote\.css$/, 'remoteDialogs'],
+  // The diagram editor fetches its dialogs in idle time after a diagram opens (session.ts).
+  [/\/src\/features\/diagrams\/(ui\/(\w+Dialogs?|TablePicker|TemplateChooser|clipboardExport)\.tsx?|templates\/\w+\.ts|exportPrefs\.ts|pdf\.ts)$/, 'diagramDialogs'],
   [/\/src\/features\/panes\/(shared\/|search\/(state|searchLogic)\.ts$|backlinks\/mentions\.ts$|outline\/(section|headingText)\.ts$|bookmarks\/open\.ts$)/, 'panesShared'],
 ];
 
@@ -82,7 +84,7 @@ export default defineConfig(({ mode }) => {
                 maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
                 runtimeCaching: [
                   {
-                    // The diagram engine is large and versioned by folder, so it is cached when a diagram first opens.
+                    // Files the app page fetches from the engine folder, such as templates. The sandboxed frame's own loads bypass the worker.
                     urlPattern: ({ url }) => url.pathname.startsWith('/drawio/') || url.pathname.startsWith('/diagrams/'),
                     handler: 'StaleWhileRevalidate',
                     options: { cacheName: 'tessera-diagrams', expiration: { maxEntries: 2000 } },

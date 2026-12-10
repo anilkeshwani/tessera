@@ -25,6 +25,8 @@ export class EngineFrame {
   private listeners = new Map<string, Set<(data: unknown) => void>>();
   private onWindowMessage: (ev: MessageEvent) => void;
   private disposed = false;
+  /** True once the engine in the frame has started. */
+  started = false;
   /** Called when the frame's document is replaced after the engine started (it navigated itself). */
   onLost: (() => void) | null = null;
   readonly createdAt = performance.now();
@@ -64,6 +66,8 @@ export class EngineFrame {
     window.addEventListener('message', this.onWindowMessage);
     this.on('ready', () => {
       clearTimeout(timeout);
+      this.started = true;
+      f.dataset.ready = '';
       resolveReady();
     });
     // The sandbox cannot stop a frame from navigating itself, and Electron blocks it only in the
@@ -139,9 +143,9 @@ export class EngineFrame {
 let spare: EngineFrame | null = null;
 let spareHost: HTMLElement | null = null;
 
-export function takeSpareEngine(parent: HTMLElement): EngineFrame | null {
+export function takeSpareEngine(parent: HTMLElement, opts: { startedOnly?: boolean } = {}): EngineFrame | null {
   const s = spare;
-  if (!s || !s.moveTo(parent)) return null;
+  if (!s || (opts.startedOnly && !s.started) || !s.moveTo(parent)) return null;
   spare = null;
   return s;
 }
@@ -154,7 +158,14 @@ export function prewarmEngine(): void {
   if (!host.isConnected) document.body.appendChild(host);
   if (typeof (host as unknown as { moveBefore?: unknown }).moveBefore !== 'function') return;
   const run = () => {
-    if (!spare) spare = new EngineFrame(host, { title: 'Diagram canvas' });
+    if (spare) return;
+    const s = (spare = new EngineFrame(host, { title: 'Diagram canvas' }));
+    // A spare that cannot start (offline, say) is dropped; the next open starts its own frame.
+    s.ready.catch(() => {
+      if (spare !== s) return;
+      s.dispose();
+      spare = null;
+    });
   };
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 4000 });
   else setTimeout(run, 500);
