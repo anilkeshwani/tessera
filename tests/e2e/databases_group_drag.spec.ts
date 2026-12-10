@@ -198,7 +198,7 @@ test('scrolls and drops in a grouped table of 10,000 notes @perf', async ({ app:
   });
   await openFile(page, 'Flights.base');
   const grid = page.getByRole('grid', { name: 'Database table' });
-  await expect(grid).toHaveAttribute('aria-rowcount', '10000');
+  await expect(grid).toHaveAttribute('aria-rowcount', '10005');
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));

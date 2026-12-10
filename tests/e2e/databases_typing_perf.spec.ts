@@ -17,7 +17,7 @@ test('database typing stays responsive with 10,000 notes @perf', async ({ app: p
     await (app.metadata as unknown as { idle(): Promise<void> }).idle();
   });
   await openFile(page, 'Typing fixture.base');
-  await expect(page.locator('.db-scroll')).toHaveAttribute('aria-rowcount', '10000');
+  await expect(page.locator('.db-scroll')).toHaveAttribute('aria-rowcount', '10002');
   await page.locator('.db-header').getByRole('button', { name: 'Search', exact: true }).click();
   const measure = async (selector: string) => page.locator(selector).evaluate(async (el) => {
     const input = el as HTMLInputElement;
@@ -34,7 +34,7 @@ test('database typing stays responsive with 10,000 notes @perf', async ({ app: p
   });
   const search = await measure('input[aria-label="Search this database"]');
   await page.getByRole('searchbox', { name: 'Search this database' }).press('Escape');
-  await expect(page.locator('.db-scroll')).toHaveAttribute('aria-rowcount', '10000');
+  await expect(page.locator('.db-scroll')).toHaveAttribute('aria-rowcount', '10002');
   await page.locator('.db-tbody .db-tr').first().locator('[data-col="observation"]').dblclick();
   const edit = await measure('.bs-editor');
   await page.locator('.bs-editor').press('Escape');

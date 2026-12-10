@@ -628,10 +628,12 @@ export function TableLayout(props: LayoutProps) {
     const editable = () => props.ctl.writable() && isEditable(p.info.col, p.row, p.info.type);
     let el!: HTMLDivElement;
     const t = p.info.type;
-    const Editor = () => {
-      const session = editing();
-      return <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={session?.initial} onDone={(move) => finishEdit(session, move)} />;
-    };
+    // Keyed by session, so a session that replaces another on this cell gets a fresh editor.
+    const Editor = () => (
+      <Show when={isEditing() ? editing() : null} keyed>
+        {(session) => <CellEditor app={props.app} ctl={props.ctl} row={p.row} column={p.info.col} type={t} anchor={el} initialText={session.initial} onDone={(move) => finishEdit(session, move)} />}
+      </Show>
+    );
     return (
       <div
         ref={el}
@@ -705,7 +707,7 @@ export function TableLayout(props: LayoutProps) {
     );
   };
 
-  const RowView = (p: { row: ResultRow; group?: ResultGroup }) => {
+  const RowView = (p: { row: ResultRow; group?: ResultGroup; index: number }) => {
     const isSel = () => selected().has(p.row.path);
     return (
       <div
@@ -713,6 +715,7 @@ export function TableLayout(props: LayoutProps) {
         class="db-tr"
         classList={{ 'is-selected': isSel(), 'is-peeked': props.peeked?.() === p.row.path }}
         role="row"
+        aria-rowindex={p.index + 2}
         data-path={p.row.path}
         style={{ height: `${rowH()}px`, width: `${totalW()}px` }}
         onContextMenu={(e) => {
@@ -740,7 +743,7 @@ export function TableLayout(props: LayoutProps) {
     );
   };
 
-  const GroupRow = (p: { item: GroupItem }) => {
+  const GroupRow = (p: { item: GroupItem; index: number }) => {
     const g = () => p.item.group;
     const groupInfo = () => {
       const id = view()?.groupBy?.property;
@@ -748,7 +751,7 @@ export function TableLayout(props: LayoutProps) {
     };
     const chipLike = () => ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '');
     return (
-      <div ref={(el) => createRenderEffect(() => bindGroup(el, g()))} class="db-tr db-group-tr" role="row" style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
+      <div ref={(el) => createRenderEffect(() => bindGroup(el, g()))} class="db-tr db-group-tr" role="row" aria-rowindex={p.index + 2} style={{ height: `${GROUP_H}px`, width: `${totalW()}px` }}>
         <div class="db-group-head" style={{ width: `${gutter() + firstW()}px` }}>
           <button type="button" class="db-group-toggle" aria-expanded={!p.item.collapsed} onClick={() => toggleGroup(g().label)}>
             <Icon name="chevron-right" size={14} class={`db-group-chevron${!p.item.collapsed ? ' is-open' : ''}`} />
@@ -787,7 +790,7 @@ export function TableLayout(props: LayoutProps) {
         class="db-scroll"
         classList={{ 'is-scrolled-x': scrollLeft() > 0 }}
         role="grid"
-        aria-rowcount={rowPaths().length}
+        aria-rowcount={items().length + 1 + (hasCalcs() ? 1 : 0)}
         aria-colcount={infos().length}
         aria-label="Database table"
         tabIndex={0}
@@ -795,7 +798,7 @@ export function TableLayout(props: LayoutProps) {
         onKeyDown={onKeyDown}
       >
         <div class="db-grid" style={{ width: `${totalW()}px` }}>
-          <div class="db-thead" role="row" style={{ height: `${HEAD_H}px`, width: `${totalW()}px` }}>
+          <div class="db-thead" role="row" aria-rowindex={1} style={{ height: `${HEAD_H}px`, width: `${totalW()}px` }}>
             <div class="db-gutter is-head" classList={{ 'is-visible': selected().size > 0 }}>
               <button type="button" class="db-check db-row-check" classList={{ 'is-on': allSelected(), 'is-mixed': selected().size > 0 && !allSelected() }} role="checkbox" aria-checked={allSelected()} aria-label="Select all rows" tabIndex={-1} onClick={toggleAll}>
                 <Show when={selected().size > 0}><Icon name={allSelected() ? 'check' : 'minus'} size={12} strokeWidth={3} /></Show>
@@ -910,8 +913,8 @@ export function TableLayout(props: LayoutProps) {
                 return (
                   <div class="db-row-pos" style={{ transform: `translateY(${offsets()[index()]}px)` }}>
                     {item().kind === 'group'
-                      ? <GroupRow item={item() as GroupItem} />
-                      : <RowView row={(item() as RowItem).row} group={(item() as RowItem).group} />}
+                      ? <GroupRow item={item() as GroupItem} index={index()} />
+                      : <RowView row={(item() as RowItem).row} group={(item() as RowItem).group} index={index()} />}
                   </div>
                 );
               }}
@@ -928,7 +931,7 @@ export function TableLayout(props: LayoutProps) {
           </Show>
 
           <Show when={hasCalcs()}>
-            <div class="db-tfoot" role="row" style={{ height: `${FOOT_H}px`, width: `${totalW()}px` }}>
+            <div class="db-tfoot" role="row" aria-rowindex={items().length + 2} style={{ height: `${FOOT_H}px`, width: `${totalW()}px` }}>
               <div class="db-gutter is-foot" />
               <For each={[...firstCol(), ...visibleCols()]}>
                 {(column) => {
