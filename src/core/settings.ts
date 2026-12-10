@@ -188,6 +188,15 @@ export const DEFAULT_SETTINGS: Settings = {
   data: {},
 };
 
+/** False when storage is blocked, where even reading it throws. */
+const localStorageHas = (key: string): boolean => {
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+};
+
 /** Folder inside the vault that holds this app's configuration. */
 export const CONFIG_DIR = '.tessera';
 
@@ -243,10 +252,10 @@ export class SettingsStore {
       console.warn('settings file is unreadable, using defaults', err);
     }
     // A page that unloaded before its save finished left a newer copy in localStorage.
-    if (__SHELL__ !== 'electron') {
+    if (__SHELL__ !== 'electron' && typeof localStorage !== 'undefined') {
       const key = `tessera:settings-stash:${vaultCacheName(this.fs)}:${this.file}`;
       const m = import('./pagehideStash');
-      if (localStorage.getItem(key)) {
+      if (localStorageHas(key)) {
         const fresh = (await m).takeStash<unknown>(key, mtime, (v) => typeof v === 'object');
         if (fresh) [loaded, this.dirty] = [fresh, true];
       }
