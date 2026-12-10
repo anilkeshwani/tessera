@@ -54,7 +54,7 @@ The level glyph next to the title moves while audio plays and stands still when 
 
 ### Accessibility
 
-The player is a `toolbar` named "Read aloud". Left and right arrows move between its buttons, Space toggles play, `-` and `=` change speed and Escape returns focus to the editor. Every button has a label, the progress line is a `progressbar` whose value text reads "Sentence 4 of 9, 3:10 left", and a polite live region says "Paused" or "Reading" plus the title when the state changes, never per sentence.
+The player is a `toolbar` named "Read aloud". Left and right arrows move between its buttons, Space toggles play, `-` and `=` change speed and Escape returns focus to the editor. Stopping or shrinking the player also returns focus to the note. Every button has a label, the progress line is a `progressbar` whose value text reads "Sentence 4 of 9, 3:10 left", and a polite live region says "Paused" or "Reading" plus the title when the state changes, never per sentence.
 
 ### Highlight and following
 
@@ -95,7 +95,7 @@ The system voices (Web Speech) play their own audio, so for them speed is the vo
 
 Media Session handlers map play, pause, stop, next and previous track (next and previous sentence) and seek forward and back. The audio context also feeds a silent media element so macOS can show Now Playing; whether it does is unverified (see "Not verified").
 
-Only one engine holds memory at a time: choosing another releases the first (a helper process is stopped). Switching engine or voice mid-note restarts the current sentence with the new one. The main process starts and stops helpers one at a time, so two helpers never run together, and a load that a later choice replaced ends quietly (it resolves `{ superseded: true }` and the renderer drops it); after any sequence of switches the player shows the last chosen engine loading, then playing.
+Only one engine holds memory at a time: choosing another releases the first (a helper process is stopped). Switching engine or voice mid-note restarts the current sentence with the new one, and a paused reading stays paused. The main process starts and stops helpers one at a time, so two helpers never run together, and a load that a later choice replaced ends quietly (it resolves `{ superseded: true }` and the renderer drops it); after any sequence of switches the player shows the last chosen engine loading, then playing.
 
 ## Engines
 
