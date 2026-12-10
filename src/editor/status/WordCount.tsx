@@ -7,7 +7,7 @@ const fmt = new Intl.NumberFormat();
 export function WordCount(props: { fx: EditorFeatureContext }): JSX.Element {
   const visible = () => {
     const leaf = props.fx.app.workspace.activeLeaf();
-    return !!leaf && leaf.viewState().type === 'markdown' && props.fx.stats() !== null;
+    return !!leaf && (leaf.viewState().type === 'markdown' || leaf.viewState().type === 'encrypted-note') && props.fx.stats() !== null;
   };
   return (
     <Show when={visible()}>

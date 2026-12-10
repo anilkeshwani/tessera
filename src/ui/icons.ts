@@ -14,7 +14,7 @@ import {
   EllipsisVertical, File, FileAudio, FileCode, FileImage, FileQuestion, FileSearch, FileText, FileVideo, Files,
   Folder, FolderOpen, FolderPlus, Forward, GitBranch, GitCompare, Globe, Hash, Heading, History, House, Image, Indent, Info,
   Italic, Keyboard, KeyboardOff, LayoutDashboard, LayoutList, Library, Link, Link2, List, ListChecks, ListTree,
-  LocateFixed, Menu, Mic, Outdent, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose,
+  Lock, LocateFixed, Menu, Mic, Outdent, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose,
   PanelRightOpen, Paperclip, Pin, Plus, Redo2, RefreshCw, Search, Settings, SidebarClose, SlidersHorizontal, Sparkles,
   Square, SquarePen, Table2, Tags, Text, TextQuote, Type, Undo2, Video, Waypoints, Workflow, X, ZoomIn, ZoomOut
 } from 'lucide';
@@ -52,7 +52,7 @@ export const ICONS: Record<string, IconNode> = {
   'folder-open': FolderOpen, 'folder-plus': FolderPlus, 'git-branch': GitBranch, 'git-compare': GitCompare, globe: Globe, hash: Hash, heading:
   Heading, history: History, house: House, home: House, image: Image, info: Info, italic: Italic, keyboard: Keyboard,
   'layout-dashboard': LayoutDashboard, 'layout-list': LayoutList, library: Library, link: Link, 'link-2': Link2, list:
-  List, 'list-checks': ListChecks, 'list-tree': ListTree, menu: Menu, mic: Mic, 'panel-left': PanelLeft,
+  List, 'list-checks': ListChecks, 'list-tree': ListTree, lock: Lock, menu: Menu, mic: Mic, 'panel-left': PanelLeft,
   'panel-left-close': PanelLeftClose, 'panel-left-open': PanelLeftOpen, 'panel-right': PanelRight,
   'panel-right-close': PanelRightClose, 'panel-right-open': PanelRightOpen, paperclip: Paperclip, pin: Pin, plus:
   Plus, 'redo-2': Redo2, redo: Redo2, 'refresh-cw': RefreshCw, search: Search, settings: Settings, 'sidebar-close':

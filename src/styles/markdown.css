@@ -1375,6 +1375,12 @@ mark.md-hl-purple { background: color-mix(in srgb, var(--color-purple) 28%, tran
   background: var(--bg-hover);
 }
 
+.md-embed-locked .md-embed-locked-label {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-small);
+}
+
 
 /* ---------- Hover card ---------- */
 

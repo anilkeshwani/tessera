@@ -8,7 +8,7 @@ The entry chunk is the JavaScript every launch parses before the first frame. Tw
 | Electron | 345,000 bytes raw, 115,000 gzip | `node scripts/check_bundle_budget.mjs <dist>` |
 | Web precache | fewer than 250 files | `tests/e2e/pwa_service_worker.spec.ts` |
 
-On 2026-12-09 the entry was 101,786 bytes gzip on the web and 102,568 in Electron, and the service worker precached 209 files. Do not raise a limit; make room instead.
+On 2026-12-10 the entry was 103,170 bytes gzip on the web and 104,018 in Electron, and the service worker precached 218 files. Do not raise a limit; make room instead.
 
 ## What may be eager
 

@@ -99,7 +99,9 @@ const toggleSearchOption = (opt: 'caseSensitive' | 'regexp' | 'wholeWord') => (v
 
 function activeMarkdownLeaf(app: App) {
   const leaf = app.workspace.activeLeaf();
-  return leaf && leaf.viewState().type === 'markdown' && leaf.viewState().file ? leaf : null;
+  // An unlocked encrypted note hosts the same editor, so mode and find commands apply to it too.
+  const type = leaf?.viewState().type;
+  return leaf && (type === 'markdown' || type === 'encrypted-note') && leaf.viewState().file ? leaf : null;
 }
 
 /** In reading view the find commands drive the reading find bar, since there is no editor. */
@@ -186,7 +188,8 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
   const noteText = (): { path: string; text: string } | null => {
     const leaf = activeMarkdownLeaf(app);
     const path = leaf?.viewState().file;
-    if (!path) return null;
+    // Export and print never see decrypted text.
+    if (!path || leaf!.viewState().type !== 'markdown') return null;
     const model = fx.docs.get(path);
     return { path, text: model ? model.text() : leaf!.editor?.getValue() ?? '' };
   };

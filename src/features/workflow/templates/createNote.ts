@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import { createEncrypted } from '@/core/encryptedCreate';
 import type { CreateNoteOptions, FileManager } from '@/core/files';
 import { isInside, normalizePath, stem } from '@/core/path';
 import { matchDefaultTemplate } from './defaultRules';
@@ -31,7 +32,8 @@ export async function createNote(app: Pick<App, 'vault' | 'settings' | 'ui'>, fi
     content = result.content;
     cursor = result.cursor;
   }
-  const entry = await vault.create(path, content);
+  const encrypted = createEncrypted(path, content);
+  const entry = encrypted ? vault.get(await encrypted)! : await vault.create(path, content);
   if (cursor !== undefined) entry.initialCursor = cursor;
   return entry;
 }

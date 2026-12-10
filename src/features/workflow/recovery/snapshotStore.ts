@@ -135,6 +135,15 @@ export class SnapshotStore {
     }
   }
 
+  /** Deletes every snapshot of `path`; encrypting a note calls this so its old plaintext is gone. */
+  async remove(path: string): Promise<number> {
+    const mine = (await this.load()).filter((m) => m.path === path);
+    for (const m of mine) await this.kv.del(snapshotKey(path, m.ts));
+    this.index = this.index!.filter((m) => m.path !== path);
+    this.lastTs.delete(path);
+    return mine.length;
+  }
+
   async clear(): Promise<void> {
     await this.kv.clear();
     this.index = [];

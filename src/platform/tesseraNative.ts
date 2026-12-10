@@ -100,11 +100,13 @@ export interface TesseraNative {
     readTextMany(id: string, paths: string[]): Promise<(string | null)[]>;
     readBinary(id: string, path: string): Promise<Uint8Array>;
     /** `opts.expect` is honored for remote vaults only (see `WriteTextOptions`). */
-    writeText(id: string, path: string, data: string, opts?: WriteTextOptions): Promise<FileStat>;
-    writeBinary(id: string, path: string, data: Uint8Array): Promise<FileStat>;
+    writeText(id: string, path: string, data: string, opts?: WriteTextOptions & { plain?: 'decrypt' | 'outside' }): Promise<FileStat>;
+    writeBinary(id: string, path: string, data: Uint8Array, opts?: { plain?: 'decrypt' | 'outside' }): Promise<FileStat>;
     mkdir(id: string, path: string): Promise<void>;
     rename(id: string, from: string, to: string): Promise<void>;
     remove(id: string, path: string): Promise<void>;
+    /** Lock roots the main process treats as locked when a symlink leads into them (local vaults). */
+    lockRoots(id: string, locks: { kind: 'folder' | 'note'; root: string }[]): Promise<void>;
     trash(id: string, path: string): Promise<void>;
     reveal(id: string, path: string): Promise<void>;
     watchStart(id: string): Promise<void>;

@@ -237,3 +237,32 @@ describe('local vaults', () => {
     expect(await mem.readText('n.md')).toBe(m.text());
   });
 });
+
+describe('encrypted documents', () => {
+  it('never put decrypted text in the offline journal, even when a save fails', async () => {
+    const native = installNative('connected');
+    const id = newVaultId();
+    const env = await remoteApp(id, { 'n.md': BASE, 's.md.age': 'ciphertext' });
+    const docs = new DocRegistry(env.app);
+    cleanups.push(() => docs.dispose(), () => native.uninstall());
+    docs.registerCodec({
+      matches: (p) => p.endsWith('.age'),
+      read: async () => 'Decryptedmarker text\n',
+      write: async () => { throw new Error('EDISCONNECTED: host is offline'); },
+      writeCopy: async (p) => `${p}.copy`,
+    });
+    const plain = docs.acquire('n.md');
+    const secret = docs.acquire('s.md.age');
+    await Promise.all([plain.loaded, secret.loaded]);
+    edit(secret, 'Decryptedmarker', 'Decryptedmarker edited');
+    await secret.flush();
+    expect(secret.dirty).toBe(true);
+    // A plain note's failed save is journaled, so the check looks in the right place.
+    env.fs.beforeWrite = async () => { throw Object.assign(new Error('EDISCONNECTED: host is offline'), { code: 'EDISCONNECTED' }); };
+    edit(plain, 'First paragraph.', 'First paragraph, local.');
+    await plain.flush();
+    const records = await journalRecords(id);
+    expect(records.map((r) => r.path)).toEqual(['n.md']);
+    expect(JSON.stringify(records)).not.toContain('Decryptedmarker');
+  });
+});

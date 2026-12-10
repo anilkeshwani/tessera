@@ -1,7 +1,7 @@
 import { createComponent, createEffect, createSignal } from 'solid-js';
 import type { Feature } from '@/core/app';
 import { DocRegistry } from './doc/registry';
-import { setOpenDocs } from './doc/openDocs';
+import { setEditorContext, setOpenDocs } from './doc/openDocs';
 import { MarkdownView } from './view/MarkdownView';
 import { editorCommands } from './commands';
 import { WordCount } from './status/WordCount';
@@ -46,6 +46,7 @@ export const markdownFeature: Feature = {
     offs.push(app.settings.onChange(loadTitles), () => { disposed = true; });
     loadTitles();
     setOpenDocs(app, fx.docs);
+    setEditorContext(app, fx);
 
     offs.push(
       app.workspace.registerHeaderItem({
@@ -82,6 +83,7 @@ export const markdownFeature: Feature = {
       for (const off of offs.reverse()) off();
       fx.docs.dispose();
       setOpenDocs(app, null);
+      setEditorContext(app, null);
     };
   },
 };
