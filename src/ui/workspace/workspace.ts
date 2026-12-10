@@ -4,6 +4,7 @@ import type { App } from '@/core/app';
 import type { EditorHandle } from '@/editor/api';
 import { basename, extname, joinPath, isInside, stem } from '@/core/path';
 import { parseLinktext } from '@/core/links';
+import { dropStash, hasStash, stashKey } from '@/core/stashKey';
 import { orderedRibbonItems } from '../shell/ribbonModel';
 import type {
   HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewHistory, ViewState, Workspace,
@@ -853,20 +854,29 @@ export class WorkspaceImpl implements Workspace {
     let saved: SavedWorkspace | null = null;
     let mtime = 0;
     const file = this.layoutFile();
-    const stashKey = () => `tessera:layout-stash:${this.app.vault.cacheName}:${this.layoutFile()}`;
+    const key = stashKey('layout', fs, file);
+    // Only an unreadable file (a stat or read error) blocks the stash. A file that read but does not
+    // parse is what our own interrupted write leaves behind, so it counts as absent.
+    let fileOk = true;
     try {
       const st = await fs.stat(file);
       if (st) {
-        saved = JSON.parse(await fs.readText(file));
-        mtime = st.mtime;
+        const text = await fs.readText(file);
+        try {
+          saved = JSON.parse(text);
+          mtime = st.mtime;
+        } catch (err) {
+          console.warn('workspace layout is truncated, starting fresh', err);
+        }
       }
     } catch (err) {
+      fileOk = false;
       console.warn('workspace layout is unreadable, starting fresh', err);
     }
     // A page that unloaded before its save finished left a newer copy in localStorage.
     let stashed = false;
-    if (localStorage.getItem(stashKey())) {
-      const fresh = (await import('@/core/pagehideStash')).takeStash<SavedWorkspace>(stashKey(), mtime, (ws) => ws.version === 1);
+    if (key && fileOk && hasStash(key)) {
+      const fresh = (await import('@/core/pagehideStash')).takeStash<SavedWorkspace>(key, mtime, (ws) => ws.version === 1);
       if (fresh) [saved, stashed] = [fresh, true];
     }
     if (saved && saved.version === 1) this.apply(saved, !!settled);
@@ -883,9 +893,11 @@ export class WorkspaceImpl implements Workspace {
     }
     this.restored = true;
     if (stashed) this.scheduleSave();
-    void import('@/core/pagehideStash').then((m) => {
-      if (!this.disposed) this.cleanups.push(m.installStash(stashKey, () => this.layoutRev !== this.savedRev, () => this.serialize()));
-    });
+    if (key) {
+      void import('@/core/pagehideStash').then((m) => {
+        if (!this.disposed) this.cleanups.push(m.installStash(() => key, () => this.layoutRev !== this.savedRev, () => this.serialize()));
+      });
+    }
     if (settled) void settled.then((ok) => ok && !this.disposed && this.dropMissing());
   }
 
@@ -903,7 +915,9 @@ export class WorkspaceImpl implements Workspace {
     try {
       const rev = this.layoutRev;
       await this.app.fs.writeText(this.layoutFile(), JSON.stringify(this.serialize(), null, 1));
-      this.savedRev = rev;
+      this.savedRev = Math.max(this.savedRev, rev);
+      const key = this.layoutRev === this.savedRev && stashKey('layout', this.app.fs, this.layoutFile());
+      if (key) dropStash(key);
     } catch (err) {
       console.error('could not save workspace layout', err);
     }

@@ -171,6 +171,7 @@ export async function createApp(fs: VaultFS, opts: { ui?: UiImpl; onShell?: (app
       }
     }
     await onUnload();
+    settings.dispose();
     disposeRoot();
     workspace.dispose();
     try {

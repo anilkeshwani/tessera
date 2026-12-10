@@ -1,7 +1,7 @@
 import { createSignal, type Accessor } from 'solid-js';
 import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/store';
-import { vaultCacheName } from './fs/cacheName';
 import type { VaultFS } from './fs/VaultFS';
+import { dropStash, hasStash, stashKey } from './stashKey';
 import type { SkinLayout } from './skin/layout';
 import { MOSAIC_THEME } from './skin/mosaic';
 import type { TrashMode } from './vault';
@@ -188,15 +188,6 @@ export const DEFAULT_SETTINGS: Settings = {
   data: {},
 };
 
-/** False when storage is blocked, where even reading it throws. */
-const localStorageHas = (key: string): boolean => {
-  try {
-    return localStorage.getItem(key) !== null;
-  } catch {
-    return false;
-  }
-};
-
 /** Folder inside the vault that holds this app's configuration. */
 export const CONFIG_DIR = '.tessera';
 
@@ -221,8 +212,10 @@ export class SettingsStore {
   readonly store: Settings;
   private setStore: SetStoreFunction<Settings>;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** True once a setting changed since the last write, so opening a vault never rewrites an untouched file. */
-  private dirty = false;
+  /** Bumped by every change; `savedRev` is the last one a write covered, so opening a vault never rewrites an untouched file. */
+  private rev = 0;
+  private savedRev = 0;
+  private key: string | null = null;
   private offStash: Promise<() => void> | undefined;
   private listeners = new Set<() => void>();
   private previewSignal = createSignal<string | null>(null);
@@ -245,26 +238,30 @@ export class SettingsStore {
   async load(): Promise<void> {
     let loaded: unknown;
     let mtime = 0;
+    let fileOk = true;
     try {
       const st = await this.fs.stat(this.file);
       if (st) [loaded, mtime] = [JSON.parse(await this.fs.readText(this.file)), st.mtime];
     } catch (err) {
+      fileOk = false;
       console.warn('settings file is unreadable, using defaults', err);
     }
-    // A page that unloaded before its save finished left a newer copy in localStorage.
-    if (__SHELL__ !== 'electron' && typeof localStorage !== 'undefined') {
-      const key = `tessera:settings-stash:${vaultCacheName(this.fs)}:${this.file}`;
+    // A page that unloaded before its save finished left a newer copy in localStorage. It is applied
+    // only over a file that was read or is absent: over an unreadable one it could overwrite good data.
+    let stashed = false;
+    const key = (this.key = stashKey('settings', this.fs, this.file));
+    if (key) {
       const m = import('./pagehideStash');
-      if (localStorageHas(key)) {
+      if (fileOk && hasStash(key)) {
         const fresh = (await m).takeStash<unknown>(key, mtime, (v) => typeof v === 'object');
-        if (fresh) [loaded, this.dirty] = [fresh, true];
+        if (fresh) [loaded, stashed] = [fresh, true];
       }
-      this.offStash ??= m.then((s) => s.installStash(() => key, () => this.dirty, () => unwrap(this.store)));
+      this.offStash ??= m.then((s) => s.installStash(() => key, () => this.isDirty(), () => unwrap(this.store)));
     }
     const merged = mergeDefaults(DEFAULT_SETTINGS, loaded);
     merged.appearance.ribbonCustomization = parseRibbonCustomization(merged.appearance.ribbonCustomization);
     this.setStore(reconcile(merged));
-    if (this.dirty) this.scheduleSave();
+    if (stashed) this.scheduleSave();
   }
 
   /** Same call shapes as a Solid store setter: `set('editor', 'lineNumbers', true)`. */
@@ -290,20 +287,33 @@ export class SettingsStore {
   }
 
   private scheduleSave(): void {
-    this.dirty = true;
+    this.rev++;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 400);
+  }
+
+  /** True while a change is not yet in the file, including while its write is in flight or after it failed. */
+  isDirty(): boolean {
+    return this.rev !== this.savedRev;
   }
 
   async flush(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (!this.dirty) return;
-    this.dirty = false;
+    if (!this.isDirty()) return;
+    const rev = this.rev;
     try {
       await this.fs.writeText(this.file, JSON.stringify(unwrap(this.store), null, 2));
+      this.savedRev = Math.max(this.savedRev, rev);
+      if (this.key && !this.isDirty()) dropStash(this.key);
     } catch (err) {
       console.error('could not save settings', err);
     }
+  }
+
+  /** Stops the pagehide stash; the vault switch calls it after the final flush. */
+  dispose(): void {
+    void this.offStash?.then((off) => off());
+    this.offStash = undefined;
   }
 }

@@ -22,14 +22,18 @@ export function installStash<T>(key: () => string, isDirty: () => boolean, snaps
   return () => window.removeEventListener('pagehide', onHide);
 }
 
-/** Consumes the stash: its state if it is newer than the file (`fileMtime`, 0 when absent) and `valid`, else null. */
+/**
+ * The stash's state if it is newer than the file (`fileMtime`, 0 when absent) and `valid`, else null.
+ * A stash that is used stays until the next successful write of the file (`dropStash`), so a start that
+ * dies before saving still finds it; one that is stale or invalid is removed.
+ */
 export function takeStash<T>(key: string, fileMtime: number, valid: (v: T) => boolean): T | null {
-  let stash: Stash<T> | null = null;
   try {
-    stash = JSON.parse(localStorage.getItem(key) ?? 'null') as Stash<T> | null;
+    const stash = JSON.parse(localStorage.getItem(key) ?? 'null') as Stash<T> | null;
+    if (stash && typeof stash.t === 'number' && stash.t > fileMtime && stash.v != null && valid(stash.v)) return stash.v;
     localStorage.removeItem(key);
   } catch {
-    return null;
+    // Unreadable or blocked storage: nothing to apply.
   }
-  return stash && typeof stash.t === 'number' && stash.t > fileMtime && stash.v != null && valid(stash.v) ? stash.v : null;
+  return null;
 }

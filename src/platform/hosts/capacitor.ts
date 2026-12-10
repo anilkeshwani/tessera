@@ -3,6 +3,7 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { CapacitorFS } from '@/core/fs/capacitor';
 import { platform } from '../platform';
 import type { VaultHost, VaultInfo } from '../vaults';
+import { dropVaultStashes } from '@/core/stashKey';
 import { cleanVaultName, DEMO_VAULT_NAME, uniqueName, writeDemoVault } from './common';
 
 /**
@@ -49,7 +50,7 @@ async function loadRegistry(): Promise<Registry> {
 const saveRegistry = (r: Registry) =>
   Filesystem.writeFile({ path: REGISTRY_PATH, directory: Directory.Library, encoding: Encoding.UTF8, data: JSON.stringify(r), recursive: true });
 
-const fsFor = (e: Entry) => new CapacitorFS(e.name, e.absolute ? { absolute: e.absolute } : { directory: Directory.Documents, path: `${ROOT}/${e.id}` });
+const fsFor = (e: Entry) => new CapacitorFS(e.name, e.absolute ? { absolute: e.absolute } : { directory: Directory.Documents, path: `${ROOT}/${e.id}` }, { id: e.id });
 
 /**
  * Keeps the status and navigation bar icons readable when the app theme differs from the system
@@ -135,6 +136,7 @@ export function createCapacitorHost(): VaultHost {
       reg.vaults = reg.vaults.filter((v) => v.id !== id);
       if (reg.lastOpenedId === id) reg.lastOpenedId = null;
       await saveRegistry(reg);
+      dropVaultStashes(id);
       // Never erase a user-chosen shared folder; only app-managed vaults are deleted on request.
       if (entry && !entry.absolute && deleteFiles === true) await Filesystem.rmdir({ path: `${ROOT}/${entry.id}`, directory: Directory.Documents, recursive: true }).catch(() => {});
     },
