@@ -35,20 +35,20 @@ The engine frame is faster cold and saves an order of magnitude faster, because 
 
 ### Measured in the finished editor
 
-Measured on 2026-12-09 between 20:03 and 20:05, stock and Tessera in the same session, three runs each, on a shared laptop with a load average of 8.1 to 11.8 during the stock runs and 10.4 to 14.7 during the Tessera runs. Tessera holds about 40 percent less JS heap, pans 10,000 shapes with worst frames about half of stock's and matches stock on cold open and dragging. It is slower in three measures: warm open of 1,000 shapes (236 to 339 ms against 221 to 242 ms), warm open of 10,000 shapes (2,235 to 2,421 ms against 1,829 to 1,926 ms) and zooming 10,000 shapes (worst frames of 150 to 183 ms against 83 to 100 ms).
+Measured on 2026-12-10 between 12:00 and 12:01, stock and Tessera alternating, three runs each, on a laptop running nothing else of ours, with a load average of 2.7 to 5.2 that includes the benchmark's own browser. Tessera holds about 40 percent less JS heap, opens cold faster, pans 10,000 shapes with worst frames of 17 ms against stock's 50 to 83 ms and matches stock on dragging. It is slower in three measures: warm open of 1,000 shapes (223 to 243 ms against 180 to 201 ms), warm open of 10,000 shapes (1,630 to 1,656 ms against 1,525 to 1,536 ms, about 7 percent) and zooming 10,000 shapes (worst frames of 117 ms against 83 to 100 ms). An earlier run on 2026-12-09 under a load average of 8 to 15 showed the same three gaps, wider.
 
 Both sides run one routine (`tests/e2e/diagram_perf_measure.ts`) in headless Chromium with a 1,400 by 900 viewport and Playwright tracing off. The routine opens a synthetic file and sets one fixed scale on both sides (0.2 for 1,000 shapes, 0.06 for 10,000), because each app otherwise fits the file to its own canvas. It then drags 200 selected shapes with 30 real mouse moves, pans with 20 wheel steps, zooms with 10 Ctrl+wheel steps and reads the page's JS heap after a forced GC. The Tessera side is `tests/e2e/diagrams_perf.spec.ts` and runs only with `DIAGRAM_PERF=1`. The stock side loads the draw.io 32.8.3 web app, unpacked from the same pinned archive as the vendored files, in embed mode with every request to another host aborted; its script needs the full upstream web app, so it stays outside the repo.
 
 | Measure | Stock, 1,000 shapes | Tessera, 1,000 shapes | Stock, 10,000 shapes | Tessera, 10,000 shapes |
 |---|---|---|---|---|
-| Cold open | 825 to 847 ms | 671 to 702 ms | 2,249 to 2,435 ms | 2,159 to 2,477 ms |
-| Warm open | 221 to 242 ms | 236 to 339 ms | 1,829 to 1,926 ms | 2,235 to 2,421 ms |
-| Shapes inside the visible canvas | 315 | 360 to 460 | 3,283 | 3,762 |
-| Drag 200 shapes, worst frame | 33 ms | 17 to 33 ms (see below) | 133 to 150 ms | 133 to 150 ms |
-| Pan 20 steps, worst frame | 17 to 34 ms | 17 to 33 ms | 100 to 117 ms | 50 ms |
-| Zoom 10 steps, worst frame | 17 ms | 17 ms | 83 to 100 ms | 150 to 183 ms |
-| JS heap | 56 to 59 MB | 35 MB | 198 to 199 MB | 119 to 121 MB |
-| DOM nodes | 32,606 to 33,033 | 20,134 to 20,368 | 262,639 | 178,169 |
+| Cold open | 682 to 702 ms | 519 to 524 ms | 1,896 to 1,911 ms | 1,563 to 1,607 ms |
+| Warm open | 180 to 201 ms | 223 to 243 ms | 1,525 to 1,536 ms | 1,630 to 1,656 ms |
+| Shapes inside the visible canvas | 315 | 360 | 3,283 | 3,762 |
+| Drag 200 shapes, worst frame | 33 ms | 33 ms | 100 ms | 83 to 100 ms |
+| Pan 20 steps, worst frame | 17 ms | 17 ms | 50 to 83 ms | 17 ms |
+| Zoom 10 steps, worst frame | 17 ms | 17 ms | 83 to 100 ms | 117 ms |
+| JS heap | 57 MB | 37 MB | 198 MB | 120 MB |
+| DOM nodes | 32,606 | 20,144 | 262,639 | 178,177 |
 
 Earlier 1,000-shape runs ended at scale 0.18 and once dragged empty canvas. The routine's Ctrl+wheel step lands after a delay, and it landed after the routine had set the scale; the same delay moved a zoom the user set right after a wheel zoom, so every zoom from Tessera now drops the pending wheel steps (`diagrams_view_settle.spec.ts`). The routine waits for the wheel zoom, checks that the scale it set holds and the spec checks that the drag moved the shapes.
 
@@ -185,4 +185,4 @@ What works today, measured against the draw.io desktop and web editor. `DIAGRAM_
 | Desktop app | Electron app | Same editor under the `app://` protocol, which sends the frame policy header (`tests/e2e-electron/diagrams_electron.spec.ts`, run in the test VM) | Built |
 | Explorer icon | n/a | Diagram files show the `workflow` icon | Built |
 | Demo diagrams | n/a | Six files in the demo vault's `Diagrams` folder: a workflow, an architecture with a Notes layer, a swimlane process, a roadmap with a Crew org chart page, an entity relationship model and a network layout. Each is embedded in the note it explains, colors are `light-dark()` pairs, and shapes link to demo notes (`tests/e2e/diagrams_roundtrip.spec.ts` opens, renders and round-trips each) | Built |
-| Speed against stock | n/a | About 40 percent less heap; cold open and drag match stock; panning 10,000 shapes has worst frames about half of stock's | Partial: warm open and zooming 10,000 shapes are slower than stock, for engine and browser causes; see Measured in the finished editor |
+| Speed against stock | n/a | About 40 percent less heap; cold open is faster and drag matches stock; panning 10,000 shapes has worst frames of 17 ms against stock's 50 to 83 ms | Partial: warm open and zooming 10,000 shapes are slower than stock, for engine and browser causes; see Measured in the finished editor |
