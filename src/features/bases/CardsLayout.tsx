@@ -1,5 +1,5 @@
 import { DateText } from '@/editor/properties/DateField';
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createMemo, createRenderEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from '@/ui/primitives';
 import { CellValue, Chip, coverKind, fileTitle, firstEmbeddedImage, VaultImage } from './cell';
 import { parsePropertyId, toStr, type ResultGroup, type ResultRow, type Value } from './engine';
@@ -7,6 +7,7 @@ import { columnInfos, type ColumnInfo, type LayoutProps } from './layout';
 import { editTessera, sameProperty, tesseraOptions } from './viewOptions';
 import { openRow, rowOpenTarget } from './rowOpen';
 import { createGroupDrag } from './GroupDrag';
+import { keyedList } from './keyed';
 
 const PAGE = 60;
 
@@ -120,6 +121,8 @@ export function CardsLayout(props: LayoutProps) {
       ? r.groups.map((g) => ({ group: g, rows: collapsed().has(g.label) ? [] : take(g.rows) }))
       : [{ group: null, rows: take(r.rows) }];
   });
+  // Sections and cards keep their elements across re-evaluations, so a focused card stays focused.
+  const keyedSections = keyedList(sections, (s) => s.group === null ? 'all' : s.group.key === null ? 'none' : `value:${s.group.label}`);
   // Covers show when the view names an image property, or when any card in view embeds an image.
   const showCover = createMemo(() => !!imageProp() || sections().some((s) => s.rows.some((r) => firstEmbeddedImage(props.app, r.path) !== null)));
   const groupInfo = () => infos().find((i) => sameProperty(i.col.id, view()?.groupBy?.property));
@@ -136,37 +139,41 @@ export function CardsLayout(props: LayoutProps) {
   return (
     <div ref={scroller} tabIndex={-1} class="db-gallery-scroll" classList={{ 'is-embed': props.embed }}>
       <Show when={props.result.groups}><Feedback /></Show>
-      <For each={sections()}>
-        {(s) => (
-          <section ref={(el) => bindGroup(el, s.group ?? undefined)} class="db-gallery-section">
-            <Show when={s.group}>
-              {(g) => (
-                <button type="button" class="db-section-head" aria-expanded={!collapsed().has(g().label)} onClick={() => toggle(g().label)}>
-                  <Icon name="chevron-right" size={14} class={`db-group-chevron${!collapsed().has(g().label) ? ' is-open' : ''}`} />
-                  <Show when={g().key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label"><Show when={g().key instanceof Date} fallback={g().label}><DateText app={props.app} value={g().key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
-                    <Chip label={g().label} color={groupInfo()!.color(g().label)} />
-                  </Show>
-                  <span class="db-group-count">{g().rows.length}</span>
-                </button>
-              )}
-            </Show>
-            <Show when={s.rows.length}>
-              <div class="db-gallery" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(min(100%, ${size()}px), 1fr))` }}>
-                <For each={s.rows}>{(row) => {
-                  const card = <Card props={props} row={row} infos={infos()} cover={showCover()} imageProp={imageProp()}
-                    menu={(at) => rowMenu(row, s.group ?? undefined, at)} />;
-                  return s.group ? <div class="db-gallery-entry">{card}<Grip row={row} group={s.group} /></div> : card;
-                }}</For>
-                <Show when={!s.group && props.ctl.writable() && s.rows.length === props.result.rows.length}>
-                  <button type="button" class="db-card db-card-new" onClick={() => props.newPage()}>
-                    <Icon name="plus" size={16} />
-                    <span>New page</span>
+      <For each={keyedSections()}>
+        {(entry) => {
+          const s = entry.item;
+          const cards = keyedList(() => s().rows, (row) => row.path);
+          return (
+            <section ref={(el) => createRenderEffect(() => bindGroup(el, s().group ?? undefined))} class="db-gallery-section">
+              <Show when={s().group}>
+                {(g) => (
+                  <button type="button" class="db-section-head" aria-expanded={!collapsed().has(g().label)} onClick={() => toggle(g().label)}>
+                    <Icon name="chevron-right" size={14} class={`db-group-chevron${!collapsed().has(g().label) ? ' is-open' : ''}`} />
+                    <Show when={g().key !== null && ['select', 'multiselect', 'tags'].includes(groupInfo()?.type ?? '')} fallback={<span class="db-group-label"><Show when={g().key instanceof Date} fallback={g().label}><DateText app={props.app} value={g().key} withTime={groupInfo()?.type === 'datetime'} /></Show></span>}>
+                      <Chip label={g().label} color={groupInfo()!.color(g().label)} />
+                    </Show>
+                    <span class="db-group-count">{g().rows.length}</span>
                   </button>
-                </Show>
-              </div>
-            </Show>
-          </section>
-        )}
+                )}
+              </Show>
+              <Show when={s().rows.length}>
+                <div class="db-gallery" style={{ 'grid-template-columns': `repeat(auto-fill, minmax(min(100%, ${size()}px), 1fr))` }}>
+                  <For each={cards()}>{({ item: row }) => {
+                    const card = <Card props={props} row={row()} infos={infos()} cover={showCover()} imageProp={imageProp()}
+                      menu={(at) => rowMenu(row(), s().group ?? undefined, at)} />;
+                    return s().group ? <div class="db-gallery-entry">{card}<Grip row={row()} group={s().group!} /></div> : card;
+                  }}</For>
+                  <Show when={!s().group && props.ctl.writable() && s().rows.length === props.result.rows.length}>
+                    <button type="button" class="db-card db-card-new" onClick={() => props.newPage()}>
+                      <Icon name="plus" size={16} />
+                      <span>New page</span>
+                    </button>
+                  </Show>
+                </div>
+              </Show>
+            </section>
+          );
+        }}
       </For>
       <div ref={sentinel} class="db-sentinel" />
     </div>

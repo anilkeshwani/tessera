@@ -53,6 +53,8 @@ export function createGroupDrag(
     elements.add(el);
     if (group === highlight) el.classList.add('is-group-drop');
     onCleanup(() => {
+      // Rows outlive their group objects across re-evaluations, so a stale highlight must go with the binding.
+      el.classList.remove('is-group-drop');
       elements.delete(el);
       if (!elements.size) members.delete(group);
     });

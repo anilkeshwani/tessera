@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onMount, Show, Suspense } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onMount, Show, Suspense, untrack } from 'solid-js';
 import type { App } from '@/core/app';
 import { lazyComponent } from '@/ui/lazyComponent';
 import { Icon } from '@/ui/primitives';
@@ -26,8 +26,15 @@ export interface EditorProps {
   onDone: (move?: 'right' | 'left' | 'down' | null) => void;
 }
 
+/**
+ * `props.row` updates in place when the database re-evaluates, so an editor cannot assume the value it
+ * opened on is still the stored one. An editor writes only after `touch()`: leaving it untouched, by
+ * Enter, Tab, blur or closing a picker, never writes, so an outside change to the value is not undone.
+ */
 function useSave(props: EditorProps) {
   let finished = false;
+  let touched = false;
+  const touch = () => { touched = true; };
   const done = (move?: 'right' | 'left' | 'down' | null) => {
     if (finished) return;
     finished = true;
@@ -38,10 +45,10 @@ function useSave(props: EditorProps) {
     finished = true;
     const name = props.column.name;
     const before = rawValue(props.row, name);
-    const p = JSON.stringify(before) === JSON.stringify(value) ? Promise.resolve() : props.ctl.history.write([{ path: props.row.path, values: { [name]: value } }]);
+    const p = !touched || JSON.stringify(before) === JSON.stringify(value) ? Promise.resolve() : props.ctl.history.write([{ path: props.row.path, values: { [name]: value } }]);
     p.catch((e: Error) => props.app.ui.notice(`Could not save "${name}": ${e.message}`, { kind: 'error' })).finally(() => props.onDone(move));
   };
-  return { done, save };
+  return { done, save, touch, touched: () => touched };
 }
 
 /** Editor for one cell. Text-like types edit in place; dates and options open a popover. */
@@ -58,15 +65,25 @@ export function CellEditor(props: EditorProps) {
 }
 
 function TextEditor(props: EditorProps) {
-  const { done, save } = useSave(props);
-  const raw = rawValue(props.row, props.column.name);
+  const { done, save, touch, touched } = useSave(props);
+  const raw = () => rawValue(props.row, props.column.name);
   let input!: HTMLInputElement;
+  // Typing a character to start the edit is already an edit.
+  if (props.initialText !== undefined) touch();
   onMount(() => {
     input.focus();
     if (props.initialText !== undefined) input.setSelectionRange(input.value.length, input.value.length);
     else input.select();
   });
+  // An editor the user has not typed in follows the stored value; one with typed text keeps it.
+  createEffect(() => {
+    const text = rawText(raw());
+    if (touched() || !input || input.value === text) return;
+    input.value = text;
+    if (document.activeElement === input) input.select();
+  });
   const commit = (move?: 'right' | 'left' | 'down' | null) => {
+    if (!touched()) return done(move);
     const v = parseForType(props.type, input.value);
     if (v === null) {
       props.app.ui.notice(props.type === 'number' ? 'Enter a number' : 'That value does not fit this property', { kind: 'error' });
@@ -81,7 +98,8 @@ function TextEditor(props: EditorProps) {
       classList={{ 'is-number': props.type === 'number' }}
       type="text"
       inputMode={props.type === 'number' ? 'decimal' : props.type === 'url' ? 'url' : undefined}
-      value={props.initialText ?? rawText(raw)}
+      value={props.initialText ?? rawText(untrack(raw))}
+      onInput={touch}
       spellcheck={false}
       aria-label={`Edit ${props.column.label}`}
       onKeyDown={(e) => {
@@ -106,6 +124,7 @@ function TextEditor(props: EditorProps) {
 /** Renames the note: the title column edits the file name. */
 function TitleEditor(props: EditorProps) {
   let finished = false;
+  let typed = props.initialText !== undefined;
   let input!: HTMLInputElement;
   const rec = props.row.file.rec;
   onMount(() => {
@@ -116,7 +135,7 @@ function TitleEditor(props: EditorProps) {
     if (finished) return;
     finished = true;
     const name = input.value.trim().replace(/[\\/:]/g, '-');
-    if (commit && name && name !== rec.basename) {
+    if (commit && typed && name && name !== rec.basename) {
       const next = (rec.folder ? `${rec.folder}/` : '') + `${name}.${rec.ext}`;
       if (props.app.vault.get(next)) props.app.ui.notice(`"${name}" already exists`, { kind: 'error' });
       else await props.app.files.rename(rec.path, next).catch((e: Error) => props.app.ui.notice(`Could not rename: ${e.message}`, { kind: 'error' }));
@@ -128,6 +147,7 @@ function TitleEditor(props: EditorProps) {
       ref={input}
       class="bs-editor is-title"
       value={props.initialText ?? rec.basename}
+      onInput={() => { typed = true; }}
       aria-label="Rename note"
       spellcheck={false}
       onKeyDown={(e) => {
@@ -151,16 +171,18 @@ function TitleEditor(props: EditorProps) {
 
 // ---- dates ----
 
+// The picker keeps the date it opened on. A pick or a clear is the only write, so closing it untouched
+// never overwrites a date that changed meanwhile.
 function DateEditor(props: EditorProps) {
-  const { save, done } = useSave(props);
-  const raw = rawValue(props.row, props.column.name);
+  const { save, done, touch } = useSave(props);
+  const raw = untrack(() => rawValue(props.row, props.column.name));
   return (
     <Suspense><DatePicker
       app={props.app}
       anchor={props.anchor}
       value={raw}
       withTime={props.type === 'datetime'}
-      onChange={(d) => save(d === null ? undefined : props.type === 'datetime' ? `${isoDay(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}` : isoDay(d))}
+      onChange={(d) => { touch(); save(d === null ? undefined : props.type === 'datetime' ? `${isoDay(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}` : isoDay(d)); }}
       onClose={() => done(null)}
     /></Suspense>
   );
@@ -169,10 +191,13 @@ function DateEditor(props: EditorProps) {
 // ---- select, multi-select and tags ----
 
 function OptionEditor(props: EditorProps) {
-  const { save, done } = useSave(props);
-  const raw = rawValue(props.row, props.column.name);
+  const { save, done, touch } = useSave(props);
   const multi = props.type !== 'select';
-  const initial = Array.isArray(raw) ? raw.map(String) : raw === null || raw === undefined || raw === '' ? [] : [String(raw)];
+  const current = createMemo(() => {
+    const raw = rawValue(props.row, props.column.name);
+    return (Array.isArray(raw) ? raw.map(String) : raw === null || raw === undefined || raw === '' ? [] : [String(raw)])
+      .map((v) => (props.type === 'tags' ? v.replace(/^#/, '') : v));
+  }, undefined, { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) });
   return (
     <OptionPicker
       app={props.app}
@@ -181,9 +206,9 @@ function OptionEditor(props: EditorProps) {
       column={props.column}
       multi={multi}
       tags={props.type === 'tags'}
-      value={initial.map((v) => (props.type === 'tags' ? v.replace(/^#/, '') : v))}
+      value={current()}
       initialQuery={props.initialText}
-      onCommit={(next) => save(multi ? (next.length ? next : undefined) : (next[0] ?? undefined), null)}
+      onCommit={(next, touched) => { if (touched) touch(); save(multi ? (next.length ? next : undefined) : (next[0] ?? undefined), null); }}
       onCancel={() => done(null)}
     />
   );
@@ -202,12 +227,19 @@ export function OptionPicker(props: {
   tags?: boolean;
   value: string[];
   initialQuery?: string;
-  onCommit: (values: string[]) => void;
+  /** `touched` is true once the user changed the selection. An untouched commit should not write. */
+  onCommit: (values: string[], touched: boolean) => void;
   onCancel: () => void;
 }) {
   const [values, setValues] = createSignal<string[]>(props.value);
   const [query, setQuery] = createSignal(props.initialQuery ?? '');
   let committed = false;
+  let touched = false;
+  // A picker the user has not changed follows the stored value.
+  createEffect(() => {
+    const value = props.value;
+    if (!touched) setValues(value);
+  });
   const color = (v: string) => optionColor(props.ctl.view(), props.column.id, v);
   const known = createMemo(() => {
     const fromVault = props.app.metadata.propertyValues(props.column.name).map((v) => (props.tags ? v.replace(/^#/, '') : v));
@@ -225,11 +257,12 @@ export function OptionPicker(props: {
   const commit = (next: string[]) => {
     if (committed) return;
     committed = true;
-    props.onCommit(next);
+    props.onCommit(next, touched);
   };
   const choose = (v: string) => {
     const clean = props.tags ? v.replace(/^#/, '').trim() : v.trim();
     if (!clean) return;
+    touched = true;
     if (!props.multi) return commit([clean]);
     setValues((l) => (l.includes(clean) ? l.filter((x) => x !== clean) : [...l, clean]));
     setQuery('');
@@ -254,7 +287,7 @@ export function OptionPicker(props: {
       onClose={() => (props.multi && !committed ? commit(values()) : !committed ? (committed = true, props.onCancel()) : undefined)}
     >
       <div class="db-option-field">
-        <For each={values()}>{(v) => <Chip label={v} color={color(v)} onRemove={() => setValues((l) => l.filter((x) => x !== v))} />}</For>
+        <For each={values()}>{(v) => <Chip label={v} color={color(v)} onRemove={() => { touched = true; setValues((l) => l.filter((x) => x !== v)); }} />}</For>
         <input
           class="db-option-input"
           data-nav-input
@@ -271,6 +304,7 @@ export function OptionPicker(props: {
               if (q) choose(filtered()[0] && !canCreate() ? filtered()[0] : q);
               else commit(props.multi ? values() : values().slice(0, 1));
             } else if (e.key === 'Backspace' && !query() && values().length) {
+              touched = true;
               setValues((l) => l.slice(0, -1));
             } else if (e.key === 'Tab') {
               e.preventDefault();

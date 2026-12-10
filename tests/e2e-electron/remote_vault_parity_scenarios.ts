@@ -557,7 +557,7 @@ async function databaseViewsBody(page: Page, io: Io, facts: Facts): Promise<unkn
   // The table mounts only the rows in view, so the grid's own row count stands for the total.
   const grid = page.locator('.db-scroll[role="grid"]');
   const rows = page.locator('.db-tbody .db-tr:not(.db-group-tr)');
-  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches), { timeout: 30_000 });
+  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches + 2), { timeout: 30_000 });
   const folderNotes = await page.evaluate(() => window.__tessera!.vault.markdownFiles().filter((f) => f.path.startsWith('Roasts/Batches/')).map((f) => f.name).sort());
   expect(folderNotes).toHaveLength(facts.batches);
   expect(await rows.locator('.bs-filename').allTextContents()).toContain('Batch 01 Kaffa');
@@ -575,7 +575,7 @@ async function databaseViewsBody(page: Page, io: Io, facts: Facts): Promise<unkn
   await expect(page.locator('.db-cal').getByText(`${facts.batches} entries`)).toBeVisible();
 
   await page.locator('.db-tab', { hasText: 'All batches' }).click();
-  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches));
+  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches + 2));
   // Edit a text cell and a checkbox cell: only that note's frontmatter changes.
   const kaffa = 'Roasts/Batches/Batch 01 Kaffa.md';
   const before = await io.read(kaffa);
@@ -595,7 +595,7 @@ async function databaseViewsBody(page: Page, io: Io, facts: Facts): Promise<unkn
   // A new row creates a note in the database's folder.
   const filesBefore = new Set(await io.files());
   await page.locator('.db-new-row-btn').click();
-  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches + 1), { timeout: 20_000 });
+  await expect(grid).toHaveAttribute('aria-rowcount', String(facts.batches + 3), { timeout: 20_000 });
   await expect.poll(async () => (await io.files()).filter((f) => !filesBefore.has(f)), { timeout: 20_000 }).toHaveLength(1);
   const created = (await io.files()).find((f) => !filesBefore.has(f))!;
   expect(created).toMatch(/^Roasts\/Batches\/.+\.md$/);

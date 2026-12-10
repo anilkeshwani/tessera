@@ -129,12 +129,14 @@ export function CalendarEntry(p: {
       </Show>
       <Show when={p.startEdge}>{grip('start')}</Show>
       <Show when={p.endEdge}>{grip('end')}</Show>
-      <Show when={edit()} keyed>{({ edge, anchor }) => {
+      <Show when={edit()} keyed>{(current) => {
+        const { edge, anchor } = current;
         const field = a.dateColumn(edge);
         if (!field) return null;
+        // A save resolves after its write, by which time the other date's editor may be open.
         return <CellEditor app={app} ctl={ctl} row={row()} column={field.col}
           type={field.type === 'datetime' ? 'datetime' : 'date'} anchor={anchor}
-          onDone={() => { setEdit(undefined); anchor.focus({ preventScroll: true }); }} />;
+          onDone={() => { if (edit() !== current) return; setEdit(undefined); anchor.focus({ preventScroll: true }); }} />;
       }}</Show>
     </article>
   );
