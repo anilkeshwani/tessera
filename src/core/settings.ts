@@ -1,9 +1,12 @@
 import { createSignal, type Accessor } from 'solid-js';
 import { createStore, reconcile, unwrap, type SetStoreFunction } from 'solid-js/store';
+import { vaultCacheName } from './fs/cacheName';
 import type { VaultFS } from './fs/VaultFS';
 import type { SkinLayout } from './skin/layout';
 import { MOSAIC_THEME } from './skin/mosaic';
 import type { TrashMode } from './vault';
+
+declare const __SHELL__: 'web' | 'electron' | 'capacitor';
 
 export type OpenIn = 'current' | 'tab' | 'tab-background';
 
@@ -211,6 +214,7 @@ export class SettingsStore {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** True once a setting changed since the last write, so opening a vault never rewrites an untouched file. */
   private dirty = false;
+  private offStash: Promise<() => void> | undefined;
   private listeners = new Set<() => void>();
   private previewSignal = createSignal<string | null>(null);
   private previewModeSignal = createSignal<'light' | 'dark' | null>(null);
@@ -231,14 +235,27 @@ export class SettingsStore {
 
   async load(): Promise<void> {
     let loaded: unknown;
+    let mtime = 0;
     try {
-      if (await this.fs.stat(this.file)) loaded = JSON.parse(await this.fs.readText(this.file));
+      const st = await this.fs.stat(this.file);
+      if (st) [loaded, mtime] = [JSON.parse(await this.fs.readText(this.file)), st.mtime];
     } catch (err) {
       console.warn('settings file is unreadable, using defaults', err);
+    }
+    // A page that unloaded before its save finished left a newer copy in localStorage.
+    if (__SHELL__ !== 'electron') {
+      const key = `tessera:settings-stash:${vaultCacheName(this.fs)}:${this.file}`;
+      const m = import('./pagehideStash');
+      if (localStorage.getItem(key)) {
+        const fresh = (await m).takeStash<unknown>(key, mtime, (v) => typeof v === 'object');
+        if (fresh) [loaded, this.dirty] = [fresh, true];
+      }
+      this.offStash ??= m.then((s) => s.installStash(() => key, () => this.dirty, () => unwrap(this.store)));
     }
     const merged = mergeDefaults(DEFAULT_SETTINGS, loaded);
     merged.appearance.ribbonCustomization = parseRibbonCustomization(merged.appearance.ribbonCustomization);
     this.setStore(reconcile(merged));
+    if (this.dirty) this.scheduleSave();
   }
 
   /** Same call shapes as a Solid store setter: `set('editor', 'lineNumbers', true)`. */

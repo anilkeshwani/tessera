@@ -866,7 +866,7 @@ export class WorkspaceImpl implements Workspace {
     // A page that unloaded before its save finished left a newer copy in localStorage.
     let stashed = false;
     if (localStorage.getItem(stashKey())) {
-      const fresh = (await import('./layoutStash')).takeLayoutStash(stashKey(), mtime);
+      const fresh = (await import('@/core/pagehideStash')).takeStash<SavedWorkspace>(stashKey(), mtime, (ws) => ws.version === 1);
       if (fresh) [saved, stashed] = [fresh, true];
     }
     if (saved && saved.version === 1) this.apply(saved, !!settled);
@@ -883,8 +883,8 @@ export class WorkspaceImpl implements Workspace {
     }
     this.restored = true;
     if (stashed) this.scheduleSave();
-    void import('./layoutStash').then((m) => {
-      if (!this.disposed) this.cleanups.push(m.installLayoutStash(stashKey, () => this.layoutRev !== this.savedRev, () => this.serialize()));
+    void import('@/core/pagehideStash').then((m) => {
+      if (!this.disposed) this.cleanups.push(m.installStash(stashKey, () => this.layoutRev !== this.savedRev, () => this.serialize()));
     });
     if (settled) void settled.then((ok) => ok && !this.disposed && this.dropMissing());
   }

@@ -83,11 +83,8 @@ function createExplorerState(app: App) {
   const [scrollReq, setScrollReq] = createSignal<{ path: string; align: 'auto' | 'center' } | null>(null);
   let anchor: string | null = null;
 
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  const persist = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => app.settings.setData('file-explorer', { expanded: [...expanded()], sort: sort(), autoReveal: autoReveal() }), 500);
-  };
+  // The settings store debounces the file write and stashes unsaved changes on pagehide.
+  const persist = () => app.settings.setData('file-explorer', { expanded: [...expanded()], sort: sort(), autoReveal: autoReveal() });
 
   // Batch bursts of vault events (a folder move emits one per file) into one rebuild per frame.
   let raf = 0;
@@ -236,7 +233,6 @@ function createExplorerState(app: App) {
       offs.forEach((o) => o());
       manual()?.dispose();
       cancelAnimationFrame(raf);
-      clearTimeout(saveTimer);
     },
   };
   return self;
