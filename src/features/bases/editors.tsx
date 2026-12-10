@@ -1,5 +1,6 @@
-import { createMemo, createSignal, For, lazy, onMount, Show, Suspense } from 'solid-js';
+import { createMemo, createSignal, For, onMount, Show, Suspense } from 'solid-js';
 import type { App } from '@/core/app';
+import { lazyComponent } from '@/ui/lazyComponent';
 import { Icon } from '@/ui/primitives';
 import { Chip } from './cell';
 import type { BaseController } from './controller';
@@ -8,7 +9,7 @@ import { Popover, type Anchor } from './ui/Popover';
 import { isoDay, p2, parseForType, rawText, rawValue } from './values';
 import { CHIP_COLORS, editTessera, optionColor, type ChipColor, type ColumnType } from './viewOptions';
 
-const DatePicker = lazy(() => import('@/editor/properties/DatePicker'));
+const DatePicker = lazyComponent(() => import('@/editor/properties/DatePicker'));
 
 export { isEditable, isoDay, parseForType, rawText, rawValue } from './values';
 
