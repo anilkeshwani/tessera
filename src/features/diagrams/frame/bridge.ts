@@ -151,10 +151,7 @@ function createEditor(): void {
   graph.view.addListener(mxEvent.SCALE, emitView);
   graph.view.addListener(mxEvent.TRANSLATE, emitView);
   graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, emitView);
-  let scrollFrame = 0;
-  graph.container.addEventListener('scroll', () => {
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(() => ((scrollFrame = 0), emitView()));
-  }, { passive: true });
+  graph.container.addEventListener('scroll', emitView, { passive: true });
   graph.addListener(mxEvent.EDITING_STARTED, () => emit('editing', { active: true }));
   graph.addListener(mxEvent.EDITING_STOPPED, () => emit('editing', { active: false }));
   // The engine's own keys for these open Tessera's dialogs.
@@ -191,7 +188,14 @@ function emitChanged(edit = true): void {
   emit('changed', { undo: um.canUndo(), redo: um.canRedo(), empty: pageEmpty(), edit });
 }
 
+// Reading scrollLeft right after the engine rescales forces a layout of every shape, several times
+// per wheel step, so the view goes out once per frame, after the browser has laid it out anyway.
+let viewFrame = 0;
 function emitView(): void {
+  if (!viewFrame) viewFrame = requestAnimationFrame(() => ((viewFrame = 0), emitViewNow()));
+}
+
+function emitViewNow(): void {
   const v = graph.view;
   emit('view', { scale: v.scale, tx: v.translate.x, ty: v.translate.y, sx: graph.container.scrollLeft, sy: graph.container.scrollTop });
   scheduleSelection();
