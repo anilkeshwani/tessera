@@ -2,6 +2,7 @@ import { createEffect, createMemo, createResource, createRoot, createSignal, For
 import type { App, Feature } from '@/core/app';
 import { encryptedReader, setEncryptedReader } from '@/core/encryptedReader';
 import { AutoEncrypter } from './autoEncrypt';
+import { saveBeforeLock } from './lockSave';
 import { setEncryptedAttachmentFolder, setEncryptedCreator } from '@/core/encryptedCreate';
 import { setFileDecorator } from '@/core/fileDecor';
 import { purgePlaintext } from '@/core/plaintextPurge';
@@ -16,7 +17,7 @@ import { createCryptoClient } from './cryptoClient';
 import { displayName, encryptedPath, isEncrypted, isEncryptedNote } from './paths';
 import { idbRecords, purgeRecoverySnapshots } from './records';
 import { EncryptionService, type DeviceRecords, type FileResult, type LockInfo, type OpenNotice, type Progress } from './service';
-import { ChangePasswordForm, ConfirmPasswordForm, LockedView, lockLabel, PasswordStep, ProgressPanel, RecoveryKeyPanel, ResultSummary, UnlockForm, type SetupResult } from './ui';
+import { ChangePasswordForm, ConfirmPasswordForm, EXPERIMENTAL, LockedView, lockLabel, PasswordStep, ProgressPanel, RecoveryKeyPanel, ResultSummary, UnlockForm, type SetupResult } from './ui';
 import './encryption.css';
 
 export interface EncryptionPrefs {
@@ -75,7 +76,7 @@ class Controller {
     await this.svc.lock(id);
   }
 
-  /** The idle timer, sleep and "Lock all". These always lock: a failed save does not keep keys in memory. */
+  /** The idle timer, sleep and "Lock all". These always lock; unsaved text is kept as an encrypted copy first. */
   async lockAll(): Promise<void> {
     if (!this.svc.anyUnlocked()) return;
     for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.flushLock(id, false);
@@ -83,22 +84,20 @@ class Controller {
     await this.svc.lockAll();
   }
 
-  /** False when an open note of the lock could not be saved. */
-  private async flushLock(id: string, tell: boolean): Promise<boolean> {
+  private flushLock(id: string, manual: boolean): Promise<boolean> {
     const docs = openDocs(this.app);
-    let ok = true;
-    for (const leaf of this.app.workspace.leaves()) {
-      const f = leaf.viewState().file;
-      if (!f || this.svc.lockOf(f)?.id !== id) continue;
-      try {
-        await docs?.get(f)?.flush();
-      } catch (err) {
-        console.warn('saving before lock failed', err);
-        if (tell) this.app.ui.notice(`“${displayName(f)}” could not be saved, so it stays unlocked. Fix the problem or copy your text, then lock again.`, { kind: 'error', timeout: 0 });
-        ok = false;
-      }
-    }
-    return ok;
+    const paths = [...new Set(this.app.workspace.leaves().map((l) => l.viewState().file).filter((f): f is string => !!f && this.svc.lockOf(f)?.id === id))];
+    return saveBeforeLock(
+      paths,
+      {
+        flush: async (p) => void (await docs?.get(p)?.flush()),
+        text: (p) => docs?.get(p)?.text(),
+        keep: (p, t) => this.svc.keepUnsaved(p, t),
+        notice: (m) => void this.app.ui.notice(m, { kind: 'error', timeout: 0 }),
+        name: displayName,
+      },
+      manual,
+    );
   }
 
   /** Encrypts one plain file found inside a folder lock. */
@@ -186,6 +185,7 @@ class Controller {
     const why = svc.unsupported();
     if (why) return void app.ui.notice(why, { kind: 'error', timeout: 0 });
     const title = kind === 'folder' ? basename(target) || 'Vault' : displayName(target);
+    const first = svc.locks.size === 0;
     app.ui.modal({
       title: kind === 'folder' ? `Lock “${title}”` : `Encrypt “${title}”`,
       class: 'modal-dialog enc-modal',
@@ -239,6 +239,7 @@ class Controller {
                   title={title}
                   hideNamesDefault={prefsOf(app).hideNames}
                   existingPlaintext={files > 0}
+                  first={first}
                   submitLabel={step() === 'creating' ? 'Creating keys…' : 'Continue'}
                   onSubmit={(r) => void create(r)}
                   onCancel={close}
@@ -534,6 +535,7 @@ function SettingsTab(props: { ctl: Controller }) {
         </ul>
       </Show>
       <p class="enc-faint enc-footnote">Encrypted files use the open age format. The encryption guide explains how to open them without Tessera.</p>
+      <p class="enc-faint enc-footnote" data-testid="encryption-experimental">{EXPERIMENTAL}</p>
     </div>
   );
 }
@@ -627,16 +629,20 @@ export const encryptionFeature: Feature = {
           return { text: () => m.text(), release: () => m.holdSaves(false) };
         },
         moved: async (from, to, direction) => {
-          for (const leaf of app.workspace.leavesForFile(from)) leaf.setViewState({ ...leaf.viewState(), type: direction === 'encrypt' ? 'encrypted-note' : 'markdown', file: to }, { replace: true });
-          if (direction !== 'encrypt') return;
+          const leaves = () => {
+            for (const leaf of app.workspace.leavesForFile(from)) leaf.setViewState({ ...leaf.viewState(), type: direction === 'encrypt' ? 'encrypted-note' : 'markdown', file: to }, { replace: true });
+          };
+          if (direction !== 'encrypt') return leaves();
           const purge = async () => {
             await purgePlaintext(from);
             // Snapshots from sessions before the recovery feature loaded are only in IndexedDB.
-            await purgeRecoverySnapshots(app.vault.cacheName, from).catch((err) => console.warn('purging recovery snapshots failed', err));
+            await purgeRecoverySnapshots(app.vault.cacheName, from);
           };
+          // A failure here stops the encryption of this note: the plain file stays, and the user is told.
           await purge();
+          leaves();
           // A snapshot already in flight can land after the purge.
-          setTimeout(() => void purge(), 2_000);
+          setTimeout(() => void purge().catch((err) => console.warn('purging recovery snapshots failed', err)), 2_000);
         },
       },
       lazyRecords(app.vault.cacheName),

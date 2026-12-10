@@ -57,6 +57,29 @@ export async function lockFileNear(fs: VaultFS, path: string): Promise<boolean> 
   return found.some(Boolean);
 }
 
+const rootsKey = (vault: Vault) => `tessera-encryption-roots:${vault.cacheName}`;
+
+/**
+ * Folder locks this device knows, kept where the startup code can read them without loading the
+ * feature: a pinned lock whose lock files were deleted has no other trace on disk.
+ */
+export function rememberLockRoots(vault: Vault, roots: string[]): void {
+  try {
+    localStorage.setItem(rootsKey(vault), JSON.stringify(roots));
+  } catch {
+    // No storage (private mode, tests): the feature itself still knows the pins once it has loaded.
+  }
+}
+
+function inKnownRoot(vault: Vault, path: string): boolean {
+  try {
+    const roots = JSON.parse(localStorage.getItem(rootsKey(vault)) ?? '[]') as string[];
+    return roots.some((r) => !r || path === r || path.startsWith(`${r}/`));
+  } catch {
+    return false;
+  }
+}
+
 const NOT_STARTED = 'Encryption did not start, so Tessera does not write next to a lock.';
 
 /**
@@ -70,7 +93,7 @@ export function installStartupGuard(vault: Vault, ensure: () => Promise<void>): 
   const pre: NonNullable<Vault['guard']> = (op, path, data, from) => {
     const target = canonicalPath(vault, path, op !== 'rename');
     return lockFileNear(vault.fs, op === 'folder' ? joinPath(target, 'x') : target).then(async (near) => {
-      if (!near) return undefined;
+      if (!near && !inKnownRoot(vault, target)) return undefined;
       await ensure();
       const g = vault.guard;
       if (!g || g === pre) throw new Error(NOT_STARTED);
@@ -87,7 +110,7 @@ export function installStartupGuard(vault: Vault, ensure: () => Promise<void>): 
       const p = normalizePath(a[k === 'rename' ? 1 : 0]);
       if (waiting() && !/^\.[^/]*\//.test(p)) {
         const at = canonicalPath(vault, p, k !== 'rename');
-        if (await lockFileNear(vault.fs, k === 'mkdir' ? joinPath(at, 'x') : at)) {
+        if ((await lockFileNear(vault.fs, k === 'mkdir' ? joinPath(at, 'x') : at)) || inKnownRoot(vault, at)) {
           await ensure();
           if (waiting()) throw new Error(NOT_STARTED);
           // The feature wrapped the storage meanwhile; its check runs first and comes back here.

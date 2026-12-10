@@ -491,3 +491,7 @@
     display: none !important;
   }
 }
+
+.enc-experimental {
+  margin: 0;
+}

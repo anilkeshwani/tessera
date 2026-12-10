@@ -8,7 +8,7 @@ import type { VaultEntry } from '@/core/vault';
 import { copyOrigin, encryptedPath, folderLockFiles, isEncrypted, noteLockFiles, partialPath, plainPath } from './paths';
 import { isCiphertext } from './ciphertext';
 import { KEY_FILE } from './lockNames';
-import { canonicalPath, lockFileNear } from './startupGuard';
+import { canonicalPath, lockFileNear, rememberLockRoots } from './startupGuard';
 import { isFromOutside } from '@/core/fs/writeGuard';
 import { normalizePath } from '@/core/path';
 
@@ -170,6 +170,8 @@ export class EncryptionService {
     this.versionSig = v;
     this.bump = () => {
       setV((n) => n + 1);
+      // After the first search the lock list is whole, pinned locks included; before it, it would erase the record.
+      if (this.found) rememberLockRoots(this.vault, this.rootsList().filter((l) => l.kind === 'folder').map((l) => l.root));
       void this.sendLockRoots().catch(() => {});
     };
     this.prevGuard = vault.guard;
@@ -301,7 +303,13 @@ export class EncryptionService {
         d = dirname(d);
       }
     };
-    const pinned = await this.records.pins().catch(() => []);
+    const holdsEncrypted = this.vault.files().some((e) => isEncrypted(e.path));
+    // Unreadable pins hide a lock whose lock files were deleted. That matters only while encrypted
+    // files exist; a vault without any keeps working.
+    const pinned = await this.records.pins().catch((err) => {
+      if (holdsEncrypted) throw err;
+      return [];
+    });
     for (const e of this.vault.files()) if (isEncrypted(e.path)) addChain(dirname(e.path));
     for (const f of [...knownFolders, ...pinned.map((p) => p.root)]) if (this.vault.get(f)?.isFolder) addChain(f);
     const found = new Map<string, LockInfo>();
@@ -310,8 +318,10 @@ export class EncryptionService {
         let entries;
         try {
           entries = await this.fs.list(dir);
-        } catch {
-          return;
+        } catch (err) {
+          // A folder that vanished holds no lock. Any other error may hide one, so the search fails and is tried again.
+          if ((err as { code?: unknown } | null)?.code === 'ENOENT' || /\bENOENT\b/.test(String(err)) || (dir && !this.vault.get(dir))) return;
+          throw err;
         }
         for (const e of entries) {
           const name = basename(e.path);
@@ -335,6 +345,7 @@ export class EncryptionService {
     }
     this.locks.clear();
     for (const [id, l] of found) this.locks.set(id, l);
+    rememberLockRoots(this.vault, [...new Set([...pinned.map((p) => p.root), ...[...found.values()].filter((l) => l.kind === 'folder').map((l) => l.root)])]);
     this.setUnlocked(new Set([...this.unlockedSet()].filter((id) => found.has(id))));
     for (const id of [...this.untrusted]) if (!found.has(id)) this.untrusted.delete(id);
     this.bump();
@@ -895,6 +906,15 @@ export class EncryptionService {
    * anything. `plain` is where it would sit unencrypted: inside a folder lock, or a copy of a note
    * with its own lock, which the copy then shares.
    */
+  /**
+   * Keeps text that could not be saved into the note `path` as a new encrypted note beside it,
+   * under the same lock. Resolves with the copy's path.
+   */
+  keepUnsaved(path: string, text: string): Promise<string> {
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '');
+    return this.createText(this.logicalPath(path).replace(/(\.[^./]+)?$/, ` (unsaved ${stamp})$1`), text);
+  }
+
   async createText(plain: string, data: string | Uint8Array): Promise<string> {
     const lock = this.lockOf(plain) ?? this.lockOf(encryptedPath(plain));
     if (!lock) throw new EncryptionError('wrong-key', 'No lock covers this place.');

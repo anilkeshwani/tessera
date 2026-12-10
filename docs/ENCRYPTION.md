@@ -2,6 +2,8 @@
 
 Tessera encrypts single notes and whole folders with a password. Encrypted files use the open age format, so they open without Tessera too. The file format, the key handling and the threat model are in [ENCRYPTION_FORMAT.md](ENCRYPTION_FORMAT.md).
 
+Encryption is experimental. It is tested on local desktop vaults and in the browser. In a vault on a remote host (SSH) and in the mobile app, Tessera shows locked folders and notes as locked and refuses to unlock or create them, because the write checks are not proven there. Keep a backup of anything you encrypt, and read [Limits](#limits) first.
+
 There is no password reset. Without the password or the recovery key, nobody can open the content, including you and the Tessera developers.
 
 ## Encrypt a note
@@ -107,7 +109,7 @@ Decrypted text exists only in the open editor and in memory while Tessera encryp
 
 | Store | What Tessera does | Test |
 |---|---|---|
-| The vault folder on disk | Only ciphertext; temporary files hold ciphertext too, and plain files are deleted permanently, never to a trash folder | `encrypts a note, edits it, and keeps decrypted text out of every sink` (scans every file in browser storage); `locks a folder with hidden names; names and text never reach disk`; `encryption service › locks a folder: ciphertext replaces every note and no plaintext stays on disk` |
+| The vault folder on disk | Only ciphertext; temporary files hold ciphertext too, and the plain original of a file Tessera encrypts is deleted permanently, never to a trash folder. A flagged plain file that you delete yourself goes to the trash like any other file | `encrypts a note, edits it, and keeps decrypted text out of every sink` (scans every file in browser storage); `locks a folder with hidden names; names and text never reach disk`; `encryption service › locks a folder: ciphertext replaces every note and no plaintext stays on disk` |
 | Search index (IndexedDB `tessera-search:<vault>`) | Encrypted notes are not indexed by content; deleting the plain note rewrites the stored index at once | the two browser tests above; `search index persistence › rewrites the stored index soon after a single deletion` |
 | Metadata cache (links, headings, tags, properties) | Encrypted notes are not parsed | `encrypts a note…` (finds a heading, tag, property and link in the cache first, then checks they are gone) |
 | File recovery snapshots (IndexedDB `tessera-file-recovery:<vault>`) | Snapshots of a note are deleted when it is encrypted, and again two seconds later | `encrypts a note…` (checks the snapshot exists first, then that it is gone) |
@@ -154,6 +156,11 @@ Tessera 0.5.0 and earlier open a vault that holds encrypted notes without changi
 
 ## Limits
 
+- When a note cannot be saved as its lock closes on its own (idle time, sleep, **Lock all**), Tessera writes your text as an encrypted copy named `<note> (unsaved <date>)` beside it and then locks. Locking one item by hand stays open instead and tells you.
+- After you copy the recovery key, Tessera empties the clipboard a minute later if it still holds the key. Some browsers do not let a page read the clipboard; there it is left alone.
+- Encryption is experimental: the settings tab and the first setup dialog say so.
+- Remote (SSH) and mobile vaults do not unlock or create locks.
+- A plain file inside a locked folder that you edit stays plain until you choose **Encrypt now**.
 - Files above 256 MB are not encrypted.
 - Each save rewrites the whole note, so very large encrypted notes save more slowly than plain ones.
 - If a reload or a crash happens in the same instant as typing, the last keystrokes can be lost, a little more often than for a plain note because the save also encrypts.

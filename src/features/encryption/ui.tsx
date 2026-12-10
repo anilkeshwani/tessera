@@ -6,6 +6,7 @@ import { Icon } from '@/ui/Icon';
 import { EncryptionError, type NamesMode } from './lockFormat';
 import { displayName } from './paths';
 import type { EncryptionService, FileResult, LockInfo, Progress } from './service';
+import { copySecret } from './clipboard';
 import { strengthOf } from './strength';
 
 export const NO_RECOVERY = 'There is no password reset. Without the password or the recovery key, nobody can open this content, including you.';
@@ -124,7 +125,7 @@ export function LockedView(props: { svc: EncryptionService; lock: LockInfo | und
         >
           {(lock) => (
             <>
-              <p class="enc-locked-sub">{lock().kind === 'folder' ? `In the locked folder “${lockLabel(lock())}”` : 'Encrypted note'}</p>
+              <p class="enc-locked-sub">{lock().kind === 'folder' ? `In the locked folder “${lockLabel(lock())}”` : 'Encrypted with its own password'}</p>
               <UnlockForm svc={props.svc} lock={lock()} onUnlocked={props.onUnlocked} />
             </>
           )}
@@ -133,6 +134,9 @@ export function LockedView(props: { svc: EncryptionService; lock: LockInfo | und
     </div>
   );
 }
+
+/** Shown before the first lock and in the settings tab. */
+export const EXPERIMENTAL = 'Encryption is experimental. It is tested on local desktop vaults and in the browser. Vaults on a remote host and in the mobile app show locked items and do not unlock or create them.';
 
 function StrengthMeter(props: { password: string }) {
   const s = createMemo(() => strengthOf(props.password));
@@ -190,11 +194,11 @@ export function RecoveryKeyPanel(props: { title: string; recoveryKey: string; on
       <p class="dialog-message">This key opens “{props.title}” if you forget the password. Tessera does not keep a copy, and it is shown only now.</p>
       <pre class="enc-key" data-testid="recovery-key">{groupKey(props.recoveryKey)}</pre>
       <div class="enc-key-actions">
-        <Button icon="copy" onClick={() => void navigator.clipboard?.writeText(props.recoveryKey).then(() => setCopied(true))}>{copied() ? 'Copied' : 'Copy'}</Button>
+        <Button icon="copy" onClick={() => void (navigator.clipboard ? copySecret(props.recoveryKey, navigator.clipboard, 60_000).then(() => setCopied(true)) : undefined)}>{copied() ? 'Copied' : 'Copy'}</Button>
         <Button icon="download" onClick={() => downloadText(`Recovery key - ${props.title}.txt`, `${props.recoveryKey}\n`)}>Save as file</Button>
         <Button icon="printer" onClick={() => printKey(props.title, props.recoveryKey)}>Print</Button>
       </div>
-      <p class="enc-note">Anyone with this key can open the content without the password. Printers and print queues may keep a copy.</p>
+      <p class="enc-note">Anyone with this key can open the content without the password. Printers and print queues may keep a copy. After Copy, Tessera empties the clipboard a minute later where the system lets it.</p>
       <label class="enc-check">
         <input type="checkbox" checked={stored()} onChange={(e) => setStored(e.currentTarget.checked)} />
         <span>I stored the recovery key somewhere safe</span>
@@ -262,7 +266,7 @@ export interface SetupResult {
 }
 
 /** Password, confirmation, hint and (for folders) hidden names, with the no-recovery statement. */
-export function PasswordStep(props: { kind: 'folder' | 'note'; title: string; hideNamesDefault: boolean; existingPlaintext: boolean; submitLabel: string; onSubmit: (r: SetupResult) => void; onCancel: () => void }) {
+export function PasswordStep(props: { kind: 'folder' | 'note'; title: string; hideNamesDefault: boolean; existingPlaintext: boolean; /** No lock exists in this vault yet. */ first?: boolean; submitLabel: string; onSubmit: (r: SetupResult) => void; onCancel: () => void }) {
   const [password, setPassword] = createSignal('');
   const [confirm, setConfirm] = createSignal('');
   const [hint, setHint] = createSignal('');
@@ -285,6 +289,12 @@ export function PasswordStep(props: { kind: 'folder' | 'note'; title: string; hi
         <PasswordInput value={password()} onInput={setPassword} label="Password" autofocus autocomplete="new-password" />
         <StrengthMeter password={password()} />
       </label>
+      <Show when={password() && s() !== 'strong'}>
+        <label class="enc-check">
+          <input type="checkbox" checked={weakOk()} onChange={(e) => setWeakOk(e.currentTarget.checked)} />
+          <span>Use this password anyway. A longer one, such as four unrelated words, is much harder to guess.</span>
+        </label>
+      </Show>
       <label class="enc-field">
         <span class="enc-label">Repeat password</span>
         <PasswordInput value={confirm()} onInput={setConfirm} label="Repeat password" autocomplete="new-password" />
@@ -310,12 +320,6 @@ export function PasswordStep(props: { kind: 'folder' | 'note'; title: string; hi
           <Toggle value={hide()} onChange={setHide} label="Hide file names" />
         </div>
       </Show>
-      <Show when={password() && s() !== 'strong'}>
-        <label class="enc-check">
-          <input type="checkbox" checked={weakOk()} onChange={(e) => setWeakOk(e.currentTarget.checked)} />
-          <span>Use this password anyway. A longer one, such as four unrelated words, is much harder to guess.</span>
-        </label>
-      </Show>
       <div class="enc-statement">
         <Icon name="info" size={14} />
         <div>
@@ -325,6 +329,9 @@ export function PasswordStep(props: { kind: 'folder' | 'note'; title: string; hi
           </Show>
         </div>
       </div>
+      <Show when={props.first}>
+        <p class="enc-faint enc-experimental" data-testid="encryption-experimental">{EXPERIMENTAL} See “Limits” in the encryption guide (docs/ENCRYPTION.md).</p>
+      </Show>
       <div class="dialog-actions">
         <Button onClick={() => props.onCancel()}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={!ready()}>{props.submitLabel}</Button>
