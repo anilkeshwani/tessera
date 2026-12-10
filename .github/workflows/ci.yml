@@ -13,9 +13,10 @@ permissions:
   contents: read
 
 jobs:
+  # Keeps the name `check` that existed when this was the only job.
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -24,27 +25,129 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Restore the pinned diagram engine
+        uses: actions/cache@v6
+        with:
+          path: vendor/drawio
+          key: drawio-${{ hashFiles('scripts/drawio_vendor.json') }}
       # A unit test serves the pinned diagram engine, which the build would otherwise fetch later.
       - name: Fetch the pinned diagram engine
         run: node scripts/fetch_drawio.mjs
       - run: npm test
+
+  # One build serves every browser shard.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Restore the pinned diagram engine
+        uses: actions/cache@v6
+        with:
+          path: vendor/drawio
+          key: drawio-${{ hashFiles('scripts/drawio_vendor.json') }}
+      - name: Fetch the pinned diagram engine
+        run: node scripts/fetch_drawio.mjs
       # Test hooks such as window.__tesseraEncryption exist only in builds made for the browser tests.
       - run: npm run build
         env:
           VITE_E2E_HOOKS: '1'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-e2e
+          path: dist/
+          include-hidden-files: true
+          retention-days: 1
+
+  browser-tests:
+    name: browser-tests (${{ matrix.shard }}/4)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Restore the pinned diagram engine
+        uses: actions/cache@v6
+        with:
+          path: vendor/drawio
+          key: drawio-${{ hashFiles('scripts/drawio_vendor.json') }}
+      - name: Fetch the pinned diagram engine
+        run: node scripts/fetch_drawio.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-e2e
+          path: dist
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Chromium
+        id: browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium for Playwright
+        if: steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Install system libraries for the cached Chromium
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: End-to-end tests
         # The runner has four cores; the config's default of two workers ran past the time limit.
-        run: npm run test:e2e -- --workers=4
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4 --workers=4 --reporter=blob,list
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 7
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
-          path: |
-            test-results/
-            playwright-report/
+          name: test-results-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
           if-no-files-found: ignore
+
+  # One HTML report, with traces, for all shards.
+  merge-reports:
+    needs: browser-tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - run: npx playwright merge-reports --reporter=html ./all-blob-reports
+      - uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
 
   # Release gate: files written by Tessera must decrypt with the reference age binary.
   encryption-interop:
