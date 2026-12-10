@@ -130,7 +130,8 @@ const api: TesseraNative = {
   readAloud: {
     engines: () => invoke('read-aloud:engines'),
     files: (id) => invoke('read-aloud:files', id),
-    download: (id) => invoke('read-aloud:download', id),
+    downloadable: () => invoke('read-aloud:downloadable'),
+    download: (id, join) => invoke('read-aloud:download', id, join),
     cancelDownload: (id) => invoke('read-aloud:cancel-download', id),
     removeFiles: (id) => invoke('read-aloud:remove-files', id),
     modelFile: (id, name) => invoke('read-aloud:model-file', id, name),

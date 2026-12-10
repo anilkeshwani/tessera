@@ -245,6 +245,32 @@ export interface NativeVoiceLabStatus {
   measured: Record<string, EngineBudget>;
 }
 
+/** Where a downloadable engine stands on this Mac. */
+export interface NativeDownloadable {
+  engineId: string;
+  /** False when this Mac cannot run the engine. */
+  supported: boolean;
+  /** Whether something on this Mac can run the files. */
+  runtime: boolean;
+  /** Why the engine cannot be downloaded or run here. */
+  reason?: string;
+  complete: boolean;
+  totalBytes: number;
+  presentBytes: number;
+  /** Bytes of files whose download stopped partway. */
+  partialBytes?: number;
+  /** A download of this engine is running. */
+  downloading?: boolean;
+  /** Where the files come from: one line per repository and revision. */
+  sources: { name: string; url: string; files: number; bytes: number }[];
+  /** Bytes of the model files alone; `totalBytes` adds the runtime parts still to fetch. */
+  modelBytes?: number;
+  /** The engine's runtime pack: each part with its license and source, whether it is installed and whether other engines use it. */
+  runtimeParts?: { name: string; version: string; license: string; url: string; bytes: number; unpackedBytes: number; installed: boolean; shared: boolean }[];
+  /** License and use notes the download dialog shows in full. */
+  notices?: string[];
+}
+
 /** Why a load failed, when a retry cannot help or something else must change first. */
 export type NativeLoadFailure = 'no-lab' | 'keeps-stopping';
 
@@ -255,8 +281,10 @@ export interface NativeReadAloud {
   /** The engines this app can run in the main process or a helper: catalog ids and lab manifest engines. */
   engines(): Promise<NativeEngineOffer[]>;
   files(engineId: string): Promise<NativeReadAloudFiles>;
+  /** The downloadable engines with their size, sources and state; empty when none can run here. */
+  downloadable?(): Promise<NativeDownloadable[]>;
   /** Downloads the engine's declared files; the main process takes no URL from the renderer. */
-  download(engineId: string): Promise<void>;
+  download(engineId: string, join?: boolean): Promise<void>;
   cancelDownload(engineId: string): Promise<void>;
   removeFiles(engineId: string): Promise<void>;
   /** The bytes of one downloaded, checksum-verified file of the engine, by its declared name. */

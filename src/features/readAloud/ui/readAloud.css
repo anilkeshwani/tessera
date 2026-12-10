@@ -387,6 +387,9 @@
 .ra-files { width: 100%; border-collapse: collapse; margin-bottom: var(--space-3); font-size: var(--font-size-ui-small); }
 .ra-files :is(th, td) { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--border); }
 .ra-files td:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ra-runtime-parts { max-height: 14rem; overflow-y: auto; margin-bottom: var(--space-3); border: var(--border-width) solid var(--border); border-radius: var(--radius-s); }
+.ra-runtime-parts .ra-files { margin-bottom: 0; }
+.ra-runtime-parts th { position: sticky; top: 0; background: var(--bg-primary); }
 
 .ra-rating { display: flex; flex-direction: column; gap: var(--space-3); }
 .ra-rating-what { margin: 0; color: var(--text-muted); }

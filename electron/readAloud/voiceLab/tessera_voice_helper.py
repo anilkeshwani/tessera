@@ -1,6 +1,6 @@
 """Voice lab helper: one speech engine per process, speaking the framed protocol of electron/readAloud/protocol.ts.
 
-Usage: python tessera_voice_helper.py --engine NAME --model-dir DIR [--id APP_ENGINE_ID]
+Usage: python tessera_voice_helper.py --engine NAME --model-dir DIR [--id APP_ENGINE_ID] [--site DIR ...]
 
 Frames are a 4-byte little-endian header length, a 4-byte payload length, a JSON header with a
 string "t", then the payload (float32 little-endian samples for audio). The helper exits when stdin
@@ -27,8 +27,16 @@ import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# A downloaded runtime pack names its wheel folders with --site; they go on the path before any
+# engine import, after the standard library. Plain path entries: no .pth file in them is ever run.
+_SITES = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == "--site"]
+sys.path.extend(_SITES)
 import netguard  # noqa: E402  (refuses and counts any network attempt)
-import voice_lab_engines as engines  # noqa: E402
+
+if _SITES:
+    import pack_engines as engines  # noqa: E402
+else:
+    import voice_lab_engines as engines  # noqa: E402
 
 PROTOCOL_VERSION = 1
 _wlock = threading.Lock()
@@ -234,6 +242,7 @@ def main():
     ap.add_argument("--engine", required=True, choices=sorted([*engines.ENGINES, *engines.CHECKERS]))
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--id", help="engine id the app uses, echoed in ready")
+    ap.add_argument("--site", action="append", default=[], help="wheel folder of a runtime pack")
     args = ap.parse_args()
     Helper(args.engine, Path(args.model_dir), args.id or args.engine).run()
 

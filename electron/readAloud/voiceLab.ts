@@ -338,6 +338,10 @@ export interface VoiceLabProfileInput {
   links: string[];
   /** Profile lines from the allowances a lab manifest asked for (`SANDBOX_ALLOWANCES`). */
   extra?: string[];
+  /** Folders the helper may read but not load code from. */
+  dataRoots?: string[];
+  /** False for a helper that computes on the processor: the GPU clients and the Metal compiler stay out of reach. */
+  gpu?: boolean;
 }
 
 /**
@@ -349,7 +353,8 @@ export interface VoiceLabProfileInput {
  */
 export function voiceLabProfile(p: VoiceLabProfileInput): string {
   const subpaths = (dirs: string[]) => dirs.map((d) => `(subpath ${quote(d)})`).join(' ');
-  const ancestors = [...p.readRoots, p.tmp, ...p.links].map((d) => `(path-ancestors ${quote(d)})`).join(' ');
+  const dataRoots = p.dataRoots ?? [];
+  const ancestors = [...p.readRoots, ...dataRoots, p.tmp, ...p.links].map((d) => `(path-ancestors ${quote(d)})`).join(' ');
   const devices = ['/dev/null', '/dev/zero', '/dev/random', '/dev/urandom', '/private/etc/localtime'].map((d) => `(literal ${quote(d)})`).join(' ');
   return [
     '(version 1)',
@@ -359,12 +364,14 @@ export function voiceLabProfile(p: VoiceLabProfileInput): string {
     '(allow signal (target self))',
     '(allow sysctl-read)',
     `(allow file-read-metadata ${ancestors})`,
-    `(allow file-read* (literal "/") ${devices} (subpath "/dev/fd") ${subpaths([...SYSTEM_READS, ...p.readRoots, p.tmp])})`,
+    `(allow file-read* (literal "/") ${devices} (subpath "/dev/fd") ${subpaths([...SYSTEM_READS, ...p.readRoots, ...dataRoots, p.tmp])})`,
     `(allow file-map-executable ${subpaths([...SYSTEM_READS, ...p.readRoots])})`,
     `(allow file-write* (subpath ${quote(p.tmp)}) (literal "/dev/null"))`,
     '(allow file-ioctl (literal "/dev/null"))',
-    '(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient" "IOSurfaceRootUserClient"))',
-    '(allow mach-lookup (global-name "com.apple.MTLCompilerService"))',
+    ...(p.gpu === false ? [] : [
+      '(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient" "IOSurfaceRootUserClient"))',
+      '(allow mach-lookup (global-name "com.apple.MTLCompilerService"))',
+    ]),
     ...(p.extra ?? []),
     '(deny network*)',
   ].join('\n');
@@ -377,6 +384,13 @@ export interface VoiceLabHostOptions extends HostOptions {
   vaults?: string[];
   /** Tests only, see `voiceLabTestRuntime`: one more program the helper may run, with its install folder. */
   testRuntime?: string;
+  /**
+   * Model folders outside the lab, in the order of the engine's own: the files the app downloaded
+   * for an engine that borrows this lab engine's environment and helper. The lab's models are not read.
+   */
+  modelDirs?: string[];
+  /** The id the helper reports, when the engine that borrows the lab engine has another one. */
+  engineId?: string;
 }
 
 const PYTHON_ENV = {
@@ -394,7 +408,13 @@ export async function createLabHost(spec: LabEngineSpec, opts: VoiceLabHostOptio
   const guard = await readGuard(opts.vaults);
   const models = spec.kind === 'builtin' ? [spec.layout.dir, ...(spec.layout.extra ?? [])] : spec.engine.models;
   const modelDirs: string[] = [];
-  for (const dir of models) {
+  for (const dir of opts.modelDirs ?? []) {
+    if (!(await isDir(dir))) throw new Error('The model files are not downloaded');
+    const real = await realpath(dir);
+    checkReadRoot(real, guard);
+    modelDirs.push(real);
+  }
+  for (const dir of opts.modelDirs ? [] : models) {
     const full = path.join(root, 'models', dir);
     if (!(await isDir(full))) throw new Error(`Model folder missing: models/${dir}`);
     const real = await realpath(full);
@@ -403,6 +423,7 @@ export async function createLabHost(spec: LabEngineSpec, opts: VoiceLabHostOptio
     modelDirs.push(real);
   }
   const modelDir = modelDirs[0];
+  const engineId = opts.engineId ?? spec.id;
   const executables: string[] = [];
   const readRoots: string[] = [...modelDirs];
   const links: string[] = [path.join(root, 'models')];
@@ -417,7 +438,7 @@ export async function createLabHost(spec: LabEngineSpec, opts: VoiceLabHostOptio
     readRoots.push(...e.readRoots, helperDir);
     links.push(...e.links);
     command = e.python;
-    args = ['-u', path.join(helperDir, 'tessera_voice_helper.py'), '--engine', spec.layout.helperName, '--model-dir', modelDir, '--id', spec.id];
+    args = ['-u', path.join(helperDir, 'tessera_voice_helper.py'), '--engine', spec.layout.helperName, '--model-dir', modelDir, '--id', engineId];
     env = PYTHON_ENV;
   } else {
     const { launch } = spec.engine;
@@ -441,7 +462,7 @@ export async function createLabHost(spec: LabEngineSpec, opts: VoiceLabHostOptio
       command = code;
       args = [];
     }
-    args.push(...launch.args, '--model-dir', modelDir, '--id', spec.id);
+    args.push(...launch.args, '--model-dir', modelDir, '--id', engineId);
     allowances = spec.engine.sandbox.flatMap((a) => SANDBOX_ALLOWANCES[a] ?? []);
   }
   if (opts.testRuntime) {
@@ -452,13 +473,39 @@ export async function createLabHost(spec: LabEngineSpec, opts: VoiceLabHostOptio
   const tmp = await realpath(mkdtempSync(path.join(os.tmpdir(), 'tessera-voice-')));
   const profile = voiceLabProfile({ executables: [...new Set(executables)], readRoots: [...new Set(readRoots)], tmp, links: [...new Set(links)], extra: allowances });
   const host = new HelperHost({
-    engineId: spec.id,
+    engineId,
     command,
     args,
     cwd: tmp,
     env: { HOME: tmp, TMPDIR: tmp, HF_HOME: path.join(tmp, 'hf'), XDG_CACHE_HOME: path.join(tmp, 'cache'), ...env },
   }, { ...opts, sandboxProfile: profile, startTimeoutMs: opts.startTimeoutMs ?? 30_000 });
   return { host, modelDir, dispose: () => rmSync(tmp, { recursive: true, force: true }) };
+}
+
+/**
+ * The lab engine whose environment and helper can run a downloaded engine's files: the first of
+ * `ids` that a chosen folder offers with a working environment and helper. Its own model folders
+ * need not be present, because the downloaded ones take their place.
+ */
+export async function labRuntime(specs: ReadonlyMap<string, LabEngineSpec>, ids: readonly string[]): Promise<LabEngineSpec | null> {
+  for (const id of ids) {
+    const spec = specs.get(id);
+    if (!spec) continue;
+    try {
+      const root = await realpath(spec.folder);
+      if (spec.kind === 'builtin') {
+        await resolveEnv(root, spec.layout.env);
+      } else {
+        const { launch } = spec.engine;
+        if (launch.env) await resolveEnv(root, launch.env);
+        await labFile(root, launch.script ?? launch.command!, 'Helper');
+      }
+      return spec;
+    } catch {
+      // This folder cannot run it; a later id may.
+    }
+  }
+  return null;
 }
 
 /** Starts a built-in lab engine, or the recognition checker, from a lab folder with the built-in layout. */

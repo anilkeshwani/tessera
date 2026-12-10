@@ -32,12 +32,35 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+// Read aloud's Phonon engine imports the `phonon-tts` package at run time from its own folder, as
+// plain modules, so its worker and WebAssembly file stay out of every chunk and load on first use.
+// Only the single-thread build is copied: threads need a cross-origin isolated page (docs/READ_ALOUD.md).
+const PHONON_ROOT = new URL('./node_modules/phonon-tts/', import.meta.url);
+const PHONON_DIR = `phonon-tts-${JSON.parse(readFileSync(new URL('package.json', PHONON_ROOT), 'utf8')).version}`;
+const PHONON_FILES = [
+  'index.js', 'hub.js', 'wav.js', 'client.js', 'fetch.js', 'stt.js', 'worker.js', 'device.js', 'threads.js', 'simd.js',
+  ...readdirSync(new URL('gpu', PHONON_ROOT)).filter((name) => name.endsWith('.js')).map((name) => `gpu/${name}`),
+  'wasm/phonon_tts.js', 'wasm/phonon_tts_bg.wasm',
+  'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD_PARTY_LICENSES.md',
+];
+function phononAssets(shell: boolean): Plugin {
+  // Browsers without WebAssembly Relaxed SIMD (Safari) load a second build; Electron's Chromium never does.
+  const files = shell ? PHONON_FILES : [...PHONON_FILES, 'wasm/phonon_tts_simd_bg.wasm'];
+  return {
+    name: 'tessera-phonon-assets',
+    apply: 'build',
+    generateBundle() {
+      for (const name of files) this.emitFile({ type: 'asset', fileName: `assets/lazy/${PHONON_DIR}/${name}`, source: readFileSync(new URL(name, PHONON_ROOT)) });
+    },
+  };
+}
+
 // Optional palettes and heavy libraries are cached on first use to keep offline installation small.
 // Core library chunks stay precached because the shell or editor may import them statically.
 const CORE_PACKAGES = /node_modules\/(solid-js|@codemirror\/(view|state|language|commands|autocomplete|search|lang-markdown|lang-yaml)|@lezer\/(common|highlight|lr|markdown|yaml)|dompurify|markdown-it|yaml|idb-keyval|lucide|d3-force|d3-quadtree|d3-dispatch|d3-timer|@capacitor)\//;
 const isLazyChunk = (ids: string[]) =>
   ids.length > 0 && ids.every((id) => id.startsWith('\0') || (id.includes('/node_modules/') && !CORE_PACKAGES.test(id))
-    || /\/src\/features\/pdf\/|\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id)
+    || /\/src\/features\/pdf\/|\/src\/features\/readAloud\/engines\/phonon\/|\/src\/features\/customize\/themes\/palettes\/|\/docs\/skins\/[^/]+\/(theme\.css|manifest\.json)/.test(id)
     || isEngineOnly(id));
 // The diagram editor, its dialogs, embeds and diff canvases do nothing without the engine, which the
 // service worker cannot serve (see docs/DIAGRAMS.md), so they are cached on first use. The file
@@ -96,6 +119,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       solid(),
       pdfjsAssets(),
+      phononAssets(shell),
       // The diagram editor's engine frame, built outside Rollup (see docs/DIAGRAMS.md).
       drawioPlugin(),
       // The service worker belongs to the web shell only. Updates wait until the next launch unless the UI applies them.
@@ -154,7 +178,7 @@ export default defineConfig(({ mode }) => {
         }],
       },
     },
-    define: { __SHELL__: JSON.stringify(shell ? mode : 'web'), __APP_VERSION__: JSON.stringify(APP_VERSION), __PDFJS_DIR__: JSON.stringify(PDFJS_DIR) },
+    define: { __SHELL__: JSON.stringify(shell ? mode : 'web'), __APP_VERSION__: JSON.stringify(APP_VERSION), __PDFJS_DIR__: JSON.stringify(PDFJS_DIR), __PHONON_DIR__: JSON.stringify(PHONON_DIR) },
     worker: { format: 'es' },
     build: {
       target: 'es2022',
