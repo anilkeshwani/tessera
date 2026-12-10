@@ -96,7 +96,7 @@ jobs:
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Restore Chromium
         id: browsers
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -106,6 +106,13 @@ jobs:
       - name: Install system libraries for the cached Chromium
         if: steps.browsers.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
+      # Saved before the tests so that a failing shard still leaves the cache behind.
+      - name: Save Chromium
+        if: steps.browsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: End-to-end tests
         # The runner has four cores; the config's default of two workers ran past the time limit.
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/4 --workers=4 --reporter=blob,list
