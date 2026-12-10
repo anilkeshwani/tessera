@@ -2,9 +2,10 @@ import type { VaultFS } from '@/core/fs/VaultFS';
 import { basename, dirname, joinPath, normalizePath } from '@/core/path';
 import type { Vault } from '@/core/vault';
 
-// Loaded with the entry bundle, so it imports nothing from the encryption feature. The two names
-// equal LOCK_FILE and KEY_FILE in lockFormat.ts (a test checks this).
-export const LOCK_NAMES = ['.tessera-lock', '.tessera-key.age'] as const;
+import { KEY_FILE, LOCK_FILE } from './lockNames';
+
+// Part of the entry bundle: the guard must exist before the encryption feature loads.
+const LOCK_NAMES = [LOCK_FILE, KEY_FILE] as const;
 
 const AGE_MAGIC = 'age-encryption.org/v1\n';
 

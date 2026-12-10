@@ -11,7 +11,7 @@ import {
   ClipboardPaste, Clock, Columns2, Copy, Cpu, Download, Expand, ExternalLink, Eye, EyeOff, FileJson, FilePlus, Filter,
   Flag, FoldVertical, FolderClosed, FolderInput, FolderTree, Funnel, GitFork, Grid2x2, GripVertical, Heading1,
   Heading2, Heading3, Highlighter, Import, Kanban, Languages, Layers, LayoutGrid, LayoutTemplate, ListOrdered,
-  ListPlus, ListTodo, Lock, LockOpen, LogOut, Map as MapIcon, Maximize, Maximize2, MessageSquare, MessageSquareQuote, Minimize2,
+  ListPlus, ListTodo, LockOpen, LogOut, Map as MapIcon, Maximize, Maximize2, MessageSquare, MessageSquareQuote, Minimize2,
   Minus, Monitor, Moon, MoveRight, Music, Network, Palette, PanelBottom, Pencil, PencilLine, Pilcrow, PinOff, Play,
   Presentation, Printer, Puzzle, Quote, Regex, Repeat, Replace, RotateCcw, RotateCw, Rows2, Save, Scissors, Send,
   Shapes, Share, Share2, Shuffle, Sigma, Smartphone, SortAsc, SortDesc, SplitSquareHorizontal, SplitSquareVertical,
@@ -38,7 +38,7 @@ export const MORE_ICONS: Record<string, IconNode> = {
   FolderTree, funnel: Funnel, 'git-fork': GitFork, 'grid-2x2': Grid2x2, 'grip-vertical': GripVertical, 'heading-1':
   Heading1, 'heading-2': Heading2, 'heading-3': Heading3, highlighter: Highlighter, import: Import, kanban: Kanban,
   languages: Languages, layers: Layers, 'layout-grid': LayoutGrid, 'layout-template': LayoutTemplate, 'list-ordered':
-  ListOrdered, 'list-todo': ListTodo, lock: Lock, 'lock-open': LockOpen, 'log-out': LogOut, map: MapIcon, 'maximize-2': Maximize2,
+  ListOrdered, 'list-todo': ListTodo, 'lock-open': LockOpen, 'log-out': LogOut, map: MapIcon, 'maximize-2': Maximize2,
   'message-square': MessageSquare, 'minimize-2': Minimize2, minus: Minus, monitor: Monitor, moon: Moon, 'move-right':
   MoveRight, music: Music, network: Network, palette: Palette, 'panel-bottom': PanelBottom, pencil: Pencil,
   'pencil-line': PencilLine, pilcrow: Pilcrow, 'pin-off': PinOff, play: Play, presentation: Presentation, printer:

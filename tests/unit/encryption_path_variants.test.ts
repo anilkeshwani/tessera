@@ -171,10 +171,4 @@ describe('every spelling of a path inside a lock reaches the guard', { timeout: 
     expect(loads).toBe(1);
     expect((await disk(fs)).text).not.toContain(`${SECRET} early`);
   });
-
-  it('the startup guard looks for the same lock file names the feature writes', async () => {
-    const { LOCK_NAMES } = await import('@/features/encryption/startupGuard');
-    const { LOCK_FILE, KEY_FILE } = await import('@/features/encryption/lockFormat');
-    expect(LOCK_NAMES).toEqual([LOCK_FILE, KEY_FILE]);
-  });
 });

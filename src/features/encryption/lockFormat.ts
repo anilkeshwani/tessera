@@ -1,12 +1,12 @@
 import { normalizePath } from '@/core/path';
 
+export { KEY_FILE, LOCK_FILE } from './lockNames';
+
 /** The parts of the encryption format the UI thread needs; no cryptography here. */
 
 export const FORMAT_VERSION = 1;
 export const HEADER_VERSION = 1;
 export const SCRYPT_LOG_N = 18;
-export const LOCK_FILE = '.tessera-lock';
-export const KEY_FILE = '.tessera-key.age';
 export const ENCRYPTED_EXT = 'age';
 export const MAX_HEADER_BYTES = 2048;
 export const KEY_FILE_MAGIC = '# tessera-lock-key';

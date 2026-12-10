@@ -35,10 +35,18 @@ export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   'obsidian-import': 'Imports documented settings from the .obsidian folder, once.',
   graph: 'Shows notes and the links between them as an interactive graph, globally or around the active note.',
   uri: 'Handles tessera:// and obsidian:// links that open, create or search notes, and copies links to notes.',
+  encryption: 'Encrypt notes and lock folders with a password.',
 };
 
 /** Palette names of the lazy features' commands, by command id. */
 export const COMMAND_NAMES: Record<string, string> = {
+  'encryption:encrypt-note': 'Encryption: Encrypt this note',
+  'encryption:remove': 'Encryption: Remove encryption from this note',
+  'encryption:lock-folder': 'Encryption: Lock a folder',
+  'encryption:unlock': 'Encryption: Unlock',
+  'encryption:lock-all': 'Encryption: Lock all',
+  'encryption:change-password': 'Encryption: Change password',
+  'encryption:new-recovery-key': 'Encryption: Make a new recovery key',
   'home:open': 'Open home',
   'attachments:find-unused': 'Attachments: find unused attachments',
   'global-search:open': 'Search: search in all files',
@@ -124,6 +132,7 @@ export const COMMAND_NAMES: Record<string, string> = {
 
 /** Settings tab titles of the lazy features, by tab id. */
 export const TAB_TITLES: Record<string, string> = {
+  encryption: 'Encryption',
   sync: 'Sync',
   'daily-notes': 'Periodic notes',
   templates: 'Templates',
