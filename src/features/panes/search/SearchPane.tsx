@@ -97,7 +97,9 @@ export function SearchPane(props: { app: App }) {
   async function run(): Promise<void> {
     const query = st.query().trim();
     const my = ++seq;
-    setSkipped([]);
+    // A re-run for the same query (after an index change) keeps the skipped list, and its open state, until it reports.
+    if (query !== searched()) setSkipped([]);
+    let reported = false;
     if (!query || app.search.validate(query)) {
       setResults([]);
       setSearching(false);
@@ -123,9 +125,10 @@ export function SearchPane(props: { app: App }) {
       const res = await app.search.search(query, {
         matchCase: st.matchCase(), matchAccents: st.matchAccents(), sort: st.sort(), limit: replacing ? Number.MAX_SAFE_INTEGER : PAGE * pages(),
         maxMatchesPerFile: replacing ? 1 : undefined, recentFiles: app.workspace.recentFiles(), onResults: show,
-        onSkipped: (files) => { if (my === seq) setSkipped(files); },
+        onSkipped: (files) => { if (my === seq) { reported = true; setSkipped(files); } },
       });
       show(res);
+      if (my === seq && !reported) setSkipped([]);
       if (my === seq) setPreviewReady(replacing);
     } catch (err) {
       console.error('search failed', err);
