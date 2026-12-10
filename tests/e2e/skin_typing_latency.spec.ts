@@ -91,10 +91,11 @@ test('typing latency per skin in a 10,000-line note', async ({ app: page }) => {
   console.log(`LATENCY TABLE (${MODES.join(', ')})\n${table}`);
   await test.info().attach('typing-latency', { body: table, contentType: 'text/plain' });
   for (const mode of MODES) {
-    // Best run against best run: load from other test workers only adds time, while a skin that
-    // doubles the cost of a keystroke does so in every run.
-    const base = rows.find((x) => x.mode === mode && x.label === 'default')!.best;
-    for (const x of rows.filter((x) => x.mode === mode)) expect(x.best, `${mode}:${x.label} best median ${f(x.best)} ms vs default ${f(base)} ms`).toBeLessThanOrEqual(base * 2);
+    // On CI, best run against best run: load from the other workers only adds time, while a skin
+    // that doubles the cost of a keystroke does so in every run.
+    const stat = process.env.CI ? 'best' : 'med';
+    const base = rows.find((x) => x.mode === mode && x.label === 'default')![stat];
+    for (const x of rows.filter((x) => x.mode === mode)) expect(x[stat], `${mode}:${x.label} ${stat} median ${f(x[stat])} ms vs default ${f(base)} ms`).toBeLessThanOrEqual(base * 2);
   }
   if (MODES.length > 1) for (const theme of THEMES) {
     const deltas = runs[`visual:${theme.label}`].map((run, i) => run.median - runs[`live:${theme.label}`][i].median);
