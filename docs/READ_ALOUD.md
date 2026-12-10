@@ -106,7 +106,7 @@ Only one engine holds memory at a time: choosing another releases the first (a h
 | System voices (`system`) | Renderer, Web Speech | The voices installed in macOS System Settings, Enhanced and Premium voices first. Only voices with `localService` are offered: browsers also list network voices, which would send text to a server. |
 | Test tones (`test-tones`) | Renderer | A tone per word with exact durations and word timings. Hidden unless `localStorage['tessera:read-aloud-test-engine']` is `'1'`. |
 | Test helper (`test-helper`) | Helper process | The fake helper of the Electron tests (`tests/fixtures/readAloud/fake_helper.mjs`). Offered only by an unpackaged build started with `TESSERA_READ_ALOUD_TEST_HELPER` set to the script. |
-| Voice lab engines (`lab-ming`, `lab-breeze`, `lab-voxtral`, `lab-qwen3`, `lab-phonon`, `lab-kokoro`) | Helper process | Neural engines for the listening trial, run from a voice lab folder the user chooses. See "Voice lab trial". |
+| Voice lab engines (`lab-ming`, `lab-breeze`, `lab-voxtral`, `lab-qwen3`, `lab-phonon`, `lab-kokoro`, and the engines a folder's `engines.json` describes) | Helper process | Neural engines for the listening trial, run from voice lab folders the user chooses. Tessera bundles none of them. See "Voice lab trial". |
 
 The system voices are a `speaker` engine. Of the routes to macOS voices with no new dependency, `speechSynthesis` in the renderer is the only one that works: `AVSpeechSynthesizer` hands out buffers only to native code, and `say` writes audio only to a file (it refuses a pipe), which would put audio on disk. The trade-off: Tessera cannot time-stretch, mix or schedule that audio, so the system voices get the same controls but pause restarts the sentence, and Now Playing may not appear. A small Swift helper on `AVSpeechSynthesizer.write` would bring them into the PCM pipeline as a `helper` engine; it needs a Swift toolchain in the build.
 
@@ -195,7 +195,27 @@ Everything else (queue, speed, highlight, settings rows, downloads, ratings) wor
 
 ## Voice lab trial
 
-The trial runs five neural engines and one reference engine in the desktop app on macOS, from a voice lab folder the user picks in Settings > Read aloud > Voice lab trial. The folder supplies a Python environment and the model weights; the app carries the helper code it runs. Nothing is downloaded and no Python is bundled. This is a trial setup: the regular download path in "Model files" stays the way to ship an engine.
+The voice lab is a trial. It loads speech engines from folders the user supplies in Settings > Read aloud > Voice lab trial, in the desktop app on macOS. Tessera bundles none of these engines: no model weights, no Python and no engine runtime ship with the app or sit in its repository. A folder supplies the Python environment, the model weights and, for a folder with `engines.json`, the helper program; for the built-in layout the app carries the helper code it runs. Nothing is downloaded. The regular download path in "Model files" stays the way to ship an engine.
+
+Two kinds of folder exist: the first lab, with six engines the app knows by name (the large Ming, Breeze, Voxtral and Qwen3, plus Phonon and Kokoro on MLX), and a light lab that describes its engines in `engines.json` (see "Lab manifests"). The light lab on the owner's Mac offers seven: Phonon 31M on MLX, Kitten TTS Nano and Mini, Pocket TTS, Supertonic 3, and Kokoro 82M on ONNX Runtime CPU and through Core ML.
+
+### What blocks bundling each engine
+
+Every engine also needs a runtime that Tessera does not ship: a bundled Python with MLX is about 590 MB, PyTorch for Pocket TTS about 600 MB, and a native ONNX Runtime or Core ML runner is not written. The license position on top of that, as the labs read each license file or model card:
+
+| Engine | License | What blocks bundling |
+| --- | --- | --- |
+| Phonon 31M | Apache-2.0 (weights, tokenizer, voices) | Nothing in the license. Needs an MLX runtime. |
+| Kokoro 82M | Apache-2.0 per model card; misaki Apache-2.0, spaCy MIT | Nothing in the license. The Core ML route needs a cache compiled outside the sandbox and peaks near 2.6 GB. |
+| Pocket TTS | CC-BY-4.0 with Kyutai's prohibited-use policy; voices CC-BY-4.0 or CC0, four with no stated license | Attribution and the use policy must travel with the weights; the voices without a stated license cannot ship. Needs PyTorch. |
+| Kitten TTS Nano and Mini | Weights and `kittenml` Apache-2.0 | The front end loads eSpeak NG and `phonemizer`, both GPL-3.0-or-later, into the helper process. Shipping them puts that helper under the GPL, so a bundle needs another phonemizer or a GPL-compatible helper distributed with source. |
+| Supertonic 3 | Code MIT, weights OpenRAIL-M | The weights cannot ship under MIT: a redistributor must bind its users to the license's use restrictions, and published output must be labeled as machine generated. Trial only. |
+| Ming 3.0 TTS 0.5B | MIT | Nothing in the license. About 3 GB of memory and near real time on the reference Mac. |
+| Qwen3 TTS 1.7B | Apache-2.0 per model card | Nothing in the license. Near real time and about 2 GB. |
+| Breeze TTS 2 | BreezeBlue Research and Non-Commercial License | Commercial use is forbidden. Trial only. |
+| Voxtral TTS 4B | CC BY-NC 4.0 per model card | Commercial use is forbidden. Trial only. |
+
+Settings show each engine's license id on its row and the license summary in the voice lab list, so the Supertonic labeling duty and Kitten's GPL front end are visible where the engine is chosen.
 
 ### Engines
 
@@ -208,7 +228,7 @@ The trial runs five neural engines and one reference engine in the desktop app o
 | Phonon 31M English | Gradium | Hadley, Preston, Everly, Hugh | Apache-2.0 | Tessera's (the runtime has none in mlx-audio) | Sentence |
 | Kokoro 82M (reference) | hexgrad | af_heart, bm_george, af_bella, am_michael | Apache-2.0 per model card | Tessera's (its G2P reads digits, but spelled-out text scored better in the lab) | Sentence |
 
-Text is normalized exactly once, by `text/normalize.ts` in the renderer, for every engine; the helper never normalizes. The lab's `normalize_text.py` is not used: the TypeScript normalizer matches its spelled-out reference passages word for word apart from style (`tests/unit/read_aloud_normalize_reference.test.ts`) and covers more cases. The license lines in settings quote the lab's reading of each license file, or of the model card where the repository has none; Breeze and Voxtral carry a "Trial only" mark because their terms forbid commercial use.
+Text is normalized exactly once, by `text/normalize.ts` in the renderer, for every engine; the helper never normalizes. The lab's `normalize_text.py` is not used: the TypeScript normalizer matches its spelled-out reference passages word for word apart from style (`tests/unit/read_aloud_normalize_reference.test.ts`) and covers more cases. The license lines in settings quote the lab's reading of each license file, or of the model card where the repository has none; Breeze and Voxtral carry a "Trial only" mark because their terms forbid commercial use, and a manifest sets the same mark with `trialOnly` (the light lab marks Supertonic and the Core ML variant of Kokoro).
 
 Every engine gets one sentence per call by default (`chunking` in `engines/voiceLabCatalog.ts`), which keeps Ming within its prompt limit and Breeze within a paragraph. The choice rests on a measurement of five engines on two fictional lab passages (260 words each, 13 to 15 sentences) in three modes, through the app's own pipeline (`runs/app_chunking/` in the lab), scored with the lab's local Whisper for word errors and with its join analysis for pauses and pitch:
 
@@ -297,9 +317,33 @@ The Python assumptions live in `createLabHost` in `electron/readAloud/voiceLab.t
 
 ### Engine budgets
 
-The owner's rule is that read aloud should offer engines that stay comfortably within the machine's budget. An engine is comfortable when it makes audio at least 4 times faster than real time beside a synthetic background load and peaks under 1 GB (`isComfortable` in `engines/types.ts`). Settings list comfortable engines first and the rest in a collapsed group, "Experimental, may stutter". Each lab engine row shows its budget ("16x real time idle, 9x under load · 420 MB · first audio 120 ms") and its license. An engine without a measured budget counts as comfortable only when its catalog speed on the reference Mac is at least 8 times real time (Phonon and Kokoro); the other four built-in engines sit in the experimental group until measured.
+The owner's rule is that read aloud should offer engines that stay comfortably within the machine's budget. An engine is steady when it makes audio at least 4 times faster than real time beside a background load and peaks under 1 GB (`isComfortable` in `engines/types.ts`). Settings sort lab engines into three standings (`engineStanding`):
 
-"Read aloud: measure engines on this Mac" (the command, or "Measure" in the voice lab settings) measures every available lab engine, one at a time, with reading stopped (`electron/readAloud/measure.ts`). Each engine loads in its sandboxed helper and reads a fixed passage of eight sentences twice: once idle, once beside a load the app starts itself, made of busy Node worker threads on half the cores and, when a built-in lab has `env/mlx`, `gpu_load.py` running matrix products for half of every 100 ms under the helper's sandbox. The app stops the load after each engine, and on quit. The figures (idle and loaded real-time factor, peak memory as the larger of the helper's resident size and the MLX allocation after load, median first audio idle) go to `read-aloud/measured.json` in the app's data folder and replace the catalog's or the manifest's.
+| Standing | Rule | Where it is listed |
+| --- | --- | --- |
+| Steady | Passes `isComfortable`; without figures, a catalog speed of at least 8 times real time (the first lab's Phonon and Kokoro) | Under "Light engines", first, fastest first, with "Steady" before its figures |
+| Light | A small model that misses the mark or has no figures | Under "Light engines" after the steady ones, with its figures and the reason ("under 4x beside a load", "over 1 GB"), and no steady claim |
+| Heavy | Ming, Breeze, Voxtral and Qwen3 (marked `heavy` in the catalog), and any engine measured under 1.5 times real time beside a load or at 2 GB or more | The collapsed group "Experimental, may stutter" |
+
+The player's voice menu offers the system voices, the light engines and the engine in use; a heavy engine is chosen in settings.
+
+With the light lab's own figures (a busy Mac at load averages of 25 to 46, then the same with 4 more busy threads), the standings are:
+
+| Engine | Busy Mac | Plus 4 busy threads | Peak memory | Standing |
+| --- | --- | --- | --- | --- |
+| Phonon 31M (MLX) | 11.2x | 10.7x | 300 MB | Steady |
+| Kitten TTS Nano 0.8 | 15.0x | 5.3x | 438 MB | Steady |
+| Pocket TTS | 5.0x | 5.6x | 1,064 MB | Light: over 1 GB |
+| Kitten TTS Mini 0.8 | 11.2x | 3.7x | 715 MB | Light: under 4x |
+| Kokoro 82M (ONNX CPU) | 2.0x | 2.4x | 856 MB | Light: under 4x |
+| Supertonic 3 | 2.6x | 1.8x | 660 MB | Light: under 4x |
+| Kokoro 82M (Core ML) | not measured | not measured | about 2.6 GB on a long passage | Light until measured |
+
+A row shows a lab's figures as "11x real time, 11x beside a load (lab figures)", with where they were measured in its tooltip, and figures measured on this Mac as "16x real time idle, 9x under load". Each row also shows the license id.
+
+A user who has never picked an engine starts with the fastest steady lab engine on offer (`trialDefaultEngine`): Phonon 31M with the light lab, Kokoro with only the first lab, the system voices with no lab. The choice is saved when it is first applied, in settings or at the first read.
+
+"Read aloud: measure engines on this Mac" (the command, or "Measure" in the voice lab settings) measures every available lab engine, one at a time, with reading stopped (`electron/readAloud/measure.ts`). Each engine loads in its sandboxed helper and reads a fixed passage of eight sentences twice: once idle, once beside a load the app starts itself, made of busy Node worker threads on half the cores and, when a built-in lab has `env/mlx`, `gpu_load.py` running matrix products for half of every 100 ms under the helper's sandbox. The app stops the load after each engine, and on quit. The figures (idle and loaded real-time factor, peak memory as the larger of the helper's resident size and the MLX allocation after load, median first audio idle) go to `read-aloud/measured.json` in the app's data folder and replace the catalog's or the manifest's. The "Measure" button stays disabled until the run ends, and open settings then show the figures.
 
 ### The helper
 
@@ -311,7 +355,7 @@ The owner's rule is that read aloud should offer engines that stay comfortably w
 - exits at once when stdin closes, so it cannot outlive the app even if the app is killed;
 - receives text, a voice id and the model folder it was started with, never a vault path.
 
-The main process starts it as `<lab>/env/<env>/bin/python -u <helper>/tessera_voice_helper.py --engine NAME --model-dir DIR --id ENGINE_ID` under `sandbox-exec` with a profile that denies everything it does not list (`voiceLabProfile` in `electron/readAloud/voiceLab.ts`). It may run only the environment's `python` and the interpreter it resolves to, so it cannot start `open`, `defaults`, a shell or any other program. It may read the engine's own model folders (Phonon also reads `models/phonon-voices`), the real paths of the environment and the base interpreter (`uv` keeps it in `~/.local/share/uv/python`), the helper folder, its temporary folder and system folders (frameworks, libraries and the dyld cache, which the loader and Metal need), and it may look up the names of the folders above those. It writes only to its temporary folder. Networking is denied, and so are Apple events and every Mach service except the Metal shader compiler, which keeps preferences, the pasteboard and Launch Services out of reach; MLX also needs the GPU's user clients. Before it starts a helper, the app refuses an interpreter folder that lacks a Python standard library (`lib/python3.X/os.py`) and any folder the helper would read that is or holds the home folder or a vault, because a crafted `pyvenv.cfg` could name any folder. Where `sandbox-exec` is missing the helper does not start. `tests/unit/read_aloud_voice_lab_sandbox.test.ts` runs probes under the profile, and all six engines and the recognition check load and speak under it (`runs/sandbox_check_2026-12-09/` in the lab). The environment sets `HOME`, `TMPDIR`, `HF_HOME` and `XDG_CACHE_HOME` to the temporary folder, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` to 1 and `PYTHONDONTWRITEBYTECODE` to 1, and drops proxy variables.
+The main process starts it as `<lab>/env/<env>/bin/python -u <helper>/tessera_voice_helper.py --engine NAME --model-dir DIR --id ENGINE_ID` under `sandbox-exec` with a profile that denies everything it does not list (`voiceLabProfile` in `electron/readAloud/voiceLab.ts`). It may run only the environment's `python` and the interpreter it resolves to, so it cannot start `open`, `defaults`, a shell or any other program. It may read the engine's own model folders (Phonon also reads `models/phonon-voices`), the real paths of the environment and the base interpreter (`uv` keeps it in `~/.local/share/uv/python`), the helper folder, its temporary folder and system folders (frameworks, libraries and the dyld cache, which the loader and Metal need), and it may look up the names of the folders above those. It writes only to its temporary folder. Networking is denied, and so are Apple events and every Mach service except the Metal shader compiler, which keeps preferences, the pasteboard and Launch Services out of reach; MLX also needs the GPU's user clients. Before it starts a helper, the app refuses an interpreter folder that lacks a Python standard library (`lib/python3.X/os.py`) and any folder the helper would read that is or holds the home folder or a vault, because a crafted `pyvenv.cfg` could name any folder. Where `sandbox-exec` is missing the helper does not start. `tests/unit/read_aloud_voice_lab_sandbox.test.ts` runs probes under the profile, and all six engines and the recognition check load and speak under it (`runs/sandbox_check_2026-12-09/` in the lab). On 2026-12-10 all thirteen engines of both labs loaded and read a short passage through `createLabHost` under this profile with no allowance added, no network attempt and no helper left behind; the Core ML variant of Kokoro read its prebuilt cache read only. The environment sets `HOME`, `TMPDIR`, `HF_HOME` and `XDG_CACHE_HOME` to the temporary folder, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` to 1 and `PYTHONDONTWRITEBYTECODE` to 1, and drops proxy variables.
 
 ### Lifecycle
 
@@ -334,7 +378,7 @@ With developer options on, settings offer a "Recognition check" for voice lab en
 `scripts/voice_lab_samples.ts` renders passages through the same `HelperHost`, sandbox, text preparation and cleanup as the player and writes the joined audio as WAV files, with per-chunk timing and guard results in the lab's analysis format. It runs on the host with Node, without Electron:
 
 ```
-npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder> --out <folder> [--engines lab-ming,lab-phonon] [--passages 01_news_feature] [--chunking sentence|pair|paragraph] [--words N] [--tag name]
+npx vite-node scripts/voice_lab_samples.ts -- --lab <lab folder>[,<lab folder>] --out <folder> [--engines lab-ming,light-phonon] [--passages 01_news_feature] [--chunking sentence|pair|paragraph] [--words N] [--tag name]
 ```
 
 ## Text preparation
@@ -365,7 +409,7 @@ Every engine gets the same text, so a trial compares voices and not preprocessin
 | Emoji | Skipped |
 | Web clipper leftovers | Lines that are only "Share", "Tweet", "Advertisement", "Subscribe", "Image credit: ..." and similar, short link-only navigation lists before or after the article, and photo credits; skipped when the setting is on (default) |
 
-Sentence splitting (`text/sentences.ts`) does not break after abbreviations and titles, inside decimals, versions, domains and email addresses, after initials, on an ellipsis followed by a lowercase word, or inside a quotation that continues the sentence.
+Sentence splitting (`text/sentences.ts`) does not break after abbreviations and titles (after "a.m." and "p.m." it breaks only before a word that usually starts a sentence, such as "He" or "The"), inside decimals, versions, domains and email addresses, after initials, on an ellipsis followed by a lowercase word, or inside a quotation that continues the sentence.
 
 The last step before an engine is `text/sanitize.ts`, applied to every unit after normalization: no engine receives list bullets, heading or quote marks, Markdown leftovers (emphasis, code, highlight and link marks, table pipes), emoji, invisible characters, or symbols outside letters, digits, the punctuation of each script and `. , ; : ! ? ' " ( ) - / & % $ € £ ¥ + = @ #`. The system voices receive letters of every script. Engines marked `latinOnly` in the catalog (all voice lab engines, which the helper runs with English front ends) receive no letters outside Latin-1: accented Latin keeps its base letter ("Nguyễn" becomes "Nguyen", "Łódź" becomes "Lodz"), other scripts are dropped, and a sentence with no Latin letters left is skipped, with one notice per reading. Curly quotes become straight, a dash between words becomes a comma, and a unit without an end mark ("Agenda:", a heading) gets a period. In the voice lab, Qwen3 laughed on bullet lines and garbled unpunctuated headings, Voxtral repeated "Agenda:" and Kokoro read characters outside its dictionary as "letter 1ec5".
 
@@ -402,7 +446,7 @@ The entry chunk holds only the feature's id, name and description, a `background
 
 ## Not built
 
-- A shipped neural engine. The voice lab trial runs engines from a folder on the owner's Mac; shipping one needs either a bundled Python and MLX (about 590 MB) or a native runtime.
+- A shipped neural engine. The voice lab trial runs engines from folders on the owner's Mac; shipping one needs either a bundled Python and MLX (about 590 MB) or a native runtime, and a license that allows it (see "What blocks bundling each engine").
 - Word-level highlight. Engines may return word timings and the player uses them for sentence timing; the highlight stays per sentence.
 - A higher-quality time stretch. Signalsmith Stretch (MIT, about 100 KB of WebAssembly) is the candidate if WSOLA sounds rough at 2x and above; it would be a new dependency.
 - A sleep timer.
