@@ -1,4 +1,4 @@
-import { createComponent, lazy } from 'solid-js';
+import { createComponent } from 'solid-js';
 import type { App, Feature } from '@/core/app';
 import type { DiagramContext, DiagramUiHandle } from './context';
 import { DIAGRAM_COMMANDS } from './commandTable';
@@ -7,6 +7,7 @@ import { COMMAND_NAMES } from '../featureText';
 import { disposeSpareEngine } from './engine';
 import { compareViewDefinition, compareWithFile } from './diff/compare';
 import type { DiagramSession } from './session';
+import { lazyComponent } from '@/ui/lazyComponent';
 
 /** The XML of a new, empty diagram: one page, stored uncompressed so Git diffs stay readable. */
 export const NEW_DIAGRAM =
@@ -247,7 +248,7 @@ export const diagramsFeature: Feature = {
   defaultOn: true,
   setup(app: App) {
     const ctx: DiagramContext = { app, sessions: new Map(), ui: new Map() };
-    const View = lazy(() => import('./DiagramView'));
+    const View = lazyComponent(() => import('./DiagramView'));
     // A key acts on the diagram that has focus, which need not be the active leaf.
     const focused = (): string | null => {
       const host = document.activeElement?.closest<HTMLElement>('.ws-leaf-content');

@@ -1,4 +1,4 @@
-import { lazy, Suspense, type JSX } from 'solid-js';
+import { Suspense, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import type { Leaf } from '@/ui/api';
 import type { GitStore, OpenDiffSpec } from '../api';
@@ -6,8 +6,9 @@ import { diagramSides } from './diagramSides';
 import { diffSides } from './labels';
 import { registerDiffNav } from './navigation';
 import { openDiff } from './open';
+import { lazyComponent } from '@/ui/lazyComponent';
 
-const DiagramDiff = lazy(() => import('@/features/diagrams/diff/DiagramDiff').then((m) => ({ default: m.DiagramDiff })));
+const DiagramDiff = lazyComponent(() => import('@/features/diagrams/diff/DiagramDiff').then((m) => ({ default: m.DiagramDiff })));
 
 export function DiagramDiffHost(props: { app: App; store: GitStore; leaf: Leaf; spec: OpenDiffSpec }): JSX.Element {
   const req = props.spec.request;

@@ -1,12 +1,13 @@
-import { lazy, Suspense } from 'solid-js';
+import { Suspense } from 'solid-js';
 import type { App } from '@/core/app';
 import { SuggestRow } from '@/features/core/suggestRows';
 import type { ViewDefinition } from '@/ui/api';
 import { fuzzy } from '@/ui/primitives/fuzzy';
 import { registerDiffNav } from '@/features/git/diff/navigation';
+import { lazyComponent } from '@/ui/lazyComponent';
 
 export const COMPARE_VIEW = 'diagram-compare';
-const DiagramDiff = lazy(() => import('./DiagramDiff').then((m) => ({ default: m.DiagramDiff })));
+const DiagramDiff = lazyComponent(() => import('./DiagramDiff').then((m) => ({ default: m.DiagramDiff })));
 const isComparable = (p: string) => /\.(drawio|dio|drawio\.xml)$/i.test(p);
 const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.(drawio\.xml|drawio|dio)$/i, '');
 
