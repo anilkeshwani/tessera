@@ -18,3 +18,6 @@ docs/design_directions/*/shots/
 
 # draw.io engine for the diagram editor, fetched by scripts/fetch_drawio.mjs
 vendor/
+
+# A local copy of Phonon's model files for the read aloud tests that speak (never committed)
+tests/fixtures/readAloud/phonon-models/

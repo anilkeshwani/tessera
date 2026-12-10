@@ -46,6 +46,8 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
     const section = page.getByRole('region', { name: 'Voice lab trial' });
     await expect(picker).toBeVisible();
+    // Before a folder is chosen only Phonon, which runs in the app window, can run.
+    expect((await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!())).filter((p) => p.runtime).map((p) => p.engineId)).toEqual(['phonon']);
 
     // The first folder: its two small engines sit under "Light engines", and a user who never
     // picked an engine gets the fastest steady one.
@@ -54,6 +56,10 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     await expect(picker.locator('[data-engine="lab-phonon"]')).toBeVisible();
     await expect(picker.locator('[data-engine="lab-kokoro"] input[type="radio"]')).toBeChecked();
     await expect(picker.locator('details')).toHaveCount(0);
+    const packs = await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!());
+    expect(packs.map((p) => p.engineId).sort()).toEqual(['kitten-mini', 'kitten-nano', 'kokoro', 'phonon', 'pocket', 'supertonic']);
+    expect(packs.every((p) => !p.complete && p.presentBytes === 0 && p.sources.length > 0)).toBe(true);
+    await expect(picker.locator('[data-engine="phonon"]')).toBeVisible();
 
     // The second folder, with engines.json.
     await app.evaluate((_electron, dir) => { process.env.TESSERA_TEST_PICK_FOLDER = dir; }, light);
@@ -71,7 +77,7 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     await expect(fxLight.getByText('Trial only', { exact: true })).toBeVisible();
     await expect(section.locator('[data-engine="fx-light"]')).toContainText('published output must be labeled as machine generated');
     // The steady manifest engine comes first among the light ones.
-    await expect(picker.locator('.ra-engine-group ~ [data-engine]').first()).toHaveAttribute('data-engine', 'fx-light');
+    await expect(picker.locator('.ra-engine-group:text-is("Light engines") ~ [data-engine]').first()).toHaveAttribute('data-engine', 'fx-light');
     const fxHeavy = picker.locator('[data-engine="fx-heavy"]');
     await expect(fxHeavy).toBeHidden();
     await picker.getByText(/^Experimental, may stutter \(1\)/).click();
