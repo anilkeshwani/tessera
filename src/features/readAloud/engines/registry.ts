@@ -1,7 +1,7 @@
 import { ENGINE_CATALOG } from './catalog';
 import { createNativeEngine } from './native';
 import { createTestEngine } from './testEngine';
-import { engineStanding, rankSpeed, SupersededError, type Engine, type EngineEntry, type EngineInfo, type LoadProgress } from './types';
+import { engineStanding, isNeural, rankSpeed, SupersededError, type Engine, type EngineEntry, type EngineInfo, type LoadProgress } from './types';
 import { createSystemEngine, hasWebSpeech } from './webSpeech';
 
 /** Turns on the hidden test engine. Set by automated tests only. */
@@ -80,11 +80,15 @@ export function visibleEngines(): EngineEntry[] {
 }
 
 /**
- * The engine a user who never picked one starts with: the fastest steady voice lab engine on
- * offer, else none (the system voices). `budgets` holds figures measured on this Mac.
+ * The engine a user who never picked one starts with: the recommended downloadable engine once
+ * its files are installed, else the fastest steady neural engine on offer, else none (the system
+ * voices). `budgets` holds figures measured on this Mac.
  */
 export function trialDefaultEngine(budgets: Record<string, EngineInfo['budget']> = {}): string | undefined {
-  const steady = visibleEngines().map((e) => e.info).filter((i) => i.voiceLab && engineStanding(i, budgets[i.id] ?? i.budget) === 'steady');
+  const neural = visibleEngines().map((e) => e.info).filter(isNeural);
+  const recommended = neural.find((i) => i.recommended);
+  if (recommended) return recommended.id;
+  const steady = neural.filter((i) => engineStanding(i, budgets[i.id] ?? i.budget) === 'steady');
   return steady.sort((a, b) => rankSpeed(b, budgets[b.id] ?? b.budget) - rankSpeed(a, budgets[a.id] ?? a.budget))[0]?.id;
 }
 

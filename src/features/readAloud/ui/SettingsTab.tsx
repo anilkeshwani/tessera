@@ -1,9 +1,10 @@
 import { createResource, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import type { App } from '@/core/app';
-import type { NativeReadAloudFiles, NativeVoiceLabStatus } from '@/platform/tesseraNative';
+import type { NativeDownloadable, NativeReadAloudFiles, NativeVoiceLabStatus } from '@/platform/tesseraNative';
 import { Button, Select, SettingHeading, SettingRow, Slider, Toggle } from '@/ui/primitives';
+import { DOWNLOADABLE_CATALOG } from '../engines/downloadable';
 import { engineEntries, refreshNativeEngines, trialDefaultEngine, visibleEngines } from '../engines/registry';
-import { engineStanding, HEAVY_MEMORY_MB, HEAVY_REAL_TIME, rankSpeed, shortfall, type EngineBudget, type EngineInfo } from '../engines/types';
+import { engineStanding, HEAVY_MEMORY_MB, HEAVY_REAL_TIME, isNeural, rankSpeed, shortfall, type EngineBudget, type EngineInfo } from '../engines/types';
 import { VOICE_LAB_CATALOG } from '../engines/voiceLabCatalog';
 import type { ReadAloudRuntime } from '../runtime';
 
@@ -52,8 +53,11 @@ const hostOf = (url: string) => {
   }
 };
 
-/** Asks before any download, naming every file, its size, where it comes from and the license. */
-export function confirmDownload(app: App, info: EngineInfo): Promise<boolean> {
+/**
+ * Asks before any download, naming what is fetched, its size, where it comes from and the license:
+ * every file of a catalog engine, or each repository and revision of a downloadable engine.
+ */
+export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloadable): Promise<boolean> {
   return new Promise((resolve) => {
     let answered = false;
     const answer = (v: boolean) => {
@@ -61,7 +65,7 @@ export function confirmDownload(app: App, info: EngineInfo): Promise<boolean> {
       answered = true;
       resolve(v);
     };
-    const total = info.files.reduce((n, f) => n + f.bytes, 0);
+    const total = pack ? pack.totalBytes : info.files.reduce((n, f) => n + f.bytes, 0);
     const h = app.ui.modal({
       title: `Download ${info.name}?`,
       class: 'ra-download-dialog',
@@ -72,7 +76,30 @@ export function confirmDownload(app: App, info: EngineInfo): Promise<boolean> {
             <p>
               {info.name} needs {formatBytes(total)} of model files. They are stored in the app's data folder, outside your vault, and can be deleted here at any time. Speech is made on this device; no text leaves it.
             </p>
-            <table class="ra-files">
+            <Show when={pack}>
+              <p>Each file is checked against a recorded SHA-256 checksum before it is used.</p>
+              <table class="ra-files">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th>Files</th>
+                    <th>Size</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <For each={pack!.sources}>
+                    {(src) => (
+                      <tr>
+                        <td title={src.url}>{hostOf(src.url)}/{src.name}</td>
+                        <td>{src.files}</td>
+                        <td>{formatBytes(src.bytes)}</td>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </Show>
+            <table class="ra-files" hidden={!!pack}>
               <thead>
                 <tr>
                   <th>File</th>
@@ -112,16 +139,28 @@ export function confirmDownload(app: App, info: EngineInfo): Promise<boolean> {
   });
 }
 
-function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; onSelect: () => void }) {
+/** A downloadable engine's state in a few words: installed, available with its size, or why it cannot run here. */
+export function downloadableState(pack: NativeDownloadable): string {
+  if (!pack.supported) return pack.reason ?? 'Not for this Mac';
+  if (pack.complete) return [`Installed · ${formatBytes(pack.totalBytes)}`, ...(pack.runtime || !pack.reason ? [] : [pack.reason])].join(' · ');
+  if (!pack.runtime) return pack.reason ?? 'Cannot run here';
+  return `Available · ${formatBytes(pack.totalBytes)} download`;
+}
+
+function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; measuredHere?: boolean; selected: boolean; onSelect: () => void; pack?: NativeDownloadable; onChanged?: () => void }) {
   const native = window.tesseraNative?.readAloud;
-  const needsFiles = props.info.files.length > 0;
-  const [files, { refetch }] = createResource(async (): Promise<NativeReadAloudFiles | null> => (needsFiles && native ? native.files(props.info.id) : null));
+  const needsFiles = props.info.files.length > 0 || !!props.info.downloadable;
+  const [listed, { refetch: refetchFiles }] = createResource(async (): Promise<NativeReadAloudFiles | null> => (props.info.files.length > 0 && native ? native.files(props.info.id) : null));
+  const files = () => props.pack ?? listed();
+  const refetch = () => (props.info.downloadable ? props.onChanged?.() : void refetchFiles());
   const [progress, setProgress] = createSignal<number | null>(null);
-  const size = () => (needsFiles ? formatBytes(props.info.files.reduce((n, f) => n + f.bytes, 0)) : 'Built in');
-  const ready = () => !needsFiles || !!files()?.complete;
+  const total = () => props.pack?.totalBytes ?? props.info.files.reduce((n, f) => n + f.bytes, 0);
+  const size = () => (needsFiles ? formatBytes(total()) : 'Built in');
+  const ready = () => !needsFiles || (!!files()?.complete && !props.pack?.reason);
+  const canDownload = () => !props.info.downloadable || (!!props.pack && !props.pack.reason);
 
   const download = async () => {
-    if (!native || !(await confirmDownload(props.app, props.info))) return;
+    if (!native || !(await confirmDownload(props.app, props.info, props.pack))) return;
     const off = native.onProgress((p) => {
       if (p.engineId === props.info.id) setProgress(p.overallTotal ? p.overallReceived / p.overallTotal : null);
     });
@@ -134,7 +173,7 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
     } finally {
       off();
       setProgress(null);
-      void refetch();
+      refetch();
     }
   };
   const remove = async () => {
@@ -142,7 +181,7 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
     const ok = await props.app.ui.confirm({ title: `Delete ${props.info.name}'s files?`, message: `This frees ${size()}. You can download them again later.`, confirmLabel: 'Delete', danger: true });
     if (!ok) return;
     await native.removeFiles(props.info.id);
-    void refetch();
+    refetch();
   };
 
   return (
@@ -152,14 +191,16 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
         <span class="ra-engine-name">
           {props.info.name}
           <Show when={props.info.trialOnly}> <span class="sg-badge">Trial only</span></Show>
+          <Show when={props.info.recommended}> <span class="sg-badge">Recommended</span></Show>
         </span>
       </label>
       <div class="ra-engine-meta">
         <span>{props.info.description}</span>
+        <Show when={props.pack}>{(pack) => <span class="ra-engine-figures ra-engine-state">{downloadableState(pack())}</span>}</Show>
         <span class="ra-engine-figures">
-          {props.info.voiceLab ? [props.info.maker, props.info.runtimeName].filter(Boolean).join(' · ') : size()} · {props.info.license.id}
+          {isNeural(props.info) ? [props.info.maker, props.info.runtimeName].filter(Boolean).join(' · ') : size()} · {props.info.license.id}
         </span>
-        <Show when={props.info.voiceLab}>
+        <Show when={isNeural(props.info)}>
           <span class="ra-engine-figures ra-engine-budget" title={props.budget?.measuredOn}>
             {props.budget && engineStanding(props.info, props.budget) === 'steady' ? 'Steady · ' : ''}
             {budgetText(props.budget, props.measuredHere)}
@@ -173,16 +214,19 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
             when={progress() === null}
             fallback={
               <span class="ra-engine-progress">
-                {progress() == null ? '' : `${Math.round((progress() ?? 0) * 100)}%`}
+                {progress() == null ? '' : `${Math.round((progress() ?? 0) * 100)}% of ${size()}`}
                 <Button type="button" onClick={() => void native!.cancelDownload(props.info.id)}>
                   Cancel
                 </Button>
               </span>
             }
           >
-            <Show when={files()?.complete} fallback={<Button type="button" onClick={() => void download()}>{files()?.presentBytes ? 'Resume download' : 'Download'}</Button>}>
+            <Show when={!files()?.complete && canDownload()}>
+              <Button type="button" onClick={() => void download()}>{files()?.presentBytes ? 'Resume download' : 'Download'}</Button>
+            </Show>
+            <Show when={files()?.complete || (props.pack && props.pack.presentBytes > 0)}>
               <Button type="button" variant="ghost" onClick={() => void remove()}>
-                Delete files
+                {props.info.downloadable ? 'Remove' : 'Delete files'}
               </Button>
             </Show>
           </Show>
@@ -216,12 +260,22 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       app.ui.notice(`Could not check the voice lab folder. ${String(err)}`, { kind: 'error' });
     }
   });
+  /** The downloadable engines by id; empty when none can run on this Mac. */
+  const [packs, { refetch: refreshPacks }] = createResource(!!native?.downloadable, async () => {
+    const list = await native!.downloadable!().catch(() => []);
+    return new Map(list.map((p) => [p.engineId, p]));
+  });
+  const downloadable = () => DOWNLOADABLE_CATALOG.filter((i) => packs()?.has(i.id)).sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended));
+  const packsChanged = async () => {
+    await refreshPacks();
+    await refreshEngines();
+  };
   const [changingFolder, setChangingFolder] = createSignal(false);
   const changeFolder = async (change: () => Promise<NativeVoiceLabStatus>) => {
     setChangingFolder(true);
     try {
       setLab(await change());
-      await refreshEngines();
+      await packsChanged();
     } catch (err) {
       app.ui.notice(`Could not change the voice lab folder. ${String(err)}`, { kind: 'error' });
     } finally {
@@ -244,7 +298,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
   const budgetOf = (info: EngineInfo) => lab()?.measured[info.id] ?? info.budget;
   const measuredHere = (info: EngineInfo) => !!lab()?.measured[info.id];
   const isExperimental = (info: EngineInfo) => !!info.voiceLab && engineStanding(info, budgetOf(info)) === 'heavy';
-  const builtIn = () => (engines() ?? []).map((e) => e.info).filter((i) => !i.voiceLab);
+  const builtIn = () => (engines() ?? []).map((e) => e.info).filter((i) => !isNeural(i));
   /** Light lab engines: the steady ones first, each group fastest first. */
   const light = () =>
     (engines() ?? [])
@@ -252,7 +306,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       .filter((i) => i.voiceLab && !isExperimental(i))
       .sort((a, b) => Number(engineStanding(b, budgetOf(b)) === 'steady') - Number(engineStanding(a, budgetOf(a)) === 'steady') || rankSpeed(b, budgetOf(b)) - rankSpeed(a, budgetOf(a)));
   const experimental = () => (engines() ?? []).map((e) => e.info).filter(isExperimental);
-  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} />;
+  const row = (info: EngineInfo) => <EngineRow app={app} info={info} budget={budgetOf(info)} measuredHere={measuredHere(info)} selected={s().engine === info.id} onSelect={() => void pickEngine(info.id)} pack={packs()?.get(info.id)} onChanged={() => void packsChanged()} />;
   const labInfos = () => [...VOICE_LAB_CATALOG, ...(lab()?.infos ?? [])];
   const [measuring, setMeasuring] = createSignal(false);
   // The command returns at once; the feature says when the figures are in.
@@ -293,6 +347,11 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
       <SettingHeading>Engine</SettingHeading>
       <div class="ra-engines" role="radiogroup" aria-label="Speech engine">
         <For each={builtIn()}>{row}</For>
+        <Show when={downloadable().length}>
+          <p class="ra-engine-group">Neural voices</p>
+          <p class="setting-row-desc">Each engine is downloaded only when you choose Download, from the Hugging Face repositories its dialog names, and is stored in the app's data folder. During the trial an engine runs with the Python environment of a voice lab folder.</p>
+          <For each={downloadable()}>{row}</For>
+        </Show>
         <Show when={light().length}>
           <p class="ra-engine-group">Light engines</p>
           <For each={light()}>{row}</For>

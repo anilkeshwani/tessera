@@ -3,7 +3,7 @@ import type { App } from '@/core/app';
 import { stem } from '@/core/path';
 import { openDocs } from '@/editor/doc/openDocs';
 import { EngineSlot, infoOf, nativeEnginesKnown, trialDefaultEngine, visibleEngines } from './engines/registry';
-import { EngineLoadError, type Engine, type VoiceInfo } from './engines/types';
+import { EngineLoadError, isNeural, type Engine, type VoiceInfo } from './engines/types';
 import { WebAudioOut, type AudioOut } from './player/audioOut';
 import { mapUnits, nextAfter } from './player/reanchor';
 import { durationCheck, recognitionCheck } from './player/recognitionCheck';
@@ -156,7 +156,7 @@ export class ReadAloudController {
   private async labMissing(id: string): Promise<boolean> {
     const info = infoOf(id);
     const lab = window.tesseraNative?.readAloud?.voiceLab;
-    if ((info && !info.voiceLab) || !lab) return false;
+    if ((info && !isNeural(info)) || !lab) return false;
     const status = await lab().catch(() => null);
     return !!status && status.folders.length === 0;
   }
