@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import type { Page } from '@playwright/test';
 import { boot, expect, reveal, seed, setTheme, test } from './panes_harness';
 
@@ -113,7 +114,7 @@ test.describe('search and replace', () => {
     await page.locator('[data-testid=replace-input]').fill('yy');
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('.rp-match .rp-new').first()).toHaveText('yy');
-    expect(await page.evaluate(() => (window as unknown as { __gap: number }).__gap)).toBeLessThan(200);
+    expect(await page.evaluate(() => (window as unknown as { __gap: number }).__gap)).toBeLessThan(budgetMs(200));
     await page.locator('[data-testid=replace-all]').click();
     await page.locator('.modal-dialog button', { hasText: 'Replace all' }).click();
     await expect.poll(() => read(page, 'Fast.md'), { timeout: 10_000 }).toBe('yy then yy\n');

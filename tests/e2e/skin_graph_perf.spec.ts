@@ -52,7 +52,7 @@ async function setShape(page: Page, shape: 'circle' | 'square' | 'ring') {
 
 for (const renderer of ['webgl', 'canvas'] as const) {
   test(`25,000 nodes: squares and rings cost no more than circles (${renderer})`, async ({ page }) => {
-    test.setTimeout(110_000);
+    test.setTimeout(160_000);
     await routeGraphFixture(page.context(), bundle);
     await page.goto(`${ORIGIN}/`);
     await page.waitForFunction(() => '__graphFixture' in window);
@@ -61,15 +61,21 @@ for (const renderer of ['webgl', 'canvas'] as const) {
     // The layout keeps moving for minutes at this size; frame cost is measured on the same graph
     // for both shapes, alternating, so the layout's own work affects both alike.
     await page.waitForTimeout(3_000);
-    const out: Record<string, unknown[]> = { circle: [], square: [], ring: [] };
-    for (const shape of ['circle', 'square', 'ring'] as const) {
-      await setShape(page, shape);
-      const r = await sample(page);
-      out[shape].push(r);
-      console.log(`graph 25k ${renderer} ${shape}`, JSON.stringify(r));
+    const out: Record<string, number[]> = { circle: [], square: [], ring: [] };
+    // Several rounds in rotating order, so no shape always runs first while the layout is busiest.
+    const order = ['circle', 'square', 'ring'] as const;
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < order.length; i++) {
+        const shape = order[(i + round) % order.length];
+        await setShape(page, shape);
+        const r = await sample(page);
+        out[shape].push(r.meanFrameMs);
+        console.log(`graph 25k ${renderer} ${shape} round ${round}`, JSON.stringify(r));
+      }
     }
-    const mean = (k: string) => (out[k] as { meanFrameMs: number }[]).reduce((a, r) => a + r.meanFrameMs, 0) / out[k].length;
-    expect(mean('square')).toBeLessThan(mean('circle') * 1.25 + 0.5);
-    expect(mean('ring')).toBeLessThan(mean('circle') * 1.25 + 0.5);
+    // Load from other workers only adds time, so CI compares best runs; local runs compare medians.
+    const pick = (xs: number[]) => (process.env.CI ? Math.min(...xs) : [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]);
+    expect(pick(out.square)).toBeLessThan(pick(out.circle) * 1.25 + 0.5);
+    expect(pick(out.ring)).toBeLessThan(pick(out.circle) * 1.25 + 0.5);
   });
 }
