@@ -2,6 +2,7 @@ import type { VaultFS } from '@/core/fs/VaultFS';
 import { MemoryFS } from '@/core/fs/memory';
 import { OpfsFS, opfsAvailable, requestPersistence } from '@/core/fs/opfs';
 import type { VaultHost, VaultInfo } from '../vaults';
+import { dropVaultStashes } from '@/core/stashKey';
 import { cleanVaultName, DEMO_VAULT_NAME, randomId, uniqueName, writeDemoVault } from './common';
 
 interface Entry {
@@ -76,6 +77,7 @@ export function createWebHost(): VaultHost {
       if (reg.lastOpenedId === id) reg.lastOpenedId = null;
       save(reg);
       memory.delete(id);
+      dropVaultStashes(id);
       // The browser owns this storage, so forgetting a vault without erasing it would only orphan the data.
       if (useOpfs && deleteFiles !== false) await OpfsFS.destroy(id);
     },

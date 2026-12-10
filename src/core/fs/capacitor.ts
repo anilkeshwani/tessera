@@ -17,6 +17,8 @@ const CHUNK_BYTES = 3 * 1024 * 1024;
 export type CapacitorRoot = { directory: Directory; path: string } | { directory?: undefined; absolute: string };
 
 export interface CapacitorFSOptions {
+  /** The vault's registry id, which keys per-vault state kept outside the vault. */
+  id?: string;
   /** Bytes per bridge call for binary reads and writes. Rounded down to a multiple of 3. */
   chunkBytes?: number;
 }
@@ -47,7 +49,10 @@ export class CapacitorFS implements VaultFS {
   private snapshot: Map<string, FileStat> | null = null;
   private readonly chunk: number;
 
+  readonly vaultId: string | null;
+
   constructor(readonly name: string, private root: CapacitorRoot, options: CapacitorFSOptions = {}) {
+    this.vaultId = options.id ?? null;
     this.chunk = Math.max(3, Math.floor((options.chunkBytes ?? CHUNK_BYTES) / 3) * 3);
   }
 
