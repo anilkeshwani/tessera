@@ -32,6 +32,15 @@ async function selectView(page: Page, name: string) {
   }
 }
 
+// Board lanes render only near the viewport, so a narrow screen must scroll before a far lane's card exists.
+async function reveal(page: Page, item: Locator, scroll: string) {
+  await expect.poll(async () => {
+    if (await item.count()) return true;
+    await page.locator(scroll).evaluate((el) => el.scrollBy(el.scrollWidth > el.clientWidth ? { left: el.clientWidth } : { top: el.clientHeight }));
+    return false;
+  }, { timeout: 10_000 }).toBe(true);
+}
+
 async function screenshot(page: Page, name: string) {
   if (shots) await page.screenshot({ path: `${shots}/${test.info().project.name}-${name}.png`, animations: 'disabled' });
 }
@@ -81,6 +90,7 @@ for (const theme of themes) for (const scheme of ['light', 'dark'] as const) {
     ]) {
       await selectView(page, view);
       const item = page.locator(selector);
+      await reveal(page, item, scroll);
       await item.click();
       await expect(peek(page)).toHaveAttribute('data-path', 'Tracker/Tool library.md');
       await expect(peek(page).locator('.db-peek-breadcrumb')).toHaveText('Tracker/Tool library.md');
@@ -171,9 +181,18 @@ for (const theme of themes) for (const scheme of ['light', 'dark'] as const) {
     const longName = 'A view with a deliberately long name';
     await seed(page, { 'Tracker/Tracker.base': PROJECTS_BASE + [longName, 'Reading', 'Review', 'Archive'].map((name) => `  - type: list\n    name: ${name}\n    order: [file.name]\n`).join('') });
     await selectView(page, longName);
-    const longTab = page.getByRole('tab', { name: longName, exact: true });
-    await expect(longTab).toHaveAttribute('title', longName);
-    expect(await longTab.locator('span').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    if (info.project.name === 'mobile') {
+      // Phones show the active view's name in the view switch instead of a tab row.
+      const viewSwitch = page.getByRole('button', { name: `Switch view: ${longName}`, exact: true });
+      await contained(viewSwitch, frame);
+      // The label wraps; it must not run past the button.
+      await expect(viewSwitch.locator('span')).toHaveText(longName);
+      expect(await viewSwitch.locator('span').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    } else {
+      const longTab = page.getByRole('tab', { name: longName, exact: true });
+      await expect(longTab).toHaveAttribute('title', longName);
+      expect(await longTab.locator('span').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    }
     await expect(page.locator('.db-tool[aria-label="Filter"] .db-tool-label')).toBeHidden();
     await seed(page, { 'Tracker/Tracker.base': PROJECTS_BASE });
     await selectView(page, 'Gallery');
