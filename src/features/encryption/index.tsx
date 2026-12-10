@@ -878,7 +878,7 @@ export const encryptionFeature: Feature = {
       setTimeout(() => bc?.close(), 0);
       if (encryptedReader(app)) setEncryptedReader(app, undefined);
       services.delete(app);
-      delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;
+      if (import.meta.env.DEV || import.meta.env.VITE_E2E_HOOKS) delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;
       svc.dispose();
       void auto.flush().finally(() => svc.lockAll().finally(() => crypto.dispose()));
     };
