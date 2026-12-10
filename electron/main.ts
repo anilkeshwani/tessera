@@ -13,6 +13,7 @@ import { builtinThemeMeta, forcedMode } from '../src/ui/themeCatalog';
 import { chooseVault, parseAppLink } from './appLinks';
 import * as ops from './fsOps';
 import { registerGitIpc } from './git';
+import { printDiagramPdf } from './diagramPrint';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
@@ -24,6 +25,7 @@ import { watchVault } from './watcher';
 import { WindowStateStore, type WindowAppearance } from './windowState';
 import { WriteTracker } from './writeTracker';
 import { OnlinePoll } from './remote/onlinePoll';
+import { FRAME_HEADER_CSP, FRAME_PAGE } from '../scripts/drawio_frame_policy.mjs';
 
 const APP_ORIGIN = 'app://tessera';
 const TEST_VAULT_ENV = 'TESSERA_TEST_VAULT';
@@ -254,6 +256,10 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
     }
   };
   win.webContents.on('will-navigate', guardNavigation);
+  // The diagram engine's frame never navigates; its links go through the app.
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (!e.isMainFrame && e.frame?.url.startsWith(`${APP_ORIGIN}/${FRAME_PAGE}`)) e.preventDefault();
+  });
   // Redirects inside an embedded page (a canvas link card, the web viewer) stay in their frame.
   win.webContents.on('will-redirect', (e) => { if (e.isMainFrame) guardNavigation(e, e.url); });
   // Electron shows no native context menu on its own. Editable fields and selections get clipboard items,
@@ -453,6 +459,7 @@ if (process.env[TEST_VAULT_ENV]) {
 }
 
 function registerIpc(): void {
+  handle('diagram:print-pdf', (_e, html: unknown, opts: unknown) => printDiagramPdf(html, opts));
   handle('window:set-appearance', (e, theme: string, scheme: WindowAppearance['scheme'], remember: boolean) => {
     if (typeof theme !== 'string' || typeof remember !== 'boolean' || !['light', 'dark', 'system'].includes(scheme)) throw new TypeError('Invalid window appearance');
     const win = BrowserWindow.fromWebContents(e.sender);
@@ -676,6 +683,11 @@ function registerProtocols(): void {
       if (path.extname(abs)) return new Response('not found', { status: 404 });
       abs = path.join(distDir(), 'index.html');
     }
+    if (rel === `/${FRAME_PAGE}`) {
+      // The diagram engine's page: an opaque-origin sandbox that only the app may embed.
+      const html = await fs.promises.readFile(abs, 'utf8');
+      return new Response(html, { status: 200, headers: { 'Content-Security-Policy': FRAME_HEADER_CSP, 'Content-Type': 'text/html; charset=utf-8' } });
+    }
     if (abs.endsWith('.html')) {
       const html = await fs.promises.readFile(abs, 'utf8');
       return new Response(html, { status: 200, headers: { 'Content-Security-Policy': cspFor(inlineScriptHashes(html)), 'Content-Type': 'text/html; charset=utf-8' } });
@@ -846,7 +858,11 @@ void app.whenReady().then(async () => {
   }
   // Tests have no packaged app to register, so they turn the choice on through the environment.
   if (!app.isPackaged && process.env.TESSERA_TEST_OBSIDIAN_LINKS === '1') obsidianLinksAllowed = true;
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'clipboard-sanitized-write'));
+  // Fullscreen only for the app's own page (a diagram's presentation and focus modes); the diagram
+  // engine's frame denies it in its `allow` attribute, and no other frame gets it here.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) =>
+    cb(permission === 'media' || permission === 'clipboard-sanitized-write'
+      || (permission === 'fullscreen' && details.isMainFrame && details.requestingUrl.startsWith(`${APP_ORIGIN}/`))));
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData, (id) => !!registry.get(id)?.remote); // sync: git HTTP channel and credentials, see electron/net.ts

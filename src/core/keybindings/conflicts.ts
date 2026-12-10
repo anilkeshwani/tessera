@@ -20,7 +20,7 @@ function eqValues(e: WhenExpr, out = new Map<string, Set<string>>()): Map<string
  * Where keyboard focus is. At most one of these is true at a time; `editorFocus` is derived
  * (editor text or its find panel).
  */
-export const FOCUS_KEYS = ['editorTextFocus', 'searchPanelFocus', 'inputFocus', 'explorerFocus', 'graphFocus', 'canvasFocus', 'basesFocus'] as const;
+export const FOCUS_KEYS = ['editorTextFocus', 'searchPanelFocus', 'inputFocus', 'explorerFocus', 'graphFocus', 'canvasFocus', 'basesFocus', 'diagramFocus'] as const;
 
 /**
  * Whether both expressions can be true at once, checked by enumerating every assignment of the

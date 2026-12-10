@@ -7,7 +7,7 @@ import { Canvas2DRenderer } from './render/canvas2d';
 import { LabelLayer } from './render/labels';
 import { ColorResolver } from './render/theme';
 import { linkTypeSlot } from '@/core/metadata/linkTypes';
-import { FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
+import { DIAMOND_HALF, FLAG_DIAGRAM, FLAG_HIDDEN, FLAG_HIGHLIGHT, FLAG_PINNED, LINK_PALETTE_SLOTS, screenRadius, SQUARE_HALF, type Camera, type GraphRenderer, type GraphTheme, type Rgba } from './render/types';
 import { WebGLRenderer } from './render/webgl';
 import { adjacency } from './seed';
 import { placeCaptions, type CaptionAnchor, type PlacedCaption } from './captionLayout';
@@ -445,6 +445,7 @@ export class GraphController {
     this.positions = positions;
     this.posStamp++;
     this.flags = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (model.kinds[i] === NodeKind.Diagram) this.flags[i] = FLAG_DIAGRAM;
     this.order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => model.degree[b] - model.degree[a]);
     this.enterOrder = new Float32Array(n);
     for (let k = 0; k < n; k++) this.enterOrder[this.order[k]] = n > 1 ? k / (n - 1) : 0;
@@ -629,6 +630,7 @@ export class GraphController {
     }
     for (let i = 0; i < n; i++) {
       let v = pinned ? (pinned[i] ? FLAG_PINNED : 0) : f[i] & FLAG_PINNED;
+      v |= f[i] & FLAG_DIAGRAM;
       if (tl && tl.rank[i] >= visible) v |= FLAG_HIDDEN;
       f[i] = v;
     }
@@ -849,8 +851,8 @@ export class GraphController {
     // A square's corners reach past its circle; this radius splits the difference between its sides and corners.
     const k = this.square || this.mosaic ? 1.13 : 1;
     const lin = !!this.mosaic;
-    const reach = (screenRadius(this.grid.largestRadius, z, lin) * k + slop) / z;
-    return this.grid.pick(pos, wx, wy, reach, (i) => (screenRadius(this.radii[i], z, lin) * k + slop) / z);
+    const reach = (screenRadius(this.grid.largestRadius, z, lin) * DIAMOND_HALF + slop) / z;
+    return this.grid.pick(pos, wx, wy, reach, (i) => (screenRadius(this.radii[i], z, lin) * (flags[i] & FLAG_DIAGRAM ? DIAMOND_HALF : k) + slop) / z);
   }
 
   private setHover(i: number): void {

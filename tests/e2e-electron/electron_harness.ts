@@ -140,7 +140,8 @@ export async function launch(opts: { vault?: string; userData?: string; env?: Re
   if (opts.themeSeed !== null) {
     const theme = opts.themeSeed ?? '';
     await app.context().addInitScript((id) => {
-      if (location.protocol !== 'app:' || location.hostname !== 'tessera') return;
+      // Playwright runs init scripts in every frame; sandboxed frames such as the diagram editor have no storage.
+      if (window.top !== window || location.protocol !== 'app:' || location.hostname !== 'tessera') return;
       if (localStorage.getItem('tessera:last-theme') === null && localStorage.getItem('tessera:layout:last') === null) {
         localStorage.setItem('tessera:last-theme', JSON.stringify(id));
       }

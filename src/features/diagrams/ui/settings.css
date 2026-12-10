@@ -1,0 +1,101 @@
+.modal.dg-settings-dialog {
+  max-width: calc(15 * var(--space-8));
+}
+
+.dg-settings-body {
+  min-height: 0;
+  overflow-y: auto;
+  /* A visible gutter and end padding show that the last settings scroll into view. */
+  scrollbar-gutter: stable;
+  padding-block-end: var(--space-4);
+}
+
+.dg-settings-section {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dg-settings-section + .dg-settings-section {
+  margin-top: var(--space-3);
+  border-top: var(--border-width) solid var(--divider);
+}
+
+.dg-settings-section legend {
+  padding: 0 var(--space-2) 0 0;
+  color: var(--text-muted);
+  font: var(--font-weight-strong) var(--font-size-ui-small)/var(--line-height-tight) var(--font-interface);
+}
+
+.dg-settings-orientation .dg-seg-btn {
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
+.dg-settings-number {
+  width: calc(3 * var(--space-8));
+}
+
+.dg-settings-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color-scheme: light;
+}
+
+.theme-dark .dg-settings-colors {
+  color-scheme: dark;
+}
+
+.dg-settings-colors .dg-swatch {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+.dg-settings-colors [aria-pressed='true'] {
+  outline: var(--border-width) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
+
+.dg-settings-color-input {
+  position: relative;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.dg-settings-color-input input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dg-settings-color-input:focus-within {
+  outline: var(--border-width) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
+
+.dg-settings-error {
+  color: var(--text-error);
+}
+
+.is-mobile .dg-settings-dialog :is(.dg-seg-btn, .dg-swatch, .text-input, .select, .btn) {
+  min-width: var(--space-10);
+  min-height: var(--space-10);
+}
+
+.is-mobile .dg-settings-dialog .toggle {
+  --toggle-width: var(--space-10);
+}
+
+.is-mobile .dg-settings-dialog .toggle::after {
+  content: '';
+  position: absolute;
+  inset-block: calc((var(--toggle-height) - var(--space-10)) / 2);
+  inset-inline: 0;
+}

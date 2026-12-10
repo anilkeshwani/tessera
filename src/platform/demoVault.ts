@@ -1,6 +1,8 @@
 // Synthetic demo vault used for first-run onboarding. Pure data: no I/O.
 // Notes are written with the `md` tag, where the broken bar character stands in for a backtick.
 
+import { demoDiagramFiles } from './demoDiagrams';
+
 export const DEMO_VAULT_NAME = 'Tessera demo';
 
 type VaultFiles = Record<string, string | Uint8Array>;
@@ -220,6 +222,52 @@ function projectsBase(): string {
     '      - formula.overdue',
     '',
   ].join('\n');
+}
+
+/** A drawn diagram in the draw.io format, stored uncompressed so Git diffs stay readable. */
+function gardenDiagram(): string {
+  const shape = (id: string, label: string, link: string | null, parent: string, x: number, y: number, style: string, w = 140, h = 60) => {
+    const cell = `<mxCell style="${style}" vertex="1" parent="${parent}"><mxGeometry x="${x}" y="${y}" width="${w}" height="${h}" as="geometry"/></mxCell>`;
+    return link ? `        <object id="${id}" label="${label}" link="${link}">${cell}</object>` : `        <mxCell id="${id}" value="${label}" style="${style}" vertex="1" parent="${parent}"><mxGeometry x="${x}" y="${y}" width="${w}" height="${h}" as="geometry"/></mxCell>`;
+  };
+  const edge = (id: string, source: string, target: string, label = '', extra = '') =>
+    `        <mxCell id="${id}" value="${label}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;${extra}" edge="1" parent="1" source="${source}" target="${target}"><mxGeometry relative="1" as="geometry"/></mxCell>`;
+  const card = 'rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;';
+  const step = 'rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;';
+  const lane = 'swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#f5f5f5;strokeColor=#999999;';
+  return `<mxfile host="Tessera">
+  <diagram id="garden-plan" name="Build plan">
+    <mxGraphModel dx="900" dy="600" grid="1" gridSize="10" guides="1" connect="1" arrows="1" page="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="plan" value="Plan" style="${lane}" vertex="1" parent="1"><mxGeometry x="20" y="20" width="200" height="260" as="geometry"/></mxCell>
+${shape('idea', 'Pick a roof', null, 'plan', 30, 50, step)}
+${shape('tools', 'Check the tool shed', '[[Tool shed inventory]]', 'plan', 30, 160, card)}
+        <mxCell id="build" value="Build" style="${lane}" vertex="1" parent="1"><mxGeometry x="280" y="20" width="200" height="260" as="geometry"/></mxCell>
+${shape('garden', 'Rooftop garden', '[[Rooftop garden build]]', 'build', 30, 50, card)}
+${shape('water', 'Rain barrels', '[[Rain barrel install]]', 'build', 30, 160, card)}
+${shape('swap', 'Seed swap', '[[Seed swap event]]', '1', 560, 70, 'ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;', 120, 120)}
+${edge('e1', 'idea', 'tools')}
+${edge('e2', 'tools', 'garden', 'tools ready', 'exitX=1;exitY=0.5;entryX=0;entryY=0.5;labelBackgroundColor=default;')}
+${edge('e3', 'garden', 'water')}
+${edge('e4', 'garden', 'swap', 'first harvest', 'dashed=1;labelBackgroundColor=default;')}
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="garden-kiosk" name="Library kiosk">
+    <mxGraphModel dx="900" dy="600" grid="1" gridSize="10" page="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+${shape('kiosk', 'Library kiosk', '[[Community library kiosk]]', '1', 40, 40, card)}
+${shape('zine', 'Map zine', '[[Neighborhood map zine]]', '1', 280, 40, card)}
+${edge('k1', 'kiosk', 'zine', 'stocks')}
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
+`;
 }
 
 export function demoVaultFiles(now: Date = new Date()): VaultFiles {
@@ -782,6 +830,24 @@ A footnote marks a detail without interrupting the sentence.[^first] A named one
 [^named-note]: Names are for you. The reader sees numbers.
   A second line continues the definition when it starts with two spaces.
 
+## Drawn diagrams
+
+A ${'`.drawio`'} file is a diagram you draw by hand: shapes, connectors, swimlanes and pages. Tessera opens it in its diagram editor, and other draw.io editors open the same file. A shape can link to a note, and that note then lists the shape in its backlinks.
+
+![[Garden workflow.drawio]]
+
+Open [[Garden workflow.drawio|Garden workflow]] to edit it. Its second page shows on its own with a page name after the hash:
+
+![[Garden workflow.drawio#Library kiosk]]
+
+More diagrams live in the Diagrams folder, each embedded in the note it explains:
+
+- [[Volunteer app architecture.drawio|Volunteer app architecture]]: a system architecture with a Notes layer you can hide.
+- [[Seed swap day.drawio|Seed swap day]]: a swimlane process.
+- [[Community roadmap.drawio|Community roadmap]]: a roadmap, with an org chart on its Crew page.
+- [[Tool library data.drawio|Tool library data]]: an entity relationship model.
+- [[Garden sensor network.drawio|Garden sensor network]]: a network layout.
+
 Next: [[Writing tips]]. Earlier: [[Tables and math]].
 `;
 
@@ -912,6 +978,12 @@ Six sample projects live in this folder. Each carries properties such as status,
 - Priority is a number from 1 to 3, where 3 is the most urgent.
 - Add your own project from the [[Project template]].
 
+## Roadmap
+
+![[Community roadmap.drawio]]
+
+The [[Community roadmap.drawio#Crew|Crew]] page shows who owns each project.
+
 Return to [[Start here]] or open the [[Canvas and databases]] guide.
 `;
 
@@ -948,6 +1020,8 @@ Turn a bare flat roof into a small vegetable garden with raised beds.
 
 ## Notes
 
+![[Garden sensor network.drawio]]
+
 Water comes from the [[Rain barrel install]] project. Volunteers sign up through the [[Seed swap event]]. A planting schedule, [[Garden planting calendar]], is still to be written.
 
 Owner: [[Mira Okafor]].
@@ -975,6 +1049,10 @@ A weatherproof box on the corner where neighbors leave and take books.
 - [ ] Draft a short lending guide [due:: ${inDays(21)}] [priority:: low]
 
 Pair the launch day with the [[Seed swap event]]. For reading ideas see [[Sample reading list]].
+
+The kiosk tablet also takes volunteer sign-ups:
+
+![[Volunteer app architecture.drawio]]
 `;
 
   files['Projects/Neighborhood map zine.md'] = md`---
@@ -1024,6 +1102,10 @@ Counted and labeled every tool in the shared shed.
 | Wheelbarrows | 1 | good |
 
 Feeds the [[Rooftop garden build]] shopping list. Status: all done.
+
+The paper sign-out sheet is moving to this model:
+
+![[Tool library data.drawio]]
 `;
 
   files['Projects/Seed swap event.md'] = md`---
@@ -1050,6 +1132,10 @@ A Saturday table where neighbors trade seeds and cuttings.
 > - [ ] Collect envelopes and pens 🛫 ${inDays(3)} 📅 ${inDays(7)}
 
 Volunteers help set up the [[Rooftop garden build]]. See also [[Community library kiosk]].
+
+## On the day
+
+![[Seed swap day.drawio]]
 `;
 
   files['Projects/Rain barrel install.md'] = md`---
@@ -1280,6 +1366,8 @@ Part of [[Projects Overview]].
 
   files['Attachments/tessera-mosaic.svg'] = mosaicSvg();
   files['Canvases/Tessera map.canvas'] = canvasJson();
+  files['Diagrams/Garden workflow.drawio'] = gardenDiagram();
+  Object.assign(files, demoDiagramFiles());
   files['Projects/Projects.base'] = projectsBase();
 
   return files;

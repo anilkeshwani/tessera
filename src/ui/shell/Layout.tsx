@@ -209,7 +209,7 @@ export function TabGroup(props: { app: App; node: GroupNode; topLeft?: boolean; 
       const paths: string[] = JSON.parse(e.dataTransfer.getData(PATHS_MIME) || '[]');
       const file = paths.find((p) => !app.vault.get(p)?.isFolder);
       if (!file) return;
-      const type = ws.viewTypeForExt(app.vault.get(file)?.ext ?? '');
+      const type = ws.viewTypeForExt(app.vault.get(file)?.ext ?? '', file);
       const leaf = ws.createLeaf({ type, file }, props.node.id);
       if (z === 'center') return;
       id = leaf.id;

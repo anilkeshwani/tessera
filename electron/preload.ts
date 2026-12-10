@@ -53,6 +53,7 @@ const api: TesseraNative = {
   stopUrls: () => invoke('links:stop'),
   obsidianLinks: (on) => invoke('links:obsidian-handler', on),
   openExternal: (url) => invoke('shell:open-external', url),
+  printDiagramPdf: (html, opts) => invoke('diagram:print-pdf', html, opts),
   setMenuKeymap: (keymap) => ipcRenderer.send('tessera:menu-keymap', keymap),
   setVibrancy: (on) => invoke('window:set-vibrancy', on),
   setWindowAppearance: (theme, scheme, remember = true) => invoke('window:set-appearance', theme, scheme, remember),

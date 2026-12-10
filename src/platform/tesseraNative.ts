@@ -122,6 +122,8 @@ export interface TesseraNative {
   /** Reads, or with `on` changes, whether Tessera is the system's handler for `obsidian://` links. */
   obsidianLinks?(on?: boolean): Promise<ObsidianLinksState>;
   openExternal(url: string): Promise<void>;
+  /** Prints an app-made HTML document of diagram pages to vector PDF in a hidden, script-free window. Paper size in inches. */
+  printDiagramPdf?(html: string, opts: { width: number; height: number; background: boolean }): Promise<Uint8Array>;
   /** Registers work to finish before the window closes or the app quits (pending saves). The main process waits up to a few seconds. */
   onFlushRequest?(cb: () => Promise<void>): () => void;
   /**

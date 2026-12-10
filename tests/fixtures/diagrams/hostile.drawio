@@ -1,0 +1,27 @@
+<mxfile host="test">
+  <diagram id="h1" name="Hostile">
+    <mxGraphModel>
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="a" value="Innocent label&lt;img src=&quot;x&quot; onerror=&quot;parent.postMessage('pwned-img','*')&quot;&gt;&lt;script&gt;parent.postMessage('pwned-script','*')&lt;/script&gt;" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="160" height="60" as="geometry"/>
+        </mxCell>
+        <UserObject id="b" label="Click me" link="javascript:parent.postMessage('pwned-link','*')">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+            <mxGeometry x="260" y="40" width="120" height="60" as="geometry"/>
+          </mxCell>
+        </UserObject>
+        <mxCell id="c" value="&lt;a href=&quot;https://tracker.invalid/x&quot;&gt;remote&lt;/a&gt;&lt;img src=&quot;https://tracker.invalid/pixel.png&quot;&gt;&lt;iframe src=&quot;https://tracker.invalid/&quot;&gt;&lt;/iframe&gt;&lt;div style=&quot;background:url(https://tracker.invalid/bg.png)&quot;&gt;styled&lt;/div&gt;" style="text;html=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="160" width="200" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="d" value="" style="shape=image;image=https://tracker.invalid/remote.png;" vertex="1" parent="1">
+          <mxGeometry x="300" y="160" width="60" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="e" value="svg" style="shape=image;image=data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' onload='parent.postMessage(%22pwned-svg%22,%22*%22)'%3E%3C/svg%3E;" vertex="1" parent="1">
+          <mxGeometry x="400" y="160" width="60" height="60" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

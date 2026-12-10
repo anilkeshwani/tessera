@@ -3,7 +3,9 @@
  * be unit tested and benchmarked in Node.
  */
 
-export const NodeKind = { Note: 0, Attachment: 1, Unresolved: 2, Tag: 3 } as const;
+import { isDiagramPath } from '@/core/metadata/sourceFormat';
+
+export const NodeKind = { Note: 0, Attachment: 1, Unresolved: 2, Tag: 3, Diagram: 4 } as const;
 export type NodeKind = (typeof NodeKind)[keyof typeof NodeKind];
 
 export interface GraphFile {
@@ -30,6 +32,7 @@ export interface GraphFilter {
   showAttachments: boolean;
   /** Canvases appear with their card links; absent means shown. */
   showCanvases?: boolean;
+  showDiagrams?: boolean;
   existingOnly: boolean;
   showOrphans: boolean;
   /** Path prefixes to leave out (settings.files.excluded). */
@@ -59,7 +62,7 @@ export interface GraphModel {
 /** Link types beyond this many (by name order) draw as untyped. */
 export const MAX_LINK_TYPES = 31;
 
-const NOTE_EXTS = new Set(['md', 'markdown', 'canvas', 'base']);
+const NOTE_EXTS = new Set(['md', 'markdown', 'canvas', 'base', 'drawio', 'dio', 'drawio.xml']);
 
 export function isNoteExt(ext: string): boolean {
   return NOTE_EXTS.has(ext);
@@ -137,10 +140,12 @@ export function buildGraph(src: GraphSource, filter: GraphFilter): GraphModel {
   for (const f of src.files) {
     if (isExcluded(f.path)) continue;
     fileInfo.set(f.path, f);
-    if (isNoteExt(f.ext)) {
+    const diagram = isDiagramPath(f.path);
+    if (diagram || isNoteExt(f.ext)) {
       if (match && !match(f.path)) continue;
       if (f.ext === 'canvas' && filter.showCanvases === false) continue;
-      b.add(f.path, src.displayTitle?.(f.path) ?? labelOf(f.path), NodeKind.Note, f.ctime);
+      if (diagram && filter.showDiagrams === false) continue;
+      b.add(f.path, src.displayTitle?.(f.path) ?? labelOf(f.path), diagram ? NodeKind.Diagram : NodeKind.Note, f.ctime);
     } else if (filter.showAttachments) {
       attachments.push(f);
     }

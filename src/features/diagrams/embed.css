@@ -1,0 +1,13 @@
+/* Read-only diagram preview for ![[file.drawio]] embeds. */
+.dg-embed {
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg-primary);
+  min-height: 60px;
+}
+.dg-embed-img { display: block; max-width: 100%; height: auto; object-fit: contain; }
+.dg-embed-message { align-self: center; padding: var(--space-3); color: var(--text-muted); font-size: var(--font-size-ui-small); }

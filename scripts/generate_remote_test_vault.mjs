@@ -6,8 +6,8 @@
 // a CRLF note, a note with a byte order mark and a 2,000-line note. The output is deterministic: no
 // clock, no randomness, so two runs give byte-identical files. Copy the folder to a server to open it as
 // a remote vault. Also imported by the end-to-end parity spec and its unit test (`buildVault`, `FACTS`).
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
@@ -578,6 +578,17 @@ Tasted on {{date}}.
   add('Attachments/sourcing-guide.pdf', pdf('Northlight sourcing guide'));
   add('Attachments/cupping-scores.csv', 'lot,score\nKaffa,88\nHuila,86\nCerrado,84\n');
   add('Attachments/readme.txt', 'Plain text attachment for the Northlight test vault.\n');
+
+  // Diagrams, built by scripts/northlight_diagrams/write_northlight_diagrams.ts, in their folders.
+  const diagrams = join(dirname(fileURLToPath(import.meta.url)), 'northlight_diagrams');
+  const walk = (dir) => {
+    for (const name of readdirSync(dir).sort()) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith('.drawio')) add(relative(diagrams, p).split('\\').join('/'), readFileSync(p, 'utf8'));
+    }
+  };
+  walk(diagrams);
 
   return files;
 }

@@ -12,7 +12,7 @@ import type { RefChip } from './refs';
 const STATUS_LABEL: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed', U: 'Conflict' };
 
 export interface CommitActions {
-  openChanges(hash: string, paths?: string[]): void;
+  openChanges(hash: string, file?: GitCommitFile): void;
   select(hash: string): void;
   chips(commit: GitCommit): RefChip[];
 }
@@ -129,7 +129,7 @@ export function CommitDetail(props: { app: App; store: GitStore; flows: GitFlows
         <Show when={!details.loading} fallback={<div class="gh-note">Loading files...</div>}>
           <Show when={!details.error} fallback={<div class="gh-note">Could not read the changed files.</div>}>
             <For each={files()} fallback={<div class="gh-note">{commit().parents.length > 1 ? 'A merge commit lists no files of its own.' : 'No files changed.'}</div>}>
-              {(f) => <FileRow file={f} onOpen={() => props.actions.openChanges(hash(), f.origPath ? [f.path, f.origPath] : [f.path])} />}
+              {(f) => <FileRow file={f} onOpen={() => props.actions.openChanges(hash(), f)} />}
             </For>
           </Show>
         </Show>

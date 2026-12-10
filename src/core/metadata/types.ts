@@ -26,6 +26,15 @@ export interface LinkRef {
    * `original` still cover only the link itself.
    */
   type?: string;
+  diagram?: DiagramLinkLocation;
+}
+
+export interface DiagramLinkLocation {
+  pageId: string | undefined;
+  pageIndex: number;
+  pageName: string;
+  cellId: string;
+  label: string;
 }
 
 export interface HeadingRef {
@@ -71,8 +80,9 @@ export interface FootnoteRef {
   pos: Pos;
 }
 
-/** Everything the index knows about one Markdown file. Plain JSON, so it can cross worker boundaries and be persisted. */
+/** Everything the index knows about one parsed file. */
 export interface FileCache {
+  diagramIncomplete?: true;
   frontmatter?: Record<string, unknown>;
   frontmatterPos?: Pos;
   links: LinkRef[];

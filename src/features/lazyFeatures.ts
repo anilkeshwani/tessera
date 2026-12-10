@@ -1,6 +1,7 @@
 import type { App, Feature } from '@/core/app';
 import { isMarkdown } from '@/core/path';
 import { canOpenFolder } from './customize/shared';
+import { DIAGRAM_COMMANDS } from './diagrams/commandTable';
 import { lazyFeature, type CommandSpec } from './lazyFeature';
 import { isHttpUrl } from './workflow/webviewer/url';
 import '@/styles/panes.css';
@@ -296,6 +297,19 @@ export const canvasLazyFeature = lazyFeature(
       { id: 'canvas:zoom-out', icon: 'zoom-out', available: never },
     ],
     views: [{ type: 'canvas', extensions: ['canvas'], icon: 'layout-dashboard' }],
+  },
+);
+
+export const diagramsLazyFeature = lazyFeature(
+  { id: 'diagrams', name: 'Diagrams', defaultOn: true },
+  () => import('./diagrams').then((m) => m.diagramsFeature),
+  {
+    commands: [
+      { id: 'diagrams:new', icon: 'workflow' },
+      // A diagram tab loads the feature, so before it loads no diagram is active.
+      ...DIAGRAM_COMMANDS.map((c) => ({ ...c, available: never })),
+    ],
+    views: [{ type: 'diagram', extensions: ['drawio', 'dio', 'drawio.xml', 'drawio.svg', 'drawio.png'], icon: 'workflow' }, { type: 'diagram-compare', icon: 'git-compare', title: () => 'Compare diagrams' }],
   },
 );
 

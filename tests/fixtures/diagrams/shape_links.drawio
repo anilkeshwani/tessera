@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="fixture">
+  <diagram id="inline" name="Overview">
+    <mxGraphModel grid="1"><root>
+      <mxCell id="0"/>
+      <mxCell id="1" parent="0"/>
+      <mxCell id="hidden" parent="0" visible="0"/>
+      <mxCell id="group" parent="1" vertex="1" collapsed="1"/>
+      <object id='first' label='&lt;b&gt;Same label&lt;/b&gt;' tooltip='[[Research &amp; Design]]' link='[[Research &amp; Design#Summary|Read &amp; review]]'>
+        <mxCell parent="group" vertex="1" style="html=1;"><mxGeometry width="100" height="40" as="geometry"/></mxCell>
+        <extra value="[[Research &amp; Design]]"/>
+      </object>
+      <object id="bare" label="Hidden layer" link="../Notes/Research &amp; Design.md"><mxCell parent="hidden" vertex="1"/></object>
+      <mxCell id="edge" parent="1" edge="1"/>
+      <object id="edge-label" label="Caption" link="[[Research &amp; Design]]"><mxCell parent="edge" vertex="1"/></object>
+      <mxCell id="label-only" parent="1" vertex="1" value="[[Label only]]"/>
+      <object id="web" link="https://example.test/A"><mxCell parent="1" vertex="1"/></object>
+      <object id="page" link="data:page/id,detail"><mxCell parent="1" vertex="1"/></object>
+      <object id="missing" link="[[Missing]]"><mxCell parent="1" vertex="1"/></object>
+    </root></mxGraphModel>
+  </diagram>
+  <diagram id="detail" name="Details &amp; review">
+    dZDNbsIwEISfZu5mrRBxzA/mxKU8gZOswGDHkeNCHr8ySdtQFWkPuzOatb+FrNx0CHq4HH3HFnIPWQXv49y5qWJrQcJ0kDWIBIhA6o27ebpi0IH7+E/AN1du4yowcuv7bk5Z3aQPJPmkHf8os2n62+whK5GVHzyyDu0F6YGtdgNkCRI1j+bcI69qjtpY7kDibviBrE71XNV+jtG7ZZkS2CkUOYpdGl+x1hwL2p1D5GktLWggtdB9j79XBKk/R/4C
+  </diagram>
+  <diagram id="untouched" name="Unrelated">
+    <mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>
+  </diagram>
+</mxfile>

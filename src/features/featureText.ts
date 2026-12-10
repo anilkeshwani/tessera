@@ -4,6 +4,8 @@
  * fetches it right after first paint, and the palette, the shortcut editor and the settings window
  * wait for it. `tests/unit/lazy_features_manifest.test.ts` keeps it equal to the real features.
  */
+import { DIAGRAM_COMMANDS } from './diagrams/commandTable';
+
 export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   home: 'Open recent notes and bookmarks.',
   pdf: 'Reads, searches and annotates PDF files.',
@@ -20,6 +22,7 @@ export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   'footnotes-view': 'Lists the footnotes of the current note and jumps to their references.',
   bases: 'Table, board, gallery and list views over the properties of your notes, saved as .base files or base code blocks.',
   canvas: 'Lay out notes, media and links on an infinite board saved as JSON Canvas.',
+  diagrams: 'Draw diagrams in .drawio files.',
   sync: 'Syncs the vault between devices through a private git repository you own (GitHub, GitLab, Gitea or any HTTPS git server).',
   'daily-notes': 'Daily, weekly, monthly, quarterly and yearly notes, with a calendar.',
   templates: 'Inserts snippets of note text from a template folder, with date, time and title variables.',
@@ -82,6 +85,7 @@ export const COMMAND_NAMES: Record<string, string> = {
   'graph:preset-next': 'Graph: next preset',
   'graph:preset-previous': 'Graph: previous preset',
   'canvas:new': 'Create new canvas',
+  'diagrams:new': 'Create new diagram',
   'canvas:convert-to-file': 'Convert card to file',
   'canvas:zoom-to-fit': 'Zoom canvas to fit',
   'canvas:undo': 'Undo canvas change',
@@ -138,6 +142,27 @@ export const COMMAND_NAMES: Record<string, string> = {
   'properties:open-vault': 'Properties view: show all properties',
   'footnotes:open': 'Footnotes view: show footnotes',
 };
+
+// The diagram editor's commands read "Diagram: " and the id in words unless named here.
+const DIAGRAM_NAMES: Record<string, string> = {
+  'import-foreign': 'Import Visio, Gliffy or Lucidchart file…',
+  'insert-mermaid': 'Insert from Mermaid…',
+  'arrange-layout': 'Arrange layout…',
+  'route-around': 'Route around shapes',
+  'tidy-connectors': 'Tidy connectors',
+  'tidy-up': 'Tidy up…',
+  'save-copy': 'Diagram: save a copy as…',
+  'new-from-template': 'Create diagram from template…',
+  'page-setup': 'Diagram: page setup…',
+  print: 'Diagram: print or save as PDF…',
+  'export-again': 'Diagram: export again with the last settings',
+  'insert-template': 'Diagram: insert template…',
+  'editor-settings': 'Diagram: editor settings…',
+  'toggle-text-panel': 'Diagram: toggle Mermaid text panel',
+  'focus-style-panel': 'Diagram: focus the style panel',
+  'shape-search': 'Diagram: search shapes',
+};
+for (const { id } of DIAGRAM_COMMANDS) COMMAND_NAMES[id] = DIAGRAM_NAMES[id.slice(9)] ?? 'Diagram: ' + id.slice(9).replace(/-/g, ' ');
 
 /** Settings tab titles of the lazy features, by tab id. */
 export const TAB_TITLES: Record<string, string> = {

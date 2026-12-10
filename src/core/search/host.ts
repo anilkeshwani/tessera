@@ -1,3 +1,5 @@
+import { isDiagramPath } from '../metadata/sourceFormat';
+import { diagramSearchText } from './diagramText';
 import { SearchCore, type CoreQueryOptions, type DocInput, type IndexSnapshot } from './core';
 import { openSnapshotStore, type SnapshotStore } from './persist';
 import type { StructureInput } from './structure';
@@ -147,7 +149,8 @@ export function createSearchHost(
   return (msg) => {
     switch (msg.type) {
       case 'set':
-        core.set(msg.items);
+        // Diagram XML becomes its labels here, in the worker: a large diagram takes tens of milliseconds.
+        core.set(msg.items.map((it) => (it.text && isDiagramPath(it.path) ? { ...it, text: diagramSearchText(it.text) } : it)));
         maybeSave();
         break;
       case 'delete':
