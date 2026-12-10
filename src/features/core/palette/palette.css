@@ -229,7 +229,8 @@
   justify-content: flex-end;
 }
 
-.palette:not([data-os="mac"]) .sg-row-aside {
+/* Phones keep the narrow column: the row has no width to spare and hardware keyboards are rare. */
+body:not(.is-mobile) .palette:not([data-os="mac"]) .sg-row-aside {
   min-width: var(--palette-aside-width-words);
 }
 
