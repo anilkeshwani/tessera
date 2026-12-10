@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron';
@@ -619,8 +619,13 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
       if (!m || !pack(m[1])?.renderer || (method !== 'GET' && method !== 'HEAD')) return new Response('not found', { status: 404 });
       try {
         const file = await downloads.locate(m[1], m[2]);
+        // The stream reads the handle that was checked, so a link swapped in after the check is not followed.
+        const handle = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+        const stat = await handle.stat().catch(() => null);
+        if (!stat?.isFile() || stat.size !== file.bytes || method === 'HEAD') await handle.close();
+        if (!stat?.isFile() || stat.size !== file.bytes) return new Response('not found', { status: 404 });
         const headers = { 'Content-Type': 'application/octet-stream', 'Content-Length': String(file.bytes), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-        return new Response(method === 'HEAD' ? null : (Readable.toWeb(createReadStream(file.path)) as ReadableStream), { status: 200, headers });
+        return new Response(method === 'HEAD' ? null : (Readable.toWeb(handle.createReadStream()) as ReadableStream), { status: 200, headers });
       } catch {
         return new Response('not found', { status: 404 });
       }

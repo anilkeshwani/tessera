@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -159,5 +159,14 @@ describe('a renderer engine in the main process', () => {
     await call('download', 'phonon');
     await writeFile(path.join(modelDir, 'phonon-x', 'model.q8.gguf'), 'shorter');
     expect((await ipc.modelFile(`${MODEL_ROUTE}phonon/phonon-x/model.q8.gguf`)).status).toBe(404);
+  });
+
+  it('does not follow a link put in a verified file\'s place', async () => {
+    const { ipc, call, modelDir } = setup();
+    await call('download', 'phonon');
+    const voice = path.join(modelDir, 'phonon-x', 'voices', 'abc.safetensors');
+    await rename(voice, path.join(root, 'moved.bin'));
+    await symlink(path.join(root, 'moved.bin'), voice);
+    expect((await ipc.modelFile(`${MODEL_ROUTE}phonon/phonon-x/voices/abc.safetensors`)).status).toBe(404);
   });
 });
