@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { test, expect } from '@playwright/test';
 import { bundleGraphFixture, ORIGIN, routeGraphFixture, type FixtureBundle } from '../../src/features/graph/fixture/bundle';
 
@@ -37,8 +38,8 @@ test('trackpad zoom at 10000 nodes', async ({ page }) => {
   });
   console.log('graph trackpad 10000', JSON.stringify(result));
   expect(result.reusedPins).toBe(true);
-  expect(result.handlerP95Ms).toBeLessThan(4);
-  expect(result.meanRenderMs).toBeLessThan(12);
+  expect(result.handlerP95Ms).toBeLessThan(budgetMs(4));
+  expect(result.meanRenderMs).toBeLessThan(budgetMs(12));
 });
 
 for (const includeLayout of [false, true]) for (const n of [10_000, 25_000]) {
@@ -116,6 +117,6 @@ for (const includeLayout of [false, true]) for (const n of [10_000, 25_000]) {
     expect(result.origin).toBe('partial');
     expect(result.displayKeptModel).toBe(true);
     expect(result.frames).toBeGreaterThan(8);
-    expect(result.maxApplyMs).toBeLessThan(16.7);
+    expect(result.maxApplyMs).toBeLessThan(budgetMs(16.7));
   });
 }

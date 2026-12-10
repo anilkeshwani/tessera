@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { writeFileSync } from 'node:fs';
 import { boot, expect, test } from './panes_harness';
 import { HAS_HOOKS, NO_HOOKS } from './encryption_hooks';
@@ -150,6 +151,6 @@ test('encryption performance', async ({ app: page, isMobile }) => {
 
   expect(result.plainLeftAfterResume).toBe(0);
   expect((result.lockFolder1000 as { skippedOnCancel: number }).skippedOnCancel).toBeGreaterThan(0);
-  expect((result.lockFolder1000 as { longestTaskMs: number }).longestTaskMs).toBeLessThan(200);
+  expect((result.lockFolder1000 as { longestTaskMs: number }).longestTaskMs).toBeLessThan(budgetMs(200));
   expect(encrypted.p95).toBeLessThan(plain.p95 + 16);
 });

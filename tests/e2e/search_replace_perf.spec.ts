@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import type { Page } from '@playwright/test';
 import { boot, expect, reveal, test } from './panes_harness';
 
@@ -81,7 +82,7 @@ test.describe('replace at scale', () => {
     const gap = await stop();
     console.log(`REPLACE_PERF preview ${previewMs} ms, replace ${replaceMs} ms, longest main-thread stall ${Math.round(gap)} ms`);
     expect(await page.evaluate(() => window.__tessera!.vault.read('Scale/00/Survey 1.md'))).toContain('an seal crossed the pool 2.');
-    expect(gap).toBeLessThan(250);
+    expect(gap).toBeLessThan(budgetMs(250));
   });
 
   test('lists 50,000 matches in 10,000 notes, stays responsive and cancels between notes', async ({ app: page }) => {
@@ -125,7 +126,7 @@ test.describe('replace at scale', () => {
     await expect(page.getByTestId('replace-summary')).toHaveCount(0);
     const gap = await stop();
     console.log(`REPLACE_SCALE list ${listMs} ms, two keystrokes ${typeMs} ms, longest stall ${Math.round(gap)} ms`);
-    expect(gap).toBeLessThan(250);
+    expect(gap).toBeLessThan(budgetMs(250));
 
     await page.getByTestId('replace-input').fill('seal-x');
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
