@@ -228,6 +228,12 @@ export function ContextMenu(props: { items: MenuItem[]; x: number; y: number; tr
 export function SheetMenu(props: { items: MenuItem[]; onClose: () => void; title?: string }) {
   const [stack, setStack] = createSignal<{ items: MenuItem[]; title?: string }[]>([{ items: props.items, title: props.title }]);
   const top = () => stack()[stack().length - 1];
+  // Like ContextMenu, return keyboard and screen reader users to the control that opened the menu.
+  const prevFocus = document.activeElement as HTMLElement | null;
+  onCleanup(() => {
+    const active = document.activeElement;
+    if (prevFocus?.isConnected && (!active || active === document.body || active.closest('.sheet-layer'))) prevFocus.focus({ preventScroll: true });
+  });
   return (
     <Sheet onClose={props.onClose} title={top().title}>
       <Show when={stack().length > 1}>
