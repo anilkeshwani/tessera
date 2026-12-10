@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
@@ -148,7 +149,7 @@ describe('replace review fixes', () => {
     const t0 = Date.now();
     sc.cancel();
     expect(await p).toEqual(['cancelled', 'cancelled']);
-    expect(Date.now() - t0).toBeLessThan(50);
+    expect(Date.now() - t0).toBeLessThan(budgetMs(50));
     expect(f.made[0].terminated).toBe(true);
   });
 

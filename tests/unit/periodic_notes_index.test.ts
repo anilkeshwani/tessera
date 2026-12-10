@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import type { Settings } from '@/core/settings';
@@ -201,7 +202,7 @@ describe('finding existing notes', () => {
     const idx = new PeriodicIndex(app);
     expect([...idx.starts('day')]).toHaveLength(400);
     // Generous for slow CI; on a laptop it takes about 20 ms.
-    expect(idx.buildMs).toBeLessThan(400);
+    expect(idx.buildMs).toBeLessThan(budgetMs(400));
   });
 });
 

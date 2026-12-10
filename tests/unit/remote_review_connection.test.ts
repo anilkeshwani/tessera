@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -199,7 +200,7 @@ describe('round trip and stream listeners', () => {
     await c.open();
     const ms = await c.ping();
     expect(ms).toBeGreaterThanOrEqual(0);
-    expect(ms).toBeLessThan(2000);
+    expect(ms).toBeLessThan(budgetMs(2000));
   });
 
   it('does not fire onReconnected for the first open', async () => {

@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import {
   FRESH_MS,
@@ -232,7 +233,7 @@ describe('check: performance', () => {
     check(entries, record, NOW);
     const start = performance.now();
     check(entries, record, NOW);
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(performance.now() - start).toBeLessThan(budgetMs(50));
   });
 });
 

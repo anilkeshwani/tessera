@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { describe, expect, it } from 'vitest';
 import { mosaicLattice, type MosaicNode } from '@/features/skin/panes/mosaicLattice';
 
@@ -250,7 +251,7 @@ describe('mosaicLattice', () => {
     const result = mosaicLattice(nodes);
     const elapsed = performance.now() - start;
     console.info(`Mosaic lattice: 25,000 nodes in ${elapsed.toFixed(1)} ms`);
-    expect(elapsed).toBeLessThan(1000);
+    expect(elapsed).toBeLessThan(budgetMs(1000));
     expect(result.x).toHaveLength(nodes.length);
     checkCells(nodes, result);
   });

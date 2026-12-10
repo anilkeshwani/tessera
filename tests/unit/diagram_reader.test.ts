@@ -1,3 +1,4 @@
+import { budgetMs } from '../timingBudget';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { constants, deflateRawSync } from 'node:zlib';
@@ -227,7 +228,7 @@ describe('draw.io reader', () => {
     const elapsed = performance.now() - start;
     console.log(`Parsed ${xml.length.toLocaleString('en-US')} characters and 20,002 cells in ${elapsed.toFixed(1)} ms`);
     expect(doc.pages[0].cells).toHaveLength(count * 2 + 2);
-    expect(elapsed).toBeLessThan(2_000);
+    expect(elapsed).toBeLessThan(budgetMs(2_000));
   });
 });
 
