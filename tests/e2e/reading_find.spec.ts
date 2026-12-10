@@ -136,22 +136,33 @@ test('find in reading view reaches matches in sections that are not rendered yet
   await page.waitForTimeout(300);
   await page.keyboard.press('ControlOrMeta+f');
   await expect(input).toBeFocused();
-  // Sections near the match render after the jump and shift the view, later on a slow machine,
-  // so compare positions once the scroller has come to rest.
-  const settledTop = async () => {
+  // Reading view keeps rendering the sections it skipped, and scroll anchoring moves scrollTop while
+  // the content stays put (thousands of pixels on a slow machine). So follow the current match on
+  // screen, once its text shows the query and its place holds still.
+  const matchTop = async (word: RegExp) => {
     let last = NaN;
     await expect.poll(async () => {
-      const [prev, now] = [last, await scroller.evaluate((el) => el.scrollTop)];
+      const m = await page.evaluate((sel) => {
+        const h = CSS.highlights.get('reading-find-current');
+        const r = h ? ([...h] as Range[])[0] : undefined;
+        const sc = document.querySelector(`${sel} .md-reading-scroll`)!.getBoundingClientRect();
+        return r ? { text: r.toString(), top: r.getBoundingClientRect().top - sc.top } : null;
+      }, reading);
+      const [prev, now] = [last, m && word.test(m.text) ? m.top : NaN];
       last = now;
-      return now === prev;
-    }, { intervals: [150] }).toBe(true);
+      return Math.abs(now - prev) < 1;
+    }, { intervals: [100] }).toBe(true);
     return last;
   };
   await input.pressSequentially('ced');
   await expect(count).toHaveText(/ of /);
-  const before = await settledTop();
+  const before = await matchTop(/^ced$/i);
+  // Every "ced" in the note is in "cedar", so the same occurrence keeps the same number.
+  const label = (await count.textContent())!;
   await input.pressSequentially('ar');
-  expect(Math.abs((await settledTop()) - before)).toBeLessThan(100);
+  const after = await matchTop(/^cedar$/i);
+  await expect(count).toHaveText(label);
+  expect(Math.abs(after - before), `current match moved from ${before.toFixed(0)} to ${after.toFixed(0)} px below the top`).toBeLessThan(100);
   await input.press('Escape');
 
   // Selected text fills the query box.
