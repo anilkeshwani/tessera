@@ -617,6 +617,8 @@ export const FACTS = {
   tagNotes: { '#roast': 24, '#roast/light': 8, '#origin/ethiopia': 0, '#origin': 0 },
   /** Notes with a link to "Origin guide" in any form. */
   originGuideBacklinkNotes: 0,
+  /** Diagrams with a shape that links to "Origin guide"; the backlinks pane lists them too. */
+  originGuideBacklinkDiagrams: 0,
 };
 
 (function fillFacts() {
@@ -634,6 +636,7 @@ export const FACTS = {
   const text = (f) => f.bytes.toString('utf8');
   const md = visible.filter((f) => f.path.endsWith('.md'));
   FACTS.originGuideBacklinkNotes = md.filter((f) => f.path !== 'Reference/Origin guide.md' && /\[\[(Reference\/)?Origin guide[|#\]]/.test(text(f))).length;
+  FACTS.originGuideBacklinkDiagrams = visible.filter((f) => f.path.endsWith('.drawio') && /Origin guide/.test(text(f))).length;
   FACTS.tagNotes['#origin/ethiopia'] = md.filter((f) => /^tags:.*origin\/ethiopia/m.test(text(f))).length;
   FACTS.tagNotes['#origin'] = md.filter((f) => /^tags:.*origin\//m.test(text(f))).length;
   FACTS.tagNotes['#roast/light'] = md.filter((f) => /^tags:.*roast\/light/m.test(text(f))).length;
