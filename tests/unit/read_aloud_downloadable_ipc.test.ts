@@ -159,7 +159,8 @@ describe('downloadable engines in the main process', () => {
       userData,
       voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab, testRuntime },
       log: (line) => logs.push(line),
-      downloadable: { engines: engines(), allowHttpLoopback: true, arch: opts.arch ?? 'arm64' },
+      // No runtime packs here: these engines run with the lab folder's Python.
+      downloadable: { engines: engines(), allowHttpLoopback: true, arch: opts.arch ?? 'arm64', runtimes: { parts: {}, engines: {} } },
     });
     ipcs.push(ipc);
     const call = async (name: string, ...args: unknown[]) => invoke.get(`read-aloud:${name}`)!({ sender } as IpcMainInvokeEvent, ...args);
@@ -190,7 +191,7 @@ describe('downloadable engines in the main process', () => {
   it('reports a chosen lab as able to run the engine, with sources and size, before anything is downloaded', async () => {
     const { call, status } = await chosen();
     expect(await status()).toEqual([{
-      engineId: ID, supported: true, runtime: true, reason: undefined, partialBytes: 0, downloading: false, complete: false, totalBytes, presentBytes: 0,
+      engineId: ID, supported: true, runtime: true, reason: undefined, partialBytes: 0, downloading: false, complete: false, totalBytes, modelBytes: totalBytes, presentBytes: 0,
       sources: [{ name: 'test/repo', url: `https://huggingface.co/test/repo/tree/${REVISION}`, files: 2, bytes: totalBytes }],
     }]);
     expect(await offers(call)).toEqual([]);

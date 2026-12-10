@@ -1,15 +1,18 @@
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron';
 import { catalogEntry, ENGINE_CATALOG } from '../../src/features/readAloud/engines/catalog';
 import type { EngineBudget, EngineInfo, SynthEvent } from '../../src/features/readAloud/engines/types';
-import { ModelDownloads } from './downloads';
+import { ModelDownloads, type DownloadProgress } from './downloads';
 import { DOWNLOADABLE_ENGINES, engineFiles, folderUrl, type DownloadableEngine } from './engineFiles';
 import { HelperHost } from './helperHost';
 import type { ReadAloudHost, SynthHandle } from './host';
 import { measureEngine, machineName, startBackgroundLoad, type EngineMeasurement } from './measure';
+import { ENGINE_RUNTIMES, RUNTIME_PARTS } from './runtimeCatalog';
+import { createPackHost, RuntimePacks, type EngineRuntime, type RuntimePart } from './runtimePacks';
 import { createLabHost, createVoiceLabHost, gpuLoadCommand, inspectVoiceLabs, labRuntime, VOICE_LAB_CHECKER_ID, VOICE_LAB_ENGINES, VoiceLabStore, type LabEngineSpec, type VoiceLabsStatus } from './voiceLab';
 
 /**
@@ -43,7 +46,14 @@ export interface ReadAloudIpcDeps {
     testRuntime?: string;
   };
   /** Tests only: other downloadable engines, HTTP from loopback and another processor type. */
-  downloadable?: { engines?: Record<string, DownloadableEngine>; allowHttpLoopback?: boolean; arch?: string };
+  downloadable?: {
+    engines?: Record<string, DownloadableEngine>;
+    allowHttpLoopback?: boolean;
+    arch?: string;
+    /** Other runtime packs, and another macOS version (its major number). */
+    runtimes?: { parts: Record<string, RuntimePart>; engines: Record<string, EngineRuntime> };
+    macOS?: number;
+  };
 }
 
 /** Where a downloadable engine stands on this Mac, for the settings list. */
@@ -51,7 +61,7 @@ export interface DownloadableStatus {
   engineId: string;
   /** False when this Mac cannot run the engine. */
   supported: boolean;
-  /** Whether something on this Mac can run the files: the app window for a renderer engine, else a voice lab folder. */
+  /** Whether something on this Mac can run the files: the app window for a renderer engine, a runtime pack it can download, or a voice lab folder. */
   runtime: boolean;
   /** Why the engine cannot be downloaded or run here, in plain words. */
   reason?: string;
@@ -64,11 +74,27 @@ export interface DownloadableStatus {
   downloading: boolean;
   /** Where the files come from: one line per repository and revision. */
   sources: { name: string; url: string; files: number; bytes: number }[];
+  /** Bytes of the model files alone; `totalBytes` adds the runtime parts still to fetch. */
+  modelBytes: number;
+  /**
+   * The engine's runtime pack, when it has one: every part with its source, size and license,
+   * whether it is already installed, and whether another engine uses it too.
+   */
+  runtimeParts?: { name: string; version: string; license: string; url: string; bytes: number; unpackedBytes: number; installed: boolean; shared: boolean }[];
+  /** License and use notes the download dialog shows in full. */
+  notices?: string[];
 }
 
 const DAMAGED = 'The model folder cannot be read. Remove it and download again.';
 const NOT_FOR_THIS_MAC = 'Not for this Mac: it needs Apple silicon.';
 const NO_RUNTIME = 'No chosen voice lab folder can run this engine.';
+const notForThisMacOS = (major: number) => `Not for this Mac: it needs macOS ${major} or later.`;
+
+/** The macOS major version from the Darwin kernel version: Darwin 23 is macOS 14, Darwin 25 is macOS 26. */
+export function macOSMajor(release = os.release()): number {
+  const darwin = Number(release.split('.')[0]);
+  return darwin >= 25 ? darwin + 1 : darwin - 9;
+}
 
 /** Shown in the player when a helper dies; the next request starts it again. */
 /** Path prefix under the app's origin where an installed renderer engine fetches its model files. */
@@ -139,6 +165,18 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
     files: (id) => { const p = pack(id); return p ? engineFiles(p) : catalogEntry(id)?.files; },
     allowHttpLoopback: deps.downloadable?.allowHttpLoopback,
   });
+  const runtimeCatalog = deps.downloadable?.runtimes ?? { parts: RUNTIME_PARTS, engines: ENGINE_RUNTIMES };
+  const runtimes = new RuntimePacks({
+    root: path.join(deps.userData, 'read-aloud', 'runtime'),
+    ...runtimeCatalog,
+    allowHttpLoopback: deps.downloadable?.allowHttpLoopback,
+  });
+  const macOS = deps.downloadable?.macOS ?? macOSMajor();
+  /** The runtime pack of a downloadable engine, on the desktop app only. */
+  const runtimeOf = (id: string): EngineRuntime | undefined => (deps.voiceLab && pack(id) ? runtimes.engine(id) : undefined);
+  /** How many engines' packs hold each runtime part. */
+  const partUsers = new Map<string, number>();
+  for (const id of Object.keys(runtimeCatalog.engines)) for (const part of runtimes.partIds(id)) partUsers.set(part, (partUsers.get(part) ?? 0) + 1);
   const labStore = new VoiceLabStore(path.join(deps.userData, 'read-aloud', 'voice-lab.json'));
   const measuredFile = path.join(deps.userData, 'read-aloud', 'measured.json');
   type Labs = { status: VoiceLabsStatus; specs: Map<string, LabEngineSpec> };
@@ -167,19 +205,26 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
   const isLab = (id: string) => !!VOICE_LAB_ENGINES[id] || labIds.has(id);
   const downloadableStatus = async (id: string, l: Labs): Promise<DownloadableStatus> => {
     const p = pack(id)!;
-    const supported = p.arch.includes(arch);
-    const runtime = supported && (!!p.renderer || !!(await labRuntime(l.specs, p.runsWith)));
+    const rt = runtimeOf(id);
+    const archOk = p.arch.includes(arch) && (!rt || rt.arch.includes(arch));
+    const supported = archOk && (!rt || macOS >= rt.minMacOS);
+    // A renderer engine runs in the app window and an engine with a runtime pack from it; any other needs a voice lab folder's Python.
+    const runtime = supported && (!!p.renderer || !!rt || !!(await labRuntime(l.specs, p.runsWith)));
     // A folder that cannot be read (a link, a file in its place) must not hide the other engines.
     const files = await downloads.status(id).catch(() => null);
-    const totalBytes = p.folders.reduce((n, f) => n + f.files.reduce((m, x) => m + x[1], 0), 0);
+    const rs = rt && supported ? await runtimes.status(id).catch(() => null) : undefined;
+    const modelBytes = p.folders.reduce((n, f) => n + f.files.reduce((m, x) => m + x[1], 0), 0);
     return {
       engineId: id, supported, runtime,
-      reason: !supported ? NOT_FOR_THIS_MAC : !files ? DAMAGED : !runtime ? NO_RUNTIME : undefined,
-      complete: !!files?.complete, totalBytes, presentBytes: files?.presentBytes ?? 0,
+      reason: !archOk ? NOT_FOR_THIS_MAC : !supported ? notForThisMacOS(rt!.minMacOS) : !files || rs === null ? DAMAGED : !runtime ? NO_RUNTIME : undefined,
+      complete: !!files?.complete && (!rt || !!rs?.complete),
+      totalBytes: modelBytes + (rs?.missingBytes ?? 0), modelBytes, presentBytes: files?.presentBytes ?? 0,
       // An unreadable folder counts as leftovers, so settings still offer Remove.
-      partialBytes: files ? files.files.reduce((n, f) => n + f.partialBytes, 0) : 1,
+      partialBytes: (files ? files.files.reduce((n, f) => n + f.partialBytes, 0) : 1) + (rs === null ? 1 : rs?.pendingBytes ?? 0),
       downloading: aborts.has(id),
       sources: p.folders.map((f) => ({ name: f.repo, url: folderUrl(f), files: f.files.length, bytes: f.files.reduce((n, x) => n + x[1], 0) })),
+      runtimeParts: rs?.parts.map(({ id: part, ...rest }) => ({ ...rest, shared: (partUsers.get(part) ?? 0) > 1 })),
+      notices: rt?.notices,
     };
   };
   const knownId = (v: unknown) => engineId(v, labIds);
@@ -227,6 +272,28 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
     }
     const p = pack(eid);
     if (p?.renderer) throw new Error('This engine runs in the app window');
+    const rt = runtimeOf(eid);
+    if (deps.voiceLab && p && rt) {
+      if (!p.arch.includes(arch) || !rt.arch.includes(arch)) throw new Error(NOT_FOR_THIS_MAC);
+      if (macOS < rt.minMacOS) throw new Error(notForThisMacOS(rt.minMacOS));
+      if (!(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
+      const dir = downloads.dir(eid);
+      const modelDirs = p.folders.map((f) => path.join(dir, f.dir));
+      // The helper may read these folders, so each must really lie inside the engine's own folder.
+      const inside = (await realpath(dir)) + path.sep;
+      for (const d of modelDirs) if (!(await realpath(d)).startsWith(inside)) throw new Error('Invalid model directory');
+      return createPackHost(rt, await runtimes.paths(eid), {
+        helperDir: deps.voiceLab.helperDir,
+        vaults: deps.voiceLab.vaults?.(),
+        testRuntime: deps.voiceLab.testRuntime,
+        log: deps.log,
+        engineId: eid,
+        modelDirs,
+        info: (h) => {
+          if (typeof h.netAttempts === 'number' && h.netAttempts > 0) deps.log?.(`${eid} network attempts ${h.netAttempts}`);
+        },
+      });
+    }
     if (deps.voiceLab && p) {
       if (!p.arch.includes(arch)) throw new Error(NOT_FOR_THIS_MAC);
       if (!(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
@@ -299,12 +366,14 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
 
   /**
    * The downloadable engines and where each stands. Empty when nothing here could run any of them:
-   * no engine for the app window, no lab folder chosen and no files left to remove.
+   * no engine for the app window, no engine with a runtime pack, no lab folder chosen and no files
+   * left to remove.
    */
   deps.handle('read-aloud:downloadable', async (): Promise<DownloadableStatus[]> => {
     const l = await labs(true);
-    const all = await Promise.all(Object.keys(packs).filter((id) => !!pack(id)).map((id) => downloadableStatus(id, l)));
-    return l.status.folders.length || all.some((s) => s.runtime || s.presentBytes + s.partialBytes > 0) ? all : [];
+    const ids = Object.keys(packs).filter((id) => !!pack(id));
+    const all = await Promise.all(ids.map((id) => downloadableStatus(id, l)));
+    return l.status.folders.length || ids.some((id) => !!runtimeOf(id)) || all.some((s) => s.runtime || s.presentBytes + s.partialBytes > 0) ? all : [];
   });
 
   deps.handle('read-aloud:voice-lab', () => labStatus(true));
@@ -404,12 +473,31 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
       ctrl = aborts.get(eid) ?? new AbortController();
       aborts.set(eid, ctrl);
     }
+    const send = (p: DownloadProgress) => !e.sender.isDestroyed() && e.sender.send('tessera:read-aloud-progress', p);
     try {
-      await downloads.download(eid, (p) => !e.sender.isDestroyed() && e.sender.send('tessera:read-aloud-progress', p), ctrl.signal);
+      if (!runtimeOf(eid)) {
+        await downloads.download(eid, send, ctrl.signal);
+        return;
+      }
+      // One progress figure for both halves: the model files, then the runtime parts still missing.
+      const modelBytes = (await downloads.status(eid)).totalBytes;
+      const runtimeBytes = (await runtimes.status(eid)).missingBytes;
+      const overallTotal = modelBytes + runtimeBytes;
+      await downloads.download(eid, (p) => send({ ...p, overallTotal }), ctrl.signal);
+      await runtimes.install(eid, (received, total, file) => send({
+        engineId: eid, file, received, total, overallReceived: modelBytes + Math.min(received, runtimeBytes), overallTotal,
+      }), ctrl.signal);
+      await sweepRuntimes();
     } finally {
       if (aborts.get(eid) === ctrl) aborts.delete(eid);
     }
   });
+
+  /** Deletes runtime parts no installed or downloading engine needs: after a removal or a pack update. */
+  const sweepRuntimes = async () => {
+    if (!deps.voiceLab) return;
+    await runtimes.sweep([...new Set([...(await downloads.installed()), ...aborts.keys()])]);
+  };
 
   deps.handle('read-aloud:model-file', async (_e, id: unknown, name: unknown) => {
     const buf = await downloads.read(engineId(id), text(name, 'file name', 200));
@@ -425,6 +513,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
     aborts.get(eid)?.abort();
     if (current?.id === eid) await stopAll();
     await downloads.remove(eid);
+    if (runtimeOf(eid)) await sweepRuntimes();
   });
 
   /** Windows whose closing releases the engine; one listener per window, however often engines switch. */
