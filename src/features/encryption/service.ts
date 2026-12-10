@@ -362,6 +362,19 @@ export class EncryptionService {
     return `Tessera does not unlock or create encrypted items ${k === 'remote' ? 'in a vault on a remote host' : 'in the mobile app'} yet. They stay locked here. Open this vault in the desktop app from a local folder to work with them.`;
   }
 
+  /**
+   * The folder for an attachment added to the note `source`: `folder` unless the note is encrypted.
+   * An attachment of a note in a locked folder stays in that lock, where the guard encrypts it; a
+   * note with its own lock has no such place, so the attachment is refused.
+   */
+  attachmentFolder(source: string, folder: string): string {
+    const lock = isEncrypted(source) ? this.lockOf(source) : undefined;
+    if (!lock) return folder;
+    if (lock.kind === 'note') throw new EncryptionError('unsupported', 'A note with its own lock encrypts only its text. Move it into a locked folder to add attachments, so they are encrypted too.');
+    if (!this.isUnlocked(lock.id)) throw noPlain(lock);
+    return !this.hidden(lock) && this.folderLockAbove(joinPath(canonicalPath(this.vault, folder), 'x'))?.id === lock.id ? folder : this.hidden(lock) ? lock.root : dirname(source);
+  }
+
   private supported(): void {
     const why = this.unsupported();
     if (why) throw new EncryptionError('unsupported', why);

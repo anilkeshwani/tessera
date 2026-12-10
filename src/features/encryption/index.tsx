@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, createRoot, createSignal, For
 import type { App, Feature } from '@/core/app';
 import { encryptedReader, setEncryptedReader } from '@/core/encryptedReader';
 import { AutoEncrypter } from './autoEncrypt';
-import { setEncryptedCreator } from '@/core/encryptedCreate';
+import { setEncryptedAttachmentFolder, setEncryptedCreator } from '@/core/encryptedCreate';
 import { setFileDecorator } from '@/core/fileDecor';
 import { purgePlaintext } from '@/core/plaintextPurge';
 import { basename, isInside, isMarkdown, joinPath } from '@/core/path';
@@ -67,24 +67,41 @@ class Controller {
 
   /** Saves open editors of a lock and finishes pending encryptions, then drops its key. */
   async lock(id: string): Promise<void> {
-    await this.flushLock(id);
+    if (!(await this.flushLock(id))) return;
     await this.auto?.flush(id);
     await this.svc.lock(id);
   }
 
   async lockAll(): Promise<void> {
     if (!this.svc.anyUnlocked()) return;
-    for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.flushLock(id);
-    await this.auto?.flush();
-    await this.svc.lockAll();
+    for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.lock(id);
+    // Keys of locks no longer in the list go too, unless a note could not be saved.
+    if (!this.svc.anyUnlocked()) await this.svc.lockAll();
   }
 
-  private async flushLock(id: string): Promise<void> {
+  /** False when an open note of the lock could not be saved: locking now would drop the edits. */
+  private async flushLock(id: string): Promise<boolean> {
     const docs = openDocs(this.app);
     for (const leaf of this.app.workspace.leaves()) {
       const f = leaf.viewState().file;
-      if (f && this.svc.lockOf(f)?.id === id) await docs?.get(f)?.flush().catch((err) => console.warn('saving before lock failed', err));
+      if (!f || this.svc.lockOf(f)?.id !== id) continue;
+      try {
+        await docs?.get(f)?.flush();
+      } catch (err) {
+        console.warn('saving before lock failed', err);
+        this.app.ui.notice(`“${displayName(f)}” could not be saved, so it stays unlocked. Fix the problem or copy your text, then lock again.`, { kind: 'error', timeout: 0 });
+        return false;
+      }
     }
+    return true;
+  }
+
+  /** Encrypts one plain file found inside a folder lock. */
+  async encryptFlagged(lock: LockInfo, path: string): Promise<void> {
+    if (!(await this.ensureUnlocked(lock))) return;
+    const r = await this.svc.encryptFile(lock, path).catch((err): FileResult => ({ path, state: 'failed', error: (err as Error).message }));
+    if (r.state === 'failed') this.app.ui.notice(`“${basename(path)}” is not encrypted: ${r.error ?? 'unknown error'}`, { kind: 'error', timeout: 0 });
+    this.svc.changed();
   }
 
   /** Asks for the password when the lock is locked. Resolves true once unlocked. */
@@ -540,6 +557,10 @@ function fileMenu(ctl: Controller, paths: string[]): MenuItem[] {
       items.push({ label: 'Change password…', icon: 'lock', onClick: () => void ctl.changePassword(lock) });
       items.push({ label: 'Remove encryption…', icon: 'lock-open', onClick: () => void ctl.removeLock(lock) });
     }
+  } else if (svc.lockOf(p)?.kind === 'folder') {
+    // A plain file inside a folder lock (from a sync or another app): one click encrypts it.
+    const lock = svc.lockOf(p)!;
+    items.push({ label: 'Encrypt now', icon: 'lock', onClick: () => void ctl.encryptFlagged(lock, p) });
   } else if (/\.md$/i.test(p) && !svc.lockOf(p)) {
     items.push({ label: 'Encrypt note…', icon: 'lock', onClick: () => ctl.setup('note', p) });
   }
@@ -635,6 +656,7 @@ export const encryptionFeature: Feature = {
       const lock = svc.lockOf(path);
       return lock?.kind === 'folder' && svc.isUnlocked(lock.id) ? svc.createText(path, text) : null;
     });
+    setEncryptedAttachmentFolder((source, folder) => svc.attachmentFolder(source, folder));
     const auto = (ctl.auto = new AutoEncrypter({
       lockOf: (p) => svc.lockOf(p),
       isUnlocked: (id) => svc.isUnlocked(id),
@@ -760,6 +782,7 @@ export const encryptionFeature: Feature = {
       offs.forEach((o) => o());
       setFileDecorator(undefined);
       setEncryptedCreator(undefined);
+      setEncryptedAttachmentFolder(undefined);
       if (encryptedReader(app)) setEncryptedReader(app, undefined);
       services.delete(app);
       delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;

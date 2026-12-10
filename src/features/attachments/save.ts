@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import type { Settings } from '@/core/settings';
 import type { Vault, VaultEntry } from '@/core/vault';
 import { attachmentFolder, existingAttachmentFolder } from '@/core/attachmentPath';
+import { encryptedAttachmentFolder } from '@/core/encryptedCreate';
 import { basename, extname, IMAGE_EXTS, joinPath, normalizePath, stem } from '@/core/path';
 
 export const DEFAULT_NAME_PATTERN = '{{notename}} {{date:YYYYMMDD-HHmmss}}';
@@ -21,7 +22,7 @@ export function attachmentName(pattern: string, original: string, source: string
 }
 
 export function namedAttachmentPath(vault: Vault, files: Settings['files'], original: string, source: string, origin?: 'paste' | 'drop' | 'recording', date = new Date(), destination?: string): string {
-  const requestedFolder = normalizePath(destination ?? attachmentFolder(files, source));
+  const requestedFolder = encryptedAttachmentFolder(source, normalizePath(destination ?? attachmentFolder(files, source)));
   const folder = existingAttachmentFolder(vault, requestedFolder);
   if (folder.split('/').some((part) => part.startsWith('.'))) throw new Error('Choose a visible attachment folder inside the vault.');
   const dot = basename(original).lastIndexOf('.');

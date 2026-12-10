@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
+import { setEncryptedAttachmentFolder } from '@/core/encryptedCreate';
+import type { Settings } from '@/core/settings';
+import { saveAttachment } from '@/features/attachments/save';
 import { isCiphertext } from '@/features/encryption/ciphertext';
 import { createCryptoCore } from '@/features/encryption/cryptoCore';
 import { EncryptionError } from '@/features/encryption/format';
@@ -183,5 +186,26 @@ describe('final review of the encryption guard', { timeout: 60_000 }, () => {
     await expect(fs.writeText('Box/early.md', SECRET)).rejects.toThrow(/Encryption did not start/);
     await expect(fs.mkdir('Box/sub')).rejects.toThrow(/Encryption did not start/);
     expect(await secretIn(fs, 'Box')).toEqual([]);
+  });
+
+  it('an attachment added to an encrypted note is encrypted beside it, never left plain elsewhere', async () => {
+    const { fs, vault, svc } = await setup();
+    setEncryptedAttachmentFolder((source, folder) => svc.attachmentFolder(source, folder));
+    try {
+      const files = { attachmentLocation: 'folder', attachmentFolder: 'Files' } as Settings['files'];
+      const entry = await saveAttachment(vault, files, 'scan.txt', enc.encode(`${SECRET} scan`), 'Box/a.md.age', 'drop');
+      expect(entry.path).toBe('Box/scan.txt.age');
+      expect(await secretIn(fs, '')).toEqual(['Out/p.md']);
+      // A note with its own lock has no place to encrypt an attachment to.
+      await vault.create('Out/solo.md', 'solo');
+      const { lock: note } = await svc.createLock('note', 'Out/solo.md.age', 'pw', { hint: '', names: 'visible', logN: FAST });
+      await svc.encryptFile(note, 'Out/solo.md');
+      await expect(saveAttachment(vault, files, 'scan2.txt', enc.encode(`${SECRET} scan2`), 'Out/solo.md.age', 'drop')).rejects.toThrow(/locked folder/);
+      expect((await secretIn(fs, '')).filter((p) => p !== 'Out/p.md')).toEqual([]);
+      // A plain note keeps the configured folder.
+      expect((await saveAttachment(vault, files, 'free.txt', enc.encode('free'), 'Out/p.md', 'drop')).path).toBe('Files/free.txt');
+    } finally {
+      setEncryptedAttachmentFolder(undefined);
+    }
   });
 });
