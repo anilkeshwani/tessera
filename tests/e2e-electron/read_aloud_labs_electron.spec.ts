@@ -46,6 +46,8 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     const picker = page.getByRole('radiogroup', { name: 'Speech engine' });
     const section = page.getByRole('region', { name: 'Voice lab trial' });
     await expect(picker).toBeVisible();
+    // Downloadable engines stay out of sight until a folder that could run them is chosen.
+    expect(await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!())).toEqual([]);
 
     // The first folder: its two small engines sit under "Light engines", and a user who never
     // picked an engine gets the fastest steady one.
@@ -54,6 +56,10 @@ test('two lab folders: grouping, a refused engine, measuring, forgetting and the
     await expect(picker.locator('[data-engine="lab-phonon"]')).toBeVisible();
     await expect(picker.locator('[data-engine="lab-kokoro"] input[type="radio"]')).toBeChecked();
     await expect(picker.locator('details')).toHaveCount(0);
+    const packs = await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!());
+    expect(packs.map((p) => p.engineId).sort()).toEqual(['kitten-mini', 'kitten-nano', 'kokoro', 'phonon', 'pocket', 'supertonic']);
+    expect(packs.every((p) => !p.complete && p.presentBytes === 0 && p.sources.length > 0)).toBe(true);
+    await expect(picker.locator('[data-engine="phonon"]')).toBeVisible();
 
     // The second folder, with engines.json.
     await app.evaluate((_electron, dir) => { process.env.TESSERA_TEST_PICK_FOLDER = dir; }, light);

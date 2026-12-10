@@ -165,15 +165,15 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
     if (native && (await confirmDownload(props.app, props.info, props.pack))) await run();
   };
   /** Starts the download, or joins the one already running, and follows it to its end. */
-  const run = async () => {
+  const run = async (join = false) => {
     if (!native) return;
     const off = native.onProgress((p) => {
       if (p.engineId === props.info.id) setProgress(p.overallTotal ? p.overallReceived / p.overallTotal : null);
     });
     setProgress(0);
     try {
-      await native.download(props.info.id);
-      props.app.ui.notice(`${props.info.name} is ready.`);
+      await native.download(props.info.id, join);
+      if (!join) props.app.ui.notice(`${props.info.name} is ready.`);
     } catch (err) {
       props.app.ui.notice(`The download of ${props.info.name} stopped: ${(err as Error).message}`, { kind: 'error' });
     } finally {
@@ -183,7 +183,7 @@ function EngineRow(props: { app: App; info: EngineInfo; budget?: EngineBudget; m
     }
   };
   // Settings were reopened while a download ran: show its progress and Cancel again.
-  if (untrack(() => props.pack?.downloading)) void run();
+  if (untrack(() => props.pack?.downloading)) void run(true);
   const remove = async () => {
     if (!native) return;
     const ok = await props.app.ui.confirm({ title: `Delete ${props.info.name}'s files?`, message: files()?.complete ? `This frees ${size()}. You can download them again later.` : 'This deletes what was downloaded so far.', confirmLabel: 'Delete', danger: true });

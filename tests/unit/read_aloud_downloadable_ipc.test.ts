@@ -123,7 +123,8 @@ describe('downloadable engines in the main process', () => {
       voices: [{ id: 'low', name: 'Low', lang: 'en-US' }], launch: { env: 'light', script: 'helper/serve.py', args: ['--engine', ID] },
     });
     await writeFile(path.join(lab, 'engines.json'), JSON.stringify({ schema: 1, engines: [engine] }));
-    userData = path.join(root, 'user-data');
+    // The real folder sits under "Application Support", so the path holds a space here too.
+    userData = path.join(root, 'Application Support', 'user-data');
   });
 
   afterEach(async () => {
@@ -312,13 +313,16 @@ describe('downloadable engines in the main process', () => {
     }, { timeout: 3000, interval: 10 });
     expect(await status()).toEqual([expect.objectContaining({ downloading: true })]);
     // A second request joins the running download and must not take its cancel away.
-    const joined = call('download', ID).catch((err: Error) => err);
-    await new Promise((r) => setTimeout(r, 200));
+    const joined = call('download', ID, true).catch((err: Error) => err);
     await call('cancel-download', ID);
     expect(await settled).toMatchObject({ name: 'AbortError' });
     expect(await joined).toMatchObject({ name: 'AbortError' });
     const [after] = await status();
     expect(after.downloading).toBe(false);
+    // With nothing running, a join starts nothing.
+    const before = seen.length;
+    await call('download', ID, true);
+    expect(seen.length).toBe(before);
     expect(after.partialBytes).toBeGreaterThan(0);
     await call('voice-lab-clear', lab);
     expect(await status()).toEqual([expect.objectContaining({ engineId: ID, complete: false, reason: NO_RUNTIME })]);

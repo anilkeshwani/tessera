@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron';
 import { catalogEntry, ENGINE_CATALOG } from '../../src/features/readAloud/engines/catalog';
@@ -222,13 +222,17 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
       const spec = await labRuntime(specs, p.runsWith);
       if (!spec) throw new Error(NO_RUNTIME);
       const dir = downloads.dir(eid);
+      const modelDirs = p.folders.map((f) => path.join(dir, f.dir));
+      // The helper may read these folders, so each must really lie inside the engine's own folder.
+      const inside = (await realpath(dir)) + path.sep;
+      for (const d of modelDirs) if (!(await realpath(d)).startsWith(inside)) throw new Error('Invalid model directory');
       return createLabHost(spec, {
         helperDir: deps.voiceLab.helperDir,
         vaults: deps.voiceLab.vaults?.(),
         testRuntime: deps.voiceLab.testRuntime,
         log: deps.log,
         engineId: eid,
-        modelDirs: p.folders.map((f) => path.join(dir, f.dir)),
+        modelDirs,
       });
     }
     if (deps.voiceLab && isLab(eid)) {
@@ -369,16 +373,24 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): { menuItems(wc: We
 
   deps.handle('read-aloud:files', (_e, id: unknown) => downloads.status(engineId(id)));
 
-  deps.handle('read-aloud:download', async (e, id: unknown) => {
+  /**
+   * Starts a download, or joins the one already running for the engine. With `join` it only joins:
+   * settings reopened during a download follow it without ever starting one.
+   */
+  deps.handle('read-aloud:download', async (e, id: unknown, join: unknown) => {
     const eid = engineId(id);
-    if (pack(eid)) {
-      // No download for an engine that could not run here afterwards.
-      const s = await downloadableStatus(eid, await labs(true));
-      if (s.reason) throw new Error(s.reason);
+    // Read before any await: a join must share the running download's controller, or Cancel is lost.
+    let ctrl = aborts.get(eid);
+    if (!ctrl) {
+      if (join === true) return;
+      if (pack(eid)) {
+        // No download for an engine that could not run here afterwards.
+        const s = await downloadableStatus(eid, await labs(true));
+        if (s.reason) throw new Error(s.reason);
+      }
+      ctrl = aborts.get(eid) ?? new AbortController();
+      aborts.set(eid, ctrl);
     }
-    // A second request joins the running download, so it must keep that download's controller.
-    const ctrl = aborts.get(eid) ?? new AbortController();
-    aborts.set(eid, ctrl);
     try {
       await downloads.download(eid, (p) => !e.sender.isDestroyed() && e.sender.send('tessera:read-aloud-progress', p), ctrl.signal);
     } finally {

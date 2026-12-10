@@ -278,7 +278,7 @@ export interface NativeReadAloud {
   /** The downloadable engines with their size, sources and state; empty when none can run here. */
   downloadable?(): Promise<NativeDownloadable[]>;
   /** Downloads the engine's declared files; the main process takes no URL from the renderer. */
-  download(engineId: string): Promise<void>;
+  download(engineId: string, join?: boolean): Promise<void>;
   cancelDownload(engineId: string): Promise<void>;
   removeFiles(engineId: string): Promise<void>;
   /** The bytes of one downloaded, checksum-verified file of the engine, by its declared name. */
