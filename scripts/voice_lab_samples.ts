@@ -213,7 +213,7 @@ for (const id of engines) {
   }
   const loaded = infos.find((h) => h.t === 'loaded');
   const netAttempts = Math.max(0, ...infos.map((h) => (typeof h.netAttempts === 'number' ? h.netAttempts : 0)));
-  summary.push({ engine: id, mlx_active_gb: loaded?.mlxActiveGb, peak_rss_gb: Number(peakRss.toFixed(2)), net_attempts: netAttempts, load1_before: Number(loadBefore.toFixed(1)), load1_after: Number(os.loadavg()[0].toFixed(1)), helper_alive_after_stop: alive(pids.at(-1) ?? 0) });
+  summary.push({ engine: id, loaded, mlx_active_gb: loaded?.mlxActiveGb, peak_rss_gb: Number(peakRss.toFixed(2)), net_attempts: netAttempts, load1_before: Number(loadBefore.toFixed(1)), load1_after: Number(os.loadavg()[0].toFixed(1)), helper_alive_after_stop: alive(pids.at(-1) ?? 0) });
   console.log(JSON.stringify(summary.at(-1)));
 }
 

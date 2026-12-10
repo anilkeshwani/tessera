@@ -335,6 +335,23 @@ describe('PCM session', () => {
     s.stop();
   });
 
+  test('an edit just after a sentence boundary keeps the sentence being heard', async () => {
+    const a = layout(['Alpha beta.', 'Gamma delta.', 'Epsilon zeta.']);
+    const b = layout(['Alpha beta.', 'Gamma delta.', 'Epsilon zeta, revised.']);
+    const out = new FakeOut();
+    const s = new PcmSession(createTestEngine(), out, { units: a.units, end: 3, voice: 'tone-a', rate: 1, volume: 1, speechOf, events: recorder().events });
+    await startBuffered(s);
+    await advance(out, 0.1);
+    const [first, second] = out.played;
+    // The first sentence ended 0.2 s ago, so its piece is still kept; the second is being heard.
+    await advance(out, first.at + first.length / first.sampleRate + 0.2 - out.t);
+    expect(out.t).toBeLessThan(second.at + second.length / second.sampleRate);
+    const m = mapUnits(a.units, b.units, a.text, b.text);
+    s.retarget(b.units, 3, m.map, nextAfter(a.units, b.units, m, 1));
+    expect(second.stopped).toBe(false);
+    s.stop();
+  });
+
   test('an edit to the sentence being read lets it finish, then reads on after it', async () => {
     const a = layout(['Alpha beta.', 'Gamma delta.', 'Epsilon zeta.']);
     const b = layout(['Alpha beta.', 'Gamma delta, revised.', 'Epsilon zeta.']);
