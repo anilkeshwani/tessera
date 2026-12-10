@@ -156,7 +156,8 @@ test('treats small movement as a click and leaves notes untouched on cancellatio
   await expect(ghost(page)).toHaveCount(0);
   await expect(page.getByRole('menu')).toHaveCount(0);
   await row(page, 'Alpha').getByText('Alpha', { exact: true }).click();
-  await expect(page.locator('.db-peek-title')).toHaveText('Alpha');
+  // The peek hides its own title once the note's matching "# Alpha" heading renders, so check the path.
+  await expect(page.locator('.db-peek')).toHaveAttribute('data-path', path('Alpha'));
   await expect(page.locator('body')).toHaveAttribute('data-group-fixture-writes', '0');
   expect(await read(page, path('Alpha'))).toBe(original('Alpha', 'Active'));
 });
