@@ -112,12 +112,14 @@ test('the content security policy lets the full renderer work', async () => {
   await page.evaluate(() => window.__tessera!.commands.execute('editor:toggle-reading'));
   await page.waitForSelector('.katex', { state: 'attached', timeout: 15_000 });
   await page.waitForTimeout(3000);
+  // The PDF embed draws its page with PDF.js once it scrolls into view.
+  await page.locator('.md-embed-pdf').last().scrollIntoViewIfNeeded();
+  await page.waitForSelector('.pdf-embed-frame canvas, .pdf-embed-error', { state: 'attached', timeout: 15_000 });
   const probe = await page.evaluate(async () => {
     const q = (s: string) => document.querySelector(s);
     const imgs = [...document.querySelectorAll('img')].filter((i) => /pic\.png/.test(i.src));
     const audio = document.querySelector('audio') as HTMLAudioElement | null;
     const video = document.querySelector('video') as HTMLVideoElement | null;
-    const frame = document.querySelector('iframe') as HTMLIFrameElement | null;
     const id = (await window.tesseraNative!.vaults.list())[0].id;
     const range = await fetch(`vault://${id}/tone.wav`, { headers: { Range: 'bytes=0-9' } });
     const blobUrl = URL.createObjectURL(new Blob(['x']));
@@ -141,7 +143,8 @@ test('the content security policy lets the full renderer work', async () => {
       imgLoaded: imgs.some((i) => i.naturalWidth === 2),
       audioSrc: audio?.currentSrc || audio?.src || '',
       videoSrc: video?.currentSrc || video?.src || '',
-      frameSrc: frame?.src ?? '',
+      pdfCanvas: !!q('.pdf-embed-frame canvas'),
+      pdfError: q('.pdf-embed-error')?.textContent ?? '',
       rangeStatus: range.status,
       rangeHeader: range.headers.get('content-range'),
       blobOk,
@@ -156,7 +159,8 @@ test('the content security policy lets the full renderer work', async () => {
   expect(probe.imgLoaded).toBe(true);
   expect(probe.audioSrc).toMatch(/^vault:\/\//);
   expect(probe.videoSrc).toMatch(/^vault:\/\//);
-  expect(probe.frameSrc).toMatch(/^vault:\/\//);
+  expect(probe.pdfError).toBe('');
+  expect(probe.pdfCanvas).toBe(true);
   expect(probe.rangeStatus).toBe(206);
   expect(probe.rangeHeader).toBe('bytes 0-9/8044');
   expect(probe.blobOk).toBe(true);
@@ -231,7 +235,7 @@ test('window.tesseraNative exposes no Node primitives', async () => {
     };
   });
   expect(probe.globals).toEqual([]);
-  expect(probe.keys.sort()).toEqual(['fs', 'git', 'obsidianLinks', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'pendingUrls', 'platform', 'printDiagramPdf', 'releaseMemory', 'remote', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'stopUrls', 'sync', 'vaults']);
+  expect(probe.keys.sort()).toEqual(['fs', 'git', 'notifications', 'obsidianLinks', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'pendingUrls', 'platform', 'printDiagramPdf', 'readAloud', 'releaseMemory', 'remote', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'stopUrls', 'sync', 'vaults']);
   expect(probe.shape.every((s) => /:(function|string)$/.test(s))).toBe(true);
   // Path traversal through the IPC surface is refused in the main process.
   const escape = await page.evaluate(async () => {
