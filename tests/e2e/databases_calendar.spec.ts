@@ -71,6 +71,8 @@ async function drag(page: Page, from: Locator, to: Locator, destination?: { x: n
 
 test('schedules entries in every layout and preserves calendar view options', async ({ app: page }) => {
   test.setTimeout(90_000);
+  // This walkthrough drives the desktop layout: pointer drags on the timeline, hover previews and context menus.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await festival(page);
   await expect(dateButton(page, '2026-05-14')).toHaveAttribute('aria-current', 'date');
   await expect(calendar(page).getByLabel('Calculations for this period')).toContainText('131');
@@ -121,11 +123,15 @@ test('schedules entries in every layout and preserves calendar view options', as
   await mode(page, 'Month').click();
 
   const poetry = entry(page, 'Poetry reading');
+  await expect(poetry).toBeVisible();
   await drag(page, poetry, cell(page, '2026-05-21'), { x: 36, y: 18 });
   await expect.poll(() => read(page, 'Festival/Poetry reading.md')).toContain('start: 2026-05-21');
   await dateButton(page, '2026-05-21').focus();
   await page.keyboard.press('Control+z');
   await expect.poll(() => read(page, 'Festival/Poetry reading.md')).toContain('start: 2026-05-20');
+  // The grid redraws after the undo lands on disk; hovering the old entry would lose the preview.
+  const may20 = (await cell(page, '2026-05-20').getAttribute('data-calendar-drop'))!;
+  await expect(calendar(page).locator('.db-cal-entry', { has: page.getByRole('button', { name: 'Poetry reading', exact: true }) })).toHaveAttribute('data-calendar-entry-day', may20);
   await poetry.hover();
   await expect(page.locator('.md-hover-card')).toContainText('Poetry reading');
   await poetry.click({ button: 'right' });
