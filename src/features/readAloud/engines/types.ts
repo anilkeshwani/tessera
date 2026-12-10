@@ -127,19 +127,20 @@ export const HEAVY_REAL_TIME = 1.5;
 export const HEAVY_MEMORY_MB = 2048;
 
 /**
- * Where settings list a voice lab engine. `steady` passed `isComfortable`. `light` is a small model
- * that missed it or has no figures yet: it is offered beside the steady ones with its figures and no
- * steady claim. `heavy` goes to the collapsed experimental group: the catalog's large models, and any
- * engine measured near real time or above 2 GB.
+ * Where settings list a voice lab engine. `steady` passed `isComfortable`. `light` is a measured small
+ * model that missed it: it is offered beside the steady ones with its figures and no steady claim.
+ * `heavy` goes to the collapsed experimental group: the catalog's large models, any engine measured
+ * near real time or above 2 GB, and a lab's engine that comes without figures.
  */
 export type EngineStanding = 'steady' | 'light' | 'heavy';
 
 export function engineStanding(info: EngineInfo, budget = info.budget): EngineStanding {
   if (info.heavy || (budget && (budget.loadedRealTimeFactor < HEAVY_REAL_TIME || budget.memoryMb >= HEAVY_MEMORY_MB))) return 'heavy';
-  return listsAsSteady(info, budget) ? 'steady' : 'light';
+  if (listsAsSteady(info, budget)) return 'steady';
+  return budget ? 'light' : 'heavy';
 }
 
-/** Why a light engine is not listed as steady, in a few words; empty for a steady, heavy or unmeasured one. */
+/** Why a light engine is not listed as steady, in a few words; empty for a steady or heavy one. */
 export function shortfall(info: EngineInfo, budget = info.budget): string {
   if (!budget || engineStanding(info, budget) !== 'light') return '';
   const slow = budget.loadedRealTimeFactor < COMFORTABLE_REAL_TIME;

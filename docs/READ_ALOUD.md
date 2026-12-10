@@ -322,8 +322,8 @@ The owner's rule is that read aloud should offer engines that stay comfortably w
 | Standing | Rule | Where it is listed |
 | --- | --- | --- |
 | Steady | Passes `isComfortable`; without figures, a catalog speed of at least 8 times real time (the first lab's Phonon and Kokoro) | Under "Light engines", first, fastest first, with "Steady" before its figures |
-| Light | A small model that misses the mark or has no figures | Under "Light engines" after the steady ones, with its figures and the reason ("under 4x beside a load", "over 1 GB"), and no steady claim |
-| Heavy | Ming, Breeze, Voxtral and Qwen3 (marked `heavy` in the catalog), and any engine measured under 1.5 times real time beside a load or at 2 GB or more | The collapsed group "Experimental, may stutter" |
+| Light | A measured small model that misses the mark | Under "Light engines" after the steady ones, with its figures and the reason ("under 4x beside a load", "over 1 GB"), and no steady claim |
+| Heavy | Ming, Breeze, Voxtral and Qwen3 (marked `heavy` in the catalog), any engine measured under 1.5 times real time beside a load or at 2 GB or more, and a manifest engine without figures | The collapsed group "Experimental, may stutter" |
 
 The player's voice menu offers the system voices, the light engines and the engine in use; a heavy engine is chosen in settings.
 
@@ -337,7 +337,7 @@ With the light lab's own figures (a busy Mac at load averages of 25 to 46, then 
 | Kitten TTS Mini 0.8 | 11.2x | 3.7x | 715 MB | Light: under 4x |
 | Kokoro 82M (ONNX CPU) | 2.0x | 2.4x | 856 MB | Light: under 4x |
 | Supertonic 3 | 2.6x | 1.8x | 660 MB | Light: under 4x |
-| Kokoro 82M (Core ML) | not measured | not measured | about 2.6 GB on a long passage | Light until measured |
+| Kokoro 82M (Core ML) | not measured | not measured | about 2.6 GB on a long passage | Heavy until measured |
 
 A row shows a lab's figures as "11x real time, 11x beside a load (lab figures)", with where they were measured in its tooltip, and figures measured on this Mac as "16x real time idle, 9x under load". Each row also shows the license id.
 

@@ -36,7 +36,8 @@ describe('engine standing', () => {
       'light-pocket': 'light',
       'light-supertonic': 'light',
       'light-kokoro': 'light',
-      'light-kokoro-coreml': 'light',
+      // No figures yet, and its lab saw about 2.6 GB on a long passage.
+      'light-kokoro-coreml': 'heavy',
     });
     expect(shortfall(lightInfo('light-kitten-mini'))).toBe('under 4x beside a load');
     expect(shortfall(lightInfo('light-pocket'))).toBe('over 1 GB');

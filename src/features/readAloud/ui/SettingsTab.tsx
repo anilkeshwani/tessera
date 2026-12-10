@@ -304,7 +304,7 @@ export default function SettingsTab(props: { app: App; load: () => Promise<ReadA
               Experimental, may stutter ({experimental().length})
               <Show when={experimental().some((i) => i.id === s().engine)}> · selected</Show>
             </summary>
-            <p class="setting-row-desc">{`Large models, and engines measured below ${HEAVY_REAL_TIME}x real time beside a background load or above ${HEAVY_MEMORY_MB / 1024} GB of memory. They can fall behind when the Mac is busy.`}</p>
+            <p class="setting-row-desc">{`Large models, engines measured below ${HEAVY_REAL_TIME}x real time beside a background load or above ${HEAVY_MEMORY_MB / 1024} GB of memory, and engines not measured yet. They can fall behind when the Mac is busy.`}</p>
             <For each={experimental()}>{row}</For>
           </details>
         </Show>
