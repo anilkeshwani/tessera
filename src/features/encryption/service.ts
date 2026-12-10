@@ -851,17 +851,39 @@ export class EncryptionService {
     const data = typeof text === 'string' ? new TextEncoder().encode(text) : text;
     const to = this.recipients.get(lock.id);
     const uid = this.keyUid.get(lock.id);
-    const ct = to && uid && this.local ? await this.local({ v: 1, lock: uid, ...header }, data, to) : await this.crypto.encrypt(lock.id, header, data);
+    const ct = to && uid && this.local ? this.sealed(await this.local({ v: 1, lock: uid, ...header }, data, to)) : await this.encrypted(lock, header, data);
     await this.commit(path, lock, header, ct, typeof text === 'string' ? text : undefined);
     this.ownRenames.delete(path);
   }
 
   private async writeBytes(path: string, lock: LockInfo, header: HeaderInput, data: Uint8Array): Promise<void> {
-    await this.commit(path, lock, header, await this.crypto.encrypt(lock.id, header, data));
+    await this.commit(path, lock, header, await this.encrypted(lock, header, data));
+  }
+
+  /** Payloads this service encrypted itself. Its own writes take nothing else. */
+  private readonly produced = new WeakSet<Uint8Array>();
+
+  /**
+   * Marks `ct` as a payload this service encrypted. Refuses anything that is not an age file: a
+   * broken encrypt step that hands the plaintext back must not reach the disk.
+   */
+  private sealed(ct: Uint8Array): Uint8Array {
+    if (!isCiphertext(ct)) throw new EncryptionError('damaged', 'Encryption did not produce an encrypted file. Nothing was written.');
+    this.produced.add(ct);
+    return ct;
+  }
+
+  private async encrypted(lock: LockInfo, header: HeaderInput, data: Uint8Array): Promise<Uint8Array> {
+    return this.sealed(await this.crypto.encrypt(lock.id, header, data));
+  }
+
+  private own(ct: Uint8Array): Uint8Array {
+    if (!this.produced.has(ct)) throw new EncryptionError('damaged', 'Tessera writes only payloads it encrypted itself. Nothing was written.');
+    return ct;
   }
 
   private async commit(path: string, lock: LockInfo, header: HeaderInput, ct: Uint8Array, text?: string): Promise<void> {
-    await this.vault.modify(path, ct);
+    await this.vault.modify(path, this.own(ct));
     this.headers.set(path, { v: 1, lock: this.keyUid.get(lock.id) ?? lock.lockFile.lock, ...header });
     if (text === undefined) this.known.delete(path);
     else this.known.set(path, { ct, text });
@@ -882,8 +904,8 @@ export class EncryptionService {
     let target = hidden ? joinPath(lock.root, `${randomId()}.age`) : encryptedPath(plain);
     if (!hidden) for (let i = 2; this.vault.findCaseInsensitive(target) || this.locks.has(noteId(target)); i++) target = encryptedPath(plain.replace(/(\.[^./]+)?$/, ` ${i}$1`));
     const header: HeaderInput = { id: randomId(), seq: 1, path: hidden ? this.relPath(lock, plain) : this.relPath(lock, plainPath(target)) };
-    const ct = await this.crypto.encrypt(lock.id, header, typeof data === 'string' ? new TextEncoder().encode(data) : data);
-    await this.vault.create(target, ct);
+    const ct = await this.encrypted(lock, header, typeof data === 'string' ? new TextEncoder().encode(data) : data);
+    await this.vault.create(target, this.own(ct));
     this.headers.set(target, { v: 1, lock: this.keyUid.get(lock.id) ?? lock.lockFile.lock, ...header });
     await this.records.setSeq(header.id, 1).catch(() => {});
     this.bump();
@@ -936,8 +958,8 @@ export class EncryptionService {
     const target = hidden ? joinPath(lock.root, `${randomId()}.age`) : encryptedPath(plain);
     const header: HeaderInput = { id: randomId(), seq: 1, path: rel };
     const part = partialPath(target);
-    const ct = await this.crypto.encrypt(lock.id, header, bytes);
-    await this.fs.writeBinary(part, ct);
+    const ct = await this.encrypted(lock, header, bytes);
+    await this.fs.writeBinary(part, this.own(ct));
     fault?.('write', plain);
     const back = await this.fs.readBinary(part);
     fault?.('readback', plain);

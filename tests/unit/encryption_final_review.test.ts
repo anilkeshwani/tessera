@@ -202,10 +202,31 @@ describe('final review of the encryption guard', { timeout: 60_000 }, () => {
       await svc.encryptFile(note, 'Out/solo.md');
       await expect(saveAttachment(vault, files, 'scan2.txt', enc.encode(`${SECRET} scan2`), 'Out/solo.md.age', 'drop')).rejects.toThrow(/locked folder/);
       expect((await secretIn(fs, '')).filter((p) => p !== 'Out/p.md')).toEqual([]);
+      // A drop onto a folder in the file list names its folder and is no attachment of the open note.
+      expect((await saveAttachment(vault, files, 'drop.txt', enc.encode('drop'), 'Box/a.md.age', 'drop', 'Out')).path).toBe('Out/drop.txt');
       // A plain note keeps the configured folder.
       expect((await saveAttachment(vault, files, 'free.txt', enc.encode('free'), 'Out/p.md', 'drop')).path).toBe('Files/free.txt');
     } finally {
       setEncryptedAttachmentFolder(undefined);
     }
+  });
+
+  it('writes a payload only when its own encryption produced a real age file', async () => {
+    const fs = new MemoryFS('t', { 'Box/a.md': 'a' });
+    const vault = new Vault(fs);
+    await vault.load();
+    let broken = false;
+    const { encryptToRecipients } = await import('@/features/encryption/format');
+    // A broken encrypt step that hands the text back must never reach the disk.
+    const svc = new EncryptionService(fs, vault, createCryptoCore(), {}, memoryRecords(), async (header, data, to) => (broken ? data : encryptToRecipients(to, header, data)));
+    await svc.discover();
+    const { lock } = await svc.createLock('folder', 'Box', 'pw', { hint: '', names: 'visible', logN: FAST });
+    await svc.encryptAll(lock);
+    await svc.writeText('Box/a.md.age', 'first');
+    broken = true;
+    await expect(svc.writeText('Box/a.md.age', SECRET)).rejects.toThrow(/did not produce an encrypted file/);
+    expect(await secretIn(fs, '')).toEqual([]);
+    broken = false;
+    expect((await svc.open('Box/a.md.age')).text).toBe('first');
   });
 });

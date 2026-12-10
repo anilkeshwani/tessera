@@ -22,7 +22,8 @@ export function attachmentName(pattern: string, original: string, source: string
 }
 
 export function namedAttachmentPath(vault: Vault, files: Settings['files'], original: string, source: string, origin?: 'paste' | 'drop' | 'recording', date = new Date(), destination?: string): string {
-  const requestedFolder = encryptedAttachmentFolder(source, normalizePath(destination ?? attachmentFolder(files, source)));
+  // A destination is a folder the user dropped onto in the file list, which is no attachment of the open note.
+  const requestedFolder = normalizePath(destination ?? encryptedAttachmentFolder(source, attachmentFolder(files, source)));
   const folder = existingAttachmentFolder(vault, requestedFolder);
   if (folder.split('/').some((part) => part.startsWith('.'))) throw new Error('Choose a visible attachment folder inside the vault.');
   const dot = basename(original).lastIndexOf('.');

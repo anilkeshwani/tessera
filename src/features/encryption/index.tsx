@@ -65,23 +65,28 @@ class Controller {
     readonly svc: EncryptionService,
   ) {}
 
-  /** Saves open editors of a lock and finishes pending encryptions, then drops its key. */
+  /**
+   * Saves open editors of a lock and finishes pending encryptions, then drops its key. When a note
+   * cannot be saved the lock stays open and says so: locking would drop the edit.
+   */
   async lock(id: string): Promise<void> {
-    if (!(await this.flushLock(id))) return;
+    if (!(await this.flushLock(id, true))) return;
     await this.auto?.flush(id);
     await this.svc.lock(id);
   }
 
+  /** The idle timer, sleep and "Lock all". These always lock: a failed save does not keep keys in memory. */
   async lockAll(): Promise<void> {
     if (!this.svc.anyUnlocked()) return;
-    for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.lock(id);
-    // Keys of locks no longer in the list go too, unless a note could not be saved.
-    if (!this.svc.anyUnlocked()) await this.svc.lockAll();
+    for (const id of [...this.svc.locks.keys()]) if (this.svc.isUnlocked(id)) await this.flushLock(id, false);
+    await this.auto?.flush();
+    await this.svc.lockAll();
   }
 
-  /** False when an open note of the lock could not be saved: locking now would drop the edits. */
-  private async flushLock(id: string): Promise<boolean> {
+  /** False when an open note of the lock could not be saved. */
+  private async flushLock(id: string, tell: boolean): Promise<boolean> {
     const docs = openDocs(this.app);
+    let ok = true;
     for (const leaf of this.app.workspace.leaves()) {
       const f = leaf.viewState().file;
       if (!f || this.svc.lockOf(f)?.id !== id) continue;
@@ -89,11 +94,11 @@ class Controller {
         await docs?.get(f)?.flush();
       } catch (err) {
         console.warn('saving before lock failed', err);
-        this.app.ui.notice(`“${displayName(f)}” could not be saved, so it stays unlocked. Fix the problem or copy your text, then lock again.`, { kind: 'error', timeout: 0 });
-        return false;
+        if (tell) this.app.ui.notice(`“${displayName(f)}” could not be saved, so it stays unlocked. Fix the problem or copy your text, then lock again.`, { kind: 'error', timeout: 0 });
+        ok = false;
       }
     }
-    return true;
+    return ok;
   }
 
   /** Encrypts one plain file found inside a folder lock. */
