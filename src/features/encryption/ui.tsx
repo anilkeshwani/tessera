@@ -330,7 +330,7 @@ export function PasswordStep(props: { kind: 'folder' | 'note'; title: string; hi
         </div>
       </div>
       <Show when={props.first}>
-        <p class="enc-faint enc-experimental" data-testid="encryption-experimental">{EXPERIMENTAL} See “Limits” in the encryption guide (docs/ENCRYPTION.md).</p>
+        <p class="enc-faint enc-experimental" data-testid="encryption-experimental">{EXPERIMENTAL} The encryption guide lists the limits.</p>
       </Show>
       <div class="dialog-actions">
         <Button onClick={() => props.onCancel()}>Cancel</Button>

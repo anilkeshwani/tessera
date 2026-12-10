@@ -57,7 +57,7 @@ export async function lockFileNear(fs: VaultFS, path: string): Promise<boolean> 
   return found.some(Boolean);
 }
 
-const rootsKey = (vault: Vault) => `tessera-encryption-roots:${vault.cacheName}`;
+export const lockRootsKey = (vault: Vault) => `tessera-encryption-roots:${vault.cacheName}`;
 
 /**
  * Folder locks this device knows, kept where the startup code can read them without loading the
@@ -65,7 +65,7 @@ const rootsKey = (vault: Vault) => `tessera-encryption-roots:${vault.cacheName}`
  */
 export function rememberLockRoots(vault: Vault, roots: string[]): void {
   try {
-    localStorage.setItem(rootsKey(vault), JSON.stringify(roots));
+    localStorage.setItem(lockRootsKey(vault), JSON.stringify(roots));
   } catch {
     // No storage (private mode, tests): the feature itself still knows the pins once it has loaded.
   }
@@ -73,7 +73,7 @@ export function rememberLockRoots(vault: Vault, roots: string[]): void {
 
 function inKnownRoot(vault: Vault, path: string): boolean {
   try {
-    const roots = JSON.parse(localStorage.getItem(rootsKey(vault)) ?? '[]') as string[];
+    const roots = JSON.parse(localStorage.getItem(lockRootsKey(vault)) ?? '[]') as string[];
     return roots.some((r) => !r || path === r || path.startsWith(`${r}/`));
   } catch {
     return false;

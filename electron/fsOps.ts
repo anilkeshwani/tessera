@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { DirEntry, FileStat } from '../src/core/fs/VaultFS';
+import { isCiphertext } from '../src/features/encryption/ciphertext';
 import { relativeInside, resolveInside } from './pathGuards';
 
 const STAT_CONCURRENCY = 64;
@@ -405,6 +406,11 @@ export interface WriteOptions {
   fsync?: boolean;
   /** Succeed without writing when the bytes on disk already equal `data`. */
   skipIfSame?: boolean;
+  /**
+   * Why plain bytes may land inside a lock: the user removes encryption, or the Git sync brings a
+   * file from another device. Without one, `refusePlainIntoLock` refuses them.
+   */
+  plain?: 'decrypt' | 'outside';
   /** Report the SHA-256 of the bytes on disk in the result. */
   hash?: boolean;
 }
@@ -473,6 +479,7 @@ async function writeNow(root: string, rel: string, data: WriteData, opts: WriteO
   // A symlinked note keeps its link: the write goes to the real file, which must be inside the vault.
   const abs = await resolveReal(root, rel);
   await refuseLinkIntoLock(root, rel, abs);
+  await refusePlainIntoLock(root, abs, data, opts.plain);
   const ifMatch = opts.ifMatch ?? null;
   const absent = !!ifMatch && 'absent' in ifMatch;
   const cur = await statOrNull(abs);
@@ -716,10 +723,74 @@ export async function refuseLinkIntoLock(root: string, rel: string, real: string
   }
 }
 
+/** The pinned lock that holds the real path `real`: a folder lock above it or the note lock on it. */
+async function pinnedLockOf(root: string, real: string): Promise<{ kind: 'folder' | 'note'; dir: string } | null> {
+  const pins = pinnedLocks.get(path.resolve(root)) ?? [];
+  if (!pins.length) return null;
+  const realRoot = await realIO.realpath(root);
+  const fold = await volumeIgnoresCase(realRoot, realIO);
+  const key = (p: string) => pinKey(path.relative(realRoot, p), fold);
+  if (pins.some((l) => l.kind === 'note' && pinKey(l.root, fold) === key(real))) return { kind: 'note', dir: path.dirname(real) };
+  const folders = new Set(pins.filter((l) => l.kind === 'folder').map((l) => pinKey(l.root, fold)));
+  for (let d = path.dirname(real); d === realRoot || d.startsWith(realRoot + path.sep); d = path.dirname(d)) {
+    if (folders.has(key(d))) return { kind: 'folder', dir: d };
+    if (d === realRoot) break;
+  }
+  return null;
+}
+
+const LOCK_OWN_FILES = new Set(['.tessera-lock', '.tessera-key.age', '.tessera-key.age.previous']);
+const plainRefused = (real: string) => new Error(`EACCES: Tessera does not write unencrypted files into a locked folder or note (${path.basename(real)})`);
+
+/**
+ * The main process sees the writes of every window, so a window whose lock list is stale cannot
+ * put plaintext into a lock another window sent. Inside a pinned lock a write must be an age file,
+ * one of the lock's own files, a rewrite of a plain file already there (flagged in the interface),
+ * or carry one of the two reasons in `WriteOptions.plain`.
+ */
+export async function refusePlainIntoLock(root: string, real: string, data: WriteData, reason?: unknown): Promise<void> {
+  const lock = await pinnedLockOf(root, real);
+  if (!lock || reason === 'decrypt' || reason === 'outside') return;
+  if (lock.kind === 'folder' && path.dirname(real) === lock.dir && LOCK_OWN_FILES.has(path.basename(real))) return;
+  if (data instanceof Uint8Array && isCiphertext(data)) return;
+  const cur = await fs.promises.lstat(real).catch(() => null);
+  if (cur?.isFile() && !/\.age$/i.test(real)) {
+    const fh = await fs.promises.open(real, 'r');
+    try {
+      const head = new Uint8Array(Math.min(cur.size, 65_536));
+      await fh.read(head, 0, head.length, 0);
+      if (!isCiphertext(head)) return;
+    } finally {
+      await fh.close();
+    }
+  }
+  throw plainRefused(real);
+}
+
 export async function mkdir(root: string, rel: string): Promise<void> {
   const abs = await resolveReal(root, rel);
   await refuseLinkIntoLock(root, rel, abs);
   await fs.promises.mkdir(abs, { recursive: true });
+}
+
+/** A file moved into a pinned lock from outside it must be an age file. Folders are the renderer's to judge. */
+async function refusePlainMoveIntoLock(root: string, from: string, to: string): Promise<void> {
+  const lock = await pinnedLockOf(root, to);
+  if (!lock) return;
+  const src = await pinnedLockOf(root, from);
+  if (src && src.dir === lock.dir) return;
+  const st = await fs.promises.lstat(from).catch(() => null);
+  if (!st?.isFile()) return;
+  const fh = await fs.promises.open(from, 'r');
+  try {
+    const head = new Uint8Array(Math.min(st.size, 65_536));
+    await fh.read(head, 0, head.length, 0);
+    // The whole file must be there for the payload length check when it is shorter than the header window.
+    if (isCiphertext(st.size > head.length ? Buffer.concat([head, Buffer.alloc(32)]) : head)) return;
+  } finally {
+    await fh.close();
+  }
+  throw plainRefused(to);
 }
 
 /**
@@ -735,6 +806,7 @@ export async function rename(root: string, from: string, to: string): Promise<vo
   const a = await resolveReal(root, from, 'entry');
   const b = await resolveReal(root, to, 'entry');
   await refuseLinkIntoLock(root, to, b);
+  await refusePlainMoveIntoLock(root, a, b);
   if (b.startsWith(a + path.sep)) throw new Error(`EINVAL: cannot move ${from} into itself`);
   const source = await fs.promises.lstat(a);
   const target = await fs.promises.lstat(b).catch(() => null);

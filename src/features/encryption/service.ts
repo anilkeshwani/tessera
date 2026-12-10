@@ -9,7 +9,7 @@ import { copyOrigin, encryptedPath, folderLockFiles, isEncrypted, noteLockFiles,
 import { isCiphertext } from './ciphertext';
 import { KEY_FILE } from './lockNames';
 import { canonicalPath, lockFileNear, rememberLockRoots } from './startupGuard';
-import { isFromOutside } from '@/core/fs/writeGuard';
+import { isFromOutside, ownPlain } from '@/core/fs/writeGuard';
 import { normalizePath } from '@/core/path';
 
 export interface LockInfo {
@@ -56,6 +56,24 @@ export function memoryRecords(): DeviceRecords {
   };
 }
 
+/**
+ * What windows on one vault tell each other: which locks exist and that one was locked. Never a
+ * password, a key or a recipient; each window unlocks for itself.
+ */
+export type LockMessage =
+  | { t: 'hello' | 'here' | 'bye' | 'changed'; from: string }
+  | { t: 'add' | 'remove'; from: string; n: string; kind: 'folder' | 'note'; root: string }
+  | { t: 'ack'; from: string; n: string }
+  | { t: 'lock'; from: string; id: string };
+
+export interface LockChannel {
+  post(msg: LockMessage): void;
+  on(fn: (msg: LockMessage) => void): () => void;
+}
+
+/** How long a new lock waits for the other windows to confirm that they know its place. */
+const ACK_MS = 1_000;
+
 export interface ServiceHooks {
   /** Saves any open editor of `path`, so the bytes read next are the latest. */
   flush?(path: string): Promise<void>;
@@ -68,6 +86,8 @@ export interface ServiceHooks {
   hold?(path: string): { text(): string; release(): void } | undefined;
   /** Failure injection for tests: throw to simulate a crash after `step`. */
   fault?(step: Step, path: string): void;
+  /** Another window locked `id`: save its open notes, then call `lock(id, true)`. Without the hook the key is dropped at once. */
+  lockRequested?(id: string): Promise<void>;
 }
 
 export interface FileResult {
@@ -102,13 +122,6 @@ const REPLACED = 'This place had another lock when this device last opened it. S
 const noPlain = (lock: LockInfo) => new EncryptionError('wrong-key', `“${lock.root.split('/').pop() || 'Vault'}” is locked. Unlock it first: Tessera does not write unencrypted files into a locked folder.`);
 /** Inside a dot folder at the vault's root (settings, trash, Git data): never vault data, even under a lock on the whole vault. */
 const VAULT_DOT = /^\.[^/]*\//;
-/** Temporary files of a decryption in flight, which every storage guard on that storage lets through. */
-const ownPlainOf = new WeakMap<VaultFS, Set<string>>();
-function ownPlain(fs: VaultFS): Set<string> {
-  let set = ownPlainOf.get(fs);
-  if (!set) ownPlainOf.set(fs, (set = new Set()));
-  return set;
-}
 const folderId = (root: string) => `folder:${root}`;
 const noteId = (path: string) => `note:${path}`;
 
@@ -164,6 +177,8 @@ export class EncryptionService {
     readonly records: DeviceRecords = memoryRecords(),
     /** Encrypts to public recipients on this thread; without it every save goes through the worker. */
     readonly local?: (header: FileHeader, data: Uint8Array, recipients: string[]) => Promise<Uint8Array>,
+    /** Messages to and from the other windows on this vault. */
+    private channel?: LockChannel,
   ) {
     [this.unlockedSet, this.setUnlocked] = createSignal<ReadonlySet<string>>(new Set(), { equals: false });
     const [v, setV] = createSignal(0);
@@ -177,6 +192,8 @@ export class EncryptionService {
     this.prevGuard = vault.guard;
     vault.guard = this.guardFn;
     this.unguardStorage = this.guardStorage();
+    this.offChannel = channel?.on((m) => this.heard(m));
+    channel?.post({ t: 'hello', from: this.me });
     // The lock moves with its folder in the same turn as the rename, so no write sees the old place.
     this.offRename = vault.on('rename', (e, old) => {
       if ([...this.locks.values()].some((l) => isInside(l.root, old))) void this.renameRoot(old, e.path);
@@ -225,12 +242,89 @@ export class EncryptionService {
     return !this.fs.setLockRoots || this.rootsKey() === this.ackedRoots;
   }
 
+  private readonly me = randomId();
+  private readonly offChannel?: () => void;
+  private readonly peers = new Set<string>();
+  private readonly acks = new Map<string, { left: Set<string>; done: () => void }>();
+  /** Locks another window announced, kept until they show up on disk or are removed there. */
+  private readonly announced = new Map<string, { kind: 'folder' | 'note'; root: string }>();
+
+  private placeholder(kind: 'folder' | 'note', root: string): LockInfo {
+    return { id: kind === 'folder' ? folderId(root) : noteId(root), kind, root, files: kind === 'folder' ? folderLockFiles(root) : noteLockFiles(root), lockFile: { format: 'tessera-lock', version: 1, lock: '', hint: '', names: 'visible', created: '', recoveryWrap: '' }, missing: true };
+  }
+
+  /** A lock another window is making or this device's startup record names: locked here from now on. */
+  learn(kind: 'folder' | 'note', root: string): void {
+    const p = this.placeholder(kind, root);
+    this.announced.set(p.id, { kind, root });
+    if (!this.locks.has(p.id)) {
+      this.locks.set(p.id, p);
+      this.bump();
+    }
+  }
+
+  /** The startup record changed in another window: announced folder locks it no longer names are checked again on disk. */
+  keepAnnounced(roots: string[]): void {
+    let dropped = false;
+    for (const [id, a] of this.announced) if (a.kind === 'folder' && !roots.includes(a.root)) dropped = this.announced.delete(id) || dropped;
+    if (dropped) void this.refresh();
+  }
+
+  private heard(m: LockMessage): void {
+    if (m.from === this.me) return;
+    if (m.t === 'hello') {
+      this.peers.add(m.from);
+      this.channel?.post({ t: 'here', from: this.me });
+    } else if (m.t === 'here') this.peers.add(m.from);
+    else if (m.t === 'bye') {
+      this.peers.delete(m.from);
+      for (const a of this.acks.values()) (a.left.delete(m.from), a.left.size || a.done());
+    } else if (m.t === 'ack') {
+      const a = this.acks.get(m.n);
+      if (a && (a.left.delete(m.from), !a.left.size)) a.done();
+    } else if (m.t === 'add') {
+      this.learn(m.kind, m.root);
+      this.channel?.post({ t: 'ack', from: this.me, n: m.n });
+    } else if (m.t === 'remove') {
+      this.announced.delete(m.kind === 'folder' ? folderId(m.root) : noteId(m.root));
+      void this.refresh();
+      this.channel?.post({ t: 'ack', from: this.me, n: m.n });
+    } else if (m.t === 'changed') void this.refresh();
+    else if (m.t === 'lock' && this.isUnlocked(m.id)) void (this.hooks.lockRequested ? this.hooks.lockRequested(m.id) : this.lock(m.id, true)).catch((err) => console.warn('locking after another window failed', err));
+  }
+
+  /** Reads the lock list again after another window changed it. The files it wrote may not be in this window's vault yet. */
+  private async refresh(): Promise<void> {
+    await this.discover([...this.locks.values()].map((l) => (l.kind === 'folder' ? l.root : dirname(l.root))), true).catch((err) => console.warn('finding locks failed', err));
+  }
+
+  /** Tells the other windows about a lock and waits, for a bounded time, until each one confirmed it. */
+  private tell(t: 'add' | 'remove', kind: 'folder' | 'note', root: string): Promise<void> {
+    if (!this.channel) return Promise.resolve();
+    const n = randomId();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.acks.delete(n);
+        resolve();
+      };
+      const timer = setTimeout(done, ACK_MS);
+      this.acks.set(n, { left: new Set(this.peers), done });
+      this.channel!.post({ t, from: this.me, n, kind, root });
+      if (!this.peers.size) done();
+    });
+  }
+
   private readonly guardFn: NonNullable<Vault['guard']> = (op, path, data, from) => this.guard(op, path, data, from);
 
   dispose(): void {
     if (this.vault.guard === this.guardFn) this.vault.guard = this.prevGuard;
     this.offRename();
     this.unguardStorage();
+    this.channel?.post({ t: 'bye', from: this.me });
+    this.offChannel?.();
+    // A closing window locks itself only: nothing it does afterwards reaches the others.
+    this.channel = undefined;
   }
 
   /** Reactive: changes whenever a lock is added, removed, locked or unlocked, or names are learned. */
@@ -282,7 +376,7 @@ export class EncryptionService {
    * Finds every lock from the encrypted files in the vault, the folders this device pinned and
    * `knownFolders`. One directory listing per folder involved.
    */
-  discover(knownFolders: string[] = []): Promise<void> {
+  discover(knownFolders: string[] = [], _again = false): Promise<void> {
     const run = this.discoverNow(knownFolders).then(() => {
       this.found = true;
     });
@@ -343,6 +437,11 @@ export class EncryptionService {
       if (!entry?.isFolder || found.has(folderId(p.root)) || [...found.values()].some((l) => l.lockFile.lock === p.uid)) continue;
       found.set(folderId(p.root), { id: folderId(p.root), kind: 'folder', root: p.root, files: folderLockFiles(p.root), lockFile: { format: 'tessera-lock', version: 1, lock: p.uid, hint: '', names: 'visible', created: '', recoveryWrap: '' }, missing: true });
     }
+    // A lock another window announced is locked here until its files show up or that window takes it back.
+    for (const [id, a] of this.announced) {
+      if (found.has(id)) this.announced.delete(id);
+      else found.set(id, this.placeholder(a.kind, a.root));
+    }
     this.locks.clear();
     for (const [id, l] of found) this.locks.set(id, l);
     rememberLockRoots(this.vault, [...new Set([...pinned.map((p) => p.root), ...[...found.values()].filter((l) => l.kind === 'folder').map((l) => l.root)])]);
@@ -396,13 +495,24 @@ export class EncryptionService {
     if (this.locks.has(id)) throw new Error('This item is already locked.');
     if (kind === 'folder' && (this.lockOf(joinPath(root, 'x')) || [...this.locks.values()].some((l) => l.kind === 'folder' && isInside(l.root, root)))) throw new Error('Locked folders cannot be nested.');
     const files = kind === 'folder' ? folderLockFiles(root) : noteLockFiles(root);
-    const made = await this.crypto.create(id, password, { ...opts, names: kind === 'note' ? 'visible' : opts.names });
-    // The key file goes first: a lock file without it would advertise a lock nobody can open.
-    await this.fs.writeText(files.key, made.keyFile, DURABLE);
-    if ((await this.fs.readText(files.key)) !== made.keyFile) throw new EncryptionError('damaged', 'The key file did not read back correctly. Nothing was encrypted.');
-    await this.fs.writeText(files.lock, serializeLockFile(made.lockFile), DURABLE);
+    // Other windows and the startup record learn the place before anything is written or encrypted.
+    if (kind === 'folder') rememberLockRoots(this.vault, [...new Set([...this.rootsList().filter((l) => l.kind === 'folder').map((l) => l.root), root])]);
+    await this.tell('add', kind, root);
+    let made;
+    try {
+      made = await this.crypto.create(id, password, { ...opts, names: kind === 'note' ? 'visible' : opts.names });
+      // The key file goes first: a lock file without it would advertise a lock nobody can open.
+      await this.fs.writeText(files.key, made.keyFile, DURABLE);
+      if ((await this.fs.readText(files.key)) !== made.keyFile) throw new EncryptionError('damaged', 'The key file did not read back correctly. Nothing was encrypted.');
+      await this.fs.writeText(files.lock, serializeLockFile(made.lockFile), DURABLE);
+    } catch (err) {
+      await this.tell('remove', kind, root);
+      this.bump();
+      throw err;
+    }
     const lock: LockInfo = { id, kind, root, files, lockFile: made.lockFile };
     this.locks.set(id, lock);
+    this.channel?.post({ t: 'changed', from: this.me });
     this.keyUid.set(id, made.info.uid);
     await this.pin(lock, made.info, true);
     this.markUnlocked(id, true);
@@ -664,7 +774,9 @@ export class EncryptionService {
   }
 
   /** Drops the key. Callers save open notes of this lock first. */
-  async lock(id: string): Promise<void> {
+  async lock(id: string, fromOtherWindow = false): Promise<void> {
+    // The other windows drop their keys for this lock too; each saves its own open notes first.
+    if (!fromOtherWindow) this.channel?.post({ t: 'lock', from: this.me, id });
     await this.crypto.lock(id);
     this.rotations.delete(id);
     this.keyUid.delete(id);
@@ -675,6 +787,7 @@ export class EncryptionService {
   }
 
   async lockAll(): Promise<void> {
+    for (const id of this.unlockedSet()) this.channel?.post({ t: 'lock', from: this.me, id });
     await this.crypto.lockAll();
     this.rotations.clear();
     this.keyUid.clear();
@@ -1449,7 +1562,9 @@ export class EncryptionService {
     await this.crypto.lock(lock.id);
     await this.forget(lock);
     this.locks.delete(lock.id);
+    this.announced.delete(lock.id);
     this.markUnlocked(lock.id, false);
+    await this.tell('remove', lock.kind, lock.root);
   }
 
   /** Forgets this device's pin, after the user removed a lock on purpose. */

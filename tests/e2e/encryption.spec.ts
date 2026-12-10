@@ -464,7 +464,8 @@ test.describe('encryption', () => {
     });
     const dialog = page.getByTestId('encryption-setup');
     await expect(dialog.getByTestId('encryption-experimental')).toContainText('Encryption is experimental');
-    await expect(dialog.getByTestId('encryption-experimental')).toContainText('Limits');
+    await expect(dialog.getByTestId('encryption-experimental')).toContainText('The encryption guide lists the limits');
+    await expect(dialog.getByTestId('encryption-experimental')).not.toContainText('docs/');
     await page.screenshot({ path: 'test-results/encryption/first-setup-experimental.png' });
   });
 

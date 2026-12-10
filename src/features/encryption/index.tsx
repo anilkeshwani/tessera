@@ -2,6 +2,7 @@ import { createEffect, createMemo, createResource, createRoot, createSignal, For
 import type { App, Feature } from '@/core/app';
 import { encryptedReader, setEncryptedReader } from '@/core/encryptedReader';
 import { AutoEncrypter } from './autoEncrypt';
+import { lockRootsKey } from './startupGuard';
 import { saveBeforeLock } from './lockSave';
 import { setEncryptedAttachmentFolder, setEncryptedCreator } from '@/core/encryptedCreate';
 import { setFileDecorator } from '@/core/fileDecor';
@@ -16,7 +17,7 @@ import { Button, Select, SettingRow, Toggle } from '@/ui/primitives/controls';
 import { createCryptoClient } from './cryptoClient';
 import { displayName, encryptedPath, isEncrypted, isEncryptedNote } from './paths';
 import { idbRecords, purgeRecoverySnapshots } from './records';
-import { EncryptionService, type DeviceRecords, type FileResult, type LockInfo, type OpenNotice, type Progress } from './service';
+import { EncryptionService, type LockChannel, type LockMessage, type DeviceRecords, type FileResult, type LockInfo, type OpenNotice, type Progress } from './service';
 import { ChangePasswordForm, ConfirmPasswordForm, EXPERIMENTAL, LockedView, lockLabel, PasswordStep, ProgressPanel, RecoveryKeyPanel, ResultSummary, UnlockForm, type SetupResult } from './ui';
 import './encryption.css';
 
@@ -110,6 +111,13 @@ class Controller {
       },
       manual,
     );
+  }
+
+  /** Another window locked `id`: this window saves its open notes of that lock (keeping unsaved text as an encrypted copy) and drops its key. */
+  async lockFromOtherWindow(id: string): Promise<void> {
+    await this.flushLock(id, false);
+    await this.auto?.flush(id);
+    await this.svc.lock(id, true);
   }
 
   /** Encrypts one plain file found inside a folder lock. */
@@ -626,6 +634,23 @@ export const encryptionFeature: Feature = {
   core: true,
   setup(app) {
     const crypto = createCryptoClient();
+    let ctlRef: Controller | undefined;
+    // Windows and tabs on the same vault share one channel; in Electron they share the origin too.
+    let bc: BroadcastChannel | undefined;
+    try {
+      bc = typeof BroadcastChannel === 'function' ? new BroadcastChannel(`tessera-encryption:${app.vault.cacheName}`) : undefined;
+    } catch (err) {
+      console.warn('no channel to other windows', err);
+    }
+    const port = bc;
+    const channel: LockChannel | undefined = port && {
+      post: (m) => port.postMessage(m),
+      on: (fn) => {
+        const h = (e: MessageEvent) => fn(e.data as LockMessage);
+        port.addEventListener('message', h);
+        return () => port.removeEventListener('message', h);
+      },
+    };
     const svc: EncryptionService = new EncryptionService(
       app.fs,
       app.vault,
@@ -640,6 +665,8 @@ export const encryptionFeature: Feature = {
           m.holdSaves(true);
           return { text: () => m.text(), release: () => m.holdSaves(false) };
         },
+        // Another window locked this lock: save and lock here as an automatic lock does.
+        lockRequested: (id) => ctlRef!.lockFromOtherWindow(id),
         moved: async (from, to, direction) => {
           const leaves = () => {
             for (const leaf of app.workspace.leavesForFile(from)) leaf.setViewState({ ...leaf.viewState(), type: direction === 'encrypt' ? 'encrypted-note' : 'markdown', file: to }, { replace: true });
@@ -660,11 +687,25 @@ export const encryptionFeature: Feature = {
       lazyRecords(app.vault.cacheName),
       // The age library loads into this thread on the first save, never at startup.
       async (header, data, to) => (await import('./format')).encryptToRecipients(to, header, data),
+      channel,
     );
     services.set(app, svc);
     // Test builds only (VITE_E2E_HOOKS=1): browser tests and benchmarks drive the service directly.
     if (import.meta.env.DEV || import.meta.env.VITE_E2E_HOOKS) (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption = svc;
     const ctl = new Controller(app, svc);
+    ctlRef = ctl;
+    // Second path for a lock made in another window: the startup record it writes first.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== lockRootsKey(app.vault) || !e.newValue) return;
+      try {
+        const roots = (JSON.parse(e.newValue) as unknown[]).filter((r): r is string => typeof r === 'string');
+        for (const r of roots) if (!svc.folderLock(r)) svc.learn('folder', r);
+        svc.keepAnnounced(roots);
+      } catch {
+        // Not a list: nothing to learn.
+      }
+    };
+    globalThis.addEventListener?.('storage', onStorage as EventListener);
     const offs: (() => void)[] = [];
 
     let rescan: ReturnType<typeof setTimeout> | undefined;
@@ -833,6 +874,8 @@ export const encryptionFeature: Feature = {
       setFileDecorator(undefined);
       setEncryptedCreator(undefined);
       setEncryptedAttachmentFolder(undefined);
+      globalThis.removeEventListener?.('storage', onStorage as EventListener);
+      setTimeout(() => bc?.close(), 0);
       if (encryptedReader(app)) setEncryptedReader(app, undefined);
       services.delete(app);
       delete (window as { __tesseraEncryption?: EncryptionService }).__tesseraEncryption;

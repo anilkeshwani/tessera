@@ -506,15 +506,19 @@ function registerIpc(): void {
     return byKind(id, (vid) => remotes.readTextMany(e.sender.id, vid, paths), (root) => ops.readTextMany(root, paths));
   });
   handle('fs:read-binary', (e, id: string, p: string) => byKind(id, (vid) => remotes.readBinary(e.sender.id, vid, str(p, 'path')), (root) => ops.readBinary(root, str(p, 'path'))));
+  const plainReason = (o: unknown): 'decrypt' | 'outside' | undefined => {
+    const r = (o as { plain?: unknown } | undefined)?.plain;
+    return r === 'decrypt' || r === 'outside' ? r : undefined;
+  };
   handle('fs:write-text', (e, id: string, p: string, d: string, o?: unknown) => {
     const rel = str(p, 'path');
     const data = str(d, 'data');
-    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data, o), (root) => ops.writeAtomic(root, rel, data, { fsync: (o as { durable?: unknown } | undefined)?.durable === true })));
+    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeText(e.sender.id, vid, rel, data, o), (root) => ops.writeAtomic(root, rel, data, { fsync: (o as { durable?: unknown } | undefined)?.durable === true, plain: plainReason(o) })));
   });
-  handle('fs:write-binary', (e, id: string, p: string, d: Uint8Array) => {
+  handle('fs:write-binary', (e, id: string, p: string, d: Uint8Array, o?: unknown) => {
     if (!(d instanceof Uint8Array)) throw new TypeError('data must be a Uint8Array');
     const rel = str(p, 'path');
-    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeBinary(e.sender.id, vid, rel, d), (root) => ops.writeAtomic(root, rel, d)));
+    return trackWrite(e.sender.id, id, byKind(id, (vid) => remotes.writeBinary(e.sender.id, vid, rel, d), (root) => ops.writeAtomic(root, rel, d, { plain: plainReason(o) })));
   });
   handle('fs:mkdir', (e, id: string, p: string) => byKind(id, (vid) => remotes.mkdir(e.sender.id, vid, str(p, 'path')), (root) => ops.mkdir(root, str(p, 'path'))));
   handle('fs:rename', (e, id: string, a: string, b: string) => byKind(id, (vid) => remotes.rename(e.sender.id, vid, str(a, 'from'), str(b, 'to')), (root) => ops.rename(root, str(a, 'from'), str(b, 'to'))));

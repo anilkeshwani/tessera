@@ -1,5 +1,6 @@
 import type { DirEntry, FileStat, FsEvent, VaultFS, WriteTextOptions } from './VaultFS';
 import { normalizePath } from '../path';
+import { plainReason } from './writeGuard';
 import type { NativeVault, TesseraNative } from '@/platform/tesseraNative';
 
 export function nativeApi(): TesseraNative {
@@ -41,10 +42,14 @@ abstract class NativeFS implements VaultFS {
   }
   writeText(path: string, data: string, opts?: WriteTextOptions): Promise<FileStat> {
     const p = normalizePath(path);
-    return opts?.expect && this.kind === 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { expect: opts.expect }) : opts?.durable && this.kind !== 'remote' ? this.api.fs.writeText(this.vault.id, p, data, { durable: true }) : this.api.fs.writeText(this.vault.id, p, data);
+    if (this.kind === 'remote') return opts?.expect ? this.api.fs.writeText(this.vault.id, p, data, { expect: opts.expect }) : this.api.fs.writeText(this.vault.id, p, data);
+    const plain = plainReason(this, p);
+    return opts?.durable || plain ? this.api.fs.writeText(this.vault.id, p, data, { ...(opts?.durable ? { durable: true } : {}), ...(plain ? { plain } : {}) }) : this.api.fs.writeText(this.vault.id, p, data);
   }
   writeBinary(path: string, data: Uint8Array): Promise<FileStat> {
-    return this.api.fs.writeBinary(this.vault.id, normalizePath(path), data);
+    const p = normalizePath(path);
+    const plain = this.kind === 'remote' ? undefined : plainReason(this, p);
+    return plain ? this.api.fs.writeBinary(this.vault.id, p, data, { plain }) : this.api.fs.writeBinary(this.vault.id, p, data);
   }
   mkdir(path: string): Promise<void> {
     return this.api.fs.mkdir(this.vault.id, normalizePath(path));
