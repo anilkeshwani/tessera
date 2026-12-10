@@ -2,6 +2,7 @@
 # Runs the Electron suite inside a Tart macOS VM, so test windows and window screenshots stay off
 # the host desktop. The VM sees only this checkout, read-only, and tests run on a copy inside it.
 # Setup and usage: docs/TESTING_IN_A_VM.md. Extra arguments go to Playwright.
+# TESSERA_ELECTRON_PERF and TESSERA_VISUAL_QA pass through to the guest, because tart exec does not forward the host environment.
 set -uo pipefail
 VM=${TESSERA_TEST_VM:-tessera-test}
 ROOT=${0:A:h:h}
@@ -19,7 +20,7 @@ tart exec "$VM" true 2>/dev/null || { echo "The VM \"$VM\" did not start." >&2; 
 
 tart exec "$VM" zsh -c '
   # The guest runs the same Node release as the host, from the official build, kept between runs.
-  want=$1; packaged=$2; shift 2
+  want=$1; packaged=$2; export TESSERA_ELECTRON_PERF=$3 TESSERA_VISUAL_QA=$4; shift 4
   node_dir=$HOME/.cache/tessera-node/node-$want-darwin-arm64
   if [ ! -x "$node_dir/bin/node" ]; then
     tarball=node-$want-darwin-arm64.tar.gz
@@ -54,4 +55,4 @@ tart exec "$VM" zsh -c '
   grep -E "^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +[0-9]+\) " /tmp/tessera-electron.log | sort -u
   [ $code -ne 0 ] && grep -A25 -E "^ +[0-9]+\) " /tmp/tessera-electron.log | head -150
   exit $code
-' vm "$NODE_VERSION" "${TESSERA_VM_PACKAGED:-0}" "$@"
+' vm "$NODE_VERSION" "${TESSERA_VM_PACKAGED:-0}" "${TESSERA_ELECTRON_PERF:-}" "${TESSERA_VISUAL_QA:-}" "$@"
