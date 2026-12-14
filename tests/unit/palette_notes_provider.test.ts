@@ -9,17 +9,19 @@ import { createNotesProvider, type NoteItem } from '@/features/core/palette/note
 import { NOTE_SCORE_LIMIT } from '@/features/core/palette/noteCandidates';
 
 afterEach(() => vi.restoreAllMocks());
-async function appWith(paths: string[], aliases: Record<string, string[]> = {}, recent: string[] = []) {
+async function appWith(paths: string[], aliases: Record<string, string[]> = {}, recent: string[] = [], unresolved: string[] = []) {
   const vault = new Vault(new MemoryFS('Notes fixture', Object.fromEntries(paths.map((p) => [p, 'Invented note.']))));
   await vault.load();
   return {
     vault, settings: { store: { files: { excluded: ['Archive'] } } },
-    metadata: { aliases: (p: string) => aliases[p] ?? [], unresolvedLinks: new Map() },
+    metadata: { aliases: (p: string) => aliases[p] ?? [], unresolvedLinks: new Map([['Source.md', new Map(unresolved.map((name) => [name, 1]))]]) },
     workspace: { recentFiles: () => recent }, platform: { isApple: true },
     commands: new CommandRegistry({ os: 'mac' }),
   } as unknown as App;
 }
 const pathsOf = (items: NoteItem[]) => items.filter((i) => i.kind === 'file').map((i) => i.entry.path);
+const kindsOf = (items: NoteItem[]) => items.map((i) => (i.kind === 'file' ? i.entry.path : `${i.kind}:${i.name}`));
+const typed = (text: string) => Array.from(text, (_, i) => text.slice(0, i + 1));
 
 describe('note candidates', () => {
   it('formats footer hints through the command registry on each platform', async () => {
@@ -34,6 +36,38 @@ describe('note candidates', () => {
     for (const q of ['P', 'Pr', 'Pro', 'Proj', 'Proje', 'Projec', 'Project', 'Projects', 'Projects/']) p.query(q);
     expect(pathsOf(p.query('Projects/').sections[0].items)).toEqual(['Projects/Plan.md']);
     expect(p.query('Projects/Plan')).toEqual(createNotesProvider(app).query('Projects/Plan'));
+  });
+
+  it('finds a note by folder and name typed one key at a time, spaces included', async () => {
+    const people = ['Ada Lovelace', 'Adam Lovell', 'Grace Hopper', 'Alan Turing'].map((name) => `People/${name}.md`);
+    const clippings = Array.from({ length: 3000 }, (_, i) => `Clippings/People and a half-dozen loaves ${i}.md`);
+    const app = await appWith([...people, ...clippings], {}, [], ['Ada Lovelace', 'People/Ada Lovelace']);
+    for (const query of ['people/ada lovela', 'People/Ada Lovela', 'people/ada lovelace.md']) {
+      const p = createNotesProvider(app);
+      p.query('');
+      let items: NoteItem[] = [];
+      for (const q of typed(query)) items = p.query(q).sections[0].items;
+      expect(pathsOf(items)).toEqual(['People/Ada Lovelace.md']);
+      expect(kindsOf(items)).toEqual(kindsOf(createNotesProvider(app).query(query).sections[0].items));
+    }
+  });
+
+  it('lists every note on disk before a link to a note that does not exist', async () => {
+    const paths = ['People/Ada Lovelace notes.md', 'Adabas lovely.md', 'img/Ada.png', 'Archive/Ada.md'];
+    const app = await appWith(paths, {}, [], ['Ada', 'Ada Lovelace', 'People/Ada']);
+    const query = (q: string) => kindsOf(createNotesProvider(app).query(q).sections[0].items);
+    // "Ada" names an unresolved link exactly; a weaker match on a real file, an image and an excluded note still come first.
+    expect(query('ada')).toEqual(['Adabas lovely.md', 'People/Ada Lovelace notes.md', 'img/Ada.png', 'Archive/Ada.md', 'unresolved:Ada', 'unresolved:Ada Lovelace', 'unresolved:People/Ada']);
+    expect(query('adal')).toEqual(['Adabas lovely.md', 'People/Ada Lovelace notes.md', 'unresolved:Ada Lovelace', 'create:adal']);
+    expect(query('people/ada')).toEqual(['People/Ada Lovelace notes.md', 'unresolved:People/Ada', 'create:people/ada']);
+  });
+
+  it('keeps notes on disk in the list when more unresolved links match than it scores', async () => {
+    const unresolved = Array.from({ length: NOTE_SCORE_LIMIT + 50 }, (_, i) => `Plan ${i}`);
+    const app = await appWith(['Deep/Folder/Unrelated plain note.md'], {}, [], unresolved);
+    const items = createNotesProvider(app).query('plan').sections[0].items;
+    expect(kindsOf(items)[0]).toBe('Deep/Folder/Unrelated plain note.md');
+    expect(items).toHaveLength(121);
   });
 
   it('bounds full scores and retains survivors beyond the visible shortlist', async () => {
