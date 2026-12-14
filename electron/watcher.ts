@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FsEvent } from '../src/core/fs/VaultFS';
 import { diskRelativeInside, isHiddenPath } from './pathGuards';
-import { listAll, toFileStat } from './fsOps';
+import { listAll, listAllDisk, toFileStat } from './fsOps';
 
 export const WATCH_DEBOUNCE_MS = 100;
 
@@ -56,15 +56,32 @@ export function watchVault(
     const paths = [...dirty];
     dirty.clear();
     const events: FsEvent[] = [];
+    // Paths this batch already reported as part of a new folder.
+    const listed = new Set<string>();
     for (const [rel, disk] of paths) {
+      if (listed.has(rel)) continue;
       try {
         // The NFC spelling first: it is the entry the listing shows when both spellings exist.
         const st = toFileStat(await fs.promises.stat(path.join(base, rel)).catch((e) => {
           if (disk === rel) throw e;
           return fs.promises.stat(path.join(base, disk));
         }));
-        events.push({ type: seen.has(rel) ? 'modify' : 'create', path: rel, stat: st });
+        const known = seen.has(rel);
+        events.push({ type: known ? 'modify' : 'create', path: rel, stat: st });
         seen.add(rel);
+        // A folder moved or renamed into place arrives as one event, so what it holds is listed here.
+        // A full listing does not enter a symlinked folder, and neither does this.
+        if (!known && st.type === 'folder' && !isHiddenPath(rel)) {
+          const abs = path.join(base, disk);
+          const inside = (await fs.promises.lstat(abs)).isSymbolicLink() ? [] : await listAllDisk(abs);
+          for (const e of inside) {
+            const child = `${rel}/${e.path}`;
+            if (seen.has(child)) continue;
+            seen.add(child);
+            listed.add(child);
+            events.push({ type: 'create', path: child, stat: e.stat });
+          }
+        }
       } catch {
         if (seen.delete(rel)) events.push({ type: 'delete', path: rel });
       }
