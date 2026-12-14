@@ -150,6 +150,30 @@ describe('watchVault', () => {
   });
 });
 
+describe('watchVault folders', () => {
+  it.skipIf(process.env.TESSERA_SANDBOX === '1')('reports the notes inside a folder that is moved in or renamed', async () => {
+    const vault = path.join(root, 'vault');
+    fs.mkdirSync(path.join(vault, 'Old name', 'Sub'), { recursive: true });
+    fs.writeFileSync(path.join(vault, 'Old name', 'Sub', 'deep.md'), 'd');
+    fs.mkdirSync(path.join(root, 'outside', 'Inner'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'outside', 'top.md'), 't');
+    fs.writeFileSync(path.join(root, 'outside', 'Inner', 'note.md'), 'n');
+    const batches: FsEvent[][] = [];
+    const stop = watchVault(vault, (e) => batches.push(e), 50, (await ops.listAll(vault)).map((e) => e.path));
+    await new Promise((r) => setTimeout(r, 300));
+    fs.renameSync(path.join(root, 'outside'), path.join(vault, 'Moved in'));
+    fs.renameSync(path.join(vault, 'Old name'), path.join(vault, 'New name'));
+    await new Promise((r) => setTimeout(r, 800));
+    stop();
+    const seen = Object.fromEntries(batches.flat().map((e) => [e.path, e.type]));
+    expect(seen).toEqual({
+      'Moved in': 'create', 'Moved in/top.md': 'create', 'Moved in/Inner': 'create', 'Moved in/Inner/note.md': 'create',
+      'Old name': 'delete',
+      'New name': 'create', 'New name/Sub': 'create', 'New name/Sub/deep.md': 'create',
+    });
+  });
+});
+
 describe('symlinks that leave the vault', () => {
   it('refuses reads, writes and listings through them and still lets the link be removed', async () => {
     const fsn = await import('node:fs');
