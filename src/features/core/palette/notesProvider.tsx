@@ -120,13 +120,14 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
     const names: string[] = [];
     let exact = false;
     type Candidate = { file?: FileCandidate; text: CandidateText; base: number; alias?: string; estimate: number; key: string; rank: number };
-    const best = shortlist<Candidate>(NOTE_SCORE_LIMIT, (a, b) => b.estimate - a.estimate || a.rank - b.rank || a.key.length - b.key.length || a.key.localeCompare(b.key));
+    // Notes on disk fill the shortlist before unresolved links, as they do the list.
+    const best = shortlist<Candidate>(NOTE_SCORE_LIMIT, (a, b) => (a.file ? 0 : 1) - (b.file ? 0 : 1) || b.estimate - a.estimate || a.rank - b.rank || a.key.length - b.key.length || a.key.localeCompare(b.key));
     const offer = (file: FileCandidate, text: CandidateText, base: number, alias?: string) => {
       const score = candidateScore(pq.lower, text);
       if (score === null) return false;
       const estimate = score + base + file.boost;
       const worst = best.worst();
-      if (!worst || estimate >= worst.estimate) best.add({ file, text, base, alias, estimate, key: file.entry.path, rank: file.rank });
+      if (!worst?.file || estimate >= worst.estimate) best.add({ file, text, base, alias, estimate, key: file.entry.path, rank: file.rank });
       return true;
     };
     for (const file of narrow ? narrow.files : candidates) {
@@ -165,10 +166,12 @@ export function createNotesProvider(app: App): PaletteProvider<NoteItem> {
     }
     scored.push(...byFile.values());
     narrowFrom = { query: pq.lower, paths: matchPaths, files: kept, names };
+    // Every note on disk comes before a link to a note that does not exist, however well the link's name matches.
     // Ties keep a fixed order (recent first, then shorter and alphabetical names) so rows do not jump while typing.
+    const tier = (it: NoteItem) => (it.kind === 'file' ? 0 : 1);
     const key = (it: NoteItem) => (it.kind === 'file' ? it.entry.path : it.kind === 'unresolved' ? it.name : '');
     const rank = (it: NoteItem) => (it.kind === 'file' ? (recentRank.get(it.entry.path) ?? 1e9) : 1e9);
-    scored.sort((a, b) => b.score - a.score || rank(a) - rank(b) || key(a).length - key(b).length || key(a).localeCompare(key(b)));
+    scored.sort((a, b) => tier(a) - tier(b) || b.score - a.score || rank(a) - rank(b) || key(a).length - key(b).length || key(a).localeCompare(key(b)));
     matched = kept.length + names.length;
     const out: NoteItem[] = scored.slice(0, MAX);
     if (!exact && sanitizeFileName(q.split('/').pop()!)) {
