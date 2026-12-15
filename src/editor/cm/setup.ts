@@ -20,7 +20,7 @@ import type { Settings } from '@/core/settings';
 import { markdownSupport } from './language';
 import { markdownHighlighting } from './highlight';
 import { detectedCodePreview } from '../code/preview';
-import { deleteListMarker, indentListItems, insertNewlineContinueList, outdentListItems, parseListLine, indentColumns } from './lists';
+import { deleteListMarker, indentListItems, insertNewlineContinueList, outdentListItems, parseListLine, indentColumns, cursorListLineStart, selectListLineStart } from './lists';
 import { pasteHandling } from './paste';
 import { liveContext, visualMode, type LiveContext } from '../live/context';
 import { livePreview, sourceCodeLines, sourceLinkClicks } from '../live';
@@ -199,7 +199,7 @@ export function createExtensions(app: App | null, ctx: LiveContext, settings: Se
         { key: 'Backspace', run: deleteListMarker },
       ]),
     ),
-    keymap.of([...closeBracketsKeymap, ...commandAwareKeymap([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap], app?.commands ?? null), ...completionKeymap]),
+    keymap.of([...closeBracketsKeymap, ...commandAwareKeymap([...LIST_LINE_START_KEYMAP, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap], app?.commands ?? null), ...completionKeymap]),
     smartListsEnabled.of(settings.editor.smartLists),
     c.mode.of(modeExtension(mode)),
     c.lineNumbers.of(x.lineNumbers),
@@ -211,5 +211,11 @@ export function createExtensions(app: App | null, ctx: LiveContext, settings: Se
     ...extra,
   ];
 }
+
+// The same keys as the default line start. Ctrl-a on a Mac stays the plain line start.
+const LIST_LINE_START_KEYMAP: KeyBinding[] = [
+  { key: 'Home', run: cursorListLineStart, shift: selectListLineStart },
+  { mac: 'Cmd-ArrowLeft', run: cursorListLineStart, shift: selectListLineStart },
+];
 
 export const smartListsEnabled = Facet.define<boolean, boolean>({ combine: (v) => v[0] ?? true });
