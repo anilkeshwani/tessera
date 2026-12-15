@@ -9,36 +9,20 @@ test.beforeAll(async () => {
   bundle = await bundleGraphFixture(process.cwd());
 });
 
+// Draws frames of the paused layout from the page and reads their main-thread cost. Playwright mouse
+// input waits for drawn frames, and software GL draws a 25,000-node frame in a second or more, so
+// frames are requested directly and each sample stops at 30 frames or 4 s.
 async function sample(page: Page) {
-  await page.evaluate(() => {
-    const w = window as any;
-    w.__frames = [];
-    let last = performance.now();
-    const loop = (t: number) => {
-      w.__frames.push(t - last);
-      last = t;
-      if (w.__sampling) requestAnimationFrame(loop);
-    };
-    w.__sampling = true;
-    requestAnimationFrame(loop);
-    (document.querySelector('#main .gr-view') as any).__graph.getStats(true);
-  });
-  for (let k = 0; k < 1; k++) {
-    const [a, b] = k % 2 ? [[550, 450], [350, 300]] : [[350, 300], [550, 450]];
-    await page.mouse.move(a[0], a[1]);
-    await page.mouse.down();
-    await page.mouse.move(b[0], b[1], { steps: 3 });
-    await page.mouse.up();
-    await page.mouse.move(500, 400);
-    for (let i = 0; i < 1; i++) await page.mouse.wheel(0, k % 2 ? 60 : -60);
-  }
-  return page.evaluate(() => {
-    const w = window as any;
-    w.__sampling = false;
-    const f = (w.__frames as number[]).slice(2).sort((a, b) => a - b);
-    const pct = (p: number) => f[Math.min(f.length - 1, Math.floor(f.length * p))];
-    const s = (document.querySelector('#main .gr-view') as any).__graph.getStats();
-    return { fps: +(1000 / pct(0.5)).toFixed(1), medianMs: +pct(0.5).toFixed(2), p95Ms: +pct(0.95).toFixed(2), meanFrameMs: +s.meanFrameMs.toFixed(3), maxRenderMs: +s.maxRenderMs.toFixed(2), renderer: s.renderer };
+  return page.evaluate(async () => {
+    const g = (document.querySelector('#main .gr-view') as any).__graph;
+    const frame = () => new Promise<void>((resolve) => { g.request(); requestAnimationFrame(() => resolve()); });
+    // The first frame after a shape change rebuilds colors and flags; it is not the steady cost.
+    await frame();
+    g.getStats(true);
+    const started = performance.now();
+    for (let i = 0; i < 30 && (i < 3 || performance.now() - started < 4_000); i++) await frame();
+    const s = g.getStats();
+    return { frames: s.frames, wallMs: +(performance.now() - started).toFixed(1), meanFrameMs: +s.meanFrameMs.toFixed(3), maxFrameMs: +s.maxFrameMs.toFixed(2), maxRenderMs: +s.maxRenderMs.toFixed(2), renderer: s.renderer };
   });
 }
 
@@ -52,17 +36,18 @@ async function setShape(page: Page, shape: 'circle' | 'square' | 'ring') {
 
 for (const renderer of ['webgl', 'canvas'] as const) {
   test(`25,000 nodes: squares and rings cost no more than circles (${renderer})`, async ({ page }) => {
-    test.setTimeout(160_000);
+    test.setTimeout(240_000);
     await routeGraphFixture(page.context(), bundle);
     await page.goto(`${ORIGIN}/`);
     await page.waitForFunction(() => '__graphFixture' in window);
     await page.evaluate((renderer) => (window as any).__graphFixture.mount({ kind: 'clustered', n: 25_000, renderer }), renderer);
     await expect(page.locator('#main .gr-status')).toContainText(/nodes/, { timeout: 60_000 });
-    // The layout keeps moving for minutes at this size; frame cost is measured on the same graph
-    // for both shapes, alternating, so the layout's own work affects both alike.
+    // The layout keeps moving for minutes at this size. It is paused so that every shape draws the
+    // same positions and no layout work lands in one shape's frames.
     await page.waitForTimeout(3_000);
+    await page.evaluate(() => (document.querySelector('#main .gr-view') as any).__graph.layout.send({ type: 'pause', paused: true }));
     const out: Record<string, number[]> = { circle: [], square: [], ring: [] };
-    // Several rounds in rotating order, so no shape always runs first while the layout is busiest.
+    // Several rounds in rotating order, so no shape always runs first.
     const order = ['circle', 'square', 'ring'] as const;
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < order.length; i++) {
