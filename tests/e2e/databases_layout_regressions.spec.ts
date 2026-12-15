@@ -29,10 +29,13 @@ views:
 async function view(page: Page, name: string) {
   await expect(page.locator('.db-tab').first()).toBeAttached();
   const tab = page.getByRole('tab', { name, exact: true });
+  const compact = page.getByRole('button', { name: /^Switch view:/ });
+  const more = page.getByRole('button', { name: 'More views', exact: true });
+  // The tab strip picks tabs, an overflow button or one compact button after it measures itself.
+  await expect(tab.or(compact).or(more).filter({ visible: true }).first()).toBeVisible();
   if (await tab.isVisible()) await tab.click();
   else {
-    const compact = page.getByRole('button', { name: /^Switch view:/ });
-    await (await compact.isVisible() ? compact : page.getByRole('button', { name: 'More views', exact: true })).click();
+    await (await compact.isVisible() ? compact : more).click();
     await page.getByRole('menuitemcheckbox', { name, exact: true }).click();
   }
   const label = page.locator('.db-tab.is-active:visible > span, .db-view-switch:visible > span');
