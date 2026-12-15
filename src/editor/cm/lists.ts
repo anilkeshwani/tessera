@@ -1,4 +1,5 @@
 import { EditorSelection, type ChangeSpec, type EditorState, type Line, type StateCommand } from '@codemirror/state';
+import type { Command, EditorView } from '@codemirror/view';
 import { getIndentUnit, indentUnit, syntaxTree } from '@codemirror/language';
 
 /** One parsed list or blockquote line. Columns are offsets into the line text. */
@@ -282,3 +283,30 @@ export const deleteListMarker: StateCommand = ({ state, dispatch }) => {
   dispatch(state.update({ changes: { from: markerFrom, to: line.from + item.contentStart }, userEvent: 'delete' }));
   return true;
 };
+
+/**
+ * Moves each cursor to where a list item's text starts, after the marker and any task box, so the
+ * text can be selected without them. From there it goes on to the line start. False on lines that
+ * are not list items and on the later rows of a wrapped line, where the default applies.
+ */
+function listLineStart(view: EditorView, extend: boolean): boolean {
+  let handled = false;
+  const selection = EditorSelection.create(
+    view.state.selection.ranges.map((r) => {
+      const line = view.state.doc.lineAt(r.head);
+      const item = parseListLine(line.text);
+      if (!item || view.moveToLineBoundary(r, false).head !== line.from) return r;
+      handled = true;
+      const text = line.from + item.contentStart;
+      const head = r.head === text ? line.from : text;
+      return extend ? EditorSelection.range(r.anchor, head) : EditorSelection.cursor(head);
+    }),
+    view.state.selection.mainIndex,
+  );
+  if (!handled) return false;
+  view.dispatch({ selection, scrollIntoView: true, userEvent: 'select' });
+  return true;
+}
+
+export const cursorListLineStart: Command = (view) => listLineStart(view, false);
+export const selectListLineStart: Command = (view) => listLineStart(view, true);
