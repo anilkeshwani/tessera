@@ -228,12 +228,13 @@ test.describe('nested properties', () => {
     await page.locator('.dialog-input').press('Enter');
     await expect(page.locator('[data-testid=bulk-summary]')).toHaveText(/2 notes and 2 properties will change/, { timeout: 10_000 });
     await page.locator('[data-testid=bulk-apply]').click();
+    // The bulk rename and its undo write one note at a time, so each note is polled.
     await expect.poll(() => read(page, 'People/Engines.md')).toBe(NOTE.replace('  born: 1815', '  year: 1815'));
-    expect(await read(page, 'People/Compilers.md')).toBe(OTHER.replace('  born: 1906', '  year: 1906'));
+    await expect.poll(() => read(page, 'People/Compilers.md')).toBe(OTHER.replace('  born: 1906', '  year: 1906'));
     await expect(nestedRow('author.year')).toBeVisible({ timeout: 10_000 });
     await page.locator('[data-testid=bulk-undo-toast] .bw-toast-action').click();
     await expect.poll(() => read(page, 'People/Engines.md')).toBe(NOTE);
-    expect(await read(page, 'People/Compilers.md')).toBe(OTHER);
+    await expect.poll(() => read(page, 'People/Compilers.md')).toBe(OTHER);
   });
 
   test('a type change on a nested key is stored per path', async ({ app: page }) => {

@@ -239,12 +239,19 @@ test.describe('sticky folders on a 10,000-row tree', () => {
       const el = document.querySelector<HTMLElement>('.fx-list')!;
       const costs: number[] = [];
       let t0 = 0;
-      let long = 0;
-      const po = new PerformanceObserver((l) => (long += l.getEntries().length));
+      // Each scroll event's span from dispatch to the list's frame. Long tasks count only inside these:
+      // CI runners logged one long task in runs where no scroll event took over 15 ms.
+      const spans: [number, number][] = [];
+      const longTasks: PerformanceEntry[] = [];
+      const po = new PerformanceObserver((l) => longTasks.push(...l.getEntries()));
       po.observe({ entryTypes: ['longtask'] });
       document.addEventListener('scroll', () => { t0 = performance.now(); }, true);
       // Registered after the list's own listener, so its frame callback runs after the list's.
-      el.addEventListener('scroll', () => requestAnimationFrame(() => costs.push(performance.now() - t0)));
+      el.addEventListener('scroll', () => requestAnimationFrame(() => {
+        const now = performance.now();
+        costs.push(now - t0);
+        spans.push([t0, now]);
+      }));
       const frames: number[] = [];
       let last = performance.now();
       let stack = 0;
@@ -258,10 +265,11 @@ test.describe('sticky folders on a 10,000-row tree', () => {
       }
       await new Promise((r) => setTimeout(r, 100));
       po.disconnect();
+      const long = longTasks.filter((t) => spans.some(([from, to]) => t.startTime < to && t.startTime + t.duration > from)).length;
       costs.sort((a, b) => a - b);
       frames.sort((a, b) => a - b);
       const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
-      return { n: costs.length, mean, p95: costs[Math.floor(costs.length * 0.95)], max: costs[costs.length - 1], frameP95: frames[Math.floor(frames.length * 0.95)], frameMax: frames[frames.length - 1], long, stack, top: el.scrollTop };
+      return { n: costs.length, mean, p95: costs[Math.floor(costs.length * 0.95)], max: costs[costs.length - 1], frameP95: frames[Math.floor(frames.length * 0.95)], frameMax: frames[frames.length - 1], long, allLong: longTasks.length, stack, top: el.scrollTop };
     });
     console.log('sticky scroll cost (ms)', JSON.stringify(result));
     expect(result.stack).toBeGreaterThanOrEqual(2);

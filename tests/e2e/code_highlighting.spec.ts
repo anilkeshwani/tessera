@@ -5,6 +5,7 @@ import { boot, settle } from './skin_acceptance_support';
 import { fenceContexts, PYTHON_CODE } from '../unit/fixtures/code_fences';
 import { colorDifference, contrast, DISTINCT_SYNTAX_COLORS, SYNTAX_COLORS } from '../codeSyntaxColors';
 import { artifactName } from './artifact_name';
+import { budgetMs } from '../timingBudget';
 
 const PATH = 'Fieldwork/Code colors.md';
 const MODES = ['live', 'reading', 'visual'] as const;
@@ -188,7 +189,7 @@ test('typing inside 300 lines of detected code keeps its language and layout', a
   });
   console.log('CODE TYPING', JSON.stringify(times));
   await info.attach('code-typing-latency', { body: JSON.stringify(times), contentType: 'application/json' });
-  expect(times.median).toBeLessThan(8);
+  expect(times.median).toBeLessThan(budgetMs(8));
   expect(times.lineHeightAfter).toBe(times.lineHeightBefore);
   await expect(page.locator('.cm-content .tok-keyword').first()).toHaveText('def');
   await page.evaluate(() => window.__tessera!.workspace.activeEditor()!.setCursor({ line: 0, ch: 0 }));

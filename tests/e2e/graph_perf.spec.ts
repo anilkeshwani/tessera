@@ -45,7 +45,8 @@ async function interact(page: Page) {
 }
 
 test('10,000 nodes and 30,000 links stay interactive', async ({ context }) => {
-  test.setTimeout(120_000);
+  // On CI runners the first pass of pans and zooms on the phone project took up to 100 s while the layout ran.
+  test.setTimeout(240_000);
   await routeGraphFixture(context, bundle);
   const page = await context.newPage();
   await page.goto(`${ORIGIN}/`);

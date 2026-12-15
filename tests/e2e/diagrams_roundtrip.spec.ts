@@ -71,6 +71,8 @@ test.describe('diagram round trip', () => {
   });
 
   test('each demo diagram opens, renders without console errors and round trips', async ({ app: page }) => {
+    // Opening, saving and rendering each of the six diagrams took 3 to 6 s on CI runners.
+    test.setTimeout(90_000);
     const demo = demoVaultFiles(new Date('2026-12-01T10:00:00Z'));
     const files = Object.fromEntries(Object.entries(demo).filter(([p]) => p.endsWith('.drawio')).map(([p, x]) => [p, x as string]));
     expect(Object.keys(files).length).toBeGreaterThanOrEqual(6);

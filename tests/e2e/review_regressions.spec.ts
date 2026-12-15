@@ -64,10 +64,11 @@ test('calendar Undo keeps typing during the trash move in the open editor', asyn
   const day = page.locator('.cal-day[aria-current="date"]');
   await expect(day).toBeVisible();
   await day.click();
-  await expect(page.locator('.cal-undo-btn')).toBeVisible();
   await expect.poll(() => page.evaluate(() => !!window.__tessera!.workspace.activeEditor())).toBe(true);
-  // Opening the daily note closes the phone drawer that holds the calendar.
+  // Opening the daily note closes the phone drawer that holds the calendar, and Undo appears only
+  // after the note opens, so on phones the button is visible again only once the drawer reopens.
   if (await isMobile(page)) await page.evaluate(() => window.__tessera!.workspace.revealPane('calendar'));
+  await expect(page.locator('.cal-undo-btn')).toBeVisible();
   const path = await page.evaluate(() => window.__tessera!.workspace.activeFile()!);
   await page.evaluate(() => {
     const app = window.__tessera!;

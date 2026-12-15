@@ -379,11 +379,11 @@ test('reviews Mosaic and the other built-in themes in light and dark', async ({ 
         await page.setViewportSize({ width, height });
         await expect(page.locator('.db-board')).toBeVisible();
         if (width === 1440) {
-          const complete = await lane(page, 'Done').locator('.db-lane-body').evaluate((el) => {
+          // The board lays out again after a theme or viewport change, so the count is polled.
+          await expect.poll(() => lane(page, 'Done').locator('.db-lane-body').evaluate((el) => {
             const bottom = el.getBoundingClientRect().bottom;
             return Array.from(el.querySelectorAll('.db-card')).filter((card) => card.getBoundingClientRect().bottom <= bottom).length;
-          });
-          expect(complete).toBeGreaterThanOrEqual(7);
+          })).toBeGreaterThanOrEqual(7);
         }
         const clipped = await page.locator('.db-card:visible').evaluateAll((cards) => cards.some((el) => el.scrollHeight > el.clientHeight + 2));
         expect(clipped, `${skin || 'plain'} ${mode} ${width}`).toBe(false);
