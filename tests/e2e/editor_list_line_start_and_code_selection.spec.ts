@@ -13,6 +13,8 @@ Plain paragraph here.
 \`\`\`js
 const tide = "high water";
 \`\`\`
+
+Run \`tide --now\` twice.
 `;
 
 async function boot(page: Page, mode: 'live' | 'source'): Promise<void> {
@@ -95,5 +97,20 @@ for (const mode of ['live', 'source'] as const) {
     expect(colors.token).toBeGreaterThan(0);
     // Other lines keep the native selection hidden: the drawn layer shows through them.
     expect(colors.plain).toBe(0);
+  });
+
+  test(`selected inline code shows the selection color (${mode})`, async ({ app: page }) => {
+    await boot(page, mode);
+    await cursorAtEndOf(page, 'twice.');
+    await page.keyboard.press('Shift+Home');
+    const colors = await page.evaluate(() => {
+      const alpha = (c: string) => (c === 'transparent' ? 0 : Number(/rgba?\([^)]*?(?:[,/]\s*([\d.]+))?\)$/.exec(c)?.[1] ?? 1));
+      const line = [...document.querySelectorAll<HTMLElement>('.md-view .cm-line')].find((l) => l.textContent?.includes('twice.'))!;
+      const code = [...line.querySelectorAll<HTMLElement>('span')].find((s) => s.textContent?.includes('tide --now') && alpha(getComputedStyle(s).backgroundColor) > 0);
+      return { painted: !!code, code: code ? alpha(getComputedStyle(code, '::selection').backgroundColor) : 0 };
+    });
+    // Inline code paints its own background in live preview only, which hides the drawn selection.
+    expect(colors.painted).toBe(mode === 'live');
+    if (colors.painted) expect(colors.code).toBeGreaterThan(0);
   });
 }
