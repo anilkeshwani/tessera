@@ -302,8 +302,8 @@ test.describe('keybindings', () => {
       return [...new Set(c.resolved().filter((b) => b.source === 'default' && !c.get(b.command)).map((b) => b.command))];
     });
     console.log('default bindings for unregistered commands:', missing.join(', ') || 'none');
-    // Features that are off by default register their commands only when enabled.
-    expect(missing.filter((id) => !/^(sync|canvas|daily-notes|templates|bookmarks|backlinks|graph):/.test(id))).toEqual([]);
+    // Features that are off by default register their commands only when enabled, and the terminal only in the desktop app.
+    expect(missing.filter((id) => !/^(sync|canvas|daily-notes|templates|bookmarks|backlinks|graph|terminal):/.test(id))).toEqual([]);
   });
 
   test('screenshots of the shortcut editor', async ({ app: page }) => {
