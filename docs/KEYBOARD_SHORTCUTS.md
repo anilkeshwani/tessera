@@ -33,6 +33,7 @@ A rule's `key` is lowercase modifiers and a key name joined by `+`, with the two
 | `editorFocus` | either of the two above |
 | `inputFocus` | any other input, textarea or contenteditable has focus |
 | `explorerFocus`, `graphFocus`, `canvasFocus`, `basesFocus` | focus is in the file explorer, a graph, a canvas or a base view |
+| `terminalFocus` | focus is in the integrated terminal |
 | `editorHasSelection` | the active editor has a non-empty selection |
 | `modalOpen` | a modal dialog is open |
 | `leftSidebarVisible`, `rightSidebarVisible` | the sidebar is open |
@@ -40,12 +41,13 @@ A rule's `key` is lowercase modifiers and a key name joined by `+`, with the two
 | `activeViewType` | the active tab's view type (`markdown`, `graph`, `canvas`, `base`, `keybindings` and so on), compared with `==` |
 | `isMac`, `isWindows`, `isLinux` | the platform |
 
-The seven primary focus keys are mutually exclusive. `visualEditorTextFocus` refines `editorTextFocus` and can be true alongside it.
+The primary focus keys are mutually exclusive. `visualEditorTextFocus` refines `editorTextFocus` and can be true alongside it.
 
 Dispatch runs in a capture-phase `keydown` listener in `src/bootstrap.ts`, so commands win over focused widgets. It skips events during IME composition, events another handler already cancelled and keys pressed while a menu is open. For each key press the registry:
 
 - Reads the key from `KeyboardEvent.code` for digits and punctuation and from `KeyboardEvent.key` for letters (falling back to `code` when `key` is not a Latin letter). `Cmd+Option+[`, `Ctrl+Shift+-` and `Cmd+Shift+\` therefore record and match the same way on every layout, and AZERTY users still get `Cmd+A` for the key labeled A. Keys with AltGraph are never treated as shortcuts, so characters typed with AltGraph or `Option` dead keys reach the text.
 - In an editable field, ignores a key that has no `Cmd`, `Ctrl` or `Option` (F-keys excepted), so plain typing never runs a command. The second step of a pending chord is the exception: `Cmd+K` then `Z` works inside the editor.
+- In the integrated terminal on macOS, considers only single-step `Cmd` bindings, `Ctrl+Tab` and `terminal:` commands, so every other key reaches the shell. On Windows and Linux, `Ctrl+Shift` bindings take the place of the `Cmd` ones.
 - While a modal is open, considers only bindings whose `when` mentions `modalOpen`, so dialogs keep their own keys.
 - Takes the last binding on the key whose `when` holds. If that command's `check` declines (a command that does nothing in the current state), it tries the earlier bindings on the same key. A command marked `allowDefault` runs without cancelling the event (`editor:paste-plain` arms plain paste and lets the browser paste).
 - Treats a key that starts a chord as a chord prefix even when a single-key binding exists on it. The status bar then shows "(⌘K) was pressed. Waiting for the second key of the chord...". `Escape` cancels, and the chord times out after 5 seconds. A second key that completes no chord shows "The key combination (⌘K Q) is not a command." for 2.5 seconds and is swallowed.
@@ -112,7 +114,7 @@ Conventions for all tables:
 | Command id | Command | macOS default | Windows/Linux default | When | VS Code equivalent |
 | --- | --- | --- | --- | --- | --- |
 | `workspace:new-tab` | New tab | `Cmd+T` | `Ctrl+T` | - | Tessera (VS Code `Cmd+T` is Show All Symbols) |
-| `workspace:close` | Close current tab | `Cmd+W` | `Ctrl+W` | - | Close Editor (⌘W) |
+| `workspace:close` | Close current tab | `Cmd+W` | `Ctrl+W` | `!terminalFocus` | Close Editor (⌘W) |
 | `workspace:close-others` | Close all other tabs | `Cmd+Option+T` | `Ctrl+Alt+T` | - | Close Other Editors (⌥⌘T †) |
 | `workspace:close-all` | Close all tabs | `Cmd+K Cmd+W` | `Ctrl+K Ctrl+W` | - | Close All (⌘K ⌘W) |
 | `workspace:close-group` | Close tab group | `Cmd+K W` | `Ctrl+K W` | - | Close Group (⌘K W) |
@@ -143,6 +145,9 @@ Conventions for all tables:
 | `app:toggle-left-sidebar` | Toggle left sidebar | `Cmd+B`; `Cmd+K Cmd+B` | `Ctrl+B`; `Ctrl+K Ctrl+B` | `!editorTextFocus` for `Cmd+B`; the chord is global | Toggle Primary Side Bar (⌘B) |
 | `app:toggle-right-sidebar` | Toggle right sidebar | `Cmd+Option+B` | `Ctrl+Alt+B` | - | Toggle Secondary Side Bar (⌥⌘B) |
 | `app:toggle-ribbon` | Toggle ribbon | unbound | unbound | - | Toggle Activity Bar Visibility |
+| `terminal:toggle` | Toggle terminal (desktop app) | `` Ctrl+` `` | `` Ctrl+` `` | - | View: Toggle Terminal (⌃`) |
+| `terminal:clear` | Clear terminal | `Cmd+K` | unbound | `terminalFocus` | Terminal: Clear (⌘K) |
+| `terminal:kill` | Kill terminal | `Cmd+W` | unbound | `terminalFocus` | Terminal: Kill the Active Terminal Instance |
 | `backlinks:open` | Backlinks: show backlinks pane | `Cmd+Shift+B` | `Ctrl+Shift+B` | - | Tessera (VS Code `⇧⌘B` is Run Build Task, which Tessera lacks) |
 | `outgoing-links:open` | Outgoing links: show outgoing links pane | unbound | unbound | - | Tessera |
 | `tags-view:open` | Tags view: show tags | unbound | unbound | - | Tessera |
@@ -409,7 +414,7 @@ Windows and Linux notes: `Alt+Left`/`Alt+Right` for Back and Forward shadows Cod
 | `Escape`, `Delete` | `canvasFocus`: clear or delete the selection | local keys in lists, menus and modals; no default binds them |
 | `Shift+1`, `Shift+2`, `=`, `-` | `canvasFocus`: zoom | typing in editable fields (the registry ignores keys without `Cmd`, `Ctrl` or `Option` there) |
 
-The focus contexts (`editorTextFocus`, `searchPanelFocus`, `inputFocus`, `explorerFocus`, `graphFocus`, `canvasFocus`, `basesFocus`) are mutually exclusive, and `editorFocus` is true for the first two. The conflict check enumerates every assignment of the context keys two `when` clauses mention and reports a conflict only when both clauses can hold at once.
+The focus contexts (`editorTextFocus`, `searchPanelFocus`, `inputFocus`, `explorerFocus`, `graphFocus`, `canvasFocus`, `basesFocus`, `diagramFocus`, `terminalFocus`) are mutually exclusive, and `editorFocus` is true for the first two. The conflict check enumerates every assignment of the context keys two `when` clauses mention and reports a conflict only when both clauses can hold at once.
 
 ### Collision decisions
 

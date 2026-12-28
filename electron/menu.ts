@@ -65,6 +65,7 @@ export function buildMenu(actions: MenuActions, keymap: MenuKeymap = {}): Menu {
         cmd('Toggle Left Sidebar', MENU_COMMANDS.toggleLeftSidebar),
         cmd('Toggle Right Sidebar', MENU_COMMANDS.toggleRightSidebar),
         cmd('Toggle Ribbon', MENU_COMMANDS.toggleRibbon),
+        cmd('Toggle Terminal', MENU_COMMANDS.toggleTerminal),
         cmd('Zen Mode', MENU_COMMANDS.zenMode),
         cmd('Graph View', MENU_COMMANDS.graph),
         cmd('Manage Workspace Layouts...', MENU_COMMANDS.manageWorkspaces),

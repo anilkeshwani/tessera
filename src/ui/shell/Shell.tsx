@@ -1,4 +1,5 @@
-import { createEffect, lazy, Match, onCleanup, onMount, Show, Suspense, Switch } from 'solid-js';
+import { createEffect, ErrorBoundary, For, lazy, Match, onCleanup, onMount, Show, Suspense, Switch } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { IconButton } from '../primitives/controls';
 import { Sidebar, StatusBar } from './Chrome';
@@ -115,18 +116,27 @@ function DesktopShell(props: { app: App }) {
       <div class="ws-body">
         <Ribbon app={props.app} />
         <Sidebar app={props.app} side="left" />
-        <main class="ws-main">
-          <LayoutView app={props.app} node={ws.layout.root} topLeft={!ws.sidebars.left.open}
-            topRight={!ws.sidebars.right.open && ws.sidePanes('right').length > 0}
-          />
-          {/* Visible only when the ribbon's own toggle is unavailable (hidden ribbon). */}
-          <Show when={!ws.sidebars.left.open}>
-            <IconButton class="ws-left-toggle" icon="panel-left-open" label="Open left sidebar" onClick={() => ws.toggleSidebar('left', true)} />
-          </Show>
-          <Show when={!ws.sidebars.right.open && ws.sidePanes('right').length}>
-            <IconButton class="ws-right-toggle" icon="panel-right-open" label="Open right sidebar" onClick={() => ws.toggleSidebar('right', true)} />
-          </Show>
-        </main>
+        <div class="ws-center">
+          <main class="ws-main">
+            <LayoutView app={props.app} node={ws.layout.root} topLeft={!ws.sidebars.left.open}
+              topRight={!ws.sidebars.right.open && ws.sidePanes('right').length > 0}
+            />
+            {/* Visible only when the ribbon's own toggle is unavailable (hidden ribbon). */}
+            <Show when={!ws.sidebars.left.open}>
+              <IconButton class="ws-left-toggle" icon="panel-left-open" label="Open left sidebar" onClick={() => ws.toggleSidebar('left', true)} />
+            </Show>
+            <Show when={!ws.sidebars.right.open && ws.sidePanes('right').length}>
+              <IconButton class="ws-right-toggle" icon="panel-right-open" label="Open right sidebar" onClick={() => ws.toggleSidebar('right', true)} />
+            </Show>
+          </main>
+          <For each={ws.bottomPanelList()}>
+            {(p) => (
+              <ErrorBoundary fallback={null}>
+                <Dynamic component={p.component} />
+              </ErrorBoundary>
+            )}
+          </For>
+        </div>
         <Sidebar app={props.app} side="right" />
       </div>
       <StatusBar app={props.app} />
