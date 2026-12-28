@@ -5,6 +5,7 @@ import { createFileManager } from '@/core/fileManager';
 import { MemoryFS } from '@/core/fs/memory';
 import { parseLinktext, resolveSubpath } from '@/core/links';
 import { createMetadataCache, metadataIdle } from '@/core/metadata';
+import { restyleLinks } from '@/editor/render/restyleLinks';
 import type { MetadataCache } from '@/core/metadata/types';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
@@ -229,5 +230,18 @@ describe('alias links: demo vault', () => {
     expect(m.resolve('Wikilinks', path)).toBe(path);
     expect(m.resolvedLinks.get(path)?.get(path)).toBeGreaterThan(0);
     expect(unresolved(m, path)).not.toContain('Wikilinks');
+  });
+});
+
+describe('alias links: rendered notes', () => {
+  it('restyles links already on screen once the index knows an alias', async () => {
+    const { metadata: m } = await setup({ [PERSON]: person });
+    const host = document.createElement('div');
+    host.innerHTML = '<a class="internal-link is-unresolved" data-href="People/L. Rabiner#Work">a</a>'
+      + '<a class="internal-link" data-href="Nobody">b</a>'
+      + '<a class="internal-link" data-href="#Work">c</a>'
+      + '<div class="internal-embed"><a class="internal-link is-unresolved" data-href="L. Rabiner">d</a></div>';
+    restyleLinks(host, (link) => !!m.resolve(link, 'a.md'));
+    expect([...host.querySelectorAll('a')].map((a) => a.classList.contains('is-unresolved'))).toEqual([false, true, false, true]);
   });
 });
