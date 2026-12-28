@@ -7,7 +7,7 @@ import { artifactName } from './artifact_name';
 
 const SKINS = ['', 'builtin:editorial', 'builtin:instrument', 'builtin:mosaic'] as const;
 const PATH = 'Interface survey.md';
-const NOTE = '---\ntags: [shore, water, sand, rock, kelp, moon, pool, tide]\nsite: ' + 'A long invented location along the northern shore. '.repeat(8) + '\nstatus: observing\n---\n\n## Heading above selection\n\nSelected words in a paragraph.\n\n[[Target]]\n\n```ts\nconst depth = 12;\n```\n\n| Name | Description |\n| --- | --- |\n| Small | A long description that wraps across several lines in a narrow column and makes the neighboring short cell much taller than its contents. |\n';
+const NOTE = '---\ntags: [shore, water, sand, rock, kelp, moon, pool, tide]\nsite: ' + 'A long invented location along the northern shore. '.repeat(8) + '\nstatus: observing\n---\n\n## Heading above selection\n\nSelected words in a paragraph.\n\n[[Target]]\n\n```ts\nconst depth = 12;\n```\n\n| Name | Description |\n| --- | --- |\n| Small | ' + 'A long description that wraps across several lines in a narrow column and makes the neighboring short cell much taller than its contents. '.repeat(3) + '|\n';
 
 async function select(page: Page, text: string) {
   await page.evaluate((text) => {
