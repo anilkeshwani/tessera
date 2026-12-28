@@ -1,6 +1,6 @@
 import type { App } from './app';
 import { encodeMarkdownLinkPath, linkPathSpan } from './links';
-import { metadataEventsApplied, metadataFileIndex, metadataIdle } from './metadata';
+import { metadataEventsApplied, metadataFileIndex, metadataIdle, resolvesThroughAlias } from './metadata';
 import { applyCanvasEdits, isCanvasFileRef } from './metadata/canvasRewrite';
 import { isCanvasPath, isDiagramPath } from './metadata/sourceFormat';
 import type { LinkRef } from './metadata/types';
@@ -170,7 +170,8 @@ export async function renameFileWithResult(app: FileApp, path: string, newPath: 
   const work = new Map<string, PendingLink[]>();
   const seen = new Set<LinkRef>();
   const add = (source: string, ref: LinkRef, target: string) => {
-    if (seen.has(ref)) return;
+    // An alias link names the note independently of its file name, so its text stays as written.
+    if (seen.has(ref) || resolvesThroughAlias(metadata, ref.path, source)) return;
     seen.add(ref);
     let list = work.get(source);
     if (!list) work.set(source, (list = []));
@@ -226,7 +227,8 @@ export async function renameFileWithResult(app: FileApp, path: string, newPath: 
         if (ref.path !== newTarget) edits.push({ ref, from: ref.path, to: newTarget });
         continue;
       }
-      if (metadata.resolve(ref.path, source) === newTarget) continue;
+      // A link that named the file is rewritten even when an alias still catches the old name.
+      if (metadata.resolve(ref.path, source) === newTarget && !resolvesThroughAlias(metadata, ref.path, source)) continue;
       let lp = newLinkpath(ref, oldSource, target, source, newTarget, (l, s) => metadata.resolve(l, s));
       if (vault.get(newTarget)?.isFolder && metadata.resolve(lp, source) !== newTarget) {
         lp = '/' + newTarget + '/';

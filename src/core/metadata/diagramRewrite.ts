@@ -3,7 +3,7 @@ import { encodeAttrValue, parseXml } from '@/features/diagrams/model/xml';
 import { mapLimit } from '@/platform/concurrency';
 import { linkEdit, newLinkpath, REWRITE_CONCURRENCY, type FileApp, type RenameResult } from '../fileRename';
 import { fsErrorCode } from '../remote/fsErrorCode';
-import { metadataIdle, packedCache, resolveFile, type metadataFileIndex } from './index';
+import { metadataIdle, packedCache, resolveFile, resolvesThroughAlias, type metadataFileIndex } from './index';
 import { parseDiagramLink } from './diagramLinks';
 import type { LinkRef } from './types';
 
@@ -167,7 +167,8 @@ export async function prepareDiagramRename(
         if (await rewriteDiagram(vault, source, process, (ref) => {
           const target = ref.path.endsWith('/') ? folders.get(ref.path) : resolveFile(before, ref.path, source);
           const newTarget = target && moved.get(target);
-          if (!target || !newTarget || resolveAfter(ref.path, source) === newTarget) return;
+          if (!target || !newTarget) return;
+          if (resolveAfter(ref.path, source) === newTarget && !resolvesThroughAlias(metadata, ref.path, source)) return;
           const path = newLinkpath(ref, source, target, source, newTarget, resolveAfter);
           if (ref.original.startsWith('[[')) return linkEdit(ref, path)?.to;
           const start = ref.original.indexOf(ref.path);

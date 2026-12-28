@@ -185,7 +185,7 @@ Rules and edge cases:
 - With Wikilinks disabled, `[[` autocomplete still works but inserts a Markdown link.
 - A link to a missing note creates it at the link's folder path if one is given, otherwise in the "Default location for new notes".
 - Renaming a file rewrites links in the vault when "Automatically update internal links" is on; otherwise the app prompts.
-- Aliases: a note's `aliases` property supplies alternate names. Choosing an alias in the autocomplete inserts `[[Real Name|alias]]`, not `[[alias]]`.
+- Aliases: a note's `aliases` property supplies alternate names. Choosing an alias in the autocomplete inserts `[[Real Name|alias]]`, not `[[alias]]`. Tessera also resolves `[[alias]]` and `[[Folder/alias]]` (section 2.2); Obsidian leaves them unresolved.
 - Block links to parts of quotes, callouts and tables are not supported (the docs say so). Link the whole block via an identifier on its own line.
 - External links: `[text](https://...)`, `[text](obsidian://open?vault=V&file=Note.md)`. Spaces in URLs need `%20` or angle brackets.
 
@@ -202,6 +202,8 @@ The docs confirm three settings for "New link format" (what the app writes when 
 Resolution (reading) behavior is described only through the API doc of `getFirstLinkpathDest(linkpath, sourcePath)`: it returns "the best match for a linkpath" and `sourcePath` is "used to resolve relative links". Its example shows `foo/bar` from `baz/qux.md` resolving to either `baz/foo/bar.md` or `some/other/path/foo/bar.md`.
 
 Unconfirmed but widely observed, so test before relying on it: (1) a link with no slash matches files by basename anywhere in the vault; (2) when several files share a basename, the one closest to the source file wins (unconfirmed tie-break); (3) a link with slashes matches as a suffix of the vault path (so `[[foo/bar]]` matches `x/y/foo/bar.md`); (4) matching is case-insensitive (unconfirmed); (5) `.md` is implied only for Markdown targets; (6) a leading `/` or a link starting `./` or `../` is treated as path-based (unconfirmed).
+
+Tessera extension: when no file matches, Tessera looks for a note whose `aliases` property contains the link's last segment. `[[People/L. Rabiner]]` opens `People/Lawrence R. Rabiner.md` when that note lists the alias `L. Rabiner`. The note's folder must match the link's folder part, files always win over aliases and the closest note wins when several share an alias. Obsidian leaves such links unresolved and creates a new note when one is clicked.
 
 The "Excluded files" setting deprioritizes matching files in link suggestions and the quick switcher, and hides them from Search, Graph and unlinked mentions.
 

@@ -14,6 +14,14 @@ import {
   pruneTabs, pushHistory, removeTab, setActiveTab, setSizes, splitWithTab, type Edge, type LayoutNode, type TabHistory,
 } from './layout';
 
+/** Resolves when the initial index is complete or has failed. */
+async function indexSettled(metadata: App['metadata']): Promise<void> {
+  if (metadata.initialIndexFailed) return;
+  let off = () => {};
+  await Promise.race([metadata.ready, new Promise<void>((done) => (off = metadata.on('failed', done)))]);
+  off();
+}
+
 export const EMPTY_VIEW = 'empty';
 export const UNSUPPORTED_VIEW = 'unsupported';
 
@@ -624,7 +632,12 @@ export class WorkspaceImpl implements Workspace {
       const i = linktext.indexOf('#');
       parsed = i < 0 ? { path: linktext, subpath: '' } : { path: linktext.slice(0, i), subpath: linktext.slice(i) };
     }
-    const target = parsed.path ? this.resolveLink(parsed.path, sourcePath) : sourcePath;
+    let target = parsed.path ? this.resolveLink(parsed.path, sourcePath) : sourcePath;
+    if (!target && parsed.path) {
+      // Aliases are known only once notes are indexed; creating a note sooner would take the link from its alias.
+      await indexSettled(this.app.metadata);
+      target = this.resolveLink(parsed.path, sourcePath);
+    }
     opts = { origin: 'link', ...opts };
     const state = parsed.subpath ? { ...(opts.state ?? {}), subpath: parsed.subpath } : opts.state;
     if (target && this.app.vault.get(target)?.isFolder) {
