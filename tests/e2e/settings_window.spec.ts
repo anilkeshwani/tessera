@@ -85,6 +85,7 @@ test.describe('settings window', () => {
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     await boot(page);
     await open(page);
+    await expect(page.locator('.settings-nav-item.is-active')).toHaveAttribute('data-tab', 'general');
     const ids = await page.locator('.settings-nav-item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tab!));
     expect(ids).toEqual(expect.arrayContaining(['general', 'editor', 'files', 'appearance', 'hotkeys', 'features', 'snippets', 'plugins']));
     for (const id of ids) {
