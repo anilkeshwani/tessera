@@ -190,6 +190,28 @@ export function resolveFile({ paths, names }: Pick<FileIndex, 'paths' | 'names'>
   }), sourcePath);
 }
 
+/** Notes declaring each alias, keyed the way `linkKey` folds a link's last segment. */
+type AliasIndex = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
+ * Note that `linkpath` names by alias. A link with a folder part matches only notes in that folder:
+ * the exact folder for `/`, `./` and `../`, a path suffix otherwise.
+ */
+function resolveAlias(aliases: AliasIndex, linkpath: string, sourcePath: string): string | null {
+  const lp = linkpath.trim().replace(/\\/g, '/');
+  if (!lp || lp.endsWith('/')) return null;
+  const notes = aliases.get(linkKey(lp));
+  if (!notes) return null;
+  if (!lp.includes('/')) return closest([...notes], sourcePath);
+  const relative = lp.startsWith('./') || lp.startsWith('../');
+  const folder = dirname(relative ? joinPath(dirname(sourcePath), lp) : normalizePath(lp)).toLowerCase();
+  const exact = relative || lp.startsWith('/');
+  return closest([...notes].filter((note) => {
+    const own = dirname(note).toLowerCase();
+    return own === folder || (!exact && own.endsWith('/' + folder));
+  }), sourcePath);
+}
+
 function bump(map: Map<string, Map<string, number>>, a: string, b: string, by: number): void {
   let inner = map.get(a);
   if (!inner) {
@@ -219,6 +241,18 @@ function frontmatterTags(fm: Record<string, unknown> | undefined): string[] {
     if (t) out.push(t);
   }
   return out;
+}
+
+function frontmatterAliases(fm: Record<string, unknown> | undefined): string[] {
+  if (!fm) return [];
+  const raw = fm.aliases;
+  const items = typeof raw === 'string' ? raw.split(',') : toStringList(raw);
+  return items.map((s) => s.trim()).filter(Boolean);
+}
+
+/** Folds like `linkKey` without taking the last path segment, since an alias is a name and may contain a slash. */
+function aliasKeys(fm: Record<string, unknown> | undefined): Set<string> {
+  return new Set(frontmatterAliases(fm).map((a) => stripMdExt(a.toLowerCase().normalize('NFC'))));
 }
 
 function inferType(name: string, v: unknown): PropertyType | null {
@@ -295,6 +329,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   /** Decoded views of recently read notes, oldest first. */
   private views = new Map<string, FileCache>();
   readonly fileIndex = { paths: new Map<string, string>(), names: new Map<string, string[]>(), diagrams: new Set<string>() };
+  private aliasIndex = new Map<string, Set<string>>();
   private keySources = new Map<string, Set<string>>();
   readonly resolvedLinks = new Map<string, Map<string, number>>();
   readonly unresolvedLinks = new Map<string, Map<string, number>>();
@@ -442,7 +477,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private clear(): void {
-    for (const m of [this.caches, this.fileIndex.diagrams, this.fileIndex.paths, this.fileIndex.names, this.keySources, this.resolvedLinks,
+    for (const m of [this.caches, this.fileIndex.diagrams, this.fileIndex.paths, this.fileIndex.names, this.aliasIndex, this.keySources, this.resolvedLinks,
       this.unresolvedLinks, this.backIndex, this.unresolvedBack, this.tagFiles, this.propStats, this.pathStats,
       this.views]) m.clear();
     this.pathSummary = null;
@@ -702,6 +737,27 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     for (const s of this.keySources.get(key) ?? []) this.dirty.add(s);
   }
 
+  /** Marks only the aliases that changed, so saving a note that many links name by alias does not re-resolve them. */
+  private updateAliases(path: string, fm: Record<string, unknown> | undefined): void {
+    const before = aliasKeys(this.caches.get(path)?.fm);
+    const after = aliasKeys(fm);
+    for (const key of before) {
+      if (after.has(key)) continue;
+      const notes = this.aliasIndex.get(key);
+      notes?.delete(path);
+      if (notes && !notes.size) this.aliasIndex.delete(key);
+      this.markKeyDirty(key);
+    }
+    for (const key of after) {
+      if (before.has(key)) continue;
+      let notes = this.aliasIndex.get(key);
+      if (!notes) this.aliasIndex.set(key, (notes = new Set()));
+      notes.add(path);
+      // The initial pass resolves every source once all aliases are known.
+      if (!this.initializing) this.markKeyDirty(key);
+    }
+  }
+
   // ---- per-file contributions ----
 
   /** The decoded view of a note, kept in a small LRU so open notes decode once. */
@@ -755,6 +811,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private setCache(path: string, cache: PackedCache, emit: boolean, view?: FileCache): void {
+    this.updateAliases(path, cache.fm);
     if (this.caches.has(path)) this.removeContributions(path);
     this.views.delete(path);
     this.caches.set(path, cache);
@@ -827,6 +884,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   private dropCache(path: string): void {
+    this.updateAliases(path, undefined);
     this.removeContributions(path);
     this.caches.delete(path);
     this.fileIndex.diagrams.delete(path);
@@ -864,10 +922,20 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
     for (const [name, n] of unresolved) bump(this.unresolvedBack, name.toLowerCase(), source, n);
   }
 
+  /** Files win over aliases, so declaring an alias never takes a link away from a file. */
+  private resolveNote(linkpath: string, sourcePath: string): string | null {
+    return resolveFile(this.fileIndex, linkpath, sourcePath) ?? resolveAlias(this.aliasIndex, linkpath, sourcePath);
+  }
+
+  resolvesThroughAlias(linkpath: string, sourcePath: string): boolean {
+    return !resolveFile(this.fileIndex, linkpath, sourcePath) && !!resolveAlias(this.aliasIndex, linkpath, sourcePath);
+  }
+
+  /** Order: files by path, files by name, aliases, folders. A trailing slash skips straight to folders. */
   resolve(linkpath: string, sourcePath: string): string | null {
     if (!linkpath.trim().endsWith('/')) {
-      const file = resolveFile(this.fileIndex, linkpath, sourcePath);
-      if (file) return file;
+      const note = this.resolveNote(linkpath, sourcePath);
+      if (note) return note;
     }
     const lp = linkpath.trim().replace(/\\/g, '/');
     if (!lp) return null;
@@ -920,7 +988,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
 
   private resolveRef(ref: LinkRef, source: string): string | null {
     if (!ref.path) return null;
-    return ref.diagram && !ref.original.startsWith('[[') ? resolveFile(this.fileIndex, ref.path, source) : this.resolve(ref.path, source);
+    return ref.diagram && !ref.original.startsWith('[[') ? this.resolveNote(ref.path, source) : this.resolve(ref.path, source);
   }
 
   // ---- queries ----
@@ -954,11 +1022,7 @@ class MetadataCacheImpl extends Emitter<MetadataEvents> implements MetadataCache
   }
 
   aliases(path: string): string[] {
-    const fm = this.caches.get(path)?.fm;
-    if (!fm) return [];
-    const raw = fm.aliases;
-    const items = typeof raw === 'string' ? raw.split(',') : toStringList(raw);
-    return items.map((s) => s.trim()).filter(Boolean);
+    return frontmatterAliases(this.caches.get(path)?.fm);
   }
 
   tagCounts(): Map<string, number> {
@@ -1018,6 +1082,11 @@ export function packedCache(cache: MetadataCache, path: string): PackedCache | u
 /** True when no other file shares the link name of `targetPath`; false for caches not made here. */
 export function isLinkNameUnique(cache: MetadataCache, targetPath: string): boolean {
   return cache instanceof MetadataCacheImpl ? cache.isNameUnique(targetPath) : true;
+}
+
+/** True when `linkpath` reaches its note only through an alias, so its text does not name the file. */
+export function resolvesThroughAlias(cache: MetadataCache, linkpath: string, sourcePath: string): boolean {
+  return cache instanceof MetadataCacheImpl && cache.resolvesThroughAlias(linkpath, sourcePath);
 }
 
 export function createMetadataCache(vault: Vault, settings: SettingsStore): MetadataCache {
