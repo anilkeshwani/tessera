@@ -37,9 +37,10 @@ const toolbar = (view: EditorView): TooltipView => {
     button.addEventListener('click', () => run(button));
   };
   const command = (run: (v: EditorView) => unknown) => { run(view); view.focus(); };
+  const active = (open: string) => markActive(view.state, open) || (open === '_' || open === '*') && markActive(view.state, open === '_' ? '*' : '_');
   for (const [label, icon, open, id] of [
-    ['Bold', 'bold', '**', 'toggle-bold'], ['Italic', 'italic', '*', 'toggle-italic'], ['Strikethrough', 'strikethrough', '~~', 'toggle-strikethrough'], ['Highlight', 'highlighter', '==', 'toggle-highlight'], ['Code', 'code', '`', 'toggle-code'],
-  ]) add(label, icon, () => command(visualWrap(open)), id, markActive(view.state, open));
+    ['Bold', 'bold', '**', 'toggle-bold'], ['Italic', 'italic', app?.settings.store.editor.italicMarker ?? '_', 'toggle-italic'], ['Strikethrough', 'strikethrough', '~~', 'toggle-strikethrough'], ['Highlight', 'highlighter', '==', 'toggle-highlight'], ['Code', 'code', '`', 'toggle-code'],
+  ]) add(label, icon, () => command(visualWrap(id === 'toggle-italic' ? app?.settings.store.editor.italicMarker ?? '_' : open)), id, active(open));
   add('Link', 'link', () => editLink(view), 'insert-link');
   add('Block type', 'heading', (button) => {
     const rect = button.getBoundingClientRect();

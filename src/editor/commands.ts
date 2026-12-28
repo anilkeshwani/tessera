@@ -206,7 +206,7 @@ export function editorCommands(app: App, fx: EditorFeatureContext): Command[] {
     { id: 'editor:set-mode-visual', name: 'Editor: use visual editing', icon: 'pencil', check: setMode(app, () => 'visual') },
     ec('show-markdown-line', 'Show Markdown for this line', () => {}, { icon: 'code' }),
     ec('toggle-bold', 'Toggle bold', state(toggleWrap('**')), { icon: 'bold' }),
-    ec('toggle-italic', 'Toggle italic', state(toggleWrap('*')), { icon: 'italic' }),
+    ec('toggle-italic', 'Toggle italic', (v) => state(toggleWrap(app.settings.store.editor.italicMarker))(v), { icon: 'italic' }),
     ec('toggle-strikethrough', 'Toggle strikethrough', state(toggleWrap('~~')), { icon: 'strikethrough' }),
     ec('toggle-highlight', 'Toggle highlight', state(toggleWrap('==')), { icon: 'highlighter' }),
     ec('toggle-code', 'Toggle inline code', state(toggleWrap('`')), { icon: 'code' }),

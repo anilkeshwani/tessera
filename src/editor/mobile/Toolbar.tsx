@@ -44,7 +44,7 @@ export function MobileToolbar(props: { view: EditorView; app: App; floating: boo
     { id: 'tag', icon: 'hash', label: 'Tag', run: sc(insertText('#')) },
     { id: 'heading', icon: 'heading', label: 'Heading', run: sc(cycleHeading) },
     { id: 'bold', icon: 'bold', label: 'Bold', run: sc(toggleWrap('**')) },
-    { id: 'italic', icon: 'italic', label: 'Italic', run: sc(toggleWrap('*')) },
+    { id: 'italic', icon: 'italic', label: 'Italic', run: (v) => sc(toggleWrap(props.app.settings.store.editor.italicMarker))(v) },
     { id: 'list', icon: 'list', label: 'Bullet list', run: sc(toggleList('bullet')) },
     { id: 'checklist', icon: 'list-checks', label: 'Checklist', run: sc(toggleList('task')) },
     { id: 'indent', icon: 'indent', label: 'Indent', run: (v) => void (indentListItems(v) || indentMore(v)) },

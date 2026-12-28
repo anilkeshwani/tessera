@@ -1,6 +1,7 @@
 import { ChangeSet, EditorSelection, EditorState, RangeSet, RangeValue, StateEffect, StateField, Transaction, type ChangeSpec, type StateCommand } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
+import { isItalicMarker, italicMarkerFor } from '../cm/italic';
 
 export interface MarkSpan {
   from: number;
@@ -81,12 +82,16 @@ export const markContinuation = StateField.define<Continuation | null>({
   },
 });
 
+/** For italic, `open` is the preferred marker and a span written with either one is matched. */
 export function visualWrap(open: string, close = open): StateCommand {
   return ({ state, dispatch }) => {
+    const italic = isItalicMarker(open) && close === open;
+    const matches = (s: MarkSpan) => italic ? s.name === 'Emphasis' : s.open === open && s.close === close;
+    const marker = (from: number, to: number) => italicMarkerFor(state.sliceDoc(Math.max(0, from - 2), from), state.sliceDoc(to, to + 2), open);
     if (state.selection.ranges.length > 1 && !state.selection.main.empty) {
       const seen = new Set<number>();
       const overlap = state.selection.ranges.some((r) => {
-        const span = spansAt(state, r.from, r.to).find((s) => s.open === open && r.from >= s.start && r.to <= s.end);
+        const span = spansAt(state, r.from, r.to).find((s) => matches(s) && r.from >= s.start && r.to <= s.end);
         if (!span) return false;
         if (seen.has(span.from)) return true;
         seen.add(span.from);
@@ -100,27 +105,37 @@ export function visualWrap(open: string, close = open): StateCommand {
     if (state.selection.main.empty) {
       const r = state.selection.main;
       const continuation = state.field(markContinuation);
-      if (continuation?.at === r.head && continuation.close === close) {
+      if (continuation?.at === r.head && (italic ? isItalicMarker(continuation.close) : continuation.close === close)) {
         dispatch(state.update({ effects: [continueMark.of(null), setPendingMarks.of([])] }));
         return true;
       }
-      const existing = spansAt(state, r.head).find((s) => s.open === open && s.close === close && r.head >= s.start && r.head <= s.end);
+      const existing = spansAt(state, r.head).find((s) => matches(s) && r.head >= s.start && r.head <= s.end);
       const pending = state.field(pendingMarks);
-      const active = pending.find((m) => m.open === open);
-      const next = pending.filter((m) => m.open !== open);
-      if (!active) next.push({ open, close, off: !!existing });
+      const same = (m: PendingMark) => italic ? isItalicMarker(m.open) : m.open === open;
+      const active = pending.find(same);
+      const next = pending.filter((m) => !same(m));
+      if (!active) {
+        const added = existing ?? (italic ? { open: marker(r.head, r.head), close: marker(r.head, r.head) } : { open, close });
+        next.push({ open: added.open, close: added.close, off: !!existing });
+      }
       dispatch(state.update({ selection: EditorSelection.cursor(r.head), effects: setPendingMarks.of(next) }));
       return true;
     }
     const changes = state.changeByRange((range) => {
-      const span = spansAt(state, range.from, range.to).find((s) => s.open === open && s.close === close && range.from >= s.from && range.to <= s.to);
+      const span = spansAt(state, range.from, range.to).find((s) => matches(s) && range.from >= s.from && range.to <= s.to);
       if (span) {
         const from = Math.max(span.start, range.from);
         const to = Math.min(span.end, range.to);
+        // Splitting `_` italics inside a word would leave markers that no longer emphasize.
+        const intraword = span.open === '_' && [from, to].some((p) => p > span.start && p < span.end
+          && italicMarkerFor(state.sliceDoc(p - 2, p), '', '_') === '*' && italicMarkerFor('', state.sliceDoc(p, p + 2), '_') === '*');
+        const [o, c] = intraword ? ['*', '*'] : [span.open, span.close];
         const changes = [
-          from === span.start ? { from: span.from, to: span.start } : { from, insert: close },
-          to === span.end ? { from: span.end, to: span.to } : { from: to, insert: open },
+          from === span.start ? { from: span.from, to: span.start, insert: '' } : { from, insert: c },
+          to === span.end ? { from: span.end, to: span.to, insert: '' } : { from: to, insert: o },
         ];
+        if (intraword && from > span.start) changes.unshift({ from: span.from, to: span.start, insert: o });
+        if (intraword && to < span.end) changes.push({ from: span.end, to: span.to, insert: c });
         const mapped = state.changes(changes);
         return { changes, range: EditorSelection.range(mapped.mapPos(from, 1), mapped.mapPos(to, -1)) };
       }
@@ -130,7 +145,8 @@ export function visualWrap(open: string, close = open): StateCommand {
       if (lead + trail === text.length) return { range };
       const from = range.from + lead;
       const to = range.to - trail;
-      return { changes: [{ from, insert: open }, { from: to, insert: close }], range: EditorSelection.range(from + open.length, to + open.length) };
+      const [o, c] = italic ? [marker(from, to), marker(from, to)] : [open, close];
+      return { changes: [{ from, insert: o }, { from: to, insert: c }], range: EditorSelection.range(from + o.length, to + o.length) };
     });
     dispatch(state.update(changes, { userEvent: 'input.format', scrollIntoView: true }));
     return true;
