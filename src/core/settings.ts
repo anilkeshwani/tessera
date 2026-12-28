@@ -163,7 +163,7 @@ export interface DefaultTemplateRule {
 
 export const DEFAULT_SETTINGS: Settings = {
   appearance: {
-    theme: 'system', accent: '', fontSize: 16, interfaceFont: '', textFont: '', monoFont: '', monoLigatures: true,
+    theme: 'system', accent: '', fontSize: 13, interfaceFont: '', textFont: '', monoFont: '', monoLigatures: true,
     themeName: MOSAIC_THEME, snippets: [], readableLineLength: true, showInlineTitle: true, showRibbon: true,
     showStatusBar: true, showTabTitleBar: true,
     ribbonCustomization: { order: [], hidden: [], showSidebarToggle: false },

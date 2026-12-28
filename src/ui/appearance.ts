@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup } from 'solid-js';
-import type { SettingsStore } from '@/core/settings';
+import { DEFAULT_SETTINGS, type SettingsStore } from '@/core/settings';
 import { syncThemeColor } from '@/core/skin/mosaic';
 import type { Platform } from '@/platform/platform';
 import { fontStack, loadBundledFont } from './fonts';
@@ -192,7 +192,9 @@ export function applyAppearance(settings: SettingsStore): void {
 
   createEffect(() => {
     const a = settings.store.appearance;
-    html.style.setProperty('--font-size-text', `${a.fontSize}px`);
+    // At the default the stylesheet decides, so note text follows the sidebar token and the mobile size.
+    if (a.fontSize === DEFAULT_SETTINGS.appearance.fontSize) html.style.removeProperty('--font-size-text');
+    else html.style.setProperty('--font-size-text', `${a.fontSize}px`);
     const font = (v: string, varName: string) => {
       if (!v.trim()) return clearVar(varName);
       void loadBundledFont(v);
