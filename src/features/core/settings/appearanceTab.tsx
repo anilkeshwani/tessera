@@ -129,7 +129,7 @@ export default function AppearanceTab(props: { app: App }) {
       </Suspense>
 
       <SettingHeading>Text</SettingHeading>
-      <Pref app={app} group="appearance" key="fontSize" name="Font size" description="Size of note text.">
+      <Pref app={app} group="appearance" key="fontSize" name="Font size" description="Size of note text. The default matches the sidebars, or 16px on phones and tablets.">
         <Slider value={a().fontSize} min={12} max={24} onInput={(v) => s.set('appearance', 'fontSize', v)} onChange={(v) => s.set('appearance', 'fontSize', v)} format={(v) => `${v}px`} aria-label="Font size" />
       </Pref>
       <PrefRow name="Line height" description="Space between lines of note text." dirty={p.dataDirty('lineHeight', 1.6)} onReset={p.dataReset('lineHeight', 1.6)}>
