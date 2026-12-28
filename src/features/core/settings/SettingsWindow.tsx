@@ -64,7 +64,7 @@ export function SettingsWindow(props: { tabs: Accessor<SettingsTab[]>; initial?:
   const groups = createMemo(() => GROUPS.map((g) => ({ ...g, tabs: sorted().filter((t) => groupOf(t) === g.id) })).filter((g) => g.tabs.length));
 
   const start = props.initial ? ALIASES[props.initial] ?? { tab: props.initial, anchor: '' } : undefined;
-  const [current, setCurrent] = createSignal<string | null>(start?.tab ?? (props.mobile ? null : sorted()[0]?.id ?? null));
+  const [current, setCurrent] = createSignal<string | null>(start?.tab ?? (props.mobile ? null : groups()[0]?.tabs[0]?.id ?? null));
   const [anchor, setAnchor] = createSignal(start?.anchor ?? '');
   const tab = () => sorted().find((t) => t.id === current()) ?? null;
 
