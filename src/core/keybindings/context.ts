@@ -40,7 +40,8 @@ export function createContext(os: OS, target: Element | null, hooks: ContextHook
     f.searchPanelFocus = inPanel && editable;
     f.editorTextFocus = inText;
     f.editorFocus = !!cm && (f.editorTextFocus || inPanel || !editable);
-    f.inputFocus = editable && !f.editorTextFocus && !f.searchPanelFocus;
+    f.terminalFocus = !!el?.closest('.term-panel');
+    f.inputFocus = editable && !f.editorTextFocus && !f.searchPanelFocus && !f.terminalFocus;
     const leafType = (el?.closest('.ws-leaf-content') as HTMLElement | null)?.dataset.type ?? null;
     const free = !editable;
     f.explorerFocus = free && !!el?.closest('.fx');

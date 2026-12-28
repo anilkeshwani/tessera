@@ -1,0 +1,79 @@
+/* Integrated terminal: a tile under the tab groups. The grout above it is the resize handle (`.ws-resizer`). */
+.term-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 80%;
+}
+
+.term-panel.is-hidden {
+  display: none;
+}
+
+.right-collapsed .term-panel {
+  padding-right: var(--grout);
+}
+
+.hide-ribbon.left-collapsed .term-panel,
+.hide-ribbon .left-collapsed .term-panel {
+  padding-left: var(--grout);
+}
+
+.hide-status-bar .term-panel {
+  padding-bottom: var(--grout);
+}
+
+/* The panel takes the bottom edge from the tab groups. */
+.hide-status-bar .ws-main:has(+ .term-panel:not(.is-hidden)) {
+  padding-bottom: 0;
+}
+
+.term-tile {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: var(--tile-border-width) solid var(--tile-border);
+  border-radius: var(--tile-radius);
+  background: var(--tile-bg);
+  box-shadow: var(--tile-shadow);
+  overflow: hidden;
+}
+
+.term-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: var(--tab-height);
+  padding: 0 var(--space-1-5) 0 var(--space-3);
+  background: var(--tabstrip-bg);
+  border-bottom: var(--border-width) solid var(--divider);
+}
+
+.term-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui);
+}
+
+.term-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-2) 0 var(--space-1) var(--space-3);
+}
+
+.term-host {
+  width: 100%;
+  height: 100%;
+}
+
+/* xterm's stylesheet paints this layer black, which would show through at the edges. */
+.term-host .xterm .xterm-viewport {
+  background-color: transparent;
+}

@@ -23,6 +23,7 @@ import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaul
 import { serveRemoteVaultFile } from './remote/vaultProtocol';
 import { isSafeExternalUrl, parseRange, parseVaultUrl, resolveInside } from './pathGuards';
 import { uniqueFolder, VaultRegistry } from './registry';
+import { registerTerminalIpc } from './terminal/ipc';
 import { watchVault } from './watcher';
 import { WindowStateStore, type WindowAppearance } from './windowState';
 import { WriteTracker } from './writeTracker';
@@ -909,6 +910,14 @@ void app.whenReady().then(async () => {
       call: (e, id, method, args) => remotes.git(e.sender.id, id, method, args),
       watch: (e, id) => remotes.watchGit(e.sender.id, id),
     },
+  });
+  registerTerminalIpc({
+    handle,
+    on: (channel, fn) => ipcMain.on(channel, (e, ...args) => {
+      if (trusted(e)) fn(e, ...args);
+    }),
+    vaultRoot: (id) => byKind(id, () => null, (root) => root),
+    watchers,
   });
   const menuActions = {
     openVaultInNewWindow: () => void openVaultInNewWindowDialog(),

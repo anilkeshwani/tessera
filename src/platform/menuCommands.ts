@@ -16,6 +16,7 @@ export const MENU_COMMANDS = {
   toggleLeftSidebar: 'app:toggle-left-sidebar',
   toggleRightSidebar: 'app:toggle-right-sidebar',
   toggleRibbon: 'app:toggle-ribbon',
+  toggleTerminal: 'terminal:toggle',
   zenMode: 'app:toggle-zen-mode',
   graph: 'graph:open',
   switchVault: 'app:switch-vault',

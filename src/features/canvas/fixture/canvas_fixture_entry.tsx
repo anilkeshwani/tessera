@@ -110,6 +110,7 @@ async function main() {
     registerStatusBarItem: () => () => {},
     registerSettingsTab: () => () => {},
     registerMobileToolbar: () => () => {},
+    registerBottomPanel: () => () => {},
     activeLeaf: () => leaf,
     activeFile: () => viewState().file ?? null,
     contextFile: () => viewState().file ?? null,

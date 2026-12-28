@@ -184,6 +184,7 @@ export class WorkspaceImpl implements Workspace {
   private headerItems = registry<HeaderItem>();
   private settingsTabs = registry<SettingsTab>();
   private toolbars = registry<{ id: string; component: () => JSX.Element }>();
+  private bottomPanels = registry<{ id: string; component: () => JSX.Element }>();
   private fileMenus = registry<{ id: string; fn: (paths: string[]) => MenuItem[] }>();
 
   readonly viewList = this.views.list;
@@ -193,6 +194,7 @@ export class WorkspaceImpl implements Workspace {
   readonly headerItemList = this.headerItems.list;
   readonly settingsTabList = this.settingsTabs.list;
   readonly mobileToolbars = this.toolbars.list;
+  readonly bottomPanelList = this.bottomPanels.list;
 
   private leafMap = new Map<string, LeafImpl>();
   readonly layout: { root: LayoutNode };
@@ -324,6 +326,10 @@ export class WorkspaceImpl implements Workspace {
   }
   registerMobileToolbar(component: () => JSX.Element): () => void {
     return this.toolbars.add({ id: newId('tb'), component }, (t) => t.id);
+  }
+
+  registerBottomPanel(component: () => JSX.Element): () => void {
+    return this.bottomPanels.add({ id: newId('bp'), component }, (t) => t.id);
   }
 
   registerFileMenu(fn: (paths: string[]) => MenuItem[]): () => void {

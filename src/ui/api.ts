@@ -213,6 +213,8 @@ export interface Workspace {
   readonly recentFiles: Accessor<string[]>;
   /** Last open time, in milliseconds since the epoch. Older layouts may lack it. */
   recentOpenedAt?(path: string): number | undefined;
+  /** Shows a panel under the tab groups on the desktop layout. It draws its own resize handle and hides itself. */
+  registerBottomPanel(component: () => JSX.Element): () => void;
   /**
    * Content for the phone toolbar that sits above the on-screen keyboard (the fixed
    * `#mobile-toolbar-slot`). Shown on the mobile layout while a Markdown editor is focused.

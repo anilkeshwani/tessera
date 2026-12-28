@@ -165,6 +165,15 @@ const api: TesseraNative = {
     rescan: (id) => invoke('remote:rescan', id),
     onStatus: (cb) => subscribe('tessera:remote-status', cb),
   },
+  terminal: {
+    start: (id, vaultId, cols, rows) => invoke('terminal:start', id, vaultId, cols, rows),
+    write: (id, data) => ipcRenderer.send('terminal:write', id, data),
+    resize: (id, cols, rows) => ipcRenderer.send('terminal:resize', id, cols, rows),
+    ack: (id, chars) => ipcRenderer.send('terminal:ack', id, chars),
+    kill: (id) => ipcRenderer.send('terminal:kill', id),
+    onData: (cb) => subscribe('tessera:terminal-data', cb),
+    onExit: (cb) => subscribe('tessera:terminal-exit', cb),
+  },
   notifications: {
     show: (n) => invoke('notify:show', n),
     close: (id) => invoke('notify:close', id),

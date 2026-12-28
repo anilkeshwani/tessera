@@ -13,9 +13,10 @@ const MD = "activeViewType == 'markdown'";
 const PANEL = 'searchPanelFocus';
 const CV = 'canvasFocus';
 const DG = 'diagramFocus';
+const TM = 'terminalFocus';
 
 const r = (command: string, key: string | { mac?: string; win?: string; linux?: string; key?: string }, when?: string): KeybindingRule => {
-  if (typeof key === 'string' && key.startsWith('mod+k ')) when = when ? `(${when}) && !visualEditorTextFocus` : '!visualEditorTextFocus';
+  if (typeof key === 'string' && key.startsWith('mod+k ')) when = `${when ? `(${when}) && ` : ''}!visualEditorTextFocus && !${TM}`;
   return typeof key === 'string' ? { key, command, ...(when ? { when } : {}) } : { ...key, command, ...(when ? { when } : {}) };
 };
 
@@ -43,7 +44,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
 
   // Tabs and panes
   r('workspace:new-tab', 'mod+t'),
-  r('workspace:close', 'mod+w'),
+  r('workspace:close', 'mod+w', `!${TM}`),
   r('workspace:close-others', 'mod+alt+t'),
   r('workspace:close-all', 'mod+k mod+w'),
   r('workspace:close-group', 'mod+k w'),
@@ -70,6 +71,9 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('app:toggle-left-sidebar', 'mod+k mod+b'),
   r('app:toggle-right-sidebar', 'mod+alt+b'),
   r('backlinks:open', 'mod+shift+b'),
+  r('terminal:toggle', 'ctrl+`'),
+  r('terminal:clear', { mac: 'meta+k' }, TM),
+  r('terminal:kill', { mac: 'meta+w' }, TM),
 
   // File explorer
   r('file-explorer:open', 'mod+shift+e'),
@@ -111,7 +115,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   r('editor:toggle-math', 'mod+shift+m', ED),
   r('editor:insert-codeblock', 'mod+shift+c', ED),
   r('editor:insert-link', 'mod+alt+k', ED),
-  r('editor:insert-link', 'mod+k', 'visualEditorTextFocus'),
+  r('editor:insert-link', 'mod+k', `visualEditorTextFocus && !${TM}`),
   r('editor:insert-wikilink', 'mod+alt+l', ED),
   r('editor:toggle-bullet-list', 'mod+shift+8', ED),
   r('editor:toggle-numbered-list', 'mod+shift+7', ED),
@@ -263,7 +267,7 @@ const PREFIX: [string, Category][] = [
   ['obsidian-import:', 'General'], ['sync:', 'General'], ['switcher:', 'Navigation'], ['random-note:', 'Navigation'],
   ['workspace:', 'Tabs and panes'], ['workspaces:', 'Tabs and panes'], ['backlinks:', 'Sidebars and panes'],
   ['outgoing-links:', 'Sidebars and panes'], ['tags-view:', 'Sidebars and panes'], ['outline:', 'Sidebars and panes'],
-  ['properties:', 'Sidebars and panes'], ['footnotes:', 'Sidebars and panes'], ['file-explorer:', 'File explorer'],
+  ['properties:', 'Sidebars and panes'], ['footnotes:', 'Sidebars and panes'], ['terminal:', 'Sidebars and panes'], ['file-explorer:', 'File explorer'],
   ['editor:find', 'Search'], ['global-search:', 'Search'], ['search:', 'Search'], ['editor:', 'Editor'], ['graph:', 'Graph'],
   ['canvas:', 'Canvas'], ['diagrams:', 'Diagrams'], ['bases:', 'Databases'], ['window:', 'Window'], ['app:', 'File explorer'],
 ];

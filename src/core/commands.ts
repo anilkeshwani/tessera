@@ -412,7 +412,14 @@ export class CommandRegistry extends Emitter<CommandEvents> {
     if (!index.has(key)) return false;
     const get = this.contextFor(target);
     const modal = !!get('modalOpen');
-    const res = dispatch(index, key, null, get, modal ? (b) => mentions(b, 'modalOpen') : undefined);
+    // The shell needs Ctrl, Option and F-keys, and Cmd+K clears it, so only plain Cmd shortcuts leave the terminal.
+    const leaves = chord.meta || (chord.ctrl && chord.key === 'tab') || (this.os !== 'mac' && chord.ctrl && chord.shift);
+    const eligible = modal
+      ? (b: ResolvedBinding) => mentions(b, 'modalOpen')
+      : get('terminalFocus')
+        ? (b: ResolvedBinding) => b.chords.length === 1 && (leaves || b.command.startsWith('terminal:'))
+        : undefined;
+    const res = dispatch(index, key, null, get, eligible);
     if (res.kind === 'pending') {
       consume();
       this.startChord(res.prefix);

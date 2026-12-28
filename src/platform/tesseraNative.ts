@@ -181,6 +181,18 @@ export interface TesseraNative {
     /** Status changes of the remote vaults this window uses. Returns an unsubscribe function. */
     onStatus(cb: (vaultId: string, status: RemoteVaultStatus) => void): () => void;
   };
+  /** One login shell per window. `id` is chosen by the caller, so output of a replaced shell can be told apart. */
+  terminal?: {
+    /** Starts the user's shell in the vault's folder, or in the home folder for a remote vault. Replaces a running one. */
+    start(id: number, vaultId: string, cols: number, rows: number): Promise<void>;
+    write(id: number, data: string): void;
+    resize(id: number, cols: number, rows: number): void;
+    /** Reports drawn characters; the shell pauses while too many are outstanding. */
+    ack(id: number, chars: number): void;
+    kill(id: number): void;
+    onData(cb: (id: number, data: string) => void): () => void;
+    onExit(cb: (id: number, exitCode: number) => void): () => void;
+  };
   notifications?: {
     /** Shows a system notification. Resolves to false when the system cannot show one. */
     show(n: { id: string; title: string; body: string; actions?: { id: string; label: string }[] }): Promise<boolean>;
