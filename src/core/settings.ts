@@ -69,6 +69,8 @@ export interface Settings {
     spellcheck: boolean;
     autoPairBrackets: boolean;
     autoPairMarkdown: boolean;
+    /** Marker the italic command writes. */
+    italicMarker: '_' | '*';
     smartLists: boolean;
     foldHeadings: boolean;
     foldIndent: boolean;
@@ -168,6 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   editor: {
     defaultMode: 'live', lineNumbers: false, spellcheck: true, autoPairBrackets: true, autoPairMarkdown: true,
+    italicMarker: '_',
     smartLists: true, foldHeadings: true, foldIndent: true, indentWithTabs: true, tabSize: 4,
     properties: 'visible', strictLineBreaks: false, showIndentGuides: true,
     dateFormat: '', dateTimeFormat: '', relativeDates: false,

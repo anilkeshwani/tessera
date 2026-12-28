@@ -3,12 +3,14 @@ import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { parseListLine } from './lists';
 import { visualBehavior } from '../live/context';
+import { isItalicMarker, italicAround, italicMarkerFor } from './italic';
 
 type Dispatchable = Parameters<StateCommand>[0];
 
 const WRAP_NODES: Record<string, string[]> = {
   '**': ['StrongEmphasis'],
   '*': ['Emphasis'],
+  _: ['Emphasis'],
   '~~': ['Strikethrough'],
   '==': ['Highlight'],
   '`': ['InlineCode'],
@@ -24,12 +26,16 @@ function enclosing(state: EditorState, pos: number, names: string[]): SyntaxNode
   return null;
 }
 
-/** Toggles an inline wrapper such as "**" around each selection, or removes it when present. */
+/**
+ * Toggles an inline wrapper such as "**" around each selection, or removes it when present. For italic,
+ * `open` is the preferred marker: either one is removed, and intraword text is wrapped in asterisks.
+ */
 export function toggleWrap(open: string, close = open): StateCommand {
   return ({ state, dispatch }: Dispatchable) => {
     const visual = state.facet(visualBehavior);
     if (visual) return visual.wrap(open, close)({ state, dispatch });
     const names = WRAP_NODES[open] ?? [];
+    const italic = isItalicMarker(open) && close === open;
     const tr = state.changeByRange((range) => {
       const node = names.length ? enclosing(state, range.from, names) : null;
       if (node && node.to >= range.to) {
@@ -42,16 +48,21 @@ export function toggleWrap(open: string, close = open): StateCommand {
           range: EditorSelection.range(map(range.anchor), map(range.head)),
         };
       }
-      const before = state.sliceDoc(range.from - open.length, range.from);
-      const after = state.sliceDoc(range.to, range.to + close.length);
-      if (before === open && after === close && (range.empty || open.length > 1 || !/[*]/.test(state.sliceDoc(range.from - 2, range.from - 1)))) {
+      const text = state.sliceDoc(range.from, range.to);
+      const around: [string, string] = [state.sliceDoc(Math.max(0, range.from - 3), range.from), state.sliceDoc(range.to, range.to + 3)];
+      const outside = italic
+        ? (['_', '*'] as const).some((m) => italicAround(...around, m))
+        : state.sliceDoc(range.from - open.length, range.from) === open && state.sliceDoc(range.to, range.to + close.length) === close;
+      if (outside) {
         return {
           changes: [{ from: range.from - open.length, to: range.from }, { from: range.to, to: range.to + close.length }],
           range: EditorSelection.range(range.anchor - open.length, range.head - open.length),
         };
       }
-      const text = state.sliceDoc(range.from, range.to);
-      if (text.length >= open.length + close.length && text.startsWith(open) && text.endsWith(close)) {
+      const inside = italic
+        ? (['_', '*'] as const).some((m) => italicAround(text.slice(0, 3).split('').reverse().join(''), text.slice(-3).split('').reverse().join(''), m))
+        : text.startsWith(open) && text.endsWith(close);
+      if (inside && text.length >= open.length + close.length) {
         return {
           changes: { from: range.from, to: range.to, insert: text.slice(open.length, text.length - close.length) },
           range: EditorSelection.range(range.from, range.to - open.length - close.length),
@@ -75,8 +86,10 @@ export function toggleWrap(open: string, close = open): StateCommand {
           to -= trail;
         }
       }
+      let [head, tail] = [open, close];
+      if (italic) head = tail = italicMarkerFor(state.sliceDoc(Math.max(0, from - 2), from), state.sliceDoc(to, to + 2), open);
       return {
-        changes: [{ from, insert: open }, { from: to, insert: close }],
+        changes: [{ from, insert: head }, { from: to, insert: tail }],
         range: from === to ? EditorSelection.cursor(from + open.length) : EditorSelection.range(from + open.length, to + open.length),
       };
     });

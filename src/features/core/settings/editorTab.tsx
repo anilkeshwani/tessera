@@ -52,6 +52,14 @@ export default function EditorTab(props: { app: App }) {
       <SettingHeading>Typing</SettingHeading>
       {toggle('autoPairBrackets', 'Auto-pair brackets', 'Typing ( or [ also inserts the closing character.')}
       {toggle('autoPairMarkdown', 'Auto-pair Markdown syntax', 'Typing ** or _ around a selection wraps it.')}
+      <Pref app={app} group="editor" key="italicMarker" name="Italic marker" description="What the italic command writes. Inside a word it always uses asterisks.">
+        <Select
+          value={e().italicMarker}
+          options={[{ value: '_', label: 'Underscore (_text_)' }, { value: '*', label: 'Asterisk (*text*)' }]}
+          onChange={(v) => s.set('editor', 'italicMarker', v)}
+          aria-label="Italic marker"
+        />
+      </Pref>
       {toggle('smartLists', 'Smart lists', 'Continue and renumber lists on Enter.')}
       {toggle('indentWithTabs', 'Indent with tabs', 'Off indents with spaces.')}
       <Pref app={app} group="editor" key="tabSize" name="Tab size" description="Columns per indent level.">
