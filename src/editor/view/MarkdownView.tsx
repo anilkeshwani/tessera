@@ -13,6 +13,7 @@ import { refreshInlineTitle } from '../live/header';
 import { createEditorHandle } from './handle';
 import { bodyText, countWords, type EditorFeatureContext } from './context';
 import { renderMarkdown } from '../render/render';
+import { restyleLinks } from '../render/restyleLinks';
 import type { RenderHandle } from '../render/types';
 import { MobileToolbar } from '../mobile/Toolbar';
 import { LazyBacklinksInDocument } from '../live/backlinksFooter';
@@ -517,6 +518,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   onMount(() => {
     const off = app.metadata.on('resolved', () => {
       cmView()?.dispatch({ effects: refreshLive.of(null) });
+      restyleLinks(readingHost, (link) => !!app.metadata.resolve(link, file()));
     });
     onCleanup(off);
   });
