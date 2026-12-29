@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launch, waitForWorkspace } from './electron_harness';
+import { launch, waitForWorkspace, DOC_END } from './electron_harness';
 
 /** Where the screenshots of this spec go. Override with TESSERA_GIT_SHOTS. */
 const SHOTS = process.env.TESSERA_GIT_SHOTS ?? join(tmpdir(), 'tessera-git-shots');
@@ -81,7 +81,7 @@ function makeRepo(): Fixture {
 }
 
 const palette = async (page: Page, text: string) => {
-  await page.keyboard.press('Meta+Shift+p');
+  await page.keyboard.press('ControlOrMeta+Shift+p');
   await page.locator('.suggest-input').fill(text);
   await page.keyboard.press('Enter');
 };
@@ -196,7 +196,7 @@ test.describe('git history and flows', () => {
       const editor = page.locator('.cm-content').first();
       await expect(editor).toBeVisible();
       await editor.click();
-      await page.keyboard.press('Meta+ArrowDown');
+      await page.keyboard.press(DOC_END);
       await page.keyboard.type('Order seed potatoes in January.');
       const bar = page.locator('.cm-git-added, .cm-git-modified').first();
       await expect(bar).toBeVisible({ timeout: 10_000 });

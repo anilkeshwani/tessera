@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildApp, launch, tempDir, waitForWorkspace, type Launched } from './electron_harness';
+import { buildApp, launch, tempDir, waitForWorkspace, type Launched, DOC_END } from './electron_harness';
 
 /**
  * A remote vault end to end, without SSH: with TESSERA_REMOTE_TEST_LOCAL=1 an unpackaged app runs the
@@ -53,7 +53,7 @@ async function openNote(page: Page, path: string, text: string): Promise<void> {
 
 async function typeAtEnd(page: Page, text: string): Promise<void> {
   await editor(page).click();
-  await page.keyboard.press('Meta+ArrowDown');
+  await page.keyboard.press(DOC_END);
   await page.keyboard.type(text);
 }
 

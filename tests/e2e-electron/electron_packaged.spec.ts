@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, makeSmokeVault, shoot, waitForWorkspace } from './electron_harness';
+import { launch, makeSmokeVault, shoot, waitForWorkspace, DOC_END } from './electron_harness';
 
 // Opt-in: TESSERA_APP_BINARY=release/mac-arm64/Tessera.app/Contents/MacOS/Tessera npm run test:electron -- -g packaged
 const binary = process.env.TESSERA_APP_BINARY;
@@ -22,7 +22,7 @@ test('packaged app opens a vault, renders notes and saves', async () => {
   await page.evaluate(() => window.__tessera!.workspace.openFile('Smoke note.md', { state: { mode: 'live' } }));
   const content = page.locator('.cm-content:visible').first();
   await content.click();
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+  await page.keyboard.press(DOC_END);
   await page.keyboard.type('Typed in the packaged app.');
   await expect.poll(() => readFileSync(join(vault, 'Smoke note.md'), 'utf8')).toContain('Typed in the packaged app.');
   expect(existsSync(join(vault, '.tessera'))).toBe(true);
