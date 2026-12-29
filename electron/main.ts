@@ -196,10 +196,14 @@ function createWindow(vaultId: string | null, fallbackAppearance = defaultAppear
     minWidth: 420,
     minHeight: 320,
     show: false,
-    titleBarStyle: 'hiddenInset',
-    // The header band spans y 7 to 45 (6 px grout, 1 px border, 38 px row). A 16 px button frame at
-    // y 18 centers the lights on y 26, level with the pane tabs and the first tab.
-    trafficLightPosition: { x: 16, y: 18 },
+    // Linux keeps the window manager's own title bar, with the menu behind Alt.
+    autoHideMenuBar: true,
+    ...(process.platform === 'darwin' ? {
+      titleBarStyle: 'hiddenInset' as const,
+      // The header band spans y 7 to 45 (6 px grout, 1 px border, 38 px row). A 16 px button frame at
+      // y 18 centers the lights on y 26, level with the pane tabs and the first tab.
+      trafficLightPosition: { x: 16, y: 18 },
+    } : {}),
     backgroundColor: backgroundColor(appearance),
     ...(vibrant ? {
       vibrancy: 'sidebar' as const,

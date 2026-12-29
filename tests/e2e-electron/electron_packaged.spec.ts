@@ -22,7 +22,7 @@ test('packaged app opens a vault, renders notes and saves', async () => {
   await page.evaluate(() => window.__tessera!.workspace.openFile('Smoke note.md', { state: { mode: 'live' } }));
   const content = page.locator('.cm-content:visible').first();
   await content.click();
-  await page.keyboard.press('Meta+ArrowDown');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
   await page.keyboard.type('Typed in the packaged app.');
   await expect.poll(() => readFileSync(join(vault, 'Smoke note.md'), 'utf8')).toContain('Typed in the packaged app.');
   expect(existsSync(join(vault, '.tessera'))).toBe(true);

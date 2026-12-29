@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, buildApp, launch, makeSmokeVault, seedVaultTheme, shoot, tempDir, waitForWorkspace, type Launched } from './electron_harness';
 
+/** The key that moves the cursor to the end of a note. */
+const DOC_END = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
+
 test.describe.configure({ mode: 'serial' });
 
 let vault: string;
@@ -56,7 +59,7 @@ test('opening a note renders it and typing saves to disk', async () => {
   const content = page.locator('.cm-content').first();
   await expect(content).toContainText('Original body.');
   await content.click();
-  await page.keyboard.press('Meta+ArrowDown');
+  await page.keyboard.press(DOC_END);
   await page.keyboard.type('Typed from the test.');
   const onDisk = await eventually(() => readFileSync(join(vault, 'Smoke note.md'), 'utf8'), (t) => t.includes('Typed from the test.'));
   expect(onDisk).toContain('Typed from the test.');
@@ -253,7 +256,7 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
       items.find((item) => item.label === 'Go to File...')?.accelerator ?? null,
       items.find((item) => item.label === 'Switch Vault...')?.accelerator ?? null,
     ];
-  })).toEqual([expect.stringMatching(/^(Cmd|Command)\+O$/i), null]);
+  })).toEqual([expect.stringMatching(/^(Cmd|Command|Ctrl)\+O$/i), null]);
   const missing = await app.evaluate(async ({ Menu }) => {
     const out: string[] = [];
     const registered: string[] = [];
@@ -287,8 +290,9 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
   const clashes = missing.filter((m) => webKeys.includes(canonical(m.slice(m.indexOf('=') + 1))))
     .map((m) => `${m} (${owners.filter((o) => o.startsWith(canonical(m.slice(m.indexOf('=') + 1)) + ':')).join(' ')})`);
   // Cmd+H stays macOS "Hide". Paste and Match Style is the native half of editor:paste-plain, which
-  // lets the event through. Close Window (Shift+Cmd+W) is the role's own key.
-  expect(clashes.filter((c) => !/^(hide|pasteAndMatchStyle|close)=/.test(c))).toEqual([]);
+  // lets the event through. Close Window (Shift+Cmd+W) is the role's own key. The developer tools
+  // item exists only in an unpackaged run, where its key off macOS is Ctrl+Shift+I.
+  expect(clashes.filter((c) => !/^(hide|pasteAndMatchStyle|close|toggledevtools)=/.test(c))).toEqual([]);
 
   await page.evaluate(() => {
     const w = window as unknown as { __fired: string[] };
@@ -296,13 +300,13 @@ test('menu commands exist and each shortcut runs exactly once', async () => {
     window.__tessera!.commands.on('executed', (id) => w.__fired.push(id));
   });
   const cases: [string, string][] = [
-    ['Meta+n', 'app:new-note'],
-    ['Meta+o', 'switcher:open'],
-    ['Meta+p', 'switcher:open'],
-    ['Meta+Shift+p', 'command-palette:open'],
-    ['Meta+t', 'workspace:new-tab'],
-    ['Meta+,', 'app:open-settings'],
-    ['Meta+w', 'workspace:close'],
+    ['ControlOrMeta+n', 'app:new-note'],
+    ['ControlOrMeta+o', 'switcher:open'],
+    ['ControlOrMeta+p', 'switcher:open'],
+    ['ControlOrMeta+Shift+p', 'command-palette:open'],
+    ['ControlOrMeta+t', 'workspace:new-tab'],
+    ['ControlOrMeta+,', 'app:open-settings'],
+    ['ControlOrMeta+w', 'workspace:close'],
   ];
   for (const [key, id] of cases) {
     await page.keyboard.press('Escape');
@@ -321,14 +325,14 @@ test('Cmd+Z undoes typing in the editor through the native Edit menu', async () 
   await page.evaluate(() => window.__tessera!.workspace.openFile('Renamed note.md', { state: { mode: 'live' } }));
   const content = page.locator('.cm-content:visible').first();
   await content.click({ timeout: 5000 });
-  await page.keyboard.press('Meta+ArrowDown');
+  await page.keyboard.press(DOC_END);
   await page.keyboard.type(' UNDOME');
   await expect(content).toContainText('UNDOME');
-  await page.keyboard.press('Meta+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(content).not.toContainText('UNDOME');
-  await page.keyboard.press('Meta+Shift+z');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(content).toContainText('UNDOME');
-  await page.keyboard.press('Meta+a');
+  await page.keyboard.press('ControlOrMeta+a');
   expect(await page.evaluate(() => window.getSelection()?.toString().length ?? 0)).toBeGreaterThan(5);
 });
 
@@ -370,8 +374,9 @@ test('dark mode and the title bar inset', async () => {
     const r = tab?.getBoundingClientRect();
     return { dataset: document.documentElement.dataset.titlebar, mac: document.body.classList.contains('is-electron-mac'), x: r?.x ?? -1, y: r?.y ?? -1 };
   });
-  expect(inset.mac).toBe(true);
-  expect(inset.dataset).toBe('inset');
+  // Only macOS draws the window buttons inside the page; elsewhere the window manager's title bar holds them.
+  expect(inset.mac).toBe(process.platform === 'darwin');
+  expect(inset.dataset).toBe(process.platform === 'darwin' ? 'inset' : 'native');
 });
 
 test('no unexpected console errors', async () => {
@@ -466,9 +471,9 @@ test.describe('vault lifecycle', () => {
     l = await launch({ userData });
     await waitForWorkspace(l.page);
     await l.page.locator('.ws-status').click({ position: { x: 2, y: 2 } });
-    await l.page.keyboard.press('Meta+k');
+    await l.page.keyboard.press('ControlOrMeta+k');
     await expect(l.page.locator('.kb-chord-status')).toBeVisible();
-    await l.page.keyboard.press('Meta+o');
+    await l.page.keyboard.press('ControlOrMeta+o');
     await l.page.waitForSelector('.start-panel');
     await l.page.locator('.start-vault', { hasText: 'Fresh vault' }).click();
     await waitForWorkspace(l.page);

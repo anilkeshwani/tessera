@@ -130,7 +130,9 @@ export async function launch(opts: { vault?: string; userData?: string; env?: Re
   // TESSERA_APP_BINARY points at a packaged Tessera.app/Contents/MacOS/Tessera to test the build instead of the source tree.
   const binary = process.env.TESSERA_APP_BINARY;
   const entry = process.env.TESSERA_ELECTRON_ENTRY ?? ROOT;
-  const app = await electron.launch({ ...(binary ? { executablePath: binary, args: [`--user-data-dir=${userData}`] } : { args: [entry, `--user-data-dir=${userData}`] }), env, timeout: 60_000 });
+  // TESSERA_ELECTRON_ARGS adds switches, such as --no-sandbox in a container without user namespaces.
+  const args = [`--user-data-dir=${userData}`, ...(process.env.TESSERA_ELECTRON_ARGS?.split(' ').filter(Boolean) ?? [])];
+  const app = await electron.launch({ ...(binary ? { executablePath: binary, args } : { args: [entry, ...args] }), env, timeout: 60_000 });
   const page = await app.firstWindow();
   const logs: string[] = [];
   page.on('console', (m) => {

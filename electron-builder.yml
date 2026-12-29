@@ -44,4 +44,14 @@ mac:
     NSMicrophoneUsageDescription: Tessera uses the microphone only when you record audio notes.
 dmg:
   title: Tessera
+linux:
+  category: Office
+  icon: build/icon.png
+  executableName: tessera
+  synopsis: Local-first Markdown knowledge base
+  mimeTypes: [x-scheme-handler/tessera]
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+  target:
+    - { target: AppImage, arch: [x64] }
+    - { target: tar.gz, arch: [x64] }
 artifactName: ${productName}-${version}-${arch}.${ext}

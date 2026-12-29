@@ -1,6 +1,6 @@
 # Installing Tessera
 
-Tessera runs as a macOS app, an Android app, an iOS app and a web app. Tagged versions (`v*`) are published on the [Releases](https://github.com/anilkeshwani/tessera/releases) page of `anilkeshwani/tessera`. Builds of other commits come from GitHub Actions: open the **Actions** tab, pick a run and download its artifact.
+Tessera runs as a macOS app, a Linux app, an Android app, an iOS app and a web app. Tagged versions (`v*`) are published on the [Releases](https://github.com/anilkeshwani/tessera/releases) page of `anilkeshwani/tessera`. Builds of other commits come from GitHub Actions: open the **Actions** tab, pick a run and download its artifact.
 
 ## macOS
 
@@ -36,6 +36,49 @@ npm run electron:pack                   # or: an unpacked .app only, no dmg or z
 `electron:dist` builds the web bundle in `electron` mode, bundles the main process with esbuild, then runs electron-builder. Both downloads (the Electron binary and electron-builder's helper tools) need network access to github.com. The output is `release/Tessera-<version>-<arch>.dmg` and `.zip` (about 115 MB and 113 MB for arm64) and the unpacked apps in `release/mac-arm64/` and `release/mac/`. The app code is a single 10 MB `app.asar` holding `dist/` and `dist-electron/` with no `node_modules`. `codesign -dv release/mac-arm64/Tessera.app` reports `Signature=adhoc`. Apps built on the same Mac carry no quarantine flag, so they open without the `xattr` step.
 
 To run from source without packaging: `npm run electron:dev`. To test the built app: `npm run test:electron`, or point `TESSERA_APP_BINARY` at `release/mac-arm64/Tessera.app/Contents/MacOS/Tessera` and run `npm run test:electron -- -g packaged`. Setting `TESSERA_TEST_VAULT=<folder>` when launching the app opens that folder as the vault without dialogs.
+
+## Linux
+
+Each release has two files for 64-bit Intel and AMD processors (x86-64), built by the "Linux" workflow. Both hold the same app. `SHA256SUMS-linux.txt` lists their checksums.
+
+| File | Use |
+| --- | --- |
+| `Tessera-<version>-linux-x86_64.AppImage` | One file that runs as it is |
+| `Tessera-<version>-linux-x64.tar.gz` | A folder to unpack anywhere; run `tessera` inside it |
+
+```sh
+chmod +x Tessera-<version>-linux-x86_64.AppImage
+./Tessera-<version>-linux-x86_64.AppImage
+```
+
+or
+
+```sh
+tar xzf Tessera-<version>-linux-x64.tar.gz
+./Tessera-<version>-linux-x64/tessera
+```
+
+The workflow tests both files on Arch Linux. Notes for specific systems:
+
+- An AppImage mounts itself with FUSE 2. On Arch Linux install `fuse2`; on Debian and Ubuntu install `libfuse2t64` (or `libfuse2`) and `zlib1g-dev`, which provides the `libz.so` name the AppImage loader asks for. Without FUSE, run it with `--appimage-extract-and-run`, or use the tar.gz.
+- Ubuntu 24.04 and later restrict the user namespaces that Chromium's sandbox needs, so the app stops at start with a sandbox error. Allow them with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, or start the app with `--no-sandbox`. Arch Linux needs neither.
+- Tokens for sync are encrypted with the desktop's keyring (GNOME Keyring or KWallet through libsecret). Without a keyring the app asks before it stores a token unencrypted.
+- To make `tessera://` links open the app, the desktop needs an entry for it. An AppImage launcher such as AppImageLauncher or Gear Lever adds one; the tar.gz has none.
+- Updates are manual: download the new file.
+
+The Linux app has the same notes, editor, Git, sync, remote vaults and integrated terminal as the macOS app. These parts are missing:
+
+| Missing on Linux | Why |
+| --- | --- |
+| Neural read aloud voices that run in a helper process (NeuTTS Mini 1 and the voice lab engines) | Helpers run only inside the macOS sandbox (`sandbox-exec`), and the NeuTTS library is downloaded for Apple silicon only. A Linux sandbox for helpers is a project of its own |
+| The translucent sidebar | It is a macOS window effect |
+| Opening `obsidian://` links in Tessera | The setting registers the app with macOS; on Linux the desktop entry decides, and the packages do not claim that scheme |
+| Buttons on task notifications | Electron supports notification buttons on macOS only |
+| An ARM build, an install script and a package for a package manager | Only x86-64 files are built. Arch users can run the AppImage or tar.gz directly; no `PKGBUILD` exists yet |
+
+Not checked on Linux: system voices and Phonon in read aloud, spellcheck and behavior under Wayland without XWayland. The tests run under X11.
+
+To build it yourself on Linux: `npm ci && npm run electron:dist:linux`. `npm ci` compiles the terminal's native module, which needs Python, `make` and a C++ compiler.
 
 ## Android
 

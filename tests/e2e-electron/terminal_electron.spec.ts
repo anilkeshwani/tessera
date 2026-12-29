@@ -24,7 +24,7 @@ test.beforeAll(async () => {
   // Synthetic dotfiles, so the test never depends on the machine's own.
   const dotfiles = tempDir('zdotdir');
   writeFileSync(join(dotfiles, '.zprofile'), 'export FROM_ZPROFILE=login\n');
-  writeFileSync(join(dotfiles, '.zshrc'), "alias tt='true'\nexport FROM_ZSHRC=interactive\nPROMPT='%F{green}%1~%f %F{blue}$%f '\n");
+  writeFileSync(join(dotfiles, '.zshrc'), "bindkey -e\nalias tt='true'\nexport FROM_ZSHRC=interactive\nPROMPT='%F{green}%1~%f %F{blue}$%f '\n");
   ctx = await launch({ vault, env: { SHELL: '/bin/zsh', ZDOTDIR: dotfiles } });
   await waitForWorkspace(ctx.page);
   await ctx.page.evaluate(() => window.__tessera!.workspace.openFile('Smoke note.md'));
@@ -95,7 +95,29 @@ test('exit closes the panel and the next toggle starts a fresh shell', async () 
   expect(await run(page, 'new:$KEEP', 'fresh.txt')).toBe('new:');
 });
 
+test('Ctrl keys go to the shell where Ctrl is also the app shortcut key', async () => {
+  test.skip(process.platform === 'darwin', 'macOS app shortcuts use Cmd');
+  const { page } = ctx;
+  const tabs = await page.locator('.ws-tab').count();
+  // In the app these keys open the quick switcher, make a note, close the tab and clear the terminal.
+  // In the shell they walk the history, delete a word and delete to the end of the line.
+  await page.keyboard.press('Control+p');
+  await page.keyboard.press('Control+n');
+  await page.keyboard.press('Control+u');
+  await page.keyboard.type('echo one two');
+  await page.keyboard.press('Control+w');
+  await page.keyboard.type('three four');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type(' > ctrl.txt\n');
+  await expect.poll(() => existsSync(join(vault, 'ctrl.txt'))).toBe(true);
+  expect(readFileSync(join(vault, 'ctrl.txt'), 'utf8').trim()).toBe('one three');
+  expect(await page.locator('.ws-tab').count()).toBe(tabs);
+  expect(await focusInTerminal(page)).toBe(true);
+});
+
 test('Cmd+W in the terminal ends the shell and leaves the tab open', async () => {
+  test.skip(process.platform !== 'darwin', 'only macOS has a key apart from Ctrl for it');
   const { page } = ctx;
   const pid = Number(await run(page, '$$', 'pid.txt'));
   const tabs = await page.locator('.ws-tab').count();
