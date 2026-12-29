@@ -57,6 +57,7 @@
     "idb-keyval": "^6.3.0",
     "isomorphic-git": "^1.45.0",
     "katex": "^0.19.1",
+    "koffi": "3.6.0",
     "lucide": "^1.87.0",
     "markdown-it": "^14.3.3",
     "mermaid": "^12.4.1",

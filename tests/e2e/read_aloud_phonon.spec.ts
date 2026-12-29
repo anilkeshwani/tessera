@@ -63,8 +63,8 @@ async function serveModels(page: Page) {
 async function stubBridge(page: Page) {
   await page.evaluate(() => {
     const sources = [
-      { name: 'gradium/phonon-31m-en', url: 'https://huggingface.co/gradium/phonon-31m-en/tree/0a1604157a6c659480e779361a61f809451d0d49', files: 5, bytes: 65_062_446 },
-      { name: 'gradium/phonon-voices', url: 'https://huggingface.co/gradium/phonon-voices/tree/0ee17205f254b5abc43b266c8a0f215565c352f7', files: 26, bytes: 6_436_807 },
+      { name: 'gradium/phonon-31m-en', url: 'https://huggingface.co/gradium/phonon-31m-en/tree/0a1604157a6c659480e779361a61f809451d0d49', revision: '0a1604157a6c659480e779361a61f809451d0d49', files: 5, bytes: 65_062_446 },
+      { name: 'gradium/phonon-voices', url: 'https://huggingface.co/gradium/phonon-voices/tree/0ee17205f254b5abc43b266c8a0f215565c352f7', revision: '0ee17205f254b5abc43b266c8a0f215565c352f7', files: 26, bytes: 6_436_807 },
     ];
     const phonon: NativeDownloadable = { engineId: 'phonon', supported: true, runtime: true, complete: false, totalBytes: 71_499_253, presentBytes: 0, sources };
     const offered: string[] = [];

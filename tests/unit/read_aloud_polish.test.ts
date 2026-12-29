@@ -123,8 +123,13 @@ describe('loudness measurement and matching', () => {
 });
 
 describe('render guard', () => {
-  it.each(['', 'One.', 'A longer sentence with digits 123.'])('allows three times the narration duration plus one second for %j', (text) => {
+  it.each(['', 'One.', 'A longer sentence without digits.'])('allows three times the narration duration plus one second for %j', (text) => {
     expect(runawayLimitSeconds(text)).toBeCloseTo(3 * text.length / 15 + 1, 10);
+  });
+
+  it('allows a digit or currency sign the time of a spoken word', () => {
+    // NeuTTS, which reads numbers itself, takes about 7 s over these 26 characters.
+    expect(runawayLimitSeconds('Revenue was $1,234,567.89.')).toBeCloseTo(3 * (26 + 5 * 10) / 15 + 1, 10);
   });
 
   it('skips synthesis for text without letters or numbers', async () => {

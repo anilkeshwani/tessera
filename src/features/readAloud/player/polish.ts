@@ -268,10 +268,13 @@ export const NORMAL_CPS = 15;
 /**
  * Longest believable speech for a chunk: 3 times its length at 15 characters per second, plus 1 s
  * for very short chunks. In the lab's 1,800 measured chunks, normal speech of 20 or more characters
- * stayed under 2.9 times; laughter and invented speech ran 3.4 to 8 times.
+ * stayed under 2.9 times; laughter and invented speech ran 3.4 to 8 times. An engine that expands
+ * numbers itself gets digits and currency signs in its text; each is spoken as about a word, so it
+ * counts as six characters.
  */
 export function runawayLimitSeconds(text: string): number {
-  return (3 * text.length) / NORMAL_CPS + 1;
+  const spoken = text.length + 5 * (text.match(/[\d$€£]/g)?.length ?? 0);
+  return (3 * spoken) / NORMAL_CPS + 1;
 }
 
 /** Raw audio allowed before synthesis is abandoned mid-stream (edges not yet trimmed). */

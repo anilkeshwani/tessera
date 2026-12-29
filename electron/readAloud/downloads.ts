@@ -74,6 +74,13 @@ export function checkDeclaredFile(f: ModelFile, allowHttpLoopback?: boolean): st
   }
 }
 
+/** A server refused a file; the status decides what the user is told. */
+export class DownloadHttpError extends Error {
+  constructor(readonly status: number, readonly file: ModelFile) {
+    super(`HTTP ${status} downloading ${file.name}`);
+  }
+}
+
 function isMissing(err: unknown): boolean {
   return (err as NodeJS.ErrnoException).code === 'ENOENT';
 }
@@ -143,9 +150,10 @@ function checkAbort(signal?: AbortSignal): void {
   }
 }
 
-function request(url: URL, offset: number | undefined, signal?: AbortSignal): Promise<IncomingMessage> {
+function request(url: URL, offset: number | undefined, signal?: AbortSignal, authorization?: string): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = { 'User-Agent': 'Tessera' };
+    if (authorization) headers.Authorization = authorization;
     if (offset !== undefined) headers.Range = `bytes=${offset}-`;
     const transport = url.protocol === 'https:' ? https : http;
     const req = transport.get(url, { headers, signal, agent: false }, (response) => {
@@ -178,6 +186,8 @@ export class ModelDownloads {
     files: (engineId: string) => ModelFile[] | undefined;
     allowHttpLoopback?: boolean;
     maxRedirects?: number;
+    /** The `Authorization` header for a file that needs the user's account. It goes to the file's own origin only, never to a redirect elsewhere. */
+    authorize?: (engineId: string, url: URL) => Promise<string | undefined>;
   }) {
     this.root = path.resolve(opts.root);
   }
@@ -326,7 +336,7 @@ export class ModelDownloads {
             overallReceived, overallTotal: status.totalBytes,
           });
         };
-        await this.downloadFile(dir, file, report, signal);
+        await this.downloadFile(engineId, dir, file, report, signal);
         verified[file.name] = { sha256: file.sha256, bytes: file.bytes };
         await writeVerified(dir, verified);
         report(file.bytes);
@@ -337,12 +347,14 @@ export class ModelDownloads {
     }
   }
 
-  private async response(file: ModelFile, offset: number | undefined, signal?: AbortSignal): Promise<IncomingMessage> {
+  private async response(engineId: string, file: ModelFile, offset: number | undefined, signal?: AbortSignal): Promise<IncomingMessage> {
     const allowLoopback = this.opts.allowHttpLoopback;
     let url = checkedUrl(file.url, allowLoopback);
+    const { origin } = url;
+    const authorization = await this.opts.authorize?.(engineId, url);
     for (let hops = 0; ; hops++) {
       checkAbort(signal);
-      const response = await request(url, offset, signal);
+      const response = await request(url, offset, signal, url.origin === origin ? authorization : undefined);
       if (!REDIRECTS.has(response.statusCode ?? 0)) return response;
       response.destroy();
       const location = response.headers.location;
@@ -352,7 +364,7 @@ export class ModelDownloads {
     }
   }
 
-  private async downloadFile(dir: string, file: ModelFile, report: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
+  private async downloadFile(engineId: string, dir: string, file: ModelFile, report: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
     const final = (await nestedPath(dir, file.name, true))!;
     const part = final + '.part';
     const stat = await entry(part);
@@ -365,13 +377,13 @@ export class ModelDownloads {
 
     let hash = createHash('sha256');
     if (offset) await hashPart(part, hash, signal);
-    let response = await this.response(file, offset, signal);
+    let response = await this.response(engineId, file, offset, signal);
     if (response.statusCode === 416 && offset !== undefined && offset !== file.bytes) {
       response.destroy();
       await rm(part);
       offset = undefined;
       hash = createHash('sha256');
-      response = await this.response(file, offset, signal);
+      response = await this.response(engineId, file, offset, signal);
     }
 
     if (response.statusCode === 416 && offset === file.bytes) {
@@ -406,7 +418,7 @@ export class ModelDownloads {
         throw new Error(`Invalid Content-Range for ${file.name}`);
       }
     } else if (response.statusCode !== 200) {
-      throw new Error(`HTTP ${response.statusCode} downloading ${file.name}`);
+      throw new DownloadHttpError(response.statusCode ?? 0, file);
     }
     const length = response.headers['content-length'];
     if (length !== undefined && Number(length) !== file.bytes - (offset ?? 0)) {

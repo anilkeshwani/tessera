@@ -2,6 +2,7 @@
 // vault server (server/main.ts) as one ESM file for Node 20 that the app uploads over SSH.
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 import { chmod, cp, readdir, readFile, rm } from 'node:fs/promises';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -38,6 +39,15 @@ for (const dir of await readdir(`${root}/node_modules/node-pty/prebuilds`)) {
   await cp(`${root}/node_modules/node-pty/prebuilds/${dir}`, `${pty}/prebuilds/${dir}`, { recursive: true });
   // The npm package ships the helper without its executable bit.
   await chmod(`${pty}/prebuilds/${dir}/spawn-helper`, 0o755);
+}
+
+// The NeuTTS helper runs as its own process and loads koffi's native module, so both ship as plain
+// files. npm installs that module only on Apple silicon, the one platform the engine runs on.
+const koffi = `${root}/node_modules/@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node`;
+if (existsSync(koffi)) {
+  await build({ ...common, entryPoints: ['electron/readAloud/neuttsHelper.ts'], outfile: 'dist-electron/neutts/neuttsHelper.cjs' });
+  await cp(koffi, `${root}/dist-electron/neutts/koffi.node`);
+  await cp(`${root}/node_modules/koffi/LICENSE.txt`, `${root}/dist-electron/neutts/koffi-LICENSE.txt`);
 }
 
 const pkg = JSON.parse(await readFile(`${root}/package.json`, 'utf8'));

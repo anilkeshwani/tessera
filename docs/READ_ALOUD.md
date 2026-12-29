@@ -107,6 +107,7 @@ Only one engine holds memory at a time: choosing another releases the first (a h
 | Test tones (`test-tones`) | Renderer | A tone per word with exact durations and word timings. Hidden unless `localStorage['tessera:read-aloud-test-engine']` is `'1'`. |
 | Test helper (`test-helper`) | Helper process | The fake helper of the Electron tests (`tests/fixtures/readAloud/fake_helper.mjs`). Offered only by an unpackaged build started with `TESSERA_READ_ALOUD_TEST_HELPER` set to the script. |
 | Phonon 31M (`phonon`) | Renderer, WebAssembly in a Web Worker | The recommended neural engine. The app downloads its model files when the user asks and runs them with the `phonon-tts` package that ships in the app. Desktop app only. See "Phonon in the app window". |
+| NeuTTS Mini 1 (`neutts-mini`) | Helper process, Electron's Node with the maker's library | A neural engine in nine languages, of which the app offers six. The app downloads the model files and the engine library when the user asks; the model is gated, so the download uses the user's own Hugging Face login. Apple silicon only. See "NeuTTS Mini 1 in a helper of its own". |
 | Other downloadable engines (`kitten-nano`, `kitten-mini`, `pocket`, `kokoro`, `supertonic`) | Helper process | Neural engines whose model files the app downloads when the user asks. Tessera ships none of their files and no runtime for them. See "Downloadable engines". |
 | Voice lab engines (`lab-ming`, `lab-breeze`, `lab-voxtral`, `lab-qwen3`, `lab-phonon`, `lab-kokoro`, and the engines a folder's `engines.json` describes) | Helper process | Neural engines for the listening trial, run from voice lab folders the user chooses. Tessera bundles none of them. See "Voice lab trial". |
 
@@ -179,6 +180,7 @@ Model files live in the app's data folder (`read-aloud/models/<engine id>/` unde
 - takes an engine id from the renderer, never a URL, and downloads only the files declared for that engine: in `engines/catalog.ts`, or for a downloadable engine in `electron/readAloud/engineFiles.ts`;
 - refuses non-HTTPS URLs, bad file names, malformed checksums and sizes before any network access. A name is a file or a file in folders (`voices/af_heart.bin`): at most eight parts of letters, digits, `.`, `-` and `_`, none starting with a dot, and no name may also be a folder of another. A folder on the way that is a link is refused, so no write leaves the engine's folder;
 - follows up to five redirects, only to HTTPS, since model hosts redirect to CDNs;
+- sends an `Authorization` header only for the Hugging Face files of an engine marked `gated`, and never to another origin a redirect names (see "NeuTTS Mini 1 in a helper of its own");
 - resumes a partial file with an HTTP range request, never writes past the declared size, and verifies the SHA-256 before the file counts as present;
 - reports progress, can be cancelled (the partial file stays for a resume) and deletes an engine's folder on request;
 - hands a renderer engine one file's bytes by engine id and declared name, and only once the file is verified;
@@ -191,13 +193,14 @@ Every neural engine stays an option without a hand-built lab folder for its mode
 | Engine | Download | Source (Hugging Face, pinned revision) | License | Notes |
 | --- | --- | --- | --- | --- |
 | Phonon 31M (`phonon`), recommended | 72 MB, 31 files | `gradium/phonon-31m-en`, `gradium/phonon-voices` | Apache-2.0 | The 8-bit GGUF weights (`model.q8.gguf`, 64.5 MB), tokenizer, config and the 25 English voices as safetensors. Runs in the app window on Apple silicon and Intel |
+| NeuTTS Mini 1 (`neutts-mini`) | 89 MB, 4 files | `neuphonic/neutts-mini-1` (gated), and the `neutts` 2.1.0 package from PyPI | NeuTTS Open License 1.1 | Two 8-bit GGUF files (54.1 and 24.5 MB) and the maker's Python package (10.9 MB), used as an archive of the engine library, the text data and the voices. Runs in its own helper on Apple silicon |
 | Kitten TTS Nano 0.8 (`kitten-nano`) | 28 MB, 3 files | `KittenML/kitten-tts-nano-0.8-int8` | Apache-2.0; the front end is GPL-3.0-or-later | ONNX; voices in `voices.npz` (plain arrays, read without pickle) |
 | Kitten TTS Mini 0.8 (`kitten-mini`) | 82 MB, 3 files | `KittenML/kitten-tts-mini-0.8` | as Nano | as Nano |
 | Pocket TTS (`pocket`) | 350 MB, 23 files | `kyutai/pocket-tts-without-voice-cloning` | CC-BY-4.0 with Kyutai's prohibited-use policy | safetensors; only the 21 voices whose recordings are CC0 or CC-BY-4.0 |
 | Kokoro 82M (`kokoro`) | 340 MB, 30 files | `onnx-community/Kokoro-82M-v1.0-ONNX` | Apache-2.0 | ONNX export by the ONNX community organization, not by the model's maker; voices are raw float32 `.bin` files |
 | Supertonic 3 (`supertonic`) | 401 MB, 17 files | `Supertone/supertonic-3` | OpenRAIL-M | ONNX; voice styles are JSON; published audio must be labeled as machine generated |
 
-`electron/readAloud/engineFiles.ts` holds each engine's files in the main process: the repository, the revision, and for every file its path, size and SHA-256. Only the files the engine reads are listed. The renderer's `engines/downloadable.ts` holds the descriptions and voices and no file list. Files land in `read-aloud/models/<engine id>/<folder>/<path>` in the app's data folder, where `<folder>` is the name the engine expects (`phonon-31m-en`, `phonon-voices`).
+`electron/readAloud/engineFiles.ts` holds each engine's files in the main process: the repository, the revision, and for every file its path, size and SHA-256. A folder with `pypi` comes from a PyPI release in place of a Hugging Face repository: PyPI addresses a file by its hash, so that URL pins the content as a revision does. Only the files the engine reads are listed. The renderer's `engines/downloadable.ts` holds the descriptions and voices and no file list. Files land in `read-aloud/models/<engine id>/<folder>/<path>` in the app's data folder, where `<folder>` is the name the engine expects (`phonon-31m-en`, `phonon-voices`).
 
 Settings show one of these states per engine (`downloadableState`):
 
@@ -206,7 +209,7 @@ Settings show one of these states per engine (`downloadableState`):
 | Available, with the download size | The Mac can run it and the files are not there | Download, or Resume download after a cancelled or failed one |
 | Installed, with the size on disk | Every file is present and verified; the engine can be chosen | Remove |
 | Not for this Mac | The processor is not one the engine lists (`arch`). On an Intel Mac this is every engine except Phonon | none |
-| No chosen voice lab folder can run this engine | No runtime resolves (see below). Without a voice lab folder this is every engine except Phonon | Remove, when files are left |
+| No chosen voice lab folder can run this engine | No runtime resolves (see below). Without a voice lab folder this is every engine except Phonon and NeuTTS Mini 1 | Remove, when files are left |
 | The model folder cannot be read | The engine's folder is a link or holds something unexpected | Remove |
 
 The main process refuses a download for an engine that could not run afterwards, and offers an engine to the player only when its files are complete and a runtime resolves. Remove also cancels a download that is running and deletes what a stopped one left. Settings that are reopened during a download show its progress and Cancel again.
@@ -231,11 +234,27 @@ The web build does not offer Phonon. The engine is listed only when the main pro
 
 Threads are off. The threaded build measured 12 to 15 times real time on three threads, and it needs `SharedArrayBuffer`, which a page gets only when it is cross-origin isolated. In the desktop app that means sending `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy` with the app's page and with every worker script. Under `require-corp`, each cross-origin resource the page embeds must opt in: `vault:` responses would need a `Cross-Origin-Resource-Policy` header, the sandboxed diagram frame would need its own embedder policy, images and media loaded from `https:` (allowed by the content security policy) would fail unless their server sends the header or CORS, and `https:` pages in the web viewer and in canvas link cards would not load at all, since ordinary sites send neither header. Under `credentialless` the images and media load without cookies, and the frames load only as credentialless frames, which signs the user out of every embedded site. The PDF worker and the other workers run from the app's origin and would only need the same header. One thread already runs several times faster than playback, so isolation stays off. This list comes from reading the content security policy and the frame code; isolation was never switched on to test it.
 
+#### NeuTTS Mini 1 in a helper of its own
+
+NeuTTS Mini 1 (Neuphonic, 37M parameters, 24 kHz) needs no Python and no voice lab folder either. Its maker publishes the engine as a C library, `libneutts`, built on ggml; no npm or WebAssembly build exists, so the library runs in a helper process.
+
+- The library comes inside the maker's Python package for Apple silicon, `neutts` 2.1.0 on PyPI, which the app downloads as one more model file and uses as a plain archive. `neuttsHost.ts` unpacks three parts of the downloaded package into a fresh temporary folder at every start (`libneutts.dylib`, the text front end's data and the built-in voices). The folder goes when the helper stops: the app deletes it, and so does the helper when it is told to stop or the app is gone. No Python code from the package runs.
+- The helper is `neuttsHelper.ts`, bundled to `dist-electron/neutts/neuttsHelper.cjs` and run by Electron's own Node (`ELECTRON_RUN_AS_NODE`). It calls the library through `koffi`, an FFI package whose native module the build copies next to the helper, and speaks the framed helper protocol. A request runs on a koffi worker thread and its audio, word and stop callbacks come back to the helper's main thread, so a cancel stops the stream at the next block. Electron's Node has no external buffers, so the helper copies each block of samples. To stop, the helper kills itself: an ordinary exit waits for the worker thread, which mid-sentence waits for a callback that no longer runs.
+- The helper runs under the voice lab's sandbox profile (`voiceLabProfile`), which denies everything it does not list: no network, no other programs, no Apple events, no writes outside the temporary folder, and reads only of system folders, Electron's own bundle, the helper, the model folder and the unpacked package. Vaults and the Hugging Face token are out of reach. The library's usage counting is also switched off by the `telemetry` option of the model.
+- The model is gated: Hugging Face serves the two GGUF files only to an account that accepted the terms on the model page. The download dialog says so and names the page. The download reads the user's own token (`HF_TOKEN`, or the file `hf auth login` saves, `~/.cache/huggingface/token` unless `HF_HOME` moves it; `hfToken.ts`) and sends it to `huggingface.co` only. Tessera does not store the token. Without a token, or when Hugging Face answers 401 or 403, the download stops with a notice that names the terms page and `hf auth login`. The package from PyPI needs no login.
+- 13 of the 20 built-in voices are offered, in English, German, Spanish, French, Italian and Portuguese. Each voice speaks its own language: the helper passes the voice's language to the library. The Korean and Chinese voices are left out because a sentence of 180 Chinese or 280 Korean characters reaches the library's 30 s limit and is cut short, and the two Japanese voices because Japanese needs a 107 MB dictionary. Voice cloning is left out, and its 49 MB encoder is never downloaded.
+- The CPU runs everything. The Core ML models that move part of the work to the Neural Engine are another 122 MB and are compiled on first load, so they are not downloaded.
+- The library's own front end reads numbers, dates and symbols in each language, so Tessera's English normalization is off for this engine (`normalize: false`). Its text therefore holds digits, which take longer to say than to write, so the runaway guard counts each digit and currency sign as six characters (`runawayLimitSeconds`).
+- The library returns word timings with each word's place in the text as written. The helper converts the byte offsets to character offsets and sends them as `words` events.
+- One sentence is one request. The library refuses text that would take more than 30 s to speak, which 400 characters of ordinary text in these six languages do not reach (403 English characters took 19 to 23 s). The helper passes over a refused sentence with a log line and no audio, so one sentence does not end the reading. A sentence with no Latin letters is skipped before it reaches the engine (`latinOnly`).
+
+Measured on 2026-12-29 with the app's own measurement (`measure.ts`) in a macOS virtual machine with 6 cores on an Apple M5, sandboxed, on the CPU: the model loads in 0.2 to 0.4 s; the eight-sentence passage (32 s of audio) is made 14 to 21 times faster than real time, and 7.6 to 9.3 times beside three busy threads; the first audio of a sentence comes after a median of 32 to 53 ms; the helper peaks at 320 MB.
+
 #### The runtime seam
 
-Phonon is the only downloadable engine with a runtime in the app. The other five run with the Python environment and helper of a voice lab folder: `runsWith` in `engineFiles.ts` names the lab engines whose helper reads the same files, `labRuntime` in `voiceLab.ts` picks the first one a chosen folder offers with a working environment and helper, and `createLabHost` starts it with `modelDirs` pointing at the downloaded folders in place of the lab's own. The helper runs under the same sandbox profile, with the downloaded folders as its only model folders and networking denied; the app does the download, never the engine. Until a voice lab folder is chosen, those five are listed with "No chosen voice lab folder can run this engine" and no Download button. `makeHost` in `ipc.ts` is where a shipped or downloaded runtime would be tried before the lab's.
+Phonon and NeuTTS Mini 1 are the downloadable engines with a runtime the app brings or downloads. The other five run with the Python environment and helper of a voice lab folder: `runsWith` in `engineFiles.ts` names the lab engines whose helper reads the same files, `labRuntime` in `voiceLab.ts` picks the first one a chosen folder offers with a working environment and helper, and `createLabHost` starts it with `modelDirs` pointing at the downloaded folders in place of the lab's own. The helper runs under the same sandbox profile, with the downloaded folders as its only model folders and networking denied; the app does the download, never the engine. Until a voice lab folder is chosen, those five are listed with "No chosen voice lab folder can run this engine" and no Download button.
 
-To add a downloadable engine, add its files to `DOWNLOADABLE_ENGINES`, its `EngineInfo` with `downloadable: true` to `DOWNLOADABLE_CATALOG`, and check with a folder that holds only the listed files that the engine loads and speaks. An engine that runs in the app window also sets `renderer: true` in `DOWNLOADABLE_ENGINES` and `runtime: 'renderer'` in its `EngineInfo`, and registers its adapter in the `RENDERER` table.
+To add a downloadable engine, add its files to `DOWNLOADABLE_ENGINES`, its `EngineInfo` with `downloadable: true` to `DOWNLOADABLE_CATALOG`, and check with a folder that holds only the listed files that the engine loads and speaks. An engine that runs in the app window also sets `renderer: true` in `DOWNLOADABLE_ENGINES` and `runtime: 'renderer'` in its `EngineInfo`, and registers its adapter in the `RENDERER` table. An engine with a helper of its own passes a `HostFactory` under its id in `hosts` (`electron/main.ts`), as `neuttsHosts` does; the factory gets the engine's model folder once every file is verified.
 
 ### Adding an engine
 
@@ -483,7 +502,7 @@ Settings > Read aloud lists each engine with its description, size ("Built in" o
 
 - Text is prepared and spoken on the device. The system voices list excludes network voices. Helper processes cannot open sockets on macOS, and voice lab helpers cannot read files under the home folder outside their engine's model folders, interpreter and helper code.
 - Audio exists only in memory: synthesized chunks sit in a cache of at most 48 chunks for the current reading and are dropped when it stops.
-- The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog. Phonon's runtime ships with the app and reads the model from the app's own origin; `tests/e2e/read_aloud_phonon.spec.ts` fails on any request outside it.
+- The only network access is a model download the user starts after a dialog that names the files, sizes, source and license, and only to URLs declared in the catalog. The download of a gated model sends the user's saved Hugging Face token to `huggingface.co`, as the dialog says, and to no other host. The NeuTTS helper cannot read that token or a vault. Phonon's runtime ships with the app and reads the model from the app's own origin; `tests/e2e/read_aloud_phonon.spec.ts` fails on any request outside it.
 - Ratings stay in local storage until the user exports them into the vault.
 
 ## Startup cost
@@ -495,6 +514,7 @@ The entry chunk holds only the feature's id, name and description, a `background
 - How the voice lab engines sound, and whether the cleanup sounds natural: the trailing-fragment cut, the 500 ms sentence pause and the loudness match were checked by measurement and speech recognition only.
 - Passing the previous sentence as context: no engine in mlx-audio 0.6.10 takes text context (their `generate` functions accept no such argument), so `usesContext` stays false for all six.
 
+- How NeuTTS Mini 1 sounds, in any of its languages, and its speed outside a virtual machine. Tests check that it makes audio of a plausible length with word timings that match the text.
 - Phonon on an Intel Mac: the WebAssembly runtime does not depend on the processor, and the catalog and the main process allow it there, but no Intel Mac has run it.
 - How Phonon's 8-bit weights sound next to the full-precision ones.
 - How any voice sounds, including the stretch quality at 1.25x to 2x. Tests check sample counts, pitch by zero crossings and continuity, never sound.
@@ -504,10 +524,11 @@ The entry chunk holds only the feature's id, name and description, a `background
 
 ## Not built
 
-- A speech runtime for the downloadable engines other than Phonon, which run with a voice lab folder's Python until one exists. Measured on an Apple M5 under load:
+- A speech runtime for the downloadable engines other than Phonon and NeuTTS Mini 1, which run with a voice lab folder's Python until one exists. Measured on an Apple M5 under load:
   - Supertonic, Kitten and Kokoro need ONNX Runtime with Python packages of 34, 46 and 64 MB to download (108, 142 and 191 MB unpacked). ONNX Runtime 1.32 has no Intel Mac build.
   - Pocket TTS needs PyTorch: a 139 MB wheel, about 600 MB unpacked, Apple silicon only at the pinned version.
 - Phonon in the web build, and Phonon on more than one thread (see "Phonon in the app window").
+- For NeuTTS Mini 1: Korean and Chinese (they need a lower sentence limit), Japanese (its dictionary), voice cloning, the Neural Engine models, and a way to enter a Hugging Face token in the app for a user without the `hf` command.
 - Measuring a downloadable engine on this Mac: "Measure engines" covers voice lab engines only, so the list shows the lab's figures, and for Phonon the figures from the reference Mac.
 - Word-level highlight. Engines may return word timings and the player uses them for sentence timing; the highlight stays per sentence.
 - A higher-quality time stretch. Signalsmith Stretch (MIT, about 100 KB of WebAssembly) is the candidate if WSOLA sounds rough at 2x and above; it would be a new dependency.

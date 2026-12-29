@@ -42,7 +42,7 @@ function setup(loadMs: Record<string, number>) {
   FakeHost.peak = 0;
   FakeHost.spawned = [];
   const hosts: Record<string, HostFactory> = {};
-  for (const [id, ms] of Object.entries(loadMs)) hosts[id] = () => new FakeHost(id, ms);
+  for (const [id, ms] of Object.entries(loadMs)) hosts[id] = () => ({ host: new FakeHost(id, ms) });
   const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
   const sender = Object.assign(new EventEmitter(), { id: 7, isDestroyed: () => false, send: vi.fn() }) as unknown as WebContents & EventEmitter;
   const event = { sender } as IpcMainInvokeEvent;

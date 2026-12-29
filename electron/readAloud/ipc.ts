@@ -5,9 +5,10 @@ import { Readable } from 'node:stream';
 import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron';
 import { catalogEntry, ENGINE_CATALOG } from '../../src/features/readAloud/engines/catalog';
 import type { EngineBudget, EngineInfo, SynthEvent } from '../../src/features/readAloud/engines/types';
-import { ModelDownloads } from './downloads';
+import { DownloadHttpError, ModelDownloads } from './downloads';
 import { DOWNLOADABLE_ENGINES, engineFiles, folderUrl, type DownloadableEngine } from './engineFiles';
 import { HelperHost } from './helperHost';
+import { huggingFaceToken } from './hfToken';
 import type { ReadAloudHost, SynthHandle } from './host';
 import { measureEngine, machineName, startBackgroundLoad, type EngineMeasurement } from './measure';
 import { createLabHost, createVoiceLabHost, gpuLoadCommand, inspectVoiceLabs, labRuntime, VOICE_LAB_CHECKER_ID, VOICE_LAB_ENGINES, VoiceLabStore, type LabEngineSpec, type VoiceLabsStatus } from './voiceLab';
@@ -17,8 +18,9 @@ import { createLabHost, createVoiceLabHost, gpuLoadCommand, inspectVoiceLabs, la
  * The renderer names an engine by id; URLs, file names and commands come only from this side.
  */
 
-/** Starts the host of a main or helper engine. A later adapter adds its engine here. */
-export type HostFactory = (modelDir: string) => ReadAloudHost;
+/** Starts the host of a main or helper engine; `dispose` runs once the host has stopped. */
+export type HostFactory = (modelDir: string) => MadeHost | Promise<MadeHost>;
+type MadeHost = { host: ReadAloudHost; dispose?: () => void };
 
 /**
  * The fake helper used by automated tests, enabled only when an unpackaged build gets the script
@@ -30,7 +32,7 @@ export interface ReadAloudIpcDeps {
   handle<A extends unknown[], R>(channel: string, fn: (e: IpcMainInvokeEvent, ...args: A) => R | Promise<R>): void;
   on(channel: string, fn: (e: IpcMainEvent, ...args: unknown[]) => void): void;
   userData: string;
-  /** Extra hosts by engine id, for tests and later adapters. */
+  /** Hosts by engine id: engines with a helper of their own, and the test helper. */
   hosts?: Record<string, HostFactory>;
   log?: (line: string) => void;
   /** The voice lab trial (desktop only): where the helper code lives and how to ask for a folder. */
@@ -51,7 +53,7 @@ export interface DownloadableStatus {
   engineId: string;
   /** False when this Mac cannot run the engine. */
   supported: boolean;
-  /** Whether something on this Mac can run the files: the app window for a renderer engine, else a voice lab folder. */
+  /** Whether something on this Mac can run the files: the app window, a helper of the engine's own, else a voice lab folder. */
   runtime: boolean;
   /** Why the engine cannot be downloaded or run here, in plain words. */
   reason?: string;
@@ -63,7 +65,9 @@ export interface DownloadableStatus {
   /** A download of this engine is running. */
   downloading: boolean;
   /** Where the files come from: one line per repository and revision. */
-  sources: { name: string; url: string; files: number; bytes: number }[];
+  sources: { name: string; url: string; revision: string; files: number; bytes: number }[];
+  /** The page where the user accepts the model's terms; the download sends their saved Hugging Face token. */
+  gated?: string;
 }
 
 const DAMAGED = 'The model folder cannot be read. Remove it and download again.';
@@ -83,7 +87,7 @@ export function testHelperHosts(env: NodeJS.ProcessEnv, packaged: boolean, execP
   const script = env[TEST_HELPER_ENV];
   if (!script || packaged) return {};
   return {
-    'test-helper': () => new HelperHost({ engineId: 'test-helper', command: execPath, args: [script, 'test-helper'], env: { ELECTRON_RUN_AS_NODE: '1' } }, { log }),
+    'test-helper': () => ({ host: new HelperHost({ engineId: 'test-helper', command: execPath, args: [script, 'test-helper'], env: { ELECTRON_RUN_AS_NODE: '1' } }, { log }) }),
   };
 }
 
@@ -134,10 +138,23 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
   const packs = deps.downloadable?.engines ?? DOWNLOADABLE_ENGINES;
   const arch = deps.downloadable?.arch ?? process.arch;
   const pack = (id: string): DownloadableEngine | undefined => (Object.hasOwn(packs, id) && catalogEntry(id)?.downloadable ? packs[id] : undefined);
+  /** Gated files are the ones in a Hugging Face repository; an engine's other sources never see the token. */
+  const isGated = (id: string, url: URL) => {
+    const p = pack(id);
+    return !!p?.gated && p.folders.some((f) => !f.pypi && new URL(f.baseUrl ?? 'https://huggingface.co').origin === url.origin);
+  };
+  /** What a gated download needs from the user, said when there is no saved login or Hugging Face refuses it. */
+  const gatedHelp = (id: string) => `${catalogEntry(id)!.name} is a gated model. Accept its terms at ${pack(id)!.gated}, run "hf auth login" in a terminal, then download again.`;
   const downloads = new ModelDownloads({
     root: path.join(deps.userData, 'read-aloud', 'models'),
     files: (id) => { const p = pack(id); return p ? engineFiles(p) : catalogEntry(id)?.files; },
     allowHttpLoopback: deps.downloadable?.allowHttpLoopback,
+    authorize: async (id, url) => {
+      if (!isGated(id, url)) return undefined;
+      const token = await huggingFaceToken();
+      if (!token) throw new Error(gatedHelp(id));
+      return `Bearer ${token}`;
+    },
   });
   const labStore = new VoiceLabStore(path.join(deps.userData, 'read-aloud', 'voice-lab.json'));
   const measuredFile = path.join(deps.userData, 'read-aloud', 'measured.json');
@@ -168,7 +185,7 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
   const downloadableStatus = async (id: string, l: Labs): Promise<DownloadableStatus> => {
     const p = pack(id)!;
     const supported = p.arch.includes(arch);
-    const runtime = supported && (!!p.renderer || !!(await labRuntime(l.specs, p.runsWith)));
+    const runtime = supported && (!!p.renderer || !!hosts[id] || !!(await labRuntime(l.specs, p.runsWith)));
     // A folder that cannot be read (a link, a file in its place) must not hide the other engines.
     const files = await downloads.status(id).catch(() => null);
     const totalBytes = p.folders.reduce((n, f) => n + f.files.reduce((m, x) => m + x[1], 0), 0);
@@ -179,7 +196,8 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
       // An unreadable folder counts as leftovers, so settings still offer Remove.
       partialBytes: files ? files.files.reduce((n, f) => n + f.partialBytes, 0) : 1,
       downloading: aborts.has(id),
-      sources: p.folders.map((f) => ({ name: f.repo, url: folderUrl(f), files: f.files.length, bytes: f.files.reduce((n, x) => n + x[1], 0) })),
+      sources: p.folders.map((f) => ({ name: f.repo, url: folderUrl(f), revision: f.revision, files: f.files.length, bytes: f.files.reduce((n, x) => n + x[1], 0) })),
+      gated: p.gated,
     };
   };
   const knownId = (v: unknown) => engineId(v, labIds);
@@ -219,20 +237,19 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
   /** Builds the host for an engine: a test or built-in factory, or a voice lab helper. */
   const makeHost = async (eid: string): Promise<{ host: ReadAloudHost; modelDir: string; dispose?: () => void }> => {
     const make = hosts[eid];
-    if (make) {
-      const info = catalogEntry(eid)!;
-      const dir = info.files.length ? downloads.dir(eid) : '';
-      if (info.files.length && !(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
-      return { host: make(dir), modelDir: dir };
-    }
     const p = pack(eid);
+    if (p && !p.arch.includes(arch)) throw new Error(NOT_FOR_THIS_MAC);
+    if (make) {
+      const hasFiles = !!p || catalogEntry(eid)!.files.length > 0;
+      const dir = hasFiles ? downloads.dir(eid) : '';
+      if (hasFiles && !(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
+      return { ...(await make(dir)), modelDir: dir };
+    }
     if (p?.renderer) throw new Error('This engine runs in the app window');
     if (deps.voiceLab && p) {
-      if (!p.arch.includes(arch)) throw new Error(NOT_FOR_THIS_MAC);
       if (!(await downloads.status(eid)).complete) throw new Error('The model files are not downloaded');
       const { status, specs } = await labs(true);
       if (!status.folders.length) throw new LoadFailure('no-lab', NO_LAB_FOLDER);
-      // The runtime seam: a shipped or downloaded runtime would be tried here before the lab's.
       const spec = await labRuntime(specs, p.runsWith);
       if (!spec) throw new Error(NO_RUNTIME);
       const dir = downloads.dir(eid);
@@ -284,9 +301,9 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
     const { status } = l;
     const infos = new Map(status.infos.map((i) => [i.id, i]));
     const available = Object.entries(status.engines).filter(([, e]) => e.available).map(([id]) => id);
-    const offers: (string | EngineInfo)[] = Object.keys(hosts).filter((id) => !!catalogEntry(id));
+    const offers: (string | EngineInfo)[] = Object.keys(hosts).filter((id) => !!catalogEntry(id) && !pack(id));
     // A downloadable engine is offered once its files are installed and something can run them.
-    const ids = Object.keys(packs).filter((id) => !!pack(id) && (!!deps.voiceLab || !!pack(id)!.renderer));
+    const ids = Object.keys(packs).filter((id) => !!pack(id));
     for (const s of await Promise.all(ids.map((id) => downloadableStatus(id, l)))) {
       if (s.complete && s.runtime) offers.push(s.engineId);
     }
@@ -406,6 +423,10 @@ export function registerReadAloudIpc(deps: ReadAloudIpcDeps): ReadAloudMain {
     }
     try {
       await downloads.download(eid, (p) => !e.sender.isDestroyed() && e.sender.send('tessera:read-aloud-progress', p), ctrl.signal);
+    } catch (err) {
+      // Hugging Face answers 401 without a valid login and 403 before the terms are accepted.
+      const refused = err instanceof DownloadHttpError && (err.status === 401 || err.status === 403) && isGated(eid, new URL(err.file.url));
+      throw refused ? new Error(gatedHelp(eid)) : err;
     } finally {
       if (aborts.get(eid) === ctrl) aborts.delete(eid);
     }

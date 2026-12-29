@@ -4,7 +4,8 @@ import type { EngineInfo, VoiceInfo } from './types';
  * The neural engines whose model files the desktop app downloads when the user asks. Their file
  * lists, sources and checksums live in the main process (`electron/readAloud/engineFiles.ts`).
  * Phonon runs in the app window on WebAssembly; the others run in a helper process. Phonon's figures
- * were measured in the app's worker, the others by the light voice lab, all on a busy Apple M5.
+ * were measured in the app's worker, NeuTTS Mini 1's in its helper inside a macOS virtual machine, the
+ * others by the light voice lab, all on a busy Apple M5.
  * See docs/READ_ALOUD.md, "Downloadable engines".
  */
 
@@ -62,6 +63,34 @@ export const DOWNLOADABLE_CATALOG: EngineInfo[] = [
     license: { id: 'Apache-2.0', summary: 'Weights, tokenizer and voices Apache-2.0 (Gradium). Runtime phonon-tts, MIT or Apache-2.0.', url: 'https://huggingface.co/gradium/phonon-31m-en/blob/0a1604157a6c659480e779361a61f809451d0d49/LICENSE' },
     sampleRate: 24000,
     budget: { realTimeFactor: 5.94, loadedRealTimeFactor: 5.36, memoryMb: 377, firstAudioMs: 30, measuredOn: 'Apple M5 2026-12-10, WebAssembly on one thread in headless Chromium, busy Mac (load avg 16) + 5 CPU threads' },
+  },
+  {
+    ...base,
+    id: 'neutts-mini',
+    name: 'NeuTTS Mini 1',
+    maker: 'Neuphonic',
+    description: 'A 37M streaming model with 13 voices in six languages and word timings. Runs in a helper of its own on Apple silicon, with nothing else to install.',
+    runtimeName: 'ggml (CPU)',
+    // Its own front end reads numbers, dates and symbols, in every language it speaks.
+    normalize: false,
+    voices: [
+      v('arthur', 'Arthur', 'en', 'male, Southern English'),
+      v('nora', 'Nora', 'en', 'female'),
+      v('lena', 'Lena', 'de', 'female'),
+      v('jonas', 'Jonas', 'de', 'male'),
+      v('valeria', 'Valeria', 'es', 'female'),
+      v('javier', 'Javier', 'es', 'male'),
+      v('camille', 'Camille', 'fr', 'female'),
+      v('elise', 'Elise', 'fr', 'female'),
+      v('louis', 'Louis', 'fr', 'male'),
+      v('giulia', 'Giulia', 'it', 'female'),
+      v('luca', 'Luca', 'it', 'male'),
+      v('sofia', 'Sofia', 'pt', 'female'),
+      v('rafael', 'Rafael', 'pt', 'male'),
+    ],
+    license: { id: 'NeuTTS Open License 1.1', summary: 'Model and engine library under the NeuTTS Open License 1.1 (Neuphonic): free for research and for commercial use by organizations under 1 million US dollars of annual revenue. Voices from FLEURS and VCTK recordings, CC BY 4.0.', url: 'https://huggingface.co/neuphonic/neutts-mini-1/blob/63e0677cc343cc022d7ed74c61530c768868de39/LICENSE' },
+    sampleRate: 24000,
+    budget: { realTimeFactor: 20.9, loadedRealTimeFactor: 7.6, memoryMb: 319, firstAudioMs: 37, measuredOn: 'Apple M5 2026-12-29, CPU only in a macOS virtual machine with 6 cores + 3 CPU threads' },
   },
   {
     ...base,
