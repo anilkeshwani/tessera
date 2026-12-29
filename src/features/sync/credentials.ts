@@ -2,7 +2,7 @@ import { SHELL, type Platform } from '@/platform/platform';
 
 /**
  * Where this device keeps the sync token.
- * - Electron: the main process, encrypted with safeStorage (macOS Keychain). The token never
+ * - Electron: the main process, encrypted with safeStorage (macOS Keychain, or a keyring on Linux). The token never
  *   returns to the renderer.
  * - Capacitor: iOS Keychain or Android Keystore through the `SecureStoragePlugin` native plugin
  *   (npm `capacitor-secure-storage-plugin`) when the app was built with it.
@@ -62,10 +62,14 @@ export async function credentialStore(platform: Platform): Promise<CredentialSto
   if (platform.shell === 'electron') {
     const api = window.tesseraNative?.sync;
     if (api) {
+      const secure = (await api.secureStorage?.()) ?? true;
+      const keeper = platform.isMac ? 'the macOS Keychain' : 'the system keyring';
       return {
         kind: 'electron',
-        secure: true,
-        describe: 'Encrypted with the macOS Keychain by the app; never stored in the vault.',
+        secure,
+        describe: secure
+          ? `Encrypted with ${keeper} by the app; never stored in the vault.`
+          : 'This system has no keyring, so the app can only store the token unencrypted in its own data folder; never in the vault.',
         async save(id, remoteUrl, username, token, allowPlaintext) {
           await api.setCredentials(id, remoteUrl, username, token, allowPlaintext);
         },

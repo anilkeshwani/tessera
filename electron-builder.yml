@@ -25,11 +25,13 @@ electronLanguages: [en, en_US]
 protocols:
   - name: Tessera link
     schemes: [tessera]
-  # Declared so the setting "Open Obsidian links in Tessera" can make Tessera the handler. Tessera
-  # follows these links only while that setting is on (see docs/OBSIDIAN_URI.md).
-  - name: Obsidian link
-    schemes: [obsidian]
 mac:
+  # Declared so the setting "Open Obsidian links in Tessera" can make Tessera the handler. Tessera
+  # follows these links only while that setting is on (see docs/OBSIDIAN_URI.md). macOS only: the
+  # setting does not exist elsewhere, so a Linux desktop entry must not claim the scheme.
+  protocols:
+    - name: Obsidian link
+      schemes: [obsidian]
   category: public.app-category.productivity
   icon: build/icon.icns
   # Ad-hoc signature: Apple Silicon refuses unsigned native code, and no paid certificate is needed.
@@ -48,7 +50,8 @@ linux:
   category: Office
   icon: build/icon.png
   executableName: tessera
-  # electron-builder's default starts an AppImage with --no-sandbox; Chromium's sandbox stays on here.
+  # Keeps --no-sandbox, electron-builder's default, out of the desktop entry. The AppImage's launcher
+  # still adds it when the system offers no user namespaces; the tar.gz never does.
   executableArgs: []
   synopsis: Local-first Markdown knowledge base
   artifactName: ${productName}-${version}-linux-${arch}.${ext}

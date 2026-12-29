@@ -1,3 +1,4 @@
+import { withoutAppImage } from '../appImageEnv';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -105,7 +106,7 @@ export class GitRunner {
 
   env(kind: RunKind): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = {};
-    for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_') || KEEP_GIT_ENV.has(k)) env[k] = v;
+    for (const [k, v] of Object.entries(withoutAppImage(process.env))) if (!k.startsWith('GIT_') || KEEP_GIT_ENV.has(k)) env[k] = v;
     // Hooks often call tools from Homebrew; a Finder launch would not find them.
     const extra = [path.dirname(this.bin), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
     env.PATH = [...new Set([...(env.PATH ?? '').split(path.delimiter).filter(Boolean), ...extra])].join(path.delimiter);

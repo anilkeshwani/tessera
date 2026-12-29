@@ -147,6 +147,8 @@ export interface TesseraNative {
   sync?: {
     /** Fails with "ENCRYPTION_UNAVAILABLE" when the OS has no secure storage and `allowPlaintext` is false. */
     setCredentials(id: string, remoteUrl: string, username: string, token: string, allowPlaintext: boolean): Promise<{ encrypted: boolean }>;
+    /** Whether the OS can encrypt a token: the Keychain on macOS, a keyring (libsecret, KWallet) on Linux. */
+    secureStorage?(): Promise<boolean>;
     credentialsInfo(id: string): Promise<{ remoteUrl: string; username: string; encrypted: boolean } | null>;
     clearCredentials(id: string): Promise<void>;
     /** Only https requests to the smart-HTTP endpoints of the repository saved under `id`. */
