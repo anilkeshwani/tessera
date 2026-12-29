@@ -1,0 +1,121 @@
+name: Linux
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - electron/**
+      - electron-builder.yml
+      - scripts/build_electron_main.mjs
+      - tests/e2e-electron/electron_harness.ts
+      - package-lock.json
+      - .github/workflows/linux.yml
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # The oldest hosted image: node-pty is compiled here, and a binary runs on its build system's glibc or newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build -- --mode electron
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: npm run electron:build-main
+      - name: Test the app from source
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb zsh
+          xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_smoke terminal_electron
+        env:
+          TESSERA_SKIP_BUILD: '1'
+      - name: Package the AppImage and tar.gz for x64
+        run: npx electron-builder --linux --publish never
+      # Named apart from the macOS list so that neither workflow replaces the other's file on a release.
+      - name: Write SHA-256 checksums
+        working-directory: release
+        run: sha256sum *.AppImage *.tar.gz > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt
+      - name: Attest that this workflow built the files
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release/*.AppImage
+            release/*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tessera-linux
+          path: |
+            release/*.AppImage
+            release/*.tar.gz
+            release/SHA256SUMS-linux.txt
+
+  # Runs the packaged files on Arch Linux, a rolling distribution with newer libraries than the build image.
+  arch:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: archlinux:latest
+    env:
+      TESSERA_SKIP_BUILD: '1'
+      # A container has no user namespaces for Chromium's sandbox and no FUSE for an AppImage to mount itself.
+      TESSERA_ELECTRON_ARGS: --no-sandbox
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Install Node, a display server and the libraries Electron loads
+        run: pacman -Syu --noconfirm --needed nodejs npm git zsh tar xorg-server-xvfb gtk3 nss alsa-lib libxss libxtst mesa libsecret zlib
+      - uses: actions/checkout@v7
+      # Only the test runner is needed: no Electron download and no native build.
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v7
+        with:
+          name: tessera-linux
+          path: release
+      - name: Check the checksums
+        working-directory: release
+        run: sha256sum -c SHA256SUMS-linux.txt
+      - name: Test the tar.gz
+        run: |
+          mkdir unpacked && tar xzf release/*.tar.gz -C unpacked --strip-components=1
+          TESSERA_APP_BINARY=$PWD/unpacked/tessera xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_packaged terminal_electron
+      - name: Test the AppImage
+        run: |
+          chmod +x release/*.AppImage
+          TESSERA_APP_BINARY=$(ls $PWD/release/*.AppImage) xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_packaged
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [package, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: tessera-linux
+          path: artifacts
+      # No --clobber: rebuilt files differ byte for byte, so replacing one would break published checksums.
+      - name: Attach the build to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" artifacts/*

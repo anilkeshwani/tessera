@@ -40,6 +40,9 @@ for (const dir of await readdir(`${root}/node_modules/node-pty/prebuilds`)) {
   // The npm package ships the helper without its executable bit.
   await chmod(`${pty}/prebuilds/${dir}/spawn-helper`, 0o755);
 }
+// node-pty has no prebuild for Linux: `npm ci` compiles the module there, for the machine's own processor.
+const ptyBuilt = `${root}/node_modules/node-pty/build/Release/pty.node`;
+if (process.platform === 'linux' && existsSync(ptyBuilt)) await cp(ptyBuilt, `${pty}/build/Release/pty.node`);
 
 // The NeuTTS helper runs as its own process and loads koffi's native module, so both ship as plain
 // files. npm installs that module only on Apple silicon, the one platform the engine runs on.

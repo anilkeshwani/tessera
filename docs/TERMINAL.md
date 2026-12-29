@@ -1,6 +1,6 @@
 # Integrated terminal
 
-The macOS app has a terminal in a panel under the note tabs. The web and mobile apps do not include it.
+The macOS and Linux apps have a terminal in a panel under the note tabs. The web and mobile apps do not include it.
 
 ## Open and close
 
@@ -16,7 +16,7 @@ The terminal runs the shell in `SHELL` as an interactive login shell, so your do
 
 ## Keys
 
-`Ctrl` and `Option` keys and the function keys go to the shell. `Cmd` shortcuts still run app commands, with these exceptions:
+`Ctrl` and `Option` keys and the function keys go to the shell. On Linux the app's own `Ctrl` shortcuts therefore do not run while the terminal has focus, apart from `` Ctrl+` ``; the panel's buttons end the shell and hide the panel. On macOS `Cmd` shortcuts still run app commands, with these exceptions:
 
 | Key | Action |
 | --- | --- |
