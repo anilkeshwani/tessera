@@ -1,6 +1,7 @@
 import { createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { MIN_GIT_VERSION, type GitErrorInfo, type GitRepoInfo, type GitStatus, type NativeGit } from '@/platform/gitNative';
+import { platform } from '@/platform/platform';
 import { gitError, type GitStore } from './api';
 
 /** How long vault file events settle before status is read again. */
@@ -19,12 +20,13 @@ export interface GitErrorText {
  * Why Git is unavailable, for the computer that runs it: this Mac, or the server of a remote vault.
  * `found` is the version of a Git that is too old; without it no Git was found.
  */
-export function noGitText(where: { remote: boolean; found?: string | null }): GitErrorText {
+export function noGitText(where: { remote: boolean; found?: string | null; mac?: boolean }): GitErrorText {
   const { remote, found } = where;
+  const install = where.mac === false ? 'Install Git with your package manager' : 'Install the Xcode command line tools (xcode-select --install) or Homebrew git';
   if (found && remote) return { message: 'Git on the server is too old', hint: `Tessera found Git ${found} on the server and needs Git ${MIN_GIT_VERSION} or newer. Update Git there, then reopen the vault.` };
-  if (found) return { message: 'Git is too old', hint: `Tessera found Git ${found} and needs Git ${MIN_GIT_VERSION} or newer. Install the Xcode command line tools (xcode-select --install) or Homebrew git, then reopen the vault.` };
+  if (found) return { message: 'Git is too old', hint: `Tessera found Git ${found} and needs Git ${MIN_GIT_VERSION} or newer. ${install}, then reopen the vault.` };
   if (remote) return { message: 'Git is not installed on the server', hint: `Install Git ${MIN_GIT_VERSION} or newer on the server, then reopen the vault.` };
-  return { message: 'Git is not installed', hint: 'Install the Xcode command line tools (xcode-select --install) or Homebrew git, then reopen the vault.' };
+  return { message: 'Git is not installed', hint: `${install}, then reopen the vault.` };
 }
 
 /** Turns a native error into text that says what happened and what to do next. `remote` is true for a remote vault. */
@@ -33,7 +35,7 @@ export function describeGitError(info: GitErrorInfo, label?: string, remote = fa
   switch (info.code) {
     case 'NO_GIT':
       // GitService names the version of a Git that is too old in its message.
-      return noGitText({ remote, found: /\bGit (\S+) is too old\b/.exec(info.message ?? '')?.[1] ?? null });
+      return noGitText({ remote, mac: platform.isMac, found: /\bGit (\S+) is too old\b/.exec(info.message ?? '')?.[1] ?? null });
     case 'NO_REPO':
       return { message: 'This vault is not in a Git repository', hint: 'Open Source control and choose "Initialize repository".' };
     case 'AUTH':

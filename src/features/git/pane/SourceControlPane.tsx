@@ -158,7 +158,7 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
       items.push({ label: 'Copy path', icon: 'copy', onClick: () => void copy(one.path, 'Copied the path') });
       const vp = store.toVaultPath(one.path);
       const fs = app.fs as typeof app.fs & { reveal?: (p: string) => Promise<void> };
-      if (vp !== null && fs.reveal) items.push({ label: 'Reveal in Finder', icon: 'folder-open', onClick: () => void fs.reveal!(vp).catch(() => app.ui.notice('Could not reveal the file', { kind: 'error' })) });
+      if (vp !== null && fs.reveal) items.push({ label: isMac ? 'Reveal in Finder' : 'Show in system explorer', icon: 'folder-open', onClick: () => void fs.reveal!(vp).catch(() => app.ui.notice('Could not reveal the file', { kind: 'error' })) });
       if (one.untracked) items.push({ label: 'Add to .gitignore', icon: 'eye-off', onClick: () => void act.addToGitignore(app, store, one.path) });
       if (!one.untracked) items.push({ label: 'Show file history', icon: 'history', onClick: () => openHistory(app, { path: one.path }) });
     }
@@ -499,10 +499,10 @@ export function SourceControlPane(props: { app: App; store: GitStoreImpl }): JSX
 const BADGE_TITLE: Record<string, string> = { M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', U: 'Untracked', C: 'Conflict', T: 'Type changed' };
 
 function NoGit(props: { remote: boolean; found: string | null }) {
-  const text = () => noGitText(props);
+  const text = () => noGitText({ ...props, mac: isMac });
   return (
     <EmptyState icon="triangle-alert" title={text().message}>
-      <Show when={props.remote || props.found} fallback={<>Tessera uses the git on your Mac. Install the Xcode command line tools with <code>xcode-select --install</code> in Terminal, or Homebrew git with <code>brew install git</code>, then reopen the vault.</>}>
+      <Show when={props.remote || props.found || !isMac} fallback={<>Tessera uses the git on your Mac. Install the Xcode command line tools with <code>xcode-select --install</code> in Terminal, or Homebrew git with <code>brew install git</code>, then reopen the vault.</>}>
         {text().hint}
       </Show>
     </EmptyState>

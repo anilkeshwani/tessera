@@ -72,6 +72,8 @@ describe('git store', () => {
     expect(describeGitError(tooOld, undefined, true)).toEqual({ message: 'Git on the server is too old', hint: 'Tessera found Git 2.25.1 on the server and needs Git 2.31 or newer. Update Git there, then reopen the vault.' });
     expect(noGitText({ remote: true, found: '2.20.0' }).message).toBe('Git on the server is too old');
     expect(noGitText({ remote: false, found: null }).message).toBe('Git is not installed');
+    expect(noGitText({ remote: false, found: null }).hint).toContain('xcode-select');
+    expect(noGitText({ remote: false, found: null, mac: false }).hint).toBe('Install Git with your package manager, then reopen the vault.');
   });
 });
 

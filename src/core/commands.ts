@@ -413,7 +413,9 @@ export class CommandRegistry extends Emitter<CommandEvents> {
     const get = this.contextFor(target);
     const modal = !!get('modalOpen');
     // The shell needs Ctrl, Option and F-keys, and Cmd+K clears it, so only plain Cmd shortcuts leave the terminal.
-    const leaves = chord.meta || (chord.ctrl && chord.key === 'tab') || (this.os !== 'mac' && chord.ctrl && chord.shift);
+    // Off macOS, Ctrl+Shift+C and Ctrl+Shift+V are the terminal's own copy and paste.
+    const terminalOwn = this.os !== 'mac' && chord.ctrl && chord.shift && (chord.key === 'c' || chord.key === 'v');
+    const leaves = chord.meta || (chord.ctrl && chord.key === 'tab') || (this.os !== 'mac' && chord.ctrl && chord.shift && !terminalOwn);
     const eligible = modal
       ? (b: ResolvedBinding) => mentions(b, 'modalOpen')
       : get('terminalFocus')

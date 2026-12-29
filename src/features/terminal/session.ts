@@ -57,6 +57,14 @@ export async function startSession(o: SessionOptions): Promise<TerminalSession> 
   fit.fit();
 
   term.attachCustomKeyEventHandler((e) => {
+    // Ctrl+C and Ctrl+V belong to the shell, so off macOS copy and paste take Shift, as in other terminals.
+    if (!o.isMac && e.ctrlKey && e.shiftKey && !e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+      e.preventDefault();
+      if (e.type !== 'keydown') return false;
+      if (e.code === 'KeyC') void navigator.clipboard.writeText(term.getSelection());
+      else void navigator.clipboard.readText().then((text) => term.paste(text));
+      return false;
+    }
     const bytes = o.isMac && e.type === 'keydown' ? macLineKey(e) : null;
     if (bytes === null) return true;
     e.preventDefault();

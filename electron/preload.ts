@@ -71,6 +71,7 @@ const api: TesseraNative = {
   // --- sync (electron/net.ts) ---
   sync: {
     setCredentials: (id, remoteUrl, username, token, allowPlaintext) => invoke('sync:set-credentials', id, remoteUrl, username, token, allowPlaintext),
+    secureStorage: () => invoke('sync:secure-storage'),
     credentialsInfo: (id) => invoke('sync:credentials-info', id),
     clearCredentials: (id) => invoke('sync:clear-credentials', id),
     request: (id, req) => invoke('sync:request', id, req),

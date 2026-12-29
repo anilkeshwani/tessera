@@ -111,6 +111,8 @@ export function registerSyncIpc(handle: Handle, userDataDir: string, isRemoteVau
     return { encrypted: sealed.encrypted };
   });
 
+  handle('sync:secure-storage', async () => hasKeyring() && await safeStorage.isAsyncEncryptionAvailable());
+
   handle('sync:credentials-info', (_e, id: string) => {
     const c = store.read()[checked(id)];
     return c ? { remoteUrl: c.remoteUrl, username: c.username, encrypted: c.encrypted } : null;

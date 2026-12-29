@@ -1,3 +1,4 @@
+import { withoutAppImage } from '../appImageEnv';
 export interface ShellSpec {
   file: string;
   args: string[];
@@ -23,7 +24,7 @@ export interface ShellInputs {
 export function resolveShell(i: ShellInputs): ShellSpec {
   const env: Record<string, string> = {};
   // Electron's own switches would change how `node` and `electron` behave when run from the shell.
-  for (const [k, v] of Object.entries(i.env)) if (v !== undefined && !/^(ELECTRON_(RUN_AS_NODE|NO_ASAR|NO_ATTACH_CONSOLE)|TESSERA_)/.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(withoutAppImage(i.env))) if (v !== undefined && !/^(ELECTRON_(RUN_AS_NODE|NO_ASAR|NO_ATTACH_CONSOLE)|TESSERA_)/.test(k)) env[k] = v;
   Object.assign(env, { TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Tessera', TERM_PROGRAM_VERSION: i.version });
   const cwd = i.vaultRoot && i.isDirectory(i.vaultRoot) ? i.vaultRoot : i.home;
   if (i.platform === 'win32') return { file: i.env.COMSPEC || 'cmd.exe', args: [], cwd, env };
