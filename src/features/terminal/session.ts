@@ -58,11 +58,11 @@ export async function startSession(o: SessionOptions): Promise<TerminalSession> 
 
   term.attachCustomKeyEventHandler((e) => {
     // Ctrl+C and Ctrl+V belong to the shell, so off macOS copy and paste take Shift, as in other terminals.
-    if (!o.isMac && e.ctrlKey && e.shiftKey && !e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+    if (!o.isMac && e.ctrlKey && e.shiftKey && !e.altKey && ['c', 'v'].includes(e.key.toLowerCase())) {
       // Paste is left to Chromium, whose own Ctrl+Shift+V sends xterm a paste event.
-      if (e.code === 'KeyV') return false;
+      if (e.key.toLowerCase() === 'v') return false;
       e.preventDefault();
-      if (e.type === 'keydown') void navigator.clipboard.writeText(term.getSelection());
+      if (e.type === 'keydown' && term.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
       return false;
     }
     const bytes = o.isMac && e.type === 'keydown' ? macLineKey(e) : null;

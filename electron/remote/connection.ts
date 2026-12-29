@@ -2,6 +2,7 @@
  * One remote vault (or a browse session) on one host: spawns `ssh`, runs the bootstrap, speaks the
  * protocol, reconnects with backoff and restarts watch subscriptions. Node-only; no `electron`.
  */
+import { withoutAppImage } from '../appImageEnv';
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import type { DirEntry, FileStat, FsEvent } from '../../src/core/fs/VaultFS';
@@ -121,7 +122,7 @@ const STDERR_TOTAL_BYTES = 32 * 1024;
 const CONNECT_TIMEOUT_MS = 60_000;
 const GIT_RESPONSE_LIMIT = 64 * 1024 * 1024;
 
-const defaultSpawn: SpawnFn = (command, args) => nodeSpawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+const defaultSpawn: SpawnFn = (command, args) => nodeSpawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: withoutAppImage(process.env) });
 
 /** Maps ssh's exit and stderr, or the bootstrap's error line, to a start error. */
 export function classifyStartFailure(e: unknown, stderr: string, exitCode: number | null): RemoteStartError {

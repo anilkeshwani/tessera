@@ -8,7 +8,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null },
   shell: { trashItem: async () => {} },
   net: { fetch: async () => new Response('ok') },
-  safeStorage: { isAsyncEncryptionAvailable: async () => false, getSelectedStorageBackend: () => 'basic_text' },
+  safeStorage: { isAsyncEncryptionAvailable: async () => false },
 }));
 
 const { registerGitIpc } = await import('../../electron/git');

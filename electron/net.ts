@@ -52,15 +52,24 @@ class CredentialFile {
   }
 }
 
-/** On Linux without a keyring, safeStorage falls back to a key built into Chromium, which protects nothing. */
-function hasKeyring(): boolean {
-  return process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend());
+/**
+ * On Linux without a keyring, safeStorage falls back to a key built into Chromium, which protects
+ * nothing. Chromium marks that output "v10" and keyring output "v11"; the backend it names is only a
+ * guess from the desktop's name.
+ */
+function keyringSealed(sealed: Buffer): boolean {
+  return process.platform !== 'linux' || sealed.subarray(0, 3).toString('latin1') !== 'v10';
+}
+
+async function seal(text: string): Promise<Buffer | null> {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) return null;
+  const sealed = await safeStorage.encryptStringAsync(text);
+  return keyringSealed(sealed) ? sealed : null;
 }
 
 async function encrypt(token: string, allowPlaintext: boolean): Promise<{ token: string; encrypted: boolean }> {
-  if (hasKeyring() && await safeStorage.isAsyncEncryptionAvailable()) {
-    return { token: (await safeStorage.encryptStringAsync(token)).toString('base64'), encrypted: true };
-  }
+  const sealed = await seal(token);
+  if (sealed) return { token: sealed.toString('base64'), encrypted: true };
   if (!allowPlaintext) throw new Error('ENCRYPTION_UNAVAILABLE: this system offers no secure storage; confirm storing the token unencrypted');
   return { token: Buffer.from(token, 'utf8').toString('base64'), encrypted: false };
 }
@@ -111,7 +120,8 @@ export function registerSyncIpc(handle: Handle, userDataDir: string, isRemoteVau
     return { encrypted: sealed.encrypted };
   });
 
-  handle('sync:secure-storage', async () => hasKeyring() && await safeStorage.isAsyncEncryptionAvailable());
+  // macOS always has the Keychain, and asking it here could prompt for access just to show a dialog.
+  handle('sync:secure-storage', async () => process.platform !== 'linux' || (await seal('probe')) !== null);
 
   handle('sync:credentials-info', (_e, id: string) => {
     const c = store.read()[checked(id)];

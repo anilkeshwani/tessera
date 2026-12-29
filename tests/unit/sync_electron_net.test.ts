@@ -7,7 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const fetched: { url: string; headers: Record<string, string>; redirect?: string }[] = [];
 let respond: (url: string) => Response = () => new Response('ok', { status: 200 });
 let encryptionAvailable = true;
-let backend = 'gnome_libsecret';
+let sealPrefix = 'enc:';
 
 vi.mock('electron', () => ({
   net: {
@@ -18,8 +18,7 @@ vi.mock('electron', () => ({
   },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => encryptionAvailable,
-    getSelectedStorageBackend: () => backend,
-    encryptStringAsync: async (s: string) => Buffer.from(`enc:${s.split('').reverse().join('')}`),
+    encryptStringAsync: async (s: string) => Buffer.from(`${sealPrefix}${s.split('').reverse().join('')}`),
     decryptStringAsync: async (b: Buffer) => ({ result: b.toString().slice(4).split('').reverse().join(''), shouldReEncrypt: false }),
   },
 }));
@@ -72,14 +71,16 @@ describe('electron/net.ts sync channel', () => {
   it('treats Linux without a keyring as having no secure storage', async () => {
     const { call } = setup();
     vi.stubGlobal('process', { ...process, platform: 'linux' });
-    backend = 'basic_text';
+    sealPrefix = 'v10:';
     try {
+      expect(await call('sync:secure-storage')).toBe(false);
       await expect(call('sync:set-credentials', ID, REMOTE, 'me', TOKEN, false)).rejects.toThrow(/ENCRYPTION_UNAVAILABLE/);
-      backend = 'kwallet6';
+      sealPrefix = 'v11:';
+      expect(await call('sync:secure-storage')).toBe(true);
       expect(await call('sync:set-credentials', ID, REMOTE, 'me', TOKEN, false)).toEqual({ encrypted: true });
     } finally {
       vi.unstubAllGlobals();
-      backend = 'gnome_libsecret';
+      sealPrefix = 'enc:';
     }
   });
 
