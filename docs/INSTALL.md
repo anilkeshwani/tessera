@@ -62,7 +62,7 @@ The workflow tests both files on Arch Linux. Notes for specific systems:
 
 - An AppImage mounts itself with FUSE 2. On Arch Linux install `fuse2`; on Debian and Ubuntu install `libfuse2t64` (or `libfuse2`) and `zlib1g-dev`, which provides the `libz.so` name the AppImage loader asks for. Without FUSE, run it with `--appimage-extract-and-run`, or use the tar.gz.
 - Chromium's sandbox needs user namespaces, which Ubuntu 24.04 and later and some hardened kernels restrict. There the tar.gz stops at start with a sandbox error, and the AppImage's launcher starts the app without the sandbox and says nothing. Allow user namespaces with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` to keep the sandbox. Arch Linux allows them by default.
-- Tokens for sync are encrypted with the desktop's keyring (GNOME Keyring or KWallet through libsecret). Without a keyring the sync setup dialog says so and offers to store the token unencrypted, with file permissions as its only protection.
+- Tokens for sync are encrypted with the desktop's keyring (GNOME Keyring or KWallet). Without a running keyring the sync setup dialog says so and offers to store the token unencrypted, with file permissions as its only protection.
 - To make `tessera://` links open the app, the desktop needs an entry for it. An AppImage launcher such as AppImageLauncher or Gear Lever adds one; the tar.gz has none.
 - Updates are manual: download the new file.
 
