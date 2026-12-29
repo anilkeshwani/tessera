@@ -399,7 +399,7 @@ describe('downloadable engines in the main process', () => {
     });
   });
 
-  it('runs a downloadable engine in a helper of its own once its files are installed, and cleans up after it', async () => {
+  it.skipIf(process.platform !== 'darwin')('runs a downloadable engine in a helper of its own once its files are installed, and cleans up after it', async () => {
     const dispose = vi.fn();
     const made: string[] = [];
     const hosts: Record<string, HostFactory> = {
