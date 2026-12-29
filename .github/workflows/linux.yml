@@ -25,10 +25,6 @@ jobs:
     # The oldest hosted image: node-pty is compiled here, and a binary runs on its build system's glibc or newer.
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -52,13 +48,11 @@ jobs:
       - name: Write SHA-256 checksums
         working-directory: release
         run: sha256sum *.AppImage *.tar.gz > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt
-      - name: Attest that this workflow built the files
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/attest-build-provenance@v4
+      - uses: actions/upload-artifact@v7
+        if: failure()
         with:
-          subject-path: |
-            release/*.AppImage
-            release/*.tar.gz
+          name: linux-test-results
+          path: test-results
       - uses: actions/upload-artifact@v7
         with:
           name: tessera-linux
@@ -100,17 +94,26 @@ jobs:
           chmod +x release/*.AppImage
           TESSERA_APP_BINARY=$(ls $PWD/release/*.AppImage) xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_packaged
 
+  # The only job that can sign an attestation or write to a release. It runs no code from the repository.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [package, arch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v7
         with:
           name: tessera-linux
           path: artifacts
+      - name: Attest that this workflow built the files
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            artifacts/*.AppImage
+            artifacts/*.tar.gz
       # No --clobber: rebuilt files differ byte for byte, so replacing one would break published checksums.
       - name: Attach the build to the GitHub release
         env:
