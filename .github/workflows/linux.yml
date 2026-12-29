@@ -36,15 +36,10 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: npm run electron:build-main
-      - name: Debug the shell (temporary)
-        continue-on-error: true
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb zsh
-          mkdir -p /tmp/zd && printf "bindkey -e\nPROMPT='%%1~ $ '\n" > /tmp/zd/.zshrc
-          node -e "const pty=require('node-pty');const p=pty.spawn('/bin/zsh',['-il'],{cwd:'/tmp',env:{...process.env,ZDOTDIR:'/tmp/zd'}});p.onData(d=>console.log(JSON.stringify(d)));p.onExit(e=>console.log('exit',JSON.stringify(e)));setTimeout(()=>p.write('echo hi-\$((1+1))\n'),3000);setTimeout(()=>process.exit(0),8000)"
       - name: Test the app from source
         run: |
-          xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_smoke terminal_electron
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb zsh
+          xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_smoke terminal_electron external_note_visibility
         env:
           TESSERA_SKIP_BUILD: '1'
       - name: Package the AppImage and tar.gz for x64
