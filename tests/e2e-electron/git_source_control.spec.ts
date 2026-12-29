@@ -98,7 +98,7 @@ test('diff view stages one hunk of two and renders both layouts', async () => {
 test('commit with message and push to the bare remote', async () => {
   const { page } = l;
   await page.locator('.gs-message').fill('Change the first paragraph');
-  await page.locator('.gs-message').press('Meta+Enter');
+  await page.locator('.gs-message').press('ControlOrMeta+Enter');
   await expect.poll(() => git(repo.vault, 'log', '-1', '--format=%s').trim(), { timeout: 10_000 }).toBe('Change the first paragraph');
   await refresh(page);
   await expect(page.locator('.gs-primary')).toContainText(/Commit all|Sync changes/);
@@ -113,7 +113,7 @@ test('discard asks first; palette runs stage all', async () => {
   await expect(page.locator('.modal')).toContainText('Discard changes');
   await page.locator('.modal').getByRole('button', { name: 'Discard' }).click();
   await expect.poll(() => git(repo.vault, 'status', '--porcelain', 'Alpha.md').trim(), { timeout: 10_000 }).toBe('');
-  await page.keyboard.press('Meta+Shift+p');
+  await page.keyboard.press('ControlOrMeta+Shift+p');
   await page.keyboard.type('Git: stage all');
   await page.keyboard.press('Enter');
   // The app's own .tessera files are changes too, so check for the note.

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
+/** The key that moves the cursor to the end of a note. */
+export const DOC_END = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
 export const SHOTS = join(ROOT, 'test-results/electron');
 
 /** Builds the renderer and the main process bundles. Set TESSERA_SKIP_BUILD=1 to reuse dist/ and dist-electron/. */

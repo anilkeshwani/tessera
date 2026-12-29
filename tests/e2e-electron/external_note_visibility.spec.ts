@@ -56,7 +56,7 @@ const stages = (page: Page) => page.evaluate(() => (window as unknown as { __pro
 interface Row { text: string; missing: boolean }
 /** Types into the quick switcher as a person does and returns its rows. */
 async function switcherRows(page: Page, query: string): Promise<Row[]> {
-  await page.keyboard.press('Meta+o');
+  await page.keyboard.press('ControlOrMeta+o');
   await expect(page.locator('.modal-palette input')).toBeFocused();
   await page.keyboard.type(query, { delay: 15 });
   // The first open shows a bare input while the palette loads; the rows belong to the palette that replaces it.

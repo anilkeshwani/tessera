@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { launch, PNG_BYTES, tempDir, waitForWorkspace, type Launched } from './electron_harness';
+import { launch, PNG_BYTES, tempDir, waitForWorkspace, type Launched, DOC_END } from './electron_harness';
 import { gradientPng, makeQaVault } from './visual_qa_fixtures';
 
 const NOISE = /Electron Security Warning|Autofill|DevTools/i;
@@ -56,7 +56,7 @@ test.describe('behavior in the real window', () => {
     await waitForWorkspace(l.page);
     await open(l.page, 'Gamma.md', 'live');
     await l.page.locator('.cm-content').first().click();
-    await l.page.keyboard.press('Meta+ArrowDown');
+    await l.page.keyboard.press(DOC_END);
     await l.page.keyboard.type(' QUIT-TEST-keystrokes');
     const closed = l.app.waitForEvent('close');
     await l.app.evaluate(({ app }) => app.quit());
@@ -70,7 +70,7 @@ test.describe('behavior in the real window', () => {
     await waitForWorkspace(l.page);
     await open(l.page, 'Gamma.md', 'live');
     await l.page.locator('.cm-content').first().click();
-    await l.page.keyboard.press('Meta+ArrowDown');
+    await l.page.keyboard.press(DOC_END);
     await l.page.keyboard.type(' CLOSE-TEST-keystrokes');
     const closed = l.app.waitForEvent('close');
     await l.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
@@ -171,7 +171,7 @@ views:
     await waitForWorkspace(l.page);
     await open(l.page, 'Gamma.md', 'live');
     await l.page.locator('.cm-content').first().click();
-    await l.page.keyboard.press('Meta+ArrowDown');
+    await l.page.keyboard.press(DOC_END);
     // Type and rewrite the file in the same instant, before the debounced save lands.
     await l.page.keyboard.type(' LOCAL-UNSAVED');
     writeFileSync(join(vault, 'Gamma.md'), '# Gamma\n\nEXTERNAL-WHILE-DIRTY body.\n');
@@ -199,7 +199,7 @@ views:
     await open(l.page, 'Gamma.md', 'live');
     const before = readFileSync(join(vault, 'Gamma.md'), 'utf8');
     await l.page.locator('.cm-content').first().click();
-    await l.page.keyboard.press('Meta+ArrowDown');
+    await l.page.keyboard.press(DOC_END);
     await l.page.keyboard.type(' LOCAL-TAIL');
     // The outside edit touches only the top of the file; the typing is at the end.
     writeFileSync(join(vault, 'Gamma.md'), `EXTERNAL-HEAD line\n\n${before}`);
@@ -322,13 +322,13 @@ views:
     await trackCommands(page);
     await open(page, 'Alpha.md', 'live');
     const keys: [string, string, (p: Page) => Promise<boolean>][] = [
-      ['Meta+n', 'app:new-note', async () => true],
-      ['Meta+Shift+p', 'command-palette:open', async (p) => (await p.locator('.suggest').count()) > 0],
-      ['Meta+o', 'switcher:open', async (p) => (await p.getByPlaceholder('Find or create a note...').count()) > 0],
-      ['Meta+p', 'switcher:open', async (p) => (await p.getByPlaceholder('Find or create a note...').count()) > 0],
-      ['Meta+Shift+f', 'global-search:open', async (p) => (await p.locator('.suggest-input, input[type=search], .search-input, input').count()) > 0],
-      ['Meta+,', 'app:open-settings', async (p) => (await p.locator('.modal-settings').count()) > 0],
-      ['Meta+t', 'workspace:new-tab', async () => true],
+      ['ControlOrMeta+n', 'app:new-note', async () => true],
+      ['ControlOrMeta+Shift+p', 'command-palette:open', async (p) => (await p.locator('.suggest').count()) > 0],
+      ['ControlOrMeta+o', 'switcher:open', async (p) => (await p.getByPlaceholder('Find or create a note...').count()) > 0],
+      ['ControlOrMeta+p', 'switcher:open', async (p) => (await p.getByPlaceholder('Find or create a note...').count()) > 0],
+      ['ControlOrMeta+Shift+f', 'global-search:open', async (p) => (await p.locator('.suggest-input, input[type=search], .search-input, input').count()) > 0],
+      ['ControlOrMeta+,', 'app:open-settings', async (p) => (await p.locator('.modal-settings').count()) > 0],
+      ['ControlOrMeta+t', 'workspace:new-tab', async () => true],
     ];
     for (const [key, id, check] of keys) {
       await page.keyboard.press('Escape');
@@ -345,20 +345,20 @@ views:
     // Cmd+Shift+V toggles reading view.
     await open(page, 'Alpha.md', 'live');
     await page.locator('.cm-content').first().click();
-    await page.keyboard.press('Meta+Shift+v');
+    await page.keyboard.press('ControlOrMeta+Shift+v');
     await page.waitForTimeout(600);
     expect(await page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.viewState().state?.mode)).toBe('reading');
-    await page.keyboard.press('Meta+Shift+v');
+    await page.keyboard.press('ControlOrMeta+Shift+v');
     await page.waitForTimeout(600);
     expect(await page.evaluate(() => window.__tessera!.workspace.activeLeaf()?.viewState().state?.mode)).toBe('live');
 
     // Cmd+W closes the active tab; Cmd+T opens one.
     const count = () => page.evaluate(() => window.__tessera!.workspace.leaves().length);
     const c0 = await count();
-    await page.keyboard.press('Meta+t');
+    await page.keyboard.press('ControlOrMeta+t');
     await page.waitForTimeout(300);
     expect(await count()).toBe(c0 + 1);
-    await page.keyboard.press('Meta+w');
+    await page.keyboard.press('ControlOrMeta+w');
     await page.waitForTimeout(300);
     expect(await count()).toBe(c0);
 
@@ -383,16 +383,16 @@ views:
     const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor());
     const css = () => page.evaluate(() => Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize) * 100) / 100 + '|' + (document.body.style.zoom || document.documentElement.style.zoom || ''));
     const z0 = [await zoom(), await css()];
-    await page.keyboard.press('Meta+=');
+    await page.keyboard.press('ControlOrMeta+=');
     await page.waitForTimeout(500);
     const z1 = [await zoom(), await css()];
     expect(z1).not.toEqual(z0);
-    await page.keyboard.press('Meta+-');
-    await page.keyboard.press('Meta+-');
+    await page.keyboard.press('ControlOrMeta+-');
+    await page.keyboard.press('ControlOrMeta+-');
     await page.waitForTimeout(500);
     const z2 = [await zoom(), await css()];
     expect(z2).not.toEqual(z1);
-    await page.keyboard.press('Meta+0');
+    await page.keyboard.press('ControlOrMeta+0');
     await page.waitForTimeout(500);
     expect([await zoom(), await css()]).toEqual(z0);
 
@@ -540,7 +540,7 @@ views:
       };
     });
     await page.locator('.cm-content').first().click();
-    await page.keyboard.press('Meta+ArrowDown');
+    await page.keyboard.press(DOC_END);
     await page.keyboard.type(' teh');
     await page.keyboard.press('Space');
     await page.waitForTimeout(3000);
@@ -564,10 +564,10 @@ views:
     await waitForWorkspace(page);
     await open(page, 'Gamma.md', 'live');
     await page.locator('.cm-content').first().click();
-    await page.keyboard.press('Meta+ArrowDown');
+    await page.keyboard.press(DOC_END);
     await page.keyboard.press('Enter');
     await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob(['bold and link'], { type: 'text/plain' }), 'text/html': new Blob(['<p><b>bold</b> and <a href="https://example.org/x">link</a></p>'], { type: 'text/html' }) })]));
-    await page.keyboard.press('Meta+v');
+    await page.keyboard.press('ControlOrMeta+v');
     await page.waitForTimeout(800);
     const text = await page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getValue?.() ?? '');
     console.log('after rich paste:', JSON.stringify(text.slice(-120)));
@@ -578,7 +578,7 @@ views:
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
     }, gradientPng(32, 32).toString('base64'));
-    await page.keyboard.press('Meta+v');
+    await page.keyboard.press('ControlOrMeta+v');
     await page.waitForTimeout(1500);
     const after = await page.evaluate(() => window.__tessera!.workspace.activeEditor()?.getValue?.() ?? '');
     // Pasted images take the default attachment name: the note name and a timestamp.

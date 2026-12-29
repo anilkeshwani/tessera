@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, buildApp, launch, makeSmokeVault, seedVaultTheme, shoot, tempDir, waitForWorkspace, type Launched } from './electron_harness';
+import { ROOT, buildApp, launch, makeSmokeVault, seedVaultTheme, shoot, tempDir, waitForWorkspace, type Launched, DOC_END } from './electron_harness';
 
-/** The key that moves the cursor to the end of a note. */
-const DOC_END = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
 
 test.describe.configure({ mode: 'serial' });
 

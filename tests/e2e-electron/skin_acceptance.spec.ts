@@ -158,7 +158,7 @@ for (const skin of SKINS) {
         await page.evaluate(() => window.__tessera!.commands.execute('git:refresh'));
         await expect(page.locator('.gs-group', { hasText: 'Staged changes' })).toBeVisible({ timeout: 10_000 });
         await page.locator('.gs-message').fill('Revise two readings');
-        await page.locator('.gs-message').press('Meta+Enter');
+        await page.locator('.gs-message').press('ControlOrMeta+Enter');
         await expect.poll(() => git(repo.vault, 'log', '-1', '--format=%s').trim(), { timeout: 10_000 }).toBe('Revise two readings');
         await page.evaluate(() => window.__tessera!.commands.execute('git:refresh'));
         await expect(page.locator('.cs-strip')).toBeVisible({ timeout: 15_000 });

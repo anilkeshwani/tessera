@@ -212,7 +212,7 @@ for (const size of SIZES) {
         await page.waitForTimeout(1500);
       });
       await step('search-pane-no-results', async () => {
-        await page.keyboard.press('Meta+a');
+        await page.keyboard.press('ControlOrMeta+a');
         await page.keyboard.type('zzzzqqqq-nothing');
         await page.waitForTimeout(1000);
       });

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, tempDir, waitForWorkspace, type Launched } from './electron_harness';
+import { launch, tempDir, waitForWorkspace, type Launched, DOC_END } from './electron_harness';
 
 // Throwaway repository, no global or system config, a dummy identity and no remote.
 const GIT_ENV = {
@@ -44,7 +44,7 @@ const openNote = (page: Page, path: string) => page.evaluate((p) => window.__tes
 
 async function typeIntoNote(page: Page, text: string): Promise<void> {
   await page.locator('.cm-content').first().click();
-  await page.keyboard.press('Meta+ArrowDown');
+  await page.keyboard.press(DOC_END);
   await page.keyboard.type(text);
 }
 
