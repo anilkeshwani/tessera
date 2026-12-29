@@ -17,6 +17,7 @@ import { printDiagramPdf } from './diagramPrint';
 import { buildMenu, type MenuKeymap } from './menu';
 import { registerSyncIpc } from './net'; // sync
 import { MODEL_ROUTE, registerReadAloudIpc, testHelperHosts } from './readAloud/ipc';
+import { neuttsHosts } from './readAloud/neuttsHost';
 import { voiceLabTestRuntime } from './readAloud/voiceLab';
 import { defaultBundlePath, validateHost, validateNodePath } from './remote/bootstrap';
 import { describeRemoteError, localShellTestLink, readSshConfigHosts, RemoteVaults, TEST_SSH_HOSTS } from './remote/manager';
@@ -884,14 +885,23 @@ void app.whenReady().then(async () => {
   registerProtocols();
   registerIpc();
   registerSyncIpc(handle, userData, (id) => !!registry.get(id)?.remote); // sync: git HTTP channel and credentials, see electron/net.ts
+  const readAloudLog = (line: string) => console.log(`[read-aloud] ${line}`);
   readAloud = registerReadAloudIpc({
     handle,
     on: (channel, fn) => ipcMain.on(channel, (e, ...args) => {
       if (trusted(e)) fn(e, ...args);
     }),
     userData,
-    hosts: testHelperHosts(process.env, app.isPackaged, process.execPath, (line) => console.log(`[read-aloud] ${line}`)),
-    log: (line) => console.log(`[read-aloud] ${line}`),
+    hosts: {
+      ...testHelperHosts(process.env, app.isPackaged, process.execPath, readAloudLog),
+      // The helper loads a native module, which cannot load from inside app.asar.
+      ...neuttsHosts({
+        helper: path.join(app.getAppPath(), 'dist-electron', 'neutts', 'neuttsHelper.cjs').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+        execPath: process.execPath,
+        log: readAloudLog,
+      }),
+    },
+    log: readAloudLog,
     // The voice lab trial runs a Python helper, which cannot read from inside app.asar.
     voiceLab: process.platform === 'darwin' ? {
       helperDir: path.join(app.getAppPath(), 'dist-electron', 'voice-lab').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),

@@ -3,7 +3,7 @@ import type { ModelFile } from '../../src/features/readAloud/engines/types';
 /**
  * The model files of the downloadable engines, kept in the main process so the renderer never
  * carries the list. Every file comes from the model maker's repository on Hugging Face at a pinned
- * revision, with its size and SHA-256. Only the files the engine reads are listed. See
+ * revision, or from the maker's release on PyPI, with its size and SHA-256. Only the files the engine reads are listed. See
  * docs/READ_ALOUD.md, "Downloadable engines".
  */
 
@@ -11,10 +11,15 @@ import type { ModelFile } from '../../src/features/readAloud/engines/types';
 export interface EngineFolder {
   /** Folder name under the engine's model folder; the helper expects this name. */
   dir: string;
-  /** Hugging Face repository, as `owner/name`. */
+  /** Hugging Face repository, as `owner/name`, or the package name with `pypi`. */
   repo: string;
   revision: string;
   files: [path: string, bytes: number, sha256: string][];
+  /**
+   * For a release on PyPI in place of a Hugging Face repository: the hash path of its file
+   * (`ab/cd/<60 hex>`), which pins the content. `repo` and `revision` then name the package and its version.
+   */
+  pypi?: string;
   /** Tests only: a loopback server in place of Hugging Face. */
   baseUrl?: string;
 }
@@ -32,21 +37,28 @@ export interface DownloadableEngine {
    * engine runs with the environment and helper of the first of these voice lab engines that a chosen lab folder offers.
    */
   runsWith: string[];
-  /** The first folder is the one the helper gets as `--model-dir`. */
+  /**
+   * The page where each user accepts the model's terms before Hugging Face serves the files. The
+   * download then sends the user's saved Hugging Face token; see `hfToken.ts`.
+   */
+  gated?: string;
+  /** The first folder is the one a voice lab helper gets as `--model-dir`. */
   folders: EngineFolder[];
 }
 
-export const folderUrl = (f: EngineFolder) => `https://huggingface.co/${f.repo}/tree/${f.revision}`;
+export const folderUrl = (f: EngineFolder) => (f.pypi ? `https://pypi.org/project/${f.repo}/${f.revision}/` : `https://huggingface.co/${f.repo}/tree/${f.revision}`);
 
 /** The declared files of an engine, named `<folder>/<path>` inside its model folder. */
 export function engineFiles(engine: DownloadableEngine): ModelFile[] {
   return engine.folders.flatMap((f) => f.files.map(([file, bytes, sha256]) => ({
     name: `${f.dir}/${file}`,
-    url: `${f.baseUrl ?? 'https://huggingface.co'}/${f.repo}/resolve/${f.revision}/${file}`,
+    url: f.pypi ? `https://files.pythonhosted.org/packages/${f.pypi}/${file}` : `${f.baseUrl ?? 'https://huggingface.co'}/${f.repo}/resolve/${f.revision}/${file}`,
     bytes,
     sha256,
   })));
 }
+
+export const NEUTTS_WHEEL = 'neutts-2.1.0-py3-none-macosx_11_0_arm64.whl';
 
 export const DOWNLOADABLE_ENGINES: Record<string, DownloadableEngine> = {
   phonon: {
@@ -97,6 +109,34 @@ export const DOWNLOADABLE_ENGINES: Record<string, DownloadableEngine> = {
           ['voices/vjFyp2BcCyTlUmYb.safetensors', 256136, '958ea94da14f46dd48c7f64adac11ed2ad2aa45f7ccd165dfebab5272664402e'],
           ['voices/y9bQqIDnyxwqK01t.safetensors', 256136, '21eade9d83b2e66b9364e1b6cd999a3a6704c000a71f27f34e05ace5cdfd58bb'],
           ['voices/zUCxzrOrugTSis03.safetensors', 256136, 'ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e'],
+        ],
+      },
+    ],
+  },
+  'neutts-mini': {
+    arch: ['arm64'],
+    // Its own helper runs it: see `neuttsHost.ts`.
+    runsWith: [],
+    gated: 'https://huggingface.co/neuphonic/neutts-mini-1',
+    folders: [
+      {
+        dir: 'model',
+        repo: 'neuphonic/neutts-mini-1',
+        revision: '63e0677cc343cc022d7ed74c61530c768868de39',
+        files: [
+          ['LICENSE', 11078, 'bd94b97b12bd2f5f70a2d54b51e74a4a9cc057f18684f51492b51f2a8fef2fe9'],
+          ['neutts-backbone-q8_0.gguf', 54083840, '03385d49ed39ff33cb560cb996b4d687c2bd504d9f9cc4bc1e829ee6deb7c119'],
+          ['neutts-decoder-q8_0.gguf', 24452704, '3d08dd4dc9ba827b15aa14dc6e3f84bf5fee78d72f4e70ceb204090025bdc72d'],
+        ],
+      },
+      {
+        // The maker's Python package, used as an archive: it holds the engine library, the text data and the voices.
+        dir: 'runtime',
+        repo: 'neutts',
+        revision: '2.1.0',
+        pypi: 'e6/22/67c2cf8aa8804a9f613148eb25e2c89fae3fc2065f83087689a903ace57d',
+        files: [
+          [NEUTTS_WHEEL, 10864596, 'db99aa1ba974dfe898a57bd8793dee80a1e4dd4c4c0a1d87296bb3bff03327ff'],
         ],
       },
     ],

@@ -18,6 +18,8 @@ asarUnpack:
   - dist-electron/voice-lab/**
   # node-pty runs its spawn helper from disk.
   - dist-electron/node-pty/**
+  # The NeuTTS helper is its own process and loads a native module from disk.
+  - dist-electron/neutts/**
 npmRebuild: false
 electronLanguages: [en, en_US]
 protocols:

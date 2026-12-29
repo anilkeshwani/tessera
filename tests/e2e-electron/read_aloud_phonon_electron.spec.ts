@@ -42,13 +42,13 @@ test('lists Phonon with no lab folder, serves no file before a download and star
   const { app, page, requests } = await launch(tempDir('phonon'));
   try {
     const packs = await page.evaluate(() => window.tesseraNative!.readAloud!.downloadable!());
-    expect(packs.map((p) => p.engineId).sort()).toEqual(['kitten-mini', 'kitten-nano', 'kokoro', 'phonon', 'pocket', 'supertonic']);
+    expect(packs.map((p) => p.engineId).sort()).toEqual(['kitten-mini', 'kitten-nano', 'kokoro', 'neutts-mini', 'phonon', 'pocket', 'supertonic']);
     const phonon = packs.find((p) => p.engineId === 'phonon')!;
     expect(phonon).toMatchObject({ supported: true, runtime: true, complete: false, totalBytes: 71_499_253, presentBytes: 0 });
     expect(phonon.reason).toBeUndefined();
     expect(phonon.sources.map((s) => [s.name, s.files])).toEqual([['gradium/phonon-31m-en', 5], ['gradium/phonon-voices', 26]]);
-    // The other engines need a runtime this Mac does not have yet.
-    for (const p of packs) if (p.engineId !== 'phonon') expect(p.runtime, p.engineId).toBe(false);
+    // The other engines need a runtime this Mac does not have yet, except NeuTTS, which has its own helper.
+    for (const p of packs) if (p.engineId !== 'phonon' && p.engineId !== 'neutts-mini') expect(p.runtime, p.engineId).toBe(false);
     expect(await page.evaluate(() => window.tesseraNative!.readAloud!.engines())).toEqual([]);
 
     await page.evaluate(() => window.__tessera!.ui.openSettings('read-aloud'));

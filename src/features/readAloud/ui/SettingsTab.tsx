@@ -53,9 +53,6 @@ const hostOf = (url: string) => {
   }
 };
 
-/** The pinned revision in a repository URL (`.../tree/<revision>`), shortened as Git does. */
-const revisionOf = (url: string) => /\/tree\/([0-9a-f]{7,64})$/.exec(url)?.[1].slice(0, 12) ?? '';
-
 /**
  * Asks before any download, naming what is fetched, its size, where it comes from and the license:
  * every file of a catalog engine, or each repository and revision of a downloadable engine.
@@ -95,7 +92,7 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
                     {(src) => (
                       <tr>
                         <td title={src.url}>{hostOf(src.url)}/{src.name}</td>
-                        <td title={src.url}>{revisionOf(src.url)}</td>
+                        <td title={src.revision}>{src.revision.slice(0, 12)}</td>
                         <td>{src.files}</td>
                         <td>{formatBytes(src.bytes)}</td>
                       </tr>
@@ -103,6 +100,11 @@ export function confirmDownload(app: App, info: EngineInfo, pack?: NativeDownloa
                   </For>
                 </tbody>
               </table>
+            </Show>
+            <Show when={pack?.gated}>
+              <p>
+                The maker asks each user to accept the model's terms: do that at {pack!.gated} and sign in with "hf auth login" in a terminal first. The download sends the Hugging Face token saved on this Mac to huggingface.co and nowhere else.
+              </p>
             </Show>
             <table class="ra-files" hidden={!!pack}>
               <thead>

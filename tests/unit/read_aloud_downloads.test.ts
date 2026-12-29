@@ -56,6 +56,10 @@ describe('model downloads', () => {
         case '/moved':
           res.writeHead(308, { Location: '/normal' }).end();
           break;
+        case '/elsewhere':
+          // The same server under its other name is another origin.
+          res.writeHead(302, { Location: `${base.replace('127.0.0.1', 'localhost')}/normal` }).end();
+          break;
         case '/unsafe':
           res.writeHead(307, { Location: 'http://example.com/normal' }).end();
           break;
@@ -218,6 +222,21 @@ describe('model downloads', () => {
     const downloads = manager([declared('/redirect')]);
     await downloads.download('fake', noop);
     expect(requests).toEqual(['/redirect', '/moved', '/normal'].map((route) => ({ route, agent: 'Tessera' })));
+  });
+
+  it('sends the authorization of a file to its own origin and never to a redirect elsewhere', async () => {
+    const asked: string[] = [];
+    const authorize = async (id: string, url: URL) => {
+      asked.push(`${id} ${url.pathname}`);
+      return 'Bearer synthetic';
+    };
+    const files = [declared('/redirect'), declared('/elsewhere', { name: 'other.bin' })];
+    await new ModelDownloads({ root, files: () => files, allowHttpLoopback: true, authorize }).download('fake', noop);
+    expect(asked).toEqual(['fake /redirect', 'fake /elsewhere']);
+    expect(requests.map((r) => [r.route, r.auth])).toEqual([
+      ['/redirect', 'Bearer synthetic'], ['/moved', 'Bearer synthetic'], ['/normal', 'Bearer synthetic'],
+      ['/elsewhere', 'Bearer synthetic'], ['/normal', undefined],
+    ]);
   });
 
   it('refuses a non-loopback HTTP redirect', async () => {

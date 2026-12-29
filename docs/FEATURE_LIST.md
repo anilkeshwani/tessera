@@ -191,7 +191,7 @@ Collected on 2026-12-03 from the Obsidian forum (likes counted as votes), r/Obsi
 | 29 | Drawing and pen input | Stylus drawing in notes and Canvas | [forum](https://forum.obsidian.md/t/drawing-sketching-support-for-users-who-use-styluses-tablets-pen-pencil/3090) | Planned |
 | 30 | Local semantic search | Find notes by meaning, on the device | [reddit](https://www.reddit.com/r/ObsidianMD/comments/1wuvhhk/what_features_do_you_wish_obsidian_had/) | Planned |
 | 31 | Search by link type | A `linktype:` search operator that finds notes by the type of their links | Follows from typed links (R5) | Built |
-| 32 | Read aloud | See "Read aloud with on-device speech" below and `docs/READ_ALOUD.md` | Requested by the project owner | Partial: the player, highlight, text preparation, system voices, model downloads and the helper process interface are built; Phonon, a small neural engine, runs inside the desktop app after a 72 MB download; the other neural engines are in trial through the voice lab, and voice quality has not been judged |
+| 32 | Read aloud | See "Read aloud with on-device speech" below and `docs/READ_ALOUD.md` | Requested by the project owner | Partial: the player, highlight, text preparation, system voices, model downloads and the helper process interface are built; Phonon, a small neural engine, runs inside the desktop app after a 72 MB download; NeuTTS Mini 1 runs in its own helper on Apple silicon after an 89 MB download; the other neural engines are in trial through the voice lab, and voice quality has not been judged |
 
 ### Tier 3: gaps in built features
 
@@ -231,6 +231,7 @@ Partial. Tessera reads a whole note, a section or a selection aloud with a voice
 - Built: the system voices through Web Speech (on-device voices only), with no download. Audio of other engines is synthesized up to two sentences ahead and played gaplessly through Web Audio.
 - Built: the engine interface for engines in the page, in the Electron main process and in helper processes over a framed stdio protocol (helpers cannot open network sockets on macOS), a model download manager with consent, resume and checksum checks, and an engine trial with ratings exported as a note.
 - Built: Phonon 31M, a neural engine with 25 English voices, in the desktop app on Apple silicon and Intel Macs. Choosing it downloads 72 MB of model files after one dialog that names the sources; it then runs inside the app on WebAssembly with no Python and no network access.
+- Built: NeuTTS Mini 1, a neural engine with 13 voices in six languages and word timings, in the desktop app on Apple silicon. Its model is gated, so the 89 MB download uses the user's own Hugging Face login after one dialog that says so; it then runs in a sandboxed helper process with no Python and no network access.
 - Planned: the other neural engines (Kokoro-82M and the others chosen in the trial), each as an adapter. Kokoro's speed, memory and phonemizer license are still to be checked.
 - Planned: word-level highlight and a sleep timer.
 - Audio and models stay out of the vault, the engines load on first use and stay out of the startup bundle, and audio is never cached to disk.

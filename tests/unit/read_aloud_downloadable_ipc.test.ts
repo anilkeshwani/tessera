@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DownloadableEngine } from '../../electron/readAloud/engineFiles';
-import { registerReadAloudIpc, type DownloadableStatus } from '../../electron/readAloud/ipc';
+import { HelperHost } from '../../electron/readAloud/helperHost';
+import { registerReadAloudIpc, type DownloadableStatus, type HostFactory } from '../../electron/readAloud/ipc';
 import { manifestEngine } from '../fixtures/readAloud/labManifest';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -26,8 +27,8 @@ const content: Record<string, Buffer> = {
 };
 const totalBytes = Object.values(content).reduce((n, b) => n + b.length, 0);
 
-type Mode = 'normal' | 'corrupt' | 'stall';
-type Seen = { url: string; range?: string };
+type Mode = 'normal' | 'corrupt' | 'stall' | 'refuse';
+type Seen = { url: string; range?: string; authorization?: string };
 
 function expectProcessGone(pid: number) {
   expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
@@ -75,7 +76,11 @@ describe('downloadable engines in the main process', () => {
   function serve(req: IncomingMessage, res: ServerResponse) {
     const url = req.url ?? '';
     const range = req.headers.range;
-    seen.push({ url, range });
+    seen.push({ url, range, authorization: req.headers.authorization });
+    if (mode === 'refuse') {
+      res.writeHead(403).end();
+      return;
+    }
     const file = url.replace(`/test/repo/resolve/${REVISION}/`, '');
     const body = content[file];
     if (!url.startsWith('/test/repo/resolve/') || !body) {
@@ -135,10 +140,11 @@ describe('downloadable engines in the main process', () => {
     await closed;
   });
 
-  const engines = (): Record<string, DownloadableEngine> => ({
+  const engines = (gated?: string): Record<string, DownloadableEngine> => ({
     [ID]: {
       arch: ['arm64'],
       runsWith: ['light-kitten-nano'],
+      gated,
       folders: [{
         dir: 'kitten-x', repo: 'test/repo', revision: REVISION, baseUrl: base,
         files: Object.entries(content).map(([name, body]) => [name, body.length, sha(body)]),
@@ -146,7 +152,7 @@ describe('downloadable engines in the main process', () => {
     },
   });
 
-  function setup(opts: { arch?: string; chosen?: boolean } = {}) {
+  function setup(opts: { arch?: string; gated?: string; hosts?: Record<string, HostFactory> } = {}) {
     const invoke = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
     const send = vi.fn();
     const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send }) as unknown as WebContents;
@@ -159,7 +165,8 @@ describe('downloadable engines in the main process', () => {
       userData,
       voiceLab: { helperDir: path.join(lab, 'helper'), chooseFolder: async () => lab, testRuntime },
       log: (line) => logs.push(line),
-      downloadable: { engines: engines(), allowHttpLoopback: true, arch: opts.arch ?? 'arm64' },
+      hosts: opts.hosts,
+      downloadable: { engines: engines(opts.gated), allowHttpLoopback: true, arch: opts.arch ?? 'arm64' },
     });
     ipcs.push(ipc);
     const call = async (name: string, ...args: unknown[]) => invoke.get(`read-aloud:${name}`)!({ sender } as IpcMainInvokeEvent, ...args);
@@ -191,7 +198,7 @@ describe('downloadable engines in the main process', () => {
     const { call, status } = await chosen();
     expect(await status()).toEqual([{
       engineId: ID, supported: true, runtime: true, reason: undefined, partialBytes: 0, downloading: false, complete: false, totalBytes, presentBytes: 0,
-      sources: [{ name: 'test/repo', url: `https://huggingface.co/test/repo/tree/${REVISION}`, files: 2, bytes: totalBytes }],
+      sources: [{ name: 'test/repo', url: `https://huggingface.co/test/repo/tree/${REVISION}`, revision: REVISION, files: 2, bytes: totalBytes }],
     }]);
     expect(await offers(call)).toEqual([]);
     expect(seen).toEqual([]);
@@ -353,4 +360,66 @@ describe('downloadable engines in the main process', () => {
     await call('remove-files', ID);
     expect(await status()).toEqual([expect.objectContaining({ complete: false, reason: undefined })]);
   });
+
+  describe('a gated engine', () => {
+    const TERMS = 'https://huggingface.co/test/repo';
+    const HELP = `Kitten TTS Nano 0.8 is a gated model. Accept its terms at ${TERMS}, run "hf auth login" in a terminal, then download again.`;
+    const login = (token: string) => {
+      vi.stubEnv('HF_TOKEN', token);
+      vi.stubEnv('HF_TOKEN_PATH', path.join(root, 'no-token'));
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('sends the saved login with each file and says so in its status', async () => {
+      login('hf_synthetic0001');
+      const { call, status } = setup({ gated: TERMS });
+      await call('voice-lab-choose');
+      await call('download', ID);
+      expect(seen.map((s) => s.authorization)).toEqual(['Bearer hf_synthetic0001', 'Bearer hf_synthetic0001']);
+      expect(await status()).toEqual([expect.objectContaining({ complete: true, gated: TERMS })]);
+    });
+
+    it('asks for no file without a login and explains what to do', async () => {
+      login('');
+      const { call } = setup({ gated: TERMS });
+      await call('voice-lab-choose');
+      await expect(call('download', ID)).rejects.toThrow(HELP);
+      expect(seen).toEqual([]);
+    });
+
+    it('explains a refusal by Hugging Face, and leaves the refusal of an open engine as it is', async () => {
+      login('hf_synthetic0001');
+      mode = 'refuse';
+      const gated = setup({ gated: TERMS });
+      await gated.call('voice-lab-choose');
+      await expect(gated.call('download', ID)).rejects.toThrow(HELP);
+      const open = await chosen();
+      await expect(open.call('download', ID)).rejects.toThrow('HTTP 403 downloading kitten-x/config.json');
+      expect(seen.at(-1)!.authorization).toBeUndefined();
+    });
+  });
+
+  it('runs a downloadable engine in a helper of its own once its files are installed, and cleans up after it', async () => {
+    const dispose = vi.fn();
+    const made: string[] = [];
+    const hosts: Record<string, HostFactory> = {
+      [ID]: async (modelDir) => {
+        made.push(modelDir);
+        return { host: new HelperHost({ engineId: ID, command: process.execPath, args: [fakeHelper, ID] }), dispose };
+      },
+    };
+    const { ipc, call, status, modelDir } = setup({ hosts });
+    expect(await status()).toEqual([expect.objectContaining({ runtime: true, complete: false })]);
+    expect(await offers(call)).toEqual([]);
+    await expect(call('load', ID, 'low')).rejects.toThrow('The model files are not downloaded');
+    await call('download', ID);
+    expect(await offers(call)).toEqual([ID]);
+    await call('load', ID, 'low');
+    expect(made).toEqual([modelDir]);
+    await ipc.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+
+    const intel = setup({ hosts, arch: 'x64' });
+    await expect(intel.call('load', ID, 'low')).rejects.toThrow(NOT_FOR_THIS_MAC);
+  }, 15_000);
 });

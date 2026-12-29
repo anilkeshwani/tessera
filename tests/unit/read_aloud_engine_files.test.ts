@@ -19,10 +19,15 @@ describe('downloadable engine file lists', () => {
   describe.each(Object.entries(DOWNLOADABLE_ENGINES))('%s', (id, engine) => {
     const files = engineFiles(engine);
 
-    it('declares valid files that come from a pinned Hugging Face revision', () => {
+    it('declares valid files that come from a pinned Hugging Face revision or a PyPI release', () => {
       expect(files.length).toBeGreaterThan(0);
       for (const f of files) expect(checkDeclaredFile(f), f.name).toBeNull();
       const urls = engine.folders.flatMap((f) => f.files.map(([file]) => {
+        if (f.pypi) {
+          // PyPI addresses a file by its hash, so the URL pins the content as a revision does.
+          expect(f.pypi).toMatch(/^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{60}$/);
+          return `https://files.pythonhosted.org/packages/${f.pypi}/${file}`;
+        }
         expect(f.revision).toMatch(/^[0-9a-f]{40}$/);
         return `https://huggingface.co/${f.repo}/resolve/${f.revision}/${file}`;
       }));
