@@ -23,6 +23,8 @@ test.beforeAll(async () => {
   vault = makeSmokeVault();
   // Synthetic dotfiles, so the test never depends on the machine's own.
   const dotfiles = tempDir('zdotdir');
+  // Ubuntu's system zshrc runs compinit, which stops to ask about folder permissions on a CI runner.
+  writeFileSync(join(dotfiles, '.zshenv'), 'skip_global_compinit=1\n');
   writeFileSync(join(dotfiles, '.zprofile'), 'export FROM_ZPROFILE=login\n');
   writeFileSync(join(dotfiles, '.zshrc'), "bindkey -e\nalias tt='true'\nexport FROM_ZSHRC=interactive\nPROMPT='%F{green}%1~%f %F{blue}$%f '\n");
   ctx = await launch({ vault, env: { SHELL: '/bin/zsh', ZDOTDIR: dotfiles } });
