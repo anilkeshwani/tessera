@@ -116,6 +116,14 @@ test('Ctrl keys go to the shell where Ctrl is also the app shortcut key', async 
   expect(readFileSync(join(vault, 'ctrl.txt'), 'utf8').trim()).toBe('one three');
   expect(await page.locator('.ws-tab').count()).toBe(tabs);
   expect(await focusInTerminal(page)).toBe(true);
+  // Ctrl+Shift+V pastes here; in a note the same key toggles the reading view.
+  await ctx.app.evaluate(({ clipboard }) => clipboard.writeText('from-the-clipboard'));
+  await page.keyboard.type('echo ');
+  await page.keyboard.press('Control+Shift+v');
+  await page.waitForTimeout(300);
+  await page.keyboard.type(' > paste.txt\n');
+  await expect.poll(() => existsSync(join(vault, 'paste.txt'))).toBe(true);
+  expect(readFileSync(join(vault, 'paste.txt'), 'utf8').trim()).toBe('from-the-clipboard');
 });
 
 test('Cmd+W in the terminal ends the shell and leaves the tab open', async () => {
