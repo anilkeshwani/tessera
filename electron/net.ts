@@ -52,8 +52,13 @@ class CredentialFile {
   }
 }
 
+/** On Linux without a keyring, safeStorage falls back to a key built into Chromium, which protects nothing. */
+function hasKeyring(): boolean {
+  return process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend());
+}
+
 async function encrypt(token: string, allowPlaintext: boolean): Promise<{ token: string; encrypted: boolean }> {
-  if (await safeStorage.isAsyncEncryptionAvailable()) {
+  if (hasKeyring() && await safeStorage.isAsyncEncryptionAvailable()) {
     return { token: (await safeStorage.encryptStringAsync(token)).toString('base64'), encrypted: true };
   }
   if (!allowPlaintext) throw new Error('ENCRYPTION_UNAVAILABLE: this system offers no secure storage; confirm storing the token unencrypted');

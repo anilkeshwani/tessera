@@ -62,7 +62,7 @@ The workflow tests both files on Arch Linux. Notes for specific systems:
 
 - An AppImage mounts itself with FUSE 2. On Arch Linux install `fuse2`; on Debian and Ubuntu install `libfuse2t64` (or `libfuse2`) and `zlib1g-dev`, which provides the `libz.so` name the AppImage loader asks for. Without FUSE, run it with `--appimage-extract-and-run`, or use the tar.gz.
 - Ubuntu 24.04 and later restrict the user namespaces that Chromium's sandbox needs, so the app stops at start with a sandbox error. Allow them with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, or start the app with `--no-sandbox`. Arch Linux needs neither.
-- Tokens for sync are encrypted with the desktop's keyring (GNOME Keyring or KWallet through libsecret). Without a keyring the app asks before it stores a token unencrypted.
+- Tokens for sync are encrypted with the desktop's keyring (GNOME Keyring or KWallet through libsecret). Without a keyring the app asks before it stores a token unencrypted, with file permissions as its only protection.
 - To make `tessera://` links open the app, the desktop needs an entry for it. An AppImage launcher such as AppImageLauncher or Gear Lever adds one; the tar.gz has none.
 - Updates are manual: download the new file.
 
@@ -72,7 +72,7 @@ The Linux app has the same notes, editor, Git, sync, remote vaults and integrate
 | --- | --- |
 | Neural read aloud voices that run in a helper process (NeuTTS Mini 1 and the voice lab engines) | Helpers run only inside the macOS sandbox (`sandbox-exec`), and the NeuTTS library is downloaded for Apple silicon only. A Linux sandbox for helpers is a project of its own |
 | The translucent sidebar | It is a macOS window effect |
-| Opening `obsidian://` links in Tessera | The setting registers the app with macOS; on Linux the desktop entry decides, and the packages do not claim that scheme |
+| Opening `obsidian://` links in Tessera | The setting that makes Tessera follow such links registers the app with macOS and is offered there only. On Linux the app ignores them |
 | Buttons on task notifications | Electron supports notification buttons on macOS only |
 | An ARM build, an install script and a package for a package manager | Only x86-64 files are built. Arch users can run the AppImage or tar.gz directly; no `PKGBUILD` exists yet |
 
