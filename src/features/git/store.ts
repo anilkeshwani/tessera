@@ -1,7 +1,6 @@
 import { createSignal, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { MIN_GIT_VERSION, type GitErrorInfo, type GitRepoInfo, type GitStatus, type NativeGit } from '@/platform/gitNative';
-import { platform } from '@/platform/platform';
 import { gitError, type GitStore } from './api';
 
 /** How long vault file events settle before status is read again. */
@@ -15,6 +14,8 @@ export interface GitErrorText {
   /** An action the UI may offer: publish the branch or pull first. */
   offer?: 'publish' | 'pull';
 }
+
+const ON_LINUX = typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent);
 
 /**
  * Why Git is unavailable, for the computer that runs it: this Mac, or the server of a remote vault.
@@ -35,7 +36,7 @@ export function describeGitError(info: GitErrorInfo, label?: string, remote = fa
   switch (info.code) {
     case 'NO_GIT':
       // GitService names the version of a Git that is too old in its message.
-      return noGitText({ remote, mac: platform.isMac, found: /\bGit (\S+) is too old\b/.exec(info.message ?? '')?.[1] ?? null });
+      return noGitText({ remote, mac: !ON_LINUX, found: /\bGit (\S+) is too old\b/.exec(info.message ?? '')?.[1] ?? null });
     case 'NO_REPO':
       return { message: 'This vault is not in a Git repository', hint: 'Open Source control and choose "Initialize repository".' };
     case 'AUTH':
