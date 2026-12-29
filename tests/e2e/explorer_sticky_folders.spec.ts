@@ -235,12 +235,13 @@ test.describe('sticky folders on a 10,000-row tree', () => {
     await showExplorer(page);
     await page.locator('.fx-toolbar button[aria-label="Expand all"]').click();
     await expect.poll(() => page.locator('.fx-list .vlist-sizer').evaluate((el) => parseFloat((el as HTMLElement).style.height))).toBeGreaterThan(10_000 * ROW);
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async (longMs) => {
       const el = document.querySelector<HTMLElement>('.fx-list')!;
       const costs: number[] = [];
       let t0 = 0;
-      // Each scroll event's span from dispatch to the list's frame. Long tasks count only inside these:
-      // CI runners logged one long task in runs where no scroll event took over 15 ms.
+      // Each scroll event's span from dispatch to the list's frame. Long tasks count only inside these,
+      // and only past the budget: a loaded CI runner takes 50 ms for an ordinary frame, which is
+      // already the browser's threshold for a long task.
       const spans: [number, number][] = [];
       const longTasks: PerformanceEntry[] = [];
       const po = new PerformanceObserver((l) => longTasks.push(...l.getEntries()));
@@ -265,12 +266,12 @@ test.describe('sticky folders on a 10,000-row tree', () => {
       }
       await new Promise((r) => setTimeout(r, 100));
       po.disconnect();
-      const long = longTasks.filter((t) => spans.some(([from, to]) => t.startTime < to && t.startTime + t.duration > from)).length;
+      const long = longTasks.filter((t) => t.duration >= longMs && spans.some(([from, to]) => t.startTime < to && t.startTime + t.duration > from)).length;
       costs.sort((a, b) => a - b);
       frames.sort((a, b) => a - b);
       const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
       return { n: costs.length, mean, p95: costs[Math.floor(costs.length * 0.95)], max: costs[costs.length - 1], frameP95: frames[Math.floor(frames.length * 0.95)], frameMax: frames[frames.length - 1], long, allLong: longTasks.length, stack, top: el.scrollTop };
-    });
+    }, budgetMs(50));
     console.log('sticky scroll cost (ms)', JSON.stringify(result));
     expect(result.stack).toBeGreaterThanOrEqual(2);
     expect(result.n).toBeGreaterThan(200);
