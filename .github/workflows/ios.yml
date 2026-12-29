@@ -31,7 +31,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The bundle needs more heap than Node's default on a small macOS runner.
       - run: npm run build -- --mode capacitor
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Create or update the iOS project
         run: node scripts/setup_native_projects.mjs ios
       - run: npx cap sync ios

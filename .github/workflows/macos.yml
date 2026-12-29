@@ -12,7 +12,8 @@ permissions:
 jobs:
   electron-dmg:
     runs-on: macos-26
-    timeout-minutes: 45
+    # Counts run time only, not the wait for a runner. A normal run takes well under this.
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
@@ -24,7 +25,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The bundle needs about 2 GB of heap with source maps, just over Node's default on a 7 GB runner.
       - run: npm run build -- --mode electron
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: npm run electron:build-main
       - name: Package dmg and zip for arm64 and x64 (ad-hoc signed)
         run: npx electron-builder --mac --arm64 --x64 --publish never
@@ -58,10 +62,25 @@ jobs:
         with:
           name: tessera-macos
           path: artifacts
+      # Rebuilt files differ byte for byte, so replacing any of them would break published checksums.
+      # Files already on the release are kept. To replace them, delete them there and re-run this job.
       - name: Attach the build to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
-          find artifacts -type f -print0 | xargs -0 gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber
+          attached=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          total=0 present=0
+          for file in artifacts/*; do
+            total=$((total + 1))
+            if grep -qxF "${file##*/}" <<< "$attached"; then present=$((present + 1)); fi
+          done
+          if [ "$present" -eq 0 ]; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" artifacts/*
+          elif [ "$present" -eq "$total" ]; then
+            echo "::warning::$TAG already has all $total macOS files. Kept them and uploaded nothing."
+          else
+            echo "::error::$TAG has $present of $total macOS files. Delete them from the release and re-run this job."
+            exit 1
+          fi
