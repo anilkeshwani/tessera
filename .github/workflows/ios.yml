@@ -8,15 +8,16 @@ on:
     inputs:
       runner:
         description: Runner label
-        default: macos-27
+        default: xcode-27
 
 permissions:
   contents: read
 
 jobs:
   simulator-build:
-    # Capacitor 9 needs Xcode 27. The runner label is an input so a different image can be tried without a commit.
-    runs-on: ${{ inputs.runner || 'macos-27' }}
+    # Capacitor 9 needs Xcode 27, which only the xcode-27 image carries; there is no macos-27 label, and a job
+    # that asks for one waits forever. The label is an input so a different image can be tried without a commit.
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 45
     steps:
       - name: Select the newest Xcode 27
