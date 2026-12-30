@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Tessera
+Comment=Markdown notes in folders you own
+Exec=tessera-notes %U
+Icon=tessera-notes
+Terminal=false
+Type=Application
+Categories=Office;
+MimeType=x-scheme-handler/tessera;
+StartupWMClass=Tessera
