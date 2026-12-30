@@ -1,0 +1,36 @@
+# Maintainer: Anil Keshwani <https://github.com/anilkeshwani>
+pkgname=tessera-notes-bin
+pkgver=0.10.0
+pkgrel=1
+pkgdesc="Local-first Markdown knowledge base that reads and writes Obsidian-format vaults"
+arch=('x86_64')
+url="https://keshwani.io/projects/tessera"
+license=('MIT')
+depends=('alsa-lib' 'at-spi2-core' 'gtk3' 'libnotify' 'libxss' 'libxtst' 'nss')
+optdepends=('git: source control pane and commit history'
+            'gnome-keyring: encrypted storage for sync tokens'
+            'kwallet: encrypted storage for sync tokens'
+            'openssh: remote vaults over SSH')
+provides=('tessera-notes')
+conflicts=('tessera-notes')
+options=('!strip' '!debug')
+_repo="https://github.com/anilkeshwani/tessera"
+source=("$_repo/releases/download/v$pkgver/Tessera-$pkgver-linux-x64.tar.gz"
+        "tessera-icon-$pkgver.png::https://raw.githubusercontent.com/anilkeshwani/tessera/v$pkgver/build/icon.png"
+        "tessera-LICENSE-$pkgver::https://raw.githubusercontent.com/anilkeshwani/tessera/v$pkgver/LICENSE"
+        "tessera-notes.desktop")
+sha256sums=('1424de651b95d32425b290f392b221301b7683ef8262ac6de4dcb58db7dfcddb'
+            '719231cf7747085c1d848940eb6e14b9e1429b4518d933e4e5d82051d0b46192'
+            '478c46aa49421c0867af7049bc5c37ce711d02fee03e112e0dff98017ad22e62'
+            '745294e8d096f55ffc8628cb1d8f41cbdc5fe0a3d89a51a8cd058495384f4653')
+
+package() {
+  install -d "$pkgdir/opt/tessera-notes" "$pkgdir/usr/bin"
+  cp -a "$srcdir/Tessera-$pkgver-linux-x64/." "$pkgdir/opt/tessera-notes/"
+  chmod 4755 "$pkgdir/opt/tessera-notes/chrome-sandbox"
+  # /usr/bin/tessera belongs to another AUR package, so the command is tessera-notes.
+  ln -s /opt/tessera-notes/tessera "$pkgdir/usr/bin/tessera-notes"
+  install -Dm644 tessera-notes.desktop "$pkgdir/usr/share/applications/tessera-notes.desktop"
+  install -Dm644 "tessera-icon-$pkgver.png" "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/tessera-notes.png"
+  install -Dm644 "tessera-LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
