@@ -47,7 +47,7 @@ export const agentFeature: Feature = {
   id: 'agent',
   name: 'Agent',
   defaultOn: false,
-  description: "Chat with Claude Code inside the vault. It uses the app's search and links, asks before changing notes and lets you review and restore every change.",
+  description: "Chat with Claude Code, Codex, Codex (API key) or Grok inside the vault. It uses the app's search and links, asks before changing notes and lets you review and restore every change.",
   setup(app) {
     const native = window.tesseraNative?.agent;
     if (!native) return;

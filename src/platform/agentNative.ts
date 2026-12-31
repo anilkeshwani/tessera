@@ -1,13 +1,32 @@
 /**
- * The agent part of `window.tesseraNative`: the Electron main process runs the Claude Code CLI for a
+ * The agent part of `window.tesseraNative`: the Electron main process runs a provider's CLI for a
  * window and keeps file checkpoints. The renderer never passes a command line; the main process builds
  * it from these typed options and refuses anything that does not validate.
  */
 
 export type AgentEffort = 'low' | 'medium' | 'high';
 
+/** Model names both the settings and the main process accept. No leading dash, so a name can never read as a flag. */
+export const isAgentModel = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9._[\]][A-Za-z0-9._[\]-]{0,79}$/.test(v);
+
+export const isAgentEffort = (v: unknown): v is AgentEffort => v === 'low' || v === 'medium' || v === 'high';
+
+/** `codex-api` is the Codex CLI with the API-key login in `~/.codex-api`. */
+export type AgentProvider = 'claude' | 'codex' | 'codex-api' | 'grok';
+
+/** Names shown to the user, in the order of the provider choice. */
+export const AGENT_PROVIDER_NAMES: Record<AgentProvider, string> = { claude: 'Claude Code', codex: 'Codex', 'codex-api': 'Codex (API key)', grok: 'Grok' };
+
+export const isAgentProvider = (v: unknown): v is AgentProvider => typeof v === 'string' && Object.hasOwn(AGENT_PROVIDER_NAMES, v);
+
+/** Refusal of a provider that can read excluded files, said by the renderer and enforced by the main process. */
+export const exclusionRefusal = (provider: AgentProvider) =>
+  `${AGENT_PROVIDER_NAMES[provider]} cannot be kept out of excluded or locked folders. Use Claude Code for this vault, or remove the exclusions.`;
+
 export interface AgentStartOptions {
   vaultId: string;
+  /** Whose CLI to run. Absent means `claude`. */
+  provider?: AgentProvider;
   /** Model alias or full name, such as "sonnet" or "claude-fable-5-2". Empty means the CLI's default. */
   model?: string;
   effort?: AgentEffort;
@@ -25,11 +44,14 @@ export interface AgentStartOptions {
   sandboxShell: boolean;
   /** Text appended to the CLI's system prompt. At most 32,000 characters. */
   systemPrompt: string;
-  /** Absolute path of the CLI, when the user set one. Otherwise the main process finds `claude`. */
+  /** Absolute path of the provider's CLI, when the user set one. Otherwise the main process finds it. */
   cliPath?: string;
 }
 
 export interface AgentCliInfo {
+  provider: AgentProvider;
+  /** False when the CLI can read excluded files, so it does not start while anything is excluded or locked. */
+  protectsExclusions: boolean;
   found: boolean;
   path?: string;
   version?: string;
@@ -42,7 +64,7 @@ export interface AgentCliInfo {
 }
 
 export type AgentProcessEvent =
-  /** Complete stdout lines, in order. Each is one JSON message of the CLI's stream. */
+  /** Complete lines, in order. Each is one JSON message in the stream-json dialect of Claude Code, whatever the provider. */
   | { type: 'lines'; id: number; lines: string[] }
   | { type: 'stderr'; id: number; text: string }
   | { type: 'exit'; id: number; code: number | null; signal: string | null };
@@ -63,8 +85,8 @@ export interface AgentFileChange {
 export type AgentCheckpointFile = { text: string } | { binary: true } | null;
 
 export interface NativeAgent {
-  /** Finds the CLI and reports what this computer supports. Never throws. */
-  probe(cliPath?: string): Promise<AgentCliInfo>;
+  /** Finds the provider's CLI (Claude Code when absent) and reports what this computer supports. Never throws. */
+  probe(cliPath?: string, provider?: AgentProvider): Promise<AgentCliInfo>;
   /** Starts a CLI process for this window under the caller's id. Rejects when it cannot start. */
   start(id: number, opts: AgentStartOptions): Promise<void>;
   /** Writes one JSON line to the process's stdin. */

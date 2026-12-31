@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentProcessEvent } from '@/platform/agentNative';
+import type { Translator, TranslatorIo } from '../../electron/agent/providers/types';
 import { AgentProcesses, type ProcessLimits, type ProcessSpec } from '../../electron/agent/processes';
 
 const FAKE = path.resolve(__dirname, '../fixtures/agent/fake_claude.mjs');
@@ -34,7 +35,7 @@ describe('agent processes', () => {
     managers.push(m);
     return m;
   };
-  const spec = (o: Partial<ProcessSpec> = {}) => async (): Promise<ProcessSpec> => ({ cli: FAKE, args: [], cwd: tmp, env: { ...process.env }, ...o });
+  const spec = (o: Partial<ProcessSpec> = {}) => async (): Promise<ProcessSpec> => ({ name: 'Claude Code', cli: FAKE, args: [], cwd: tmp, env: { ...process.env }, ...o });
   const node = (script: string) => spec({ cli: process.execPath, args: ['-e', script] });
   const messages = (id = 1) => events.flatMap((e) => (e.type === 'lines' && e.id === id ? e.lines : [])).map((l) => JSON.parse(l));
   const exits = () => events.filter((e) => e.type === 'exit');
@@ -221,5 +222,124 @@ describe('agent processes', () => {
     await expect(m.start(1, 1, send, spec({ cli: path.join(tmp, 'missing') }))).rejects.toThrow('Could not start the Claude Code CLI');
     await m.start(1, 2, send, spec());
     expect(exits()).toEqual([]);
+  });
+
+  describe('with a translator', () => {
+    /** Prints each line it reads in upper case. */
+    const ECHO = `require('readline').createInterface({ input: process.stdin }).on('line', (l) => console.log(l.toUpperCase()));`;
+    const calls: string[] = [];
+    let io: TranslatorIo;
+    beforeEach(() => void calls.splice(0));
+
+    const translated = (patch: Partial<Translator> = {}, script = ECHO, more: Partial<ProcessSpec> = {}) =>
+      spec({
+        name: 'Other',
+        cli: process.execPath,
+        args: ['-e', script],
+        cleanup: () => calls.push('cleanup'),
+        translator: (given) => {
+          io = given;
+          return {
+            start: () => void calls.push('start'),
+            childLine: (l) => io.toRenderer(JSON.stringify({ child: l })),
+            rendererLine: (l) => io.toChild(`to child ${l}`),
+            dispose: () => void calls.push('dispose'),
+            ...patch,
+          };
+        },
+        ...more,
+      });
+    const stderr = () => events.flatMap((e) => (e.type === 'stderr' ? [e.text] : [])).join('');
+
+    it('passes lines through it both ways, and ends it with the process', async () => {
+      const m = manager();
+      await m.start(1, 1, send, translated({ start: () => io.toChild('hello') }));
+      m.write(1, 1, 'question');
+      await until(() => messages().length === 2);
+      expect(messages()).toEqual([{ child: 'HELLO' }, { child: 'TO CHILD QUESTION' }]);
+      io.warn('careful');
+      await until(() => stderr() === '\n[tessera] careful\n');
+      m.stop(1, 1);
+      expect(calls).toEqual(['dispose']);
+      await until(() => exits().length);
+      expect(calls).toEqual(['dispose', 'cleanup']);
+      io.toRenderer('{"late":true}');
+      io.toChild('late');
+      io.warn('late');
+      await new Promise((r) => setTimeout(r, 30));
+      expect(events.at(-1)).toMatchObject({ type: 'exit' });
+    });
+
+    it('hands over the last lines of a process that exits on its own', async () => {
+      const m = manager();
+      await m.start(1, 1, send, translated({}, `process.stdout.write('a\\nb')`));
+      await until(() => exits().length);
+      expect(messages()).toEqual([{ child: 'a' }, { child: 'b' }]);
+      expect(calls).toEqual(['start', 'dispose', 'cleanup']);
+      expect(events.at(-1)).toMatchObject({ type: 'exit', code: 0 });
+    });
+
+    it('keeps the size limits', async () => {
+      const m = manager({ maxLineBytes: 60, maxWriteBytes: 40 });
+      await m.start(1, 1, send, translated({ rendererLine: () => io.toChild('x'.repeat(41)) }));
+      m.write(1, 1, 'x'.repeat(41));
+      m.write(1, 1, 'short');
+      expect(stderr().match(/too large to send/g)).toHaveLength(2);
+      io.toRenderer(JSON.stringify('y'.repeat(100)));
+      io.toRenderer('{"ok":1}');
+      await until(() => messages().length);
+      expect(messages()).toEqual([{ ok: 1 }]);
+      expect(stderr()).toContain('dropped an output line');
+    });
+
+    it.each<[string, Partial<Translator>]>([
+      ['start', { start: () => { throw new Error('bad news'); } }],
+      ['a rejected start', { start: async () => { throw new Error('bad news'); } }],
+      ['childLine', { childLine: () => { throw new Error('bad news'); } }],
+      ['rendererLine', { rendererLine: () => { throw new Error('bad news'); } }],
+    ])('stops the process and says why when it throws in %s', async (_, patch) => {
+      const m = manager();
+      await m.start(1, 1, send, translated({ ...patch, dispose: () => { calls.push('dispose'); throw new Error('again'); } }, `console.log('up'); ${ECHO}`));
+      m.write(1, 1, 'x');
+      await until(() => exits().length);
+      expect(stderr()).toBe('Tessera could not follow the Other CLI, so it was stopped: bad news\n');
+      expect(calls.filter((c) => c !== 'start')).toEqual(['dispose', 'cleanup']);
+    });
+
+    it('does the same when it cannot be made', async () => {
+      const m = manager();
+      await m.start(1, 1, send, translated({}, ECHO, { translator: () => { throw new Error('no port'); } }));
+      await until(() => exits().length);
+      expect(stderr()).toContain('no port');
+      expect(calls).toEqual(['cleanup']);
+    });
+
+    it('ends it when the process is replaced or the window goes away', async () => {
+      const m = manager();
+      await m.start(1, 1, send, translated());
+      await m.start(1, 1, send, translated());
+      expect(calls).toEqual(['start', 'dispose', 'start']);
+      m.stopOwner(1);
+      expect(calls.filter((c) => c === 'dispose')).toHaveLength(2);
+      await m.drain();
+      expect(calls.filter((c) => c === 'cleanup')).toHaveLength(2);
+      expect(exits()).toEqual([]);
+    });
+
+    it('cleans up when the process never runs', async () => {
+      const m = manager();
+      await expect(m.start(1, 1, send, translated({}, '', { cli: path.join(tmp, 'missing') }))).rejects.toThrow('Could not start the Other CLI');
+      expect(calls).toEqual(['cleanup']);
+      let ready!: () => void;
+      const gate = new Promise<void>((resolve) => { ready = resolve; });
+      const starting = m.start(1, 2, send, async () => {
+        await gate;
+        return translated()();
+      });
+      m.stop(1, 2);
+      ready();
+      await expect(starting).rejects.toThrow('stopped before it started');
+      expect(calls).toEqual(['cleanup', 'cleanup']);
+    });
   });
 });

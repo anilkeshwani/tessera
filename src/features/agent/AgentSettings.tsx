@@ -1,28 +1,64 @@
-import { createSignal, For, onMount, Show } from 'solid-js';
+import { createSignal, For, onMount, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { isMarkdown } from '@/core/path';
-import { openExternalUrl } from '@/core/urls';
 import { Icon } from '@/ui/Icon';
 import { Button, IconButton, Select, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
-import { MODE_LABEL } from './AgentPane';
+import { MODE_HELP, MODE_LABEL } from './AgentPane';
 import { missingEntries } from './consent';
 import type { AgentController } from './controller';
-import type { AgentEffort, PermissionMode } from './types';
+import { InstallLink } from './InstallLink';
+import { PROVIDER_IDS, PROVIDERS, type ProviderShell } from './providers';
+import type { AgentCliInfo, AgentEffort, AgentProvider, PermissionMode } from './types';
 
-const DOWNLOAD_URL = 'https://claude.com/claude-code';
-const MODELS = ['fable', 'opus', 'sonnet', 'haiku'];
-const MODE_HELP: Record<PermissionMode, string> = {
-  ask: 'Every write and every command asks first.',
-  'accept-edits': 'Edits to files inside the vault are allowed. Commands and anything else ask.',
-  'read-only': 'Writes and commands are refused without asking.',
+/** Claude Code has a switch of its own instead. */
+const SHELL_NOTE: Record<ProviderShell, string> = {
+  sandboxed: '',
+  workspace: " Shell commands you approve can write only inside the vault folder, Grok's own folder and the temporary folders.",
+  unsandboxed: ' Shell commands you approve run outside a sandbox.',
 };
+
+/** The section of the selected provider has the full reason, so a row only says whether it can be used. */
+function Availability(props: { id: AgentProvider; info: AgentCliInfo | undefined }) {
+  const missing = () => (props.info?.path ? 'Could not run' : props.id === 'codex-api' ? 'Not set up' : 'Not installed');
+  return (
+    <span class="ag-mode-help">
+      <Show when={props.info} fallback="Looking for it...">
+        <Show when={props.info!.found} fallback={missing()}>
+          <Icon name="check" size={14} class="ag-found" /> {['Installed', props.info!.version && `version ${props.info!.version}`].filter(Boolean).join(', ')}
+        </Show>
+      </Show>
+    </span>
+  );
+}
+
+function Warning(props: { alert?: boolean; children: JSX.Element }) {
+  return (
+    <p class="ag-warning" role={props.alert ? 'alert' : undefined}>
+      <Icon name="triangle-alert" size={16} />
+      <span>{props.children}</span>
+    </p>
+  );
+}
 
 export function AgentSettings(props: { app: App; controller: AgentController }) {
   const c = () => props.controller.consent.consent();
   const update = props.controller.consent.update.bind(props.controller.consent);
   const cli = () => props.controller.cli();
   const [missing, setMissing] = createSignal<readonly string[]>([]);
+  const provider = () => PROVIDERS[c().provider];
+  onMount(() => {
+    if (props.controller.available) props.controller.probeAll();
+  });
   onMount(() => void missingEntries(props.app, c().exclude).then(setMissing));
+
+  let excludedList!: HTMLUListElement;
+  let addButton!: HTMLButtonElement;
+  /** Focus moves on, because the dialog hears no Escape once it is lost with the removed button. */
+  const removeExclusion = (path: string, index: number) => {
+    update(({ exclude }) => ({ exclude: exclude.filter((p) => p !== path) }));
+    const left = excludedList.querySelectorAll('button');
+    (left[Math.min(index, left.length - 1)] ?? addButton).focus();
+  };
 
   const addExclusion = () => {
     const have = new Set(c().exclude);
@@ -52,17 +88,38 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
 
   return (
     <div class="ag-settings">
-      <SettingHeading>Claude Code</SettingHeading>
+      <SettingRow name="Provider" vertical>
+        <div class="ag-modes" role="radiogroup" aria-label="Provider">
+          <For each={PROVIDER_IDS}>
+            {(id: AgentProvider) => (
+              <label class="ag-mode-choice">
+                {/* The path is that of the other provider's program, so it does not carry over. */}
+                <input type="radio" name="ag-provider" checked={c().provider === id} onChange={() => update({ provider: id, cliPath: '' })} />
+                <span>
+                  <span class="ag-mode-name">{PROVIDERS[id].name}</span>
+                  <Availability id={id} info={props.controller.providerInfo(id)} />
+                </span>
+              </label>
+            )}
+          </For>
+        </div>
+      </SettingRow>
+      <Show when={props.controller.providerInfo(c().provider)?.protectsExclusions === false}>
+        <Warning>Excluded and locked folders cannot be enforced with this provider, so it does not start while any exist.{SHELL_NOTE[provider().shell]}</Warning>
+      </Show>
+      <Show when={provider().command === 'codex'}>
+        <p class="ag-settings-note">Codex reads files with shell commands, so turn on Allow shell commands to let it read beyond the vault tools.</p>
+      </Show>
+      <SettingHeading>{provider().name}</SettingHeading>
       <Show when={props.controller.available} fallback={<p class="ag-settings-note">The agent is not available for this vault. It needs a vault folder on this computer.</p>}>
         <p class="ag-settings-note" role="status">
-          <Show when={cli()} fallback="Looking for Claude Code...">
+          <Show when={cli()} fallback={`Looking for ${provider().name}...`}>
             {(info) => (
               <Show
                 when={info().found}
                 fallback={
                   <>
-                    {info().error ?? 'Claude Code was not found.'}{' '}
-                    <a class="external-link" href={DOWNLOAD_URL} onClick={(e) => { e.preventDefault(); openExternalUrl(DOWNLOAD_URL); }}>{DOWNLOAD_URL}</a>
+                    {info().error ?? `${provider().name} was not found.`} {provider().install} <InstallLink url={provider().url} />
                   </>
                 }
               >
@@ -72,14 +129,14 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
           </Show>
         </p>
         <Show when={cli() && !cli()!.git}>
-          <p class="ag-settings-note">Git was not found, so changes cannot be reviewed or restored.</p>
+          <p class="ag-settings-note">Git was not found, so changes cannot be reviewed or reverted.</p>
         </Show>
       </Show>
-      <SettingRow name="Path to claude">
-        <TextInput value={c().cliPath} placeholder="Found automatically" aria-label="Path to claude" onChange={(v) => update({ cliPath: v.trim() })} />
+      <SettingRow name={`Path to ${provider().command}`}>
+        <TextInput value={c().cliPath} placeholder="Found automatically" aria-label={`Path to ${provider().command}`} onChange={(v) => update({ cliPath: v.trim() })} />
         <Button onClick={() => props.controller.recheck()}>Check again</Button>
       </SettingRow>
-      <SettingRow name="Model" description="Leave empty for the CLI's default. Applies to new conversations.">
+      <SettingRow name="Model" description="Leave empty for the provider's default. A name belongs to one provider, so change it when you switch. Applies to new conversations.">
         <input
           class="text-input"
           list="ag-models"
@@ -93,7 +150,7 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
           }}
         />
         <datalist id="ag-models">
-          <For each={MODELS}>{(m) => <option value={m} />}</For>
+          <For each={provider().models}>{(m) => <option value={m} />}</For>
         </datalist>
       </SettingRow>
       <SettingRow name="Effort" description="Applies to new conversations.">
@@ -117,7 +174,7 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
               <label class="ag-mode-choice">
                 <input type="radio" name="ag-mode" checked={c().mode === mode} onChange={() => update({ mode })} />
                 <span>
-                  {MODE_LABEL[mode]}
+                  <span class="ag-mode-name">{MODE_LABEL[mode]}</span>
                   <span class="ag-mode-help">{MODE_HELP[mode]}</span>
                 </span>
               </label>
@@ -128,24 +185,24 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
       <SettingRow name="Allow shell commands" description="The agent can then run commands in the vault folder, and each command asks first.">
         <Toggle value={c().allowShell} label="Allow shell commands" onChange={(allowShell) => update({ allowShell })} />
       </SettingRow>
-      <Show when={c().allowShell}>
+      <Show when={c().allowShell && c().provider === 'claude'}>
         <SettingRow name="Sandbox shell commands" description="Confine commands to the vault folder.">
           <Toggle value={c().sandboxShell} label="Sandbox shell commands" onChange={(sandboxShell) => update({ sandboxShell })} />
         </SettingRow>
         <Show when={c().sandboxShell && cli()?.sandbox === false}>
-          <p class="ag-settings-warning" role="alert">This computer has no sandbox (Linux needs bubblewrap and socat). The agent will not start with shell commands allowed until you install them or turn this off.</p>
+          <Warning alert>This computer has no sandbox (Linux needs bubblewrap and socat). The agent will not start with shell commands allowed until you install them or turn this off.</Warning>
         </Show>
         <Show when={!c().sandboxShell}>
-          <p class="ag-settings-warning">Shell commands can read excluded folders and write outside the vault.</p>
+          <Warning>Shell commands can read excluded folders and write outside the vault.</Warning>
         </Show>
       </Show>
-      <SettingRow name="Allow web search and fetch">
+      <SettingRow name="Allow web search and fetch" description="The agent can search the web and open pages.">
         <Toggle value={c().allowWeb} label="Allow web search and fetch" onChange={(allowWeb) => update({ allowWeb })} />
       </SettingRow>
       <SettingRow name="Excluded folders and notes" description="The agent cannot read, search or change these. Locked (encrypted) folders are always excluded." vertical>
-        <ul class="ag-excluded">
+        <ul ref={excludedList} class="ag-excluded">
           <For each={c().exclude}>
-            {(path) => (
+            {(path, i) => (
               <li>
                 <span>
                   {path}
@@ -154,12 +211,12 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
                     <span class="ag-excluded-missing">missing</span>
                   </Show>
                 </span>
-                <IconButton icon="x" label={`Remove ${path}`} onClick={() => update(({ exclude }) => ({ exclude: exclude.filter((p) => p !== path) }))} />
+                <IconButton icon="x" label={`Remove ${path}`} onClick={() => removeExclusion(path, i())} />
               </li>
             )}
           </For>
         </ul>
-        <Button icon="plus" onClick={addExclusion}>Add</Button>
+        <Button ref={addButton} icon="plus" onClick={addExclusion}>Add</Button>
       </SettingRow>
 
       <SettingHeading>Conversations</SettingHeading>

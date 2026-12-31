@@ -1,6 +1,6 @@
 import type { Accessor } from 'solid-js';
 import type { App } from '@/core/app';
-import type { AgentCliInfo, AgentEffort, AgentFileChange, AgentStartOptions } from '@/platform/agentNative';
+import type { AgentCliInfo, AgentEffort, AgentFileChange, AgentProvider, AgentStartOptions } from '@/platform/agentNative';
 
 /**
  * Contracts between the parts of the agent feature: the transport to the CLI process, the session
@@ -28,6 +28,8 @@ export interface AgentTransport {
   /** Ends the process and its children. */
   stop(): void;
   onMessage(cb: (m: CliMessage) => void): () => void;
+  /** Each line of stderr while the process runs. `AgentExit.stderr` holds the same text. */
+  onStderrLine(cb: (line: string) => void): () => void;
   onExit(cb: (exit: AgentExit) => void): () => void;
 }
 
@@ -65,13 +67,15 @@ export type PermissionMode = 'ask' | 'accept-edits' | 'read-only';
 
 /** What the user allowed on this device for this vault. A synced or shared vault cannot change it. */
 export interface AgentConsent {
+  /** Whose CLI runs. */
+  provider: AgentProvider;
   mode: PermissionMode;
   /** Vault-relative folders and files the agent may not read or change. */
   exclude: string[];
   allowShell: boolean;
   allowWeb: boolean;
   sandboxShell: boolean;
-  /** Absolute CLI path, or "" to find `claude` on the PATH. */
+  /** Absolute path of the provider's CLI, or "" to find it on the PATH. */
   cliPath: string;
 }
 
@@ -143,6 +147,8 @@ export interface PermissionRequest {
   real?: RealPaths;
   /** Text of the file before the write. Absent for a file that does not exist, is outside the vault or cannot be read. */
   current?: string;
+  /** The same for each file of a `Patch`, by path as the request names it. */
+  currents?: ReadonlyMap<string, string>;
 }
 
 /** Paths with symbolic links followed, looked up before the policy runs so that it stays pure. */
@@ -157,6 +163,8 @@ export interface PolicyState {
   /** For `VaultTool.targets`. */
   app: App;
   mode: PermissionMode;
+  /** Whose CLI asks. Absent means Claude Code. */
+  provider?: AgentProvider;
   /** The user's choices at this moment: a running process keeps the tools it was started with. */
   allowShell: boolean;
   allowWeb: boolean;
@@ -165,7 +173,7 @@ export interface PolicyState {
   isExcluded(vaultPath: string): boolean;
   /** Tools the user allowed for the rest of this conversation. "Bash" and "WebFetch" are never in it: they are allowed by command and by host. */
   sessionAllowed: ReadonlySet<string>;
-  /** Exact shell commands the user allowed for the rest of this conversation. */
+  /** Exact shell commands the user allowed for the rest of this conversation, each with its folder, by `commandKey`. */
   sessionCommands: ReadonlySet<string>;
   /** Hosts, lower case, that the user allowed `WebFetch` for in this conversation. */
   sessionHosts: ReadonlySet<string>;
@@ -177,7 +185,29 @@ export type PermissionDecision =
   | { kind: 'allow' }
   | { kind: 'deny'; message: string }
   /** `title` is a short sentence for the prompt ("Edit Projects/Plan.md"); `detail` the command or diff text. */
-  | { kind: 'ask'; title: string; detail?: string; paths: string[] };
+  | ({ kind: 'ask'; title: string; detail?: string; paths: string[] } & ApprovalParts);
+
+export interface ApprovalLine {
+  /** A `note` is said about the diff and is no line of the file. */
+  kind: 'add' | 'del' | 'context' | 'note';
+  text: string;
+}
+
+/** One file of a write, as the approval card draws it. */
+export interface ApprovalFile {
+  /** Absent with `label` when the title of the prompt already names the only file. */
+  verb?: 'Create' | 'Edit' | 'Delete' | 'Rename' | 'Replace';
+  label?: string;
+  lines: ApprovalLine[];
+  /** Characters left out of `lines`. */
+  more?: number;
+}
+
+/** The structured form of `detail`, which stays complete for a card without it. */
+export interface ApprovalParts {
+  warning?: string;
+  files?: ApprovalFile[];
+}
 
 // --- session ---
 
@@ -191,13 +221,13 @@ export type SessionStatus =
 
 export type ToolStatus = 'running' | 'awaiting-approval' | 'done' | 'error' | 'denied';
 
-export interface PendingApproval {
+export interface PendingApproval extends ApprovalParts {
   title: string;
   detail?: string;
   paths: string[];
-  /** Offer "Allow for this conversation": true for tools, hosts and exact commands the policy can remember. */
+  /** Offer to allow the same until the conversation ends: true for tools, hosts and exact commands the policy can remember. */
   canRemember: boolean;
-  /** Text for that button when it covers less than the tool ("Allow example.com for this conversation"). */
+  /** Text for that button when it covers less than the tool ("Always allow example.com"). */
   rememberLabel?: string;
 }
 
@@ -216,7 +246,7 @@ export type TranscriptItem =
       approval?: PendingApproval;
     }
   | { kind: 'changes'; id: string; from: string; to: string; files: AgentFileChange[] }
-  | { kind: 'notice'; id: string; text: string; level: 'info' | 'error' };
+  | { kind: 'notice'; id: string; text: string; level: 'info' | 'error'; /** Offers a button to the agent settings. */ settings?: boolean };
 
 export interface SessionUsage {
   /** Tokens in the context window after the last turn, and the window's size when the CLI reported it. */
@@ -241,6 +271,8 @@ export interface SessionSnapshot {
   id: string;
   /** The CLI's session id, once it has started. */
   cliSessionId: string | null;
+  /** Whose session `cliSessionId` is. Absent in conversations saved when Claude Code was the only provider. */
+  provider?: AgentProvider;
   title: string;
   createdAt: number;
   updatedAt: number;
@@ -293,12 +325,16 @@ export interface SessionDeps {
   checkpoints: AgentCheckpoints | null;
   consent: ConsentStore;
   exclusion: Exclusion;
+  /** `AgentCliInfo.protectsExclusions` of a provider, false while unknown. Without it only Claude Code counts as protecting. */
+  protectsExclusions?(provider: AgentProvider): boolean;
   tools: VaultTool[];
   /** Absolute vault folder. */
   vaultRoot: string;
   vaultId: string;
   model: string;
   effort: AgentEffort | '';
+  /** Information lines for the transcript, added once when the first process starts. */
+  startNotices?: readonly string[];
   /** Called after each turn and on other changes worth saving. */
   onChange?(session: AgentSession): void;
   /** Milliseconds to wait for the CLI to confirm a stop before ending the process. Default 5000. */
@@ -319,6 +355,6 @@ export interface AgentPrefs {
 
 export const DEFAULT_PREFS: AgentPrefs = { model: '', effort: '', saveTranscripts: true, transcriptFolder: 'Agent conversations' };
 
-export const DEFAULT_CONSENT: AgentConsent = { mode: 'ask', exclude: [], allowShell: false, allowWeb: true, sandboxShell: true, cliPath: '' };
+export const DEFAULT_CONSENT: AgentConsent = { provider: 'claude', mode: 'ask', exclude: [], allowShell: false, allowWeb: true, sandboxShell: true, cliPath: '' };
 
-export type { AgentCliInfo, AgentEffort, AgentFileChange, AgentStartOptions };
+export type { AgentCliInfo, AgentEffort, AgentFileChange, AgentProvider, AgentStartOptions };

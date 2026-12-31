@@ -73,6 +73,21 @@ describe('agent transport', () => {
     expect(exits).toEqual([{ code: 1, signal: null, stderr: 'x'.repeat(3997) + 'end' }]);
   });
 
+  it('passes on whole stderr lines of its own process, the last one at the exit', async () => {
+    const f = fakeNative();
+    const t = createElectronTransport(f.native);
+    const seen: string[] = [];
+    t.onStderrLine((line) => seen.push(line));
+    t.onExit(() => seen.push('exit'));
+    await t.start(OPTS);
+    f.emit({ type: 'stderr', id: f.id(), text: 'one\r\ntw' });
+    f.emit({ type: 'stderr', id: f.id() + 1, text: 'other\n' });
+    expect(seen).toEqual(['one']);
+    f.emit({ type: 'stderr', id: f.id(), text: 'o\nthree' });
+    f.emit({ type: 'exit', id: f.id(), code: 0, signal: null });
+    expect(seen).toEqual(['one', 'two', 'three', 'exit']);
+  });
+
   it('uses a new id for each process and transport, and ignores a replaced one', async () => {
     const f = fakeNative();
     const t = createElectronTransport(f.native);

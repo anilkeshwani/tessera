@@ -108,7 +108,7 @@ export interface HeaderItem {
 }
 
 export type MenuItem =
-  | { type?: 'item'; label: string; icon?: string; hotkey?: string; checked?: boolean; disabled?: boolean; danger?: boolean; onClick?: () => void; submenu?: MenuItem[] }
+  | { type?: 'item'; label: string; /** Help text under the label. */ description?: string; icon?: string; hotkey?: string; checked?: boolean; disabled?: boolean; danger?: boolean; onClick?: () => void; submenu?: MenuItem[] }
   | { type: 'separator' };
 
 export interface OpenOptions {

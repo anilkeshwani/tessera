@@ -25,23 +25,35 @@ function parseLine(line: string): CliMessage | null {
 
 export function createElectronTransport(native: NativeAgent): AgentTransport {
   const onMessage = new Set<(m: CliMessage) => void>();
+  const onStderrLine = new Set<(line: string) => void>();
   const onExit = new Set<(exit: AgentExit) => void>();
   /** Each start gets its own id, so late output of a stopped process cannot reach its successor. */
   let id: number | null = null;
   let stderr = '';
+  /** The start of a stderr line whose end has not come yet, cut like `stderr`. */
+  let openLine = '';
   let unsubscribe: (() => void) | undefined;
+
+  const reportLine = (line: string) => {
+    for (const cb of [...onStderrLine]) cb(line);
+  };
 
   function connect(): void {
     unsubscribe ??= native.onEvent((ev) => {
       if (ev.id !== id) return;
       if (ev.type === 'stderr') {
         stderr = (stderr + ev.text).slice(-STDERR_LIMIT);
+        const lines = (openLine + ev.text).split(/\r?\n/);
+        openLine = lines.pop()!.slice(0, STDERR_LIMIT);
+        lines.forEach(reportLine);
       } else if (ev.type === 'lines') {
         for (const line of ev.lines) {
           const m = parseLine(line);
           if (m) for (const cb of [...onMessage]) cb(m);
         }
       } else {
+        if (openLine) reportLine(openLine);
+        openLine = '';
         id = null;
         for (const cb of [...onExit]) cb({ code: ev.code, signal: ev.signal, stderr });
       }
@@ -53,7 +65,7 @@ export function createElectronTransport(native: NativeAgent): AgentTransport {
     connect();
     return () => {
       set.delete(cb);
-      if (onMessage.size || onExit.size) return;
+      if (onMessage.size || onStderrLine.size || onExit.size) return;
       unsubscribe?.();
       unsubscribe = undefined;
     };
@@ -65,6 +77,7 @@ export function createElectronTransport(native: NativeAgent): AgentTransport {
       const own = ++nextId;
       id = own;
       stderr = '';
+      openLine = '';
       try {
         await native.start(own, opts);
       } catch (err) {
@@ -82,6 +95,7 @@ export function createElectronTransport(native: NativeAgent): AgentTransport {
       if (id !== null) native.stop(id);
     },
     onMessage: (cb) => listen(onMessage, cb),
+    onStderrLine: (cb) => listen(onStderrLine, cb),
     onExit: (cb) => listen(onExit, cb),
   };
 }

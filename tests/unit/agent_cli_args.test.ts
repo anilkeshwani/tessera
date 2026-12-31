@@ -5,7 +5,12 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AgentStartOptions } from '@/platform/agentNative';
 import { buildCliArgs, findCli, probeCli, resolveCli, sandboxAvailable, spillSettings } from '../../electron/agent/cli';
-import { validateCheckpointId, validateRelPath, validateStartOptions } from '../../electron/agent/options';
+import { validateCheckpointId, validateProvider, validateRelPath, validateStartOptions } from '../../electron/agent/options';
+import { claudeProvider } from '../../electron/agent/providers/claude';
+import type { ProviderDefinition } from '../../electron/agent/providers/types';
+
+const claude = claudeProvider();
+const CLAUDE = { ...claude, name: 'Claude Code' };
 
 const opts = (o: Partial<AgentStartOptions> = {}): AgentStartOptions => ({ vaultId: 'v', exclude: [], allowShell: false, allowWeb: false, readOnly: false, sandboxShell: false, systemPrompt: '', ...o });
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
@@ -138,6 +143,16 @@ describe('validation', () => {
     expect(() => validateStartOptions({ ...opts(), [key]: value })).toThrow(TypeError);
   });
 
+  it('knows the providers, and Claude Code is the default', () => {
+    expect(validateProvider(undefined)).toBe('claude');
+    for (const provider of ['claude', 'codex', 'codex-api', 'grok'] as const) expect(validateStartOptions(opts({ provider })).provider).toBe(provider);
+    for (const bad of ['gemini', '', null, 1, 'toString', '__proto__']) expect(() => validateStartOptions({ ...opts(), provider: bad })).toThrow(TypeError);
+    // Only Claude Code takes the session id on its command line, as a UUID.
+    expect(validateStartOptions(opts({ provider: 'grok', resume: 'sess_1.a:b' })).resume).toBe('sess_1.a:b');
+    for (const resume of ['-x', 'a b', 'x'.repeat(200), '']) expect(() => validateStartOptions(opts({ provider: 'codex', resume }))).toThrow(TypeError);
+    expect(() => validateStartOptions(opts({ provider: 'claude', resume: 'sess_1' }))).toThrow(TypeError);
+  });
+
   it('checks paths and checkpoint ids', () => {
     expect(validateRelPath('.tessera/x.json')).toBe('.tessera/x.json');
     expect(() => validateRelPath('')).toThrow(TypeError);
@@ -147,7 +162,7 @@ describe('validation', () => {
 });
 
 describe('finding the CLI', () => {
-  const find = (files: string[], o: { cliPath?: string; pathEnv?: string } = {}) => findCli({ home: '/home/u', exists: (p) => files.includes(p), ...o });
+  const find = (files: string[], o: { cliPath?: string; pathEnv?: string } = {}) => findCli(CLAUDE, { home: '/home/u', exists: (p) => files.includes(p), ...o });
 
   it('prefers the set path and does not fall back from a bad one', () => {
     expect(find(['/x/claude'], { cliPath: '/x/claude' })).toEqual({ found: true, path: '/x/claude' });
@@ -173,10 +188,10 @@ describe('finding the CLI', () => {
   it('probes the version and never throws', async () => {
     const fake = path.resolve(__dirname, '../fixtures/agent/fake_claude.mjs');
     const deps = { env: async () => ({ ...process.env }), git: async () => ({}), home: '/nowhere', platform: 'darwin' as const, vaultRoots: () => [] as string[] };
-    expect(await probeCli(deps, fake)).toEqual({ found: true, path: fake, version: '0.0.0 (fake)', git: true, sandbox: true });
-    expect(await probeCli(deps, '/nowhere/claude')).toMatchObject({ found: false });
-    expect(await probeCli(deps, 7)).toMatchObject({ found: false, error: 'cliPath must be an absolute path' });
-    expect((await probeCli({ ...deps, env: () => Promise.reject(new Error('no')), git: () => Promise.reject(new Error('no')) })).found).toBe(false);
+    expect(await probeCli(deps, 'claude', claude, fake)).toEqual({ provider: 'claude', protectsExclusions: true, found: true, path: fake, version: '0.0.0 (fake)', git: true, sandbox: true });
+    expect(await probeCli(deps, 'claude', claude, '/nowhere/claude')).toMatchObject({ found: false });
+    expect(await probeCli(deps, 'claude', claude, 7)).toMatchObject({ found: false, error: 'cliPath must be an absolute path' });
+    expect((await probeCli({ ...deps, env: () => Promise.reject(new Error('no')), git: () => Promise.reject(new Error('no')) }, 'claude', claude)).found).toBe(false);
   });
 
   it('never runs a program from inside a vault, however it was found', async () => {
@@ -193,11 +208,52 @@ describe('finding the CLI', () => {
     const found = [{ cliPath: path.join(bin, 'claude') }, { cliPath: link }, { pathEnv: bin }, { home: path.join(vault) }];
     fs.mkdirSync(path.join(vault, '.local/bin'), { recursive: true });
     fs.copyFileSync(path.join(bin, 'claude'), path.join(vault, '.local/bin/claude'));
-    for (const o of found) expect(await resolveCli({ home: '/nowhere', vaultRoots, ...o })).toMatchObject({ found: false, error: expect.stringContaining('inside a vault') });
+    for (const o of found) expect(await resolveCli(CLAUDE, { home: '/nowhere', vaultRoots, ...o })).toMatchObject({ found: false, error: expect.stringContaining('inside a vault') });
     const deps = { env: async () => ({ PATH: bin }), git: async () => ({}), home: '/nowhere', platform: 'darwin' as const, vaultRoots };
-    expect(await probeCli(deps)).toMatchObject({ found: false, error: expect.stringContaining('inside a vault') });
-    expect(await probeCli(deps, link)).toMatchObject({ found: false });
+    expect(await probeCli(deps, 'claude', claude)).toMatchObject({ found: false, error: expect.stringContaining('inside a vault') });
+    expect(await probeCli(deps, 'claude', claude, link)).toMatchObject({ found: false });
     expect(fs.existsSync(ran)).toBe(false);
-    expect(await resolveCli({ home: '/nowhere', cliPath: link, vaultRoots: () => [] })).toEqual({ found: true, path: link });
+    expect(await resolveCli(CLAUDE, { home: '/nowhere', cliPath: link, vaultRoots: () => [] })).toEqual({ found: true, path: link });
+  });
+
+  const other = (more: Partial<ProviderDefinition> = {}): ProviderDefinition => ({ commands: ['one', 'two'], fallbacks: ['~/.one/bin', '/opt/bin'], versionArgs: ['version', '--short'], protectsExclusions: false, launch: () => ({ args: [] }), ...more });
+
+  it('looks for the programs of any provider in their order', () => {
+    const look = (files: string[], o: { cliPath?: string; pathEnv?: string } = {}) => findCli({ ...other(), name: 'Other' }, { home: '/home/$&', exists: (p) => files.includes(p), ...o });
+    expect(look(['/a/two', '/opt/bin/one'], { pathEnv: '/a' })).toEqual({ found: true, path: '/opt/bin/one' });
+    expect(look(['/home/$&/.one/bin/two'])).toEqual({ found: true, path: '/home/$&/.one/bin/two' });
+    expect(look([])).toEqual({ found: false, error: 'Other was not found. Install it or set the path of the one program.' });
+    expect(look([], { cliPath: '/x/one' })).toEqual({ found: false, error: 'No Other CLI at /x/one. Set an absolute path to the one program or clear the setting.' });
+  });
+
+  it('probes with the arguments of the provider, and says when it is not set up', async () => {
+    const cli = path.join(tmp, 'other-cli');
+    fs.writeFileSync(cli, '#!/bin/sh\necho "got $*"\n', { mode: 0o755 });
+    const deps = { env: async () => ({ PATH: process.env.PATH }), git: async () => null, home: '/nowhere', platform: 'darwin' as const, vaultRoots: () => [] as string[] };
+    expect(await probeCli(deps, 'grok', other(), cli)).toEqual({ provider: 'grok', protectsExclusions: false, found: true, path: cli, version: 'got version --short', git: false, sandbox: true });
+    const missing = await probeCli({ ...deps, override: cli }, 'codex-api', other({ unavailable: () => 'Log in first.' }));
+    expect(missing).toMatchObject({ provider: 'codex-api', found: false, error: 'Log in first.' });
+    expect(await resolveCli({ ...other({ unavailable: () => 'Log in first.' }), name: 'Other' }, { cliPath: cli, home: '/nowhere', vaultRoots: () => [] })).toEqual({ found: false, error: 'Log in first.' });
+    expect(await resolveCli({ ...other(), name: 'Other' }, { cliPath: cli, home: '/nowhere', vaultRoots: () => [tmp] })).toMatchObject({ found: false, error: expect.stringContaining('The Other CLI at') });
+  });
+});
+
+describe('the Claude Code provider', () => {
+  const ctx = (o: Partial<AgentStartOptions> = {}) => ({ opts: opts(o), vaultRoot: '/link', realRoot: '/real', env: { PATH: '/bin' }, dataDir: path.join(tmp, 'data') });
+
+  it('builds the arguments of the CLI and needs no translator', async () => {
+    const launch = await claude.launch(ctx({ exclude: ['Private'] }));
+    expect(launch).toEqual({ args: buildCliArgs(opts({ exclude: ['Private'] }), '/link', { sandbox: true, aliases: ['/real'], protect: [path.join(tmp, 'data/agent-checkpoints')] }).args });
+    await expect(claude.launch({ ...ctx(), dataDir: undefined })).rejects.toThrow('checkpoints');
+  });
+
+  it('removes only its own settings file afterwards', async () => {
+    const exclude = Array.from({ length: 500 }, (_, i) => `folder-${i}/${'x'.repeat(100)}`);
+    const [a, b] = [await claude.launch(ctx({ exclude })), await claude.launch(ctx({ exclude }))];
+    const [fileA, fileB] = [after(a.args, '--settings'), after(b.args, '--settings')];
+    expect(fs.existsSync(fileA)).toBe(true);
+    a.cleanup!();
+    a.cleanup!();
+    expect([fs.existsSync(fileA), fs.existsSync(fileB)]).toEqual([false, true]);
   });
 });

@@ -120,7 +120,7 @@ function MenuPanel(props: PanelProps) {
                 aria-disabled={(m as Item).disabled}
                 aria-haspopup={(m as Item).submenu ? 'menu' : undefined}
                 aria-expanded={(m as Item).submenu ? sub()?.index === i() : undefined}
-                classList={{ 'is-focused': focus() === i(), 'is-disabled': (m as Item).disabled, 'is-danger': (m as Item).danger }}
+                classList={{ 'is-focused': focus() === i(), 'is-disabled': (m as Item).disabled, 'is-danger': (m as Item).danger, 'has-desc': !!(m as Item).description }}
                 onPointerEnter={(e) => {
                   setFocus(i());
                   if ((m as Item).submenu) openSub(i(), e.currentTarget);
@@ -135,7 +135,12 @@ function MenuPanel(props: PanelProps) {
                     </Show>
                   </Show>
                 </span>
-                <span class="menu-item-label">{(m as Item).label}</span>
+                <span class="menu-item-label">
+                  {(m as Item).label}
+                  <Show when={(m as Item).description}>
+                    <span class="menu-item-desc">{(m as Item).description}</span>
+                  </Show>
+                </span>
                 <Show when={(m as Item).hotkey}>
                   <span class="menu-item-hotkey">{(m as Item).hotkey}</span>
                 </Show>
@@ -264,7 +269,12 @@ export function SheetMenu(props: { items: MenuItem[]; onClose: () => void; title
                   <Icon name="check" size={18} />
                 </Show>
               </span>
-              <span class="sheet-row-label">{(m as Item).label}</span>
+              <span class="sheet-row-label">
+                {(m as Item).label}
+                <Show when={(m as Item).description}>
+                  <span class="menu-item-desc">{(m as Item).description}</span>
+                </Show>
+              </span>
               <Show when={(m as Item).submenu}>
                 <Icon name="chevron-right" size={16} class="sheet-row-more" />
               </Show>

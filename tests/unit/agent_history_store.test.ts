@@ -40,6 +40,15 @@ describe('agent history store', () => {
     expect(await store.load('a')).toBeNull();
   });
 
+  it('keeps the provider next to the session id, and refuses an unknown one', async () => {
+    const { store } = fresh();
+    const saved: SessionSnapshot = { ...snapshot('a'), cliSessionId: 'thread', provider: 'codex-api' };
+    await store.save(saved);
+    expect(await store.load('a')).toEqual(saved);
+    await store.save({ ...saved, provider: 'other' as never, updatedAt: 2 });
+    expect(await store.load('a')).toBeNull();
+  });
+
   it('never saves a conversation without items', async () => {
     const { store } = fresh();
     await store.save(snapshot('a', 1, []));

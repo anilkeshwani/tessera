@@ -119,27 +119,33 @@ describe('ReviewView', () => {
   });
 
   it('shows an added file and deletes it after a confirmation', async () => {
-    const { host, checkpoints, onReverted } = await open(null, AFTER);
+    const { app, host, checkpoints, onReverted } = await open(null, AFTER);
     expect(rows(host, 'add')).toEqual(['one', 'TWO', 'three']);
     expect(host.querySelector('.ag-hunk-revert')).toBeNull();
-    button(host, 'Delete file').click();
+    button(host, 'Revert file').click();
     await tick();
+    expect(app.ui.confirm).toHaveBeenCalledWith({
+      title: 'Revert A.md?',
+      message: 'This puts it back to how it was before this turn. Your own later edits to it are lost too. It did not exist before this turn, so it moves to the .trash folder of the vault.',
+      confirmLabel: 'Revert',
+      danger: true,
+    });
     expect(checkpoints.restore).toHaveBeenCalledWith('abc', ['A.md']);
     expect(onReverted).toHaveBeenCalledWith('conv', ['A.md']);
   });
 
-  it('shows a deleted file with a restore button', async () => {
+  it('shows a deleted file with a revert button', async () => {
     const { host, checkpoints } = await open({ text: BEFORE }, null, false);
     expect(rows(host, 'del')).toEqual(['one', 'two', 'three']);
-    button(host, 'Restore file').click();
+    button(host, 'Revert file').click();
     await tick();
     expect(checkpoints.restore).not.toHaveBeenCalled();
     expect(button(host, 'Open note').disabled).toBe(true);
   });
 
-  it('offers only a whole restore for a binary file', async () => {
+  it('offers only a whole revert for a binary file', async () => {
     const { host } = await open({ binary: true }, 'x');
-    expect(host.textContent).toContain('This file is not text. It can only be restored as a whole.');
+    expect(host.textContent).toContain('This file is not text. It can only be reverted as a whole.');
     expect(host.querySelector('.ag-hunk')).toBeNull();
     expect(button(host, 'Revert file')).toBeDefined();
   });
@@ -239,7 +245,7 @@ describe('a file that is a link now', () => {
     t.start();
     await tick();
     expect(rows(t.host, 'add')).toEqual(['TWO']);
-    expect(t.host.textContent).toContain('This file is a link now. Restore it from the changes list.');
+    expect(t.host.textContent).toContain('This file is a link now. Revert it from the changes list.');
     expect(button(t.host, 'Revert')).toBeUndefined();
     expect(button(t.host, 'Revert file')).toBeUndefined();
   });

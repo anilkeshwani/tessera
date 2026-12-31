@@ -4,6 +4,7 @@ import { basename, isInside, normalizePath } from '@/core/path';
 import type { DeviceStore } from '@/features/customize/plugins/deviceStore';
 import { LOCK_FILE } from '@/features/encryption/lockNames';
 import { lockRootsKey } from '@/features/encryption/startupGuard';
+import { isAgentProvider } from '@/platform/agentNative';
 import { foldPath } from './policy';
 import { type AgentConsent, type ConsentStore, DEFAULT_CONSENT, type Exclusion, type PermissionMode, type VaultLink } from './types';
 
@@ -31,6 +32,7 @@ function cleanConsent(value: unknown): AgentConsent {
   const flag = (key: 'allowShell' | 'allowWeb' | 'sandboxShell') => (typeof raw[key] === 'boolean' ? raw[key] : DEFAULT_CONSENT[key]);
   const cliPath = typeof raw.cliPath === 'string' ? raw.cliPath.trim() : '';
   return {
+    provider: isAgentProvider(raw.provider) ? raw.provider : DEFAULT_CONSENT.provider,
     mode: MODES.find((m) => m === raw.mode) ?? DEFAULT_CONSENT.mode,
     exclude: cleanExclude(raw.exclude),
     allowShell: flag('allowShell'),

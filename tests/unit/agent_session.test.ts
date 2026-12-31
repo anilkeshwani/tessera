@@ -29,6 +29,7 @@ class FakeTransport implements AgentTransport {
   exitOnStop = true;
   startWith: () => Promise<void> = async () => {};
   private message = new Set<(m: CliMessage) => void>();
+  private stderr = new Set<(line: string) => void>();
   private exits = new Set<(e: AgentExit) => void>();
 
   start(opts: AgentStartOptions) {
@@ -45,6 +46,13 @@ class FakeTransport implements AgentTransport {
   onMessage(cb: (m: CliMessage) => void) {
     this.message.add(cb);
     return () => void this.message.delete(cb);
+  }
+  onStderrLine(cb: (line: string) => void) {
+    this.stderr.add(cb);
+    return () => void this.stderr.delete(cb);
+  }
+  warn(...lines: string[]) {
+    for (const line of lines) for (const cb of [...this.stderr]) cb(line);
   }
   onExit(cb: (e: AgentExit) => void) {
     this.exits.add(cb);
@@ -509,6 +517,250 @@ describe('agent session: tools and permissions', () => {
   });
 });
 
+describe('agent session: providers', () => {
+  const notices = (s: AgentSession) => s.items.flatMap((i) => (i.kind === 'notice' ? [i.text] : []));
+  const CONTINUES = 'This conversation continues with Codex, which does not have the earlier messages.';
+
+  it('starts another provider without the session of the first, and says so once', async () => {
+    const { session, t, consent, init, result, settled } = await setup();
+    await session.send('one');
+    init();
+    result();
+    await settled(1);
+    expect(t.starts[0]).toMatchObject({ provider: 'claude', resume: undefined });
+    expect(session.snapshot()).toMatchObject({ cliSessionId: 'cli-1', provider: 'claude' });
+
+    consent.update({ provider: 'codex' });
+    await session.send('two');
+    expect(t.stops).toBe(1);
+    expect(t.starts[1]).toMatchObject({ provider: 'codex', resume: undefined });
+    // Until the other one has started, the first session is not given up.
+    expect(session.snapshot()).toMatchObject({ cliSessionId: 'cli-1', provider: 'claude' });
+    t.emit({ type: 'system', subtype: 'init', session_id: 'thread-1' });
+    t.emit({ type: 'system', subtype: 'init', session_id: 'thread-1' });
+    expect(notices(session)).toEqual([CONTINUES]);
+    expect(session.snapshot()).toMatchObject({ cliSessionId: 'thread-1', provider: 'codex' });
+    expect(session.items.filter((i) => i.kind === 'user')).toHaveLength(2);
+    result();
+    await settled(2);
+    t.exit(0);
+    await session.send('three');
+    expect(t.starts[2]).toMatchObject({ provider: 'codex', resume: 'thread-1' });
+  });
+
+  it('continues the first session when the other provider does not start', async () => {
+    const { session, t, consent, init, result, settled } = await setup();
+    await session.send('one');
+    init();
+    result();
+    await settled(1);
+    consent.update({ provider: 'grok' });
+    t.startWith = async () => { throw new Error('no grok'); };
+    await expect(session.send('two')).rejects.toThrow('no grok');
+    t.startWith = async () => {};
+    consent.update({ provider: 'claude' });
+    await session.send('three');
+    expect(t.starts.at(-1)).toMatchObject({ provider: 'claude', resume: 'cli-1' });
+  });
+
+  it('knows whose session a saved conversation holds', async () => {
+    const first = await setup();
+    await first.session.send('one');
+    first.init();
+    const saved = first.session.snapshot();
+    const codex = await setup({ restore: saved }, { provider: 'codex' });
+    await codex.session.send('two');
+    expect(codex.t.starts[0].resume).toBeUndefined();
+    codex.init();
+    expect(notices(codex.session)).toEqual([CONTINUES]);
+    // Saved before there were other providers.
+    const old = await setup({ restore: { ...saved, provider: undefined } });
+    await old.session.send('two');
+    expect(old.t.starts[0].resume).toBe('cli-1');
+  });
+
+  it('refuses a provider that cannot protect what is excluded', async () => {
+    const { session, t, consent } = await setup({}, { provider: 'codex', exclude: ['Private'] });
+    await expect(session.send('go')).rejects.toThrow('Codex cannot be kept out of excluded or locked folders. Use Claude Code for this vault, or remove the exclusions.');
+    expect(t.starts).toEqual([]);
+    consent.update({ exclude: [] });
+    await session.send('go');
+    expect(t.starts).toHaveLength(1);
+    const told = await setup({ protectsExclusions: () => true }, { provider: 'codex', exclude: ['Private'] });
+    await told.session.send('go');
+    expect(told.t.starts[0].exclude).toEqual(['Private']);
+  });
+
+  it('sends no list of links to a provider without deny rules', async () => {
+    for (const [provider, exclude] of [['codex', []], ['claude', ['out']]] as const) {
+      const { session, t, paths } = await setup({}, { provider });
+      paths.symlinks.mockResolvedValue([{ path: 'out', target: null }]);
+      await session.send('go');
+      expect(t.starts[0].exclude).toEqual(exclude);
+    }
+  });
+
+  it('forgets what was allowed when the provider changes, and names the missing sandbox', async () => {
+    const { session, t, consent, ask, init, result, settled, item } = await setup({}, { allowShell: true });
+    await session.send('one');
+    init();
+    ask('r1', 't1', 'Bash', { command: 'make' });
+    session.answerApproval('t1', 'allow-session');
+    result();
+    await settled(1);
+    consent.update({ provider: 'codex' });
+    await session.send('two');
+    ask('r2', 't2', 'Bash', { command: 'make' });
+    expect(t.response('r2')).toBeUndefined();
+    expect(item('tool').approval).toMatchObject({ title: 'Run a command outside the sandbox', canRemember: true, rememberLabel: 'Always allow this command' });
+    session.answerApproval('t2', 'allow-session');
+    ask('r3', 't3', 'Bash', { command: 'make' });
+    expect(t.response('r3')).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('judges a patch by the real path and the text of every file, and passes it on unchanged', async () => {
+    const { session, t, answered, paths, ask, item } = await setup({}, { provider: 'codex', mode: 'accept-edits' });
+    paths.links = { '/v': '/real/v' };
+    await session.send('go');
+    t.emit({ type: 'system', subtype: 'init', session_id: 'x', cwd: '/real/v' });
+    const good = { path: '/real/v/Plan.md', kind: 'update', diff: '@@ -1 +1 @@\n-# Plan\n+# Plans\n' };
+    const other = { path: '/real/v/Private/s.md', kind: 'update', diff: '@@ -1 +1 @@\n-s\n+t\n' };
+    ask('r1', 't1', 'Patch', { changes: [good, other] });
+    expect(await answered('r1')).toEqual({ behavior: 'allow', updatedInput: { changes: [good, other] } });
+    paths.links = { '/v/out': '/etc', '/v': '/real/v' };
+    ask('r2', 't2', 'Patch', { changes: [good, { path: '/real/v/a.md', kind: 'move', moveTo: '/real/v/out/a.md' }] });
+    await vi.waitFor(() => expect(item('tool').approval).toMatchObject({ title: 'Change 2 files (result unknown)', paths: ['Plan.md', 'a.md', 'out/a.md'] }));
+  });
+
+  it('keeps the first session when the other provider reports a start without one', async () => {
+    const { session, t, consent, init, result, settled } = await setup();
+    await session.send('one');
+    init();
+    result();
+    await settled(1);
+    consent.update({ provider: 'grok' });
+    await session.send('two');
+    t.emit({ type: 'system', subtype: 'init', session_id: '' });
+    expect(session.snapshot()).toMatchObject({ cliSessionId: 'cli-1', provider: 'claude' });
+    expect(notices(session)).toEqual([]);
+    result({ is_error: true, result: 'Sign in first.' });
+    await settled(2);
+    consent.update({ provider: 'claude' });
+    await session.send('three');
+    expect(t.starts.at(-1)).toMatchObject({ provider: 'claude', resume: 'cli-1' });
+  });
+
+  it('adopts the session of the other provider when it comes after an empty report', async () => {
+    const { session, t, consent, init, result, settled } = await setup();
+    await session.send('one');
+    init();
+    result();
+    await settled(1);
+    consent.update({ provider: 'codex' });
+    await session.send('two');
+    for (const session_id of ['', 'thread-1', 'thread-1']) t.emit({ type: 'system', subtype: 'init', session_id });
+    expect(notices(session)).toEqual([CONTINUES]);
+    expect(session.snapshot()).toMatchObject({ cliSessionId: 'thread-1', provider: 'codex' });
+  });
+
+  it('remembers a command for its folder, named under the real path of the vault', async () => {
+    const { session, t, answered, paths, ask, item } = await setup({}, { provider: 'codex', allowShell: true });
+    paths.links = { '/v': '/real/v' };
+    await session.send('go');
+    t.emit({ type: 'system', subtype: 'init', session_id: 'x', cwd: '/real/v' });
+    const waits = (title: string) => vi.waitFor(() => expect(item('tool').approval?.title).toBe(title));
+    const make = (cwd: string) => ({ command: 'make', cwd });
+    ask('r1', 't1', 'Bash', make('/real/v/Sub'));
+    await waits('Run a command outside the sandbox in Sub');
+    session.answerApproval('t1', 'allow-session');
+    expect(await answered('r1')).toEqual({ behavior: 'allow', updatedInput: make('/real/v/Sub') });
+    ask('r2', 't2', 'Bash', make('/real/v/Sub'));
+    expect(await answered('r2')).toMatchObject({ behavior: 'allow' });
+    ask('r3', 't3', 'Bash', make('/real/v'));
+    await waits('Run a command outside the sandbox');
+    ask('r4', 't4', 'Bash', make('/etc'));
+    await waits('Run a command outside the sandbox in /etc');
+    expect(item('tool').approval?.canRemember).toBe(false);
+    session.answerApproval('t4', 'allow-session');
+    expect(await answered('r4')).toMatchObject({ behavior: 'allow' });
+    ask('r5', 't5', 'Bash', make('/etc'));
+    await waits('Run a command outside the sandbox in /etc');
+    expect(t.response('r5')).toBeUndefined();
+  });
+
+  it('does not read the text of a file whose name the vault would read as another one', async () => {
+    const { session, vault, ask, item } = await setup({}, { mode: 'accept-edits' });
+    await session.send('go');
+    const read = vi.spyOn(vault.fs, 'readText');
+    ask('r1', 't1', 'Write', { file_path: '/v/a\\Plan.md', content: 'x' });
+    await vi.waitFor(() => expect(item('tool').approval?.title).toContain('(result unknown)'));
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('shows the error of a resumed session that could not start, and keeps the session', async () => {
+    for (const provider of ['claude', 'codex', 'grok'] as const) {
+      const first = await setup({}, { provider });
+      await first.session.send('one');
+      first.init();
+      const s = await setup({ restore: first.session.snapshot() }, { provider });
+      await s.session.send('two');
+      expect(s.t.starts[0].resume).toBe('cli-1');
+      s.result({ subtype: 'error_during_execution', is_error: true, result: 'Sign in first.' });
+      expect(notices(s.session)).toEqual(['Sign in first.']);
+      expect(s.session.status()).toBe('idle');
+      s.t.exit(1);
+      await s.session.send('three');
+      expect(s.t.starts.map((o) => o.resume)).toEqual(['cli-1', 'cli-1']);
+      expect(s.session.snapshot()).toMatchObject({ cliSessionId: 'cli-1', provider });
+    }
+  });
+
+  it('starts over with another provider only when it says that the conversation is gone', async () => {
+    const first = await setup({}, { provider: 'grok' });
+    await first.session.send('one');
+    first.init();
+    const s = await setup({ restore: first.session.snapshot() }, { provider: 'grok' });
+    await s.session.send('two');
+    s.t.exit(1, 'boom');
+    expect(notices(s.session)).toEqual([expect.stringContaining('ended unexpectedly')]);
+    await s.session.send('three');
+    s.result({ is_error: true, result: '', errors: ['No conversation found with session ID: cli-1'] });
+    await vi.waitFor(() => expect(s.t.userTexts).toEqual(['two', 'three', 'three']));
+    expect(s.t.starts.map((o) => o.resume)).toEqual(['cli-1', 'cli-1', undefined]);
+  });
+
+  it('shows marked stderr lines at once, five in a turn', async () => {
+    const { session, t, result, settled, item } = await setup({}, { provider: 'codex' });
+    await session.send('one');
+    t.warn('plain', ' [tessera] indented', '[tessera]none', '[tessera] ', `[tessera] <b>${'x'.repeat(400)}`);
+    expect(notices(session)).toEqual([`<b>${'x'.repeat(297)}`]);
+    expect(item('notice').level).toBe('info');
+    t.warn(...Array.from({ length: 9 }, (_, i) => `[tessera] w${i}`));
+    expect(notices(session).slice(1)).toEqual(['w0', 'w1', 'w2', 'w3']);
+    result();
+    await settled(1);
+    t.warn('[tessera] late');
+    expect(notices(session)).toHaveLength(5);
+    await session.send('two');
+    t.warn('[tessera] next');
+    expect(notices(session).at(-1)).toBe('next');
+    t.exit(1, '[tessera] next\nboom\n');
+    expect(notices(session).at(-1)).toBe('The agent process ended unexpectedly (code 1).\nnext\nboom');
+  });
+
+  it('says once, at the first start, that a setting was ignored', async () => {
+    const { session, t, result, settled } = await setup({ startNotices: ['Ignored.'] });
+    expect(notices(session)).toEqual([]);
+    await session.send('one');
+    result();
+    await settled(1);
+    t.exit(0);
+    await session.send('two');
+    expect(t.starts).toHaveLength(2);
+    expect(notices(session)).toEqual(['Ignored.']);
+  });
+});
+
 describe('agent session: stop, exit and restart', () => {
   it('interrupts, denies pending approvals and waits for the result', async () => {
     const { session, t, ask, result, item, kinds } = await setup({}, { allowShell: true });
@@ -524,7 +776,8 @@ describe('agent session: stop, exit and restart', () => {
     result({ subtype: 'error_during_execution', is_error: true });
     expect(session.status()).toBe('idle');
     expect(item('tool').status).toBe('denied');
-    expect(kinds()).toEqual(['user', 'tool']);
+    expect(kinds()).toEqual(['user', 'tool', 'notice']);
+    expect(item('notice')).toMatchObject({ level: 'info', text: 'Stopped.' });
     expect(t.stops).toBe(0);
     await session.send('again');
     expect(t.starts).toHaveLength(1);
@@ -543,7 +796,16 @@ describe('agent session: stop, exit and restart', () => {
     expect(session.status()).toBe('stopping');
     t.exit();
     expect(session.status()).toBe('idle');
-    expect(kinds()).toEqual(['user']);
+    expect(kinds()).toEqual(['user', 'notice']);
+  });
+
+  it('adds nothing when the answer already says that it was interrupted', async () => {
+    const { session, assistant, result, kinds } = await setup();
+    await session.send('go');
+    session.stop();
+    assistant('m1', { type: 'text', text: '[Request interrupted by user]' });
+    result({ is_error: true });
+    expect(kinds()).toEqual(['user', 'assistant']);
   });
 
   it('stops before the message is written', async () => {
@@ -781,9 +1043,9 @@ describe('agent session: restore, reads and snapshots', () => {
     await settled(1);
     expect(await session.restore('c0')).toEqual(['a.md', 'b.md']);
     expect(checkpoints.restore).toHaveBeenCalledWith('c0', ['a.md', 'b.md']);
-    expect(item('notice').text).toBe('Restored 2 files.');
+    expect(item('notice').text).toBe('Reverted 2 files.');
     expect(await session.restore('c0', ['a.md'])).toEqual(['a.md']);
-    expect(item('notice').text).toBe('Restored 1 file.');
+    expect(item('notice').text).toBe('Reverted 1 file.');
     await session.send('two');
     expect(t.userTexts[1]).toBe('[Tessera: the user restored these files to an earlier state, so your earlier edits to them are gone: a.md, b.md]\ntwo');
     expect(item('user').text).toBe('two');
@@ -820,7 +1082,7 @@ describe('agent session: restore, reads and snapshots', () => {
     expect(item('notice').text).toContain(gone.message);
     checkpoints.restore.mockRejectedValue(gone);
     expect(await session.restore('c0', ['a.md'])).toEqual([]);
-    expect(item('notice')).toMatchObject({ level: 'error', text: `The files could not be restored: ${gone.message}` });
+    expect(item('notice')).toMatchObject({ level: 'error', text: `The files could not be reverted: ${gone.message}` });
     expect(session.snapshot().restoredPending).toEqual([]);
   });
 
@@ -1066,7 +1328,7 @@ describe('agent session: approvals', () => {
     expect(await s.answered('r1')).toMatchObject({ mcp_response: { result: { isError: true, content: [{ text: expect.stringContaining('turn ended') }] } } });
     expect(await s.answered('r2')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('turn ended') });
     expect(writes).not.toHaveBeenCalled();
-    expect(s.kinds()).toEqual(['user', 'user']);
+    expect(s.kinds()).toEqual(['user', 'notice', 'user']);
   });
 
   it('refuses a waiting vault write when the user stops or the turn ends', async () => {
@@ -1171,7 +1433,7 @@ describe('agent session: approvals', () => {
     const s = await setup();
     await s.session.send('go');
     s.ask('r1', 't1', 'WebFetch', { url: 'https://example.com/a' });
-    expect(s.item('tool').approval).toMatchObject({ title: 'Fetch a page from example.com', canRemember: true, rememberLabel: 'Allow example.com for this conversation' });
+    expect(s.item('tool').approval).toMatchObject({ title: 'Fetch a page from example.com', canRemember: true, rememberLabel: 'Always allow example.com' });
     s.session.answerApproval('t1', 'allow-session');
     s.ask('r2', 't2', 'WebFetch', { url: 'https://example.com/b' });
     expect(s.t.response('r2')).toMatchObject({ behavior: 'allow' });

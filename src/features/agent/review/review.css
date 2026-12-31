@@ -1,7 +1,11 @@
 /* The diff colors come from git.css, which may not be loaded; the fallbacks repeat its light mix. */
-.ag-review {
+.ag-review,
+.ag-diff {
   --ag-add-bg: var(--diff-add-bg, color-mix(in srgb, var(--color-green) 12%, var(--bg-primary)));
   --ag-del-bg: var(--diff-del-bg, color-mix(in srgb, var(--color-red) 10%, var(--bg-primary)));
+}
+
+.ag-review {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -43,11 +47,11 @@
 }
 
 .ag-review-added {
-  color: var(--color-green);
+  color: var(--chip-green-text);
 }
 
 .ag-review-removed {
-  color: var(--color-red);
+  color: var(--chip-red-text);
 }
 
 .ag-review-actions {
@@ -110,6 +114,16 @@
   font-family: var(--font-mono);
 }
 
+.ag-diff .ag-line {
+  grid-template-columns: 2ch minmax(0, 1fr);
+  padding-inline: var(--space-1);
+}
+
+.ag-line[data-kind='note'] {
+  color: var(--text-muted);
+  font-family: var(--font-interface);
+}
+
 .ag-line[data-kind='add'] {
   background: var(--ag-add-bg);
 }
@@ -132,6 +146,10 @@
 .ag-line-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.ag-line-text:empty::before {
+  content: '\200b';
 }
 
 .ag-line-eof {

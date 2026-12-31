@@ -16,9 +16,11 @@
   flex: none;
 }
 
-.ag-header .ag-mode {
-  height: var(--hit-target);
-  padding: 0 var(--space-2);
+.ag-status .ag-mode {
+  flex: none;
+  height: var(--control-height-s);
+  padding: 0 var(--space-1-5);
+  margin-right: calc(-1 * var(--space-1-5));
   gap: var(--space-1);
   font-size: var(--font-size-ui-small);
 }
@@ -34,7 +36,7 @@
   flex-direction: column;
   gap: var(--space-2);
   overflow-y: auto;
-  padding: var(--space-3) var(--sidebar-pad);
+  padding: var(--space-3);
   color: var(--text-muted);
 }
 
@@ -56,6 +58,20 @@
   gap: var(--space-2);
 }
 
+.ag-approval-buttons .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ag-approval-scope {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
 .ag-example {
   min-height: var(--hit-target);
   padding: var(--space-2);
@@ -74,7 +90,8 @@
 
 .ag-example:focus-visible,
 .ag-tool-head:focus-visible,
-.ag-change-name:focus-visible,
+.ag-change-open:focus-visible,
+.ag-recent:focus-visible,
 .ag-input:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -83,7 +100,7 @@
 .ag-continue {
   display: flex;
   flex: none;
-  padding: 0 var(--sidebar-pad) var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
 }
 
 .ag-continue .btn {
@@ -96,10 +113,32 @@
 }
 
 .ag-recent {
-  display: flex;
   flex: none;
+  min-height: var(--row-height);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+}
+
+.ag-recent:hover {
+  background: var(--row-hover);
+}
+
+/* Also the rows of the history list. */
+.ag-recent-row {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.suggest-item > .ag-recent-row {
+  flex: 1;
 }
 
 .ag-recent-name {
@@ -112,6 +151,7 @@
 
 .ag-recent-date {
   flex: none;
+  color: var(--text-muted);
   font-size: var(--font-size-ui-small);
 }
 
@@ -127,12 +167,17 @@
   scrollbar-gutter: stable both-edges;
 }
 
+/* An anchored view moves when the text rewraps, which reads as the user leaving the bottom. */
+.ag-transcript.is-following {
+  overflow-anchor: none;
+}
+
 .ag-items {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-2) var(--sidebar-pad);
+  padding: var(--space-2) var(--space-3);
   overflow-wrap: anywhere;
 }
 
@@ -144,6 +189,8 @@
   position: absolute;
   bottom: var(--space-2);
   left: 50%;
+  z-index: var(--z-sticky);
+  box-shadow: var(--elevation-2);
   transform: translateX(-50%);
 }
 
@@ -158,6 +205,10 @@
   user-select: text;
 }
 
+.ag-items > * + .ag-user {
+  margin-top: var(--space-3);
+}
+
 .ag-assistant {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -166,6 +217,11 @@
 
 .ag-assistant .md-rendered {
   font-size: var(--font-size-ui);
+}
+
+.ag-assistant .md-rendered > :last-child,
+.ag-assistant .md-rendered > .md-section:last-child > :last-child {
+  margin-bottom: 0;
 }
 
 .ag-assistant a.ag-unverified {
@@ -180,11 +236,17 @@
   font-size: var(--font-size-ui-small);
 }
 
+/* Takes back most of the gap between items, so that a run of calls reads as one list. */
+.ag-tool + .ag-tool {
+  margin-top: calc(-1 * var(--space-1-5));
+}
+
 .ag-tool-head {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
   min-height: var(--hit-target);
+  margin-inline: calc(-1 * var(--space-1));
   padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-row);
@@ -211,6 +273,10 @@
   display: inline-flex;
 }
 
+.ag-tool[data-status='awaiting-approval'] .ag-tool-status {
+  color: var(--text-accent);
+}
+
 .ag-tool[data-status='error'] .ag-tool-status,
 .ag-tool[data-status='denied'] .ag-tool-status {
   color: var(--text-error);
@@ -225,18 +291,106 @@
   animation: ag-spin 0.8s linear infinite;
 }
 
-.ag-pre {
-  max-height: 180px;
-  margin: 0;
-  padding: var(--space-2);
-  overflow: auto;
+.ag-tool-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.ag-tool-label {
+  font-weight: var(--font-weight-medium);
+}
+
+.ag-tool-box.is-error .ag-pre {
+  color: var(--text-error);
+}
+
+.ag-clip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ag-clip-body {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(12.5 * 1em * var(--line-height-ui));
+  overflow: hidden;
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-s);
-  font-family: var(--font-mono);
+  color: var(--text-normal);
   font-size: var(--font-size-ui-small);
+  line-height: var(--line-height-ui);
+}
+
+.ag-clip-body.is-open {
+  max-height: none;
+}
+
+.ag-clip-body.is-cut::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--space-8);
+  background: linear-gradient(transparent, var(--sidebar-bg));
+  content: '';
+  pointer-events: none;
+}
+
+.ag-clip .ag-clip-toggle {
+  height: var(--control-height-s);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-pre {
+  margin: 0;
+  padding: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: inherit;
+  line-height: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.ag-diff {
+  user-select: text;
+}
+
+.ag-file + .ag-file {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.ag-file-head {
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ag-file-verb {
+  font-weight: var(--font-weight-strong);
+}
+
+.ag-file:is([data-verb='Delete'], [data-verb='Replace']) .ag-file-head {
+  color: var(--text-error);
+}
+
+.ag-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.ag-warning > .icon {
+  flex: none;
+  margin-top: var(--space-0-5);
+  color: var(--text-warning);
 }
 
 .ag-approval,
@@ -265,6 +419,13 @@
   justify-content: space-between;
 }
 
+.ag-changes-head .btn {
+  height: var(--hit-target);
+  margin-right: calc(-1 * var(--space-1));
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
 .ag-changes-list {
   margin: 0;
   padding: 0;
@@ -273,55 +434,67 @@
 
 .ag-change {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
+}
+
+.ag-change-open {
+  display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--space-1-5);
+  min-width: 0;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+}
+
+.ag-change-open:hover {
+  background: var(--row-hover);
 }
 
 .ag-change-status {
+  flex: none;
   font-family: var(--font-mono);
   color: var(--text-muted);
 }
 
 .ag-change[data-status='added'] .ag-change-status,
 .ag-added {
-  color: var(--color-green);
+  color: var(--chip-green-text);
 }
 
 .ag-change[data-status='deleted'] .ag-change-status,
 .ag-removed {
-  color: var(--color-red);
+  color: var(--chip-red-text);
 }
 
-.ag-change-name {
-  flex: 1;
-  min-width: 8em;
-  min-height: var(--hit-target);
+.ag-change-name,
+.ag-change-dir {
+  min-width: 0;
   overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The name gives way only once the folder has no room left. */
+.ag-change-dir {
+  flex: 1 1000 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
 .ag-change-count {
+  flex: none;
+  margin-left: auto;
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
-}
-
-.ag-change-actions {
-  display: inline-flex;
-  margin-left: auto;
-}
-
-.ag-change-actions .btn {
-  height: var(--hit-target);
-  padding: 0 var(--space-2);
-  font-size: var(--font-size-ui-small);
 }
 
 .ag-notice {
@@ -334,12 +507,28 @@
   color: var(--text-error);
 }
 
+.ag-notice .btn {
+  display: flex;
+  margin-top: var(--space-2);
+}
+
+.ag-refusal {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--border-width) solid var(--border);
+}
+
 .ag-status {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
-  min-height: var(--control-height-s);
-  padding: 0 var(--sidebar-pad);
+  min-height: var(--hit-target);
+  padding: 0 var(--space-3);
+  container-type: inline-size;
   color: var(--text-muted);
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
@@ -353,7 +542,19 @@
   white-space: nowrap;
 }
 
+/* A narrow pane has room for the figures or for what the agent does, and that matters more. */
+@container (max-width: 25rem) {
+  .ag-pulse ~ .ag-usage {
+    display: none;
+  }
+}
+
+.ag-usage {
+  flex: none;
+}
+
 .ag-pulse {
+  flex: none;
   width: var(--space-1-5);
   height: var(--space-1-5);
   border-radius: var(--radius-pill);
@@ -365,7 +566,7 @@
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  padding: 0 var(--sidebar-pad) var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
 }
 
 .ag-input {
@@ -382,6 +583,11 @@
   font: inherit;
   line-height: 1.4;
   resize: none;
+}
+
+.ag-input:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .ag-send {
@@ -402,8 +608,8 @@
   overflow-wrap: anywhere;
 }
 
-.ag-settings-warning {
-  color: var(--text-warning);
+.ag-link {
+  color: var(--text-accent);
   overflow-wrap: anywhere;
 }
 
@@ -417,6 +623,27 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
+}
+
+.ag-mode-choice input {
+  accent-color: var(--accent);
+}
+
+.ag-mode-choice input:focus-visible {
+  outline: none;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--focus-ring);
+}
+
+.ag-mode-name {
+  color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.ag-found {
+  display: inline-block;
+  color: var(--text-success);
+  vertical-align: text-bottom;
 }
 
 .ag-mode-help {

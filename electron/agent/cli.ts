@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentCliInfo, AgentStartOptions } from '../../src/platform/agentNative';
+import { AGENT_PROVIDER_NAMES, type AgentCliInfo, type AgentProvider, type AgentStartOptions } from '../../src/platform/agentNative';
 import { capture } from './env';
 import { validateCliPath } from './options';
+import type { ProviderDefinition } from './providers/types';
 
 const MCP_CONFIG = JSON.stringify({ mcpServers: { tessera: { type: 'sdk', name: 'tessera' } } });
 /** Characters that change the meaning of a permission rule, so a path holding one cannot be protected. */
@@ -105,7 +106,8 @@ export function buildCliArgs(opts: AgentStartOptions, vaultRoot: string, caps: C
 export async function spillSettings(args: string[], dir: string): Promise<string[]> {
   const at = args.indexOf('--settings') + 1;
   if (!at || Buffer.byteLength(args[at]) <= MAX_SETTINGS_ARG) return args;
-  const file = path.join(dir, `${crypto.createHash('sha256').update(args[at]).digest('hex').slice(0, 32)}.json`);
+  // A name of its own, so that one process ending cannot take the file from another.
+  const file = path.join(dir, `${crypto.randomUUID()}.json`);
   await fs.promises.mkdir(dir, { recursive: true });
   await fs.promises.writeFile(file, args[at], { mode: 0o600 });
   return args.with(at, file);
@@ -121,22 +123,26 @@ export function isFile(p: string): boolean {
 
 export type FoundCli = { found: true; path: string } | { found: false; error: string };
 
-export function findCli(o: { cliPath?: string; pathEnv?: string; home: string; exists: (p: string) => boolean }): FoundCli {
+/** What the search for a provider's program needs. */
+export interface CliProgram extends Pick<ProviderDefinition, 'commands' | 'fallbacks' | 'unavailable'> {
+  /** As shown to the user. */
+  name: string;
+}
+
+export function findCli(program: CliProgram, o: { cliPath?: string; pathEnv?: string; home: string; exists: (p: string) => boolean }): FoundCli {
+  const { name, commands, fallbacks } = program;
   if (o.cliPath) {
     return path.isAbsolute(o.cliPath) && o.exists(o.cliPath)
       ? { found: true, path: o.cliPath }
-      : { found: false, error: `No Claude Code CLI at ${o.cliPath}. Set an absolute path to the claude program or clear the setting.` };
+      : { found: false, error: `No ${name} CLI at ${o.cliPath}. Set an absolute path to the ${commands[0]} program or clear the setting.` };
   }
-  const candidates = [
+  const folders = [
     // Relative entries would resolve inside the vault, where any file could pose as the CLI.
-    ...(o.pathEnv ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, 'claude')),
-    path.join(o.home, '.local/bin/claude'),
-    path.join(o.home, '.claude/local/claude'),
-    '/opt/homebrew/bin/claude',
-    '/usr/local/bin/claude',
+    ...(o.pathEnv ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d)),
+    ...fallbacks.map((d) => d.replace(/^~(?=\/|$)/, () => o.home)),
   ];
-  const hit = candidates.find(o.exists);
-  return hit ? { found: true, path: hit } : { found: false, error: 'Claude Code was not found. Install it or set the path of the claude program.' };
+  const hit = commands.flatMap((command) => folders.map((d) => path.join(d, command))).find(o.exists);
+  return hit ? { found: true, path: hit } : { found: false, error: `${name} was not found. Install it or set the path of the ${commands[0]} program.` };
 }
 
 /** Whether a real path lies under one of the folders, compared by file identity so no spelling slips past. */
@@ -162,12 +168,14 @@ export interface ResolveCliOptions {
 }
 
 /** The CLI to run, for both the probe and a start. */
-export async function resolveCli(o: ResolveCliOptions): Promise<FoundCli> {
+export async function resolveCli(program: CliProgram, o: ResolveCliOptions): Promise<FoundCli> {
   try {
-    const cli = findCli({ cliPath: validateCliPath(o.cliPath), pathEnv: o.pathEnv, home: o.home, exists: isFile });
+    const missing = program.unavailable?.();
+    if (missing) return { found: false, error: missing };
+    const cli = findCli(program, { cliPath: validateCliPath(o.cliPath), pathEnv: o.pathEnv, home: o.home, exists: isFile });
     // A vault can arrive from someone else, so a program inside one is never run.
     if (cli.found && (await insideAny(await fs.promises.realpath(cli.path), o.vaultRoots()))) {
-      return { found: false, error: `The Claude Code CLI at ${cli.path} is inside a vault, so it is not run. Use one installed outside your vaults.` };
+      return { found: false, error: `The ${program.name} CLI at ${cli.path} is inside a vault, so it is not run. Use one installed outside your vaults.` };
     }
     return cli;
   } catch (err) {
@@ -192,19 +200,20 @@ export interface ProbeDeps {
   override?: string;
 }
 
-export async function probeCli(d: ProbeDeps, cliPath?: unknown): Promise<AgentCliInfo> {
-  const info: AgentCliInfo = { found: false, git: false, sandbox: false };
+export async function probeCli(d: ProbeDeps, provider: AgentProvider, definition: ProviderDefinition, cliPath?: unknown): Promise<AgentCliInfo> {
+  const name = AGENT_PROVIDER_NAMES[provider];
+  const info: AgentCliInfo = { provider, protectsExclusions: definition.protectsExclusions, found: false, git: false, sandbox: false };
   try {
     info.git = !!(await d.git().catch(() => null));
     const env = await d.env();
     info.sandbox = sandboxAvailable(d.platform, env.PATH, isFile);
-    const cli = await resolveCli({ cliPath: d.override ?? cliPath, pathEnv: env.PATH, home: d.home, vaultRoots: d.vaultRoots });
+    const cli = await resolveCli({ ...definition, name }, { cliPath: d.override ?? cliPath, pathEnv: env.PATH, home: d.home, vaultRoots: d.vaultRoots });
     if (!cli.found) return { ...info, error: cli.error };
     info.path = cli.path;
-    const { stdout, code } = await capture(cli.path, ['--version'], { env, timeoutMs: 5000 });
-    if (code !== 0) return { ...info, error: `${cli.path} --version failed with exit code ${code}.` };
+    const { stdout, code } = await capture(cli.path, definition.versionArgs, { env, timeoutMs: 5000 });
+    if (code !== 0) return { ...info, error: `${[cli.path, ...definition.versionArgs].join(' ')} failed with exit code ${code}.` };
     return { ...info, found: true, version: stdout.toString('utf8').split('\n')[0].trim().slice(0, 100) };
   } catch (err) {
-    return { ...info, error: `Could not run the Claude Code CLI: ${err instanceof Error ? err.message : String(err)}` };
+    return { ...info, error: `Could not run the ${name} CLI: ${err instanceof Error ? err.message : String(err)}` };
   }
 }

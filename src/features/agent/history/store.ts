@@ -1,4 +1,5 @@
 import { createStore, del, get, set, update, type UseStore } from 'idb-keyval';
+import { isAgentProvider } from '@/platform/agentNative';
 import type { SessionSnapshot, TranscriptItem } from '../types';
 
 export interface HistoryEntry {
@@ -58,6 +59,7 @@ function parseSnapshot(v: unknown, id: string): SessionSnapshot | null {
     isObject(v) &&
     v.id === id &&
     (v.cliSessionId === null || isString(v.cliSessionId)) &&
+    (v.provider === undefined || isAgentProvider(v.provider)) &&
     isString(v.title) &&
     isString(v.model) &&
     isNumber(v.createdAt) &&

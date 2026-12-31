@@ -3,23 +3,28 @@ import type { App } from '@/core/app';
 import { Button } from '@/ui/primitives/controls';
 import type { AgentController } from './controller';
 
-export function Composer(props: { app: App; controller: AgentController; /** Moves focus to a waiting approval; false when there is none. */ focusApproval: () => boolean }) {
+export function Composer(props: { app: App; controller: AgentController }) {
   let input!: HTMLTextAreaElement;
   const status = () => props.controller.session()?.status() ?? 'idle';
   const found = () => props.controller.cli()?.found !== false;
-  const canSend = () => status() === 'idle' && found() && !!props.controller.draft().trim();
+  /** Nothing can be sent. A running turn keeps the field, because Escape in it stops the turn. */
+  const blocked = () => status() === 'idle' && (!found() || props.controller.refusal() !== null);
+  const canSend = () => status() === 'idle' && !blocked() && !!props.controller.draft().trim();
   const stop = () => props.controller.session()?.stop();
 
   const submit = async () => {
     if (!canSend()) return;
     const text = props.controller.draft();
     props.controller.setDraft('');
+    const before = props.controller.session()?.items.length ?? 0;
     try {
       await props.controller.send(text.trim());
     } catch (err) {
       const typed = props.controller.draft();
       props.controller.setDraft(typed ? `${text}\n${typed}` : text);
-      props.app.ui.notice((err as Error).message, { kind: 'error' });
+      // The transcript mostly says it already, right above.
+      const said = props.controller.session()?.items.slice(before).some((i) => i.kind === 'notice' && i.level === 'error');
+      if (!said) props.app.ui.notice((err as Error).message, { kind: 'error' });
     }
   };
 
@@ -32,8 +37,6 @@ export function Composer(props: { app: App; controller: AgentController; /** Mov
       e.preventDefault();
       e.stopPropagation();
       stop();
-    } else if (e.key === 'Tab' && !e.shiftKey && props.focusApproval()) {
-      e.preventDefault();
     }
   };
 
@@ -54,6 +57,7 @@ export function Composer(props: { app: App; controller: AgentController; /** Mov
         rows={1}
         placeholder="Ask about your notes"
         aria-label="Ask about your notes"
+        disabled={blocked()}
         value={props.controller.draft()}
         onInput={(e) => props.controller.setDraft(e.currentTarget.value)}
         onKeyDown={onKeyDown}

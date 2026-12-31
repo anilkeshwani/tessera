@@ -8,8 +8,11 @@ import { DEFAULT_SETTINGS } from '@/core/settings';
 import { renderAgentMarkdown } from '@/features/agent/agentMarkdown';
 import { AgentPane } from '@/features/agent/AgentPane';
 import { AgentSettings } from '@/features/agent/AgentSettings';
-import { parsePrefs, type AgentController } from '@/features/agent/controller';
-import { DEFAULT_CONSENT, DEFAULT_PREFS, type AgentCliInfo, type AgentConsent, type AgentSession, type SessionStatus, type TranscriptItem } from '@/features/agent/types';
+import { parsePrefs, prefNotices, type AgentController } from '@/features/agent/controller';
+import { validateStartOptions } from '../../electron/agent/options';
+import { describeTool } from '@/features/agent/ToolRow';
+import { inputFiles, inputText } from '@/features/agent/toolInput';
+import { DEFAULT_CONSENT, DEFAULT_PREFS, type AgentCliInfo, type AgentConsent, type AgentProvider, type AgentSession, type ApprovalFile, type SessionStatus, type TranscriptItem } from '@/features/agent/types';
 
 const NOTES: Record<string, string> = { 'Read note': 'Read note.md', 'Unseen note': 'Unseen note.md' };
 
@@ -48,7 +51,9 @@ function fakeSession(initial: TranscriptItem[] = [], read: string[] = []) {
   return { session, setItems, setStatus };
 }
 
-function fakeController(session: AgentSession | null, cli: AgentCliInfo = { found: true, git: true, sandbox: true }) {
+const INFO = { provider: 'claude', protectsExclusions: true } as const;
+
+function fakeController(session: AgentSession | null, cli: AgentCliInfo = { ...INFO, found: true, git: true, sandbox: true }) {
   const [draft, setDraft] = createSignal('');
   const controller: AgentController = {
     consent: { available: true, consent: () => DEFAULT_CONSENT, update: vi.fn() },
@@ -57,7 +62,10 @@ function fakeController(session: AgentSession | null, cli: AgentCliInfo = { foun
     setPrefs: vi.fn(),
     available: true,
     cli: () => cli,
+    refusal: () => null,
     recheck: vi.fn(),
+    providerInfo: (p) => (p === cli.provider ? cli : undefined),
+    probeAll: vi.fn(),
     session: () => session,
     send: vi.fn(async (text: string) => session?.send(text)),
     newConversation: vi.fn(async () => {}),
@@ -146,41 +154,52 @@ describe('transcript', () => {
     const { session } = fakeSession([approvalItem(true)]);
     const host = mount(fakeApp(), fakeController(session));
     expect(q(host, '[aria-live="polite"]').textContent).toBe('The agent asks: Run a command');
-    for (const label of ['Allow', 'Allow for this conversation', 'Deny']) button(host, label).click();
+    for (const label of ['Allow', 'Always allow this tool', 'Deny']) button(host, label).click();
+    expect(q(host, '.ag-approval').textContent).toContain('Until this conversation ends');
     expect(vi.mocked(session.answerApproval).mock.calls).toEqual([['t1', 'allow'], ['t1', 'allow-session'], ['t1', 'deny']]);
   });
 
   it('does not offer to remember an answer the policy cannot keep', () => {
     const host = mount(fakeApp(), fakeController(fakeSession([approvalItem(false)]).session));
     expect(button(host, 'Allow')).toBeDefined();
-    expect(button(host, 'Allow for this conversation')).toBeUndefined();
+    expect(button(host, 'Always allow this tool')).toBeUndefined();
+    expect(host.textContent).not.toContain('Until this conversation ends');
   });
 
-  it('moves Tab from the composer to a waiting approval', () => {
-    const host = mount(fakeApp(), fakeController(fakeSession([approvalItem(true)]).session));
-    const input = q<HTMLTextAreaElement>(host, 'textarea');
-    input.focus();
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-    expect(document.activeElement).toBe(button(host, 'Allow'));
+  it('leaves Tab alone, and Escape on an approval goes to the composer without stopping', () => {
+    const { session, setStatus } = fakeSession([approvalItem(true)]);
+    setStatus('running');
+    const controller = fakeController(session);
+    const host = mount(fakeApp(), controller);
+    const press = (el: Element, key: string) => {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(press(q(host, 'textarea'), 'Tab')).toBe(false);
+    expect(press(button(host, 'Deny'), 'Escape')).toBe(true);
+    expect(controller.focusComposer).toHaveBeenCalledOnce();
+    expect(session.stop).not.toHaveBeenCalled();
+    expect(session.answerApproval).not.toHaveBeenCalled();
   });
 
-  it('restores after a confirmation', async () => {
+  it('reverts after a confirmation', async () => {
     const { session } = fakeSession([changesItem]);
     const app = fakeApp(true);
     const host = mount(app, fakeController(session));
-    button(host, 'Restore all').click();
+    button(host, 'Revert all').click();
     await tick();
     expect(session.restore).toHaveBeenLastCalledWith('aaa', ['A.md', 'B.md']);
-    q<HTMLButtonElement>(host, '[aria-label="Restore B.md"]').click();
+    q<HTMLButtonElement>(host, '[aria-label="Revert B.md"]').click();
     await tick();
     expect(session.restore).toHaveBeenLastCalledWith('aaa', ['B.md']);
-    expect(app.ui.confirm).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(app.ui.confirm).mock.calls.map(([o]) => o.title)).toEqual(['Revert 2 files?', 'Revert B.md?']);
   });
 
-  it('does not restore when the confirmation is declined', async () => {
+  it('does not revert when the confirmation is declined', async () => {
     const { session } = fakeSession([changesItem]);
     const host = mount(fakeApp(false), fakeController(session));
-    button(host, 'Restore all').click();
+    button(host, 'Revert all').click();
     await tick();
     expect(session.restore).not.toHaveBeenCalled();
   });
@@ -269,6 +288,20 @@ describe('composer', () => {
     expect(t.app.ui.notice).toHaveBeenCalledWith('No CLI', { kind: 'error' });
   });
 
+  it('shows no toast for a refusal that the transcript has', async () => {
+    const t = setup();
+    vi.mocked(t.session.send).mockImplementation(async () => {
+      t.setItems([{ kind: 'notice', id: 'n', text: 'No CLI', level: 'error', settings: true }]);
+      throw new Error('No CLI');
+    });
+    t.type('Question');
+    t.press('Enter');
+    await tick();
+    expect(t.app.ui.notice).not.toHaveBeenCalled();
+    button(t.host, 'Open settings').click();
+    expect(t.app.ui.openSettings).toHaveBeenCalledWith('agent');
+  });
+
   it('fills the composer from an example', () => {
     const controller = fakeController(null);
     const host = mount(fakeApp(), controller);
@@ -278,7 +311,7 @@ describe('composer', () => {
   });
 
   it('shows the setup state without a CLI', () => {
-    const controller = fakeController(null, { found: false, git: true, sandbox: true, error: 'claude is not on the PATH' });
+    const controller = fakeController(null, { ...INFO, found: false, git: true, sandbox: true, error: 'claude is not on the PATH' });
     const host = mount(fakeApp(), controller);
     expect(host.textContent).toContain('Claude Code was not found');
     expect(host.textContent).toContain('claude is not on the PATH');
@@ -287,9 +320,73 @@ describe('composer', () => {
   });
 });
 
+describe('provider', () => {
+  const settings = (consent: Partial<AgentConsent>, infos: Partial<Record<AgentProvider, AgentCliInfo>>) => {
+    const controller = fakeController(null);
+    const provider = consent.provider ?? 'claude';
+    Object.assign(controller, { cli: () => infos[provider], providerInfo: (p: AgentProvider) => infos[p] });
+    Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, ...consent }) });
+    const host = document.body.appendChild(document.createElement('div'));
+    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller }), host);
+    return { host, controller };
+  };
+  const info = (provider: AgentProvider, more: Partial<AgentCliInfo> = {}): AgentCliInfo => ({ provider, protectsExclusions: provider === 'claude', found: true, version: `${provider} 1.0`, git: true, sandbox: true, ...more });
+  const WARNING = 'Excluded and locked folders cannot be enforced with this provider';
+
+  it('lists every provider with what was found, and looks for them once', () => {
+    const { host, controller } = settings({}, { claude: info('claude'), codex: info('codex'), 'codex-api': info('codex-api', { found: false, error: 'Set up codex-api first.' }) });
+    const rows = [...host.querySelectorAll('[aria-label="Provider"] label')].map((l) => l.textContent);
+    expect(rows).toEqual(['Claude Code Installed, version claude 1.0', 'Codex Installed, version codex 1.0', 'Codex (API key)Not set up', 'GrokLooking for it...']);
+    expect(controller.probeAll).toHaveBeenCalledOnce();
+    expect(host.textContent).not.toContain(WARNING);
+    host.querySelectorAll<HTMLInputElement>('input[name="ag-provider"]')[1].click();
+    // The path the user set belongs to the program of the other provider.
+    expect(controller.consent.update).toHaveBeenCalledWith({ provider: 'codex', cliPath: '' });
+  });
+
+  it('says how the commands of Grok are confined', () => {
+    const { host } = settings({ provider: 'grok' }, { grok: info('grok') });
+    expect(host.textContent).toContain(`${WARNING}, so it does not start while any exist. Shell commands you approve can write only inside the vault folder, Grok's own folder and the temporary folders.`);
+    expect(host.textContent).not.toContain('outside a sandbox');
+  });
+
+  it('warns about exclusions and hides what only Claude Code has', () => {
+    const { host } = settings({ provider: 'codex', allowShell: true }, { codex: info('codex') });
+    expect(host.textContent).toContain(WARNING);
+    expect(host.textContent).toContain('Shell commands you approve run outside a sandbox.');
+    expect(host.textContent).toContain('turn on Allow shell commands to let it read beyond the vault tools.');
+    expect(q(host, '[aria-label="Allow shell commands"]')).not.toBeNull();
+    expect(q(host, '[aria-label="Sandbox shell commands"]')).toBeNull();
+    expect(q(host, '[aria-label="Path to codex"]')).not.toBeNull();
+    expect(q<HTMLInputElement>(host, '[aria-label="Model"]').placeholder).toBe('Default');
+  });
+
+  it.each([
+    ['codex', 'Codex was not found', 'Install the Codex CLI and run codex login.'],
+    ['grok', 'Grok was not found', 'Install the Grok CLI and run grok login.'],
+  ] as const)('names %s in the setup steps', (provider, title, install) => {
+    const controller = fakeController(null, info(provider, { found: false, error: 'Not on the PATH' }));
+    Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, provider }) });
+    const host = mount(fakeApp(), controller);
+    expect(host.textContent).toContain(title);
+    expect(host.textContent).toContain(install);
+    expect(host.textContent).not.toContain('Claude Code');
+  });
+});
+
+describe('tool rows', () => {
+  it('describes patches and deletions', () => {
+    const patch = (...changes: object[]) => describeTool('Patch', { changes }).summary;
+    expect(patch({ path: '/v/sub/A.md', kind: 'update', diff: '' })).toBe('Edit A.md');
+    expect(patch({ path: '/v/A.md', kind: 'delete' })).toBe('Delete A.md');
+    expect(patch({ path: '/v/A.md', kind: 'delete' }, { path: '/v/B.md', kind: 'add', content: '' })).toBe('Change 2 files, delete 1');
+    expect(describeTool('Delete', { file_path: '/v/A.md' }).summary).toBe('Delete A.md');
+  });
+});
+
 describe('sandbox setting', () => {
   const settings = (consent: Partial<AgentConsent>, sandbox: boolean) => {
-    const controller = fakeController(null, { found: true, git: true, sandbox });
+    const controller = fakeController(null, { ...INFO, found: true, git: true, sandbox });
     Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, allowShell: true, ...consent }) });
     const host = document.body.appendChild(document.createElement('div'));
     dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller }), host);
@@ -326,32 +423,115 @@ describe('excluded list', () => {
   });
 });
 
+describe('removing an exclusion', () => {
+  it('moves the focus to the next entry and then to Add', () => {
+    const [exclude, setExclude] = createSignal(['A', 'B']);
+    const app = fakeApp();
+    Object.assign(app.vault, { fs: { stat: async () => ({}) } });
+    const controller = fakeController(null);
+    const consent = () => ({ ...DEFAULT_CONSENT, exclude: exclude() });
+    Object.assign(controller.consent, { consent, update: (fn: (c: AgentConsent) => Partial<AgentConsent>) => setExclude(fn(consent()).exclude!) });
+    const host = document.body.appendChild(document.createElement('div'));
+    dispose = render(() => createComponent(AgentSettings, { app, controller }), host);
+    q<HTMLButtonElement>(host, '[aria-label="Remove A"]').click();
+    expect(document.activeElement).toBe(q(host, '[aria-label="Remove B"]'));
+    q<HTMLButtonElement>(host, '[aria-label="Remove B"]').click();
+    expect(document.activeElement).toBe(button(host, 'Add'));
+  });
+});
+
 describe('approval detail', () => {
   it('shows all of a long detail and the label for remembering', () => {
     const detail = `Loads from the web when the note is shown:\n${'https://example.invalid/x\n'.repeat(200)}end`;
     const item = approvalItem(true) as Extract<TranscriptItem, { kind: 'tool' }>;
-    const host = mount(fakeApp(), fakeController(fakeSession([{ ...item, approval: { ...item.approval!, detail, rememberLabel: 'Allow this site' } }]).session));
+    const host = mount(fakeApp(), fakeController(fakeSession([{ ...item, approval: { ...item.approval!, detail, rememberLabel: 'Always allow this site' } }]).session));
     expect(q(host, '.ag-approval .ag-pre').textContent).toBe(detail);
-    expect(button(host, 'Allow this site')).toBeDefined();
+    expect(button(host, 'Show all')).toBeUndefined();
+    expect(button(host, 'Always allow this site')).toBeDefined();
   });
 });
 
-describe('a changed file the index does not list', () => {
-  it('opens in the review, and a deleted one says so', async () => {
-    const item: TranscriptItem = { ...changesItem, files: [{ path: '.gitignore', status: 'modified', binary: false, added: 1, removed: 0 }] } as TranscriptItem;
+describe('approval diff', () => {
+  const files: ApprovalFile[] = [
+    { verb: 'Edit', label: 'Projects/A.md', lines: [{ kind: 'del', text: 'old' }, { kind: 'add', text: 'new' }] },
+    { verb: 'Delete', label: 'B.md', lines: [], more: 1200 },
+  ];
+  const show = () => {
+    const item = approvalItem(false) as Extract<TranscriptItem, { kind: 'tool' }>;
+    return mount(fakeApp(), fakeController(fakeSession([{ ...item, approval: { ...item.approval!, detail: 'plain', warning: 'Adds web addresses', files } }]).session));
+  };
+
+  it('draws files with verbs and signs in place of the text', () => {
+    const host = show();
+    expect(q(host, '.ag-approval').textContent).not.toContain('plain');
+    expect(q(host, '.ag-warning').textContent).toBe('Adds web addresses');
+    expect([...host.querySelectorAll('.ag-file-head')].map((e) => e.textContent)).toEqual(['Edit Projects/A.md', 'Delete B.md']);
+    expect([...host.querySelectorAll('.ag-line')].map((e) => e.textContent)).toEqual(['-old', '+new', '1,200 more characters are not shown']);
+  });
+
+  it('offers the rest of a box that is cut', () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    try {
+      const host = show();
+      expect(q(host, '.is-cut')).not.toBeNull();
+      button(host, 'Show all').click();
+      expect(q(host, '.is-cut')).toBeNull();
+      expect(button(host, 'Show less')).toBeDefined();
+    } finally {
+      height.mockRestore();
+    }
+  });
+});
+
+describe('expanded tool rows', () => {
+  it('shows known input as text, changes as a diff and anything else as JSON', () => {
+    expect(inputText('Read', { file_path: '/v/sub/A.md', limit: 5 }, '/v')).toBe('sub/A.md\nlimit: 5');
+    expect(inputText('Bash', { command: 'ls' }, '/v')).toBe('ls');
+    expect(inputText('mcp__tessera__list_tags', {}, '/v')).toBe('');
+    expect(inputText('Read', { file_path: '/etc/x' }, '/v')).toBe('/etc/x');
+    expect(inputText('Skill', { a: 1 }, '/v')).toBe('{\n  "a": 1\n}');
+    expect(inputFiles('Patch', { changes: [{ path: '/v/A.md', kind: 'delete' }] }, '/v')).toEqual([{ verb: 'Delete', label: 'A.md', lines: [] }]);
+    expect(inputFiles('Read', { file_path: '/v/A.md' }, '/v')).toBeUndefined();
+  });
+
+  it('puts an error first', () => {
+    const host = mount(fakeApp(), fakeController(fakeSession([{ kind: 'tool', id: 't', name: 'Read', input: { file_path: 'A.md' }, status: 'error', result: 'No such file' }]).session));
+    q<HTMLButtonElement>(host, '.ag-tool-head').click();
+    expect([...host.querySelectorAll('.ag-tool-box')].map((e) => e.textContent)).toEqual(['ResultNo such file', 'InputA.md']);
+    expect(q(host, '.is-error').textContent).toContain('No such file');
+  });
+});
+
+describe('a provider that cannot protect exclusions', () => {
+  it('says why in place of the examples and sends nothing', () => {
+    const controller = fakeController(null);
+    Object.assign(controller, { refusal: () => 'Codex cannot be kept out.' });
     const app = fakeApp();
-    const stat = vi.fn(async (): Promise<object | null> => ({ type: 'file' }));
-    Object.assign(app.vault, { exists: () => false, fs: { stat } });
-    const controller = fakeController(fakeSession([item]).session);
     const host = mount(app, controller);
-    q<HTMLButtonElement>(host, '.ag-change-name').click();
-    await tick();
-    expect(controller.review).toHaveBeenCalledWith(expect.anything(), '.gitignore');
-    expect(app.ui.notice).not.toHaveBeenCalled();
-    stat.mockResolvedValue(null);
-    q<HTMLButtonElement>(host, '.ag-change-name').click();
-    await tick();
-    expect(app.ui.notice).toHaveBeenCalledWith('.gitignore no longer exists.');
+    expect(host.textContent).toContain('Codex cannot be kept out.');
+    expect(host.textContent).not.toContain('Summarize the note I have open');
+    expect(q<HTMLTextAreaElement>(host, 'textarea').disabled).toBe(true);
+    button(host, 'Open settings').click();
+    expect(app.ui.openSettings).toHaveBeenCalledWith('agent');
+  });
+
+  it('keeps an open conversation in view', () => {
+    const controller = fakeController(fakeSession([{ kind: 'user', id: 'u', text: 'Hello', at: 0, checkpoint: null }]).session);
+    Object.assign(controller, { refusal: () => 'Codex cannot be kept out.' });
+    const host = mount(fakeApp(), controller);
+    expect(q(host, '.ag-user').textContent).toBe('Hello');
+    expect(q(host, '.ag-refusal').textContent).toContain('Codex cannot be kept out.');
+  });
+});
+
+describe('a changed file', () => {
+  it('opens in the review', () => {
+    const controller = fakeController(fakeSession([changesItem]).session);
+    const host = mount(fakeApp(), controller);
+    const row = q<HTMLButtonElement>(host, '.ag-change-open');
+    expect(row.getAttribute('aria-label')).toBe('Review A.md, modified, 2 added, 1 removed');
+    row.click();
+    expect(controller.review).toHaveBeenCalledWith(expect.anything(), 'A.md');
   });
 });
 
@@ -359,5 +539,23 @@ describe('preferences from the vault', () => {
   it('drops values that do not validate', () => {
     expect(parsePrefs({ model: '--dangerous x', effort: 'max', saveTranscripts: 'no', transcriptFolder: '../out' })).toEqual(DEFAULT_PREFS);
     expect(parsePrefs({ model: 'claude-fable-5-2', effort: 'low', saveTranscripts: false, transcriptFolder: 'Chats/' })).toEqual({ model: 'claude-fable-5-2', effort: 'low', saveTranscripts: false, transcriptFolder: 'Chats' });
+  });
+
+  it('accepts the model names the main process accepts, and tells about the rest', () => {
+    const start = { vaultId: 'v', exclude: [], allowShell: false, allowWeb: false, readOnly: false, sandboxShell: true, systemPrompt: '' };
+    for (const model of ['sonnet', 'claude-fable-5-2[1m]', '_x', '.x', 'x'.repeat(80), 'x'.repeat(81), 'a b', '-x', 'a/b', 3]) {
+      const kept = parsePrefs({ model }).model;
+      expect(() => validateStartOptions({ ...start, model: kept })).not.toThrow();
+      let valid = true;
+      try {
+        validateStartOptions({ ...start, model });
+      } catch {
+        valid = false;
+      }
+      expect(kept, String(model)).toBe(valid ? model : '');
+      expect(prefNotices({ model })).toEqual(valid ? [] : ["The model name in settings is not valid, so the provider's default is used."]);
+    }
+    expect(prefNotices({ effort: 'max' })).toEqual(["The effort in settings is not valid, so the provider's default is used."]);
+    for (const none of [undefined, null, {}, DEFAULT_PREFS, { model: null, effort: 'high' }]) expect(prefNotices(none)).toEqual([]);
   });
 });

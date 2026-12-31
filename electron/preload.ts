@@ -176,7 +176,7 @@ const api: TesseraNative = {
     onExit: (cb) => subscribe('tessera:terminal-exit', cb),
   },
   agent: {
-    probe: (cliPath) => invoke('agent:probe', cliPath),
+    probe: (cliPath, provider) => invoke('agent:probe', cliPath, provider),
     start: (id, opts) => invoke('agent:start', id, opts),
     write: (id, line) => ipcRenderer.send('agent:write', id, line),
     stop: (id) => ipcRenderer.send('agent:stop', id),

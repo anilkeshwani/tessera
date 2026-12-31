@@ -6,6 +6,7 @@ import { splitLines } from '@/core/sync/diff3';
 import type { Leaf } from '@/ui/api';
 import { Button } from '@/ui/primitives/controls';
 import type { ReviewDeps, ReviewState } from './index';
+import { revertQuestion } from './revertQuestion';
 import { buildHunks, hunkMatches, isText, revertHunk, type Hunk, type HunkLine } from './model';
 
 const MAX_CHANGED_LINES = 2000;
@@ -167,7 +168,6 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
     if (!d) return null;
     const { before, after } = d;
     const absentBefore = before === null;
-    const label = absentBefore ? 'Delete file' : after === null ? 'Restore file' : 'Revert file';
     const oldText = before && 'text' in before ? before.text : '';
     const binary = (!!before && 'binary' in before) || !isText(oldText) || (after !== null && !isText(after));
     const same = !binary && (absentBefore ? after === null : after === oldText);
@@ -181,7 +181,6 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
       }
     }
     return {
-      label,
       binary,
       same,
       added,
@@ -250,10 +249,9 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
 
   const revertFile = async () => {
     const s = state();
-    const label = view()?.label;
-    if (!s || !label) return;
-    const ok = await app.ui.confirm({ title: `Put ${s.path} back to how it was before this turn?`, confirmLabel: label, danger: true });
-    if (!ok) return;
+    const shown = data();
+    if (!s || !shown) return;
+    if (!(await app.ui.confirm(revertQuestion([s.path], shown.before === null ? [s.path] : [])))) return;
     void act(async () => {
       // A turn can start or the file become a link while the question is open.
       if (busy()) return;
@@ -320,7 +318,7 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
                     </Show>
                     <span class="ag-review-actions">
                       <Show when={!v().same && v().plain}>
-                        <Button variant="danger" disabled={acting() || busy()} title={busy() ? BUSY : undefined} onClick={() => void revertFile()}>{v().label}</Button>
+                        <Button disabled={acting() || busy()} title={busy() ? BUSY : undefined} onClick={() => void revertFile()}>Revert file</Button>
                       </Show>
                       <Show when={!v().outside}>
                         <Button disabled={!v().exists} onClick={open}>Open note</Button>
@@ -336,13 +334,13 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
               {(v) => (
                 <div class="ag-review-body">
                   <Show when={!v().plain}>
-                    <p class="ag-review-note">This file is a link now. Restore it from the changes list.</p>
+                    <p class="ag-review-note">This file is a link now. Revert it from the changes list.</p>
                   </Show>
                   <Show when={v().same}>
                     <p class="ag-review-note">No changes since this checkpoint.</p>
                   </Show>
                   <Show when={v().binary}>
-                    <p class="ag-review-note">This file is not text. It can only be restored as a whole.</p>
+                    <p class="ag-review-note">This file is not text. It can only be reverted as a whole.</p>
                   </Show>
                   <For each={v().shown}>
                     {(item, i) => {

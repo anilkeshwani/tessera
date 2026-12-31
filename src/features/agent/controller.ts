@@ -1,7 +1,7 @@
 import { createMemo, createRoot, createSignal, createEffect, on, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import { joinPath } from '@/core/path';
-import type { NativeAgent } from '@/platform/agentNative';
+import { exclusionRefusal, isAgentEffort, isAgentModel, type NativeAgent } from '@/platform/agentNative';
 import { localDeviceStore, vaultIdentity } from '../customize/plugins/deviceStore';
 import { createConsentStore, createExclusion } from './consent';
 import { createHistoryStore, type HistoryEntry } from './history/store';
@@ -11,7 +11,8 @@ import { createAgentSession } from './session';
 import { openReview } from './review';
 import { createCheckpoints, createElectronTransport, createPaths } from './transport';
 import { createVaultTools } from './tools';
-import { DEFAULT_PREFS, type AgentCheckpoints, type AgentCliInfo, type AgentPrefs, type AgentSession, type ConsentStore, type SessionSnapshot, type TranscriptItem } from './types';
+import { PROVIDER_IDS } from './providers';
+import { DEFAULT_PREFS, type AgentCheckpoints, type AgentCliInfo, type AgentPrefs, type AgentProvider, type AgentSession, type ConsentStore, type SessionSnapshot, type TranscriptItem } from './types';
 
 export type ChangesItem = Extract<TranscriptItem, { kind: 'changes' }>;
 
@@ -21,9 +22,16 @@ export interface AgentController {
   setPrefs(patch: Partial<AgentPrefs>): void;
   /** False for a vault without a folder on this computer. */
   readonly available: boolean;
-  /** Undefined until the first probe answers. */
+  /** The selected provider's CLI. Undefined until its probe answers. */
   readonly cli: Accessor<AgentCliInfo | undefined>;
+  /** Looks for the selected provider's CLI again. */
   recheck(): void;
+  /** Any provider's CLI, as last looked for. */
+  providerInfo(provider: AgentProvider): AgentCliInfo | undefined;
+  /** Looks for the CLI of every provider once. */
+  probeAll(): void;
+  /** Why the selected provider does not start in this vault, or null. */
+  refusal(): string | null;
   readonly session: Accessor<AgentSession | null>;
   /** Sends to the shown conversation, starting one when there is none. */
   send(text: string): Promise<void>;
@@ -51,7 +59,6 @@ export interface AgentController {
   dispose(): void;
 }
 
-const EFFORTS: readonly string[] = ['', 'low', 'medium', 'high'];
 const FOCUS_WAIT_MS = 3000;
 const SAVE_DELAY_MS = 500;
 /** Longest wait for the changed files of the last turn before a conversation is saved without them. */
@@ -64,11 +71,21 @@ export function parsePrefs(value: unknown): AgentPrefs {
   const folder = typeof transcriptFolder === 'string' ? transcriptFolder.trim().replace(/\/+$/, '') : '';
   const safeFolder = !!folder && folder.length <= 500 && !folder.startsWith('/') && !folder.includes('\\') && !folder.split('/').some((p) => p === '..' || p === '.' || p.startsWith('.'));
   return {
-    model: typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,99}$/.test(model) ? model : DEFAULT_PREFS.model,
-    effort: typeof effort === 'string' && EFFORTS.includes(effort) ? (effort as AgentPrefs['effort']) : DEFAULT_PREFS.effort,
+    model: isAgentModel(model) ? model : DEFAULT_PREFS.model,
+    effort: isAgentEffort(effort) ? effort : DEFAULT_PREFS.effort,
     saveTranscripts: typeof saveTranscripts === 'boolean' ? saveTranscripts : DEFAULT_PREFS.saveTranscripts,
     transcriptFolder: safeFolder ? folder : DEFAULT_PREFS.transcriptFolder,
   };
+}
+
+/** What to tell the user about stored values that `parsePrefs` replaces, since the agent runs without them. */
+export function prefNotices(value: unknown): string[] {
+  const { model, effort } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const ignored = (v: unknown, valid: boolean) => v !== undefined && v !== null && v !== '' && !valid;
+  return [
+    ...(ignored(model, isAgentModel(model)) ? ["The model name in settings is not valid, so the provider's default is used."] : []),
+    ...(ignored(effort, isAgentEffort(effort)) ? ["The effort in settings is not valid, so the provider's default is used."] : []),
+  ];
 }
 
 export function createAgentController(app: App, native: NativeAgent): AgentController {
@@ -78,18 +95,31 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
     const consent = createConsentStore(localDeviceStore(), vaultIdentity(app));
     const prefs = createMemo(() => parsePrefs(app.settings.data<unknown>('agent', DEFAULT_PREFS)));
 
-    const [cli, setCli] = createSignal<AgentCliInfo | undefined>();
-    let probes = 0;
-    const recheck = () => {
-      const mine = ++probes;
-      setCli(undefined);
-      void native.probe(consent.consent().cliPath || undefined).then(
-        (info) => mine === probes && setCli(info),
-        (err) => mine === probes && setCli({ found: false, git: false, sandbox: false, error: (err as Error).message }),
+    const [clis, setClis] = createSignal<Partial<Record<AgentProvider, AgentCliInfo>>>({});
+    /** The latest probe of each provider, so that an older answer does not replace a newer one. */
+    const probes = new Map<AgentProvider, object>();
+    const setInfo = (provider: AgentProvider, info: AgentCliInfo | undefined) => setClis((all) => ({ ...all, [provider]: info }));
+    const probe = (provider: AgentProvider) => {
+      const mine = {};
+      probes.set(provider, mine);
+      const { cliPath, provider: selected } = consent.consent();
+      const answer = (info: AgentCliInfo) => {
+        if (probes.get(provider) === mine) setInfo(provider, info);
+      };
+      // The path the user set is that of the selected provider's program.
+      void native.probe((provider === selected && cliPath) || undefined, provider).then(answer, (err) =>
+        answer({ provider, protectsExclusions: provider === 'claude', found: false, git: false, sandbox: false, error: (err as Error).message }),
       );
     };
+    const protects = (p: AgentProvider) => clis()[p]?.protectsExclusions ?? p === 'claude';
+    const provider = createMemo(() => consent.consent().provider);
+    const cli = () => clis()[provider()];
+    const recheck = () => {
+      setInfo(provider(), undefined);
+      probe(provider());
+    };
     const cliPath = createMemo(() => consent.consent().cliPath);
-    createEffect(on(cliPath, recheck));
+    createEffect(on([provider, cliPath], recheck));
 
     const [session, setSession] = createSignal<AgentSession | null>(null);
     const [revision, setRevision] = createSignal(0);
@@ -247,11 +277,13 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         checkpoints: createCheckpoints(native, vaultId),
         consent,
         exclusion,
+        protectsExclusions: protects,
         tools: createVaultTools(),
         vaultRoot,
         vaultId,
         model: prefs().model,
         effort: prefs().effort,
+        startNotices: prefNotices(app.settings.data<unknown>('agent', DEFAULT_PREFS)),
         restore,
         onChange: (s) => controller.sessionChanged(s),
       });
@@ -283,6 +315,9 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       available: !!vaultId && !!vaultRoot,
       cli,
       recheck,
+      providerInfo: (p) => clis()[p],
+      probeAll: () => PROVIDER_IDS.forEach(probe),
+      refusal: () => (exclusion.active() && !protects(provider()) ? exclusionRefusal(provider()) : null),
       session,
       async send(text) {
         let current = session();
@@ -377,7 +412,7 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         };
       },
       dispose() {
-        probes++;
+        probes.clear();
         window.removeEventListener('tessera:flush', onFlushRequest);
         offMetadata?.();
         consent.dispose();

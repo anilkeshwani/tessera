@@ -49,6 +49,13 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
   let scroller!: HTMLDivElement;
   let content!: HTMLDivElement;
   const [stuck, setStuck] = createSignal(true);
+  const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_SLACK_PX;
+  /** Text the user unfolds is read from its start, so the view stays where it is. */
+  const holdOnToggle = (e: MouseEvent) => {
+    if (!(e.target as Element).closest('[aria-expanded]')) return;
+    setStuck(false);
+    queueMicrotask(() => setStuck(atBottom()));
+  };
   const toBottom = () => {
     scroller.scrollTop = scroller.scrollHeight;
   };
@@ -61,10 +68,14 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
     // Rendering finishes after the item arrives, so follow the DOM and not the item list.
     const observer = new MutationObserver(() => stuck() && toBottom());
     observer.observe(content, { childList: true, subtree: true, characterData: true });
+    // A narrower pane wraps the text to more lines without any change to the DOM.
+    const resized = new ResizeObserver(() => stuck() && toBottom());
+    resized.observe(content);
     const offHover = installHoverPreview(props.app, content, () => '');
     toBottom();
     onCleanup(() => {
       observer.disconnect();
+      resized.disconnect();
       offHover();
     });
   });
@@ -79,18 +90,25 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
       case 'assistant':
         return <AssistantText app={props.app} session={props.session} item={item} />;
       case 'tool':
-        return <ToolRow item={item} onAnswer={(a) => props.session.answerApproval(item.id, a)} onFocusLost={() => props.controller.focusComposer()} />;
+        return <ToolRow app={props.app} item={item} onAnswer={(a) => props.session.answerApproval(item.id, a)} onFocusLost={() => props.controller.focusComposer()} />;
       case 'changes':
         return <ChangesCard app={props.app} controller={props.controller} session={props.session} item={item} />;
       case 'notice':
-        return <div class="ag-notice" classList={{ 'is-error': item.level === 'error' }} role={item.level === 'error' ? 'alert' : undefined}>{item.text}</div>;
+        return (
+          <div class="ag-notice" classList={{ 'is-error': item.level === 'error' }} role={item.level === 'error' ? 'alert' : undefined}>
+            {item.text}
+            <Show when={item.settings}>
+              <Button onClick={() => props.app.ui.openSettings('agent')}>Open settings</Button>
+            </Show>
+          </div>
+        );
     }
   };
 
   return (
     <div class="ag-transcript-wrap">
-      <div ref={scroller} class="ag-transcript" onScroll={() => setStuck(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_SLACK_PX)}>
-        <div ref={content} class="ag-items" onClick={(e) => followLink(props.app, e)} onAuxClick={(e) => followLink(props.app, e)}>
+      <div ref={scroller} class="ag-transcript" classList={{ 'is-following': stuck() }} onScroll={() => setStuck(atBottom())}>
+        <div ref={content} class="ag-items" onClick={(e) => { holdOnToggle(e); followLink(props.app, e); }} onAuxClick={(e) => followLink(props.app, e)}>
           <For each={props.session.items}>{row}</For>
         </div>
       </div>

@@ -68,6 +68,8 @@ describe('transcript note', () => {
           tool('2', 'mcp__tessera__search_notes', { query: 'harbor' }),
           tool('3', 'Bash', { command: 'cat hunter2' }),
           tool('4', 'mcp__tessera__rename_note', { from: 'A.md', to: 'B.md' }),
+          tool('6', 'Delete', { file_path: 'Old.md' }),
+          tool('7', 'Patch', { changes: [{ path: 'Plan.md', kind: 'delete' }, { path: 'Private/Secret.md', kind: 'add', content: 'BODY' }] }),
           tool('5', 'Write', { file_path: 'Private/Secret.md', content: 'BODY' }, 'denied'),
           { kind: 'changes', id: 'c', from: 'x', to: 'y', files: ['Projects/Beta.md', 'Private/Secret.md'].map((path) => ({ path, status: 'modified' as const, binary: false, added: 1, removed: 0 })) },
           { kind: 'notice', id: 'n1', text: 'It\nbroke', level: 'error' },
@@ -82,11 +84,13 @@ describe('transcript note', () => {
     const fm = parseFrontmatter(text)!;
     expect(fm['agent-conversation']).toBe('conv-1');
     expect(fm.model).toBe('claude-test');
+    expect(fm).not.toHaveProperty('provider');
+    expect(parseFrontmatter(renderTranscriptNote(snapshot({ provider: 'codex-api' }), app, excluded))!.provider).toBe('codex-api');
     expect(fm['notes-read']).toEqual(['[[Plan]]', '[[pic.png]]']);
     expect(fm['notes-changed']).toEqual(['[[Beta]]']);
     expect(text).toContain('# Harbor plan\n\n## You\n\n\\# not a heading\n#tag stays\n```sh\n# comment\n```\n\n## Agent\n\n');
     expect(text).toContain('[x](https://evil.example/?q=1) &lt;img');
-    expect(text).toContain('- Read Plan.md\n- Search: harbor\n- Ran a command\n- Renamed A.md to B.md\n- Wrote an excluded file (denied)\n\nChanged: [[Beta]]\n\n*It broke*\n');
+    expect(text).toContain('- Read Plan.md\n- Search: harbor\n- Ran a command\n- Renamed A.md to B.md\n- Deleted Old.md\n- Edited Plan.md, an excluded file\n- Wrote an excluded file (denied)\n\nChanged: [[Beta]]\n\n*It broke*\n');
     expect(text).not.toMatch(/SECRET|hunter2|BODY|Secret|compacted/);
   });
 

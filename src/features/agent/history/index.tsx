@@ -21,7 +21,12 @@ export async function showHistory(app: App, controller: AgentController): Promis
     placeholder: 'Search conversations',
     emptyText: 'No saved conversations',
     items: (query) => entries.filter((e) => e.title.toLowerCase().includes(query.trim().toLowerCase())),
-    render: (e) => `${e.title} · ${relativeDate(e.updatedAt)}`,
+    render: (e) => (
+      <span class="ag-recent-row">
+        <span class="ag-recent-name">{e.title}</span>
+        <span class="ag-recent-date">{relativeDate(e.updatedAt)}</span>
+      </span>
+    ),
     onChoose: (e, ev) => {
       if (ev.mod && e.notePath) return void controller.openConversationNote(e.id);
       app.workspace.revealPane('agent');

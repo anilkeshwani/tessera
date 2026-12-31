@@ -30,7 +30,13 @@ describe('agent consent store', () => {
   it('validates each stored field on its own', () => {
     const device = memoryDeviceStore();
     device.set(KEY, JSON.stringify({ mode: 'yolo', exclude: ['A/', 'a', './B//c', 'x/../D', 3, '', '..'], allowShell: 'yes', allowWeb: false, sandboxShell: 0, cliPath: 'claude' }));
-    expect(createConsentStore(device, 'v').consent()).toEqual({ mode: 'ask', exclude: ['A', 'a', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPath: '' });
+    expect(createConsentStore(device, 'v').consent()).toEqual({ provider: 'claude', mode: 'ask', exclude: ['A', 'a', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPath: '' });
+    for (const provider of ['codex', 'codex-api', 'grok', 'claude'] as const) {
+      createConsentStore(device, 'v').update({ provider });
+      expect(createConsentStore(device, 'v').consent().provider).toBe(provider);
+    }
+    device.set(KEY, JSON.stringify({ provider: 'constructor' }));
+    expect(createConsentStore(device, 'v').consent().provider).toBe('claude');
     for (const bad of ['{', 'null', '[]', '"x"', '7']) {
       device.set(KEY, bad);
       expect(createConsentStore(device, 'v').consent()).toEqual(DEFAULT_CONSENT);

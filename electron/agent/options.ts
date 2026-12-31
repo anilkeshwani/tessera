@@ -1,8 +1,9 @@
 import path from 'node:path';
-import type { AgentStartOptions } from '../../src/platform/agentNative';
+import { type AgentProvider, type AgentStartOptions, isAgentEffort, isAgentModel, isAgentProvider } from '../../src/platform/agentNative';
 
-const MODEL = /^[A-Za-z0-9._[\]][A-Za-z0-9._[\]-]{0,79}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Other providers name sessions their own way. No leading dash, so an id can never read as a flag. */
+const SESSION = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const CHECKPOINT = /^[0-9a-f]{40,64}$/;
 
 /** A normalized vault-relative path: no absolute form and no empty, `.` or `..` segments. */
@@ -21,6 +22,13 @@ export function validateExclude(v: unknown): string[] {
 export function validateCliPath(v: unknown): string | undefined {
   if (v === undefined || v === '') return undefined;
   if (typeof v !== 'string' || v.includes('\0') || !path.isAbsolute(v)) throw new TypeError('cliPath must be an absolute path');
+  return v;
+}
+
+/** Absent means Claude Code. */
+export function validateProvider(v: unknown): AgentProvider {
+  if (v === undefined) return 'claude';
+  if (!isAgentProvider(v)) throw new TypeError('unknown agent provider');
   return v;
 }
 
@@ -45,16 +53,17 @@ export function validateStartOptions(raw: unknown): AgentStartOptions {
     return o[k] as boolean;
   };
   if (typeof o.vaultId !== 'string') throw new TypeError('vaultId must be a string');
-  // A leading dash is refused so a model name can never read as another flag.
-  if (o.model !== undefined && o.model !== '' && (typeof o.model !== 'string' || !MODEL.test(o.model))) throw new TypeError('invalid model');
-  if (o.effort !== undefined && o.effort !== 'low' && o.effort !== 'medium' && o.effort !== 'high') throw new TypeError('effort must be low, medium or high');
-  if (o.resume !== undefined && (typeof o.resume !== 'string' || !UUID.test(o.resume))) throw new TypeError('resume must be a session id');
+  const provider = validateProvider(o.provider);
+  if (o.model !== undefined && o.model !== '' && !isAgentModel(o.model)) throw new TypeError('invalid model');
+  if (o.effort !== undefined && !isAgentEffort(o.effort)) throw new TypeError('effort must be low, medium or high');
+  if (o.resume !== undefined && (typeof o.resume !== 'string' || !(provider === 'claude' ? UUID : SESSION).test(o.resume))) throw new TypeError('resume must be a session id');
   if (typeof o.systemPrompt !== 'string' || o.systemPrompt.length > 32_000 || o.systemPrompt.includes('\0')) throw new TypeError('systemPrompt must be a string of at most 32,000 characters');
   const exclude = validateExclude(o.exclude);
   const cliPath = validateCliPath(o.cliPath);
   return {
     vaultId: o.vaultId,
-    ...(o.model ? { model: o.model as string } : {}),
+    ...(o.provider === undefined ? {} : { provider }),
+    ...(o.model ? { model: o.model } : {}),
     ...(o.effort ? { effort: o.effort } : {}),
     ...(o.resume ? { resume: o.resume as string } : {}),
     exclude,

@@ -12,7 +12,7 @@ export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   attachments: 'Find unused and missing attachments.',
   search: 'Search the vault with operators, regular expressions and property filters.',
   git: 'Stage, commit, push and review changes with the system git.',
-  agent: "Chat with Claude Code inside the vault. It uses the app's search and links, asks before changing notes and lets you review and restore every change.",
+  agent: "Chat with Claude Code, Codex, Codex (API key) or Grok inside the vault. It uses the app's search and links, asks before changing notes and lets you review and restore every change.",
   bookmarks: 'Bookmark notes, folders, searches, headings and blocks, and organize them in groups.',
   backlinks: 'See which notes link to the current note, and link plain-text mentions.',
   'outgoing-links': 'Lists the links in the current note, unresolved links and mentions of other notes.',

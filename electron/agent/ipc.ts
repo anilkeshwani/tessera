@@ -1,15 +1,16 @@
 import { app, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
-import type { AgentProcessEvent } from '../../src/platform/agentNative';
+import { AGENT_PROVIDER_NAMES, type AgentProcessEvent, type AgentProvider, exclusionRefusal } from '../../src/platform/agentNative';
 import { findGit } from '../git/runner';
 import { Checkpoints } from './checkpoints';
-import { buildCliArgs, isFile, probeCli, resolveCli, sandboxAvailable, spillSettings } from './cli';
+import { probeCli, resolveCli } from './cli';
 import { agentEnv, userEnv } from './env';
 import { realPaths, symlinks } from './links';
-import { validateCheckpointId, validateExclude, validatePathList, validateRelPath, validateStartOptions } from './options';
+import { validateCheckpointId, validateExclude, validatePathList, validateProvider, validateRelPath, validateStartOptions } from './options';
 import { AgentProcesses } from './processes';
+import { providers } from './providers';
+import { checkpointDir } from './providers/claude';
 
 type Handle = <A extends unknown[], R>(channel: string, fn: (e: IpcMainInvokeEvent, ...args: A) => R | Promise<R>) => void;
 
@@ -27,18 +28,25 @@ export interface AgentIpcDeps {
 
 const REMOTE = 'The agent is not available for remote vaults yet.';
 
+/** Variables that stand a fake CLI in for a provider's own in tests. */
+const TEST_CLI: Record<AgentProvider, string> = {
+  claude: 'TESSERA_AGENT_CLI',
+  codex: 'TESSERA_AGENT_CLI_CODEX',
+  'codex-api': 'TESSERA_AGENT_CLI_CODEX',
+  grok: 'TESSERA_AGENT_CLI_GROK',
+};
+
 const gitBin = async () => (await findGit())?.bin ?? null;
 
 export function registerAgentIpc(d: AgentIpcDeps): void {
   const processes = new AgentProcesses();
   const hooked = new Set<number>();
   const data = () => app.getPath('userData');
-  const checkpointDir = () => path.join(data(), 'agent-checkpoints');
   let checkpoints: Checkpoints | null = null;
-  const store = () => (checkpoints ??= new Checkpoints(checkpointDir(), gitBin));
-  // A test stands a fake CLI in for the real one. A packaged app never honors the variable.
-  const testCli = () => (app.isPackaged ? undefined : process.env.TESSERA_AGENT_CLI || undefined);
-  const environment = async () => (testCli() ? agentEnv(process.env) : userEnv());
+  const store = () => (checkpoints ??= new Checkpoints(checkpointDir(data()), gitBin));
+  // A packaged app never honors these variables.
+  const testCli = (provider: AgentProvider) => (app.isPackaged ? undefined : process.env[TEST_CLI[provider]] || undefined);
+  const environment = async (provider: AgentProvider) => (testCli(provider) ? agentEnv(process.env) : userEnv());
 
   const root = async (vaultId: unknown): Promise<string> => {
     const dir = d.vaultRoot(vaultId);
@@ -48,11 +56,19 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
     return dir;
   };
 
-  d.handle('agent:probe', (_e, cliPath: unknown) => probeCli({ env: environment, git: gitBin, home: os.homedir(), platform: process.platform, vaultRoots: d.vaultRoots, override: testCli() }, cliPath));
+  d.handle('agent:probe', (_e, cliPath: unknown, raw: unknown) => {
+    const provider = validateProvider(raw);
+    const deps = { env: () => environment(provider), git: gitBin, home: os.homedir(), platform: process.platform, vaultRoots: d.vaultRoots, override: testCli(provider) };
+    return probeCli(deps, provider, providers[provider], cliPath);
+  });
 
   d.handle('agent:start', async (e, id: unknown, raw: unknown) => {
     if (!Number.isInteger(id)) throw new TypeError('id must be an integer');
     const opts = validateStartOptions(raw);
+    const provider = opts.provider ?? 'claude';
+    const definition = providers[provider];
+    const name = AGENT_PROVIDER_NAMES[provider];
+    if (!definition.protectsExclusions && opts.exclude.length) throw new Error(exclusionRefusal(provider));
     const sender = e.sender;
     const wcId = sender.id;
     // A reloaded or crashed page has lost its conversation, so its processes must not linger.
@@ -71,16 +87,12 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
     };
     await processes.start(wcId, id as number, send, async () => {
       const vault = await root(opts.vaultId);
-      const env = await environment();
-      const cli = await resolveCli({ cliPath: testCli() ?? opts.cliPath, pathEnv: env.PATH, home: os.homedir(), vaultRoots: d.vaultRoots });
+      const env = await environment(provider);
+      const cli = await resolveCli({ ...definition, name }, { cliPath: testCli(provider) ?? opts.cliPath, pathEnv: env.PATH, home: os.homedir(), vaultRoots: d.vaultRoots });
       if (!cli.found) throw new Error(cli.error);
       const real = await fs.promises.realpath(vault);
-      const { args } = buildCliArgs(opts, vault, {
-        sandbox: sandboxAvailable(process.platform, env.PATH, isFile),
-        aliases: [real],
-        protect: [checkpointDir()],
-      });
-      return { cli: cli.path, args: await spillSettings(args, path.join(data(), 'agent-settings')), cwd: vault, env };
+      const launch = await definition.launch({ opts, vaultRoot: vault, realRoot: real, env, dataDir: data() });
+      return { name, cli: cli.path, args: launch.args, cwd: vault, env: { ...env, ...launch.env }, translator: launch.translator, cleanup: launch.cleanup };
     });
   });
   d.on('agent:write', (e, id, line) => processes.write(e.sender.id, id, line));

@@ -2,6 +2,7 @@ import type { App } from '@/core/app';
 import { parseFrontmatter, splitFrontmatter, stringifyFrontmatter, updateFrontmatter } from '@/core/frontmatter';
 import { basename, isMarkdown, normalizePath } from '@/core/path';
 import { defangAgentText, defangUserText, joinNoteParts, literalAgentText, type NotePart } from '../agentMarkdown';
+import { patchChanges } from '../policy';
 import { MCP_SERVER, type SessionSnapshot, type TranscriptItem } from '../types';
 
 export const CONVERSATION_KEY = 'agent-conversation';
@@ -72,6 +73,8 @@ function toolLine(ctx: Context, item: ToolItem): string {
   else if (short === 'Read' || short === 'read_note') text = `Read ${file(path)}`;
   else if (/^(Edit|MultiEdit|NotebookEdit|update_frontmatter)$/.test(short)) text = `Edited ${file(path)}`;
   else if (short === 'Write' || short === 'create_note') text = `Wrote ${file(path)}`;
+  else if (short === 'Delete') text = `Deleted ${file(path)}`;
+  else if (short === 'Patch') text = `Edited ${(patchChanges(input) ?? []).map((c) => file(c.path)).join(', ') || 'files'}`;
   else if (short === 'rename_note') text = `Renamed ${file(input.from)} to ${file(input.to)}`;
   else if (query) text = `Search: ${query}`;
   else text = `Used ${short.replace(/_/g, ' ')}`;
@@ -135,6 +138,7 @@ function properties(ctx: Context, snapshot: SessionSnapshot, previous: Record<st
     [CONVERSATION_KEY]: snapshot.id,
     created: new Date(snapshot.createdAt).toISOString(),
     updated: new Date(snapshot.updatedAt).toISOString(),
+    provider: snapshot.provider,
     model: snapshot.model || undefined,
     'notes-read': read.length ? read : undefined,
     'notes-changed': written.length ? written : undefined,
