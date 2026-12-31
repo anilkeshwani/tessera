@@ -1,8 +1,9 @@
 import { isMarkdown, normalizePath } from '@/core/path';
-import type { PatchChange } from '@/platform/agentNative';
+import type { AgentProvider, PatchChange } from '@/platform/agentNative';
+import { foldCase, namesPath } from './commandPaths';
 import { editFiles, patchFile, patchTitle } from './approvalFiles';
 import { addedLines, applyDiff, unixLines } from './patchApply';
-import { PROVIDERS } from './providers';
+import { keepsShellOut, PROVIDERS } from './providers';
 import { INSTRUCTION_FILES } from './systemPrompt';
 import { type AgentConsent, MCP_SERVER, type PermissionDecision, type PermissionRequest, type ApprovalFile, type PolicyState, type RealPaths } from './types';
 import { newWebContent, shorten, spacedAddresses, type NewWebContent } from './webContent';
@@ -14,23 +15,16 @@ const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit', 'Delete']);
 const PATCH = 'Patch';
 /** Requests that a translator could not map to a tool. Two of them can have nothing in common, so none is remembered. */
 const UNMAPPED = new Set(['Codex', 'Grok']);
+const SHELL_WARNING = 'This command is not kept out of protected folders and files.';
 /** Bash and the tools around its background commands. */
 const SHELL_TOOLS: readonly string[] = ['Bash', 'BashOutput', 'KillBash', 'KillShell', 'Monitor', 'PowerShell'];
 const WEB_TOOLS: readonly string[] = ['WebSearch', 'WebFetch'];
 const WINDOWS_ROOT = /^(?:[a-z]:[\\/]|\\\\)/i;
 
-/**
- * A spelling under which paths compare equal when a case-insensitive disk treats them as one file.
- * Upper case first maps letters such as "ſ" that have no lower-case form of their own.
- */
+/** A spelling under which paths compare equal when a case-insensitive disk treats them as one file. */
 export function foldPath(path: string): string {
-  return normalizePath(path)
-    .split('/')
-    .map((s) => s.replace(/[. ]+$/, '') || s)
-    .join('/')
-    .toUpperCase()
-    .toLowerCase()
-    .normalize('NFC');
+  const parts = normalizePath(path).split('/');
+  return foldCase(parts.map((s) => s.replace(/[. ]+$/, '') || s).join('/'));
 }
 
 /**
@@ -71,6 +65,14 @@ export const isPlainPath = (vaultPath: string) =>
   !/[\\\u0000-\u001f\u007f-\u009f]/.test(vaultPath) && (vaultPath === '' || !vaultPath.split('/').some((s) => s === '' || s === '.' || s === '..'));
 
 type Places = Pick<PolicyState, 'vaultRoot' | 'isExcluded'>;
+type Rules = Places & Pick<PolicyState, 'provider' | 'sandboxShell'>;
+
+const providerOf = ({ provider }: Pick<PolicyState, 'provider'>): AgentProvider => provider ?? 'claude';
+/**
+ * Only the user's judgment keeps a shell command out of what is protected. No look at what that is, because every
+ * vault can have a trash and encrypted notes.
+ */
+const shellReaches = (state: Rules) => !keepsShellOut(providerOf(state), state.sandboxShell);
 
 /** Where a command runs, or null for the vault folder. */
 function commandFolder({ input, real }: PermissionRequest, state: Places): { label: string; outside: boolean; place: string } | null {
@@ -82,28 +84,28 @@ function commandFolder({ input, real }: PermissionRequest, state: Places): { lab
 }
 
 /** Under which `PolicyState.sessionCommands` holds a command, or null for one that always asks. */
-export function commandKey(req: PermissionRequest, state: Places): string | null {
-  if (leavesSandbox(req.input) || given(req.input.extra)) return null;
+export function commandKey(req: PermissionRequest, state: Rules): string | null {
+  if (leavesSandbox(req.input) || given(req.input.extra) || shellReaches(state)) return null;
   const folder = commandFolder(req, state);
   // No path holds a NUL, so the folder cannot be mistaken for a part of the command.
   return folder?.outside ? null : `${folder?.place ?? ''}\0${text(req.input.command)}`;
 }
 
 /** Settings that decide what an approval lets happen. When one changes, nothing remembered from before may count. */
-const APPROVAL_SETTINGS = ['provider', 'mode', 'exclude', 'allowShell', 'allowWeb', 'sandboxShell'] as const satisfies readonly (keyof AgentConsent)[];
+const APPROVAL_SETTINGS = ['mode', 'exclude', 'allowShell', 'allowWeb', 'sandboxShell'] as const satisfies readonly (keyof AgentConsent)[];
 
 /** Equal for two states of the settings under which an approval means the same. */
-export const approvalScope = (consent: AgentConsent): string => JSON.stringify(APPROVAL_SETTINGS.map((key) => consent[key]));
+export const approvalScope = (consent: AgentConsent, provider: AgentProvider): string => JSON.stringify([provider, ...APPROVAL_SETTINGS.map((key) => consent[key])]);
 
 /** Whether allowing until the conversation ends has an effect: file edits always follow the mode instead. */
-export function canRemember(req: PermissionRequest, state: Places): boolean {
+export function canRemember(req: PermissionRequest, state: Rules): boolean {
   if (req.toolName === 'Bash') return commandKey(req, state) !== null;
   if (req.toolName === 'WebFetch') return fetchHost(req.input) !== null;
   return !FILE_TOOLS.has(req.toolName) && req.toolName !== PATCH && !UNMAPPED.has(req.toolName) && !req.toolName.startsWith(MCP_PREFIX);
 }
 
 /** Button text for "allow and remember" where that covers less than the tool as a whole. */
-export function rememberLabel(req: PermissionRequest, state: Places): string | undefined {
+export function rememberLabel(req: PermissionRequest, state: Rules): string | undefined {
   if (!canRemember(req, state)) return undefined;
   if (req.toolName === 'Bash') return 'Always allow this command';
   return req.toolName === 'WebFetch' ? `Always allow ${fetchHost(req.input)}` : undefined;
@@ -142,16 +144,37 @@ export function fetchHost(input: Record<string, unknown>): string | null {
 
 /**
  * The files a request names, as the keys of `RealPaths.paths`: the path as given for a file tool and
- * vault paths for a vault write tool. For a command, the folder it names to run in. Empty for a tool the
- * policy does not judge by path.
+ * vault paths for a vault write tool. For a command, the folder it names to run in, and for a search the
+ * translator could not map, the folder it starts in. Empty for a tool the policy does not judge by path.
  */
 export function requestPaths({ toolName, input }: PermissionRequest, state: Pick<PolicyState, 'tool' | 'app'>): string[] {
   if (FILE_TOOLS.has(toolName)) return [fileArgument(input)].filter(Boolean);
   if (toolName === 'Bash') return [text(input.cwd)].filter(Boolean);
+  if (UNMAPPED.has(toolName)) return [text(input.folder)].filter(Boolean);
   if (toolName === PATCH) return [...new Set((patchChanges(input) ?? []).flatMap((c) => (c.moveTo ? [c.path, c.moveTo] : [c.path])))];
   if (!toolName.startsWith(MCP_PREFIX)) return [];
   const tool = state.tool(toolName.slice(MCP_PREFIX.length));
   return tool?.kind === 'write' ? (tool.targets?.(input, state.app) ?? []).map(normalizePath) : [];
+}
+
+const PATH_KEYS = ['file_path', 'notebook_path', 'path', 'from', 'to'];
+
+/**
+ * The input of a write to something excluded without its texts, or null for any other call. A provider can quote the
+ * file there, and what is shown is also saved.
+ */
+export function withoutTexts(req: PermissionRequest, state: PolicyState): Record<string, unknown> | null {
+  const { toolName, input, real } = req;
+  if (toolName === 'Read' || toolName === 'Bash' || UNMAPPED.has(toolName)) return null;
+  if (!requestPaths(req, state).map((p) => toTarget(p, state, real)).some((t) => t.excluded || t.holdsExcluded)) return null;
+  if (toolName === PATCH) return { changes: patchChanges(input)!.map(({ path, kind, moveTo }) => ({ path, kind, ...(moveTo === undefined ? {} : { moveTo }) })) };
+  return Object.fromEntries(PATH_KEYS.filter((key) => key in input).map((key) => [key, input[key]]));
+}
+
+/** A path as a request names it, with the folder it starts from. */
+function fullPath(path: string, vaultRoot: string): string {
+  const absolute = path.startsWith('/') || (WINDOWS_ROOT.test(vaultRoot) && WINDOWS_ROOT.test(path));
+  return absolute ? path : `${vaultRoot}/${path}`;
 }
 
 /**
@@ -160,10 +183,8 @@ export function requestPaths({ toolName, input }: PermissionRequest, state: Pick
  */
 export function absolutePath(path: string, vaultRoot: string): string | null {
   if (path.startsWith('~')) return null;
-  const windows = WINDOWS_ROOT.test(vaultRoot);
-  const absolute = path.startsWith('/') || (windows && WINDOWS_ROOT.test(path));
-  const full = absolute ? path : `${vaultRoot}/${path}`;
-  if (windows) return full;
+  const full = fullPath(path, vaultRoot);
+  if (WINDOWS_ROOT.test(vaultRoot)) return full;
   const out: string[] = [];
   for (const seg of full.split('/')) {
     if (!seg || seg === '.') continue;
@@ -193,6 +214,8 @@ interface Target {
   /** Outside the vault by name or by real path. */
   outside: boolean;
   excluded: boolean;
+  /** An excluded path lies below it. */
+  holdsExcluded: boolean;
   /** Always asks, whatever the mode. */
   sensitive: boolean;
   /** Its text cannot be read under this name, so what a write leaves in it is unknown. */
@@ -213,7 +236,9 @@ function locate(path: string, root: string, state: Places): Place {
 }
 
 /** Judges a path both as named and where it really leads, because a link in the vault can point anywhere. */
-function toTarget(key: string, state: Places, real: RealPaths | undefined): Target {
+function toTarget(key: string, state: Places & Partial<Pick<PolicyState, 'holdsExcluded'>>, real: RealPaths | undefined): Target {
+  // A folder above the vault holds everything in it.
+  const holds = (vault: string | null, path: string, root: string) => (vault !== null || toVaultPath(root, path) !== null) && !!state.holdsExcluded?.(vault ?? '');
   const named = locate(key, state.vaultRoot, state);
   const shown = named.vault ?? key;
   const target: Target = {
@@ -222,6 +247,7 @@ function toTarget(key: string, state: Places, real: RealPaths | undefined): Targ
     label: shown,
     outside: named.vault === null,
     excluded: named.excluded,
+    holdsExcluded: holds(named.vault, key, state.vaultRoot),
     sensitive: named.vault !== null && isSensitive(named.vault),
     opaque: named.vault !== null && !isPlainPath(named.vault),
   };
@@ -235,6 +261,7 @@ function toTarget(key: string, state: Places, real: RealPaths | undefined): Targ
     label: foldPath(end) === foldPath(shown) ? shown : `${shown} (leads to ${end})`,
     outside: target.outside || led.vault === null,
     excluded: target.excluded || led.excluded,
+    holdsExcluded: target.holdsExcluded || holds(led.vault, path, real.root),
     sensitive: target.sensitive || (led.vault !== null && isSensitive(led.vault)),
   };
 }
@@ -350,6 +377,9 @@ interface Write {
 function decideWrite(targets: Target[], state: PolicyState, write: Write): PermissionDecision {
   const blocked = targets.find((t) => t.excluded);
   if (blocked) return excluded(blocked.shown);
+  // No write names a folder but one that deletes or moves it, along with everything in it.
+  const above = targets.find((t) => t.holdsExcluded);
+  if (above) return deny(`"${above.shown || 'The vault'}" holds something that is excluded from the agent on this device.`);
   if (state.mode === 'read-only') return READ_ONLY;
   const { loads, addresses, following, ...web } = write.web();
   const unknown = web.unknown || targets.some((t) => t.opaque);
@@ -430,6 +460,22 @@ function decidePatch(changes: PatchChange[], state: PolicyState, exists: (path: 
   });
 }
 
+/**
+ * Refuses a text of a command or of an unmapped call that names an excluded path, under either name of the vault
+ * folder. `from` is the folder it starts in and `what` the word for it in the message.
+ */
+function refuseNaming(command: string, from: string, what: string, state: PolicyState, real: RealPaths | undefined): PermissionDecision | null {
+  const roots = [...new Set([state.vaultRoot, ...(real?.root ? [real.root] : [])])];
+  const isExcluded = (path: string) =>
+    roots.some((root) => locate(path, root, state).excluded || state.climbsIntoExcluded(path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path));
+  const found = namesPath(command, fullPath(from, state.vaultRoot), { isExcluded, names: state.excludedNames() });
+  if (found === 'named') return deny(`The ${what} names an excluded folder.`);
+  return found === 'unchecked' && state.holdsExcluded('') ? deny(`The ${what} is too long or complex to check for excluded folders, so it was refused. Use shorter ones.`) : null;
+}
+
+/** The path below a search folder that a glob names before its first wildcard. */
+const literalStart = (glob: string) => /^[^*?[{\\]*/.exec(glob)![0];
+
 /** `exists` only words the prompt: a `Write` to an existing file is shown as an edit. */
 export function decide(req: PermissionRequest, state: PolicyState, exists: (path: string) => boolean = () => false): PermissionDecision {
   const { toolName, input, real, current } = req;
@@ -445,6 +491,13 @@ export function decide(req: PermissionRequest, state: PolicyState, exists: (path
     if (toolName !== 'Read') return decideEdit(toolName, input, targets, state, exists, current);
     const [target] = targets;
     if (target.excluded) return excluded(target.shown);
+    const start = literalStart(text(input.glob));
+    const below = start ? toTarget(`${fileArgument(input)}/${start}`, state, undefined) : undefined;
+    if (below?.excluded) return excluded(below.shown);
+    // Only a search of a folder comes with a pattern.
+    if (given(input.pattern) && target.holdsExcluded) {
+      return { kind: 'ask', title: `Search ${target.label || 'the vault'}`, detail: json(input), paths: [target.shown], warning: 'This search starts above your excluded folders.' };
+    }
     if (target.outside) return { kind: 'ask', title: `Read ${target.label} outside the vault`, paths: [target.shown] };
     return target.opaque ? { kind: 'ask', title: `Read ${target.label}`, paths: [target.shown] } : ALLOW;
   }
@@ -461,12 +514,16 @@ export function decide(req: PermissionRequest, state: PolicyState, exists: (path
     if (state.mode === 'read-only') return READ_ONLY;
     const command = text(input.command);
     if (!command) return deny('The call has no command.');
+    if (shellReaches(state)) {
+      const refused = targets[0]?.excluded ? deny('The command names an excluded folder.') : refuseNaming(command, text(input.cwd), 'command', state, real);
+      if (refused) return refused;
+    }
     const key = commandKey(req, state);
     if (key !== null && state.sessionCommands.has(key)) return ALLOW;
-    const free = leavesSandbox(input) || PROVIDERS[state.provider ?? 'claude'].shell === 'unsandboxed';
+    const free = leavesSandbox(input) || PROVIDERS[providerOf(state)].shell === 'unsandboxed';
     const folder = commandFolder(req, state);
     const extra = given(input.extra) ? `Also asks for:\n${text(input.extra) || json(input.extra)}\n\n` : '';
-    return { kind: 'ask', title: `Run a command${free ? ' outside the sandbox' : ''}${folder ? ` in ${folder.label}` : ''}`, detail: extra + command, paths: [] };
+    return { kind: 'ask', title: `Run a command${free ? ' outside the sandbox' : ''}${folder ? ` in ${folder.label}` : ''}`, detail: extra + command, paths: [], ...(shellReaches(state) ? { warning: SHELL_WARNING } : {}) };
   }
 
   if (toolName === 'WebSearch') return ALLOW;
@@ -476,5 +533,12 @@ export function decide(req: PermissionRequest, state: PolicyState, exists: (path
     return { kind: 'ask', title: host === null ? 'Fetch a web page' : `Fetch a page from ${host}`, detail: text(input.url), paths: [] };
   }
   if (state.mode === 'read-only') return READ_ONLY;
-  return state.sessionAllowed.has(toolName) && !UNMAPPED.has(toolName) ? ALLOW : { kind: 'ask', title: `Use ${toolName}`, detail: json(input), paths: [] };
+  if (!UNMAPPED.has(toolName)) return state.sessionAllowed.has(toolName) ? ALLOW : { kind: 'ask', title: `Use ${toolName}`, detail: json(input), paths: [] };
+  const [folder] = targets;
+  if (folder?.excluded) return excluded(folder.shown);
+  for (const s of stringsIn(input)) {
+    const refused = refuseNaming(s, text(input.folder) || text(input.cwd), 'call', state, real);
+    if (refused) return refused;
+  }
+  return { kind: 'ask', title: `Use ${toolName}`, detail: json(input), paths: [], ...(shellReaches(state) ? { warning: 'This call is not kept out of protected folders and files.' } : {}) };
 }

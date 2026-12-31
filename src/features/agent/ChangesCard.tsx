@@ -12,10 +12,11 @@ const FIRST_ROWS = 100;
 const MORE_ROWS = 500;
 const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
-export function ChangesCard(props: { app: App; controller: AgentController; session: AgentSession; item: ChangesItem }) {
+export function ChangesCard(props: { app: App; agent: AgentController; session: AgentSession; item: ChangesItem }) {
   const [limit, setLimit] = createSignal(FIRST_ROWS);
   const more = () => Math.min(MORE_ROWS, props.item.files.length - limit());
-  const busy = () => props.session.status() !== 'idle';
+  /** Any agent, because a revert would change files under one that works. */
+  const busy = () => props.agent.hub.turnRunning();
   const revert = async (files: readonly AgentFileChange[]) => {
     const { app, session, item } = props;
     const paths = files.map((f) => f.path);
@@ -34,11 +35,14 @@ export function ChangesCard(props: { app: App; controller: AgentController; sess
         <span>{count(props.item.files.length)} changed</span>
         <Button variant="ghost" disabled={busy()} onClick={() => void revert(props.item.files)}>Revert all</Button>
       </div>
+      <Show when={props.item.overlapped}>
+        <p class="ag-changes-note">Another agent was working during this turn, so some of these changes may be its.</p>
+      </Show>
       <ul class="ag-changes-list">
         <For each={props.item.files.slice(0, limit())}>
           {(file) => (
             <li class="ag-change" data-status={file.status}>
-              <button type="button" class="ag-change-open" title={file.path} aria-label={`Review ${file.path}, ${file.status}, ${counts(file)}`} onClick={() => props.controller.review(props.item, file.path)}>
+              <button type="button" class="ag-change-open" title={file.path} aria-label={`Review ${file.path}, ${file.status}, ${counts(file)}`} onClick={() => props.agent.review(props.item, file.path)}>
                 <span class="ag-change-status">{LETTER[file.status]}</span>
                 <span class="ag-change-name">{basename(file.path)}</span>
                 <span class="ag-change-dir">{dirname(file.path)}</span>

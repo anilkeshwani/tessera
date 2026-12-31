@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildApp, launch, makeSmokeVault, ROOT, shoot, tempDir, waitForWorkspace, type Launched } from './electron_harness';
@@ -10,14 +10,15 @@ let vault: string;
 let ctx: Launched;
 let log: string;
 
-async function send(page: Page, text: string): Promise<void> {
+/** `page` can be one of several agents that are in view. */
+async function send(page: Page | Locator, text: string): Promise<void> {
   const input = page.locator('.ag-input');
   await input.click();
   await input.fill(text);
   await input.press('Enter');
 }
 
-const idle = (page: Page) => expect(page.locator('.ag-send')).toHaveText(/Send/, { timeout: 20_000 });
+const idle = (page: Page | Locator) => expect(page.locator('.ag-send')).toHaveText(/Send/, { timeout: 20_000 });
 
 test.beforeAll(async () => {
   buildApp();
@@ -171,7 +172,7 @@ test('a symbolic link out of the vault is not followed', async () => {
 
 test('an edit in a dot folder asks even when edits need no approval', async () => {
   const { page } = ctx;
-  await page.locator('.ag-mode').click();
+  await page.getByRole('button', { name: /^Permission mode/ }).click();
   await page.getByRole('menuitemcheckbox', { name: /Edit without asking/ }).click();
   mkdirSync(join(vault, '.obsidian'), { recursive: true });
   const target = join(vault, '.obsidian/app.json');
@@ -183,7 +184,7 @@ test('an edit in a dot folder asks even when edits need no approval', async () =
 
 test('read-only mode offers no tool that changes anything', async () => {
   const { page } = ctx;
-  await page.locator('.ag-mode').click();
+  await page.getByRole('button', { name: /^Permission mode/ }).click();
   await page.getByRole('menuitemcheckbox', { name: /Read only/ }).click();
   await send(page, 'say: reading only');
   await idle(page);
@@ -210,11 +211,16 @@ test.describe('other providers', () => {
     return home;
   }
 
+  function agentVault(): string {
+    const own = makeSmokeVault();
+    const settings = join(own, '.tessera/settings.json');
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), features: { agent: true } }));
+    return own;
+  }
+
   for (const [provider, name] of [['codex', 'Codex'], ['codex-api', 'Codex (API key)']] as const) {
     test(`${name} answers after it is chosen in the settings`, async () => {
-      const own = makeSmokeVault();
-      const settings = join(own, '.tessera/settings.json');
-      writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), features: { agent: true } }));
+      const own = agentVault();
       const launched = await launch({
         vault: own,
         env: { TESSERA_AGENT_CLI: FAKE, TESSERA_AGENT_CLI_CODEX: program(FAKE_CODEX), ...(provider === 'codex-api' ? { HOME: codexApiHome() } : {}) },
@@ -223,7 +229,7 @@ test.describe('other providers', () => {
         const { page } = launched;
         await waitForWorkspace(page);
         await page.evaluate(() => window.__tessera!.ui.openSettings('agent'));
-        const choice = page.locator('[aria-label="Provider"] .ag-mode-choice').nth(provider === 'codex' ? 1 : 2);
+        const choice = page.locator('[aria-label="Default provider"] .ag-mode-choice').nth(provider === 'codex' ? 1 : 2);
         await expect(choice).toContainText(name);
         await expect(choice).toContainText('Installed, version 9.9.9 (fake)', { timeout: 20_000 });
         await choice.locator('input').check();
@@ -239,9 +245,7 @@ test.describe('other providers', () => {
   }
 
   test('Grok answers after it is chosen in the settings', async () => {
-    const own = makeSmokeVault();
-    const settings = join(own, '.tessera/settings.json');
-    writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), features: { agent: true } }));
+    const own = agentVault();
     const launched = await launch({
       vault: own,
       env: { TESSERA_AGENT_CLI: FAKE, TESSERA_AGENT_CLI_GROK: program(join(ROOT, 'tests/fixtures/agent/fake_acp.mjs')) },
@@ -250,7 +254,7 @@ test.describe('other providers', () => {
       const { page } = launched;
       await waitForWorkspace(page);
       await page.evaluate(() => window.__tessera!.ui.openSettings('agent'));
-      const choice = page.locator('[aria-label="Provider"] .ag-mode-choice').nth(3);
+      const choice = page.locator('[aria-label="Default provider"] .ag-mode-choice').nth(3);
       await expect(choice).toContainText('Grok');
       await expect(choice).toContainText('Installed, version 9.9.9 (fake)', { timeout: 20_000 });
       await choice.locator('input').check();
@@ -263,4 +267,104 @@ test.describe('other providers', () => {
       await launched.app.close();
     }
   });
+
+  test('two agents with two providers work at the same time', async () => {
+    const own = agentVault();
+    const launched = await launch({ vault: own, env: { TESSERA_AGENT_CLI: FAKE, TESSERA_AGENT_CLI_CODEX: program(FAKE_CODEX) } });
+    try {
+      const { page } = launched;
+      await waitForWorkspace(page);
+      await page.evaluate(() => window.__tessera!.commands.execute('agent:open'));
+      const docked = page.locator('.ag[data-placement="right"]');
+      const tab = page.locator('.ag[data-placement="tab"]');
+      await expect(docked).toBeVisible();
+      await page.evaluate(() => window.__tessera!.commands.execute('agent:new-tab'));
+      await tab.getByRole('button', { name: /^Provider/ }).click();
+      await page.getByRole('menuitemcheckbox', { name: /^Codex Excluded/ }).click();
+      await expect(tab.getByRole('button', { name: 'Provider: Codex' })).toBeVisible();
+
+      const barrier = join(tempDir('agent-barrier'), 'go');
+      await send(docked, `wait-file: ${barrier}\nsay: from Claude`);
+      await send(tab, 'say: from Codex');
+      await expect(tab.locator('.ag-assistant')).toHaveText('from Codex', { timeout: 20_000 });
+      await expect(docked.locator('.ag-send')).toHaveText(/Stop/);
+      writeFileSync(barrier, '');
+      await expect(docked.locator('.ag-assistant')).toHaveText('from Claude', { timeout: 20_000 });
+      for (const agent of [docked, tab]) {
+        await idle(agent);
+        await expect(agent.locator('.ag-assistant')).toHaveCount(1);
+      }
+      await expect(page.locator('.ws-tab', { hasText: 'say: from Codex · Codex' })).toBeVisible();
+      // The note that the app saved for the other conversation is no change of this agent.
+      await expect(docked.locator('.ag-changes')).toHaveCount(0);
+      await shoot(page, launched.app, 'agent-two-providers');
+
+      // A note opens beside the agent.
+      await page.evaluate(() => window.__tessera!.workspace.openFile('Smoke note.md'));
+      await expect(tab).toBeVisible();
+      // A reload does not wait for a conversation that is about to be saved.
+      const notes = join(own, 'Agent conversations');
+      await expect.poll(() => (existsSync(notes) ? readdirSync(notes).length : 0), { timeout: 10_000 }).toBe(2);
+      // Nor for the layout, which is written a moment after its last change.
+      await page.evaluate(() => (window.__tessera!.workspace as unknown as { flush(): Promise<void> }).flush());
+      await page.reload();
+      await waitForWorkspace(page);
+      await page.locator('.ws-tab', { hasText: 'say: from Codex · Codex' }).click();
+      await expect(tab.locator('.ag-assistant')).toHaveText('from Codex', { timeout: 20_000 });
+      await page.evaluate(() => window.__tessera!.commands.execute('agent:open'));
+      await expect(docked.locator('.ag-assistant')).toHaveText('from Claude', { timeout: 20_000 });
+    } finally {
+      await launched.app.close();
+    }
+  });
+
+  for (const { index, name, env, read, refused } of [
+    { index: 1, name: 'Codex', env: () => ({ TESSERA_AGENT_CLI_CODEX: program(FAKE_CODEX) }), read: () => 'tool: read_note {"path":"Private/secret.md"}', refused: 'is excluded from the agent' },
+    { index: 3, name: 'Grok', env: () => ({ TESSERA_AGENT_CLI_GROK: program(join(ROOT, 'tests/fixtures/agent/fake_acp.mjs')) }), read: (own: string) => `ask: read_file read {"variant":"ReadFile","target_file":"${join(own, 'Private/secret.md')}"}`, refused: 'Denied' },
+  ]) {
+    test(`${name} works beside an excluded folder and is kept out of it`, async () => {
+      const own = agentVault();
+      mkdirSync(join(own, 'Private'));
+      writeFileSync(join(own, 'Private/secret.md'), 'marmalade\n');
+      const launched = await launch({ vault: own, env: { TESSERA_AGENT_CLI: FAKE, ...env() } });
+      try {
+        const { page } = launched;
+        await waitForWorkspace(page);
+        await page.evaluate(() => window.__tessera!.ui.openSettings('agent'));
+        await page.locator('[aria-label="Default provider"] input').nth(index).check();
+        await page.getByRole('switch', { name: 'Allow shell commands' }).click();
+        await expect(page.locator('.ag-facts .is-warning')).toHaveCount(0);
+        await page.locator('.ag-settings').getByRole('button', { name: 'Add', exact: true }).click();
+        await page.keyboard.type('Private');
+        await page.locator('.ag-suggest', { hasText: 'Private' }).first().click();
+        await expect(page.locator('.ag-excluded')).toContainText('Private');
+        await expect(page.locator('.ag-facts .is-warning')).toHaveText('Excluded and locked folders: enforced for file tools; shell commands ask every time');
+        await page.locator('.ag-facts').scrollIntoViewIfNeeded();
+        await shoot(page, launched.app, `agent-facts-${name.toLowerCase()}`);
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.__tessera!.commands.execute('agent:open'));
+
+        await send(page, read(own));
+        await idle(page);
+        await expect(page.locator('.ag-transcript')).toContainText(refused);
+        await expect(page.locator('.ag-transcript')).not.toContainText('marmalade');
+
+        await send(page, 'run: echo hello');
+        const card = page.locator('.ag-approval');
+        await expect(card.locator('.ag-warning')).toHaveText('This command is not kept out of protected folders and files.', { timeout: 20_000 });
+        await expect(card.getByRole('button', { name: /Always/ })).toHaveCount(0);
+        await shoot(page, launched.app, `agent-shell-warning-${name.toLowerCase()}`);
+        await card.getByRole('button', { name: 'Allow', exact: true }).click();
+        await idle(page);
+
+        await send(page, 'run: cat private/secret.md');
+        await idle(page);
+        await expect(page.locator('.ag-tool').last()).toContainText('Denied');
+        await expect(page.locator('.ag-approval')).toHaveCount(0);
+        await expect(page.locator('.ag-transcript')).not.toContainText('marmalade');
+      } finally {
+        await launched.app.close();
+      }
+    });
+  }
 });

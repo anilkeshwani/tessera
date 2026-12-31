@@ -5,7 +5,7 @@ import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { Emitter } from '@/core/events';
 import { setOpenDocs } from '@/editor/doc/openDocs';
-import type { AgentController } from '@/features/agent/controller';
+import type { AgentHub } from '@/features/agent/hub';
 import { reviewDeps } from '@/features/agent';
 import type { NativeAgent } from '@/platform/agentNative';
 import type { DocRegistry } from '@/editor/doc/registry';
@@ -62,7 +62,11 @@ async function mount(before: CheckpointFile, after: string | null, confirm = tru
   const isPlainFile = vi.fn(async () => true);
   const leaf = { viewState } as unknown as Leaf;
   const host = document.body.appendChild(document.createElement('div'));
-  const deps = { app, checkpoints, onReverted, turnRunning, isPlainFile };
+  const revert = async <T>(fn: () => Promise<T>) => {
+    if (running()) throw new Error('Files cannot be reverted while an agent is working.');
+    return fn();
+  };
+  const deps = { app, checkpoints, onReverted, turnRunning, revert, isPlainFile };
   const start = () => (dispose = render(() => createComponent(ReviewView, { deps, leaf }), host));
   return { app, checkpoints, onReverted, files, events, modify, fsWrite, setRunning, turnRunning, isPlainFile, host, deps, start };
 }
@@ -235,6 +239,7 @@ describe('while the conversation runs a turn', () => {
     button(t.host, 'Revert file').click();
     await tick();
     expect(t.checkpoints.restore).not.toHaveBeenCalled();
+    expect(t.host.textContent).toContain('Files cannot be reverted while an agent is working.');
   });
 });
 
@@ -266,8 +271,8 @@ describe('review wiring', () => {
     const session = { id: 'conv', status: () => status, noteRestored: vi.fn() };
     const app = { fs: { vault: { id: 'v' }, absolutePath: () => '/link/' } } as unknown as App;
     const native = { realPaths: vi.fn(async (_id: string, paths: string[]) => paths.map(real)) } as unknown as NativeAgent;
-    const controller = { session: () => session } as unknown as AgentController;
-    return { session, deps: reviewDeps(app, controller, native) };
+    const hub = { agents: () => [{ session: () => null }, { session: () => session }], turnRunning: () => status !== 'idle' } as unknown as AgentHub;
+    return { session, deps: reviewDeps(app, hub, native) };
   };
 
   it('waits for any running turn and tells only the conversation that is still open', () => {

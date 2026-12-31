@@ -5,6 +5,7 @@
 //   say: <text>              stream the text, then send the whole assistant message
 //   tool: <Name> <json>      ask permission, then run Write, Edit, Read, Bash or mcp__tessera__<name>
 //   sleep: <ms>              wait, so a test can interrupt
+//   wait-file: <path>        wait until the file exists, so a test decides when the turn goes on
 //   hang                     never answer again, ignoring interrupts, SIGTERM and a closed stdin
 //   crash: <code>            write to stderr and exit with the code
 //   anything else            echoed back as `say`
@@ -141,12 +142,14 @@ async function turn(text) {
   try {
     for (const line of text.split('\n')) {
       if (signal.aborted) throw new Interrupted();
-      const [, directive, rest = ''] = /^(say|tool|sleep|crash):\s?(.*)$/.exec(line) ?? [null, line === 'hang' ? 'hang' : null, ''];
+      const [, directive, rest = ''] = /^(say|tool|sleep|wait-file|crash):\s?(.*)$/.exec(line) ?? [null, line === 'hang' ? 'hang' : null, ''];
       if (directive === 'tool') {
         const space = rest.indexOf(' ');
         await useTool(rest.slice(0, space), JSON.parse(rest.slice(space + 1)), signal);
       } else if (directive === 'sleep') {
         await abortable(signal, (resolve) => setTimeout(resolve, Number(rest)));
+      } else if (directive === 'wait-file') {
+        while (!fs.existsSync(rest)) await abortable(signal, (resolve) => setTimeout(resolve, 20));
       } else if (directive === 'hang') {
         hanging = true;
         process.on('SIGTERM', () => {});

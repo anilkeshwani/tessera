@@ -33,6 +33,7 @@ export function describeTool(name: string, input: Record<string, unknown>): { ic
     return { icon: 'pencil', summary: changes.length === 1 ? `${verbs[0]} ${basename(changes[0].path)}` : changes.length ? patchTitle(verbs) : 'Change some files' };
   }
   if (short === 'get_backlinks' && path) return { icon: 'link', summary: `Backlinks: ${path}` };
+  if (short === 'Glob' && path && !query) return { icon: 'folder', summary: `List ${basename(path)}` };
   if (query) return { icon: 'search', summary: `Search: ${query}` };
   return { icon: 'wrench', summary: label };
 }

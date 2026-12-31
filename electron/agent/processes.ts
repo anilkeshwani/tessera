@@ -24,7 +24,7 @@ export interface ProcessLimits {
 }
 
 const DEFAULTS: ProcessLimits = {
-  perOwner: 4,
+  perOwner: 6,
   flushMs: 8,
   killMs: 2000,
   maxLineBytes: 16 * 1024 * 1024,
@@ -94,7 +94,7 @@ export class AgentProcesses {
   async start(owner: number, id: number, send: (ev: AgentProcessEvent) => void, prepare: () => Promise<ProcessSpec>): Promise<void> {
     const key = `${owner}:${id}`;
     const others = [...this.slots].filter(([k, s]) => k !== key && s.owner === owner && !s.run?.stopping);
-    if (others.length >= this.limits.perOwner) throw new Error(`A window can run at most ${this.limits.perOwner} agent processes.`);
+    if (others.length >= this.limits.perOwner) throw new Error(`A window can run at most ${this.limits.perOwner} agents at once. Close one and try again.`);
     this.drop(key);
     const slot: Slot = { owner };
     this.slots.set(key, slot);

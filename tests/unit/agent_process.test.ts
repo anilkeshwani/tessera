@@ -105,6 +105,18 @@ describe('agent processes', () => {
     expect(exits()).toEqual([{ type: 'exit', id: 1, code: null, signal: 'SIGTERM' }]);
   });
 
+  it('lets a test decide when the fake CLI goes on', async () => {
+    const m = manager();
+    const file = path.join(tmp, 'go');
+    await m.start(1, 1, send, spec());
+    m.write(1, 1, user(`say: before\nwait-file: ${file}\nsay: after`));
+    const said = () => messages().flatMap((x) => (x.type === 'assistant' ? [x.message.content[0].text] : []));
+    await until(() => said().length);
+    expect(said()).toEqual(['before']);
+    fs.writeFileSync(file, '');
+    await until(() => said().includes('after'));
+  });
+
   it('talks to the fake CLI: handshake, streaming, a tool and resume', async () => {
     const m = manager();
     const log = path.join(tmp, 'log');
@@ -185,11 +197,11 @@ describe('agent processes', () => {
     expect(events).toEqual([{ type: 'stderr', id: 3, text: 'A message to the agent was too large to send (over 8 MiB).' }]);
   });
 
-  it('limits each window to four processes and keeps them apart', async () => {
+  it('limits each window to six processes and keeps them apart', async () => {
     const m = manager();
-    for (let id = 1; id <= 4; id++) await m.start(1, id, send, spec());
-    await expect(m.start(1, 5, send, spec())).rejects.toThrow('at most 4');
-    await m.start(2, 5, send, spec());
+    for (let id = 1; id <= 6; id++) await m.start(1, id, send, spec());
+    await expect(m.start(1, 7, send, spec())).rejects.toThrow('A window can run at most 6 agents at once. Close one and try again.');
+    await m.start(2, 7, send, spec());
     // Another window cannot write to or stop a process it does not own.
     m.write(2, 1, user('say: intruder'));
     m.stop(2, 1);

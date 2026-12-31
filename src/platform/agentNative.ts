@@ -22,10 +22,6 @@ export const AGENT_PROVIDER_NAMES: Record<AgentProvider, string> = { claude: 'Cl
 
 export const isAgentProvider = (v: unknown): v is AgentProvider => typeof v === 'string' && Object.hasOwn(AGENT_PROVIDER_NAMES, v);
 
-/** Refusal of a provider that can read excluded files, said by the renderer and enforced by the main process. */
-export const exclusionRefusal = (provider: AgentProvider) =>
-  `${AGENT_PROVIDER_NAMES[provider]} cannot be kept out of excluded or locked folders. Use Claude Code for this vault, or remove the exclusions.`;
-
 export interface AgentStartOptions {
   vaultId: string;
   /** Whose CLI to run. Absent means `claude`. */
@@ -53,8 +49,6 @@ export interface AgentStartOptions {
 
 export interface AgentCliInfo {
   provider: AgentProvider;
-  /** False when the CLI can read excluded files, so it does not start while anything is excluded or locked. */
-  protectsExclusions: boolean;
   found: boolean;
   path?: string;
   version?: string;

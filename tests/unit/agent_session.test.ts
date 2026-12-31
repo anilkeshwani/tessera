@@ -4,6 +4,7 @@ import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
 import { createConsentStore, createExclusion } from '@/features/agent/consent';
+import { createTurnLog } from '@/features/agent/turns';
 import { createAgentSession } from '@/features/agent/session';
 import type {
   AgentCheckpoints,
@@ -131,6 +132,7 @@ const TOOLS: VaultTool[] = [
   },
 ];
 
+const notices = (s: AgentSession) => s.items.flatMap((i) => (i.kind === 'notice' ? [i.text] : []));
 const open: AgentSession[] = [];
 afterEach(() => {
   for (const s of open.splice(0)) s.dispose();
@@ -159,7 +161,9 @@ async function setup(patch: Partial<SessionDeps> = {}, consentPatch: Partial<Age
     tools: TOOLS,
     vaultRoot: '/v',
     vaultId: 'id',
-    model: 'sonnet',
+    models: { claude: 'sonnet' },
+    provider: () => consent.consent().provider,
+    turns: createTurnLog(),
     effort: '',
     onChange,
     ...patch,
@@ -415,11 +419,10 @@ describe('agent session: tools and permissions', () => {
 
   it.each<[string, Partial<AgentConsent>]>([
     ['the sandbox is turned off', { sandboxShell: false }],
-    ['the excluded list changes', { exclude: ['Private'] }],
     ['web access is turned off', { allowWeb: false }],
     ['the provider changes', { provider: 'codex' }],
   ])('forgets a remembered command when %s, also one remembered before the next start', async (_, change) => {
-    const { session, t, ask, consent, init, result, settled } = await setup({ protectsExclusions: () => true }, { allowShell: true });
+    const { session, t, ask, consent, init, result, settled } = await setup({}, { allowShell: true });
     const BASH = { command: 'make' };
     await session.send('go');
     init();
@@ -454,7 +457,7 @@ describe('agent session: tools and permissions', () => {
     await session.send('go');
     ask('r1', 't1', 'Bash', { command: 'make' });
     session.answerApproval('t1', 'allow-session');
-    consent.update({ cliPath: '/x/claude' });
+    consent.update({ cliPaths: { claude: '/x/claude' } });
     ask('r2', 't2', 'Bash', { command: 'make' });
     expect(t.response('r2')).toMatchObject({ behavior: 'allow' });
   });
@@ -610,7 +613,6 @@ describe('agent session: tools and permissions', () => {
 });
 
 describe('agent session: providers', () => {
-  const notices = (s: AgentSession) => s.items.flatMap((i) => (i.kind === 'notice' ? [i.text] : []));
   const CONTINUES = 'This conversation continues with Codex, which does not have the earlier messages.';
 
   it('starts another provider without the session of the first, and says so once', async () => {
@@ -696,24 +698,50 @@ describe('agent session: providers', () => {
     expect(old.t.starts[0].resume).toBe('cli-1');
   });
 
-  it('refuses a provider that cannot protect what is excluded', async () => {
-    const { session, t, consent } = await setup({}, { provider: 'codex', exclude: ['Private'] });
-    await expect(session.send('go')).rejects.toThrow('Codex cannot be kept out of excluded or locked folders. Use Claude Code for this vault, or remove the exclusions.');
-    expect(t.starts).toEqual([]);
-    consent.update({ exclude: [] });
+  it.each(['codex', 'codex-api', 'grok'] as const)('starts %s with the excluded list', async (provider) => {
+    const { session, t } = await setup({}, { provider, exclude: ['Private'] });
     await session.send('go');
-    expect(t.starts).toHaveLength(1);
-    const told = await setup({ protectsExclusions: () => true }, { provider: 'codex', exclude: ['Private'] });
-    await told.session.send('go');
-    expect(told.t.starts[0].exclude).toEqual(['Private']);
+    expect(t.starts[0]).toMatchObject({ provider, exclude: ['Private'] });
   });
 
-  it('sends no list of links to a provider without deny rules', async () => {
-    for (const [provider, exclude] of [['codex', []], ['claude', ['out']]] as const) {
+  it('asks before every command of a provider whose shell is not kept out, and refuses one that names an excluded folder', async () => {
+    const { session, t, ask, init, item } = await setup({}, { provider: 'codex', allowShell: true, exclude: ['Private'] });
+    await session.send('go');
+    init();
+    ask('r1', 't1', 'Bash', { command: 'make' });
+    expect(item('tool').approval).toMatchObject({ canRemember: false, warning: 'This command is not kept out of protected folders and files.' });
+    session.answerApproval('t1', 'allow-session');
+    ask('r2', 't2', 'Bash', { command: 'make' });
+    expect(t.response('r2')).toBeUndefined();
+    ask('r3', 't3', 'Bash', { command: 'cat private/s.md' });
+    expect(t.response('r3')).toEqual({ behavior: 'deny', message: 'The command names an excluded folder.' });
+  });
+
+  it('marks the changes of a turn that another agent worked during', async () => {
+    const turns = createTurnLog();
+    const [one, two] = [await setup({ turns }), await setup({ turns })];
+    await one.session.send('go');
+    await two.session.send('go');
+    one.checkpoints.edit('A.md', 'Agent conversations/two.md');
+    turns.savedNote('Agent conversations/two.md');
+    one.result();
+    await vi.waitFor(() => expect(one.item('changes')).toMatchObject({ overlapped: true, files: [{ path: 'A.md' }] }));
+    two.result();
+    await two.settled(1);
+    await one.settled(1);
+    await one.session.send('again');
+    one.checkpoints.edit('B.md');
+    one.result();
+    await vi.waitFor(() => expect(one.session.items.filter((i) => i.kind === 'changes')).toHaveLength(2));
+    expect(one.item('changes').overlapped).toBeFalsy();
+  });
+
+  it('gives every provider the links that lead outside the vault', async () => {
+    for (const provider of ['codex', 'claude', 'grok'] as const) {
       const { session, t, paths } = await setup({}, { provider });
       paths.symlinks.mockResolvedValue([{ path: 'out', target: null }]);
       await session.send('go');
-      expect(t.starts[0].exclude).toEqual(exclude);
+      expect(t.starts[0].exclude).toEqual(['out']);
     }
   });
 
@@ -729,10 +757,7 @@ describe('agent session: providers', () => {
     await session.send('two');
     ask('r2', 't2', 'Bash', { command: 'make' });
     expect(t.response('r2')).toBeUndefined();
-    expect(item('tool').approval).toMatchObject({ title: 'Run a command outside the sandbox', canRemember: true, rememberLabel: 'Always allow this command' });
-    session.answerApproval('t2', 'allow-session');
-    ask('r3', 't3', 'Bash', { command: 'make' });
-    expect(t.response('r3')).toMatchObject({ behavior: 'allow' });
+    expect(item('tool').approval).toMatchObject({ title: 'Run a command outside the sandbox', canRemember: false });
   });
 
   it('judges a patch by the real path and the text of every file, and passes it on unchanged', async () => {
@@ -781,27 +806,27 @@ describe('agent session: providers', () => {
   });
 
   it('remembers a command for its folder, named under the real path of the vault', async () => {
-    const { session, t, answered, paths, ask, item } = await setup({}, { provider: 'codex', allowShell: true });
+    const { session, t, answered, paths, ask, item } = await setup({}, { allowShell: true });
     paths.links = { '/v': '/real/v' };
     await session.send('go');
     t.emit({ type: 'system', subtype: 'init', session_id: 'x', cwd: '/real/v' });
     const waits = (title: string) => vi.waitFor(() => expect(item('tool').approval?.title).toBe(title));
     const make = (cwd: string) => ({ command: 'make', cwd });
     ask('r1', 't1', 'Bash', make('/real/v/Sub'));
-    await waits('Run a command outside the sandbox in Sub');
+    await waits('Run a command in Sub');
     session.answerApproval('t1', 'allow-session');
     expect(await answered('r1')).toEqual({ behavior: 'allow', updatedInput: make('/real/v/Sub') });
     ask('r2', 't2', 'Bash', make('/real/v/Sub'));
     expect(await answered('r2')).toMatchObject({ behavior: 'allow' });
     ask('r3', 't3', 'Bash', make('/real/v'));
-    await waits('Run a command outside the sandbox');
+    await waits('Run a command');
     ask('r4', 't4', 'Bash', make('/etc'));
-    await waits('Run a command outside the sandbox in /etc');
+    await waits('Run a command in /etc');
     expect(item('tool').approval?.canRemember).toBe(false);
     session.answerApproval('t4', 'allow-session');
     expect(await answered('r4')).toMatchObject({ behavior: 'allow' });
     ask('r5', 't5', 'Bash', make('/etc'));
-    await waits('Run a command outside the sandbox in /etc');
+    await waits('Run a command in /etc');
     expect(t.response('r5')).toBeUndefined();
   });
 
@@ -977,9 +1002,26 @@ describe('agent session: stop, exit and restart', () => {
     expect(t.starts.map((s) => s.resume)).toEqual([undefined, 'cli-1']);
   });
 
+  it('ends a process that may run commands once they are turned off, after its turn', async () => {
+    const { session, t, consent, result, settled } = await setup({}, { provider: 'grok', allowShell: true });
+    await session.send('one');
+    consent.update({ allowShell: false });
+    expect([session.status(), t.stops]).toEqual(['running', 0]);
+    result();
+    expect(t.stops).toBe(1);
+    await settled(1);
+    consent.update({ allowShell: true });
+    await session.send('two');
+    result();
+    await settled(2);
+    expect(t.stops).toBe(1);
+    consent.update({ mode: 'read-only' });
+    expect(t.stops).toBe(2);
+  });
+
   it('reports a failed start and rejects', async () => {
     const { session, t, item } = await setup();
-    t.startWith = async () => Promise.reject(new Error('claude not found'));
+    t.startWith = async () => Promise.reject(new Error("Error invoking remote method 'agent:start': Error: claude not found"));
     await expect(session.send('go')).rejects.toThrow('claude not found');
     expect(session.status()).toBe('idle');
     expect(item('notice')).toMatchObject({ level: 'error', text: 'claude not found' });
@@ -1001,6 +1043,37 @@ describe('agent session: stop, exit and restart', () => {
     expect(t.starts[1]).toMatchObject({ allowShell: true, resume: 'cli-1' });
     expect(session.status()).toBe('running');
     expect(kinds()).toEqual(['user', 'user']);
+  });
+
+  it('ends a process whose rules name what was excluded before, along with its turn', async () => {
+    for (const provider of ['claude', 'grok'] as const) {
+      const { session, t, answered, consent, init, ask, result, settled } = await setup({}, { provider });
+      await session.send('one');
+      init();
+      consent.update({ exclude: ['Private'] });
+      expect([session.status(), t.stops]).toEqual(['stopping', 0]);
+      ask('r1', 't1', 'Read', { file_path: '/v/Plan.md' });
+      expect(await answered('r1')).toMatchObject({ behavior: 'deny' });
+      result();
+      expect(notices(session)).toEqual(['The setting changed, so the turn was stopped.']);
+      await settled(1);
+      expect(t.stops).toBe(1);
+      await session.send('two');
+      expect(t.starts[1]).toMatchObject({ exclude: ['Private'], resume: 'cli-1' });
+      result();
+      await settled(2);
+      consent.update({ exclude: [] });
+      expect(t.stops).toBe(2);
+      expect(notices(session)).toHaveLength(1);
+    }
+  });
+
+  it('lets a process run on that asks the app about each path', async () => {
+    const { session, t, consent, init } = await setup({}, { provider: 'codex' });
+    await session.send('one');
+    init();
+    consent.update({ exclude: ['Private'] });
+    expect([session.status(), t.stops]).toEqual(['running', 0]);
   });
 
   it('restarts the process when only read-only changed', async () => {
@@ -1154,7 +1227,7 @@ describe('agent session: restore, reads and snapshots', () => {
   it('restores files and tells the agent in the next message only', async () => {
     const { session, t, checkpoints, result, settled, item } = await setup();
     await session.send('one');
-    await expect(session.restore('c0')).rejects.toThrow(/while the agent is working/);
+    await expect(session.restore('c0')).rejects.toThrow(/while an agent is working/);
     checkpoints.edit('a.md', 'b.md');
     result();
     await settled(1);
@@ -1169,6 +1242,40 @@ describe('agent session: restore, reads and snapshots', () => {
     result();
     await session.send('three');
     expect(t.userTexts[2]).toBe('three');
+  });
+
+  it('sends nothing while files are reverted, by this or another agent', async () => {
+    const turns = createTurnLog();
+    const [one, two] = [await setup({ turns }), await setup({ turns })];
+    let finish = (_: string[]) => {};
+    one.checkpoints.restore.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const restored = one.session.restore('c0', ['a.md']);
+    for (const { session } of [one, two]) await expect(session.send('go')).rejects.toThrow('Files are being reverted.');
+    finish(['a.md']);
+    await restored;
+    await two.session.send('go');
+    await expect(one.session.restore('c0', ['a.md'])).rejects.toThrow(/while an agent is working/);
+  });
+
+  it('does not revert when a turn began while the revert waited for its place', async () => {
+    const turns = createTurnLog();
+    const { session, checkpoints } = await setup({ turns });
+    const restored = session.restore('c0', ['a.md']);
+    turns.begin();
+    await expect(restored).rejects.toThrow(/while an agent is working/);
+    expect(checkpoints.restore).not.toHaveBeenCalled();
+  });
+
+  it('counts a turn as over also when listing its changes fails', async () => {
+    const turns = createTurnLog();
+    const { session, checkpoints, result, settled } = await setup({ turns });
+    await session.send('go');
+    // No text can be made of this one, so the report of the failure fails too.
+    checkpoints.snapshot.mockRejectedValueOnce(Object.create(null));
+    result();
+    expect(turns.running()).toBe(true);
+    await settled(1);
+    expect(turns.running()).toBe(false);
   });
 
   it('restores only what this conversation changed since the checkpoint', async () => {
@@ -1515,12 +1622,31 @@ describe('agent session: approvals', () => {
     s.consent.update({ mode: 'ask' });
     s.ask('r2', 't2', 'Bash', { command: 'make' });
     expect(s.t.response('r2')).toBeUndefined();
+  });
 
-    s.ask('r3', 't3', 'Edit', { file_path: '/v/Plan.md' });
+  it('keeps no text of a change that is refused because its file is excluded', async () => {
+    const s = await setup({}, { provider: 'codex', exclude: ['Private'] });
+    s.paths.links = { '/v/alias.md': '/v/Private/s.md' };
+    await s.session.send('go');
+    const patch = (path: string) => ({ changes: [{ path, kind: 'update', diff: '@@ -1 +1 @@\n-secret\n+x\n' }, { path: '/v/b.md', kind: 'add', content: 'secret' }] });
+    const bare = (path: string) => ({ changes: [{ path, kind: 'update' }, { path: '/v/b.md', kind: 'add' }] });
+    // Codex reports a change before it asks.
+    s.use('t1', 'Patch', patch('/v/Private/s.md'));
+    expect(s.item('tool').input).toEqual(bare('/v/Private/s.md'));
+    s.ask('r1', 't1', 'Patch', patch('/v/Private/s.md'));
+    expect(await s.answered('r1')).toMatchObject({ behavior: 'deny' });
+    // Only the real path of this one tells.
+    s.ask('r2', 't2', 'Patch', patch('/v/alias.md'));
+    expect(await s.answered('r2')).toMatchObject({ behavior: 'deny' });
+    // This one is excluded while it waits.
+    s.ask('r3', 't3', 'Patch', patch('/v/Plan.md'));
     await waiting(s);
-    s.consent.update({ exclude: ['Plan.md'] });
+    expect(s.item('tool').input).toEqual(patch('/v/Plan.md'));
+    s.consent.update({ exclude: ['Private', 'Plan.md'] });
     s.session.answerApproval('t3', 'allow');
     expect(await s.answered('r3')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('excluded') });
+    expect(s.item('tool').input).toEqual(bare('/v/Plan.md'));
+    expect(JSON.stringify(s.session.snapshot().items)).not.toContain('secret');
   });
 
   it('asks again when the accepted file leads somewhere else by now', async () => {

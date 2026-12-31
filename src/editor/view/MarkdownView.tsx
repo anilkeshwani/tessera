@@ -175,7 +175,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
 
   let statsTimer: ReturnType<typeof setTimeout> | undefined;
   const updateStats = () => {
-    if (!leaf.active()) return;
+    if (app.workspace.noteLeaf() !== leaf) return;
     clearTimeout(statsTimer);
     statsTimer = setTimeout(() => {
       if (!model) return;
@@ -453,7 +453,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
     if (prev === undefined) return;
     void model?.flush();
     applyMode(m, prev);
-    if (leaf.active()) updateStats();
+    updateStats();
   }));
 
   // One-shot navigation targets can arrive while the tab is already open.
@@ -524,7 +524,7 @@ export function MarkdownView(props: ViewProps & { fx: EditorFeatureContext }): J
   });
 
   createEffect(() => {
-    if (leaf.active()) updateStats();
+    if (app.workspace.noteLeaf() === leaf) updateStats();
   });
 
   onCleanup(() => {

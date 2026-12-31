@@ -280,6 +280,32 @@
   color: var(--text-accent);
 }
 
+.ws-tab-mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* Room for the dot under a theme that hides the icons of tabs. */
+.ws-tab-mark[data-status] {
+  min-width: var(--space-2);
+}
+
+.ws-tab-mark[data-status]::after {
+  position: absolute;
+  top: calc(-1 * var(--space-0-5));
+  right: calc(-1 * var(--space-0-5));
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+  content: '';
+}
+
+.ws-tab-mark[data-status='attention']::after {
+  background: var(--text-warning);
+}
+
 .ws-tab-title {
   flex: 1;
   min-width: 0;
@@ -321,6 +347,8 @@
 }
 
 .ws-tab.is-pinned {
+  /* Without a minimum width, shrinking would squeeze the tab until its icon covers the next one. */
+  flex-shrink: 0;
   min-width: 0;
   max-width: 160px;
   padding-right: var(--space-0-5);
@@ -765,6 +793,25 @@ html:not(.hide-ribbon) .ws-sidebar.is-left :is(.ws-pane-tabs, .ws-pane-title:not
   flex: none;
   min-width: var(--pane-tab-min-width, 0px);
   border-radius: var(--radius-row);
+}
+
+.ws-pane-tabs .icon-btn[data-badge] {
+  position: relative;
+}
+
+.ws-pane-tabs .icon-btn[data-badge]::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  min-width: var(--space-3);
+  padding: 0 var(--space-0-5);
+  border-radius: var(--radius-pill);
+  background: var(--ribbon-badge-bg);
+  color: var(--ribbon-badge-text);
+  font: var(--font-weight-strong) var(--ribbon-badge-font) / var(--space-3) var(--font-interface);
+  content: attr(data-badge);
+  pointer-events: none;
 }
 
 .ws-pane-title {

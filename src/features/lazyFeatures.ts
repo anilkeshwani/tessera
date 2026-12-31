@@ -1,6 +1,6 @@
 import type { App, Feature } from '@/core/app';
 import { isMarkdown } from '@/core/path';
-import { AGENT_VIEW_SPEC, agentPanes, PLACEMENT_COMMANDS, placementStore } from './agent/placementStore';
+import { AGENT_VIEW_SPEC, agentPane, placementStore, SIDE_COMMANDS } from './agent/placementStore';
 import { canOpenFolder } from './customize/shared';
 import { DIAGRAM_COMMANDS } from './diagrams/commandTable';
 import { lazyFeature, type CommandSpec } from './lazyFeature';
@@ -121,7 +121,11 @@ export const agentLazyFeature = (): Feature => {
     lazyFeature(meta, () => import('./agent').then((m) => m.agentFeature), {
       commands: [
         { id: 'agent:open', icon: 'sparkles' },
-        ...PLACEMENT_COMMANDS.map(({ id, icon, placement }) => ({ id, icon, available: (a: App) => placementStore(a).placement() !== placement })),
+        { id: 'agent:new-tab', icon: 'plus' },
+        { id: 'agent:move-to-tab', icon: 'maximize-2', conditional: true },
+        // A tab that shows an agent loads the feature.
+        { id: 'agent:move-to-sidebar', icon: 'panel-right', available: never },
+        ...SIDE_COMMANDS.map(({ id, icon, side }) => ({ id, icon, available: (a: App) => placementStore(a).side() !== side })),
         { id: 'agent:new-conversation', icon: 'square-pen' },
         // No turn runs before the feature loads.
         { id: 'agent:stop', icon: 'square', available: never },
@@ -130,7 +134,7 @@ export const agentLazyFeature = (): Feature => {
         { id: 'agent:open-conversation-note', icon: 'file-text', available: never },
         { id: 'agent:add-selection', icon: 'text-select', available: (a) => !!a.workspace.activeEditor()?.getSelection().trim() },
       ],
-      panes: agentPanes(placementStore(app).placement()),
+      panes: [agentPane(placementStore(app).side())],
       // A restored review or agent tab waits for the feature instead of showing an unknown view.
       views: [
         { type: 'agent-review', icon: 'git-compare', title: (s) => (typeof s.state?.path === 'string' ? `Review ${s.state.path.replace(/^.*\//, '')}` : 'Review') },

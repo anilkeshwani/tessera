@@ -259,3 +259,9 @@ export function goForwardHistory(h: TabHistory, current: ViewState): { history: 
   const state = h.forward[0];
   return { history: { back: [...h.back, current].slice(-HISTORY_LIMIT), forward: h.forward.slice(1) }, state };
 }
+
+/** `taken` is the width of the ribbon and the other sidebar. The sidebar's own minimum wins in a tiny window. */
+export function clampSidebarWidth(width: number, windowWidth: number, taken: number): number {
+  const max = Math.min(640, windowWidth - taken - 360);
+  return Math.round(Math.max(180, Math.min(max, width)));
+}

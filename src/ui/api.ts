@@ -51,6 +51,8 @@ export interface ViewProps {
   leaf: Leaf;
 }
 
+export type ViewStatus = 'running' | 'attention';
+
 export interface ViewDefinition {
   type: string;
   /** Lowercase file extensions this view opens by default. */
@@ -64,6 +66,17 @@ export interface ViewDefinition {
   menu?: (leaf: Leaf) => MenuItem[];
   /** Icon buttons shown in the view header, right-aligned, before "more options". Evaluated reactively. */
   actions?: (leaf: Leaf) => ViewAction[];
+  /**
+   * What is opened from this view leaves its tab alone: a file goes to the note tab focused last, preferring one
+   * in another group, and without any note tab into a split on the right.
+   */
+  keepsTab?: boolean;
+  /** View state of the tab that a split makes from one of this view. Without it the split shows a copy. */
+  splitState?: (state: ViewState) => ViewState;
+  /** Drawn as a dot on the tab's icon: work goes on in the view, or it waits for the user. Read reactively. */
+  status?: (leaf: Leaf) => ViewStatus | undefined;
+  /** Asked before the user closes a tab of this view. True closes it at once; a promise closes it when it resolves to true. */
+  canClose?: (leaf: Leaf) => true | Promise<boolean>;
 }
 
 export interface ViewAction {
@@ -84,6 +97,8 @@ export interface PaneDefinition {
   component: () => JSX.Element;
   /** A count for the ribbon's view button, read reactively; null or 0 shows none. */
   badge?: () => number | null;
+  /** Work goes on in the pane, or it waits for the user. A narrow window then does not fold its sidebar. */
+  status?: () => ViewStatus | undefined;
 }
 
 export interface RibbonAction {
@@ -181,12 +196,16 @@ export interface Workspace {
   readonly activeLeaf: Accessor<Leaf | null>;
   /** File shown by the focused tab. Stays on the last file while a sidebar has focus. */
   readonly activeFile: Accessor<string | null>;
-  /** File the sidebar panes describe: the focused tab's peeked note when it has one, else `activeFile`. */
+  /** File the sidebar panes describe: the peeked note of `noteLeaf` when it has one, else its file. */
   readonly contextFile: Accessor<string | null>;
+  /** The focused tab, or while that is a tab without a file that has `keepsTab`, the note tab focused last. */
+  readonly noteLeaf: Accessor<Leaf | null>;
   /** Editor of the focused tab when it is a Markdown view in an editing mode. */
   readonly activeEditor: Accessor<EditorHandle | null>;
   /** All open tabs across groups. */
   readonly leaves: Accessor<Leaf[]>;
+  /** Open tabs in the order they last had the focus, the latest first. Leaves out those not focused since the start. */
+  readonly recentLeaves: Accessor<readonly Leaf[]>;
   /** Phone layout (drawers, bottom toolbar). True below ~700px width or on a phone. */
   readonly isMobile: Accessor<boolean>;
 
@@ -200,7 +219,8 @@ export interface Workspace {
   /** Opens a non-file view such as the graph. Reuses an existing tab of that type unless `target` says otherwise. */
   openView(type: string, opts?: OpenOptions): Leaf;
   setActiveLeaf(leaf: Leaf): void;
-  closeLeaf(leaf: Leaf): void;
+  /** `silent`: the app itself closes the tab, so nothing is asked and "Reopen closed tab" does not bring it back. */
+  closeLeaf(leaf: Leaf, opts?: { silent?: boolean }): void;
   /** Leaves currently showing a file. */
   leavesForFile(path: string): Leaf[];
 

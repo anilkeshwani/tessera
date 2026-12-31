@@ -1,5 +1,6 @@
 import type { Accessor } from 'solid-js';
 import type { App } from '@/core/app';
+import type { TurnLog } from './turns';
 import { type AgentCliInfo, type AgentEffort, type AgentFileChange, type AgentProvider, type AgentStartOptions, MCP_SERVER } from '@/platform/agentNative';
 
 /**
@@ -67,7 +68,7 @@ export type PermissionMode = 'ask' | 'accept-edits' | 'read-only';
 
 /** What the user allowed on this device for this vault. A synced or shared vault cannot change it. */
 export interface AgentConsent {
-  /** Whose CLI runs. */
+  /** Whose CLI a new conversation starts with: the one chosen last. */
   provider: AgentProvider;
   mode: PermissionMode;
   /** Vault-relative folders and files the agent may not read or change. */
@@ -75,8 +76,8 @@ export interface AgentConsent {
   allowShell: boolean;
   allowWeb: boolean;
   sandboxShell: boolean;
-  /** Absolute path of the provider's CLI, or "" to find it on the PATH. */
-  cliPath: string;
+  /** Absolute path of a provider's CLI. One without an entry is found on the PATH. */
+  cliPaths: Partial<Record<AgentProvider, string>>;
 }
 
 export interface ConsentStore {
@@ -93,7 +94,7 @@ export interface Exclusion {
   isExcluded(path: string): boolean;
   /** Folders and files for `AgentStartOptions.exclude`. Locked notes are missing: the main process denies them by pattern. */
   paths(): string[];
-  /** What the user excluded and locked, sorted. Unlike `paths` it does not change with the vault's links. */
+  /** What the user excluded and locked, sorted. Unlike `paths` it does not change with the vault's links. Reactive. */
   policy(): string[];
   /**
    * Links that `paths` cannot hold, because of their name or their number: those to files the user excluded
@@ -102,6 +103,12 @@ export interface Exclusion {
   unprotected(): { excluded: string[]; trash: string[] };
   /** True when the user excluded or locked anything. The vault's trash, which is always excluded, does not count. */
   active(): boolean;
+  /** Whether something the user excluded or locked lies in this folder, or is it. "" is the vault folder. */
+  holds(folder: string): boolean;
+  /** The last parts of the paths the user excluded or locked, and of links to them, as `foldPath` spells them. */
+  names(): readonly string[];
+  /** Whether a path below the vault leads to an excluded one for a shell, which goes up with ".." from where a link leads. */
+  climbsIntoExcluded(path: string): boolean;
   /** Tells where the vault's symbolic links lead. */
   setLinks(links: readonly VaultLink[]): void;
 }
@@ -170,6 +177,14 @@ export interface PolicyState {
   /** Absolute vault folder, without a trailing slash. */
   vaultRoot: string;
   isExcluded(vaultPath: string): boolean;
+  /** `Exclusion.holds`. */
+  holdsExcluded(vaultFolder: string): boolean;
+  /** `Exclusion.names`. */
+  excludedNames(): readonly string[];
+  /** `Exclusion.climbsIntoExcluded`. */
+  climbsIntoExcluded(vaultPath: string): boolean;
+  /** The process that asks was started with the user's switch for sandboxed commands on. */
+  sandboxShell: boolean;
   /** Tools the user allowed for the rest of this conversation. "Bash" and "WebFetch" are never in it: they are allowed by command and by host. */
   sessionAllowed: ReadonlySet<string>;
   /** Exact shell commands the user allowed for the rest of this conversation, each with its folder, by `commandKey`. */
@@ -244,7 +259,7 @@ export type TranscriptItem =
       result?: string;
       approval?: PendingApproval;
     }
-  | { kind: 'changes'; id: string; from: string; to: string; files: AgentFileChange[] }
+  | { kind: 'changes'; id: string; from: string; to: string; files: AgentFileChange[]; /** Another agent worked during the turn, so some of the changes may be its. */ overlapped?: boolean }
   | { kind: 'notice'; id: string; text: string; level: 'info' | 'error'; /** Offers a button to the agent settings. */ settings?: boolean };
 
 export interface SessionUsage {
@@ -323,14 +338,15 @@ export interface SessionDeps {
   paths: AgentPaths;
   checkpoints: AgentCheckpoints | null;
   consent: ConsentStore;
+  /** Whose CLI the next message goes to. Reactive. */
+  provider: Accessor<AgentProvider>;
   exclusion: Exclusion;
-  /** `AgentCliInfo.protectsExclusions` of a provider. While that is unknown, and without this function, only Claude Code counts as protecting. */
-  protectsExclusions?(provider: AgentProvider): boolean;
+  turns: TurnLog;
   tools: VaultTool[];
   /** Absolute vault folder. */
   vaultRoot: string;
   vaultId: string;
-  model: string;
+  models: AgentPrefs['models'];
   effort: AgentEffort | '';
   /** Information lines for the transcript, added once when the first process starts. */
   startNotices?: readonly string[];
@@ -344,7 +360,8 @@ export interface SessionDeps {
 
 /** Vault-synced preferences under the settings key "agent". Nothing here grants the agent anything. */
 export interface AgentPrefs {
-  model: string;
+  /** Model names by provider, because a name belongs to one. The provider's default applies without an entry. */
+  models: Partial<Record<AgentProvider, string>>;
   effort: AgentEffort | '';
   /** Save each conversation as a note. */
   saveTranscripts: boolean;
@@ -352,8 +369,8 @@ export interface AgentPrefs {
   transcriptFolder: string;
 }
 
-export const DEFAULT_PREFS: AgentPrefs = { model: '', effort: '', saveTranscripts: true, transcriptFolder: 'Agent conversations' };
+export const DEFAULT_PREFS: AgentPrefs = { models: {}, effort: '', saveTranscripts: true, transcriptFolder: 'Agent conversations' };
 
-export const DEFAULT_CONSENT: AgentConsent = { provider: 'claude', mode: 'ask', exclude: [], allowShell: false, allowWeb: true, sandboxShell: true, cliPath: '' };
+export const DEFAULT_CONSENT: AgentConsent = { provider: 'claude', mode: 'ask', exclude: [], allowShell: false, allowWeb: true, sandboxShell: true, cliPaths: {} };
 
 export type { AgentCliInfo, AgentEffort, AgentFileChange, AgentProvider, AgentStartOptions };

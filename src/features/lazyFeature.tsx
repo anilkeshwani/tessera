@@ -25,7 +25,7 @@ export type CommandSpec = Omit<Command, 'run' | 'check' | 'name'> & {
   available?: (app: App) => boolean;
   conditional?: boolean;
 };
-export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon'> & {
+export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon' | 'keepsTab' | 'splitState'> & {
   /** Like `ViewDefinition.title`, with the app for titles that depend on it. */
   title?: (state: Parameters<NonNullable<ViewDefinition['title']>>[0], app: App) => string;
   afterPaint?: boolean;
@@ -349,13 +349,15 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'core' | 'defaul
             return load(ready);
           },
           menu: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.menu?.(leaf) ?? [] : []),
+          canClose: (leaf) => (host.ready() && host.captured.views.get(v.type)?.canClose?.(leaf)) || true,
+          status: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.status?.(leaf) : undefined),
           actions: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.actions?.(leaf) ?? [] : []),
         });
         host.stubOffs.views.set(v.type, off);
         offs.push(off);
       }
       for (const p of m.panes ?? []) {
-        const off = ws.registerPane({ ...p, badge: () => (host.ready() ? host.captured.panes.get(p.id)?.badge?.() ?? null : null), component: () => createComponent(Loaded<PaneDefinition>, { host, what: `the ${p.title} pane`, get: () => host.captured.panes.get(p.id), enabled: () => ws.sidebarOpen(p.side), children: (d) => <Dynamic component={d.component} /> }) });
+        const off = ws.registerPane({ ...p, badge: () => (host.ready() ? host.captured.panes.get(p.id)?.badge?.() ?? null : null), status: () => (host.ready() ? host.captured.panes.get(p.id)?.status?.() : undefined), component: () => createComponent(Loaded<PaneDefinition>, { host, what: `the ${p.title} pane`, get: () => host.captured.panes.get(p.id), enabled: () => ws.sidebarOpen(p.side), children: (d) => <Dynamic component={d.component} /> }) });
         host.stubOffs.panes.set(p.id, off);
         offs.push(off);
       }

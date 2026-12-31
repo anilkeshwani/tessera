@@ -1,7 +1,7 @@
-import type { AgentController } from '../controller';
 import type { App } from '@/core/app';
 import { platform } from '@/platform/platform';
-import { revealAgent } from '../placementStore';
+import type { AgentController } from '../controller';
+import type { AgentHost } from '../placement';
 import type { HistoryEntry } from './store';
 
 export { createHistoryStore, type HistoryEntry, type HistoryStore } from './store';
@@ -16,8 +16,8 @@ export function relativeDate(time: number, now = Date.now()): string {
   return unit ? RELATIVE.format(-Math.floor(seconds / unit[1]), unit[0]) : 'just now';
 }
 
-export async function showHistory(app: App, controller: AgentController): Promise<void> {
-  const entries = await controller.history();
+export async function showHistory(app: App, host: AgentHost, agent: AgentController): Promise<void> {
+  const entries = await host.hub.conversations.refresh();
   app.ui.suggest<HistoryEntry>({
     placeholder: 'Search conversations',
     emptyText: 'No saved conversations',
@@ -29,9 +29,8 @@ export async function showHistory(app: App, controller: AgentController): Promis
       </span>
     ),
     onChoose: (e, ev) => {
-      if (ev.mod && e.notePath) return void controller.openConversationNote(e.id);
-      revealAgent(app);
-      void controller.openConversation(e.id);
+      if (ev.mod && e.notePath) return void host.hub.conversations.openNote(e.id);
+      host.openConversation(e.id, agent);
     },
     instructions: [{ key: '↵', label: 'to continue' }, { key: platform.isApple ? '⌘↵' : 'Ctrl+↵', label: 'to open the note' }],
   });

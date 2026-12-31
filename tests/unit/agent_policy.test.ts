@@ -24,6 +24,10 @@ const state = (mode: PermissionMode = 'ask', patch: Partial<PolicyState> = {}): 
   allowWeb: true,
   vaultRoot: '/a/vault',
   isExcluded: (p) => /^private(\/|$)/i.test(p),
+  holdsExcluded: (p) => p === '',
+  excludedNames: () => ['private'],
+  climbsIntoExcluded: () => false,
+  sandboxShell: true,
   sessionAllowed: new Set(),
   sessionHosts: new Set(),
   sessionCommands: new Set(),
@@ -137,10 +141,10 @@ describe('agent permission policy', () => {
     expect(run('Bash', {}).kind).toBe('deny');
   });
 
-  it('says which provider runs commands outside a sandbox, and can remember them', () => {
+  it('says which provider runs commands outside a sandbox, and remembers none of them', () => {
     for (const [provider, title] of [['codex', 'Run a command outside the sandbox'], ['codex-api', 'Run a command outside the sandbox'], ['grok', 'Run a command']] as const) {
-      expect(run('Bash', { command: 'cat a' }, state('ask', { provider }))).toEqual({ kind: 'ask', title, detail: 'cat a', paths: [] });
-      expect(run('Bash', { command: 'cat a' }, state('ask', { provider, sessionCommands: commands('cat a') })).kind).toBe('allow');
+      expect(run('Bash', { command: 'cat a' }, state('ask', { provider }))).toEqual({ kind: 'ask', title, detail: 'cat a', paths: [], warning: expect.any(String) });
+      expect(run('Bash', { command: 'cat a' }, state('ask', { provider, sessionCommands: commands('cat a') })).kind).toBe('ask');
       expect(run('Bash', { command: 'cat a' }, state('read-only', { provider })).kind).toBe('deny');
     }
     expect(run('Bash', { command: 'cat a' }, state('ask', { provider: 'claude' }))).toMatchObject({ title: 'Run a command' });
@@ -668,5 +672,103 @@ describe('agent permission policy: real paths', () => {
     expect(paths('mcp__tessera__rename_note', { from: 'a.md', to: 'x/../b.md' })).toEqual(['a.md', 'b.md']);
     expect([paths('Bash', { command: 'ls' }), paths('mcp__tessera__search_notes'), paths('Read')]).toEqual([[], [], []]);
     expect(['/a/./b/../c', 'n.md', '~/x'].map((p) => absolutePath(p, '/v'))).toEqual(['/a/c', '/v/n.md', null]);
+  });
+});
+
+describe('providers whose shell commands are not kept out of excluded folders', () => {
+  const PROVIDERS = [['codex', true], ['codex-api', true], ['grok', true], ['claude', false]] as const;
+  const bash = (command: string, more: Record<string, unknown> = {}) => ({ toolName: 'Bash', input: { command, ...more } });
+
+  it.each(PROVIDERS)('asks for every command of %s with a warning (sandbox %s)', (provider, sandboxShell) => {
+    const s = state('accept-edits', { provider, sandboxShell });
+    expect(decide(bash('make'), s)).toMatchObject({ kind: 'ask', warning: 'This command is not kept out of protected folders and files.' });
+    expect([canRemember(bash('make'), s), rememberLabel(bash('make'), s), commandKey(bash('make'), s)]).toEqual([false, undefined, null]);
+    // The vault can still have a trash and encrypted notes.
+    const none = { ...s, holdsExcluded: () => false };
+    expect(decide(bash('make'), none)).toHaveProperty('warning');
+    expect(canRemember(bash('make'), none)).toBe(false);
+  });
+
+  it.each(PROVIDERS)('refuses a command of %s that names an excluded path (sandbox %s)', (provider, sandboxShell) => {
+    const s = state('ask', { provider, sandboxShell });
+    const refused = { kind: 'deny', message: 'The command names an excluded folder.' };
+    for (const command of ['cat Private/s.md', 'cat x/../PRIVATE/s.md', 'cat /a/vault/private/s.md']) expect(decide(bash(command), s)).toEqual(refused);
+    expect(decide(bash('ls', { cwd: '/a/vault/private' }), s)).toEqual(refused);
+    expect(decide(bash('cat s.md', { cwd: 'private/deep' }), s)).toEqual(refused);
+  });
+
+  it('refuses a command that takes too long to check, but only while something is excluded', () => {
+    const s = state('ask', { provider: 'codex' });
+    const long = bash(`echo ${'x '.repeat(20_000)}`);
+    expect(decide(long, s)).toMatchObject({ kind: 'deny', message: expect.stringContaining('too long or complex to check') });
+    expect(decide(long, { ...s, holdsExcluded: () => false }).kind).toBe('ask');
+  });
+
+  it('refuses a command whose path goes up from where a link leads', () => {
+    const climbsIntoExcluded = (p: string) => p === 'alias/../secret.md';
+    const s = state('ask', { provider: 'codex', climbsIntoExcluded });
+    expect(decide(bash('cat alias/../secret.md'), s).kind).toBe('deny');
+    expect(decide(bash('cat ../secret.md', { cwd: '/a/vault/alias' }), s).kind).toBe('deny');
+    expect(decide(bash('cat other/../secret.md'), s).kind).toBe('ask');
+  });
+
+  it('leaves the sandbox of Claude Code to do that', () => {
+    const s = state('ask', { provider: 'claude' });
+    expect(decide(bash('cat Private/s.md'), s)).toMatchObject({ kind: 'ask' });
+    expect(decide(bash('make'), s)).not.toHaveProperty('warning');
+    expect(canRemember(bash('make'), s)).toBe(true);
+  });
+
+  it.each(['codex', 'grok', 'claude'] as const)('refuses the file tools of %s on an excluded path, also through a link', (provider) => {
+    const s = state('accept-edits', { provider });
+    for (const toolName of ['Read', 'Edit', 'Write', 'Delete']) {
+      expect(decide({ toolName, input: { file_path: 'Private/s.md' } }, s).kind).toBe('deny');
+      const real = { root: '/a/vault', paths: new Map([['alias/s.md', '/a/vault/Private/s.md']]) };
+      expect(decide({ toolName, input: { file_path: 'alias/s.md' }, real }, s).kind).toBe('deny');
+    }
+    expect(decide({ toolName: 'Patch', input: { changes: [{ path: 'A.md', kind: 'move', moveTo: 'Private/A.md' }] } }, s).kind).toBe('deny');
+  });
+
+  it('asks about a search that starts above an excluded folder, and refuses one inside', () => {
+    const search = (file_path: string) => decide({ toolName: 'Read', input: { file_path, pattern: 'x' } }, state('accept-edits', { provider: 'grok' }));
+    expect(search('/a/vault')).toMatchObject({ kind: 'ask', title: 'Search the vault', warning: 'This search starts above your excluded folders.' });
+    expect(search('/a')).toMatchObject({ kind: 'ask', warning: expect.any(String) });
+    expect(search('Notes').kind).toBe('allow');
+    expect(search('Private/deep').kind).toBe('deny');
+  });
+
+  it('refuses a search whose glob leads into an excluded folder', () => {
+    const search = (glob: string, file_path = '/a/vault') => decide({ toolName: 'Read', input: { file_path, pattern: 'x', glob } }, state('ask', { provider: 'grok' })).kind;
+    expect(['Private/*.md', 'PRIVATE/deep/**/*.md', 'Private/s.md'].map((glob) => search(glob))).toEqual(['deny', 'deny', 'deny']);
+    expect(search('*.md')).toBe('ask');
+    expect(search('Private/*.md', 'Notes')).toBe('allow');
+    // The pattern of a text search is no path.
+    expect(decide({ toolName: 'Read', input: { file_path: 'Notes', pattern: 'Private/' } }, state()).kind).toBe('allow');
+  });
+
+  it('checks a search it cannot map from the folder the search starts in', () => {
+    const s = state('ask', { provider: 'grok', isExcluded: (p) => /^areas\/hr(\/|$)/i.test(p), excludedNames: () => ['hr'] });
+    const search = (folder: string, glob: string) => decide({ toolName: 'Grok', input: { search: 'x', glob, folder } }, s).kind;
+    expect(search('/a/vault/Areas', 'HR/{a,b}.md')).toBe('deny');
+    expect(search('/a/vault/Notes', '../Areas/HR/*.md')).toBe('deny');
+    expect(search('/a/vault/Notes', 'HR/{a,b}.md')).toBe('ask');
+  });
+
+  it('refuses to delete or move a folder that holds an excluded one, in every mode', () => {
+    for (const mode of MODES) {
+      const s = state(mode, { holdsExcluded: (p) => p === '' || p === 'Areas' });
+      const changes = (...list: object[]) => decide({ toolName: 'Patch', input: { changes: list } }, s);
+      const refused = { kind: 'deny', message: '"Areas" holds something that is excluded from the agent on this device.' };
+      expect(decide({ toolName: 'Delete', input: { file_path: 'Areas' } }, s)).toEqual(refused);
+      expect(changes({ path: 'Areas', kind: 'delete' })).toEqual(refused);
+      expect(changes({ path: 'Areas', kind: 'move', moveTo: 'Open' })).toEqual(refused);
+      expect(decide({ toolName: 'Delete', input: { file_path: '/a/vault' } }, s)).toMatchObject({ kind: 'deny', message: expect.stringContaining('The vault') });
+    }
+  });
+
+  it('asks about a call it cannot map with a warning, and refuses one that names an excluded folder', () => {
+    const s = state('ask', { provider: 'grok' });
+    expect(decide({ toolName: 'Grok', input: { x: 1 } }, s)).toMatchObject({ kind: 'ask', warning: 'This call is not kept out of protected folders and files.' });
+    expect(decide({ toolName: 'Grok', input: { args: { where: 'Private/s.md' } } }, s)).toEqual({ kind: 'deny', message: 'The call names an excluded folder.' });
   });
 });

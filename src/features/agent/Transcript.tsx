@@ -45,7 +45,7 @@ function AssistantText(props: { app: App; session: AgentSession; item: Extract<T
   return <div ref={host} class="ag-assistant" />;
 }
 
-export function Transcript(props: { app: App; controller: AgentController; session: AgentSession }) {
+export function Transcript(props: { app: App; agent: AgentController; session: AgentSession }) {
   let scroller!: HTMLDivElement;
   let content!: HTMLDivElement;
   const [stuck, setStuck] = createSignal(true);
@@ -72,7 +72,7 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
     const resized = new ResizeObserver(() => stuck() && toBottom());
     resized.observe(content);
     const offHover = installHoverPreview(props.app, content, () => '');
-    const { scrollAnchors } = props.controller;
+    const { scrollAnchors } = props.agent;
     const session = props.session;
     const anchor = scrollAnchors.get(session);
     if (anchor) {
@@ -104,9 +104,9 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
       case 'assistant':
         return <AssistantText app={props.app} session={props.session} item={item} />;
       case 'tool':
-        return <ToolRow app={props.app} item={item} onAnswer={(a) => props.session.answerApproval(item.id, a)} onFocusLost={() => props.controller.focusComposer()} />;
+        return <ToolRow app={props.app} item={item} onAnswer={(a) => props.session.answerApproval(item.id, a)} onFocusLost={() => props.agent.focusComposer()} />;
       case 'changes':
-        return <ChangesCard app={props.app} controller={props.controller} session={props.session} item={item} />;
+        return <ChangesCard app={props.app} agent={props.agent} session={props.session} item={item} />;
       case 'notice':
         return (
           <div class="ag-notice" classList={{ 'is-error': item.level === 'error' }} role={item.level === 'error' ? 'alert' : undefined}>

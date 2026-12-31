@@ -9,6 +9,21 @@ import { type ProviderDefinition, usesShell } from './providers/types';
 const MCP_CONFIG = JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'sdk', name: MCP_SERVER } } });
 /** Characters that change the meaning of a permission rule, so a path holding one cannot be protected. */
 const UNSAFE_IN_RULE = /[()*?[\]{}\\]/;
+
+/** The excluded paths as rules have to name them. Throws for one that no rule can hold. */
+export function excludedSpellings(exclude: readonly string[]): string[] {
+  for (const rel of exclude) {
+    if (UNSAFE_IN_RULE.test(rel)) {
+      throw new Error(`The agent cannot protect the excluded path "${rel}" because it contains one of ( ) * ? [ ] { } \\. Rename it or remove the exclusion.`);
+    }
+  }
+  // A file name stored decomposed on disk would not match a rule written composed, and the reverse.
+  return [...new Set(exclude.flatMap((rel) => [rel, rel.normalize('NFC'), rel.normalize('NFD')]))];
+}
+
+/** Extensions of encrypted notes and of the key and lock files beside them, which no tool may read or change. */
+export const LOCKED_EXTENSIONS = ['age', 'tessera-lock'];
+
 /** Linux limits one argument to 128 KiB. */
 const MAX_SETTINGS_ARG = 100_000;
 
@@ -42,25 +57,18 @@ export function buildCliArgs(opts: AgentStartOptions, vaultRoot: string, caps: C
   const roots = [...new Set([vaultRoot, ...(caps.aliases ?? [])].map((root) => root.replace(/\/+$/, '')))];
   // An absolute rule needs a rule-safe folder; the `./` form, relative to the vault, works under any name.
   const ruleRoots = roots.filter((root) => !UNSAFE_IN_RULE.test(root));
-  const excluded = new Set<string>();
-  for (const rel of opts.exclude) {
-    if (UNSAFE_IN_RULE.test(rel)) {
-      throw new Error(`The agent cannot protect the excluded path "${rel}" because it contains one of ( ) * ? [ ] { } \\. Rename it or remove the exclusion.`);
-    }
-    // A file name stored decomposed on disk would not match a rule written composed, and the reverse.
-    for (const spelling of [rel, rel.normalize('NFC'), rel.normalize('NFD')]) excluded.add(spelling);
-  }
+  const excluded = excludedSpellings(opts.exclude);
   const protect = caps.protect ?? [];
   // Deleted notes keep their text in the trash, where no exclusion of their old folder reaches.
   const hidden = ['./.trash', ...ruleRoots.map((root) => `/${root}/.trash`)];
   const deny = [
-    ...[...excluded].flatMap((rel) => [`./${rel}`, ...ruleRoots.map((root) => `/${root}/${rel}`)]),
+    ...excluded.flatMap((rel) => [`./${rel}`, ...ruleRoots.map((root) => `/${root}/${rel}`)]),
     ...hidden,
     ...protect.filter((p) => !UNSAFE_IN_RULE.test(p)).map((p) => `/${p}`),
   ].flatMap(denyRules);
   // Encrypted notes and their lock files are ciphertext: an edit would destroy them, so no mode allows one.
   for (const base of ['.', ...ruleRoots.map((root) => `/${root}`)]) {
-    for (const ext of ['age', 'tessera-lock']) deny.push(`Read(${base}/**/*.${ext})`, `Edit(${base}/**/*.${ext})`);
+    for (const ext of LOCKED_EXTENSIONS) deny.push(`Read(${base}/**/*.${ext})`, `Edit(${base}/**/*.${ext})`);
   }
   // Without ask rules the CLI runs commands it deems read-only, and fetches from hosts it preapproves,
   // without asking the app.
@@ -73,7 +81,7 @@ export function buildCliArgs(opts: AgentStartOptions, vaultRoot: string, caps: C
       throw new Error(`Sandboxed shell commands cannot be kept out of the trash and excluded folders because the vault's path "${globbed}" contains one of * ? [ ] { }. Rename the folder or turn off "Allow shell commands" in Settings, Agent.`);
     }
     const denyRead = [
-      ...[...excluded].flatMap((rel) => roots.map((root) => `${root}/${rel}`)),
+      ...excluded.flatMap((rel) => roots.map((root) => `${root}/${rel}`)),
       ...roots.map((root) => `${root}/.trash`),
       ...protect,
     ];
@@ -202,7 +210,7 @@ export interface ProbeDeps {
 
 export async function probeCli(d: ProbeDeps, provider: AgentProvider, definition: ProviderDefinition, cliPath?: unknown): Promise<AgentCliInfo> {
   const name = AGENT_PROVIDER_NAMES[provider];
-  const info: AgentCliInfo = { provider, protectsExclusions: definition.protectsExclusions, found: false, git: false, sandbox: false };
+  const info: AgentCliInfo = { provider, found: false, git: false, sandbox: false };
   try {
     info.git = !!(await d.git().catch(() => null));
     const env = await d.env();

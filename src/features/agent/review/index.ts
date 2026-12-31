@@ -21,6 +21,8 @@ export interface ReviewDeps {
   checkpoints: AgentCheckpoints;
   /** Reactive. */
   turnRunning(conversation: string): boolean;
+  /** Runs what puts files back. Rejects while an agent works, and no agent starts a turn meanwhile. */
+  revert<T>(fn: () => Promise<T>): Promise<T>;
   /** Called with the paths the user reverted, fully or in part, so the agent can be told. */
   onReverted(conversation: string, paths: string[]): void;
   /** False for a symbolic link, or a path that leads through one. */

@@ -1,4 +1,4 @@
-import { batch, createMemo, createRoot, createSignal, type Accessor, type JSX } from 'solid-js';
+import { batch, createComputed, createMemo, createRoot, createSignal, type Accessor, type JSX } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { App } from '@/core/app';
 import type { EditorHandle } from '@/editor/api';
@@ -7,10 +7,10 @@ import { parseLinktext } from '@/core/links';
 import { dropStash, hasStash, stashKey } from '@/core/stashKey';
 import { orderedRibbonItems } from '../shell/ribbonModel';
 import type {
-  HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewHistory, ViewState, Workspace,
+  HeaderItem, Leaf, MenuItem, OpenOptions, PaneDefinition, RibbonAction, SettingsTab, StatusBarItem, ViewDefinition, ViewHistory, ViewState, ViewStatus, Workspace,
 } from '../api';
 import {
-  addTab, allTabs, findGroup, goBackHistory, goForwardHistory, group, groupOfTab, groups, moveTab, newId, parseLayout,
+  addTab, allTabs, clampSidebarWidth, findGroup, goBackHistory, goForwardHistory, group, groupOfTab, groups, moveTab, newId, parseLayout,
   pruneTabs, pushHistory, removeTab, setActiveTab, setSizes, splitWithTab, type Edge, type LayoutNode, type TabHistory,
 } from './layout';
 
@@ -221,16 +221,22 @@ export class WorkspaceImpl implements Workspace {
     this.recentClock[0]();
     return this.recentTimes.get(path);
   }
+  /** Notifies on every report, because the ribbon beside the sidebars can have changed along with it. */
+  private windowWidth = createSignal(window.innerWidth, { equals: false });
   readonly isMobile: Accessor<boolean>;
   private setMobile: (v: boolean) => void;
   readonly leaves: Accessor<Leaf[]>;
   readonly activeLeaf: Accessor<Leaf | null>;
+  readonly recentLeaves: Accessor<readonly Leaf[]>;
   readonly activeFile: Accessor<string | null>;
   readonly contextFile: Accessor<string | null>;
+  readonly noteLeaf: Accessor<Leaf | null>;
   readonly activeEditor: Accessor<EditorHandle | null>;
   /** Bumped when the leaf set changes, since leafMap is not reactive. */
   private leafVersion: Accessor<number>;
   private bumpLeaves: () => void;
+  /** Tabs whose view has not answered yet whether they may close. */
+  private askedToClose = new Set<Leaf>();
   private closed: { state: ViewState; group: string; index: number }[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private restored = false;
@@ -299,9 +305,26 @@ export class WorkspaceImpl implements Workspace {
       const id = this.activeLeafId();
       return (id && this.leafMap.get(id)) || null;
     };
+    const [focusOrder, setFocusOrder] = createSignal<readonly Leaf[]>([]);
+    this.recentLeaves = focusOrder;
+    createRoot((dispose) => {
+      this.cleanups.push(dispose);
+      createComputed(() => {
+        const open = new Set(leaves());
+        const leaf = this.activeLeaf();
+        setFocusOrder((before) => [...(leaf ? [leaf] : []), ...before.filter((l) => l !== leaf && open.has(l))]);
+      });
+    });
     this.activeFile = () => this.activeLeaf()?.viewState().file ?? null;
+    this.noteLeaf = () => {
+      const active = this.activeLeaf();
+      if (!active || active.viewState().file || !this.keepsTab(active)) return active;
+      const withFile = this.leaves().filter((l) => l.viewState().file && !this.keepsTab(l));
+      // After a start with such a tab in front no note had the focus yet, and only a single one leaves no doubt.
+      return this.recentLeaves().find((l) => withFile.includes(l)) ?? (withFile.length === 1 ? withFile[0] : active);
+    };
     this.contextFile = () => {
-      const leaf = this.activeLeaf();
+      const leaf = this.noteLeaf();
       return leaf?.peekFile() ?? leaf?.viewState().file ?? null;
     };
     this.activeEditor = () => this.activeLeaf()?.editor ?? null;
@@ -393,6 +416,10 @@ export class WorkspaceImpl implements Workspace {
     return this.viewDef(leaf.viewState().type)?.icon ?? 'file';
   }
 
+  leafStatus(leaf: Leaf): ViewStatus | undefined {
+    return this.viewDef(leaf.viewState().type)?.status?.(leaf);
+  }
+
   // Leaves and groups
 
   getLeaf(id: string): LeafImpl | undefined {
@@ -458,13 +485,21 @@ export class WorkspaceImpl implements Workspace {
     }
   }
 
-  closeLeaf(leaf: Leaf): void {
+  closeLeaf(leaf: Leaf, opts?: { silent?: boolean }): void {
+    if (!opts?.silent && this.askedToClose.has(leaf)) return;
+    const answer = (!opts?.silent && this.viewDef(leaf.viewState().type)?.canClose?.(leaf)) || true;
+    if (answer === true) return this.removeLeaf(leaf, !opts?.silent);
+    this.askedToClose.add(leaf);
+    void answer.then((ok) => ok && this.removeLeaf(leaf, true)).finally(() => this.askedToClose.delete(leaf));
+  }
+
+  private removeLeaf(leaf: Leaf, reopenable: boolean): void {
     const g = groupOfTab(this.layout.root, leaf.id);
     if (!g) return;
     const vs = leaf.viewState();
     const automaticHome = vs.type === 'home' && vs.state?.automaticHome;
     if (automaticHome && this.leaves().length === 1 && this.app.settings.store.appearance.emptyWorkspace !== 'none') return;
-    if (vs.type !== EMPTY_VIEW && !automaticHome) {
+    if (reopenable && vs.type !== EMPTY_VIEW && !automaticHome) {
       this.closed.push({ state: structuredClone(unwrap(vs)), group: g.id, index: g.tabs.indexOf(leaf.id) });
       if (this.closed.length > 30) this.closed.shift();
     }
@@ -492,7 +527,8 @@ export class WorkspaceImpl implements Workspace {
   closeOthers(leaf: Leaf): void {
     const g = groupOfTab(this.layout.root, leaf.id);
     if (!g) return;
-    for (const id of g.tabs) if (id !== leaf.id && !this.leafMap.get(id)?.pinned()) this.closeLeaf(this.leafMap.get(id)!);
+    // Closing changes the live tab list.
+    for (const id of [...g.tabs]) if (id !== leaf.id && !this.leafMap.get(id)?.pinned()) this.closeLeaf(this.leafMap.get(id)!);
   }
 
   closeToRight(leaf: Leaf): void {
@@ -527,7 +563,8 @@ export class WorkspaceImpl implements Workspace {
 
   /** Opens a copy of the leaf's view in a new group beside it. */
   splitActive(edge: Edge, leaf: Leaf | null = this.activeLeaf()): LeafImpl {
-    const state: ViewState = leaf ? structuredClone(unwrap(leaf.viewState())) : { type: EMPTY_VIEW };
+    const copy: ViewState = leaf ? structuredClone(unwrap(leaf.viewState())) : { type: EMPTY_VIEW };
+    const state = this.viewDef(copy.type)?.splitState?.(copy) ?? copy;
     const fresh = new LeafImpl(this, newId('t'), state);
     this.leafMap.set(fresh.id, fresh);
     const g = leaf ? groupOfTab(this.layout.root, leaf.id)?.id ?? this.activeGroup() : this.activeGroup();
@@ -578,6 +615,13 @@ export class WorkspaceImpl implements Workspace {
       fresh.setViewState(state, { replace: true });
       return fresh;
     }
+    if (target === 'current' && cur && this.keepsTab(cur)) {
+      const note = this.noteBeside(cur);
+      if (!note) return this.targetLeaf({ ...opts, target: 'split-right' }, state);
+      if (note.pinned()) return this.newTabBeside(note, state, opts);
+      note.setViewState(state, { replace: note.viewState().type === EMPTY_VIEW });
+      return note;
+    }
     if (target === 'current' && cur && !cur.pinned()) {
       cur.setViewState(state);
       return cur;
@@ -587,6 +631,21 @@ export class WorkspaceImpl implements Workspace {
       return cur;
     }
     return this.newTab(state, undefined, opts?.focus !== false);
+  }
+
+  private keepsTab(leaf: Leaf): boolean {
+    return !!this.viewDef(leaf.viewState().type)?.keepsTab;
+  }
+
+  /** The tab with a file, or the empty one, that had the focus last. One in another group than `leaf` goes first, so that `leaf` stays in view. */
+  private noteBeside(leaf: Leaf): LeafImpl | null {
+    const own = groupOfTab(this.layout.root, leaf.id);
+    const fits = [...new Set([...this.recentLeaves(), ...this.leaves()])].filter((l) => !this.keepsTab(l) && (l.viewState().file || l.viewState().type === EMPTY_VIEW));
+    return ((fits.find((l) => groupOfTab(this.layout.root, l.id) !== own) ?? fits[0]) as LeafImpl | undefined) ?? null;
+  }
+
+  private newTabBeside(leaf: Leaf, state: ViewState, opts?: OpenOptions): LeafImpl {
+    return this.newTab(state, groupOfTab(this.layout.root, leaf.id)?.id, opts?.focus !== false);
   }
 
   async openFile(path: string, opts?: OpenOptions): Promise<Leaf> {
@@ -668,7 +727,9 @@ export class WorkspaceImpl implements Workspace {
         this.focusLeaf(existing, opts);
         return existing;
       }
-      const leaf = this.targetLeaf({ ...opts, target: 'tab' }, state);
+      const cur = this.activeLeaf();
+      const beside = cur && this.keepsTab(cur) ? this.noteBeside(cur) : undefined;
+      const leaf = beside ? this.newTabBeside(beside, state, opts) : this.targetLeaf({ ...opts, target: beside === null ? 'split-right' : 'tab' }, state);
       this.focusLeaf(leaf, opts);
       return leaf;
     }
@@ -720,8 +781,28 @@ export class WorkspaceImpl implements Workspace {
 
   readonly sidebarOpen = (side: 'left' | 'right'): boolean => (this.isMobile() ? this.mobileDrawer() === side : this.sidebars[side].open);
 
+  /** The width that a sidebar can take now, so that the main area keeps its minimum. Reactive. */
+  fitSidebarWidth(side: 'left' | 'right', width: number): number {
+    const { left, right } = this.sidebars;
+    // The left one gets what the right one leaves as drawn, so that they do not both yield for the same space.
+    const other = side === 'right' ? left.open && left.width : right.open && this.sidebarWidth('right');
+    const windowWidth = this.windowWidth[0]();
+    const ribbon = document.querySelector<HTMLElement>('.ws-ribbon')?.offsetWidth ?? 0;
+    return clampSidebarWidth(width, windowWidth, ribbon + (other || 0));
+  }
+
+  /** The width a sidebar is drawn with. The chosen one is kept and returns when the window has room for it. Reactive. */
+  sidebarWidth(side: 'left' | 'right'): number {
+    return this.fitSidebarWidth(side, this.sidebars[side].width);
+  }
+
+  /** Called by the shell when the window changes its size. */
+  setWindowWidth(width: number): void {
+    this.windowWidth[1](width);
+  }
+
   setSidebarWidth(side: 'left' | 'right', width: number): void {
-    this.setSidebars(side, 'width', Math.round(Math.max(180, Math.min(640, width))));
+    this.setSidebars(side, 'width', this.fitSidebarWidth(side, width));
     this.scheduleSave();
   }
 

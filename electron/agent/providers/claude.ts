@@ -12,7 +12,6 @@ export function claudeProvider(): ProviderDefinition {
     commands: ['claude'],
     fallbacks: ['~/.local/bin', '~/.claude/local', '/opt/homebrew/bin', '/usr/local/bin'],
     versionArgs: ['--version'],
-    protectsExclusions: true,
     async launch({ opts, vaultRoot, realRoot, env, dataDir }) {
       if (!dataDir) throw new Error('The folder of file checkpoints is unknown, so the agent cannot be kept out of it.');
       const { args } = buildCliArgs(opts, vaultRoot, {

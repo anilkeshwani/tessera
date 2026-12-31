@@ -7,9 +7,12 @@ import { MemoryFS } from '@/core/fs/memory';
 import { createMetadataCache } from '@/core/metadata';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
-import { createAgentController, type AgentController } from '@/features/agent/controller';
+import type { AgentController } from '@/features/agent/controller';
+import { createAgentHub } from '@/features/agent/hub';
 import { createHistoryStore } from '@/features/agent/history/store';
-import type { SessionSnapshot, TranscriptItem } from '@/features/agent/types';
+import { createConversations } from '@/features/agent/history/conversations';
+import { createTurnLog } from '@/features/agent/turns';
+import { DEFAULT_PREFS, type AgentSession, type Exclusion, type SessionSnapshot, type TranscriptItem } from '@/features/agent/types';
 import { vaultIdentity } from '@/features/customize/plugins/deviceStore';
 import type { AgentProcessEvent, NativeAgent } from '@/platform/agentNative';
 
@@ -121,9 +124,9 @@ describe('agent controller', () => {
       realPaths: vi.fn(async (_: string, paths: string[]) => paths.map(lead)),
     } as unknown as NativeAgent;
     const start = () => {
-      const controller = createAgentController(app, native);
-      cleanup.push(() => controller.dispose());
-      return controller;
+      const hub = createAgentHub(app, native);
+      cleanup.push(() => hub.dispose());
+      return hub.create();
     };
     cleanup.push(() => metadata.dispose());
     const notes = () => vault.markdownFiles().map((f) => f.path).filter((p) => p !== 'Private/x.md');
@@ -140,8 +143,8 @@ describe('agent controller', () => {
   it('keeps the conversations of two vaults with one folder name apart', async () => {
     const [work, personal] = [await setup('/work/Notes'), await setup('/personal/Notes')];
     await createHistoryStore(vaultIdentity(work.app)).save(snapshot('only-work'));
-    expect((await work.start().history()).map((e) => e.id)).toEqual(['only-work']);
-    expect(await personal.start().history()).toEqual([]);
+    expect((await work.start().hub.conversations.refresh()).map((e) => e.id)).toEqual(['only-work']);
+    expect(await personal.start().hub.conversations.refresh()).toEqual([]);
   });
 
   it.each([
@@ -153,7 +156,7 @@ describe('agent controller', () => {
     const id = `note-${reason}`;
     await createHistoryStore(vaultIdentity(app)).save(snapshot(id));
     const controller = start();
-    controller.consent.update({ exclude: ['Private'] });
+    controller.hub.consent.update({ exclude: ['Private'] });
     await controller.openConversation(id);
     await change(controller);
     await change(controller);
@@ -199,7 +202,7 @@ describe('agent controller', () => {
       expect(controller.session()!.status()).toBe(ended ? 'idle' : 'running');
       if (how === 'new') await controller.newConversation();
       else if (how === 'open') await controller.openConversation('other');
-      else controller.dispose();
+      else controller.hub.dispose();
       expect(controller.session()?.id).toBe(how === 'open' ? 'other' : undefined);
       await vi.waitFor(() => expect(changes).toHaveBeenCalled());
       // The window can close before the comparison is done.
@@ -232,5 +235,48 @@ describe('agent controller', () => {
     await controller.openConversation('plain');
     await change(controller);
     expect(notes()).toEqual([expect.stringMatching(/^Agent conversations\//)]);
+  });
+});
+
+describe('the notes of several conversations', () => {
+  async function setup(settleMs?: number) {
+    const vault = new Vault(new MemoryFS('v', {}));
+    await vault.load();
+    const app = { vault, fs: vault.fs, metadata: { getCache: () => null, on: () => () => {} }, ui: { notice: vi.fn() } } as unknown as App;
+    const conversations = createConversations({
+      app,
+      prefs: () => ({ ...DEFAULT_PREFS, saveTranscripts: true }),
+      exclusion: { isExcluded: () => false } as unknown as Exclusion,
+      turns: createTurnLog(),
+      place: null,
+      openSession: () => undefined,
+      settleMs,
+    });
+    const session = (id: string, settled = Promise.resolve()) => {
+      const saved = snapshot(id, 1, undefined, 'Same title');
+      return { id, items: saved.items, status: () => 'idle', snapshot: () => saved, settled: () => settled, dispose() {} } as unknown as AgentSession;
+    };
+    const notes = () => vault.markdownFiles().map((f) => f.path);
+    return { conversations, session, notes };
+  }
+
+  it('get names of their own when both are saved at once with one title', async () => {
+    const { conversations, session, notes } = await setup();
+    for (const id of ['one', 'two']) {
+      const s = session(id);
+      conversations.mark(s);
+      conversations.close(s);
+    }
+    await conversations.flush();
+    expect(new Set(notes()).size).toBe(2);
+  });
+
+  it('do not wait forever for the changes of the last turn', async () => {
+    const { conversations, session, notes } = await setup(1);
+    const s = session('slow', new Promise(() => {}));
+    conversations.mark(s);
+    conversations.close(s);
+    await conversations.flush();
+    expect(notes()).toHaveLength(1);
   });
 });

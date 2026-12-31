@@ -56,11 +56,6 @@ export interface ProviderDefinition {
   fallbacks: string[];
   /** Arguments that print the version. */
   versionArgs: string[];
-  /**
-   * False when the CLI can read files in ways the app cannot rule out, so it must not start while
-   * anything is excluded or locked.
-   */
-  protectsExclusions: boolean;
   /** Why the provider cannot be used on this computer, such as a missing login, whatever program is found. */
   unavailable?(): string | undefined;
   launch(ctx: ProviderContext): Promise<ProviderLaunch> | ProviderLaunch;

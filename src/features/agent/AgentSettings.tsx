@@ -4,33 +4,23 @@ import { isMarkdown } from '@/core/path';
 import type { VaultEntry } from '@/core/vault';
 import { Icon } from '@/ui/Icon';
 import { Button, IconButton, Select, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
-import { MODE_HELP, MODE_LABEL } from './AgentPane';
 import { missingEntries } from './consent';
-import type { AgentController } from './controller';
 import { InstallLink } from './InstallLink';
 import { createPathFilter } from './pathFilter';
 import type { AgentHost } from './placement';
-import { PLACEMENT_LABEL, PLACEMENTS, type AgentPlacement } from './placementStore';
-import { PROVIDER_IDS, PROVIDERS, type ProviderShell } from './providers';
+import { SIDE_LABEL, SIDES, type AgentSide } from './placementStore';
+import { PROVIDER_IDS, PROVIDERS } from './providers';
+import { availability, factsOf, MODE_HELP, MODE_LABEL } from './StatusRow';
 import type { AgentCliInfo, AgentEffort, AgentProvider, PermissionMode } from './types';
-
-/** Claude Code has a switch of its own instead. */
-const SHELL_NOTE: Record<ProviderShell, string> = {
-  sandboxed: '',
-  workspace: " Shell commands you approve can write only inside the vault folder, Grok's own folder and the temporary folders.",
-  unsandboxed: ' Shell commands you approve run outside a sandbox.',
-};
 
 /** The section of the selected provider has the full reason, so a row only says whether it can be used. */
 function Availability(props: { id: AgentProvider; info: AgentCliInfo | undefined }) {
-  const missing = () => (props.info?.path ? 'Could not run' : props.id === 'codex-api' ? 'Not set up' : 'Not installed');
   return (
     <span class="ag-mode-help">
-      <Show when={props.info} fallback="Looking for it...">
-        <Show when={props.info!.found} fallback={missing()}>
-          <Icon name="check" size={14} class="ag-found" /> {['Installed', props.info!.version && `version ${props.info!.version}`].filter(Boolean).join(', ')}
-        </Show>
+      <Show when={props.info?.found}>
+        <Icon name="check" size={14} class="ag-found" />{' '}
       </Show>
+      {[availability(props.id, props.info), props.info?.found && props.info.version && `version ${props.info.version}`].filter(Boolean).join(', ')}
     </span>
   );
 }
@@ -44,14 +34,17 @@ function Warning(props: { alert?: boolean; children: JSX.Element }) {
   );
 }
 
-export function AgentSettings(props: { app: App; controller: AgentController; host: AgentHost }) {
-  const c = () => props.controller.consent.consent();
-  const update = props.controller.consent.update.bind(props.controller.consent);
-  const cli = () => props.controller.cli();
+export function AgentSettings(props: { app: App; host: AgentHost }) {
+  const { hub } = props.host;
+  const { probes } = hub;
+  const c = () => hub.consent.consent();
+  const update = hub.consent.update.bind(hub.consent);
+  const cli = () => probes.info(c().provider);
   const [missing, setMissing] = createSignal<readonly string[]>([]);
   const provider = () => PROVIDERS[c().provider];
+  const model = () => hub.prefs().models[c().provider] ?? '';
   onMount(() => {
-    if (props.controller.available) props.controller.probeAll();
+    if (hub.available) PROVIDER_IDS.forEach(probes.recheck);
   });
   onMount(() => void missingEntries(props.app, c().exclude).then(setMissing));
 
@@ -81,33 +74,33 @@ export function AgentSettings(props: { app: App; controller: AgentController; ho
 
   return (
     <div class="ag-settings">
-      <SettingRow name="Provider" vertical>
-        <div class="ag-modes" role="radiogroup" aria-label="Provider">
+      <SettingRow name="Default provider" description="New conversations start with it. The menu below a conversation changes its provider." vertical>
+        <div class="ag-modes" role="radiogroup" aria-label="Default provider">
           <For each={PROVIDER_IDS}>
             {(id: AgentProvider) => (
               <label class="ag-mode-choice">
-                {/* The path is that of the other provider's program, so it does not carry over. */}
-                <input type="radio" name="ag-provider" checked={c().provider === id} onChange={() => update({ provider: id, cliPath: '' })} />
+                <input type="radio" name="ag-provider" checked={c().provider === id} onChange={() => hub.chooseDefaultProvider(id)} />
                 <span>
                   <span class="ag-mode-name">{PROVIDERS[id].name}</span>
-                  <Availability id={id} info={props.controller.providerInfo(id)} />
+                  <Availability id={id} info={probes.info(id)} />
                 </span>
               </label>
             )}
           </For>
         </div>
-        <Show when={(props.controller.session()?.status() ?? 'idle') !== 'idle'}>
-          <p class="ag-settings-note" role="status">Applies to the next message</p>
-        </Show>
       </SettingRow>
-      <Show when={props.controller.providerInfo(c().provider)?.protectsExclusions === false}>
-        <Warning>Excluded and locked folders cannot be enforced with this provider, so it does not start while any exist.{SHELL_NOTE[provider().shell]}</Warning>
-      </Show>
-      <Show when={provider().command === 'codex'}>
-        <p class="ag-settings-note">Codex reads files with shell commands, so turn on Allow shell commands to let it read beyond the vault tools.</p>
-      </Show>
+      <ul class="ag-facts" aria-label={`About ${provider().name}`}>
+        <For each={factsOf(hub, c().provider)}>
+          {(fact) => (
+            <li classList={{ 'is-warning': fact.warn }}>
+              <Icon name={fact.icon} size={14} />
+              <span>{fact.text}</span>
+            </li>
+          )}
+        </For>
+      </ul>
       <SettingHeading>{provider().name}</SettingHeading>
-      <Show when={props.controller.available} fallback={<p class="ag-settings-note">The agent is not available for this vault. It needs a vault folder on this computer.</p>}>
+      <Show when={hub.available} fallback={<p class="ag-settings-note">The agent is not available for this vault. It needs a vault folder on this computer.</p>}>
         <p class="ag-settings-note" role="status">
           <Show when={cli()} fallback={`Looking for ${provider().name}...`}>
             {(info) => (
@@ -129,20 +122,20 @@ export function AgentSettings(props: { app: App; controller: AgentController; ho
         </Show>
       </Show>
       <SettingRow name={`Path to ${provider().command}`}>
-        <TextInput value={c().cliPath} placeholder="Found automatically" aria-label={`Path to ${provider().command}`} onChange={(v) => update({ cliPath: v.trim() })} />
-        <Button onClick={() => props.controller.recheck()}>Check again</Button>
+        <TextInput value={c().cliPaths[c().provider] ?? ''} placeholder="Found automatically" aria-label={`Path to ${provider().command}`} onChange={(v) => update(({ provider: id, cliPaths }) => ({ cliPaths: { ...cliPaths, [id]: v.trim() } }))} />
+        <Button onClick={() => probes.recheck(c().provider)}>Check again</Button>
       </SettingRow>
-      <SettingRow name="Model" description="Leave empty for the provider's default. A name belongs to one provider, so change it when you switch. Applies to new conversations.">
+      <SettingRow name="Model" description="Leave empty for the provider's default. Each provider keeps its own. Applies to new conversations.">
         <input
           class="text-input"
           list="ag-models"
           aria-label="Model"
           placeholder="Default"
           spellcheck={false}
-          value={props.controller.prefs().model}
+          value={model()}
           onChange={(e) => {
-            props.controller.setPrefs({ model: e.currentTarget.value.trim() });
-            e.currentTarget.value = props.controller.prefs().model;
+            hub.setPrefs({ models: { ...hub.prefs().models, [c().provider]: e.currentTarget.value.trim() } });
+            e.currentTarget.value = model();
           }}
         />
         <datalist id="ag-models">
@@ -152,25 +145,20 @@ export function AgentSettings(props: { app: App; controller: AgentController; ho
       <SettingRow name="Effort" description="Applies to new conversations.">
         <Select<AgentEffort | ''>
           aria-label="Effort"
-          value={props.controller.prefs().effort}
+          value={hub.prefs().effort}
           options={[{ value: '', label: 'Default' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]}
-          onChange={(effort) => props.controller.setPrefs({ effort })}
+          onChange={(effort) => hub.setPrefs({ effort })}
         />
       </SettingRow>
 
       <SettingHeading>Layout</SettingHeading>
-      <SettingRow name="Location" description="Where the agent opens in this vault. Saved on this computer only.">
-        <Select<AgentPlacement>
-          aria-label="Location"
-          value={props.host.placement()}
-          options={PLACEMENTS.map((value) => ({ value, label: PLACEMENT_LABEL[value] }))}
-          onChange={(placement) => props.host.moveTo(placement)}
-        />
+      <SettingRow name="Location" description="The sidebar the agent opens in. Any agent can also move to a tab. Saved on this computer only.">
+        <Select<AgentSide> aria-label="Location" value={props.host.side()} options={SIDES.map((value) => ({ value, label: SIDE_LABEL[value] }))} onChange={props.host.setSide} />
       </SettingRow>
 
       <SettingHeading>Permissions</SettingHeading>
       <p class="ag-settings-note">These choices are saved on this computer only. Nothing in the vault can change them.</p>
-      <Show when={!props.controller.consent.available}>
+      <Show when={!hub.consent.available}>
         <p class="ag-settings-note">This computer has no storage for these choices, so the defaults apply and nothing is saved.</p>
       </Show>
       <SettingRow name="Permission mode" vertical>
@@ -227,10 +215,10 @@ export function AgentSettings(props: { app: App; controller: AgentController; ho
 
       <SettingHeading>Conversations</SettingHeading>
       <SettingRow name="Save conversations as notes">
-        <Toggle value={props.controller.prefs().saveTranscripts} label="Save conversations as notes" onChange={(saveTranscripts) => props.controller.setPrefs({ saveTranscripts })} />
+        <Toggle value={hub.prefs().saveTranscripts} label="Save conversations as notes" onChange={(saveTranscripts) => hub.setPrefs({ saveTranscripts })} />
       </SettingRow>
       <SettingRow name="Folder" description="Where conversation notes are saved.">
-        <TextInput value={props.controller.prefs().transcriptFolder} aria-label="Folder" onChange={(transcriptFolder) => props.controller.setPrefs({ transcriptFolder })} />
+        <TextInput value={hub.prefs().transcriptFolder} aria-label="Folder" onChange={(transcriptFolder) => hub.setPrefs({ transcriptFolder })} />
       </SettingRow>
     </div>
   );

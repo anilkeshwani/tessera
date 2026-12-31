@@ -1,11 +1,11 @@
-import { batch, createComputed, createRoot, createSignal, on } from 'solid-js';
+import { batch, createComputed, createMemo, createRoot, createSignal, on } from 'solid-js';
 import { createStore, produce, unwrap } from 'solid-js/store';
 import { basename, normalizePath } from '@/core/path';
-import { AGENT_PROVIDER_NAMES, exclusionRefusal } from '@/platform/agentNative';
+import { AGENT_PROVIDER_NAMES } from '@/platform/agentNative';
 import { canonicalJson } from '@/platform/canonicalJson';
 import { missingEntries } from './consent';
 import { CANCELLED, createMcpServer, type RelayedCall } from './mcpServer';
-import { absolutePath, approvalScope, canRemember, commandKey, decide, fetchHost, isPlainPath, patchChanges, rememberLabel, requestPaths, toVaultPath } from './policy';
+import { absolutePath, approvalScope, canRemember, commandKey, decide, fetchHost, isPlainPath, patchChanges, rememberLabel, requestPaths, toVaultPath, withoutTexts } from './policy';
 import { PROVIDERS } from './providers';
 import { buildSystemPrompt } from './systemPrompt';
 import {
@@ -29,6 +29,7 @@ import {
   type TranscriptItem,
   type VaultTool,
 } from './types';
+import type { LoggedTurn } from './turns';
 
 declare const __APP_VERSION__: string | undefined;
 
@@ -55,6 +56,7 @@ type Json = Record<string, unknown>;
 type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
 
 interface Turn {
+  logged: LoggedTurn;
   checkpoint: string | null;
   stopped: boolean;
   /** Why the app stopped the turn. Absent when the user did. */
@@ -78,6 +80,7 @@ interface Pending {
   req: PermissionRequest;
   title: string;
   detail?: string;
+  warning?: string;
   /** The user accepted and the request is being checked again. */
   answered: boolean;
   allow(): void;
@@ -91,7 +94,8 @@ const obj = (v: unknown): Json => (isObject(v) ? v : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const blocks = (message: Json): Json[] => (Array.isArray(message.content) ? message.content.filter(isObject) : []);
-const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** Electron puts the name of the call before an error of the main process. */
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 function resultText(content: unknown): string {
@@ -122,7 +126,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     let updatedAt = saved?.updatedAt ?? createdAt;
     let cliSessionId = saved?.cliSessionId ?? null;
     /** Whose session `cliSessionId` is. Another provider cannot continue it. */
-    let sessionProvider: AgentProvider = saved ? (saved.provider ?? 'claude') : deps.consent.consent().provider;
+    let sessionProvider: AgentProvider = saved ? (saved.provider ?? 'claude') : deps.provider();
     const reads: ReadRecord[] = saved?.reads ?? [];
     const changed = new Set<string>(saved?.changed);
 
@@ -178,6 +182,11 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     let startNotices = deps.startNotices ?? [];
     /** The live process was started read-only. Its tool list is fixed from then on. */
     let liveReadOnly = false;
+    /** `sandboxShell` of the live process. */
+    let liveSandbox = true;
+    /** The live process was started with settings that no longer hold, so its next turn needs another. */
+    let outdated = false;
+    let liveShell = false;
     /** Counts processes, so an answer computed for one is not sent to the next. */
     let generation = 0;
     let ending: Promise<void> | null = null;
@@ -246,6 +255,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       allowWeb: deps.consent.consent().allowWeb,
       vaultRoot: deps.vaultRoot,
       isExcluded: exclusion.isExcluded,
+      holdsExcluded: exclusion.holds,
+      excludedNames: exclusion.names,
+      climbsIntoExcluded: exclusion.climbsIntoExcluded,
+      sandboxShell: liveSandbox,
       sessionAllowed,
       sessionHosts,
       sessionCommands,
@@ -259,7 +272,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         return { toolName, input: { ...input, changes: changes.map((c) => ({ ...c, path: underVaultRoot(c.path), ...(c.moveTo ? { moveTo: underVaultRoot(c.moveTo) } : {}) })) } };
       }
       const own = { ...input };
-      for (const key of toolName === 'Bash' ? ['cwd'] : ['file_path', 'notebook_path']) if (typeof input[key] === 'string') own[key] = underVaultRoot(input[key]);
+      for (const key of toolName === 'Bash' ? ['cwd'] : ['file_path', 'notebook_path', 'folder']) if (typeof input[key] === 'string') own[key] = underVaultRoot(input[key]);
       return { toolName, input: own };
     }
 
@@ -320,7 +333,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           const approval = toolUseId === undefined ? undefined : approvedWrites.get(toolUseId);
           if (toolUseId !== undefined) approvedWrites.delete(toolUseId);
           if (call.withdrawn) return resolve(CANCELLED);
-          if (d.kind === 'deny') return resolve(d.message);
+          if (d.kind === 'deny') {
+            if (toolUseId !== undefined) hideTexts(toolUseId, judged);
+            return resolve(d.message);
+          }
           if (approval && (approval.tool !== tool.name || approval.input !== canonicalJson(input))) {
             return resolve('This call differs from the one that was approved, so it was refused.');
           }
@@ -369,8 +385,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const countWaiting = () => setWaiting([...pending.values()].filter((p) => !p.answered).length);
     const abandonPending = (toolId: string) => dropPending(toolId)?.abandon?.();
 
-    function askUser(toolId: string, d: Extract<PermissionDecision, { kind: 'ask' }>, judged: PermissionRequest, question: Omit<Pending, 'title' | 'detail' | 'answered'>): void {
-      pending.set(toolId, { ...question, title: d.title, detail: d.detail, answered: false });
+    function askUser(toolId: string, d: Extract<PermissionDecision, { kind: 'ask' }>, judged: PermissionRequest, question: Omit<Pending, 'title' | 'detail' | 'warning' | 'answered'>): void {
+      pending.set(toolId, { ...question, title: d.title, detail: d.detail, warning: d.warning, answered: false });
       countWaiting();
       edit('tool', toolId, (t) => {
         t.status = 'awaiting-approval';
@@ -402,8 +418,11 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       // The mode, the exclusions, a link or the file may have changed since the question was shown.
       const checked = judge(p.req, (d, judged) => {
         if (pending.get(toolId) !== p) return;
-        if (d.kind === 'deny') return denyPending(toolId, d.message);
-        if (d.kind === 'ask' && (d.title !== p.title || d.detail !== p.detail)) return askUser(toolId, d, judged, p);
+        if (d.kind === 'deny') {
+          hideTexts(toolId, judged);
+          return denyPending(toolId, d.message);
+        }
+        if (d.kind === 'ask' && (d.title !== p.title || d.detail !== p.detail || d.warning !== p.warning)) return askUser(toolId, d, judged, p);
         dropPending(toolId);
         if (remember && canRemember(judged, policyState())) {
           const { toolName, input } = judged;
@@ -417,7 +436,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     }
 
     function upsertTool(toolId: string, name: string, input: Json): void {
-      if (!findTool(toolId)) push({ kind: 'tool', id: toolId, name, input, status: 'running' });
+      if (findTool(toolId)) return;
+      push({ kind: 'tool', id: toolId, name, input: withoutTexts(placed({ toolName: name, input }), policyState()) ?? input, status: 'running' });
+    }
+
+    /** For a target whose real path turned out to be excluded after the call was shown. */
+    function hideTexts(toolId: string, judged: PermissionRequest): void {
+      const bare = withoutTexts(judged, policyState());
+      if (bare) edit('tool', toolId, (t) => void (t.input = bare));
     }
 
     const uncheckable = (err: unknown) => `Tessera could not check this request: ${errorText(err)}`;
@@ -439,6 +465,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         if (d.kind === 'ask') {
           return askUser(toolId, d, judged, { requestId, req, allow: () => allowRequest(requestId, req, str(r.tool_use_id)), deny: (message) => refuse(requestId, message) });
         }
+        hideTexts(toolId, judged);
         edit('tool', toolId, (t) => {
           t.status = 'denied';
           t.result = d.message;
@@ -559,7 +586,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         cliRoot ??= str(m.cwd) || null;
         // The CLI starts a turn on its own when a background command finishes.
         if (!turn && alive && !ending) {
-          const t: Turn = { checkpoint: null, stopped: false, written: true, attempt: 0, fresh: false, text: null, message: null };
+          const t: Turn = { logged: deps.turns.begin(), checkpoint: null, stopped: false, written: true, attempt: 0, fresh: false, text: null, message: null };
           turn = t;
           clearTimeout(idleTimer);
           setPhase('Thinking');
@@ -669,25 +696,22 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     // --- process ---
 
-    const protects = (provider: AgentProvider) => deps.protectsExclusions?.(provider) ?? provider === 'claude';
-
-    async function startOptions(): Promise<AgentStartOptions> {
+    async function startOptions(provider: AgentProvider): Promise<AgentStartOptions> {
       const c = deps.consent.consent();
-      // With nothing excluded only links are listed, for the deny rules. A provider without such rules refuses any list.
-      const exclude = protects(c.provider) || exclusion.active() ? exclusion.paths() : [];
+      const exclude = exclusion.paths();
       return {
         vaultId: deps.vaultId,
-        provider: c.provider,
-        model: deps.model || undefined,
+        provider,
+        model: deps.models[provider],
         effort: deps.effort || undefined,
         exclude,
         allowShell: c.allowShell,
         allowWeb: c.allowWeb,
         readOnly: c.mode === 'read-only',
         // The switch belongs to Claude Code and is hidden for others.
-        sandboxShell: c.provider !== 'claude' || c.sandboxShell,
+        sandboxShell: provider !== 'claude' || c.sandboxShell,
         systemPrompt: await buildSystemPrompt(app, exclude, exclusion.isExcluded),
-        cliPath: c.cliPath || undefined,
+        cliPath: c.cliPaths[provider],
       };
     }
 
@@ -734,14 +758,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     /** Throws when the agent could reach something that is excluded or locked. */
     function assertProtected(): void {
       if (exclusion.isExcluded('')) throw new Error('This vault is encrypted or excluded as a whole, so the agent cannot work in it.');
-      const { provider } = deps.consent.consent();
-      if (exclusion.active() && !protects(provider)) throw new Error(exclusionRefusal(provider));
+      if (linksUnknown && exclusion.active()) throw new Error(LINKS_UNKNOWN);
+      // Without rules every path goes through the policy, which follows links itself.
+      if (PROVIDERS[deps.provider()].exclusions !== 'rules') return;
       const { excluded, trash } = exclusion.unprotected();
       // The policy denies the trash under every name and the CLI resolves links before its own rule for it,
       // so a link into it stops only a vault that has something else to protect.
       const [alias] = exclusion.active() ? [...excluded, ...trash] : excluded;
       if (alias !== undefined) throw new Error(`The agent cannot protect "${alias}", a link to an excluded folder. Rename or remove the link.`);
-      if (linksUnknown && exclusion.active()) throw new Error(LINKS_UNKNOWN);
     }
 
     /** A rename outside the app leaves the new name unprotected, so a name that is gone stops the turn. */
@@ -751,30 +775,38 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       throw new Error(`The excluded path "${entry}" no longer exists. If it was renamed, the new name is not protected. Update the list in Settings, Agent.`);
     }
 
+    /** Equal while the same is excluded and locked. Reactive. */
+    const protection = createMemo(() => JSON.stringify(exclusion.policy()));
+
     async function startProcess(t: Turn): Promise<void> {
       assertProtected();
       const chosen = deps.consent.consent();
-      const opts = await startOptions();
+      const guarded = protection();
+      const provider = deps.provider();
+      const opts = await startOptions(provider);
       const key = JSON.stringify(opts);
       if (ending) await ending;
       if (alive && key === liveKey) return;
       if (alive) await endProcess();
       if (abandoned(t)) return;
       // The options must hold what the user chose last.
-      if (deps.consent.consent() !== chosen) return startProcess(t);
+      if (deps.consent.consent() !== chosen || protection() !== guarded || deps.provider() !== provider) return startProcess(t);
       alive = true;
       liveKey = key;
       cliRoot = null;
-      const scope = approvalScope(chosen);
+      const scope = approvalScope(chosen, provider);
       // What the user allowed after a change was still meant for the process from before it.
       if (scope !== liveScope) forgetApprovals();
       liveScope = scope;
-      liveProvider = chosen.provider;
+      liveProvider = provider;
       if (cliSessionId === null) sessionProvider = liveProvider;
       resuming = cliSessionId !== null && sessionProvider === liveProvider && !t.fresh;
       initSeen = false;
       adopted = false;
       liveReadOnly = opts.readOnly;
+      liveSandbox = opts.sandboxShell;
+      outdated = false;
+      liveShell = opts.allowShell && !opts.readOnly;
       generation++;
       startNotices.forEach((text) => notice(text));
       startNotices = [];
@@ -883,13 +915,26 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         if (t.stopReason) notice(t.stopReason);
         else if (t.stopped && t.written && !saidInterrupted()) notice('Stopped.');
       });
-      if (alive && !disposed) idleTimer = setTimeout(() => void endProcess(), IDLE_PROCESS_MS);
+      if (alive && !disposed) {
+        if (outdated) void endProcess();
+        else idleTimer = setTimeout(() => void endProcess(), IDLE_PROCESS_MS);
+      }
       // The user can send again before the comparison is done; the item still belongs to this turn.
-      const at = items.length;
-      void enqueue(async () => {
-        if (t.written) await addChanges(t, at);
-        saveChanged();
+      closeTurn(t, items.length);
+    }
+
+    /** Lists what a turn changed, once `ended` says that its process writes no more. */
+    function closeTurn(t: Turn, at: number, ended?: Promise<void>): void {
+      const closed = enqueue(async () => {
+        try {
+          await ended;
+          if (t.written) await addChanges(t, at);
+        } finally {
+          t.logged.end();
+          saveChanged();
+        }
       });
+      closed.catch((err) => console.warn('Listing the changes of an agent turn failed', err));
     }
 
     async function addChanges(t: Turn, at: number): Promise<void> {
@@ -897,10 +942,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       const to = await takeSnapshot();
       if (!to || to === t.checkpoint) return;
       try {
-        const files = (await checkpoints.changes(t.checkpoint, to)).filter((f) => !isAppState(f.path));
+        const files = (await checkpoints.changes(t.checkpoint, to)).filter((f) => !isAppState(f.path) && !t.logged.savedNotes.has(f.path));
         if (!files.length) return;
         for (const f of files) changed.add(f.path);
-        push({ kind: 'changes', id: crypto.randomUUID(), from: t.checkpoint, to, files }, at);
+        push({ kind: 'changes', id: crypto.randomUUID(), from: t.checkpoint, to, files, ...(t.logged.overlapped ? { overlapped: true } : {}) }, at);
       } catch (err) {
         checkpointFailed(err);
       }
@@ -927,8 +972,9 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     async function send(text: string): Promise<void> {
       if (disposed) throw new Error('This conversation is closed.');
       if (status() !== 'idle') throw new Error('The agent is still working on the last message.');
+      if (deps.turns.reverting()) throw new Error('Files are being reverted. Send the message again when that is done.');
       clearTimeout(idleTimer);
-      const t: Turn = { checkpoint: null, stopped: false, written: false, attempt: 0, fresh: false, text, message: null };
+      const t: Turn = { logged: deps.turns.begin(), checkpoint: null, stopped: false, written: false, attempt: 0, fresh: false, text, message: null };
       turn = t;
       const itemId = crypto.randomUUID();
       batch(() => {
@@ -1011,6 +1057,12 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       }, deps.stopTimeoutMs ?? STOP_TIMEOUT_MS);
     }
 
+    /** Ends the live process now or after its turn. The next message starts one with the settings of then. */
+    function replaceProcess(): void {
+      outdated = true;
+      if (!turn) void endProcess();
+    }
+
     /** True when a change takes something away that the live process uses without asking. */
     function escapes(now: AgentConsent, before: AgentConsent): boolean {
       const { asksFirst } = PROVIDERS[liveProvider];
@@ -1018,11 +1070,24 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       return (shellOff && !asksFirst.shell) || (before.allowWeb && !now.allowWeb && !asksFirst.web);
     }
     createComputed(
-      on(deps.consent.consent, (now, before) => {
+      on([deps.consent.consent, deps.provider], ([now, provider], before) => {
         if (!before) return;
-        if (approvalScope(now) !== approvalScope(before)) forgetApprovals();
-        if (alive && escapes(now, before)) stop(SETTING_CHANGED);
+        if (approvalScope(now, provider) !== approvalScope(...before)) forgetApprovals();
+        // A process that may run commands keeps a second Grok out of the vault, so it goes once they are off.
+        if (alive && liveShell && (!now.allowShell || now.mode === 'read-only')) replaceProcess();
+        if (alive && escapes(now, before[0])) stop(SETTING_CHANGED);
       }),
+    );
+    createComputed(
+      on(
+        protection,
+        () => {
+          if (!alive || PROVIDERS[liveProvider].exclusions !== 'rules') return;
+          replaceProcess();
+          stop(SETTING_CHANGED);
+        },
+        { defer: true },
+      ),
     );
 
     const offMessage = transport.onMessage((m) => {
@@ -1065,9 +1130,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         acceptPending(toolId, answer === 'allow-session');
       },
       async restore(checkpoint, paths) {
-        if (status() !== 'idle') throw new Error('Files cannot be reverted while the agent is working.');
         if (!checkpoints) throw new Error('File checkpoints are not available.');
-        return enqueue(async () => {
+        const run = async () => {
+          // A CLI can start a turn on its own while this waits for earlier work.
+          deps.turns.assertIdle();
           const wanted = paths ?? changedSince(checkpoint);
           let done: string[] = [];
           try {
@@ -1078,13 +1144,11 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
             return done;
           }
           for (const p of done) restored.add(p);
-          // A message sent meanwhile is already in the transcript, and the restore came before it.
-          const last = items.at(-1);
-          const at = turn && last?.kind === 'user' ? items.length - 1 : items.length;
-          push({ kind: 'notice', id: crypto.randomUUID(), text: `Reverted ${plural(done.length, 'file')}.`, level: 'info' }, at);
+          notice(`Reverted ${plural(done.length, 'file')}.`);
           saveChanged();
           return done;
-        });
+        };
+        return deps.turns.revert(() => enqueue(run));
       },
       noteRestored(paths) {
         for (const p of paths) restored.add(p);
@@ -1100,7 +1164,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       },
       snapshot: () =>
         JSON.parse(
-          JSON.stringify({ id, cliSessionId, provider: sessionProvider, title: title(), createdAt, updatedAt, model: deps.model, items: unwrap(items), reads, changed: [...changed], restoredPending: [...restored] } satisfies SessionSnapshot),
+          JSON.stringify({ id, cliSessionId, provider: sessionProvider, title: title(), createdAt, updatedAt, model: deps.models[sessionProvider] ?? '', items: unwrap(items), reads, changed: [...changed], restoredPending: [...restored] } satisfies SessionSnapshot),
         ) as SessionSnapshot,
       settled: () => work.then(() => {}),
       dispose() {
@@ -1109,15 +1173,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         clearTimeout(watchdog);
         clearTimeout(idleTimer);
         const t = turn;
-        if (t?.written) {
-          const at = items.length;
-          const ended = alive ? processEnd() : Promise.resolve();
-          void enqueue(async () => {
-            await ended;
-            await addChanges(t, at);
-            saveChanged();
-          });
-        }
+        if (t?.written) closeTurn(t, items.length, alive ? processEnd() : undefined);
+        else t?.logged.end();
         transport.stop();
         offMessage();
         offStderr();

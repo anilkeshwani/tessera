@@ -35,6 +35,16 @@ describe.skipIf(!hasGit)('checkpoints', () => {
   });
   afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+  it('takes the snapshots of several agents one after the other', async () => {
+    put('a.md', '1');
+    const taken = await Promise.all(Array.from({ length: 5 }, snap));
+    expect(new Set(taken).size).toBe(1);
+    put('a.md', '2');
+    const [before, after] = await Promise.all([snap(), store.restore(root, taken[0], ['a.md']).then(snap)]);
+    expect(await store.changes(root, taken[0], before)).toMatchObject([{ path: 'a.md', status: 'modified' }]);
+    expect(await store.changes(root, taken[0], after)).toEqual([]);
+  });
+
   it('records, compares, reads and restores', async () => {
     put('keep.md', 'one\ntwo\n');
     put('gone.md', 'bye\n');

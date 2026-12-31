@@ -24,6 +24,12 @@ export type DescribedTool = NamedTool | 'vault' | 'hidden';
 const SHELL_FIELDS = new Set(['variant', 'command', 'description']);
 
 const GREP_FIELDS = new Set(['variant', 'pattern', 'path', 'glob']);
+/** Options of a text search that narrow it or change how matches are shown, so none lets it reach more. */
+const isGrepOption = (key: string, v: unknown): boolean => {
+  if (/^(?:-[ABC]|offset|head_limit)$/.test(key)) return typeof v === 'number';
+  if (/^(?:-i|multiline)$/.test(key)) return typeof v === 'boolean';
+  return /^(?:type|output_mode)$/.test(key) && typeof v === 'string' && /^\w+$/.test(v);
+};
 const isFilled = (v: unknown) => v !== undefined && v !== null && v !== '' && v !== false;
 /** Whether `fields` hold text or nothing and no other field is filled. */
 export const hasOnlyTexts = (raw: Json, fields: Set<string>) =>
@@ -91,7 +97,7 @@ export function byKind({ kind, title, raw, content }: AcpCall): NamedTool | null
       return url ? { name: 'WebFetch', input: { url } } : null;
     }
     case 'search':
-      return str(raw.pattern) && hasOnlyTexts(raw, GREP_FIELDS) ? { name: 'Grep', input: { pattern: raw.pattern, ...(str(raw.path) ? { path: raw.path } : {}), ...(str(raw.glob) ? { glob: raw.glob } : {}) } } : null;
+      return str(raw.pattern) && hasOnlyTexts(Object.fromEntries(Object.entries(raw).filter(([k, v]) => !isGrepOption(k, v))), GREP_FIELDS) ? { name: 'Grep', input: { pattern: raw.pattern, ...(str(raw.path) ? { path: raw.path } : {}), ...(str(raw.glob) ? { glob: raw.glob } : {}) } } : null;
     default:
       return null;
   }

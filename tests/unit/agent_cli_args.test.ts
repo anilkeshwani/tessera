@@ -188,7 +188,7 @@ describe('finding the CLI', () => {
   it('probes the version and never throws', async () => {
     const fake = path.resolve(__dirname, '../fixtures/agent/fake_claude.mjs');
     const deps = { env: async () => ({ ...process.env }), git: async () => ({}), home: '/nowhere', platform: 'darwin' as const, vaultRoots: () => [] as string[] };
-    expect(await probeCli(deps, 'claude', claude, fake)).toEqual({ provider: 'claude', protectsExclusions: true, found: true, path: fake, version: '0.0.0 (fake)', git: true, sandbox: true });
+    expect(await probeCli(deps, 'claude', claude, fake)).toEqual({ provider: 'claude', found: true, path: fake, version: '0.0.0 (fake)', git: true, sandbox: true });
     expect(await probeCli(deps, 'claude', claude, '/nowhere/claude')).toMatchObject({ found: false });
     expect(await probeCli(deps, 'claude', claude, 7)).toMatchObject({ found: false, error: 'cliPath must be an absolute path' });
     expect((await probeCli({ ...deps, env: () => Promise.reject(new Error('no')), git: () => Promise.reject(new Error('no')) }, 'claude', claude)).found).toBe(false);
@@ -216,7 +216,7 @@ describe('finding the CLI', () => {
     expect(await resolveCli(CLAUDE, { home: '/nowhere', cliPath: link, vaultRoots: () => [] })).toEqual({ found: true, path: link });
   });
 
-  const other = (more: Partial<ProviderDefinition> = {}): ProviderDefinition => ({ commands: ['one', 'two'], fallbacks: ['~/.one/bin', '/opt/bin'], versionArgs: ['version', '--short'], protectsExclusions: false, launch: () => ({ args: [] }), ...more });
+  const other = (more: Partial<ProviderDefinition> = {}): ProviderDefinition => ({ commands: ['one', 'two'], fallbacks: ['~/.one/bin', '/opt/bin'], versionArgs: ['version', '--short'], launch: () => ({ args: [] }), ...more });
 
   it('looks for the programs of any provider in their order', () => {
     const look = (files: string[], o: { cliPath?: string; pathEnv?: string } = {}) => findCli({ ...other(), name: 'Other' }, { home: '/home/$&', exists: (p) => files.includes(p), ...o });
@@ -230,7 +230,7 @@ describe('finding the CLI', () => {
     const cli = path.join(tmp, 'other-cli');
     fs.writeFileSync(cli, '#!/bin/sh\necho "got $*"\n', { mode: 0o755 });
     const deps = { env: async () => ({ PATH: process.env.PATH }), git: async () => null, home: '/nowhere', platform: 'darwin' as const, vaultRoots: () => [] as string[] };
-    expect(await probeCli(deps, 'grok', other(), cli)).toEqual({ provider: 'grok', protectsExclusions: false, found: true, path: cli, version: 'got version --short', git: false, sandbox: true });
+    expect(await probeCli(deps, 'grok', other(), cli)).toEqual({ provider: 'grok', found: true, path: cli, version: 'got version --short', git: false, sandbox: true });
     const missing = await probeCli({ ...deps, override: cli }, 'codex-api', other({ unavailable: () => 'Log in first.' }));
     expect(missing).toMatchObject({ provider: 'codex-api', found: false, error: 'Log in first.' });
     expect(await resolveCli({ ...other({ unavailable: () => 'Log in first.' }), name: 'Other' }, { cliPath: cli, home: '/nowhere', vaultRoots: () => [] })).toEqual({ found: false, error: 'Log in first.' });

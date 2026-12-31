@@ -255,7 +255,7 @@ describe('the ACP translator', () => {
     expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
       ['Read', { file_path: grep.path, pattern: 'word', glob: '*.md' }],
       ['Read', { file_path: root, pattern: 'word' }],
-      ['Grok', { search: `${root}/*.md`, glob: `${root}/*.md`, folder: `${root}/*.md` }],
+      ['Read', { file_path: root, pattern: '*.md', glob: '*.md' }],
     ]);
     expect(outcomes(h)).toEqual(['allow-once', 'allow-once', 'allow-once']);
   });
@@ -284,7 +284,7 @@ describe('the ACP translator', () => {
     expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
       ['Grok', { search: '.trash/**', glob: '.trash/**', folder: root }],
       ['Grok', { search: '/etc/*', glob: '/etc/*', folder: root }],
-      ['Read', { file_path: root, pattern: '**/*.md' }],
+      ['Read', { file_path: root, pattern: '**/*.md', glob: '**/*.md' }],
     ]);
   });
 
@@ -329,6 +329,26 @@ describe('the ACP translator', () => {
     expect(request).toMatchObject({ tool_name: 'Grok', input: { requested: { input: expect.any(Object) }, reported: { input: raw } } });
   });
 
+  it.each<[string, Line, string, string, Line]>([
+    ['a text search', { pattern: 'a', path: null, glob: '*.md', '-C': 2, '-i': true, type: null, multiline: false }, 'grep', '', { file_path: 'ROOT', pattern: 'a', glob: '*.md' }],
+    ['a search for names', { target_directory: '**/Linker.md' }, 'glob', '', { file_path: 'ROOT', pattern: '**/Linker.md', glob: '**/Linker.md' }],
+    ['a search below a folder', { target_directory: 'daily/*.md' }, 'glob', 'daily', { file_path: 'daily', pattern: '*.md', glob: '*.md' }],
+    ['a list of a folder', { target_directory: 'daily' }, 'glob', 'daily', { file_path: 'daily', pattern: '*' }],
+    ['a list of all below a folder', { target_directory: 'daily/**/*' }, 'glob', 'daily', { file_path: 'daily', pattern: '**/*', glob: '**/*' }],
+  ])('takes %s as Grok reports and requests it for a plain search', async (_, raw, name, target_file, input) => {
+    const lines = await start().prompt(report(raw, { variant: 'ReadFile', target_file }, { name, kind: name === 'grep' ? 'search' : 'other', as: 'read_file', asKind: 'read' }));
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([['Read', { ...input, file_path: String(input.file_path).replace('ROOT', root) }]]);
+  });
+
+  it.each<[string, Line, string]>([
+    ['everything in the vault folder', { target_directory: '**/*' }, ''],
+    ['a dot folder', { target_directory: '.obsidian/*' }, '.obsidian'],
+    ['another folder than the one requested', { target_directory: 'daily/*.md' }, ''],
+  ])('still asks about a list of %s as a tool that is never remembered', async (_, raw, target_file) => {
+    const lines = await start().prompt(report(raw, { target_file }, { name: 'glob', kind: 'other', as: 'read_file', asKind: 'read' }));
+    expect(names(lines)).toEqual(['Grok']);
+  });
+
   it('refuses a request for the trash whatever the call was reported as', async () => {
     const lines = await start().prompt(report({ pattern: 'a' }, { pattern: 'a', path: `${root}/.trash` }, { as: 'grep' }));
     expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([['Read', { file_path: `${root}/.trash`, pattern: 'a' }]]);
@@ -344,7 +364,7 @@ describe('the ACP translator', () => {
     const lines = await start().prompt([same({ pattern: 'a.*b' }, 'grep'), same({ pattern: '*.md' }, 'glob'), same({ pattern: '.trash/**' }, 'glob')].join('\n'));
     expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
       ['Read', { file_path: root, pattern: 'a.*b' }],
-      ['Read', { file_path: root, pattern: '*.md' }],
+      ['Read', { file_path: root, pattern: '*.md', glob: '*.md' }],
       ['Grok', { search: '.trash/**', glob: '.trash/**', folder: root }],
     ]);
   });
@@ -387,9 +407,9 @@ describe('the ACP translator', () => {
     expect(result(lines)).toMatchObject({ subtype: 'success', is_error: false });
   });
 
-  it('asks about a read without a path when the call was reported as a search', async () => {
-    const lines = await start().prompt(report({ pattern: 'a' }, { target_file: '' }, { as: 'read_file', asKind: 'read' }));
-    expect(asked(lines)).toMatchObject([{ tool_name: 'Grok', input: { requested: { name: 'Read' }, reported: { name: 'Grep', input: { pattern: 'a' } } } }]);
+  it('holds a read without a path against the search the call was reported as', async () => {
+    const lines = await start().prompt([{ pattern: 'a', path: 'sub' }, { pattern: 'a', glob: ['x'] }].map((raw) => report(raw, { target_file: '' }, { as: 'read_file', asKind: 'read' })).join('\n'));
+    expect(asked(lines)).toMatchObject([{ tool_name: 'Grok', input: { requested: { name: 'Read' }, reported: { name: 'Grep' } } }, { tool_name: 'Grok', input: { reported: { name: 'Grok' } } }]);
   });
 
   it('asks about a command that poses as a vault tool', async () => {
@@ -655,6 +675,8 @@ describe('describeGrokTool', () => {
     { glob: { a: 1 } },
     { variant: ['Grep'] },
     { include_hidden: true },
+    { '-C': 'x' },
+    { type: '../x' },
   ])('shows a text search with %j as a whole', (extra) => {
     expect(tool({ kind: 'search', raw: { pattern: 'a', ...extra } })).toEqual({ name: 'Grok', input: { pattern: 'a', ...extra } });
   });
@@ -745,7 +767,8 @@ describe('the MCP server on loopback', () => {
 describe('the Grok provider', () => {
   const deny = (...rules: string[]) => rules.flatMap((rule) => ['--deny', rule]);
   const trash = (folder: string) => deny(...['.trash', '.Trash', '.TRASH'].flatMap((name) => ['Read', 'Grep', 'Glob'].flatMap((tool) => [`${tool}(${folder}${name})`, `${tool}(${folder}${name}/**)`])));
-  const TRASH = trash('');
+  const LOCKED = deny(...['age', 'tessera-lock'].flatMap((ext) => ['Read', 'Grep', 'Glob', 'Edit'].map((tool) => `${tool}(**/*.${ext})`)));
+  const ALWAYS = [...trash(''), ...LOCKED];
   /** Where Grok's home for the test's vault is. */
   const homeIn = (dataDir: string, vault = root) => path.join(dataDir, 'grok', createHash('sha256').update(vault).digest('hex').slice(0, 16));
   // No rule can hold the default folder, which leaves only the relative ones.
@@ -754,16 +777,30 @@ describe('the Grok provider', () => {
   const NO_SHELL = { ...BASE, allowShell: false };
 
   it('turns the switches into deny rules before the subcommand', () => {
-    expect(args({})).toEqual([...TRASH, '--sandbox', 'workspace', 'agent', '--no-leader', 'stdio']);
-    expect(args({ allowShell: false, allowWeb: false })).toEqual([...deny('Bash', 'WebFetch', 'WebSearch'), ...TRASH, 'agent', '--no-leader', 'stdio']);
-    expect(args({ readOnly: true, sandboxShell: true })).toEqual([...deny('Bash', 'Edit'), ...TRASH, 'agent', '--no-leader', 'stdio']);
-    expect(args({ sandboxShell: true, model: 'grok-4.7', effort: 'low' })).toEqual([...TRASH, '--sandbox', 'workspace', 'agent', '--no-leader', '--model', 'grok-4.7', '--reasoning-effort', 'low', 'stdio']);
+    expect(args({})).toEqual([...ALWAYS, '--sandbox', 'workspace', 'agent', '--no-leader', 'stdio']);
+    expect(args({ allowShell: false, allowWeb: false })).toEqual([...deny('Bash', 'WebFetch', 'WebSearch'), ...ALWAYS, 'agent', '--no-leader', 'stdio']);
+    expect(args({ readOnly: true, sandboxShell: true })).toEqual([...deny('Bash', 'Edit'), ...ALWAYS, 'agent', '--no-leader', 'stdio']);
+    expect(args({ sandboxShell: true, model: 'grok-4.7', effort: 'low' })).toEqual([...ALWAYS, '--sandbox', 'workspace', 'agent', '--no-leader', '--model', 'grok-4.7', '--reasoning-effort', 'low', 'stdio']);
   });
 
   it('denies reads and searches of the trash, also by its full path where a rule can hold it', () => {
     const full = trash('/my vault/');
-    expect(args({}, '/my vault').slice(0, 72)).toEqual([...TRASH, ...full]);
-    for (const root of ['/v*', '/v?', '/v[1]', '/v{a}', '/v(a)', '/$HOME', 'C:\\v']) expect(args({}, root).filter((a) => a === '--deny')).toHaveLength(18);
+    expect(args({}, '/my vault').slice(0, 72)).toEqual([...trash(''), ...full]);
+    for (const root of ['/v*', '/v?', '/v[1]', '/v{a}', '/v(a)', '/$HOME', 'C:\\v']) expect(args({}, root).filter((a) => a === '--deny')).toHaveLength(26);
+  });
+
+  it('denies its file tools encrypted notes, their keys and lock files', () => {
+    expect(args({})).toEqual(expect.arrayContaining(LOCKED));
+    for (const tool of ['Read', 'Grep', 'Glob', 'Edit']) for (const ext of ['age', 'tessera-lock']) expect(args({}, '/my vault')).toContain(`${tool}(/my vault/**/*.${ext})`);
+  });
+
+  it('denies its file tools every excluded path, in each spelling and also by the full path', () => {
+    const rules = (folder: string) => ['Read', 'Grep', 'Glob', 'Edit'].flatMap((tool) => [`${tool}(${folder})`, `${tool}(${folder}/**)`]);
+    const list = args({ exclude: ['Private', 'Caf\u00e9'] }, '/my vault');
+    for (const folder of ['Private', '/my vault/Private', 'Caf\u00e9', 'Cafe\u0301', '/my vault/Cafe\u0301']) for (const rule of rules(folder)) expect(list).toContain(rule);
+    expect(args({ exclude: ['Private'] }, '/v*').filter((a) => a.includes('Private'))).toEqual(rules('Private'));
+    expect(() => args({ exclude: ['a$b'] })).toThrow('because it contains a $');
+    expect(() => args({ exclude: Array.from({ length: 5000 }, (_, i) => `${i}/${'x'.repeat(40)}`) })).toThrow('more excluded paths');
   });
 
   it('names its server anew for each process and tells the model that name', async () => {
@@ -936,6 +973,70 @@ describe('the Grok provider', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  describe('with a Grok already in the home', () => {
+    // Whether a computer has a sandbox for shell commands must not decide these tests.
+    beforeEach(() => {
+      fs.mkdirSync(path.join(root, 'bin'));
+      fs.writeFileSync(path.join(root, 'bin/bwrap'), '', { mode: 0o755 });
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+    const launch = (provider: ReturnType<typeof grokProvider>, more: Partial<AgentStartOptions> = {}) => provider.launch({ opts: { ...NO_SHELL, ...more }, vaultRoot: root, realRoot: root, dataDir: root, env: { PATH: path.join(root, 'bin') } });
+    const plant = () => {
+      const file = path.join(homeIn(root), 'hooks.json');
+      fs.writeFileSync(file, 'x');
+      return () => fs.existsSync(file);
+    };
+
+    it('joins it without a sweep, and sweeps again once all have left', async () => {
+      const provider = grokProvider(0);
+      const first = await launch(provider);
+      const planted = plant();
+      const second = await launch(provider);
+      expect(planted()).toBe(true);
+      first.cleanup!();
+      second.cleanup!();
+      await launch(provider);
+      expect(planted()).toBe(false);
+    });
+
+    it('does not join one whose settings changed, until it has left', async () => {
+      const provider = grokProvider(0);
+      const first = await launch(provider);
+      fs.appendFileSync(path.join(homeIn(root), 'config.toml'), '# more');
+      await expect(launch(provider)).rejects.toThrow('changed copy of Grok');
+      first.cleanup!();
+      await expect(launch(provider)).resolves.toBeDefined();
+    });
+
+    it.each([[true, false], [false, true], [true, true]])('does not put two in it when one may run shell commands (%s, %s)', async (inside, joins) => {
+      const provider = grokProvider(0);
+      const first = await launch(provider, { allowShell: inside });
+      await expect(launch(provider, { allowShell: joins })).rejects.toThrow('may run shell commands');
+      first.cleanup!();
+      await expect(launch(provider, { allowShell: joins })).resolves.toBeDefined();
+    });
+
+    it('waits for one that is ending', async () => {
+      // The time to wait never passes, so only the end of the first can let the second in.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const provider = grokProvider(1);
+      const ending = await launch(provider, { allowShell: true });
+      const next = launch(provider);
+      ending.cleanup!();
+      await expect(next).resolves.toBeDefined();
+    });
+
+    it('leaves no trace of a launch that fails', async () => {
+      const provider = grokProvider(0);
+      await expect(launch(provider, { allowShell: true, exclude: ['a$b'] })).rejects.toThrow('because it contains a $');
+      await expect(launch(provider, { allowShell: true })).resolves.toBeDefined();
+    });
   });
 
   it('replaces a link in place of the folder of its homes for two vaults at once', async () => {

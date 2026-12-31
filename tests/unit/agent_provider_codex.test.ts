@@ -121,7 +121,6 @@ describe('Codex provider', () => {
     expect(args).toContain(`projects={${JSON.stringify(root)}={trust_level="untrusted"}}`);
     expect(args).toEqual(expect.arrayContaining(['approvals_reviewer="user"', 'features.hooks=false', 'features.plugins=false', 'features.multi_agent_v2=false', 'agents.enabled=false', 'web_search="disabled"']));
     expect(codexArgs(context({ allowWeb: true })).join(' ')).not.toContain('web_search');
-    expect(codexProvider().protectsExclusions).toBe(false);
     expect((await codexProvider().launch(context())).env).toBeUndefined();
     expect((await codexProvider('/keys/codex').launch(context())).env).toEqual({ CODEX_HOME: '/keys/codex' });
     expect((await codexProvider('~/.codex-api').launch(context())).env).toEqual({ CODEX_HOME: path.join(os.homedir(), '.codex-api') });

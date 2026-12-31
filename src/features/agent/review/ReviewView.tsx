@@ -203,14 +203,14 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
     await model.flush();
   }
 
-  async function act(run: () => Promise<void>): Promise<void> {
+  async function act(change: () => Promise<void>): Promise<void> {
     if (acting()) return;
     setActing(true);
     setFailed(null);
     try {
-      await run();
+      await props.deps.revert(change);
     } catch (err) {
-      setFailed({ message: (err as Error).message, retry: () => void act(run) });
+      setFailed({ message: (err as Error).message, retry: () => void act(change) });
     } finally {
       setActing(false);
     }
@@ -220,7 +220,6 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
     const s = state();
     if (!s) return;
     void act(async () => {
-      if (busy()) return;
       let model = openModel(s.path);
       if (model) {
         await model.loaded;
@@ -253,8 +252,7 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
     if (!s || !shown) return;
     if (!(await app.ui.confirm(revertQuestion([s.path], shown.before === null ? [s.path] : [])))) return;
     void act(async () => {
-      // A turn can start or the file become a link while the question is open.
-      if (busy()) return;
+      // The file can become a link while the question is open.
       if (!(await isPlain(s.path))) return load();
       const before = cached?.before;
       const model = openModel(s.path);

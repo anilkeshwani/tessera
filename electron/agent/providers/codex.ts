@@ -132,7 +132,6 @@ export function codexProvider(home?: string): ProviderDefinition {
     commands: ['codex'],
     fallbacks: ['~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin'],
     versionArgs: ['--version'],
-    protectsExclusions: false,
     unavailable: () => ruleProblem(home, process.env),
     launch: (ctx) => {
       // Only here is the login shell's environment known, whose CODEX_HOME can differ from the app's.

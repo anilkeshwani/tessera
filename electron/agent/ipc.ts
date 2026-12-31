@@ -1,7 +1,7 @@
 import { app, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
-import { AGENT_PROVIDER_NAMES, type AgentProcessEvent, type AgentProvider, exclusionRefusal } from '../../src/platform/agentNative';
+import { AGENT_PROVIDER_NAMES, type AgentProcessEvent, type AgentProvider } from '../../src/platform/agentNative';
 import { findGit } from '../git/runner';
 import { Checkpoints } from './checkpoints';
 import { probeCli, resolveCli } from './cli';
@@ -68,7 +68,6 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
     const provider = opts.provider ?? 'claude';
     const definition = providers[provider];
     const name = AGENT_PROVIDER_NAMES[provider];
-    if (!definition.protectsExclusions && opts.exclude.length) throw new Error(exclusionRefusal(provider));
     const sender = e.sender;
     const wcId = sender.id;
     // A reloaded or crashed page has lost its conversation, so its processes must not linger.

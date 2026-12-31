@@ -5,6 +5,15 @@ const MCP_SEPARATOR = '__';
 /** All fields of a search for file names. */
 const GLOB_FIELDS = new Set(['variant', 'target_directory', 'path', 'glob_pattern', 'pattern']);
 
+/** A folder and what to list in it, which Grok can give as one text such as "daily/*.md". A plain folder has no pattern. */
+function splitTarget(target: string): Json {
+  const parts = target.split('/');
+  const at = parts.findIndex((p) => /[*?[{\\]/.test(p));
+  if (at < 0) return { path: target };
+  const folder = parts.slice(0, at).join('/') || (at > 0 ? '/' : '');
+  return { pattern: parts.slice(at).join('/'), ...(folder ? { path: folder } : {}) };
+}
+
 /**
  * A search for file names. The pattern and the folder have other names in some of Grok's toolsets. Null when
  * the mapped call would hide a part of the input, because Grok could go by that part.
@@ -13,8 +22,9 @@ function globSearch(raw: Json): NamedTool | null {
   const differ = (a: unknown, b: unknown) => str(a) !== '' && str(b) !== '' && a !== b;
   if (!hasOnlyTexts(raw, GLOB_FIELDS) || differ(raw.target_directory, raw.path) || differ(raw.glob_pattern, raw.pattern)) return null;
   const path = str(raw.target_directory) || str(raw.path);
-  const pattern = str(raw.glob_pattern) || str(raw.pattern) || path;
-  return pattern ? { name: 'Glob', input: { pattern, ...(path ? { path } : {}) } } : null;
+  const pattern = str(raw.glob_pattern) || str(raw.pattern);
+  if (!pattern) return path ? { name: 'Glob', input: splitTarget(path) } : null;
+  return { name: 'Glob', input: { pattern, ...(path ? { path } : {}) } };
 }
 
 /** ACP kinds of Grok's tools: the first report of a call leaves the kind out. */

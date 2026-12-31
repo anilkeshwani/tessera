@@ -90,10 +90,12 @@ const isSearch = (tool: DescribedTool): tool is SearchTool => typeof tool === 'o
 /** The agent's own names of its search tools. */
 const SEARCH_NAMES = /^(grep|glob)$/i;
 /**
- * `*.ext`, the same in any folder or `name.ext`, also below folders named in full. Any other glob could reach a dot folder
+ * `*.ext` or `name.ext`, here or in any folder, also below folders named in full. Any other glob could reach a dot folder
  * or the trash, which the folder of the search does not tell.
  */
-const PLAIN_GLOB = /^(?:(?!trash\/)[\w -]+\/)*(?:(?:\*\*\/)?\*|[\w -]+(?:\.[\w -]+)*)\.(?!trash$)[\w -]+$/i;
+const PLAIN_GLOB = /^(?:(?!trash\/)[\w -]+\/)*(?:\*\*\/)?(?:\*|[\w -]+(?:\.[\w -]+)*)\.(?!trash$)[\w -]+$/i;
+/** Everything in a folder. */
+const WHOLE_FOLDER = /^(?:\*{1,2}\/?)+$/;
 /** Dot folders, parent folders, the trash, and the braces, brackets and backslashes that can spell them another way. */
 const OPAQUE_FOLDER = /(^|\/)\.|\.\.|[{[\\]|trash/i;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -340,7 +342,9 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const folder = str(tool.input.path) || ctx.realRoot;
     // Only the agent's own name tells that the pattern is matched against text and not against file names.
     const globs = name.toLowerCase() === 'grep' ? [glob] : [glob, pattern];
-    return { type: tool.name, pattern, glob, folder, opaque: isOpaqueFolder(folder) || globs.some((g) => g !== '' && !PLAIN_GLOB.test(g)) };
+    // A list of names gives no content away. In the vault's top folder it would still show the app's own folders.
+    const lists = tool.name === 'Glob' && WHOLE_FOLDER.test(glob) && place(folder) !== place('');
+    return { type: tool.name, pattern, glob, folder, opaque: isOpaqueFolder(folder) || (!lists && globs.some((g) => g !== '' && !PLAIN_GLOB.test(g))) };
   }
 
   /**
@@ -354,7 +358,8 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const own = searchTerms(request);
     if (!own && !reported) return tool;
     const told = reported && searchTerms(reported);
-    const folder = own?.folder ?? (tool.name === 'Read' ? str(tool.input.file_path) : '');
+    // Grok names the vault folder with an empty path.
+    const folder = own?.folder ?? (tool.name === 'Read' ? str(tool.input.file_path) || ctx.realRoot : '');
     const search = own ?? told;
     // A search inside the trash stays a read of that folder, which the policy refuses outright.
     const inTrash = [folder, told?.folder ?? ''].find((f) => f && isTrash(f));
@@ -363,12 +368,13 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const agrees =
       !reported ||
       (told !== undefined &&
-        (own ? own.type === told.type && own.pattern === told.pattern && own.glob === told.glob : tool.name === 'Read' && folder !== '') &&
+        (own ? own.type === told.type && own.pattern === told.pattern && own.glob === told.glob : tool.name === 'Read') &&
         place(folder) === place(told.folder));
     if (!search || !agrees) return { name: options.label, input: { requested: tool, reported: reported?.tool } };
-    const { type, pattern, glob } = search;
+    const { pattern, glob } = search;
     if (own?.opaque || told?.opaque || isOpaqueFolder(folder)) return { name: options.label, input: { search: pattern, ...(glob ? { glob } : {}), folder } };
-    return { name: 'Read', input: { file_path: folder, pattern, ...(glob && type === 'Grep' ? { glob } : {}) } };
+    // The policy takes a call without a pattern for the read of one file.
+    return { name: 'Read', input: { file_path: folder, pattern: pattern || '*', ...(glob ? { glob } : {}) } };
   }
 
   async function decide(turn: Turn, state: CallState, toolCall: Json): Promise<'allow_once' | 'reject_once' | null> {

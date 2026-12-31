@@ -3,7 +3,7 @@ import type { App } from '@/core/app';
 import { basename, isInside, normalizePath } from '@/core/path';
 import type { DeviceStore } from '@/features/customize/plugins/deviceStore';
 import { LOCK_FILE } from '@/features/encryption/lockNames';
-import { lockRootsKey } from '@/features/encryption/startupGuard';
+import { LOCK_ROOTS_EVENT, lockRootsKey } from '@/features/encryption/startupGuard';
 import { isAgentProvider } from '@/platform/agentNative';
 import { foldPath } from './policy';
 import { type AgentConsent, type ConsentStore, DEFAULT_CONSENT, type Exclusion, type PermissionMode, type VaultLink } from './types';
@@ -27,10 +27,15 @@ function cleanExclude(value: unknown): string[] {
   return [...new Set(paths.filter(Boolean))];
 }
 
+function cleanPaths(value: unknown): AgentConsent['cliPaths'] {
+  const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const paths = Object.entries(raw).map(([provider, path]) => [provider, typeof path === 'string' ? path.trim() : ''] as const);
+  return Object.fromEntries(paths.filter(([provider, path]) => isAgentProvider(provider) && /^(?:\/|[a-z]:[\\/])/i.test(path)));
+}
+
 function cleanConsent(value: unknown): AgentConsent {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const flag = (key: 'allowShell' | 'allowWeb' | 'sandboxShell') => (typeof raw[key] === 'boolean' ? raw[key] : DEFAULT_CONSENT[key]);
-  const cliPath = typeof raw.cliPath === 'string' ? raw.cliPath.trim() : '';
   return {
     provider: isAgentProvider(raw.provider) ? raw.provider : DEFAULT_CONSENT.provider,
     mode: MODES.find((m) => m === raw.mode) ?? DEFAULT_CONSENT.mode,
@@ -38,7 +43,7 @@ function cleanConsent(value: unknown): AgentConsent {
     allowShell: flag('allowShell'),
     allowWeb: flag('allowWeb'),
     sandboxShell: flag('sandboxShell'),
-    cliPath: /^(?:\/|[a-z]:[\\/])/i.test(cliPath) ? cliPath : DEFAULT_CONSENT.cliPath,
+    cliPaths: cleanPaths(raw.cliPaths),
   };
 }
 
@@ -98,6 +103,15 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion & { 
   /** What the user excluded or locked, plus where those entries lead. */
   let required: string[] = [];
   let folded: string[] = [TRASH];
+  /** What `names` returns, or null when it is not known yet. */
+  let lastParts: string[] | null = null;
+  const [locksChanged, setLocksChanged] = createSignal(undefined, { equals: false });
+  const onStorage = (e: Event) => {
+    if ([lockRootsKey(app.vault), null].includes((e as StorageEvent).key)) setLocksChanged();
+  };
+  const target = typeof window === 'undefined' ? undefined : window;
+  target?.addEventListener(LOCK_ROOTS_EVENT, setLocksChanged);
+  target?.addEventListener('storage', onStorage);
 
   /** Folder locks known on this device. "" is a lock on the whole vault. */
   function lockRoots(): string[] {
@@ -127,6 +141,7 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion & { 
     source = exclude;
     required = [...new Set([...exclude, ...locks].flatMap(withTargets))];
     folded = [TRASH, ...required.map(foldPath)];
+    lastParts = null;
   }
 
   /** Every path that `path` leads to through one link. Null stands for a place outside the vault. */
@@ -287,12 +302,52 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion & { 
       source = undefined;
     },
     paths: () => split().paths,
-    policy: () => [...new Set([...consent.consent().exclude, ...lockRoots()])].sort(),
+    policy() {
+      locksChanged();
+      return [...new Set([...consent.consent().exclude, ...lockRoots()])].sort();
+    },
     unprotected: () => split().unprotected,
+    holds(folder) {
+      refreshEntries();
+      const key = foldPath(folder);
+      return folded.slice(1).some((e) => isInside(e, key));
+    },
+    names() {
+      refreshEntries();
+      const aliasing = () => links.filter((l) => l.target !== null && isExcluded(l.path)).map((l) => l.path);
+      return (lastParts ??= [...new Set([...required, ...aliasing()].map((p) => basename(foldPath(p))))]);
+    },
+    climbsIntoExcluded(path) {
+      if (!linkTargets.size || !path.includes('..')) return false;
+      // More than one when links differ only in case.
+      let places: string[][] = [[]];
+      for (const part of path.split('/')) {
+        if (!part || part === '.') continue;
+        if (part === '..') {
+          places = places.map((p) => p.slice(0, -1));
+          continue;
+        }
+        const next: string[][] = [];
+        for (const place of places) {
+          const here = [...place, part];
+          for (const target of linkTargets.get(foldPath(here.join('/'))) ?? [{ path: here.join('/') }]) {
+            if (target === null) return true;
+            next.push(target.path.split('/').filter(Boolean));
+          }
+        }
+        if (next.length > MAX_PATHS) return true;
+        places = next;
+      }
+      return places.some((p) => isExcluded(p.join('/')));
+    },
     active() {
       refreshEntries();
       return required.length > 0;
     },
-    dispose: () => offRename(),
+    dispose() {
+      offRename();
+      target?.removeEventListener(LOCK_ROOTS_EVENT, setLocksChanged);
+      target?.removeEventListener('storage', onStorage);
+    },
   };
 }

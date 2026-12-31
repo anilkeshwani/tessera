@@ -14,7 +14,6 @@ import { codexApiProvider, providers } from '../../electron/agent/providers';
 
 const FIXTURES = path.resolve(__dirname, '../fixtures/agent');
 const FAKE = path.join(FIXTURES, 'fake_claude.mjs');
-const REFUSED = (name: string) => `${name} cannot be kept out of excluded or locked folders. Use Claude Code for this vault, or remove the exclusions.`;
 const opts = (o: Partial<AgentStartOptions> = {}): AgentStartOptions => ({ vaultId: 'v', exclude: [], allowShell: false, allowWeb: false, readOnly: false, sandboxShell: true, systemPrompt: '', ...o });
 
 describe('agent IPC', () => {
@@ -42,9 +41,9 @@ describe('agent IPC', () => {
   });
 
   it('probes each provider with its own test program', async () => {
-    expect(await probe()).toMatchObject({ provider: 'claude', protectsExclusions: true, found: true, path: FAKE });
-    expect(await probe('codex')).toMatchObject({ provider: 'codex', protectsExclusions: false, found: true, version: 'codex stand-in' });
-    expect(await probe('grok')).toMatchObject({ provider: 'grok', protectsExclusions: false, found: true, version: 'grok stand-in' });
+    expect(await probe()).toMatchObject({ provider: 'claude', found: true, path: FAKE });
+    expect(await probe('codex')).toMatchObject({ provider: 'codex', found: true, version: 'codex stand-in' });
+    expect(await probe('grok')).toMatchObject({ provider: 'grok', found: true, version: 'grok stand-in' });
     await expect(probe('other' as never)).rejects.toThrow('unknown agent provider');
   });
 
@@ -57,11 +56,6 @@ describe('agent IPC', () => {
     }
   });
 
-  it.each([['codex', 'Codex'], ['codex-api', 'Codex (API key)'], ['grok', 'Grok']] as const)('refuses to start %s with anything excluded', async (provider, name) => {
-    await expect(call('agent:start', 1, opts({ provider, exclude: ['Private'] }))).rejects.toThrow(REFUSED(name));
-    expect(events).toEqual([]);
-  });
-
   it('starts Claude Code with exclusions', async () => {
     await call('agent:start', 2, opts({ exclude: ['Private'] }));
     await call('agent:write', 2, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'say: hello' }] } }));
@@ -70,9 +64,9 @@ describe('agent IPC', () => {
 });
 
 describe('provider registry', () => {
-  it('has the four providers, of which only Claude Code protects exclusions', () => {
-    expect(Object.entries(providers).map(([id, p]) => [id, p.commands[0], p.protectsExclusions])).toEqual([
-      ['claude', 'claude', true], ['codex', 'codex', false], ['codex-api', 'codex', false], ['grok', 'grok', false],
+  it('has the four providers', () => {
+    expect(Object.entries(providers).map(([id, p]) => [id, p.commands[0]])).toEqual([
+      ['claude', 'claude'], ['codex', 'codex'], ['codex-api', 'codex'], ['grok', 'grok'],
     ]);
   });
 

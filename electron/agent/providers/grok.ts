@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { MCP_SERVER } from '../../../src/platform/agentNative';
-import { isFile } from '../cli';
+import { excludedSpellings, isFile, LOCKED_EXTENSIONS } from '../cli';
 import { acpTranslator } from './acp_translator';
 import { describeGrokTool, grokRawResult } from './grok_tools';
 import { type ProviderContext, type ProviderDefinition, usesShell } from './types';
@@ -64,22 +64,42 @@ export function missingSandbox(platform: NodeJS.Platform, pathEnv: string | unde
 /** Characters with a meaning of their own in the path of a rule. */
 const UNSAFE_IN_RULE = /[()*?[\]{}\\$]/;
 
-/**
- * Keeps Grok's reads and searches out of the trash. The app judges a search by the folder it starts in, so it
- * cannot stop one of the whole vault from reading deleted notes.
- */
-function trashRules(realRoot: string): string[] {
+/** A disk that ignores letter case finds the trash under each of these names. */
+const TRASH = ['.trash', '.Trash', '.TRASH'];
+
+/** The arguments of a program and its environment share about a megabyte on macOS. */
+const MAX_RULES_LENGTH = 600_000;
+
+const FILE_TOOLS = ['Read', 'Grep', 'Glob', 'Edit'];
+
+/** Paths of the vault as rules name them: also in full, where a rule can hold that. */
+function fromBoth(realRoot: string, paths: readonly string[]): string[] {
   const root = realRoot.replace(/\/+$/, '');
-  // A disk that ignores letter case finds the folder under each of these names.
-  const relative = ['.trash', '.Trash', '.TRASH'];
-  const absolute = UNSAFE_IN_RULE.test(root) ? [] : relative.map((name) => `${root}/${name}`);
-  return [...relative, ...absolute].flatMap((p) => ['Read', 'Grep', 'Glob'].flatMap((tool) => [`${tool}(${p})`, `${tool}(${p}/**)`]));
+  return [...paths, ...(UNSAFE_IN_RULE.test(root) ? [] : paths.map((p) => `${root}/${p}`))];
+}
+
+/**
+ * Keeps Grok's file tools out of these paths of the vault. The app judges a search by the folder it starts in, so
+ * it cannot stop one of a folder above from reading them.
+ */
+const pathRules = (realRoot: string, paths: readonly string[], tools: readonly string[]) =>
+  fromBoth(realRoot, paths).flatMap((p) => tools.flatMap((tool) => [`${tool}(${p})`, `${tool}(${p}/**)`]));
+
+const lockedRules = (realRoot: string) => fromBoth(realRoot, LOCKED_EXTENSIONS.map((ext) => `**/*.${ext}`)).flatMap((p) => FILE_TOOLS.map((tool) => `${tool}(${p})`));
+
+function exclusionRules({ opts, realRoot }: Pick<ProviderContext, 'opts' | 'realRoot'>): string[] {
+  const excluded = excludedSpellings(opts.exclude);
+  const dollar = excluded.find((p) => UNSAFE_IN_RULE.test(p));
+  if (dollar !== undefined) throw new Error(`Grok cannot be kept out of the excluded path "${dollar}" because it contains a $. Rename it or remove the exclusion.`);
+  const rules = pathRules(realRoot, excluded, FILE_TOOLS);
+  if (rules.join('').length > MAX_RULES_LENGTH) throw new Error('This vault has more excluded paths and links than Grok can be told about. Exclude the folders above them, or use another provider.');
+  return rules;
 }
 
 /** The deny rules hold inside Grok, whatever the app answers. */
 export function grokArgs({ opts, realRoot }: Pick<ProviderContext, 'opts' | 'realRoot'>): string[] {
   const shell = usesShell(opts);
-  const deny = [...(shell ? [] : ['Bash']), ...(opts.readOnly ? ['Edit'] : []), ...(opts.allowWeb ? [] : ['WebFetch', 'WebSearch']), ...trashRules(realRoot)];
+  const deny = [...(shell ? [] : ['Bash']), ...(opts.readOnly ? ['Edit'] : []), ...(opts.allowWeb ? [] : ['WebFetch', 'WebSearch']), ...pathRules(realRoot, TRASH, ['Read', 'Grep', 'Glob']), ...lockedRules(realRoot), ...exclusionRules({ opts, realRoot })];
   return [
     ...deny.flatMap((rule) => ['--deny', rule]),
     // Writes only to the vault, Grok's own folder and the temp folders.
@@ -179,7 +199,7 @@ async function prepareHome(home: string): Promise<void> {
   for (const dir of [path.dirname(home), home]) await clearForFolder(dir);
   await fs.promises.mkdir(home, { recursive: true, mode: 0o700 });
   await sweep(home, KEPT);
-  // Renamed into place, because another conversation's Grok can be reading it.
+  // Renamed into place, because a Grok of another copy of the app can be reading it.
   const fresh = `${file}.${randomBytes(8).toString('hex')}`;
   await fs.promises.writeFile(fresh, grokConfig(home), { mode: 0o600, flag: 'wx' });
   await fs.promises.rename(fresh, file);
@@ -189,28 +209,77 @@ async function prepareHome(home: string): Promise<void> {
 const homeOf = ({ dataDir, realRoot }: ProviderContext) =>
   path.join(dataDir ?? path.join(os.homedir(), '.tessera'), 'grok', createHash('sha256').update(realRoot).digest('hex').slice(0, 16));
 
-/** Prepares each home for one launch at a time, because the sweep of one would delete the unfinished config of another. */
-function homePreparer(): (home: string) => Promise<void> {
-  const preparing = new Map<string, Promise<void>>();
-  return (home) => {
-    const mine = (preparing.get(home) ?? Promise.resolve()).then(() => prepareHome(home));
+/** A Grok process that runs, or is about to, in a home. */
+interface HomeUser {
+  /** It may run shell commands, which can write to the home. */
+  shell: boolean;
+  gone: Promise<void>;
+}
+
+/** Why a launch may not join the processes in a home that cannot be swept while they run, or null. */
+async function joinProblem(home: string, shell: boolean, users: ReadonlySet<HomeUser>): Promise<string | null> {
+  if (shell || [...users].some((u) => u.shell)) {
+    return 'A Grok conversation that may run shell commands cannot start safely beside another one in this vault. Close the other one, or turn off "Allow shell commands" in Settings, Agent.';
+  }
+  const file = path.join(home, 'config.toml');
+  const plain = (await fs.promises.lstat(file).catch(() => null))?.isFile();
+  if (plain && (await fs.promises.readFile(file, 'utf8')) === grokConfig(home)) return null;
+  return "Another Grok conversation in this vault runs with a changed copy of Grok's settings, so a second one cannot start beside it. Close it and try again.";
+}
+
+/** A Grok that was just stopped ends within the two seconds after which the app kills it. */
+const LEAVE_WAIT_MS = 3000;
+
+/**
+ * Lets launches into a home one at a time and resolves to the function that leaves it. The sweep would delete the
+ * files of a running Grok, so it happens only in a home that no process uses.
+ */
+function homeEntrance(leaveWaitMs: number): (home: string, shell: boolean) => Promise<() => void> {
+  const entering = new Map<string, Promise<void>>();
+  const inside = new Map<string, Set<HomeUser>>();
+
+  async function makeReady(home: string, shell: boolean): Promise<void> {
+    const users = inside.get(home);
+    if (!users) return prepareHome(home);
+    const problem = await joinProblem(home, shell, users);
+    if (!problem) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.all([...users].map((u) => u.gone)), new Promise((resolve) => (timer = setTimeout(resolve, leaveWaitMs)))]);
+    clearTimeout(timer);
+    if (inside.has(home)) throw new Error(problem);
+    await prepareHome(home);
+  }
+
+  function enter(home: string, shell: boolean): () => void {
+    let markGone = () => {};
+    const user: HomeUser = { shell, gone: new Promise((resolve) => (markGone = resolve)) };
+    const users = inside.get(home) ?? new Set();
+    inside.set(home, users.add(user));
+    return () => {
+      users.delete(user);
+      if (!users.size) inside.delete(home);
+      markGone();
+    };
+  }
+
+  return (home, shell) => {
+    const mine = (entering.get(home) ?? Promise.resolve()).then(() => makeReady(home, shell)).then(() => enter(home, shell));
     const settled = mine
-      .catch(() => {})
+      .then(() => {}, () => {})
       .then(() => {
-        if (preparing.get(home) === settled) preparing.delete(home);
+        if (entering.get(home) === settled) entering.delete(home);
       });
-    preparing.set(home, settled);
+    entering.set(home, settled);
     return mine;
   };
 }
 
-export function grokProvider(): ProviderDefinition {
-  const prepareInTurn = homePreparer();
+export function grokProvider(leaveWaitMs = LEAVE_WAIT_MS): ProviderDefinition {
+  const enterHome = homeEntrance(leaveWaitMs);
   return {
     commands: ['grok'],
     fallbacks: ['~/.local/bin', '~/.grok/bin', '/opt/homebrew/bin', '/usr/local/bin'],
     versionArgs: ['--version'],
-    protectsExclusions: false,
     async launch(ctx) {
       const { opts } = ctx;
       const env = ctx.env ?? process.env;
@@ -220,8 +289,7 @@ export function grokProvider(): ProviderDefinition {
       const serverName = `${MCP_SERVER}_${randomBytes(4).toString('hex')}`;
       const rules = opts.systemPrompt.replaceAll(`mcp__${MCP_SERVER}__`, `${serverName}__`);
       const home = homeOf(ctx);
-      await prepareInTurn(home);
-      return {
+      const launch = {
         args: grokArgs(ctx),
         env: {
           ...GROK_ENV,
@@ -229,6 +297,12 @@ export function grokProvider(): ProviderDefinition {
           // The user's own sign-in, which Grok also renews in place.
           GROK_AUTH_PATH: env.GROK_AUTH_PATH || path.join(env.GROK_HOME || path.join(os.homedir(), '.grok'), 'auth.json'),
         },
+      };
+      // Last, because a launch that fails after it would never leave the home.
+      const cleanup = await enterHome(home, usesShell(opts));
+      return {
+        ...launch,
+        cleanup,
         translator: (io) =>
           acpTranslator(io, ctx, {
             label: 'Grok',

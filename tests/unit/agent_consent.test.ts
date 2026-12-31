@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createComputed, createRoot } from 'solid-js';
 import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
 import { createConsentStore, createExclusion, missingEntries } from '@/features/agent/consent';
 import { DEFAULT_CONSENT } from '@/features/agent/types';
 import { memoryDeviceStore } from '@/features/customize/plugins/deviceStore';
-import { rememberLockRoots } from '@/features/encryption/startupGuard';
+import { lockRootsKey, rememberLockRoots } from '@/features/encryption/startupGuard';
 
 const KEY = 'tessera:agent:v';
 afterEach(() => vi.unstubAllGlobals());
@@ -29,8 +30,8 @@ describe('agent consent store', () => {
 
   it('validates each stored field on its own', () => {
     const device = memoryDeviceStore();
-    device.set(KEY, JSON.stringify({ mode: 'yolo', exclude: ['A/', 'a', './B//c', 'x/../D', 3, '', '..'], allowShell: 'yes', allowWeb: false, sandboxShell: 0, cliPath: 'claude' }));
-    expect(createConsentStore(device, 'v').consent()).toEqual({ provider: 'claude', mode: 'ask', exclude: ['A', 'a', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPath: '' });
+    device.set(KEY, JSON.stringify({ mode: 'yolo', exclude: ['A/', 'a', './B//c', 'x/../D', 3, '', '..'], allowShell: 'yes', allowWeb: false, sandboxShell: 0, cliPaths: { claude: 'claude', codex: '/x/codex', other: '/x' } }));
+    expect(createConsentStore(device, 'v').consent()).toEqual({ provider: 'claude', mode: 'ask', exclude: ['A', 'a', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPaths: { codex: '/x/codex' } });
     for (const provider of ['codex', 'codex-api', 'grok', 'claude'] as const) {
       createConsentStore(device, 'v').update({ provider });
       expect(createConsentStore(device, 'v').consent().provider).toBe(provider);
@@ -135,6 +136,42 @@ describe('agent exclusion', () => {
     expect(x.paths()).toEqual(['Private', 'Work/Secret', 'Public.md', 'assets', 'locked.md', 'loop', 'w/Secret']);
     x.setLinks([]);
     expect(x.isExcluded('Public.md')).toBe(false);
+  });
+
+  it('knows the names of what is excluded, also of links to it', async () => {
+    const { vault, consent, x } = await setup();
+    consent.update({ exclude: ['Areas/Private'] });
+    expect(x.names()).toEqual(['private']);
+    rememberLockRoots(vault, ['Vault']);
+    x.setLinks([{ path: 'Pay', target: 'Areas/Private/Pay' }, { path: 'out', target: null }, { path: 'fine', target: 'Ideas' }]);
+    expect(x.names()).toEqual(['private', 'vault', 'pay']);
+  });
+
+  it('goes up from where a link leads, as a shell does', async () => {
+    const { consent, x } = await setup();
+    consent.update({ exclude: ['Notes/secret.md'] });
+    x.setLinks([{ path: 'alias', target: 'Notes/Public' }, { path: 'out', target: null }]);
+    for (const p of ['alias/../secret.md', 'ALIAS/./../secret.md', 'x/../alias/../secret.md', 'out/../Open.md', 'Notes/x/../secret.md']) expect(x.climbsIntoExcluded(p), p).toBe(true);
+    for (const p of ['alias/../Open.md', 'secret.md', 'x/../secret.md']) expect(x.climbsIntoExcluded(p), p).toBe(false);
+  });
+
+  it('reports a lock made in this or another window', async () => {
+    const window = new EventTarget();
+    vi.stubGlobal('window', window);
+    const { vault, x } = await setup();
+    const seen: string[][] = [];
+    const stop = createRoot((dispose) => {
+      createComputed(() => void seen.push(x.policy()));
+      return dispose;
+    });
+    rememberLockRoots(vault, ['Vault']);
+    rememberLockRoots(vault, ['Vault']);
+    expect(seen).toEqual([[], ['Vault']]);
+    localStorage.setItem(lockRootsKey(vault), '["Other"]');
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: lockRootsKey(vault) }));
+    expect(seen.at(-1)).toEqual(['Other']);
+    stop();
+    x.dispose();
   });
 
   it('follows an excluded entry that is a link or lies behind one', async () => {
