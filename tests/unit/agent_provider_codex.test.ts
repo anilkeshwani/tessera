@@ -28,6 +28,8 @@ describe('Codex provider', () => {
   let out: Line[];
   let warnings: string;
   let toolReply: Line;
+  /** Ids of the turns Codex began. */
+  let started: string[];
 
   const context = (opts: Partial<AgentStartOptions> = {}) => ({
     vaultRoot: root,
@@ -62,7 +64,11 @@ describe('Codex provider', () => {
         queueMicrotask(() => respond(m.request_id, { mcp_response: { jsonrpc: '2.0', id: id ?? 0, ...reply, params } }));
       },
     });
-    readline.createInterface({ input: proc.stdout }).on('line', (line) => translator.childLine(line));
+    readline.createInterface({ input: proc.stdout }).on('line', (line) => {
+      const { method, params } = JSON.parse(line);
+      translator.childLine(line);
+      if (method === 'turn/started') started.push(params.turn.id);
+    });
     translator.start();
     write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', hooks: null } });
   }
@@ -90,6 +96,7 @@ describe('Codex provider', () => {
     log = path.join(root, '.received.jsonl');
     out = [];
     warnings = '';
+    started = [];
     child = undefined;
     toolReply = { result: { content: [{ type: 'text', text: 'Found it' }], isError: false } };
   });
@@ -235,7 +242,7 @@ describe('Codex provider', () => {
 
   const COMMAND = 'item/commandExecution/requestApproval';
   const PATCH = 'item/fileChange/requestApproval';
-  const send = (kind: 'note' | 'post' | 'raw' | 'late', method: string, params: Line) => `${kind}: ${method} ${JSON.stringify(params)}`;
+  const send = (kind: 'note' | 'post' | 'raw' | 'late' | 'after', method: string, params: Line) => `${kind}: ${method} ${JSON.stringify(params)}`;
   const add = (file: string, text: string) => ({ path: file, kind: { type: 'add' }, diff: text });
   const startPatch = (changes: Line[]) => send('note', 'item/started', { item: { type: 'fileChange', id: 'x', changes, status: 'inProgress' } });
   const endPatch = (changes: Line[], status: string) => send('note', 'item/completed', { item: { type: 'fileChange', id: 'x', changes, status } });
@@ -420,6 +427,166 @@ describe('Codex provider', () => {
     expect(await until(() => results()[0])).toMatchObject({ is_error: false });
     await turn('say: next');
     expect(sent('thread/start')).toHaveLength(threads);
+  });
+
+  const command = { type: 'commandExecution', id: 'c', command: 'ls', cwd: '.', status: 'inProgress' };
+  const startCommand = send('note', 'item/started', { item: command });
+  const interrupt = () => write({ type: 'control_request', request_id: 'stop', request: { subtype: 'interrupt' } });
+
+  it.each([
+    ['finishes', 'item/completed', { item: { ...command, status: 'completed', exitCode: 0 } }],
+    ['fails', 'item/completed', { item: { ...command, status: 'failed', exitCode: 1 } }],
+    ['prints', 'item/commandExecution/outputDelta', { itemId: 'c', delta: 'x' }],
+    ['starts', 'item/started', { item: command }],
+  ])('leaves the thread when an unasked command %s between turns', async (_, method, params) => {
+    await start();
+    expect(await turn(`say: one\n${send('after', method, params)}`)).toMatchObject({ subtype: 'success' });
+    await until(() => warnings.includes(UNASKED));
+    // Anything but a warning would look like a turn to the renderer.
+    expect(out.at(-1).type).toBe('result');
+    expect(await turn('say: next')).toMatchObject({ subtype: 'success' });
+    expect(sent('thread/start')).toHaveLength(2);
+    expect(warnings.split(UNASKED)).toHaveLength(2);
+  });
+
+  it('keeps the thread when a command was declined between turns', async () => {
+    await start();
+    await turn(`say: one\n${send('after', 'item/completed', { item: { ...command, status: 'declined' } })}`);
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(1);
+    expect(warnings).not.toContain(UNASKED);
+  });
+
+  it('sends a waiting message to a new thread when an unasked command shows up before it is sent', async () => {
+    await start();
+    user('hang');
+    await until(() => sent('turn/start').length);
+    const { threadId } = sent('turn/start')[0];
+    const turnId = await until(() => started.at(-1));
+    user('say: next');
+    translator.childLine(JSON.stringify({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } }));
+    translator.childLine(JSON.stringify({ method: 'item/completed', params: { threadId, turnId, item: { ...command, status: 'completed', exitCode: 0 } } }));
+    expect(await until(() => results()[1])).toMatchObject({ subtype: 'success' });
+    expect(warnings).toContain(UNASKED);
+    expect(sent('turn/start')).toHaveLength(2);
+    expect(sent('turn/start')[1].threadId).not.toBe(threadId);
+    expect(inits().at(-1)).toBe(sent('turn/start')[1].threadId);
+  });
+
+  it('stops the next turn when an unasked command of an earlier one finishes during it', async () => {
+    await start();
+    await turn('say: one');
+    const late = send('note', 'item/completed', { turnId: 'earlier', item: { ...command, status: 'completed', exitCode: 0 } });
+    expect(await turn(`${late}\nhang`)).toMatchObject({ is_error: true, errors: [UNASKED] });
+    expect(sent('turn/interrupt')).toHaveLength(1);
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  it('fails a turn that ends within the grace period while an unasked command runs', async () => {
+    await start();
+    const began = Date.now();
+    const result = await turn(startCommand);
+    expect(Date.now() - began).toBeLessThan(900);
+    expect(result).toMatchObject({ is_error: true, errors: [UNASKED] });
+    expect(blocks('tool_result')).toEqual([{ type: 'tool_result', tool_use_id: blocks('tool_use')[0].id, content: UNASKED, is_error: true }]);
+    expect(warnings).toContain(UNASKED);
+    expect(result.session_id).toBe(inits().at(-1));
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  it.each([
+    ['still runs', 'hang'],
+    ['prints and still runs', send('late', 'item/commandExecution/outputDelta', { itemId: 'c', delta: 'x' })],
+  ])('leaves the thread when the user stops a turn whose unasked command %s', async (_, end) => {
+    await start();
+    user(`${startCommand}\n${end}`);
+    await until(() => blocks('tool_use').length);
+    interrupt();
+    expect(await until(() => results()[0])).toMatchObject({ is_error: false });
+    expect(blocks('tool_result')).toMatchObject([{ content: UNASKED, is_error: true }]);
+    expect(warnings.split(UNASKED)).toHaveLength(2);
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  const askCommand = send('post', COMMAND, { itemId: 'c', command: 'ls', cwd: '.' });
+
+  it.each([
+    ['says nothing more', [], 1],
+    ['fails without an exit code', [send('after', 'item/completed', { item: { ...command, status: 'failed', exitCode: null } })], 1],
+    ['prints', [send('after', 'item/commandExecution/outputDelta', { itemId: 'c', delta: 'x' })], 2],
+    ['completes', [send('after', 'item/completed', { item: { ...command, status: 'completed', exitCode: 0 } })], 2],
+  ])('after Stop during an open approval, a command that %s decides about the thread', async (_, after, threads) => {
+    await start({}, () => null);
+    user([startCommand, ...after, askCommand, 'hang'].join('\n'));
+    await until(() => asked().length);
+    interrupt();
+    expect(await until(() => results()[0])).toMatchObject({ is_error: false });
+    // The second turn shows that a command without a final status does not count against later turns.
+    for (const text of ['say: two', 'say: three']) expect(await turn(text)).toMatchObject({ subtype: 'success' });
+    expect(sent('thread/start')).toHaveLength(threads);
+    expect(warnings.split(UNASKED)).toHaveLength(threads);
+  });
+
+  it('still watches a stopped command during the next turn', async () => {
+    await start({}, () => null);
+    user([startCommand, askCommand, 'hang'].join('\n'));
+    await until(() => asked().length);
+    interrupt();
+    await until(() => results()[0]);
+    const print = send('note', 'item/commandExecution/outputDelta', { turnId: 'earlier', itemId: 'c', delta: 'x' });
+    expect(await turn(`${print}\nhang`)).toMatchObject({ is_error: true, errors: [UNASKED] });
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  it('keeps the thread when the approval request arrives after Stop', async () => {
+    await start();
+    user(`${startCommand}\nhang`);
+    await until(() => blocks('tool_use').length);
+    const { threadId } = sent('turn/start')[0];
+    interrupt();
+    translator.childLine(JSON.stringify({ id: 'r', method: COMMAND, params: { threadId, turnId: started[0], itemId: 'c', command: 'ls', cwd: '.' } }));
+    await until(() => results()[0]);
+    await turn('say: next');
+    expect(asked()).toEqual([]);
+    expect(sent('thread/start')).toHaveLength(1);
+    expect(warnings).not.toContain(UNASKED);
+  });
+
+  it('keeps the thread when a denied command has no final status', async () => {
+    await start({}, deny);
+    expect(await turn(`${startCommand}\n${send('raw', COMMAND, { itemId: 'c', command: 'ls', cwd: '.' })}`)).toMatchObject({ subtype: 'success' });
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(1);
+    expect(warnings).not.toContain(UNASKED);
+  });
+
+  it('leaves the thread when a command changed after its request and Codex did not ask again', async () => {
+    await start({}, () => null);
+    const changed = send('note', 'item/started', { item: { ...command, command: 'rm x' } });
+    expect(await turn([startCommand, askCommand, changed].join('\n'))).toMatchObject({ is_error: true, errors: [UNASKED] });
+  });
+
+  it('keeps the thread when an approved command finishes after the user stopped its turn', async () => {
+    await start();
+    user([
+      startCommand,
+      send('raw', COMMAND, { itemId: 'c', command: 'ls', cwd: '.' }),
+      send('after', 'item/commandExecution/outputDelta', { itemId: 'c', delta: 'x' }),
+      send('after', 'item/completed', { item: { ...command, status: 'completed', exitCode: 0 } }),
+      'hang',
+    ].join('\n'));
+    await until(() => decisions().length);
+    // The reply to the request shows that the fake works on what follows it.
+    await until(() => out.some((m) => m.type === 'assistant' && m.message.content[0]?.type === 'text'));
+    interrupt();
+    expect(await until(() => results()[0])).toMatchObject({ is_error: false });
+    expect(await turn('say: next')).toMatchObject({ subtype: 'success' });
+    expect(sent('thread/start')).toHaveLength(1);
+    expect(warnings).not.toContain(UNASKED);
   });
 
   it.each([{ allowShell: false }, { readOnly: true }])('stops at the start of a command with %o', async (opts) => {

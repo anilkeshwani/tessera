@@ -27,7 +27,7 @@ The app decides file changes and shell commands for all four, by the [permission
 
 - Claude Code gets only the tools Tessera names and reports each permission request to the app.
 - Codex runs in a read-only sandbox with approval policy `untrusted`, so it asks before it changes a file or runs a command. Command rules in the Codex home folder that allow commands would let them run without asking, so Codex is unavailable while such rules exist. Tessera does not start Codex if an enforced setting overrides the approval policy, and it stops the turn if a command runs without asking.
-- Grok gets a settings folder of its own in the app's data folder, with rules that make it ask. Deny rules turn off edits in read-only mode, the shell while shell commands are off or the mode is read-only, and web search and fetch while web access is off.
+- Grok gets a settings folder of its own per vault in the app's data folder, with rules that make it ask. Deny rules turn off edits in read-only mode, the shell while shell commands are off or the mode is read-only, and web search and fetch while web access is off.
 
 The providers differ in these ways:
 
@@ -137,9 +137,9 @@ Your messages, the notes and tool results the agent reads and the commands it ru
 ## Limits
 
 - Codex starts without its shell tool when shell commands are off or the mode is read-only, and without its tools for starting other agents. If a command runs without asking, or another agent thread appears, Tessera stops the turn and the next message starts a fresh Codex conversation.
-- Before each Grok start, Tessera rewrites Grok's config and deletes everything in its settings folder except saved conversations. Starting a second Grok conversation in another window can cut the network access of shell commands in the first.
+- Before each Grok start, Tessera rewrites Grok's config and deletes everything in that vault's settings folder except saved conversation files up to 64 MiB each. Two windows on one vault share the folder, so starting Grok in the second can disrupt the first.
 - Grok never reads `.trash`. If the vault is a Git repository that tracks files there, Grok can refuse commands such as `git diff` without a path.
-- The approval for a Grok search names the folder, without the search pattern.
+- A Grok search whose folder or file pattern names a dot folder, `..`, braces or brackets always asks, and is refused in read-only mode.
 
 - One conversation runs at a time per window.
 - The model and effort apply to new conversations.

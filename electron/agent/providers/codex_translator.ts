@@ -78,6 +78,8 @@ const minus = (a: Usage, b: Usage): Usage => ({
 });
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** Whether a command's status shows that it ran. One that was stopped before its start fails without an exit code. */
+const ran = (item: Json) => item.status === 'completed' || (typeof item.exitCode === 'number' && item.exitCode >= 0);
 const tooLarge = (input: Json) => Buffer.byteLength(JSON.stringify(input)) > MAX_REQUEST_BYTES;
 
 /** What the transcript shows of a call too large to send: a patch by its files, anything else by its start. */
@@ -106,12 +108,16 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   const toolIds = new Map<string, string>();
   /** What each item would do, as Codex last described it: the raw changes of a patch, or a command and its folder. */
   const contents = new Map<string, unknown>();
-  /** Commands an approval was requested for. */
+  /** Commands an approval was requested for, as `contents` describes them. */
   const requested = new Set<string>();
   /** Commands the policy let run. Kept between turns, because a command can outlive its own. */
   const approved = new Set<string>();
+  /** Commands of the thread that started and have no final status, whatever turn is open. */
+  const running = new Map<string, Json>();
   /** Items whose row has its result already. */
   const closed = new Set<string>();
+  /** Items whose row says that the app stopped them. */
+  const failed = new Set<string>();
   const denials = new Map<string, string>();
   const streaming = new Set<string>();
 
@@ -278,8 +284,11 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   }
 
   async function run(t: Turn, text: string): Promise<void> {
-    await thread();
-    if (turn !== t) return;
+    // The thread can be given up between its opening and this step.
+    do {
+      await thread();
+      if (turn !== t) return;
+    } while (!threadId);
     sendInit();
     t.sent = true;
     const started = await required('turn/start', {
@@ -336,20 +345,55 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     stop(t);
     io.warn(`${why}\n`);
     retire();
-    if (item) {
-      const itemId = str(item.id);
-      // A row that says the command was refused needs a second one that says it ran.
-      if (closed.has(itemId)) toolIds.delete(itemId);
-      const toolId = showItem(item);
-      if (toolId) toolResult(toolId, why, true);
-      closed.add(itemId);
-    }
+    if (item) failRow(item, why);
     for (const id of [...open.keys()]) refuse(id, why);
     clearTimeout(t.timer);
     t.timer = setTimeout(() => finish(t, why), ERROR_GRACE_MS);
   }
 
+  function failRow(item: Json, why: string): void {
+    const itemId = str(item.id);
+    if (failed.has(itemId)) return;
+    // A row that says the command was refused needs a second one that says it ran.
+    if (closed.has(itemId)) toolIds.delete(itemId);
+    const toolId = showItem(item);
+    if (!toolId) return;
+    toolResult(toolId, why, true);
+    closed.add(itemId);
+    failed.add(itemId);
+  }
+
+  /** A command without approval ran in the app's own thread, with or without an open turn. */
+  function ranUnasked(item: Json): void {
+    const t = turn;
+    if (!t?.sent) return abandon(UNASKED);
+    if (!t.interrupted) return halt(t, item);
+    if (!retired) io.warn(`${UNASKED}\n`);
+    retire();
+    failRow(item, UNASKED);
+  }
+
+  /** Codex waits for the answer to a request, so a command it asked about has not run unless it says so. */
+  const heldBack = (item: Json) => requested.has(str(item.id)) && !ran(item);
+
+  /** What a command without a final status did is unknown, so one Codex never asked about counts as run when its turn ends. */
+  function settleCommands(t: Turn): void {
+    const unasked = [...running.values()].filter((item) => !approved.has(str(item.id)) && !heldBack(item));
+    if (!unasked.length) return;
+    if (!retired) io.warn(`${UNASKED}\n`);
+    retire();
+    if (!t.interrupted) t.halted = UNASKED;
+    for (const item of unasked) if (!closed.has(str(item.id))) failRow(item, UNASKED);
+  }
+
+  /** Gives up the thread while no turn uses it. An init now would look like a new turn, so the renderer learns of the new thread with the next message. */
+  function abandon(why: string): void {
+    leaveThread();
+    io.warn(`${why}\n${NEW_THREAD}\n`);
+  }
+
   function leaveThread(): void {
+    running.clear();
     retired = false;
     resume = undefined;
     if (threadId) left.add(threadId);
@@ -369,10 +413,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     if (turn?.sent) {
       if (turn.interrupted) retire();
       else halt(turn, null, OTHER_AGENT);
-    } else if (!turn && threadId) {
-      // An init without a turn would look like a new one, so the renderer learns of the new thread with the next message.
-      leaveThread();
-      io.warn(`${OTHER_AGENT}\n${NEW_THREAD}\n`);
+    } else if (threadId) {
+      abandon(OTHER_AGENT);
     }
   }
 
@@ -390,11 +432,14 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   function finish(t: Turn, error: string | null): void {
     if (turn !== t) return;
     clearTimeout(t.timer);
+    settleCommands(t);
     turn = null;
     toolIds.clear();
-    contents.clear();
-    requested.clear();
+    // A command without a final status is still watched, so what was asked about it has to stay known.
+    for (const id of [...contents.keys()]) if (!running.has(id)) contents.delete(id);
+    for (const id of [...requested]) if (!running.has(id)) requested.delete(id);
     closed.clear();
+    failed.clear();
     denials.clear();
     streaming.clear();
     if (retired) leaveThread();
@@ -466,10 +511,11 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
 
   /** Records what an item would do. A question about something else no longer holds. */
   function describe(itemId: string, content: unknown, changed: string): void {
-    const same = contents.has(itemId) && isDeepStrictEqual(contents.get(itemId), content);
+    const known = contents.has(itemId);
+    const same = known && isDeepStrictEqual(contents.get(itemId), content);
     contents.set(itemId, content);
     if (same) return;
-    if (approved.delete(itemId)) requested.delete(itemId);
+    if (approved.delete(itemId) || known) requested.delete(itemId);
     for (const [id, request] of [...open]) if (request.itemId === itemId) refuse(id, changed);
   }
 
@@ -486,7 +532,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       if (t && !t.interrupted && AGENT_ITEMS.includes(str(item.type))) return halt(t, item, OTHER_AGENT);
       if (t && !t.interrupted && item.type === 'commandExecution' && !approved.has(id) && item.status !== 'declined' && !(denials.has(id) && item.status === 'failed')) return halt(t, item);
       // A command can also finish after the user stopped the turn.
-      if (item.type === 'commandExecution' && !approved.has(id) && (item.status === 'completed' || (typeof item.exitCode === 'number' && item.exitCode >= 0))) retire();
+      if (item.type === 'commandExecution' && !approved.has(id) && ran(item)) return ranUnasked(item);
       if (closed.has(id)) {
         if (t?.halted || item.status !== 'completed') return;
         // Codex went ahead all the same, which the transcript must show.
@@ -508,16 +554,40 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     emit({ type: 'assistant', message: { id: `usage_${++counter}`, role: 'assistant', content: [], usage: last }, ...session() });
   }
 
+  /**
+   * Follows the commands of the app's thread in every state of the turn. Returns whether the message needs
+   * nothing else, which is so for output and for commands outside the open turn.
+   */
+  function watchCommand(method: string, p: Json, current: boolean): boolean {
+    if (method === 'item/commandExecution/outputDelta') {
+      const id = str(p.itemId);
+      if (!approved.has(id)) ranUnasked(running.get(id) ?? { id });
+      return true;
+    }
+    const item = obj(p.item);
+    const id = str(item.id);
+    const started = method === 'item/started';
+    if (item.type !== 'commandExecution' || (!started && method !== 'item/completed')) return false;
+    if (started) running.set(id, item);
+    else running.delete(id);
+    if (current) return false;
+    // Requests outside the open turn are refused, so a command that starts there cannot get an approval.
+    if (started || (!approved.has(id) && item.status !== 'declined' && !heldBack(item))) ranUnasked(item);
+    return true;
+  }
+
   function onNotification(method: string, p: Json): void {
     if (method === 'serverRequest/resolved') return withdraw(p.requestId as RpcId);
     if (isOther(method, p)) return otherThread(str(obj(p.thread).id) || str(p.threadId), str(p.turnId) || str(obj(p.turn).id));
+    if (!threadId || p.threadId !== threadId) return;
     const t = turn;
-    if (!t || p.threadId !== threadId) return;
+    const current = !!t?.id && (str(p.turnId) || str(obj(p.turn).id)) === t.id;
+    if (watchCommand(method, p, current) || !t) return;
     if (method === 'turn/started') {
       if (t.sent) accepted(t, str(obj(p.turn).id));
       return;
     }
-    if (!t.id || (str(p.turnId) || str(obj(p.turn).id)) !== t.id) return;
+    if (!current) return;
     switch (method) {
       case 'item/started':
         return onItemStarted(obj(p.item));
@@ -525,9 +595,6 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
         return onItemCompleted(obj(p.item));
       case 'item/fileChange/patchUpdated':
         return describe(str(p.itemId), p.changes, PATCH_CHANGED);
-      case 'item/commandExecution/outputDelta':
-        if (approved.has(str(p.itemId))) return;
-        return t.interrupted ? retire() : halt(t, { id: str(p.itemId) });
       case 'item/agentMessage/delta':
         if (!str(p.delta)) return;
         startStream(str(p.itemId));
@@ -629,7 +696,6 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     const command = str(p.command);
     const itemId = str(p.itemId);
     const isCommand = (p.kind ?? 'command') === 'command';
-    if (isCommand) requested.add(itemId);
     const extra = extraAccess(p.additionalPermissions, p.networkApprovalContext);
     const item = { type: 'commandExecution', command, cwd: p.cwd };
     if (extra) {
@@ -702,7 +768,9 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       answer(id, refusal);
       return otherThread(str(p.threadId), str(p.turnId));
     }
-    if (!turn?.id || p.threadId !== threadId || p.turnId !== turn.id || turn.interrupted) return answer(id, refusal);
+    if (!turn?.id || p.threadId !== threadId || p.turnId !== turn.id) return answer(id, refusal);
+    if (method === 'item/commandExecution/requestApproval' && (p.kind ?? 'command') === 'command') requested.add(str(p.itemId));
+    if (turn.interrupted) return answer(id, refusal);
     try {
       switch (method) {
         case 'item/commandExecution/requestApproval':

@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -254,6 +256,60 @@ describe('the ACP translator', () => {
     expect(outcomes(h)).toEqual(['allow-once', 'allow-once', 'allow-once']);
   });
 
+  const folder = (p: string) => p.replace('ROOT', root);
+  it.each([
+    ...['.trash/**', '**/.TRASH/*', '{.trash,x}/**', '../**', 'a/../b', 'Trash/*', '[.]obsidian/**', '\\.trash/**', 'sub/.git/*', '/etc/**', '~/x/*'].map((glob) => ['ROOT', glob]),
+    ...['ROOT/sub/../../x', 'ROOT/{a,b}', 'ROOT/TRASH', '.', '..', 'a\\b'].map((p) => [p, '*.md']),
+  ])('asks about a search of %s for %s as a tool that is never remembered', async (dir, glob) => {
+    const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
+    const lines = await h.prompt(`ask: grep search ${JSON.stringify({ pattern: 'word', path: folder(dir), glob })}`);
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([['Grok', { search: 'word', glob, folder: folder(dir) }]]);
+    expect(outcomes(h)).toEqual(['reject-once']);
+  });
+
+  it('keeps a search inside the trash a read of that folder, which the policy refuses', async () => {
+    const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
+    const lines = await h.prompt(`ask: grep search ${JSON.stringify({ pattern: 'word', path: `${root}/.trash`, glob: '*.md' })}`);
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([['Read', { file_path: `${root}/.trash`, pattern: 'word' }]]);
+  });
+
+  it('judges the glob of a search for names, with or without a folder', async () => {
+    const lines = await start().prompt(
+      [{ glob_pattern: '.trash/**' }, { glob_pattern: '/etc/*', target_directory: root }, { glob_pattern: '**/*.md', target_directory: root }].map((raw) => `ask: glob search ${JSON.stringify(raw)}`).join('\n'),
+    );
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
+      ['Grok', { search: '.trash/**', glob: '.trash/**', folder: root }],
+      ['Grok', { search: '/etc/*', glob: '/etc/*', folder: root }],
+      ['Read', { file_path: root, pattern: '**/*.md' }],
+    ]);
+  });
+
+  it('judges the glob of a search that asks only to read its folder, also when the glob is reported late', async () => {
+    const lines = await start().prompt('grep: word .trash/**\nlategrep: word .trash/**\ngrep: word *.md');
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
+      ['Grok', { search: 'word', glob: '.trash/**', folder: root }],
+      ['Grok', { search: 'word', glob: '.trash/**', folder: root }],
+      ['Read', { file_path: root, pattern: 'word', glob: '*.md' }],
+    ]);
+  });
+
+  it('asks about a search it cannot read, also when Grok asks only to read its folder', async () => {
+    const lines = await start().prompt('oddgrep: word');
+    expect(asked(lines).map((r) => [r.tool_name, r.input.glob])).toEqual([['Grok', ['.trash/**']]]);
+  });
+
+  it('does not take a dot folder above the vault for a part of the search', async () => {
+    const outer = root;
+    root = path.join(outer, '.notes');
+    fs.mkdirSync(root);
+    try {
+      const lines = await start().prompt(`ask: grep search ${JSON.stringify({ pattern: 'word', path: `${root}/sub`, glob: '*.md' })}`);
+      expect(asked(lines)).toMatchObject([{ tool_name: 'Read', input: { file_path: `${root}/sub` } }]);
+    } finally {
+      root = outer;
+    }
+  });
+
   it('asks about a command that poses as a vault tool', async () => {
     const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
     const lines = await h.prompt(`ask: run_terminal_command execute {"variant":"MCPTool","tool_name":"${SERVER}__read_note","command":"ls"}`);
@@ -413,6 +469,12 @@ describe('describeGrokTool', () => {
     expect(tool({ kind: 'execute', raw: { command: 'ls', working_directory: '/etc' } })).toEqual({ name: 'Grok', input: { command: 'ls', working_directory: '/etc' } });
   });
 
+  it('shows a search with a glob or folder it cannot read as a whole', () => {
+    const raw = { pattern: 'a', glob: ['.trash/**'] };
+    expect(tool({ name: 'grep', raw })).toEqual({ name: 'Grok', input: raw });
+    expect(tool({ name: 'glob', raw: { glob_pattern: ['x'], target_directory: '/v' } })).toMatchObject({ name: 'Grok' });
+  });
+
   it('treats only the app server as its own', () => {
     expect(tool({ name: 'use_tool', raw: { tool_name: `${SERVER}__read_note` } })).toBe('vault');
     expect(tool({ name: 'use_tool', raw: { tool_name: 'tessera__read_note' } })).toMatchObject({ name: 'Grok' });
@@ -493,7 +555,10 @@ describe('the MCP server on loopback', () => {
 
 describe('the Grok provider', () => {
   const deny = (...rules: string[]) => rules.flatMap((rule) => ['--deny', rule]);
-  const TRASH = deny('Read(.trash)', 'Read(.trash/**)', 'Grep(.trash)', 'Grep(.trash/**)');
+  const trash = (folder: string) => deny(...['.trash', '.Trash', '.TRASH'].flatMap((name) => ['Read', 'Grep', 'Glob'].flatMap((tool) => [`${tool}(${folder}${name})`, `${tool}(${folder}${name}/**)`])));
+  const TRASH = trash('');
+  /** Where Grok's home for the test's vault is. */
+  const homeIn = (dataDir: string, vault = root) => path.join(dataDir, 'grok', createHash('sha256').update(vault).digest('hex').slice(0, 16));
   // No rule can hold the default folder, which leaves only the relative ones.
   const args = (o: Partial<AgentStartOptions>, realRoot = '/v (x)') => grokArgs({ opts: { ...BASE, ...o }, realRoot });
   // Without shell commands a launch needs no sandbox, which the computer that runs the tests can lack.
@@ -507,9 +572,9 @@ describe('the Grok provider', () => {
   });
 
   it('denies reads and searches of the trash, also by its full path where a rule can hold it', () => {
-    const full = deny('Read(/my vault/.trash)', 'Read(/my vault/.trash/**)', 'Grep(/my vault/.trash)', 'Grep(/my vault/.trash/**)');
-    expect(args({}, '/my vault').slice(0, 16)).toEqual([...TRASH, ...full]);
-    for (const root of ['/v*', '/v?', '/v[1]', '/v{a}', '/v(a)', '/$HOME', 'C:\\v']) expect(args({}, root).filter((a) => a === '--deny')).toHaveLength(4);
+    const full = trash('/my vault/');
+    expect(args({}, '/my vault').slice(0, 72)).toEqual([...TRASH, ...full]);
+    for (const root of ['/v*', '/v?', '/v[1]', '/v{a}', '/v(a)', '/$HOME', 'C:\\v']) expect(args({}, root).filter((a) => a === '--deny')).toHaveLength(18);
   });
 
   it('names its server anew for each process and tells the model that name', async () => {
@@ -550,7 +615,7 @@ describe('the Grok provider', () => {
   it('runs in a home of its own with the sign-in of the user', async () => {
     const ctx = { opts: NO_SHELL, vaultRoot: root, realRoot: root, dataDir: root, env: { GROK_HOME: '/custom' } };
     const launch = await grokProvider().launch(ctx);
-    const home = path.join(root, 'grok');
+    const home = homeIn(root);
     expect(launch.env).toMatchObject({ GROK_HOME: home, GROK_AUTH_PATH: '/custom/auth.json', GROK_FOLDER_TRUST: '1', GROK_MEMORY: '0', GROK_SUBAGENTS: '0', GROK_CLAUDE_HOOKS_ENABLED: '0' });
     const config = fs.readFileSync(path.join(home, 'config.toml'), 'utf8');
     expect(config).toContain('ask = ["Bash", "Edit", "Read", "Grep", "WebFetch", "MCPTool"]');
@@ -563,7 +628,7 @@ describe('the Grok provider', () => {
   const launchIn = (dataDir: string) => grokProvider().launch({ opts: NO_SHELL, vaultRoot: root, realRoot: root, dataDir, env: {} });
 
   it('clears its home before each start and keeps the conversations', async () => {
-    const home = path.join(root, 'grok');
+    const home = homeIn(root);
     const put = (file: string, text = 'x') => {
       fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
       fs.writeFileSync(path.join(home, file), text);
@@ -571,15 +636,20 @@ describe('the Grok provider', () => {
     const kept = [
       'agent-host/data.sqlite',
       'agent-host/data.sqlite-wal',
-      `agent-host/session-leases/${SESSION}.lock`,
+      `agent-host/sessions/${SESSION}/meta.json`,
       `agent-host/sessions/${SESSION}/session.sqlite`,
       'sessions/%2Fv/.cwd',
-      `sessions/%2Fv/${SESSION}/updates.jsonl`,
+      ...['updates.jsonl', 'chat_history.jsonl', 'summary.json', 'compaction_checkpoints/1.json'].map((f) => `sessions/%2Fv/${SESSION}/${f}`),
     ];
     const planted = [
       ...['hooks/run.json', 'hooks-paths', 'plugins/p/plugin.json', 'installed-plugins/registry.json', 'skills/s/SKILL.md', 'agents/a.md', 'rules/r.md', 'workflows/w.js'],
       ...['AGENTS.md', 'mcp.json', 'managed_config.toml', 'requirements.toml', 'sandbox.toml', 'trusted_folders.toml', 'config.toml.old', '.claude/settings.json'],
       ...['agent-host/mcp.json', 'agent-host/hooks.json', 'agent-host/plugins/p.json', 'agent-host/sessions/hooks/h.json'],
+      ...['agent-host/daemon-1.sock.lock', 'agent-host/remote-control.lock', 'agent-host/.global-store-recovery-lock.sqlite'],
+      ...['leases', 'writers'].map((kind) => `agent-host/session-${kind}/${SESSION}.lock`),
+      ...['hooks.json', 'run.sh', 'session.sqlite.sh', 'deep/meta.json'].map((f) => `agent-host/sessions/${SESSION}/${f}`),
+      ...['commands/evil.md', 'workflows/w.js', 'hooks.json', 'summary.json.sh', 'updates.jsonl.lock', 'compaction_checkpoints/x.sh', 'compaction_checkpoints/deep/1.json'].map((f) => `sessions/%2Fv/${SESSION}/${f}`),
+      ...['sessions/%2Fv/commands/evil.md', 'sessions/.claude/x.json', `sessions/%2Fv/${SESSION}/plan.json/x.json`],
       ...['sessions/permission.toml', 'sessions/%2Fv/permission.toml', 'sessions/%2Fv/permission_x.toml'],
     ];
     for (const file of [...kept, ...planted]) put(file);
@@ -591,8 +661,65 @@ describe('the Grok provider', () => {
     expect(config).toContain('permission_mode = "ask"');
   });
 
+  it('keeps only plain files of a conversation', async () => {
+    const session = path.join(homeIn(root), 'sessions/%2Fv', SESSION);
+    const outside = path.join(root, 'outside.sh');
+    fs.mkdirSync(session, { recursive: true });
+    fs.writeFileSync(outside, 'mine', { mode: 0o755 });
+    for (const [name, mode] of [['updates.jsonl', 0o755], ['summary.json', 0o600], ['plan.json', 0o111]] as const) {
+      fs.writeFileSync(path.join(session, name), 'x');
+      fs.chmodSync(path.join(session, name), mode);
+    }
+    fs.linkSync(outside, path.join(session, 'signals.json'));
+    fs.symlinkSync(outside, path.join(session, 'usage.json'));
+    for (const [name, size] of [['events.jsonl', 64 * 1024 * 1024], ['chat_history.jsonl', 64 * 1024 * 1024 + 1]] as const) {
+      fs.writeFileSync(path.join(session, name), '');
+      fs.truncateSync(path.join(session, name), size);
+    }
+    await launchIn(root);
+    expect(tree(session)).toEqual(['events.jsonl', 'summary.json', 'updates.jsonl']);
+    const modes = tree(session).map((f) => fs.statSync(path.join(session, f)).mode & 0o777);
+    expect(modes.map((m) => m & 0o111)).toEqual([0, 0, 0]);
+    expect(modes[1]).toBe(0o600);
+    expect(fs.statSync(outside).mode & 0o777).toBe(0o755);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('mine');
+  });
+
+  it.skipIf(process.platform === 'win32')('removes sockets', async () => {
+    // A socket's path must be short, so it is made elsewhere and linked.
+    const short = fs.mkdtempSync('/tmp/tsr-');
+    const server = net.createServer();
+    try {
+      await new Promise<void>((resolve, reject) => server.once('error', reject).listen(path.join(short, 's'), resolve));
+      const host = path.join(homeIn(root), 'agent-host');
+      fs.mkdirSync(host, { recursive: true });
+      for (const name of ['daemon-1.sock', 'data.sqlite']) {
+        fs.linkSync(path.join(short, 's'), path.join(host, name));
+        expect(fs.lstatSync(path.join(host, name)).isSocket()).toBe(true);
+      }
+      await launchIn(root);
+      expect(tree(host)).toEqual([]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      fs.rmSync(short, { recursive: true, force: true });
+    }
+  });
+
+  it('gives each vault a home that a launch for another leaves alone', async () => {
+    const lock = path.join(homeIn(root), 'agent-host/session-leases', `${SESSION}.lock`);
+    await launchIn(root);
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.writeFileSync(lock, 'x');
+    const other = await grokProvider().launch({ opts: NO_SHELL, vaultRoot: '/other', realRoot: '/other', dataDir: root, env: {} });
+    expect(other.env!.GROK_HOME).toBe(homeIn(root, '/other'));
+    expect(other.env!.GROK_HOME).not.toBe(homeIn(root));
+    expect(fs.existsSync(lock)).toBe(true);
+    await launchIn(root);
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
   it('removes links from its home without touching what they lead to', async () => {
-    const home = path.join(root, 'grok');
+    const home = homeIn(root);
     const outside = path.join(root, 'outside');
     fs.mkdirSync(path.join(outside, 'deep'), { recursive: true });
     fs.writeFileSync(path.join(outside, 'deep/note.md'), 'mine');
@@ -608,14 +735,18 @@ describe('the Grok provider', () => {
     expect(fs.readFileSync(path.join(outside, 'config.toml'), 'utf8')).toBe('mine');
   });
 
-  it('replaces a home that is a link and prepares it for several launches at once', async () => {
+  it.each([
+    ['its home', (data: string) => homeIn(data)],
+    ['the folder of its homes', (data: string) => path.join(data, 'grok')],
+  ])('replaces %s when it is a link and prepares it for several launches at once', async (_, linked) => {
     const data = path.join(root, 'data');
     const outside = path.join(root, 'outside');
     for (const dir of [data, outside]) fs.mkdirSync(dir);
     fs.writeFileSync(path.join(outside, 'note.md'), 'mine');
-    fs.symlinkSync(outside, path.join(data, 'grok'));
+    fs.mkdirSync(path.dirname(linked(data)), { recursive: true });
+    fs.symlinkSync(outside, linked(data));
     await Promise.all([launchIn(data), launchIn(data), launchIn(data)]);
-    expect(tree(path.join(data, 'grok'))).toEqual(['config.toml']);
+    expect(tree(homeIn(data))).toEqual(['config.toml']);
     expect(tree(outside)).toEqual(['note.md']);
   });
 });

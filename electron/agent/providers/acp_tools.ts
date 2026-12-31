@@ -70,10 +70,20 @@ function byKind({ kind, title, raw, content }: AcpCall): NamedTool | null {
       return url ? { name: 'WebFetch', input: { url } } : null;
     }
     case 'search':
+      // Left out, a glob or folder of another type would hide what is searched.
+      if ([raw.path, raw.glob].some((v) => v !== undefined && v !== null && typeof v !== 'string')) return null;
       return str(raw.pattern) ? { name: 'Grep', input: { pattern: raw.pattern, ...(str(raw.path) ? { path: raw.path } : {}), ...(str(raw.glob) ? { glob: raw.glob } : {}) } } : null;
     default:
       return null;
   }
+}
+
+/** A search for file names. The pattern and the folder have other names in some of Grok's toolsets. */
+function globSearch(raw: Json): NamedTool | null {
+  const path = str(raw.target_directory) || str(raw.path);
+  const pattern = str(raw.glob_pattern) || str(raw.pattern) || path;
+  const readable = [raw.target_directory, raw.path, raw.glob_pattern, raw.pattern].every((v) => v === undefined || v === null || typeof v === 'string');
+  return pattern && readable ? { name: 'Glob', input: { pattern, ...(path ? { path } : {}) } } : null;
 }
 
 /** ACP kinds of Grok's tools: the first report of a call leaves the kind out. */
@@ -113,8 +123,8 @@ export const describeGrokTool = (server: string) => (call: AcpCall): DescribedTo
   if (isToolLookup(call)) return 'hidden';
   if (isVaultCall(call, server)) return 'vault';
   if (name === 'web_search' && str(raw.query)) return { name: 'WebSearch', input: { query: raw.query } };
-  if (name === 'glob' && str(raw.target_directory)) return { name: 'Glob', input: { pattern: raw.target_directory } };
-  return byKind({ ...call, kind: call.kind || GROK_KINDS[name] || '' }) ?? { name: 'Grok', input: { ...(title ? { title } : {}), ...raw } };
+  const mapped = name.toLowerCase() === 'glob' ? globSearch(raw) : byKind({ ...call, kind: call.kind || GROK_KINDS[name] || '' });
+  return mapped ?? { name: 'Grok', input: { ...(title ? { title } : {}), ...raw } };
 };
 
 /** Text of a finished call. Grok reports some results only in `rawOutput`, in a shape of each tool's own. */

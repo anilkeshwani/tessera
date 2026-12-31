@@ -5,7 +5,9 @@
 //   say: <text>              stream the text in chunks, after a thought
 //   write: <path> <text>     ask permission, then write the file
 //   run: <command>           ask permission, then run it with sh
-//   grep: <pattern>          ask permission to read the folder, then report one match
+//   grep: <pattern> [<glob>]  ask permission to read the folder, then report one match
+//   lategrep: <pattern> <glob>  the same, with a first report that lacks the glob
+//   oddgrep: <pattern>       the same, with a list where the glob belongs
 //   delete: <path>           ask permission, then delete the file
 //   fetch: <url>             ask permission without ever naming the URL in `rawInput` of the updates
 //   odd: <json>              ask permission for a tool of an unknown kind with this input
@@ -64,12 +66,12 @@ async function connectServer() {
 }
 
 /** Reports a call, asks for it unless `request` is null, and returns the function that reports its end. */
-async function useTool({ id, name, kind, title, raw, first = raw, ask = {} }) {
+async function useTool({ id, name, kind, title, raw, first = raw, second = first, ask = {} }) {
   const n = calls++;
   const toolCallId = id ?? `call-${n}\nfc_${n}`;
   const _meta = { 'x.ai/tool': { version: 1, name, namespace: 'grok_build' } };
   update({ sessionUpdate: 'tool_call', toolCallId, title: name, ...(first ? { rawInput: first } : {}), _meta });
-  update({ sessionUpdate: 'tool_call_update', toolCallId, kind, title, ...(first ? { rawInput: first } : {}), _meta });
+  update({ sessionUpdate: 'tool_call_update', toolCallId, kind, title, ...(second ? { rawInput: second } : {}), _meta });
   const end = (status, text, rawOutput) =>
     update({ sessionUpdate: 'tool_call_update', toolCallId, kind, status, title, ...(text === null ? {} : { content: [{ type: 'content', content: { type: 'text', text } }] }), rawOutput });
   if (!ask) return end;
@@ -107,11 +109,16 @@ const directives = {
     const { stdout, status } = spawnSync('sh', ['-c', command], { cwd, encoding: 'utf8' });
     end('completed', stdout, { type: 'Bash', exit_code: status });
   },
-  async grep(pattern) {
+  async grep(rest, late = false, globs = undefined) {
+    const [pattern, glob] = rest.split(' ');
+    const plain = { variant: 'Grep', pattern, path: cwd };
+    const raw = globs || glob ? { ...plain, glob: globs ?? glob } : plain;
     const read = { name: 'read_file', kind: 'read', rawInput: { variant: 'ReadFile', target_file: cwd } };
-    const end = await useTool({ name: 'grep', kind: 'search', title: pattern, raw: { variant: 'Grep', pattern, path: cwd }, ask: { kind: 'read', rawInput: read.rawInput, _meta: { 'x.ai/tool': { name: 'read_file' } } } });
+    const end = await useTool({ name: 'grep', kind: 'search', title: pattern, raw, first: late ? plain : raw, second: raw, ask: { kind: 'read', rawInput: read.rawInput, _meta: { 'x.ai/tool': { name: 'read_file' } } } });
     end('completed', null, { type: 'GrepSearch', file_matches: [{ path: 'Note.md', matches: [{ line_number: 3, content: pattern }] }] });
   },
+  oddgrep: (rest) => directives.grep(rest, false, ['.trash/**']),
+  lategrep: (rest) => directives.grep(rest, true),
   async delete(name) {
     const file = path.join(cwd, name);
     // The request names the tool only by its kind, and the path under another key.

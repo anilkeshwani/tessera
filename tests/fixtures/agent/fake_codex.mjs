@@ -18,6 +18,7 @@
 //   hang                    wait for an interrupt
 //   agent: <command>        start another thread that asks to run the command, and wait for an interrupt
 //   late: <method> <json>   wait for an interrupt, then send a notification before the turn ends
+//   after: <method> <json>  send a notification of this turn right after the turn ends
 //   anything else           treated as `say`
 //
 // FAKE_CODEX_LOG names a file that gets every line received. FAKE_CODEX_REJECT names a method that
@@ -95,7 +96,7 @@ function countTokens(turn) {
 }
 
 async function perform(turn, line) {
-  const [, name, rest = ''] = /^(say|run|unasked|patch|edit|tool|raw|note|post|search|fail|retry|silent|late|agent):?\s(.*)$/.exec(line) ?? [null, line === 'hang' ? 'hang' : 'say', line];
+  const [, name, rest = ''] = /^(say|run|unasked|patch|edit|tool|raw|note|post|search|fail|retry|silent|late|after|agent):?\s(.*)$/.exec(line) ?? [null, line === 'hang' ? 'hang' : 'say', line];
   const space = rest.indexOf(' ');
   const head = rest.slice(0, space);
   const tail = rest.slice(space + 1);
@@ -153,6 +154,8 @@ async function perform(turn, line) {
       send({ method: 'item/commandExecution/requestApproval', id: requests++, params: { ...other, kind: 'command', itemId: item.id, command: rest, cwd } });
       return perform(turn, 'hang');
     }
+    case 'after':
+      return void turn.after.push(() => note(turn, head, JSON.parse(tail)));
     case 'late':
       return new Promise((_, reject) => turn.signal.addEventListener('abort', () => {
         note(turn, head, JSON.parse(tail));
@@ -179,6 +182,7 @@ async function run(turn, text) {
   }
   current = null;
   send({ method: 'turn/completed', params: { threadId, turn: { id: turn.id, items: [], status, error } } });
+  for (const notify of turn.after) notify();
   for (const requestId of turn.unresolved) send({ method: 'serverRequest/resolved', params: { threadId, requestId } });
 }
 
@@ -207,7 +211,7 @@ function handle(method, params) {
     }
     case 'turn/start': {
       const abort = new AbortController();
-      const turn = { id: randomUUID(), signal: abort.signal, abort, unresolved: [] };
+      const turn = { id: randomUUID(), signal: abort.signal, abort, unresolved: [], after: [] };
       current = turn;
       setImmediate(() => void run(turn, params.input.map((i) => i.text).join('')));
       return { turn: { id: turn.id, items: [], status: 'inProgress', error: null } };

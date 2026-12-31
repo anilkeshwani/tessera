@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,8 +73,11 @@ const UNSAFE_IN_RULE = /[()*?[\]{}\\$]/;
  * cannot stop one of the whole vault from reading deleted notes.
  */
 function trashRules(realRoot: string): string[] {
-  const absolute = UNSAFE_IN_RULE.test(realRoot) ? [] : [`${realRoot.replace(/\/+$/, '')}/.trash`];
-  return ['.trash', ...absolute].flatMap((p) => ['Read', 'Grep'].flatMap((tool) => [`${tool}(${p})`, `${tool}(${p}/**)`]));
+  const root = realRoot.replace(/\/+$/, '');
+  // A disk that ignores letter case finds the folder under each of these names.
+  const relative = ['.trash', '.Trash', '.TRASH'];
+  const absolute = UNSAFE_IN_RULE.test(root) ? [] : relative.map((name) => `${root}/${name}`);
+  return [...relative, ...absolute].flatMap((p) => ['Read', 'Grep', 'Glob'].flatMap((tool) => [`${tool}(${p})`, `${tool}(${p}/**)`]));
 }
 
 /** The deny rules hold inside Grok, whatever the app answers. */
@@ -94,35 +97,54 @@ export function grokArgs({ opts, realRoot }: Pick<ProviderContext, 'opts' | 'rea
   ];
 }
 
-/** An entry of Grok's home that stays. With `folder` it has to be a real folder, and `inside` limits what stays in it. */
+/** An entry of Grok's home that stays: a regular file, or with `inside` a real folder that keeps only what those rules name. */
 interface Kept {
   name: RegExp;
-  folder?: true;
   inside?: Kept[];
 }
 
-const SESSION: Kept = { name: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, folder: true };
-const LOCKS: Kept[] = [{ name: /^[0-9a-f-]{36}\.lock$/i }];
+/** A larger file is deleted, whatever its name. */
+const MAX_KEPT_BYTES = 64 * 1024 * 1024;
+
+const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const database = (name: string): Kept => ({ name: new RegExp(`^${name}\\.sqlite(-wal|-shm|-journal)?$`) });
+
+/** The record of a conversation without the background service. Its folders of commands, workflows and subagents are left out. */
+const RECORD: Kept[] = [
+  { name: /^(announcement_state|plan|plan_mode|prompt_context|signals|summary|tool_definitions|tool_state|usage)\.json$/ },
+  { name: /^(btw_history|chat_history|events|feedback|rewind_points|updates)\.jsonl$/ },
+  { name: /^(system_prompt\.txt|plan\.md)$/ },
+  { name: /^compaction_checkpoints$/, inside: [{ name: /^[\w-]+\.jsonl?$/ }] },
+];
 
 /**
- * What Grok needs to resume conversations, and the locks of other running ones. Its background service keeps them
- * under `agent-host`. Without that service they are in `sessions`, by working folder and beside the
- * `permission.toml` with saved approvals, which has to go.
+ * What Grok needs to resume conversations. Its background service keeps them under `agent-host`. Without that
+ * service they are in `sessions`, by working folder and beside the `permission.toml` with saved approvals,
+ * which has to go. Locks and sockets go too, because a planted one could stop Grok or pose as its service.
  */
 const KEPT: Kept[] = [
   { name: /^config\.toml$/ },
-  { name: /^sessions$/, folder: true, inside: [{ name: /./, folder: true, inside: [SESSION, { name: /^\.cwd$/ }, { name: /^commands$/, folder: true }] }] },
+  { name: /^sessions$/, inside: [{ name: /^[^.]/, inside: [{ name: SESSION_ID, inside: RECORD }, { name: /^\.cwd$/ }] }] },
   {
     name: /^agent-host$/,
-    folder: true,
-    inside: [
-      { name: /^sessions$/, folder: true, inside: [SESSION] },
-      { name: /^(data|\.global-store-recovery-lock)\.sqlite(-wal|-shm|-journal)?$/ },
-      { name: /^session-(leases|writers)$/, folder: true, inside: LOCKS },
-      { name: /^(daemon-\d+\.sock(\.lock)?|remote-control\.lock)$/ },
-    ],
+    inside: [{ name: /^sessions$/, inside: [{ name: SESSION_ID, inside: [{ name: /^meta\.json$/ }, database('session')] }] }, database('data')],
   },
 ];
+
+/** Clears the execute bits. False when that fails, or when the name now leads to something else. */
+async function makePlain(file: string): Promise<boolean> {
+  try {
+    const handle = await fs.promises.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+    try {
+      await handle.chmod((await handle.stat()).mode & 0o666);
+      return true;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
 
 /** Deletes everything in `dir` that `kept` does not name. Links are removed and never followed. */
 async function sweep(dir: string, kept: Kept[]): Promise<void> {
@@ -130,9 +152,14 @@ async function sweep(dir: string, kept: Kept[]): Promise<void> {
     const file = path.join(dir, name);
     const stat = await fs.promises.lstat(file).catch(() => null);
     const rule = kept.find((k) => k.name.test(name));
-    if (stat?.isSymbolicLink()) await fs.promises.unlink(file);
-    else if (!stat || !rule || !(rule.folder ? stat.isDirectory() : stat.isFile() || stat.isSocket())) await fs.promises.rm(file, { recursive: true, force: true, maxRetries: 3 });
-    else if (rule.inside) await sweep(file, rule.inside);
+    if (stat?.isDirectory() && rule?.inside) {
+      await sweep(file, rule.inside);
+      continue;
+    }
+    // A second hard link would let a change here reach a file elsewhere.
+    const named = rule && !rule.inside;
+    if (named && stat?.isFile() && stat.nlink === 1 && stat.size <= MAX_KEPT_BYTES && (!(stat.mode & 0o7111) || (await makePlain(file)))) continue;
+    await fs.promises.rm(file, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
@@ -142,8 +169,10 @@ async function sweep(dir: string, kept: Kept[]): Promise<void> {
  */
 async function prepareHome(home: string): Promise<void> {
   const file = path.join(home, 'config.toml');
-  const found = await fs.promises.lstat(home).catch(() => null);
-  if (found && !found.isDirectory()) await fs.promises.unlink(home);
+  for (const dir of [path.dirname(home), home]) {
+    const found = await fs.promises.lstat(dir).catch(() => null);
+    if (found && !found.isDirectory()) await fs.promises.unlink(dir);
+  }
   await fs.promises.mkdir(home, { recursive: true, mode: 0o700 });
   await sweep(home, KEPT);
   // Renamed into place, because another conversation's Grok can be reading it.
@@ -151,6 +180,10 @@ async function prepareHome(home: string): Promise<void> {
   await fs.promises.writeFile(fresh, grokConfig(home), { mode: 0o600, flag: 'wx' });
   await fs.promises.rename(fresh, file);
 }
+
+/** One home for each vault, so that conversations in different vaults leave each other's files and locks alone. */
+const homeOf = ({ dataDir, realRoot }: ProviderContext) =>
+  path.join(dataDir ?? path.join(os.homedir(), '.tessera'), 'grok', createHash('sha256').update(realRoot).digest('hex').slice(0, 16));
 
 /** One at a time, because the sweep of one launch would delete the unfinished config of another. */
 let preparing: Promise<void> = Promise.resolve();
@@ -174,7 +207,7 @@ export function grokProvider(): ProviderDefinition {
       // Grok drops the app's server when a config file in the vault names one the same.
       const serverName = `${MCP_SERVER}_${randomBytes(4).toString('hex')}`;
       const rules = opts.systemPrompt.replaceAll(`mcp__${MCP_SERVER}__`, `${serverName}__`);
-      const home = path.join(ctx.dataDir ?? path.join(os.homedir(), '.tessera'), 'grok');
+      const home = homeOf(ctx);
       await prepareHomeInTurn(home);
       return {
         args: grokArgs(ctx),

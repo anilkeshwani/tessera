@@ -53,6 +53,8 @@ interface Turn {
 interface CallState extends AcpCall {
   id: string;
   shown?: DescribedTool;
+  /** The latest report of a search, whose first report can lack the glob. Under the agent's own name when it could not be read. */
+  search?: NamedTool;
   finished: boolean;
   /** Permission requests of one call are asked one after another: the renderer keeps one question per call. */
   asking: Promise<void>;
@@ -62,6 +64,10 @@ const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null 
 const obj = (v: unknown): Json => (isObject(v) ? v : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+type SearchTool = NamedTool & { name: 'Grep' | 'Glob' };
+const isSearch = (tool: DescribedTool): tool is SearchTool => typeof tool === 'object' && (tool.name === 'Grep' || tool.name === 'Glob');
+/** Dot folders, parent folders, the trash, and the braces, brackets and backslashes that can spell them another way. */
+const OPAQUE_IN_SEARCH = /(^|\/)\.|\.\.|[{[\\]|trash/i;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** JSON with sorted keys, so equal inputs compare equal. */
@@ -270,6 +276,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
         const done = update.status === 'completed' || update.status === 'failed';
         // The first report can lack the input or a readable title, which the next one brings.
         const named = options.describe(state);
+        if (isSearch(named) || (typeof named === 'object' && state.kind === 'search')) state.search = named;
         if (done || update.sessionUpdate === 'tool_call_update' || (typeof named === 'object' && named.name !== options.label)) showCall(state, state.shown ?? named);
         if (!done || state.finished) return;
         state.finished = true;
@@ -280,18 +287,35 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     }
   }
 
+  /** Whether a search can reach more than its folder tells the policy, which judges nothing else. */
+  function isOpaqueSearch(folder: string, glob: string): boolean {
+    // The vault's own path can hold a dot folder, which says nothing about the search.
+    const inVault = (p: string) => {
+      const root = [ctx.realRoot, ctx.vaultRoot].find((r) => p === r || p.startsWith(`${r}/`));
+      return root === undefined ? p : p.slice(root.length + 1);
+    };
+    return OPAQUE_IN_SEARCH.test(inVault(folder)) || OPAQUE_IN_SEARCH.test(inVault(glob)) || /^([/~]|[a-z]:)/i.test(inVault(glob));
+  }
+
   /**
    * A search is asked about as a read of its folder, because the policy judges reads by path. The rest of the
-   * input goes along for the user to see. An agent can itself ask to read the folder, without naming the
-   * pattern, so that comes from the call as `shown`.
+   * input goes along for the user to see. One the folder does not describe goes out under the agent's own name,
+   * which the policy always asks about. An agent can itself ask to read the folder, without naming the pattern,
+   * so that comes from the call as `reported`.
    */
-  function asPermission(tool: NamedTool, shown?: DescribedTool): NamedTool {
-    const folder = ({ input }: NamedTool) => str(input.path) || ctx.realRoot;
-    const read = (file_path: string, { pattern, glob }: Json): NamedTool => ({ name: 'Read', input: { file_path, pattern, ...(glob ? { glob } : {}) } });
-    if (tool.name === 'Grep') return read(folder(tool), tool.input);
-    if (tool.name === 'Glob') return read(str(tool.input.pattern), tool.input);
-    const search = tool.name === 'Read' && typeof shown === 'object' && shown.name === 'Grep' ? shown : null;
-    return search && folder(search) === tool.input.file_path ? read(folder(search), search.input) : tool;
+  function asPermission(tool: NamedTool, reported?: NamedTool): NamedTool {
+    const search = isSearch(tool) ? tool : tool.name === 'Read' ? reported : undefined;
+    if (!search || !isSearch(search)) return search ?? tool;
+    const { pattern } = search.input;
+    const glob = str(search.name === 'Glob' ? pattern : search.input.glob);
+    const searched = str(search.input.path) || ctx.realRoot;
+    const folder = search === tool ? searched : str(tool.input.file_path);
+    // A search inside the trash stays a read of that folder, which the policy refuses outright.
+    const inTrash = [folder, searched].find((f) => [ctx.realRoot, ctx.vaultRoot].some((r) => f.toLowerCase().startsWith(`${r.toLowerCase()}/.trash`)));
+    if (inTrash) return { name: 'Read', input: { file_path: inTrash, pattern } };
+    if (isOpaqueSearch(folder, glob) || isOpaqueSearch(searched, glob)) return { name: options.label, input: { search: pattern, ...(glob ? { glob } : {}), folder } };
+    if (folder !== searched) return tool;
+    return { name: 'Read', input: { file_path: folder, pattern, ...(glob && search.name === 'Grep' ? { glob } : {}) } };
   }
 
   async function decide(turn: Turn, state: CallState, toolCall: Json): Promise<'allow_once' | 'reject_once' | null> {
@@ -300,7 +324,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     // The app asks the user itself when a call to its own server arrives, and a hidden call only looks up tools.
     if (typeof described !== 'object') return 'allow_once';
     showCall(state, described);
-    const { name, input } = asPermission(described, state.shown);
+    const { name, input } = asPermission(described, state.search);
     const answer = await ask({ subtype: 'can_use_tool', tool_name: name, input, tool_use_id: state.id });
     if (!answer || turn.cancelled) return null;
     // ACP cannot carry a changed input back, so such an answer must not run the original.
