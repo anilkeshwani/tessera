@@ -55,4 +55,16 @@ describe('agent MCP handler', () => {
       expect(await server.handle(bad)).toMatchObject({ id: null, error: { code: -32600 } });
     }
   });
+
+  it('asks before each call, with the tool use id, and passes a refusal on', async () => {
+    run.mockClear();
+    const authorize = vi.fn(async (_tool: VaultTool, _input: Record<string, unknown>, id: string | undefined) => (id === 'toolu_1' ? null : 'no'));
+    const s = createMcpServer({ app: {} as App, ctx: {} as ToolContext, tools, version: '1', authorize });
+    const call = (_meta?: unknown) => s.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'echo', arguments: { path: 'a' }, _meta } });
+    expect(await call({ 'claudecode/toolUseId': 'toolu_1', progressToken: 2 })).toEqual(content('got a', false));
+    expect(await call()).toEqual(content('no', true));
+    expect(await call({ 'claudecode/toolUseId': 3 })).toEqual(content('no', true));
+    expect(authorize.mock.calls.map(([t, i, id]) => [t.name, i, id])).toEqual([['echo', { path: 'a' }, 'toolu_1'], ['echo', { path: 'a' }, undefined], ['echo', { path: 'a' }, undefined]]);
+    expect(run).toHaveBeenCalledOnce();
+  });
 });

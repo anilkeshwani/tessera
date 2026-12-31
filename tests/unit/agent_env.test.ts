@@ -36,6 +36,10 @@ describe('agentEnv', () => {
 });
 
 describe('loginShellEnv', () => {
+  it('drops relative PATH entries', () => {
+    expect(agentEnv({ PATH: '/usr/bin:.:bin::/opt/x' }).PATH).toBe('/usr/bin:/opt/x');
+  });
+
   it('uses what the login shell prints', async () => {
     const SHELL = shell('ok', 'echo hello; printf "\\n__TESSERA_ENV__\\nPATH=/from/shell\\0TESSERA_X=1\\0"');
     expect(await loginShellEnv({ SHELL, PATH: '/usr/bin:/bin' })).toEqual({ PATH: '/from/shell', ENABLE_TOOL_SEARCH: 'false' });

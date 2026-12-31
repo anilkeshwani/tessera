@@ -2,11 +2,14 @@ import { createMemo, createRoot, createSignal, createEffect, on, type Accessor }
 import type { App } from '@/core/app';
 import type { NativeAgent } from '@/platform/agentNative';
 import { localDeviceStore, vaultIdentity } from '../customize/plugins/deviceStore';
-import { createConsentStore } from './consent';
+import { createConsentStore, createExclusion } from './consent';
+import { createHistoryStore, type HistoryEntry } from './history/store';
+import { CONVERSATION_KEY, findConversationNote, saveTranscriptNote } from './history/transcriptNote';
 import { createAgentSession } from './session';
-import { createCheckpoints, createElectronTransport } from './transport';
+import { openReview } from './review';
+import { createCheckpoints, createElectronTransport, createPaths } from './transport';
 import { createVaultTools } from './tools';
-import { DEFAULT_PREFS, type AgentCliInfo, type AgentPrefs, type AgentSession, type ConsentStore, type TranscriptItem } from './types';
+import { DEFAULT_PREFS, type AgentCheckpoints, type AgentCliInfo, type AgentPrefs, type AgentSession, type ConsentStore, type SessionSnapshot, type TranscriptItem } from './types';
 
 export type ChangesItem = Extract<TranscriptItem, { kind: 'changes' }>;
 
@@ -23,7 +26,18 @@ export interface AgentController {
   /** Sends to the shown conversation, starting one when there is none. */
   send(text: string): Promise<void>;
   newConversation(): Promise<void>;
+  /** Saved conversations on this device, newest first. Reactive; `history` reads them again. */
+  readonly entries: Accessor<HistoryEntry[]>;
+  history(): Promise<HistoryEntry[]>;
+  openConversation(id: string): Promise<void>;
+  /** Asks first. The conversation's note stays. */
+  deleteConversation(id: string): Promise<void>;
+  openConversationNote(id: string): Promise<void>;
+  /** The conversation whose note is the active file, unless it is the one shown. */
+  readonly noteConversation: Accessor<HistoryEntry | null>;
   review(item: ChangesItem, path: string): void;
+  /** Null for a vault without a folder on this computer. */
+  readonly checkpoints: AgentCheckpoints | null;
   /** Bumped by `sessionChanged`. */
   readonly revision: Accessor<number>;
   sessionChanged(session: AgentSession): void;
@@ -37,6 +51,7 @@ export interface AgentController {
 
 const EFFORTS: readonly string[] = ['', 'low', 'medium', 'high'];
 const FOCUS_WAIT_MS = 3000;
+const SAVE_DELAY_MS = 500;
 
 /** The vault can come from someone else, so nothing read from its settings is trusted. */
 export function parsePrefs(value: unknown): AgentPrefs {
@@ -76,6 +91,127 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
     const [revision, setRevision] = createSignal(0);
     const [draft, setDraft] = createSignal('');
 
+    const store = createHistoryStore(app.vault.cacheName);
+    const exclusion = createExclusion(app, consent);
+    const [entries, setEntries] = createSignal<HistoryEntry[]>([]);
+    const history = async () => {
+      try {
+        setEntries(await store.list());
+      } catch (err) {
+        console.warn('Could not read the agent history', err);
+      }
+      return entries();
+    };
+
+    /** Conversations with changes not saved yet. */
+    const dirty = new Map<string, { session: AgentSession; timer?: ReturnType<typeof setTimeout> }>();
+    /** Saves of one conversation run in order, so two cannot each create a note. */
+    const saves = new Map<string, Promise<void>>();
+    const notePaths = new Map<string, string>();
+    const reported = new Set<string>();
+
+    function saveFailed(id: string, err: unknown): void {
+      console.warn('Saving the agent conversation failed', err);
+      if (reported.has(id)) return;
+      reported.add(id);
+      app.ui.notice(`Could not save the conversation: ${(err as Error).message}`, { kind: 'error' });
+    }
+
+    function queue(id: string, fn: () => Promise<void>): Promise<void> {
+      const run = (saves.get(id) ?? Promise.resolve()).then(fn).catch((err) => saveFailed(id, err));
+      saves.set(id, run);
+      return run;
+    }
+
+    function persist(snapshot: SessionSnapshot, withNote: boolean): void {
+      if (!snapshot.items.length) return;
+      const { id } = snapshot;
+      const { saveTranscripts, transcriptFolder } = prefs();
+      void queue(id, async () => {
+        // The note is still written when device storage fails.
+        await store.save(snapshot).catch((err) => saveFailed(id, err));
+        if (withNote && saveTranscripts) {
+          const known = notePaths.get(id) ?? (await history()).find((e) => e.id === id)?.notePath;
+          const path = await saveTranscriptNote(app, snapshot, transcriptFolder, known, exclusion.isExcluded);
+          if (path) {
+            notePaths.set(id, path);
+            await store.save(snapshot, path);
+          }
+        }
+        await history();
+      });
+    }
+
+    const mark = (current: AgentSession) => {
+      if (!dirty.has(current.id)) dirty.set(current.id, { session: current });
+    };
+
+    function forget(id: string): boolean {
+      clearTimeout(dirty.get(id)?.timer);
+      return dirty.delete(id);
+    }
+
+    /** Saves what is pending now. A running turn goes to the history only, never to the note. */
+    function saveNow(current: AgentSession): void {
+      const idle = current.status() === 'idle';
+      if (idle) forget(current.id);
+      persist(current.snapshot(), idle);
+    }
+
+    function flush(): Promise<unknown> {
+      for (const { session: current, timer } of [...dirty.values()]) {
+        clearTimeout(timer);
+        saveNow(current);
+      }
+      return Promise.all(saves.values());
+    }
+    const onFlushRequest = (e: Event) => (e as CustomEvent<Promise<unknown>[]>).detail.push(flush());
+    window.addEventListener('tessera:flush', onFlushRequest);
+
+    /** Closes the shown conversation, which ends its turn, and saves it. */
+    function leave(current: AgentSession): void {
+      const unsaved = forget(current.id) || current.status() !== 'idle';
+      const snapshot = unsaved ? current.snapshot() : null;
+      setSession(null);
+      current.dispose();
+      if (snapshot) persist(snapshot, true);
+    }
+
+    async function confirmStop(current: AgentSession, title: string, confirmLabel: string): Promise<boolean> {
+      if (current.status() === 'idle') return true;
+      const ok = await app.ui.confirm({ title, message: 'The agent is still working. This stops it.', confirmLabel, cancelFocused: true });
+      return ok && session() === current;
+    }
+
+    function createSession(restore?: SessionSnapshot): AgentSession {
+      if (!vaultId || !vaultRoot) throw new Error('The agent is not available for this vault.');
+      return createAgentSession({
+        app,
+        transport: createElectronTransport(native),
+        paths: createPaths(native, vaultId),
+        checkpoints: createCheckpoints(native, vaultId),
+        consent,
+        tools: createVaultTools(),
+        vaultRoot,
+        vaultId,
+        model: prefs().model,
+        effort: prefs().effort,
+        restore,
+        onChange: (s) => controller.sessionChanged(s),
+      });
+    }
+
+    const [metaTick, setMetaTick] = createSignal(0);
+    const offMetadata = app.metadata.on('changed', (path) => {
+      if (path === app.workspace.activeFile()) setMetaTick((n) => n + 1);
+    });
+    const noteConversation = createMemo(() => {
+      metaTick();
+      const path = app.workspace.activeFile();
+      const id = path ? app.metadata.getCache(path)?.frontmatter?.[CONVERSATION_KEY] : undefined;
+      return entries().find((e) => e.id === id && e.id !== session()?.id) ?? null;
+    });
+
     let composer: HTMLTextAreaElement | undefined;
     let focusUntil = 0;
     const applyFocus = () => {
@@ -95,40 +231,79 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       async send(text) {
         let current = session();
         if (!current) {
-          if (!vaultId || !vaultRoot) throw new Error('The agent is not available for this vault.');
-          current = createAgentSession({
-            app,
-            transport: createElectronTransport(native),
-            checkpoints: createCheckpoints(native, vaultId),
-            consent,
-            tools: createVaultTools(),
-            vaultRoot,
-            vaultId,
-            model: prefs().model,
-            effort: prefs().effort,
-            onChange: (s) => controller.sessionChanged(s),
-          });
+          current = createSession();
           setSession(current);
         }
+        mark(current);
         await current.send(text);
       },
       async newConversation() {
         const current = session();
-        if (!current) return;
-        if (current.status() !== 'idle') {
-          const ok = await app.ui.confirm({ title: 'Start a new conversation?', message: 'The agent is still working. Starting a new conversation stops it.', confirmLabel: 'Stop and start new', cancelFocused: true });
-          if (!ok || session() !== current) return;
+        if (!current || !(await confirmStop(current, 'Start a new conversation?', 'Stop and start new'))) return;
+        leave(current);
+      },
+      entries,
+      history,
+      async openConversation(id) {
+        const shown = session();
+        if (shown?.id === id) return;
+        let saved: SessionSnapshot | null = null;
+        try {
+          await saves.get(id);
+          saved = await store.load(id);
+        } catch (err) {
+          console.warn('Could not load the agent conversation', err);
         }
-        setSession(null);
-        current.dispose();
+        if (!saved) return app.ui.notice('This conversation could not be loaded.', { kind: 'error' });
+        if (session() !== shown) return;
+        if (shown && !(await confirmStop(shown, 'Open another conversation?', 'Stop and open'))) return;
+        const next = createSession(saved);
+        if (shown) leave(shown);
+        setSession(next);
       },
-      review(_item, path) {
-        if (!app.vault.exists(path)) return app.ui.notice(`${path} no longer exists.`);
-        void app.workspace.openFile(path).catch((err) => app.ui.notice(`Could not open ${path}: ${(err as Error).message}`, { kind: 'error' }));
+      async deleteConversation(id) {
+        const entry = (await history()).find((e) => e.id === id);
+        const shown = session()?.id === id;
+        const ok = await app.ui.confirm({
+          title: 'Delete this conversation?',
+          message: `This removes it from the history on this device.${entry?.notePath ? ` Its note, ${entry.notePath}, stays in the vault.` : ' A note saved for it stays in the vault.'}`,
+          confirmLabel: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        forget(id);
+        const current = session();
+        if (shown && current?.id === id) {
+          setSession(null);
+          current.dispose();
+        }
+        await queue(id, () => store.remove(id));
+        await history();
       },
+      async openConversationNote(id) {
+        try {
+          const hint = notePaths.get(id) ?? entries().find((e) => e.id === id)?.notePath;
+          const path = await findConversationNote(app, id, hint);
+          if (!path) return app.ui.notice('The note of this conversation was not found.');
+          await app.workspace.openFile(path);
+        } catch (err) {
+          app.ui.notice(`Could not open the note: ${(err as Error).message}`, { kind: 'error' });
+        }
+      },
+      noteConversation,
+      review(item, path) {
+        openReview(app, { from: item.from, path });
+      },
+      checkpoints: vaultId ? createCheckpoints(native, vaultId) : null,
       revision,
-      sessionChanged(_session) {
+      sessionChanged(changedSession) {
         setRevision((n) => n + 1);
+        clearTimeout(dirty.get(changedSession.id)?.timer);
+        const timer = setTimeout(() => {
+          // A turn that started meanwhile reports again when it ends.
+          if (changedSession.status() === 'idle') saveNow(changedSession);
+        }, SAVE_DELAY_MS);
+        dirty.set(changedSession.id, { session: changedSession, timer });
       },
       draft,
       setDraft,
@@ -147,11 +322,16 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       },
       dispose() {
         probes++;
+        window.removeEventListener('tessera:flush', onFlushRequest);
+        offMetadata?.();
+        consent.dispose();
+        void flush();
         session()?.dispose();
         setSession(null);
         disposeRoot();
       },
     };
+    if (controller.available) void history();
     return controller;
   });
 }

@@ -1,7 +1,7 @@
 import type MarkdownIt from 'markdown-it';
 import type { StateCore, StateInline, Token } from 'markdown-it';
-import { parseWikilinkInner, wikilinkDisplay, type ParsedWikilink } from '@/editor/syntax/patterns';
-import { esc, isLinkResolved, type RenderEnv } from '../env';
+import { parseEmbedSize, parseWikilinkInner, wikilinkDisplay, type ParsedWikilink } from '@/editor/syntax/patterns';
+import { esc, insideLink, isLinkResolved, type RenderEnv } from '../env';
 
 /** Finds "[[inner]]" starting at `pos`. Wikilinks never span lines or contain "[[" or "]". */
 export function scanWikilink(src: string, pos: number, max: number): { inner: string; end: number } | null {
@@ -59,6 +59,7 @@ function isBlankChild(t: Token): boolean {
 
 /** Paragraphs made only of embeds (one per line) render their embeds as blocks, without the `<p>`. */
 function blockEmbeds(state: StateCore): void {
+  if ((state.env as RenderEnv).linkEmbeds) return;
   const tokens = state.tokens;
   for (let i = 1; i < tokens.length - 1; i++) {
     const t = tokens[i];
@@ -82,5 +83,10 @@ export function wikilinksPlugin(md: MarkdownIt): void {
   md.inline.ruler.before('link', 'wikilink', wikilinkRule);
   md.core.ruler.after('inline', 'block_embeds', blockEmbeds);
   md.renderer.rules.wikilink = (tokens, idx, _o, env) => wikilinkHtml(tokens[idx].meta.link, env);
-  md.renderer.rules.wikiembed = (tokens, idx, _o, env) => embedHtml(tokens[idx].meta.link, env, !!tokens[idx].meta.block);
+  md.renderer.rules.wikiembed = (tokens, idx, _o, env: RenderEnv) => {
+    const link = tokens[idx].meta.link as ParsedWikilink;
+    if (!env?.linkEmbeds) return embedHtml(link, env, !!tokens[idx].meta.block);
+    const display = wikilinkDisplay(link.alias && parseEmbedSize(link.alias) ? { ...link, alias: undefined } : link);
+    return insideLink(tokens, idx) ? esc(display) : wikilinkHtml(link, env, display);
+  };
 }

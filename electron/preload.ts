@@ -181,6 +181,8 @@ const api: TesseraNative = {
     write: (id, line) => ipcRenderer.send('agent:write', id, line),
     stop: (id) => ipcRenderer.send('agent:stop', id),
     onEvent: (cb) => subscribe('tessera:agent-event', cb),
+    realPaths: (id, paths) => invoke('agent:real-paths', id, paths),
+    symlinks: (id) => invoke('agent:symlinks', id),
     checkpoint: {
       snapshot: (id) => invoke('agent:checkpoint-snapshot', id),
       changes: (id, from, to) => invoke('agent:checkpoint-changes', id, from, to),

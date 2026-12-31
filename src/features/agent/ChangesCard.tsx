@@ -20,7 +20,7 @@ export function ChangesCard(props: { app: App; controller: AgentController; sess
     if (!ok) return;
     try {
       // The session adds its own note to the transcript.
-      await (paths ? session.restore(item.from, paths) : session.restore(item.from));
+      await session.restore(item.from, paths ?? item.files.map((f) => f.path));
     } catch (err) {
       app.ui.notice(`Could not restore: ${(err as Error).message}`, { kind: 'error' });
     }

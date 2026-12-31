@@ -39,6 +39,23 @@ describe('agent consent store', () => {
     expect(b.consent()).toMatchObject({ exclude: ['Private'], mode: 'accept-edits' });
   });
 
+  it('follows a change another window saved until it is disposed', () => {
+    const window = new EventTarget();
+    vi.stubGlobal('window', window);
+    const device = memoryDeviceStore();
+    const store = createConsentStore(device, 'v');
+    const change = (key: string | null, mode: string) => {
+      device.set(KEY, JSON.stringify({ mode }));
+      window.dispatchEvent(Object.assign(new Event('storage'), { key }));
+      return store.consent().mode;
+    };
+    expect(change('other', 'read-only')).toBe('ask');
+    expect(change(KEY, 'read-only')).toBe('read-only');
+    expect(change(null, 'accept-edits')).toBe('accept-edits');
+    store.dispose();
+    expect(change(KEY, 'read-only')).toBe('accept-edits');
+  });
+
   it('saves nothing without storage', () => {
     const set = vi.fn();
     const store = createConsentStore({ available: false, get: () => '{"mode":"accept-edits"}', set, remove: () => {} }, 'v');
@@ -75,18 +92,39 @@ describe('agent exclusion', () => {
     rememberLockRoots(vault, ['Vault']);
     for (const p of ['vault/plain.md', 'Ideas/Plan.md.age', 'Ideas/plan.md.AGE', 'Ideas/.Plan.md.age.tessera-lock', '.tessera-key.age']) expect(x.isExcluded(p), p).toBe(true);
     expect(x.isExcluded('Ideas/Plan.md')).toBe(false);
-    expect(x.paths()).toEqual(['Private', 'Vault', 'Ideas/Plan.md.age']);
+    expect(x.paths()).toEqual(['Private', 'Vault']);
   });
 
-  it('never lists locked notes the main process would refuse a start for', async () => {
+  it('refuses links that lead outside, to excluded files or to locked notes', async () => {
+    const { consent, x } = await setup();
+    consent.update({ exclude: ['Private', 'Work/Secret'] });
+    expect(x.isExcluded('Public.md')).toBe(false);
+    x.setLinks([
+      { path: 'Public.md', target: 'Private/Salary.md' },
+      { path: 'assets', target: null },
+      { path: 'locked.md', target: 'Ideas/Plan.md.age' },
+      { path: 'w', target: 'Work' },
+      { path: 'all', target: '' },
+      { path: 'fine.md', target: 'Open.md' },
+      { path: 'loop', target: 'loop/x' },
+    ]);
+    for (const p of ['Public.md', 'public.md', 'assets', 'Assets/.ssh/id', 'locked.md', 'w/Secret/a.md', 'all/Private/a.md', 'loop/y']) expect(x.isExcluded(p), p).toBe(true);
+    for (const p of ['w/Open.md', 'all/Open.md', 'fine.md', 'assets2/a.md', 'Open.md', '']) expect(x.isExcluded(p), p).toBe(false);
+    expect(x.paths()).toEqual(['Private', 'Work/Secret', 'Public.md', 'all/Private', 'all/Work/Secret', 'assets', 'locked.md', 'loop', 'w/Secret']);
+    x.setLinks([]);
+    expect(x.isExcluded('Public.md')).toBe(false);
+  });
+
+  it('never adds a path the main process would refuse a start for', async () => {
     const { vault, consent, x } = await setup();
-    for (let i = 0; i < 510; i++) await vault.create(`Many/${i}.md.age`, '');
     await vault.create('A (1).md.age', '');
     consent.update({ exclude: ['Private', 'Odd (1)'] });
-    expect(x.paths()).toHaveLength(500);
-    expect(x.paths().slice(0, 2)).toEqual(['Private', 'Odd (1)']);
-    expect(x.paths()).not.toContain('A (1).md.age');
+    expect(x.paths()).toEqual(['Private', 'Odd (1)']);
     expect(x.isExcluded('A (1).md.age')).toBe(true);
+    x.setLinks([{ path: 'Out (1)', target: null }, ...Array.from({ length: 510 }, (_, i) => ({ path: `l${i}`, target: null }))]);
+    expect(x.paths()).toHaveLength(500);
+    expect(x.paths()).not.toContain('Out (1)');
+    expect(x.isExcluded('Out (1)/a.md')).toBe(true);
   });
 
   it('treats an empty root as the whole vault and ignores broken storage', async () => {

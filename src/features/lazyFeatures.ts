@@ -123,9 +123,14 @@ export const agentLazyFeature = (): Feature => {
         { id: 'agent:new-conversation', icon: 'square-pen' },
         // No turn runs before the feature loads.
         { id: 'agent:stop', icon: 'square', available: never },
+        { id: 'agent:show-history', icon: 'history' },
+        // No conversation is shown before the feature loads.
+        { id: 'agent:open-conversation-note', icon: 'file-text', available: never },
         { id: 'agent:add-selection', icon: 'text-select', available: (app) => !!app.workspace.activeEditor()?.getSelection().trim() },
       ],
       panes: [{ id: 'agent', title: 'Agent', icon: 'sparkles', side: 'right', order: 80 }],
+      // A restored review tab waits for the feature instead of showing an unknown view.
+      views: [{ type: 'agent-review', icon: 'git-compare', title: (s) => (typeof s.state?.path === 'string' ? `Review ${s.state.path.replace(/^.*\//, '')}` : 'Review') }],
       tabs: [{ id: 'agent', icon: 'sparkles', section: 'features', order: 46 }],
     },
   );

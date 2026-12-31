@@ -19,6 +19,8 @@ export interface AgentStartOptions {
   allowShell: boolean;
   /** Offer WebSearch and WebFetch. */
   allowWeb: boolean;
+  /** Offer only tools that cannot change anything: no Edit, Write or Bash, whatever `allowShell` says. */
+  readOnly: boolean;
   /** Run shell commands in the CLI's sandbox, confined to the vault, when the platform has one. */
   sandboxShell: boolean;
   /** Text appended to the CLI's system prompt. At most 32,000 characters. */
@@ -70,6 +72,16 @@ export interface NativeAgent {
   /** Ends the process and its children: SIGTERM to the group, SIGKILL after two seconds. */
   stop(id: number): void;
   onEvent(cb: (ev: AgentProcessEvent) => void): () => void;
+  /**
+   * Where absolute paths really lead once symbolic links are followed. For a file that does not exist
+   * yet, the real path of its deepest existing folder plus the rest. Null when a path cannot be resolved.
+   */
+  realPaths(vaultId: string, paths: string[]): Promise<(string | null)[]>;
+  /**
+   * Every symbolic link inside the vault: `path` is vault-relative, `target` the vault-relative path it
+   * leads to, or null when it leads outside the vault or nowhere.
+   */
+  symlinks(vaultId: string): Promise<{ path: string; target: string | null }[]>;
   checkpoint: {
     /** Records the vault's files and returns an id for that state, or null when checkpoints are unavailable. */
     snapshot(vaultId: string): Promise<string | null>;

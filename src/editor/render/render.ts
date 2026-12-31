@@ -197,7 +197,7 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
   const isStatic = !!opts.static;
   const detection = app.settings.store.editor.detectCodeLanguage !== false ? new DetectionCache() : undefined;
   const visited = opts.visited ?? new Set([sourcePath]);
-  const md = getMarkdownIt({ breaks: !app.settings.store.editor.strictLineBreaks });
+  const md = getMarkdownIt({ breaks: !app.settings.store.editor.strictLineBreaks, plainHtml: opts.plainHtml });
 
   const resolved = new Map<string, boolean>();
   const env: RenderEnv = {
@@ -205,6 +205,8 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     sourcePath,
     lineOffset,
     static: isStatic,
+    noProcessors: opts.noProcessors,
+    linkEmbeds: opts.linkEmbeds,
     frontmatter: opts.frontmatter ?? app.settings.store.editor.properties,
     resolveLink: (p) => {
       let r = resolved.get(p);
@@ -300,6 +302,8 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
       block.replaceWith(div);
       return div;
     };
+    const highlight = () => { if (code) track(highlightCode(source, lang, code, block.hasAttribute('data-fenced') ? detection : undefined)); };
+    if (opts.noProcessors) return highlight();
     const proc = lang ? getCodeBlockProcessor(lang) : undefined;
     if (proc) {
       const div = replace('md-codeblock-processor');
@@ -312,14 +316,14 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
     }
     if (lang === 'mermaid') return track(renderMermaid(source, replace('md-mermaid')));
     if (lang === 'query') return track(renderQuery(app, source, replace('md-query'), { static: isStatic }));
-    if (code) track(highlightCode(source, lang, code, block.hasAttribute('data-fenced') ? detection : undefined));
+    highlight();
   };
 
   let codeObserver: IntersectionObserver | null = null;
   const deferCode = opts.visibleCodeOnly && detection && !isStatic && typeof IntersectionObserver !== 'undefined';
 
   const hydrate = (el: HTMLElement): void => {
-    for (const resource of el.querySelectorAll<HTMLElement>('[data-vault-src]')) {
+    for (const resource of opts.linkEmbeds ? [] : el.querySelectorAll<HTMLElement>('[data-vault-src]')) {
       const src = resource.dataset.vaultSrc!;
       delete resource.dataset.vaultSrc;
       const target = app.metadata.resolve(hrefToLinktext(src).split('#')[0], sourcePath);
@@ -367,17 +371,17 @@ export function renderMarkdown(app: App, text: string, sourcePath: string, conta
         codeObserver.observe(block);
       } else hydrateCodeBlock(block);
     }
-    for (const m of el.querySelectorAll<HTMLElement>('.md-math[data-tex]')) {
+    for (const m of opts.noProcessors ? [] : el.querySelectorAll<HTMLElement>('.md-math[data-tex]')) {
       track(renderMath(m.dataset.tex ?? '', m, m.classList.contains('md-math-block') || m.classList.contains('md-math-display')));
     }
-    for (const e of el.querySelectorAll<HTMLElement>('.internal-embed[data-src]')) {
+    for (const e of opts.linkEmbeds ? [] : el.querySelectorAll<HTMLElement>('.internal-embed[data-src]')) {
       const onEmbedEdit = opts.onEmbedEdit;
       const edit = onEmbedEdit && !isStatic ? { onEdit: () => onEmbedEdit(e, e.dataset.src ?? '') } : undefined;
       const handle = renderEmbed(app, e.dataset.src ?? '', sourcePath, e, { alias: e.dataset.alias, depth: depth + 1, visited, static: isStatic, edit });
       children.push(handle);
       track(handle.done);
     }
-    for (const pp of getPostProcessors()) {
+    for (const pp of opts.noProcessors ? [] : getPostProcessors()) {
       try {
         track(pp(el, ctx) || undefined);
       } catch (err) {

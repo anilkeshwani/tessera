@@ -39,6 +39,8 @@ interface Run {
   /** Resolves once the process and its group are gone. */
   gone: Promise<void>;
   settle(): void;
+  /** Tells the window something about this process outside its own output. */
+  warn(text: string): void;
 }
 
 interface Slot {
@@ -100,6 +102,9 @@ export class AgentProcesses {
       muted: false,
       stopping: false,
       gone,
+      warn: (text) => {
+        if (!run.muted) send({ type: 'stderr', id, text });
+      },
       settle: () => {
         clearTimeout(run.killTimer);
         this.runs.delete(run);
@@ -234,9 +239,10 @@ export class AgentProcesses {
   }
 
   write(owner: number, id: unknown, line: unknown): void {
-    if (typeof line !== 'string' || line.includes('\n') || Buffer.byteLength(line) > this.limits.maxWriteBytes) return;
+    if (typeof line !== 'string' || line.includes('\n')) return;
     const run = this.slots.get(`${owner}:${id}`)?.run;
     if (!run || run.stopping) return;
+    if (Buffer.byteLength(line) > this.limits.maxWriteBytes) return run.warn('A message to the agent was too large to send (over 8 MiB).');
     const { stdin } = run.child;
     if (!stdin.destroyed && !stdin.writableEnded) stdin.write(`${line}\n`);
   }

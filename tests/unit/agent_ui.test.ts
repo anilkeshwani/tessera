@@ -37,6 +37,7 @@ function fakeSession(initial: TranscriptItem[] = [], read: string[] = []) {
     stop: vi.fn(),
     answerApproval: vi.fn(),
     restore: vi.fn(async () => []),
+    noteRestored: () => {},
     wasRead: (p) => read.includes(p),
     snapshot: () => { throw new Error('unused'); },
     dispose: vi.fn(),
@@ -49,6 +50,7 @@ function fakeController(session: AgentSession | null, cli: AgentCliInfo = { foun
   const controller: AgentController = {
     consent: { available: true, consent: () => DEFAULT_CONSENT, update: vi.fn() },
     prefs: () => DEFAULT_PREFS,
+    checkpoints: null,
     setPrefs: vi.fn(),
     available: true,
     cli: () => cli,
@@ -56,6 +58,12 @@ function fakeController(session: AgentSession | null, cli: AgentCliInfo = { foun
     session: () => session,
     send: vi.fn(async (text: string) => session?.send(text)),
     newConversation: vi.fn(async () => {}),
+    entries: () => [],
+    history: vi.fn(async () => []),
+    openConversation: vi.fn(async () => {}),
+    deleteConversation: vi.fn(async () => {}),
+    openConversationNote: vi.fn(async () => {}),
+    noteConversation: () => null,
     review: vi.fn(),
     revision: () => 0,
     sessionChanged: vi.fn(),
@@ -159,7 +167,7 @@ describe('transcript', () => {
     const host = mount(app, fakeController(session));
     button(host, 'Restore all').click();
     await tick();
-    expect(session.restore).toHaveBeenLastCalledWith('aaa');
+    expect(session.restore).toHaveBeenLastCalledWith('aaa', ['A.md', 'B.md']);
     q<HTMLButtonElement>(host, '[aria-label="Restore B.md"]').click();
     await tick();
     expect(session.restore).toHaveBeenLastCalledWith('aaa', ['B.md']);
@@ -199,7 +207,7 @@ describe('answer rendering', () => {
     ].join('\n\n');
     const handle = renderAgentMarkdown(fakeApp(), text, host, () => true);
     expect(host.querySelectorAll('img, iframe, .internal-embed, .md-query, .md-mermaid')).toHaveLength(0);
-    expect(host.innerHTML).not.toMatch(/url\(/);
+    expect(host.querySelectorAll('[style], [src]')).toHaveLength(0);
     handle.dispose();
   });
 });

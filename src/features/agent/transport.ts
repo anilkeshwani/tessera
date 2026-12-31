@@ -1,10 +1,18 @@
 import type { NativeAgent } from '@/platform/agentNative';
-import type { AgentCheckpoints, AgentExit, AgentTransport, CliMessage } from './types';
+import type { AgentCheckpoints, AgentExit, AgentPaths, AgentTransport, CliMessage } from './types';
 
 const STDERR_LIMIT = 4000;
+/** Bytes. The main process silently drops a line over 8 MiB. */
+const LINE_LIMIT = 8_000_000;
 
 // A random base keeps ids apart from those of processes started before a window reload.
 let nextId = Math.floor(Math.random() * 2 ** 30);
+
+function isTooLong(line: string): boolean {
+  // One UTF-16 unit takes one to three bytes in UTF-8, so most lines need no encoding to be sure.
+  if (line.length * 3 <= LINE_LIMIT) return false;
+  return line.length > LINE_LIMIT || new TextEncoder().encode(line).length > LINE_LIMIT;
+}
 
 function parseLine(line: string): CliMessage | null {
   try {
@@ -65,13 +73,23 @@ export function createElectronTransport(native: NativeAgent): AgentTransport {
       }
     },
     send(message) {
-      if (id !== null) native.write(id, JSON.stringify(message));
+      if (id === null) return;
+      const line = JSON.stringify(message);
+      if (isTooLong(line)) throw new Error('The message is too large to send to the agent.');
+      native.write(id, line);
     },
     stop() {
       if (id !== null) native.stop(id);
     },
     onMessage: (cb) => listen(onMessage, cb),
     onExit: (cb) => listen(onExit, cb),
+  };
+}
+
+export function createPaths(native: NativeAgent, vaultId: string): AgentPaths {
+  return {
+    realPaths: (paths) => native.realPaths(vaultId, paths),
+    symlinks: () => native.symlinks(vaultId),
   };
 }
 

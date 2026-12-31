@@ -1,4 +1,5 @@
 import type { App } from '@/core/app';
+import { metadataIdle } from '@/core/metadata';
 import { dirname, extname, isMarkdown, normalizePath } from '@/core/path';
 import type { ToolContext, VaultTool } from '../types';
 import { assertVisible, canonicalPath, defineTool, isObject, objectSchema, reqString, stringProp, ToolError, type Input } from './shared';
@@ -6,8 +7,7 @@ import { assertVisible, canonicalPath, defineTool, isObject, objectSchema, reqSt
 const KNOWN_EXT = /\.(md|markdown|canvas|base|txt|drawio|excalidraw|png|jpe?g|gif|bmp|svg|webp|avif|pdf|mp3|wav|m4a|ogg|flac|webm|mp4|mov|mkv|ogv)$/i;
 const CREATABLE = new Set(['md', 'markdown', 'canvas', 'base']);
 
-/** Pure, so `targets` names the same paths the tool changes. */
-const withExt = (path: string, ext: string) => (!path || KNOWN_EXT.test(path) ? path : `${path}.${ext}`);
+const withExt = (path: string, ext: string) => (!path || !ext || KNOWN_EXT.test(path) ? path : `${path}.${ext}`);
 const pathInput = (input: Input, key: string) => normalizePath(reqString(input, key).trim());
 
 /** The path a new file would get, in the stored casing of the folders that already exist. */
@@ -34,22 +34,27 @@ function targetsOf(fn: () => string[]): string[] {
   }
 }
 
+/** The file a rename means, for the prompt and the tool alike: an exact name wins over the same name with ".md". */
+function renameSource(app: App, input: Input): string {
+  const asked = pathInput(input, 'from');
+  const exact = app.vault.findCaseInsensitive(asked);
+  return canonicalPath(app, exact && !exact.isFolder ? asked : withExt(asked, 'md'));
+}
+
 export function renameNoteTool(): VaultTool {
   return defineTool({
     name: 'rename_note',
     kind: 'write',
     description: 'Renames or moves a note and rewrites every link to it. Always use this instead of a shell `mv`, which breaks links.',
     inputSchema: objectSchema({ from: stringProp('Current vault path.'), to: stringProp('New vault path.') }, ['from', 'to']),
-    targets: (input) =>
+    targets: (input, app) =>
       targetsOf(() => {
-        const from = withExt(pathInput(input, 'from'), 'md');
+        const from = renameSource(app, input);
         return [from, withExt(pathInput(input, 'to'), extname(from))];
       }),
     async run(app, input, ctx) {
       const asked = pathInput(input, 'from');
-      const exact = app.vault.findCaseInsensitive(asked);
-      const wanted = exact && !exact.isFolder ? asked : withExt(asked, 'md');
-      const real = canonicalPath(app, wanted);
+      const real = renameSource(app, input);
       assertVisible(ctx, real, asked);
       const entry = app.vault.get(real);
       if (!entry || entry.isFolder) throw new ToolError(`"${asked}" does not exist.`);
@@ -63,6 +68,12 @@ export function renameNoteTool(): VaultTool {
       } else {
         to = newPath(app, ctx, to);
         await assertFree(app, to);
+      }
+      if (app.settings.store.files.alwaysUpdateLinks) {
+        await metadataIdle(app.metadata);
+        if (app.metadata.backlinks(entry.path).some((b) => ctx.isExcluded(b.source))) {
+          throw new ToolError('Renaming this note would change links in notes that are excluded from the agent. Rename it yourself in the file explorer.');
+        }
       }
       // Detached: moving an attached folder too would change files the approval prompt did not name.
       const changed = await app.files.rename(entry.path, to, { detachFolderNote: true });

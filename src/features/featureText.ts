@@ -57,6 +57,8 @@ export const COMMAND_NAMES: Record<string, string> = {
   'agent:open': 'Agent: Open agent',
   'agent:new-conversation': 'Agent: New conversation',
   'agent:stop': 'Agent: Stop',
+  'agent:show-history': 'Agent: Show conversation history',
+  'agent:open-conversation-note': 'Agent: Open conversation note',
   'agent:add-selection': 'Agent: Add selection to the conversation',
   'pdf:toggle-vault-search': 'PDF: include PDFs in vault search (on or off)',
   'pdf:find': 'PDF: find in document',

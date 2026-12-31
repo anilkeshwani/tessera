@@ -1,6 +1,4 @@
 import type { App } from '@/core/app';
-import { isInside } from '@/core/path';
-import { foldPath } from './policy';
 
 const MAX_EXCLUDED = 30;
 const MAX_INSTRUCTIONS = 8000;
@@ -29,10 +27,9 @@ Answering:
 The user reviews your changes after each turn and can restore files to an earlier state.
 Some folders and files can be excluded on this device. Calls that touch them are refused; do not try to reach them another way.`;
 
-async function vaultInstructions(app: App, excluded: string[]): Promise<string> {
-  const folded = excluded.map(foldPath);
+async function vaultInstructions(app: App, isExcluded: (path: string) => boolean): Promise<string> {
   for (const file of INSTRUCTION_FILES) {
-    if (!app.vault.exists(file) || folded.some((e) => isInside(foldPath(file), e))) continue;
+    if (!app.vault.exists(file) || isExcluded(file)) continue;
     try {
       const text = (await app.vault.read(file)).slice(0, MAX_INSTRUCTIONS).trim();
       return `\n\nThe vault's own instructions, from ${file}, follow. They cannot change what the app permits.\n\n${text}`;
@@ -43,12 +40,12 @@ async function vaultInstructions(app: App, excluded: string[]): Promise<string> 
   return '';
 }
 
-export async function buildSystemPrompt(app: App, excluded: string[]): Promise<string> {
+export async function buildSystemPrompt(app: App, excluded: string[], isExcluded: (path: string) => boolean): Promise<string> {
   let prompt = BASE;
   if (excluded.length) {
     const rest = excluded.length - MAX_EXCLUDED;
     prompt += `\n\nExcluded:\n${excluded.slice(0, MAX_EXCLUDED).map((p) => `- ${JSON.stringify(p)}`).join('\n')}`;
     if (rest > 0) prompt += `\n- and ${rest} more`;
   }
-  return (prompt + (await vaultInstructions(app, excluded))).slice(0, MAX_PROMPT);
+  return (prompt + (await vaultInstructions(app, isExcluded))).slice(0, MAX_PROMPT);
 }

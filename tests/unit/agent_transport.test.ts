@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCheckpoints, createElectronTransport } from '@/features/agent/transport';
+import { createCheckpoints, createElectronTransport, createPaths } from '@/features/agent/transport';
 import type { AgentProcessEvent, AgentStartOptions, NativeAgent } from '@/platform/agentNative';
 
-const OPTS = { vaultId: 'v', exclude: [], allowShell: false, allowWeb: true, sandboxShell: true, systemPrompt: '' } satisfies AgentStartOptions;
+const OPTS = { vaultId: 'v', exclude: [], allowShell: false, allowWeb: true, readOnly: false, sandboxShell: true, systemPrompt: '' } satisfies AgentStartOptions;
 
 function fakeNative() {
   const listeners = new Set<(ev: AgentProcessEvent) => void>();
@@ -15,6 +15,8 @@ function fakeNative() {
       listeners.add(cb);
       return () => void listeners.delete(cb);
     }),
+    realPaths: vi.fn(async (_id: string, paths: string[]) => paths),
+    symlinks: vi.fn(async () => []),
     checkpoint: { snapshot: vi.fn(async () => 'c1'), changes: vi.fn(async () => []), read: vi.fn(async () => null), restore: vi.fn(async () => ['a.md']) },
   };
   const emit = (ev: AgentProcessEvent) => [...listeners].forEach((cb) => cb(ev));
@@ -46,6 +48,17 @@ describe('agent transport', () => {
     t.send({ b: 1 });
     expect(f.native.write.mock.calls).toEqual([[f.id(), '{"a":"x\\ny"}']]);
     expect(f.native.stop.mock.calls).toEqual([[f.id()]]);
+  });
+
+  it('refuses a line the main process would drop, measured in bytes', async () => {
+    const f = fakeNative();
+    const t = createElectronTransport(f.native);
+    await t.start(OPTS);
+    expect(() => t.send('x'.repeat(8_000_000))).toThrow('The message is too large to send to the agent.');
+    expect(() => t.send('\u20ac'.repeat(2_700_000))).toThrow(/too large/);
+    expect(f.native.write).not.toHaveBeenCalled();
+    t.send('x'.repeat(7_999_998));
+    expect(f.native.write).toHaveBeenCalledOnce();
   });
 
   it('reports the exit with the last 4,000 characters of stderr', async () => {
@@ -85,6 +98,15 @@ describe('agent transport', () => {
     expect(f.listeners.size).toBe(1);
     offs[1]();
     expect(f.listeners.size).toBe(0);
+  });
+
+  it('binds path lookups to one vault', async () => {
+    const { native } = fakeNative();
+    const p = createPaths(native, 'v');
+    expect(await p.realPaths(['/a'])).toEqual(['/a']);
+    expect(await p.symlinks()).toEqual([]);
+    expect(native.realPaths).toHaveBeenCalledWith('v', ['/a']);
+    expect(native.symlinks).toHaveBeenCalledWith('v');
   });
 
   it('binds checkpoints to one vault', async () => {

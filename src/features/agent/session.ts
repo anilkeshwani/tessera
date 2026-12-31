@@ -3,7 +3,7 @@ import { createStore, produce, unwrap } from 'solid-js/store';
 import { basename, normalizePath } from '@/core/path';
 import { createExclusion } from './consent';
 import { createMcpServer } from './mcpServer';
-import { canRemember, decide, toVaultPath } from './policy';
+import { absolutePath, canRemember, decide, fetchHost, rememberLabel, requestPaths, toVaultPath } from './policy';
 import { buildSystemPrompt } from './systemPrompt';
 import {
   type AgentExit,
@@ -16,11 +16,11 @@ import {
   type PermissionRequest,
   type PolicyState,
   type ReadRecord,
+  type RealPaths,
   type SessionDeps,
   type SessionSnapshot,
   type SessionStatus,
   type SessionUsage,
-  type ToolResult,
   type TranscriptItem,
   type VaultTool,
 } from './types';
@@ -36,6 +36,8 @@ const TITLE_LIMIT = 60;
 const UNTITLED = 'New conversation';
 /** Lines the CLI's Read tool returns when the call sets no limit. */
 const READ_DEFAULT_LINES = 2000;
+const STOPPED = 'The user stopped the turn.';
+const CANCELLED = 'The request was cancelled.';
 
 type Json = Record<string, unknown>;
 type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
@@ -47,9 +49,18 @@ interface Turn {
   written: boolean;
 }
 
+/** A question the user has to answer: a permission request of the CLI, or a vault write it did not ask about. */
 interface Pending {
-  requestId: unknown;
+  /** Set for a permission request, which the CLI can cancel. */
+  requestId?: unknown;
   req: PermissionRequest;
+  title: string;
+  /** The user accepted and the request is being checked again. */
+  answered: boolean;
+  allow(): void;
+  deny(message: string): void;
+  /** The question went away without an answer. */
+  abandon?(): void;
 }
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -101,8 +112,13 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const exclusion = createExclusion(app, deps.consent);
     const toolsByName = new Map(deps.tools.map((t) => [t.name, t]));
     const sessionAllowed = new Set<string>();
+    const sessionHosts = new Set<string>();
     const sessionCommands = new Set<string>();
     const pending = new Map<string, Pending>();
+    /** Permission requests whose real paths are being looked up, by request id. */
+    const resolving = new Set<unknown>();
+    /** Vault tool by tool use id, for writes that were allowed and have not run yet. */
+    const approvedWrites = new Map<string, string>();
     /** Restored paths the agent has not been told about. */
     const restored = new Set<string>(saved?.restoredPending);
 
@@ -112,6 +128,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     /** The vault folder as the live process reports it: the real path when the vault is opened through a symlink. */
     let cliRoot: string | null = null;
     let checkpointNoticeShown = false;
+    let linkNoticeShown = false;
 
     let alive = false;
     /** Start options of the live process, without `resume`. */
@@ -177,47 +194,111 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     // --- permissions ---
 
     const policyState = (): PolicyState => ({
+      app,
       mode: deps.consent.consent().mode,
       vaultRoot: deps.vaultRoot,
       isExcluded: exclusion.isExcluded,
       sessionAllowed,
+      sessionHosts,
       sessionCommands,
       tool: (name) => toolsByName.get(name),
     });
-    function judge({ toolName, input }: PermissionRequest): PermissionDecision {
-      const placed = { ...input };
-      for (const key of ['file_path', 'notebook_path']) if (typeof input[key] === 'string') placed[key] = underVaultRoot(input[key]);
-      return decide({ toolName, input: placed }, policyState(), (p) => !!app.vault.findCaseInsensitive(p));
+
+    /** The request with its file named under the vault folder the app knows. */
+    function placed({ toolName, input }: PermissionRequest): PermissionRequest {
+      const own = { ...input };
+      for (const key of ['file_path', 'notebook_path']) if (typeof input[key] === 'string') own[key] = underVaultRoot(input[key]);
+      return { toolName, input: own };
     }
 
-    /** The user's own CLI settings can allow a tool without asking the app, so a refusal is enforced here too. */
-    const guarded = (tool: VaultTool): VaultTool =>
-      tool.kind === 'read'
-        ? tool
-        : {
-            ...tool,
-            async run(a, input, ctx): Promise<ToolResult> {
-              const d = judge({ toolName: mcpToolName(tool.name), input });
-              return d.kind === 'deny' ? { text: d.message, isError: true } : tool.run(a, input, ctx);
-            },
-          };
+    async function lookUp(paths: string[]): Promise<RealPaths> {
+      const known = paths.flatMap((path) => {
+        const absolute = absolutePath(path, deps.vaultRoot);
+        return absolute === null ? [] : [{ path, absolute }];
+      });
+      try {
+        const [root, ...real] = await deps.paths.realPaths([deps.vaultRoot, ...known.map((k) => k.absolute)]);
+        return { root: root ?? null, paths: new Map(known.map((k, i) => [k.path, real[i] ?? null])) };
+      } catch (err) {
+        console.warn('Looking up real paths for the agent failed', err);
+        return { root: null, paths: new Map() };
+      }
+    }
+
+    /**
+     * Decides on a request and hands the decision to `then`: at once for a request that names no file,
+     * otherwise after its real paths are known. The policy state is read at that moment.
+     */
+    function judge(asked: PermissionRequest, then: (d: PermissionDecision) => void): void | Promise<void> {
+      const req = placed(asked);
+      const finish = (real?: RealPaths) => batch(() => then(decide({ ...req, real }, policyState(), (p) => !!app.vault.findCaseInsensitive(p))));
+      const paths = requestPaths(req, { app, tool: (name) => toolsByName.get(name) });
+      return paths.length ? lookUp(paths).then(finish) : finish();
+    }
+
+    /** The CLI can call a tool without asking first, because the user's own CLI settings allow it, so the policy applies here too. */
+    async function authorize(tool: VaultTool, input: Json, toolUseId: string | undefined): Promise<string | null> {
+      if (tool.kind === 'read') return null;
+      const from = generation;
+      const req: PermissionRequest = { toolName: mcpToolName(tool.name), input };
+      return new Promise((resolve, reject) => {
+        const check = (d: PermissionDecision): void => {
+          if (disposed || from !== generation) return resolve(CANCELLED);
+          if (status() === 'stopping') return resolve(STOPPED);
+          const approved = toolUseId !== undefined && approvedWrites.get(toolUseId) === tool.name;
+          if (toolUseId !== undefined) approvedWrites.delete(toolUseId);
+          if (d.kind === 'deny') return resolve(d.message);
+          if (d.kind === 'allow' || approved) return resolve(null);
+          if (toolUseId === undefined || pending.has(toolUseId)) return resolve('This change needs the approval of the user, who could not be asked.');
+          upsertTool(toolUseId, req.toolName, input);
+          askUser(toolUseId, d, { req, allow: () => resolve(null), deny: resolve, abandon: () => resolve(CANCELLED) });
+        };
+        Promise.resolve(judge(req, check)).catch(reject);
+      });
+    }
     const mcp = createMcpServer({
       app,
-      tools: deps.tools.map(guarded),
+      tools: deps.tools,
       ctx: { isExcluded: exclusion.isExcluded, recordRead },
       version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0',
+      authorize,
     });
 
-    const respond = (requestId: unknown, response: Json) =>
-      transport.send({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
+    /** The CLI waits for every answer, so one that cannot be sent is replaced by `fallback`. */
+    function respond(requestId: unknown, response: Json, fallback: (error: string) => Json): void {
+      const answer = (body: Json) => transport.send({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: body } });
+      try {
+        answer(response);
+      } catch (err) {
+        answer(fallback(errorText(err)));
+      }
+    }
     const request = (body: Json) => transport.send({ type: 'control_request', request_id: crypto.randomUUID(), request: body });
-    const refuse = (requestId: unknown, message: string) => respond(requestId, { behavior: 'deny', message });
+    const denial = (message: string): Json => ({ behavior: 'deny', message });
+    const refuse = (requestId: unknown, message: string) => respond(requestId, denial(message), () => denial('The request was refused.'));
+
+    function allowRequest(requestId: unknown, req: PermissionRequest, toolUseId: string): void {
+      const vaultTool = deps.tools.find((t) => t.kind === 'write' && mcpToolName(t.name) === req.toolName);
+      if (vaultTool && toolUseId) approvedWrites.set(toolUseId, vaultTool.name);
+      respond(requestId, { behavior: 'allow', updatedInput: req.input }, denial);
+    }
 
     function dropPending(toolId: string): Pending | undefined {
       const p = pending.get(toolId);
       pending.delete(toolId);
-      setWaiting(pending.size);
+      countWaiting();
       return p;
+    }
+    const countWaiting = () => setWaiting([...pending.values()].filter((p) => !p.answered).length);
+    const abandonPending = (toolId: string) => dropPending(toolId)?.abandon?.();
+
+    function askUser(toolId: string, d: Extract<PermissionDecision, { kind: 'ask' }>, question: Omit<Pending, 'title' | 'answered'>): void {
+      pending.set(toolId, { ...question, title: d.title, answered: false });
+      countWaiting();
+      edit('tool', toolId, (t) => {
+        t.status = 'awaiting-approval';
+        t.approval = { title: d.title, detail: d.detail, paths: d.paths, canRemember: canRemember(question.req), rememberLabel: rememberLabel(question.req) };
+      });
     }
 
     function denyPending(toolId: string, message: string): void {
@@ -228,34 +309,63 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         t.result = message;
         delete t.approval;
       });
-      refuse(p.requestId, message);
+      p.deny(message);
+    }
+
+    function acceptPending(toolId: string, remember: boolean): void {
+      const p = pending.get(toolId);
+      if (!p || p.answered) return;
+      p.answered = true;
+      countWaiting();
+      edit('tool', toolId, (t) => {
+        t.status = 'running';
+        delete t.approval;
+      });
+      updateToolPhase();
+      // The mode, the exclusions or a link may have changed since the question was shown.
+      const checked = judge(p.req, (d) => {
+        if (pending.get(toolId) !== p) return;
+        if (d.kind === 'deny') return denyPending(toolId, d.message);
+        if (d.kind === 'ask' && d.title !== p.title) return askUser(toolId, d, p);
+        dropPending(toolId);
+        if (remember && canRemember(p.req)) {
+          const { toolName, input } = p.req;
+          if (toolName === 'Bash') sessionCommands.add(str(input.command));
+          else if (toolName === 'WebFetch') sessionHosts.add(fetchHost(input)!);
+          else sessionAllowed.add(toolName);
+        }
+        p.allow();
+      });
+      checked?.catch((err) => denyPending(toolId, uncheckable(err)));
     }
 
     function upsertTool(toolId: string, name: string, input: Json): void {
       if (!findTool(toolId)) push({ kind: 'tool', id: toolId, name, input, status: 'running' });
     }
 
+    const uncheckable = (err: unknown) => `Tessera could not check this request: ${errorText(err)}`;
+
     function onPermissionRequest(requestId: unknown, r: Json): void {
       const req: PermissionRequest = { toolName: str(r.tool_name), input: obj(r.input) };
       const toolId = str(r.tool_use_id) || str(requestId) || crypto.randomUUID();
-      if (status() === 'stopping') return refuse(requestId, 'The user stopped the turn.');
-      const d = judge(req);
-      if (d.kind === 'allow') return respond(requestId, { behavior: 'allow', updatedInput: req.input });
-      batch(() => {
+      resolving.add(requestId);
+      const checked = judge(req, (d) => {
+        // Cancelled, or its turn or process ended.
+        if (!resolving.delete(requestId) || disposed) return;
+        if (status() === 'stopping') return refuse(requestId, STOPPED);
+        if (d.kind === 'allow') return allowRequest(requestId, req, str(r.tool_use_id));
         upsertTool(toolId, req.toolName, req.input);
-        if (d.kind === 'deny') {
-          edit('tool', toolId, (t) => {
-            t.status = 'denied';
-            t.result = d.message;
-          });
-          return refuse(requestId, d.message);
+        if (d.kind === 'ask') {
+          return askUser(toolId, d, { requestId, req, allow: () => allowRequest(requestId, req, str(r.tool_use_id)), deny: (message) => refuse(requestId, message) });
         }
-        pending.set(toolId, { requestId, req });
-        setWaiting(pending.size);
         edit('tool', toolId, (t) => {
-          t.status = 'awaiting-approval';
-          t.approval = { title: d.title, detail: d.detail, paths: d.paths, canRemember: canRemember(req) };
+          t.status = 'denied';
+          t.result = d.message;
         });
+        refuse(requestId, d.message);
+      });
+      checked?.catch((err) => {
+        if (resolving.delete(requestId)) refuse(requestId, uncheckable(err));
       });
     }
 
@@ -317,7 +427,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         const toolId = str(b.tool_use_id);
         const tool = b.type === 'tool_result' ? findTool(toolId) : undefined;
         if (!tool) continue;
-        dropPending(toolId);
+        abandonPending(toolId);
         const failed = b.is_error === true;
         if (tool.name === 'Read' && !failed && tool.status !== 'denied') recordFileRead(tool.input);
         edit('tool', toolId, (t) => {
@@ -363,7 +473,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           void enqueue(takeSnapshot).then((c) => (t.checkpoint = c));
         }
       } else if (m.subtype === 'permission_denied') {
-        dropPending(str(m.tool_use_id));
+        abandonPending(str(m.tool_use_id));
         edit('tool', str(m.tool_use_id), (t) => {
           t.status = 'denied';
           delete t.approval;
@@ -393,7 +503,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     async function onMcpMessage(requestId: unknown, message: unknown): Promise<void> {
       const from = generation;
       const reply = await mcp.handle(message);
-      if (from === generation && !disposed) respond(requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {}, id: 0 } });
+      if (from !== generation || disposed) return;
+      respond(requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {}, id: 0 } }, () => ({
+        mcp_response: {
+          jsonrpc: '2.0',
+          id: reply?.id ?? 0,
+          result: { content: [{ type: 'text', text: 'The result was too large to return. Ask for less at a time.' }], isError: true },
+        },
+      }));
     }
 
     function onControlRequest(m: CliMessage): void {
@@ -404,10 +521,11 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         try {
           onPermissionRequest(m.request_id, r);
         } catch (err) {
-          refuse(m.request_id, `Tessera could not check this request: ${errorText(err)}`);
+          resolving.delete(m.request_id);
+          refuse(m.request_id, uncheckable(err));
         }
       } else {
-        respond(m.request_id, {});
+        respond(m.request_id, {}, () => ({}));
       }
     }
 
@@ -416,9 +534,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         case 'control_request':
           return onControlRequest(m);
         case 'control_cancel_request': {
+          resolving.delete(m.request_id);
           const hit = [...pending].find(([, p]) => p.requestId === m.request_id);
           if (!hit) return;
-          dropPending(hit[0]);
+          abandonPending(hit[0]);
           return edit('tool', hit[0], (t) => {
             t.status = 'denied';
             delete t.approval;
@@ -450,8 +569,9 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         exclude,
         allowShell: c.allowShell,
         allowWeb: c.allowWeb,
+        readOnly: c.mode === 'read-only',
         sandboxShell: c.sandboxShell,
-        systemPrompt: await buildSystemPrompt(app, exclude),
+        systemPrompt: await buildSystemPrompt(app, exclude, exclusion.isExcluded),
         cliPath: c.cliPath || undefined,
       };
     }
@@ -475,14 +595,22 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       return wait;
     }
 
-    async function ensureProcess(t: Turn): Promise<void> {
+    /** Starts run one after another: a message sent after a stopped one must not reach a process that is still starting. */
+    let launch: Promise<void> = Promise.resolve();
+    function ensureProcess(t: Turn): Promise<void> {
+      const run = launch.then(() => (abandoned(t) ? undefined : startProcess(t)));
+      launch = run.catch(() => {});
+      return run;
+    }
+
+    async function startProcess(t: Turn): Promise<void> {
       if (exclusion.isExcluded('')) throw new Error('This vault is encrypted as a whole, so the agent cannot work in it.');
       const opts = await startOptions();
       const key = JSON.stringify(opts);
       if (ending) await ending;
       if (alive && key === liveKey) return;
       if (alive) await endProcess();
-      if (t.stopped || disposed) return;
+      if (abandoned(t)) return;
       alive = true;
       liveKey = key;
       cliRoot = null;
@@ -512,6 +640,13 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     // --- turns ---
 
+    /** Files the turns from this checkpoint on changed. Anything else that differs is the user's own work. */
+    function changedSince(checkpoint: string): string[] {
+      const start = items.findIndex((i) => (i.kind === 'user' && i.checkpoint === checkpoint) || (i.kind === 'changes' && i.from === checkpoint));
+      const later = start < 0 ? [] : items.slice(start);
+      return [...new Set(later.flatMap((i) => (i.kind === 'changes' ? i.files.map((f) => f.path) : [])))];
+    }
+
     async function takeSnapshot(): Promise<string | null> {
       try {
         return (await checkpoints?.snapshot()) ?? null;
@@ -531,7 +666,9 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       if (turn !== t) return;
       turn = null;
       clearTimeout(watchdog);
-      pending.clear();
+      for (const toolId of [...pending.keys()]) abandonPending(toolId);
+      resolving.clear();
+      approvedWrites.clear();
       streams = [];
       newBlock = true;
       batch(() => {
@@ -562,12 +699,20 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       }
     }
 
-    /** True when the turn ended, or was stopped, before the message reached the CLI. */
-    function abandoned(t: Turn): boolean {
-      if (disposed || turn !== t) return true;
-      if (t.stopped) endTurn(t);
-      return t.stopped;
+    /** Tells the exclusion check where the vault's links lead. After a failure the last known links stay in force. */
+    async function refreshLinks(): Promise<void> {
+      try {
+        exclusion.setLinks(await deps.paths.symlinks());
+      } catch (err) {
+        console.warn('Listing the symbolic links of the vault failed', err);
+        if (linkNoticeShown || disposed) return;
+        linkNoticeShown = true;
+        notice(`The symbolic links in this vault could not be checked, so notes linked to since the last check may be readable even when their target is excluded: ${errorText(err)}`);
+      }
     }
+
+    /** True when the turn ended before its message reached the CLI. */
+    const abandoned = (t: Turn) => disposed || turn !== t;
 
     async function send(text: string): Promise<void> {
       if (disposed) throw new Error('This conversation is closed.');
@@ -579,20 +724,20 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       batch(() => {
         if (!items.some((i) => i.kind === 'user')) setTitle(text.replace(/\s+/g, ' ').trim().slice(0, TITLE_LIMIT) || UNTITLED);
         push({ kind: 'user', id: itemId, text, at: Date.now(), checkpoint: null });
+        setPhase(checkpoints ? 'Saving a checkpoint' : 'Starting');
         setStatus('starting');
       });
       try {
-        await work;
-        t.checkpoint = await takeSnapshot();
-        edit('user', itemId, (u) => void (u.checkpoint = t.checkpoint));
+        [t.checkpoint] = await Promise.all([enqueue(takeSnapshot), refreshLinks()]);
         if (abandoned(t)) return;
+        edit('user', itemId, (u) => void (u.checkpoint = t.checkpoint));
+        setPhase('Starting');
         await ensureProcess(t);
         if (abandoned(t)) return;
       } catch (err) {
-        const reported = turn !== t;
-        if (abandoned(t) && (t.stopped || disposed)) return;
+        if (t.stopped || disposed) return;
         // An exit event during the start already ended the turn with its own notice.
-        if (!reported) {
+        if (turn === t) {
           endTurn(t);
           notice(errorText(err), 'error');
         }
@@ -601,9 +746,17 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       const note = restored.size
         ? `[Tessera: the user restored these files to an earlier state, so your earlier edits to them are gone: ${[...restored].join(', ')}]\n`
         : '';
-      restored.clear();
+      // Set first, because a process can die on this message before the call returns.
       t.written = true;
-      transport.send({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: note + text }] }, parent_tool_use_id: null, session_id: '' });
+      try {
+        transport.send({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: note + text }] }, parent_tool_use_id: null, session_id: '' });
+      } catch (err) {
+        t.written = false;
+        endTurn(t);
+        notice(errorText(err), 'error');
+        throw err;
+      }
+      restored.clear();
       setPhase('Thinking');
       // A process that died on this message has already ended the turn.
       if (turn === t && status() === 'starting') setStatus('running');
@@ -613,9 +766,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       const t = turn;
       if (!t || (status() !== 'starting' && status() !== 'running')) return;
       t.stopped = true;
+      if (!t.written) {
+        // The CLI knows nothing of this turn, so nothing will confirm its end.
+        endTurn(t);
+        return notice('Stopped.');
+      }
       setStatus('stopping');
-      for (const toolId of [...pending.keys()]) denyPending(toolId, 'The user stopped the turn.');
-      if (t.written) request({ subtype: 'interrupt' });
+      for (const toolId of [...pending.keys()]) denyPending(toolId, STOPPED);
+      request({ subtype: 'interrupt' });
       watchdog = setTimeout(() => {
         if (status() === 'stopping') transport.stop();
       }, deps.stopTimeoutMs ?? STOP_TIMEOUT_MS);
@@ -644,7 +802,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           case 'idle':
             return '';
           case 'starting':
-            return 'Starting';
+            return phase();
           case 'stopping':
             return 'Stopping';
           case 'running':
@@ -655,29 +813,13 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       stop,
       answerApproval(toolId, answer) {
         if (answer === 'deny') return denyPending(toolId, 'The user denied this request.');
-        const p = dropPending(toolId);
-        if (!p) return;
-        if (answer === 'allow-session' && canRemember(p.req)) {
-          if (p.req.toolName === 'Bash') sessionCommands.add(str(p.req.input.command));
-          else sessionAllowed.add(p.req.toolName);
-        }
-        edit('tool', toolId, (t) => {
-          t.status = 'running';
-          delete t.approval;
-        });
-        updateToolPhase();
-        respond(p.requestId, { behavior: 'allow', updatedInput: p.req.input });
+        acceptPending(toolId, answer === 'allow-session');
       },
       async restore(checkpoint, paths) {
         if (status() !== 'idle') throw new Error('Files cannot be restored while the agent is working.');
         if (!checkpoints) throw new Error('File checkpoints are not available.');
         return enqueue(async () => {
-          let wanted = paths;
-          if (!wanted) {
-            const now = await checkpoints.snapshot();
-            if (!now) throw new Error('File checkpoints are not available.');
-            wanted = (await checkpoints.changes(checkpoint, now)).map((f) => f.path).filter((p) => !isAppState(p));
-          }
+          const wanted = paths ?? changedSince(checkpoint);
           const done = wanted.length ? await checkpoints.restore(checkpoint, wanted) : [];
           for (const p of done) restored.add(p);
           // A message sent meanwhile is already in the transcript, and the restore came before it.
@@ -687,6 +829,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           saveChanged();
           return done;
         });
+      },
+      noteRestored(paths) {
+        for (const p of paths) restored.add(p);
+        saveChanged();
       },
       wasRead(path, line) {
         const p = normalizePath(path);

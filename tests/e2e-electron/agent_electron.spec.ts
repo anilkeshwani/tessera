@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildApp, launch, makeSmokeVault, ROOT, shoot, tempDir, waitForWorkspace, type Launched } from './electron_harness';
 
@@ -96,4 +96,89 @@ test('Stop ends a turn that never answers', async () => {
   await send(page, 'say: back again');
   await expect(page.locator('.ag-assistant').last()).toContainText('back again');
   await idle(page);
+});
+
+test('Review shows the diff and reverts one hunk', async () => {
+  const { page } = ctx;
+  const note = join(vault, 'Long note.md');
+  const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
+  writeFileSync(note, `${lines.join('\n')}\n`);
+  await expect.poll(() => page.evaluate(() => !!window.__tessera!.vault.get('Long note.md'))).toBe(true);
+  await send(page, [
+    `tool: Edit {"file_path":"${note}","old_string":"line 2\\n","new_string":"line two\\n"}`,
+    `tool: Edit {"file_path":"${note}","old_string":"line 30\\n","new_string":"line thirty\\n"}`,
+    'say: edited',
+  ].join('\n'));
+  for (let i = 0; i < 2; i++) {
+    await page.locator('.ag-approval').getByRole('button', { name: 'Allow', exact: true }).click();
+  }
+  await idle(page);
+  const changes = page.locator('.ag-changes').last();
+  await expect(changes).toContainText('Long note.md');
+  await changes.getByRole('button', { name: /Review/ }).click();
+  await expect(page.locator('.ag-hunk')).toHaveCount(2);
+  await shoot(page, ctx.app, 'agent-review');
+  await page.locator('.ag-hunk-revert').first().click();
+  await expect(page.locator('.ag-hunk')).toHaveCount(1);
+  const text = readFileSync(note, 'utf8');
+  expect(text).toContain('line 2\n');
+  expect(text).toContain('line thirty\n');
+});
+
+test('the conversation is saved as a note and reopens from history', async () => {
+  const { page } = ctx;
+  const folder = join(vault, 'Agent conversations');
+  await expect.poll(() => (existsSync(folder) ? readdirSync(folder).length : 0), { timeout: 10_000 }).toBe(1);
+  const saved = readFileSync(join(folder, readdirSync(folder)[0]), 'utf8');
+  expect(saved).toContain('agent-conversation:');
+  expect(saved).toContain('## You');
+  expect(saved).toContain('Hello **bold** world');
+  await page.evaluate(() => window.__tessera!.commands.execute('agent:new-conversation'));
+  await expect(page.locator('.ag-user')).toHaveCount(0);
+  await page.locator('.ag-example', { hasText: 'say: Hel' }).first().click();
+  await expect(page.locator('.ag-user').first()).toContainText('say: Hello');
+  await send(page, 'say: continued');
+  await expect(page.locator('.ag-assistant').last()).toContainText('continued');
+  const resumed = readFileSync(log, 'utf8').trim().split('\n').map((l) => {
+    const argv = JSON.parse(l).argv as string[];
+    return argv.includes('--resume') ? argv[argv.indexOf('--resume') + 1] : null;
+  });
+  // The reopened conversation continues the CLI session of the first one.
+  expect(resumed.at(-1)).toMatch(/^[0-9a-f-]{36}$/);
+  expect(resumed.at(-1)).toBe(resumed[1]);
+  await idle(page);
+  await shoot(page, ctx.app, 'agent-history');
+});
+
+test('a symbolic link out of the vault is not followed', async () => {
+  const { page } = ctx;
+  const outside = tempDir('agent-outside');
+  writeFileSync(join(outside, 'secret.md'), 'marmalade\n');
+  symlinkSync(outside, join(vault, 'assets-link'));
+  await send(page, `tool: Read {"file_path":"${join(vault, 'assets-link/secret.md')}"}\nsay: tried the link`);
+  await idle(page);
+  await expect(page.locator('.ag-tool').last()).toContainText('denied');
+  await expect(page.locator('.ag-approval')).toHaveCount(0);
+});
+
+test('an edit in a dot folder asks even when edits are accepted', async () => {
+  const { page } = ctx;
+  await page.locator('.ag-mode').click();
+  await page.getByRole('menuitemcheckbox', { name: /Accept edits/ }).click();
+  mkdirSync(join(vault, '.obsidian'), { recursive: true });
+  const target = join(vault, '.obsidian/app.json');
+  await send(page, `tool: Write {"file_path":"${target}","content":"{}"}\nsay: wrote config`);
+  await page.locator('.ag-approval').getByRole('button', { name: 'Deny' }).click();
+  await idle(page);
+  expect(existsSync(target) ? readFileSync(target, 'utf8') : '').not.toBe('{}');
+});
+
+test('read-only mode offers no tool that changes anything', async () => {
+  const { page } = ctx;
+  await page.locator('.ag-mode').click();
+  await page.getByRole('menuitemcheckbox', { name: /Read only/ }).click();
+  await send(page, 'say: reading only');
+  await idle(page);
+  const last = JSON.parse(readFileSync(log, 'utf8').trim().split('\n').at(-1)!);
+  expect(last.argv[last.argv.indexOf('--tools') + 1]).toBe('Read,WebSearch,WebFetch');
 });

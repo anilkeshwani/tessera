@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentCliInfo, AgentStartOptions } from '../../src/platform/agentNative';
 import { capture } from './env';
+import { validateCliPath } from './options';
 
 const MCP_CONFIG = JSON.stringify({ mcpServers: { tessera: { type: 'sdk', name: 'tessera' } } });
 /** Characters that change the meaning of a permission rule, so a path holding one cannot be protected. */
@@ -20,45 +21,55 @@ export interface CliCaps {
 }
 
 export interface CliSettings {
-  permissions: { deny: string[] };
+  permissions: { deny: string[]; ask?: string[] };
   sandbox?: {
     enabled: true;
     failIfUnavailable: true;
+    autoAllowBashIfSandboxed: false;
     allowUnsandboxedCommands: false;
     filesystem: { denyRead: string[] };
   };
 }
 
-const denyRules = (abs: string) => [`Read(/${abs})`, `Read(/${abs}/**)`, `Edit(/${abs})`, `Edit(/${abs}/**)`];
+const denyRules = (p: string) => [`Read(${p})`, `Read(${p}/**)`, `Edit(${p})`, `Edit(${p}/**)`];
+
+const NO_SANDBOX = 'Shell commands are set to run in a sandbox, but this computer has none (Linux needs bubblewrap and socat). Install them, or turn off "Sandbox shell commands" in Settings, Agent.';
 
 export function buildCliArgs(opts: AgentStartOptions, vaultRoot: string, caps: CliCaps): { args: string[]; settings: CliSettings } {
-  const roots = [...new Set([vaultRoot, ...(caps.aliases ?? [])])];
-  const denied = new Set<string>();
+  const shell = opts.allowShell && !opts.readOnly;
+  if (shell && opts.sandboxShell && !caps.sandbox) throw new Error(NO_SANDBOX);
+  const roots = [...new Set([vaultRoot, ...(caps.aliases ?? [])].map((root) => root.replace(/\/+$/, '')))];
+  // An absolute rule needs a rule-safe folder; the `./` form, relative to the vault, works under any name.
+  const ruleRoots = roots.filter((root) => !UNSAFE_IN_RULE.test(root));
+  const excluded = new Set<string>();
   for (const rel of opts.exclude) {
-    // A file name stored decomposed on disk would not match a rule written composed, and the reverse.
-    for (const spelling of new Set([rel, rel.normalize('NFC'), rel.normalize('NFD')])) {
-      for (const root of roots) {
-        const abs = `${root.replace(/\/+$/, '')}/${spelling}`;
-        if (UNSAFE_IN_RULE.test(abs)) {
-          throw new Error(`The agent cannot protect the excluded path "${abs}" because it contains one of ( ) * ? [ ] { } \\. Rename it or remove the exclusion.`);
-        }
-        denied.add(abs);
-      }
+    if (UNSAFE_IN_RULE.test(rel)) {
+      throw new Error(`The agent cannot protect the excluded path "${rel}" because it contains one of ( ) * ? [ ] { } \\. Rename it or remove the exclusion.`);
     }
+    // A file name stored decomposed on disk would not match a rule written composed, and the reverse.
+    for (const spelling of [rel, rel.normalize('NFC'), rel.normalize('NFD')]) excluded.add(spelling);
   }
   const protect = caps.protect ?? [];
+  const deny = [
+    ...[...excluded].flatMap((rel) => [`./${rel}`, ...ruleRoots.map((root) => `/${root}/${rel}`)]),
+    ...protect.filter((p) => !UNSAFE_IN_RULE.test(p)).map((p) => `/${p}`),
+  ].flatMap(denyRules);
   // Encrypted notes and their lock files are ciphertext: an edit would destroy them, so no mode allows one.
-  const lockFiles = roots
-    .map((root) => root.replace(/\/+$/, ''))
-    .filter((root) => !UNSAFE_IN_RULE.test(root))
-    .flatMap((root) => [`Edit(/${root}/**/*.age)`, `Edit(/${root}/**/*.tessera-lock)`]);
-  const settings: CliSettings = {
-    permissions: { deny: [...[...denied, ...protect.filter((p) => !UNSAFE_IN_RULE.test(p))].flatMap(denyRules), ...lockFiles] },
-  };
-  if (opts.allowShell && opts.sandboxShell && caps.sandbox) {
-    settings.sandbox = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { denyRead: [...denied, ...protect] } };
+  for (const base of ['.', ...ruleRoots.map((root) => `/${root}`)]) {
+    for (const ext of ['age', 'tessera-lock']) deny.push(`Read(${base}/**/*.${ext})`, `Edit(${base}/**/*.${ext})`);
   }
-  const tools = ['Read', 'Edit', 'Write', ...(opts.allowShell ? ['Bash'] : []), ...(opts.allowWeb ? ['WebSearch', 'WebFetch'] : [])];
+  // Without the ask rule the CLI runs commands it deems read-only without asking the app.
+  const settings: CliSettings = { permissions: { deny, ...(shell ? { ask: ['Bash'] } : {}) } };
+  if (shell && opts.sandboxShell) {
+    // The sandbox reads these characters in a path as a pattern, so the exclusions would not hold.
+    const globbed = roots.find((root) => /[*?[\]{}]/.test(root));
+    if (excluded.size && globbed) {
+      throw new Error(`Sandboxed shell commands cannot be kept out of excluded folders because the vault's path "${globbed}" contains one of * ? [ ] { }. Rename the folder or turn off "Allow shell commands" in Settings, Agent.`);
+    }
+    const denyRead = [...[...excluded].flatMap((rel) => roots.map((root) => `${root}/${rel}`)), ...protect];
+    settings.sandbox = { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead } };
+  }
+  const tools = ['Read', ...(opts.readOnly ? [] : ['Edit', 'Write']), ...(shell ? ['Bash'] : []), ...(opts.allowWeb ? ['WebSearch', 'WebFetch'] : [])];
   const args = [
     '-p',
     '--input-format', 'stream-json',
@@ -119,6 +130,42 @@ export function findCli(o: { cliPath?: string; pathEnv?: string; home: string; e
   return hit ? { found: true, path: hit } : { found: false, error: 'Claude Code was not found. Install it or set the path of the claude program.' };
 }
 
+/** Whether a real path lies under one of the folders, compared by file identity so no spelling slips past. */
+async function insideAny(real: string, folders: string[]): Promise<boolean> {
+  const identity = async (p: string) => {
+    const st = await fs.promises.stat(p, { bigint: true }).catch(() => null);
+    return st && `${st.dev}:${st.ino}`;
+  };
+  const wanted = new Set(await Promise.all(folders.map(identity)));
+  wanted.delete(null);
+  for (let dir = path.dirname(real); ; dir = path.dirname(dir)) {
+    if (wanted.has(await identity(dir))) return true;
+    if (dir === path.dirname(dir)) return false;
+  }
+}
+
+export interface ResolveCliOptions {
+  cliPath?: unknown;
+  pathEnv?: string;
+  home: string;
+  /** Folders of all local vaults. */
+  vaultRoots: () => string[];
+}
+
+/** The CLI to run, for both the probe and a start. */
+export async function resolveCli(o: ResolveCliOptions): Promise<FoundCli> {
+  try {
+    const cli = findCli({ cliPath: validateCliPath(o.cliPath), pathEnv: o.pathEnv, home: o.home, exists: isFile });
+    // A vault can arrive from someone else, so a program inside one is never run.
+    if (cli.found && (await insideAny(await fs.promises.realpath(cli.path), o.vaultRoots()))) {
+      return { found: false, error: `The Claude Code CLI at ${cli.path} is inside a vault, so it is not run. Use one installed outside your vaults.` };
+    }
+    return cli;
+  } catch (err) {
+    return { found: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export function sandboxAvailable(platform: NodeJS.Platform, pathEnv: string | undefined, exists: (p: string) => boolean): boolean {
   if (platform === 'darwin') return true;
   if (platform !== 'linux') return false;
@@ -131,6 +178,7 @@ export interface ProbeDeps {
   git(): Promise<unknown>;
   home: string;
   platform: NodeJS.Platform;
+  vaultRoots: () => string[];
   /** Stands in for the user's setting and the search (tests). */
   override?: string;
 }
@@ -141,8 +189,7 @@ export async function probeCli(d: ProbeDeps, cliPath?: unknown): Promise<AgentCl
     info.git = !!(await d.git().catch(() => null));
     const env = await d.env();
     info.sandbox = sandboxAvailable(d.platform, env.PATH, isFile);
-    if (cliPath !== undefined && typeof cliPath !== 'string') return { ...info, error: 'cliPath must be a string' };
-    const cli = findCli({ cliPath: d.override ?? (cliPath || undefined), pathEnv: env.PATH, home: d.home, exists: isFile });
+    const cli = await resolveCli({ cliPath: d.override ?? cliPath, pathEnv: env.PATH, home: d.home, vaultRoots: d.vaultRoots });
     if (!cli.found) return { ...info, error: cli.error };
     info.path = cli.path;
     const { stdout, code } = await capture(cli.path, ['--version'], { env, timeoutMs: 5000 });

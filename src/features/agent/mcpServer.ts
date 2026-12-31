@@ -6,10 +6,17 @@ export interface McpServerOptions {
   tools: VaultTool[];
   ctx: ToolContext;
   version: string;
+  /**
+   * Asked before each call, with the CLI's tool use id when the call carries one.
+   * Resolves to null when the tool may run, otherwise to the refusal for the agent.
+   */
+  authorize?(tool: VaultTool, input: Record<string, unknown>, toolUseId: string | undefined): Promise<string | null>;
 }
 
 type Json = Record<string, unknown>;
 
+/** Key in a call's `_meta` under which the CLI names the tool use the call belongs to. */
+const TOOL_USE_KEY = 'claudecode/toolUseId';
 const FALLBACK_PROTOCOL = '2025-06-18';
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -23,7 +30,10 @@ export function createMcpServer(o: McpServerOptions): { handle(message: unknown)
     if (!tool) return toolText(`Unknown tool "${String(params.name)}".`, true);
     const args = params.arguments ?? {};
     if (!isObject(args)) return toolText('The arguments must be an object.', true);
+    const toolUseId = isObject(params._meta) ? params._meta[TOOL_USE_KEY] : undefined;
     try {
+      const refusal = await o.authorize?.(tool, args, typeof toolUseId === 'string' && toolUseId ? toolUseId : undefined);
+      if (refusal) return toolText(refusal, true);
       const result = await tool.run(o.app, args, o.ctx);
       return toolText(result.text, !!result.isError);
     } catch (err) {

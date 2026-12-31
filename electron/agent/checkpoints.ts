@@ -59,6 +59,19 @@ async function unkeepable(root: string): Promise<string[]> {
 
 const nfc = (s: string) => s.normalize('NFC');
 
+/** Null when nothing is there, or a folder on the way has become a link and so no longer holds the file. */
+async function lstatNoLinkedParent(root: string, rel: string): Promise<fs.Stats | null> {
+  let cur = root;
+  let st: fs.Stats | null = null;
+  for (const part of rel.split('/')) {
+    if (st && !st.isDirectory()) return null;
+    cur = path.join(cur, part);
+    st = await fs.promises.lstat(cur).catch(() => null);
+    if (!st) return null;
+  }
+  return st;
+}
+
 /** Whether a checkpoint left this path out, so its absence there says nothing about the file. */
 function leftOut(skipped: Set<string>, rel: string): boolean {
   if (skipped.has(rel)) return true;
@@ -87,7 +100,7 @@ export class Checkpoints {
     return next;
   }
 
-  private async run(bin: string, root: string, args: string[], stdin?: string, okCodes: number[] = [0]): Promise<Buffer> {
+  private async run(bin: string, root: string, args: string[], stdin?: string, okCodes: number[] = [0], extraEnv: NodeJS.ProcessEnv = {}): Promise<Buffer> {
     const env: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) env[k] = v;
     Object.assign(env, {
@@ -98,6 +111,7 @@ export class Checkpoints {
     });
     // `init --bare` refuses a work tree.
     if (args[0] !== 'init') Object.assign(env, { GIT_DIR: this.dir(root), GIT_WORK_TREE: root });
+    Object.assign(env, extraEnv);
     const config = [
       `core.hooksPath=${os.devNull}`, 'core.fsmonitor=false', 'core.autocrlf=false', 'core.quotepath=false', 'core.symlinks=true',
       // The user's own excludes file is found without any config, so it is named away here.
@@ -171,25 +185,64 @@ export class Checkpoints {
     return new Set((JSON.parse(body.slice(body.indexOf('\n\n') + 2)) as string[]).map(nfc));
   }
 
+  /**
+   * `to` with the files it leaves out (ignored or too large) added as they are on disk now, so that
+   * neither an ignore rule nor growth can hide an edit to a file `from` holds.
+   */
+  private async withLeftOut(bin: string, root: string, from: Entry[], to: string, skippedTo: Set<string>) {
+    const inTo = new Set((await this.tree(bin, root, to)).map((e) => e.path));
+    const gone = new Set<string>();
+    const large = new Set<string>();
+    const present: string[] = [];
+    for (const { path: name } of from) {
+      if (inTo.has(name) || !leftOut(skippedTo, nfc(name))) continue;
+      const st = await lstatNoLinkedParent(root, name);
+      if (!st || st.isDirectory()) gone.add(nfc(name));
+      // Over the tracking limit it cannot equal what was stored, so it is not copied into the repository.
+      else if (st.size > MAX_TRACKED_BYTES) large.add(nfc(name));
+      else present.push(name);
+    }
+    if (!present.length) return { tree: to, gone, large };
+    const env = { GIT_INDEX_FILE: path.join(this.dir(root), 'index.changes') };
+    try {
+      await this.run(bin, root, ['read-tree', to], undefined, [0], env);
+      await this.run(bin, root, ['update-index', '--add', '-z', '--stdin'], `${present.join('\0')}\0`, [0], env);
+      const tree = (await this.run(bin, root, ['write-tree'], undefined, [0], env)).toString().trim();
+      return { tree, gone, large };
+    } finally {
+      await fs.promises.rm(env.GIT_INDEX_FILE, { force: true });
+    }
+  }
+
   changes(root: string, from: string, to: string): Promise<AgentFileChange[]> {
     return this.queue(root, async () => {
       const bin = await this.open();
-      const diff = (format: string) => this.run(bin, root, ['diff', '--no-renames', '--no-ext-diff', '--no-textconv', format, '-z', from, to, '--']);
+      const skippedFrom = await this.skipped(bin, root, from);
+      const skippedTo = await this.skipped(bin, root, to);
+      const fromTree = await this.tree(bin, root, from);
+      const { tree, gone, large } = await this.withLeftOut(bin, root, fromTree, to, skippedTo);
+      const hidden = new Map(fromTree.filter((e) => leftOut(skippedTo, nfc(e.path))).map((e) => [nfc(e.path), e]));
+      const diff = (format: string) => this.run(bin, root, ['diff', '--no-renames', '--no-ext-diff', '--no-textconv', format, '-z', from, tree, '--']);
       const counts = new Map<string, { binary: boolean; added: number; removed: number }>();
       for (const record of nulList(await diff('--numstat'))) {
         const [added, removed, ...name] = record.split('\t');
         counts.set(name.join('\t'), { binary: added === '-', added: Number(added) || 0, removed: Number(removed) || 0 });
       }
-      const skippedFrom = await this.skipped(bin, root, from);
-      const skippedTo = await this.skipped(bin, root, to);
       const status = nulList(await diff('--name-status'));
       const out: AgentFileChange[] = [];
       for (let i = 0; i + 1 < status.length; i += 2) {
         const [code, name] = [status[i], status[i + 1]];
         const rel = nfc(name);
-        // A file that only crossed the size limit or an ignore rule was neither added nor deleted.
-        if ((code === 'A' && leftOut(skippedFrom, rel)) || (code === 'D' && leftOut(skippedTo, rel))) continue;
-        out.push({ path: rel, status: code === 'A' ? 'added' : code === 'D' ? 'deleted' : 'modified', ...counts.get(name)! });
+        // A file `from` left out was not necessarily added.
+        if (code === 'A' && leftOut(skippedFrom, rel)) continue;
+        const row: AgentFileChange = { path: rel, status: code === 'A' ? 'added' : code === 'D' && !large.has(rel) ? 'deleted' : 'modified', ...counts.get(name)! };
+        const stored = hidden.get(rel);
+        if (stored && !row.binary) {
+          const onDisk = gone.has(rel) ? 0 : (await lstatNoLinkedParent(root, name))?.size ?? 0;
+          row.binary = large.has(rel) || Math.max(stored.size, onDisk) > MAX_TEXT_BYTES;
+        }
+        if (stored && row.binary) row.added = row.removed = 0;
+        out.push(row);
       }
       return out;
     });
@@ -215,6 +268,17 @@ export class Checkpoints {
       const bytes = await this.run(bin, root, ['cat-file', 'blob', entry.hash]);
       return bytes.subarray(0, 8000).includes(0) ? { binary: true } : { text: bytes.toString('utf8') };
     });
+  }
+
+  /** Moves a file into the vault's trash under a free name, so a restore never destroys data. */
+  private async trash(root: string, abs: string): Promise<void> {
+    const { name, ext } = path.parse(abs);
+    for (let i = 1; ; i++) {
+      const dest = await resolveReal(root, `.trash/${name}${i > 1 ? ` ${i}` : ''}${ext}`, 'entry');
+      if (await fs.promises.lstat(dest).then(() => true, () => false)) continue;
+      await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+      return fs.promises.rename(abs, dest);
+    }
   }
 
   restore(root: string, id: string, paths: string[]): Promise<string[]> {
@@ -248,7 +312,7 @@ export class Checkpoints {
         const abs = await resolveReal(root, p, 'entry');
         const st = await fs.promises.lstat(abs).catch(() => null);
         if (!st || st.isDirectory()) return false;
-        await fs.promises.unlink(abs);
+        await this.trash(root, abs);
         return true;
       });
       await each(unique.filter((p) => entries.has(nfc(p))), async (p) => {
@@ -262,9 +326,12 @@ export class Checkpoints {
         else if (st?.isDirectory()) await fs.promises.rmdir(abs);
         let { written } = await writeChecked(root, p, bytes, { skipIfSame: true });
         const real = await resolveReal(root, p);
-        const mode = (await fs.promises.stat(real)).mode & 0o777;
+        const after = await fs.promises.stat(real);
+        const mode = after.mode & 0o777;
         const executable = entry.mode === '100755';
         if (executable !== !!(mode & 0o100)) {
+          // A mode belongs to the inode, which a name outside the vault may share: write a new file first.
+          if (after.nlink > 1) await writeChecked(root, p, bytes);
           await fs.promises.chmod(real, executable ? mode | 0o111 : mode & ~0o111);
           written = true;
         }

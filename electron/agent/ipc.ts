@@ -5,9 +5,10 @@ import path from 'node:path';
 import type { AgentProcessEvent } from '../../src/platform/agentNative';
 import { findGit } from '../git/runner';
 import { Checkpoints } from './checkpoints';
-import { buildCliArgs, findCli, isFile, probeCli, sandboxAvailable, spillSettings } from './cli';
+import { buildCliArgs, isFile, probeCli, resolveCli, sandboxAvailable, spillSettings } from './cli';
 import { agentEnv, userEnv } from './env';
-import { validateCheckpointId, validateRelPath, validateStartOptions } from './options';
+import { realPaths, symlinks } from './links';
+import { validateCheckpointId, validatePathList, validateRelPath, validateStartOptions } from './options';
 import { AgentProcesses } from './processes';
 
 type Handle = <A extends unknown[], R>(channel: string, fn: (e: IpcMainInvokeEvent, ...args: A) => R | Promise<R>) => void;
@@ -18,6 +19,8 @@ export interface AgentIpcDeps {
   on(channel: string, fn: (e: { sender: WebContents }, ...args: unknown[]) => void): void;
   /** Folder of a local vault, or null for a remote one. Throws for an unknown id. */
   vaultRoot(id: unknown): string | null;
+  /** Folders of all local vaults, none of which may supply the CLI. */
+  vaultRoots(): string[];
   /** The main process's watcher table: keys starting with `${webContentsId}:` stop when that window closes and at quit. */
   watchers: Map<string, () => void>;
 }
@@ -45,7 +48,7 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
     return dir;
   };
 
-  d.handle('agent:probe', (_e, cliPath: unknown) => probeCli({ env: environment, git: gitBin, home: os.homedir(), platform: process.platform, override: testCli() }, cliPath));
+  d.handle('agent:probe', (_e, cliPath: unknown) => probeCli({ env: environment, git: gitBin, home: os.homedir(), platform: process.platform, vaultRoots: d.vaultRoots, override: testCli() }, cliPath));
 
   d.handle('agent:start', async (e, id: unknown, raw: unknown) => {
     if (!Number.isInteger(id)) throw new TypeError('id must be an integer');
@@ -69,13 +72,9 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
     await processes.start(wcId, id as number, send, async () => {
       const vault = await root(opts.vaultId);
       const env = await environment();
-      const cli = findCli({ cliPath: testCli() ?? opts.cliPath, pathEnv: env.PATH, home: os.homedir(), exists: isFile });
+      const cli = await resolveCli({ cliPath: testCli() ?? opts.cliPath, pathEnv: env.PATH, home: os.homedir(), vaultRoots: d.vaultRoots });
       if (!cli.found) throw new Error(cli.error);
       const real = await fs.promises.realpath(vault);
-      // A vault can arrive from someone else, so a program inside it is never run as the CLI.
-      if (!testCli() && opts.cliPath && (await fs.promises.realpath(cli.path)).startsWith(real + path.sep)) {
-        throw new Error('The Claude Code CLI path must not be inside the vault.');
-      }
       const { args } = buildCliArgs(opts, vault, {
         sandbox: sandboxAvailable(process.platform, env.PATH, isFile),
         aliases: [real],
@@ -86,6 +85,12 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
   });
   d.on('agent:write', (e, id, line) => processes.write(e.sender.id, id, line));
   d.on('agent:stop', (e, id) => processes.stop(e.sender.id, id));
+
+  d.handle('agent:real-paths', async (_e, vaultId: unknown, paths: unknown) => {
+    await root(vaultId);
+    return realPaths(validatePathList(paths));
+  });
+  d.handle('agent:symlinks', async (_e, vaultId: unknown) => symlinks(await root(vaultId)));
 
   d.handle('agent:checkpoint-snapshot', async (_e, vaultId: unknown) => store().snapshot(await root(vaultId)));
   d.handle('agent:checkpoint-changes', async (_e, vaultId: unknown, from: unknown, to: unknown) =>

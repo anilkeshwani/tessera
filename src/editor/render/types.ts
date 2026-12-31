@@ -25,6 +25,12 @@ export interface RenderOptions {
   scrollRoot?: HTMLElement | null;
   /** Editor widgets defer untagged code until it is visible; `done` does not wait for hidden code. */
   visibleCodeOnly?: boolean;
+  /** Raw HTML in the source shows as text. */
+  plainHtml?: boolean;
+  /** No code block or post processors: every fence, mermaid, query and math included, shows as highlighted code. */
+  noProcessors?: boolean;
+  /** Embeds and images render as links, so nothing they point to is loaded. */
+  linkEmbeds?: boolean;
   /** Adds an Edit button to the note embeds of this render (not nested ones); called with the embed element. */
   onEmbedEdit?: (el: HTMLElement, linktext: string) => void;
 }

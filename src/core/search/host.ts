@@ -150,7 +150,7 @@ export function createSearchHost(
     const finish = () => {
       if (r === running) running = null;
       else backgroundRunning = null;
-      if (background.length) schedule();
+      if (background.length || backgroundRunning) schedule();
     };
     try {
       const it = r.steps.next();

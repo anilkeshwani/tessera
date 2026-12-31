@@ -68,6 +68,8 @@ export function parseEnvOutput(output: string): Record<string, string> | null {
 export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(withoutAppImage(env))) if (v !== undefined && !STRIPPED.test(k)) out[k] = v;
+  // A relative PATH entry would resolve inside the vault, where a synced file could pose as a program.
+  if (out.PATH) out.PATH = out.PATH.split(':').filter((dir) => dir.startsWith('/')).join(':');
   // Makes the CLI load the app's MCP tools up front.
   out.ENABLE_TOOL_SEARCH = 'false';
   return out;

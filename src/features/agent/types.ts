@@ -23,12 +23,26 @@ export interface AgentExit {
 /** A pipe to one CLI process. The Electron implementation wraps `window.tesseraNative.agent`; tests use a fake. */
 export interface AgentTransport {
   start(opts: AgentStartOptions): Promise<void>;
-  /** Sends one message as a JSON line. Ignored when no process runs. */
+  /** Sends one message as a JSON line. Ignored when no process runs. Throws when the line is too long for the main process. */
   send(message: unknown): void;
   /** Ends the process and its children. */
   stop(): void;
   onMessage(cb: (m: CliMessage) => void): () => void;
   onExit(cb: (exit: AgentExit) => void): () => void;
+}
+
+/** Follows symbolic links for one vault, wrapping `window.tesseraNative.agent`. */
+export interface AgentPaths {
+  /** Real absolute path of each absolute path, or null when it cannot be resolved. */
+  realPaths(paths: string[]): Promise<(string | null)[]>;
+  /** Every symbolic link in the vault. `target` is null when it leads outside the vault or nowhere. */
+  symlinks(): Promise<VaultLink[]>;
+}
+
+export interface VaultLink {
+  /** Vault-relative. */
+  path: string;
+  target: string | null;
 }
 
 /** File checkpoints, wrapping `window.tesseraNative.agent.checkpoint` for one vault. */
@@ -91,7 +105,7 @@ export interface VaultTool {
   /** A `write` tool changes the vault and goes through the permission policy as an edit. */
   kind: 'read' | 'write';
   /** Vault-relative paths the call would change, for the approval prompt and the policy. Write tools only. */
-  targets?(input: Record<string, unknown>): string[];
+  targets?(input: Record<string, unknown>, app: App): string[];
   run(app: App, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -105,17 +119,31 @@ export interface PermissionRequest {
   /** CLI tool name: "Edit", "Bash", "mcp__tessera__rename_note". */
   toolName: string;
   input: Record<string, unknown>;
+  /** Where the named files really lead. Without it the policy judges the names alone. */
+  real?: RealPaths;
+}
+
+/** Paths with symbolic links followed, looked up before the policy runs so that it stays pure. */
+export interface RealPaths {
+  /** The vault folder. */
+  root: string | null;
+  /** By path as the request names it. A missing or null entry could not be resolved and counts as outside the vault. */
+  paths: ReadonlyMap<string, string | null>;
 }
 
 export interface PolicyState {
+  /** For `VaultTool.targets`. */
+  app: App;
   mode: PermissionMode;
   /** Absolute vault folder, without a trailing slash. */
   vaultRoot: string;
   isExcluded(vaultPath: string): boolean;
-  /** Tools the user allowed for the rest of this conversation ("Bash" is never in it; commands are allowed one by one). */
+  /** Tools the user allowed for the rest of this conversation. "Bash" and "WebFetch" are never in it: they are allowed by command and by host. */
   sessionAllowed: ReadonlySet<string>;
   /** Exact shell commands the user allowed for the rest of this conversation. */
   sessionCommands: ReadonlySet<string>;
+  /** Hosts, lower case, that the user allowed `WebFetch` for in this conversation. */
+  sessionHosts: ReadonlySet<string>;
   /** Looks up a vault tool by its short name. */
   tool(name: string): VaultTool | undefined;
 }
@@ -142,8 +170,10 @@ export interface PendingApproval {
   title: string;
   detail?: string;
   paths: string[];
-  /** Offer "Allow for this conversation": true for tools and exact commands the policy can remember. */
+  /** Offer "Allow for this conversation": true for tools, hosts and exact commands the policy can remember. */
   canRemember: boolean;
+  /** Text for that button when it covers less than the tool ("Allow example.com for this conversation"). */
+  rememberLabel?: string;
 }
 
 export type TranscriptItem =
@@ -214,10 +244,12 @@ export interface AgentSession {
   stop(): void;
   answerApproval(toolUseId: string, answer: ApprovalAnswer): void;
   /**
-   * Puts files back to a checkpoint. With `paths` only those; otherwise every file changed since.
+   * Puts files back to a checkpoint. With `paths` only those; otherwise the files that this conversation's turns changed since.
    * The agent is told in the next message. Returns the restored paths.
    */
   restore(checkpoint: string, paths?: string[]): Promise<string[]>;
+  /** Records that the user changed these files back by hand (a reverted hunk), so the next message tells the agent. */
+  noteRestored(paths: string[]): void;
   /** True when a tool showed the agent this note, or these lines of it. */
   wasRead(path: string, line?: number): boolean;
   snapshot(): SessionSnapshot;
@@ -228,6 +260,7 @@ export interface AgentSession {
 export interface SessionDeps {
   app: App;
   transport: AgentTransport;
+  paths: AgentPaths;
   checkpoints: AgentCheckpoints | null;
   consent: ConsentStore;
   tools: VaultTool[];

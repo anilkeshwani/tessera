@@ -1,6 +1,7 @@
 import type MarkdownIt from 'markdown-it';
 import type { StateBlock, StateInline } from 'markdown-it';
-import { attrsHtml, esc } from '../env';
+import { attrsHtml, esc, type RenderEnv } from '../env';
+import { codeBlockHtml } from './fence';
 
 const DOLLAR = 0x24;
 
@@ -95,13 +96,15 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
 export function mathPlugin(md: MarkdownIt): void {
   md.inline.ruler.before('escape', 'math_inline', mathInline);
   md.block.ruler.before('fence', 'math_block', mathBlock, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
-  md.renderer.rules.math_inline = (tokens, idx) => {
+  md.renderer.rules.math_inline = (tokens, idx, _o, env: RenderEnv) => {
     const t = tokens[idx];
+    if (env?.noProcessors) return `<code>${esc(t.content)}</code>`;
     const cls = t.meta?.display ? 'md-math md-math-display' : 'md-math';
     return `<span class="${cls}" data-tex="${esc(t.content)}">${esc(t.content)}</span>`;
   };
-  md.renderer.rules.math_block = (tokens, idx) => {
+  md.renderer.rules.math_block = (tokens, idx, _o, env: RenderEnv) => {
     const t = tokens[idx];
+    if (env?.noProcessors) return codeBlockHtml(t.content, 'latex', env, attrsHtml(t));
     return `<div class="md-math md-math-block" data-tex="${esc(t.content)}"${attrsHtml(t)}>${esc(t.content)}</div>\n`;
   };
 }

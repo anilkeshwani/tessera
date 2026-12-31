@@ -19,6 +19,14 @@ export function validateCliPath(v: unknown): string | undefined {
   return v;
 }
 
+export function validatePathList(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 200) throw new TypeError('paths must be an array of at most 200 paths');
+  return Array.from(v, (p) => {
+    if (typeof p !== 'string' || p.length > 4096 || p.includes('\0') || !path.isAbsolute(p)) throw new TypeError('each path must be an absolute path of at most 4,096 characters');
+    return p;
+  });
+}
+
 export function validateCheckpointId(v: unknown): string {
   if (typeof v !== 'string' || !CHECKPOINT.test(v)) throw new TypeError('not a checkpoint id');
   return v;
@@ -47,6 +55,7 @@ export function validateStartOptions(raw: unknown): AgentStartOptions {
     exclude: Array.from(o.exclude, (p) => validateRelPath(p, 'exclude entry')),
     allowShell: flag('allowShell'),
     allowWeb: flag('allowWeb'),
+    readOnly: flag('readOnly'),
     sandboxShell: flag('sandboxShell'),
     systemPrompt: o.systemPrompt,
     ...(cliPath ? { cliPath } : {}),

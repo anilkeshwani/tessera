@@ -4,11 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AgentStartOptions } from '@/platform/agentNative';
-import { buildCliArgs, findCli, probeCli, sandboxAvailable, spillSettings } from '../../electron/agent/cli';
+import { buildCliArgs, findCli, probeCli, resolveCli, sandboxAvailable, spillSettings } from '../../electron/agent/cli';
 import { validateCheckpointId, validateRelPath, validateStartOptions } from '../../electron/agent/options';
 
-const opts = (o: Partial<AgentStartOptions> = {}): AgentStartOptions => ({ vaultId: 'v', exclude: [], allowShell: false, allowWeb: false, sandboxShell: false, systemPrompt: '', ...o });
+const opts = (o: Partial<AgentStartOptions> = {}): AgentStartOptions => ({ vaultId: 'v', exclude: [], allowShell: false, allowWeb: false, readOnly: false, sandboxShell: false, systemPrompt: '', ...o });
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+const lockRules = (...bases: string[]) => bases.flatMap((b) => ['age', 'tessera-lock'].flatMap((e) => [`Read(${b}/**/*.${e})`, `Edit(${b}/**/*.${e})`]));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cli-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -20,11 +21,11 @@ describe('buildCliArgs', () => {
       '--permission-prompt-tool', 'stdio',
       '--strict-mcp-config', '--mcp-config', '{"mcpServers":{"tessera":{"type":"sdk","name":"tessera"}}}',
       '--setting-sources', '',
-      '--settings', '{"permissions":{"deny":["Edit(//v/**/*.age)","Edit(//v/**/*.tessera-lock)"]}}',
+      '--settings', JSON.stringify({ permissions: { deny: lockRules('.', '//v') } }),
       '--tools', 'Read,Edit,Write',
       '--disable-slash-commands',
     ]);
-    expect(settings).toEqual({ permissions: { deny: ['Edit(//v/**/*.age)', 'Edit(//v/**/*.tessera-lock)'] } });
+    expect(settings).toEqual({ permissions: { deny: lockRules('.', '//v') } });
   });
 
   it('adds the optional flags', () => {
@@ -34,43 +35,67 @@ describe('buildCliArgs', () => {
     expect(args.slice(args.indexOf('--disable-slash-commands') + 1)).toEqual(['--append-system-prompt', 'Be brief.', '--model', 'sonnet', '--effort', 'high', '--resume', resume]);
   });
 
-  it('denies each excluded path four ways', () => {
+  it('denies each excluded path relative to the vault and by absolute path', () => {
     const { settings } = buildCliArgs(opts({ exclude: ['Private', 'a/b.md'] }), '/home/u/My Vault', { sandbox: true });
+    const four = (p: string) => [`Read(${p})`, `Read(${p}/**)`, `Edit(${p})`, `Edit(${p}/**)`];
     expect(settings.permissions.deny).toEqual([
-      'Read(//home/u/My Vault/Private)', 'Read(//home/u/My Vault/Private/**)', 'Edit(//home/u/My Vault/Private)', 'Edit(//home/u/My Vault/Private/**)',
-      'Read(//home/u/My Vault/a/b.md)', 'Read(//home/u/My Vault/a/b.md/**)', 'Edit(//home/u/My Vault/a/b.md)', 'Edit(//home/u/My Vault/a/b.md/**)',
-      'Edit(//home/u/My Vault/**/*.age)', 'Edit(//home/u/My Vault/**/*.tessera-lock)',
+      ...four('./Private'), ...four('//home/u/My Vault/Private'), ...four('./a/b.md'), ...four('//home/u/My Vault/a/b.md'),
+      ...lockRules('.', '//home/u/My Vault'),
     ]);
     expect(settings.sandbox).toBeUndefined();
   });
 
-  it('sandboxes only when shell, setting and platform agree', () => {
+  it('sandboxes only when shell and setting agree, and pins its defaults', () => {
     for (const allowShell of [true, false]) {
       for (const sandboxShell of [true, false]) {
-        for (const sandbox of [true, false]) {
-          const got = buildCliArgs(opts({ exclude: ['x'], allowShell, sandboxShell }), '/v', { sandbox });
-          if (allowShell && sandboxShell && sandbox) {
-            expect(got.settings.sandbox).toEqual({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { denyRead: ['/v/x'] } });
-          } else expect(got.settings.sandbox).toBeUndefined();
-          expect(JSON.parse(after(got.args, '--settings'))).toEqual(got.settings);
-        }
+        const got = buildCliArgs(opts({ exclude: ['x'], allowShell, sandboxShell }), '/v', { sandbox: true });
+        if (allowShell && sandboxShell) {
+          expect(got.settings.sandbox).toEqual({ enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: ['/v/x'] } });
+        } else expect(got.settings.sandbox).toBeUndefined();
+        expect(JSON.parse(after(got.args, '--settings'))).toEqual(got.settings);
       }
+    }
+  });
+
+  it('fails closed when a sandbox is wanted and there is none', () => {
+    expect(() => buildCliArgs(opts({ allowShell: true, sandboxShell: true }), '/v', { sandbox: false })).toThrow('bubblewrap');
+    expect(() => buildCliArgs(opts({ exclude: ['x'], allowShell: true, sandboxShell: true }), '/x/[work]', { sandbox: true })).toThrow("vault's path");
+    expect(() => buildCliArgs(opts({ exclude: ['x'], allowShell: true, sandboxShell: true }), '/x/work (1)', { sandbox: true })).not.toThrow();
+    expect(() => buildCliArgs(opts({ exclude: ['x'] }), '/x/[work]', { sandbox: true })).not.toThrow();
+    expect(buildCliArgs(opts({ allowShell: true }), '/v', { sandbox: false }).settings.sandbox).toBeUndefined();
+    expect(() => buildCliArgs(opts({ sandboxShell: true }), '/v', { sandbox: false })).not.toThrow();
+    expect(() => buildCliArgs(opts({ allowShell: true, sandboxShell: true, readOnly: true }), '/v', { sandbox: false })).not.toThrow();
+  });
+
+  it('asks before every shell command', () => {
+    expect(buildCliArgs(opts({ allowShell: true }), '/v', { sandbox: true }).settings.permissions.ask).toEqual(['Bash']);
+    expect(buildCliArgs(opts(), '/v', { sandbox: true }).settings.permissions.ask).toBeUndefined();
+  });
+
+  it('offers nothing that can change files in read-only mode', () => {
+    for (const allowWeb of [true, false]) {
+      const { args, settings } = buildCliArgs(opts({ readOnly: true, allowShell: true, sandboxShell: true, allowWeb }), '/v', { sandbox: true });
+      expect(after(args, '--tools')).toBe(allowWeb ? 'Read,WebSearch,WebFetch' : 'Read');
+      expect(settings.permissions.ask).toBeUndefined();
+      expect(settings.sandbox).toBeUndefined();
     }
   });
 
   it('covers the real root, both Unicode forms and protected folders', () => {
     const { settings } = buildCliArgs(opts({ exclude: ['Caf\u00e9'], allowShell: true, sandboxShell: true }), '/link', { sandbox: true, aliases: ['/real'], protect: ['/data/agent-checkpoints'] });
     expect(settings.sandbox!.filesystem.denyRead).toEqual(['/link/Caf\u00e9', '/real/Caf\u00e9', '/link/Cafe\u0301', '/real/Cafe\u0301', '/data/agent-checkpoints']);
-    expect(settings.permissions.deny).toContain('Read(//data/agent-checkpoints/**)');
+    for (const rule of ['Read(./Caf\u00e9/**)', 'Read(./Cafe\u0301/**)', 'Read(//real/Caf\u00e9)', 'Read(//data/agent-checkpoints/**)']) expect(settings.permissions.deny).toContain(rule);
   });
 
   it.each(['a(1).md', 'b)', 'c*', 'd?', 'e[1]', 'f]', 'g{', 'h}', 'i\\j'])('refuses to start when %s cannot be protected', (p) => {
-    expect(() => buildCliArgs(opts({ exclude: [p] }), '/v', { sandbox: true })).toThrow(`/v/${p}`);
+    expect(() => buildCliArgs(opts({ exclude: [p] }), '/v', { sandbox: true })).toThrow(`"${p}"`);
   });
 
-  it('refuses a vault folder that cannot be written in a rule only when something is excluded', () => {
-    expect(() => buildCliArgs(opts({ exclude: ['a'] }), '/v (old)', { sandbox: true })).toThrow('/v (old)/a');
-    expect(() => buildCliArgs(opts(), '/v (old)', { sandbox: true })).not.toThrow();
+  it.each(['(x)', '[x]', '{x}', '*', '?', '\\'])('protects a vault whose folder name holds %s', (c) => {
+    const { settings } = buildCliArgs(opts({ exclude: ['Priv'] }), `/v ${c}`, { sandbox: true });
+    expect(settings.permissions.deny).toEqual([
+      'Read(./Priv)', 'Read(./Priv/**)', 'Edit(./Priv)', 'Edit(./Priv/**)', ...lockRules('.'),
+    ]);
   });
 
   it('moves very long settings into a file', async () => {
@@ -94,7 +119,7 @@ describe('validation', () => {
     ['effort', 'max'], ['resume', 'abc'], ['systemPrompt', 'x'.repeat(32_001)], ['systemPrompt', undefined],
     ['exclude', 'a'], ['exclude', Array(501).fill('a')], ['exclude', ['/a']], ['exclude', ['a/../b']], ['exclude', ['a//b']],
     ['exclude', ['./a']], ['exclude', ['a/']], ['exclude', ['a\0']], ['exclude', ['x'.repeat(1001)]], ['exclude', [1]],
-    ['cliPath', 'claude'], ['allowShell', 'true'], ['allowWeb', undefined], ['sandboxShell', 1], ['vaultId', 2],
+    ['cliPath', 'claude'], ['allowShell', 'true'], ['allowWeb', undefined], ['sandboxShell', 1], ['readOnly', 'false'], ['readOnly', undefined], ['vaultId', 2],
   ])('rejects %s = %j', (key, value) => {
     expect(() => validateStartOptions({ ...opts(), [key]: value })).toThrow(TypeError);
   });
@@ -133,10 +158,32 @@ describe('finding the CLI', () => {
 
   it('probes the version and never throws', async () => {
     const fake = path.resolve(__dirname, '../fixtures/agent/fake_claude.mjs');
-    const deps = { env: async () => ({ ...process.env }), git: async () => ({}), home: '/nowhere', platform: 'darwin' as const };
+    const deps = { env: async () => ({ ...process.env }), git: async () => ({}), home: '/nowhere', platform: 'darwin' as const, vaultRoots: () => [] as string[] };
     expect(await probeCli(deps, fake)).toEqual({ found: true, path: fake, version: '0.0.0 (fake)', git: true, sandbox: true });
     expect(await probeCli(deps, '/nowhere/claude')).toMatchObject({ found: false });
-    expect(await probeCli(deps, 7)).toMatchObject({ found: false, error: 'cliPath must be a string' });
+    expect(await probeCli(deps, 7)).toMatchObject({ found: false, error: 'cliPath must be an absolute path' });
     expect((await probeCli({ ...deps, env: () => Promise.reject(new Error('no')), git: () => Promise.reject(new Error('no')) })).found).toBe(false);
+  });
+
+  it('never runs a program from inside a vault, however it was found', async () => {
+    const vault = path.join(tmp, 'vault');
+    const bin = path.join(vault, 'bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const ran = path.join(tmp, 'ran');
+    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+    const link = path.join(tmp, 'claude-link');
+    fs.symlinkSync(path.join(bin, 'claude'), link);
+    const alias = path.join(tmp, 'vault-alias');
+    fs.symlinkSync(vault, alias);
+    const vaultRoots = () => [path.join(tmp, 'gone'), alias];
+    const found = [{ cliPath: path.join(bin, 'claude') }, { cliPath: link }, { pathEnv: bin }, { home: path.join(vault) }];
+    fs.mkdirSync(path.join(vault, '.local/bin'), { recursive: true });
+    fs.copyFileSync(path.join(bin, 'claude'), path.join(vault, '.local/bin/claude'));
+    for (const o of found) expect(await resolveCli({ home: '/nowhere', vaultRoots, ...o })).toMatchObject({ found: false, error: expect.stringContaining('inside a vault') });
+    const deps = { env: async () => ({ PATH: bin }), git: async () => ({}), home: '/nowhere', platform: 'darwin' as const, vaultRoots };
+    expect(await probeCli(deps)).toMatchObject({ found: false, error: expect.stringContaining('inside a vault') });
+    expect(await probeCli(deps, link)).toMatchObject({ found: false });
+    expect(fs.existsSync(ran)).toBe(false);
+    expect(await resolveCli({ home: '/nowhere', cliPath: link, vaultRoots: () => [] })).toEqual({ found: true, path: link });
   });
 });

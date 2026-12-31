@@ -940,6 +940,7 @@ void app.whenReady().then(async () => {
       if (trusted(e)) fn(e, ...args);
     }),
     vaultRoot: (id) => byKind(id, () => null, (root) => root),
+    vaultRoots: () => registry.list().flatMap((v) => (v.remote ? [] : [v.path])),
     watchers,
   });
   const menuActions = {

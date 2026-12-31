@@ -1,7 +1,7 @@
 import type MarkdownIt from 'markdown-it';
 import type { StateCore, Token } from 'markdown-it';
 import { isExternalUrl, parseWikilinkInner, splitImageAlt } from '@/editor/syntax/patterns';
-import { esc, isLinkResolved, type RenderEnv } from '../env';
+import { esc, insideLink, isLinkResolved, type RenderEnv } from '../env';
 
 function safeDecode(s: string): string {
   try {
@@ -34,7 +34,7 @@ function processLink(t: Token, env: RenderEnv): void {
   t.attrSet('data-href', linktext);
 }
 
-function processImage(t: Token, TokenCtor: StateCore['Token']): void {
+function processImage(t: Token, TokenCtor: StateCore['Token'], env: RenderEnv): void {
   const src = t.attrGet('src') ?? '';
   const { alt, size } = splitImageAlt(t.content);
   if (!isExternalUrl(src) && !src.startsWith('data:')) {
@@ -44,6 +44,7 @@ function processImage(t: Token, TokenCtor: StateCore['Token']): void {
     t.meta = { link: { ...parsed, alias: size ? `${size.width}${size.height ? 'x' + size.height : ''}` : alt || undefined } };
     return;
   }
+  if (env.linkEmbeds) return;
   const yt = YOUTUBE_RE.exec(src);
   if (yt) {
     t.type = 'video_embed';
@@ -65,7 +66,7 @@ function walk(state: StateCore): void {
     if (block.type !== 'inline' || !block.children) continue;
     for (const t of block.children) {
       if (t.type === 'link_open') processLink(t, env);
-      else if (t.type === 'image') processImage(t, state.Token);
+      else if (t.type === 'image') processImage(t, state.Token, env);
     }
   }
 }
@@ -79,6 +80,16 @@ export function linksPlugin(md: MarkdownIt): void {
   // Fuzzy links would turn "Note.md" into a URL (".md" is a TLD).
   md.linkify.set({ fuzzyLink: false });
   md.core.ruler.after('linkify', 'md_links', walk);
+  const image = md.renderer.rules.image!;
+  md.renderer.rules.image = (tokens, idx, options, env: RenderEnv, self) => {
+    if (!env?.linkEmbeds) return image(tokens, idx, options, env, self);
+    const t = tokens[idx];
+    const src = t.attrGet('src') ?? '';
+    const external = isExternalUrl(src);
+    const label = esc(splitImageAlt(t.content).alt || (external ? src : 'image'));
+    if (!external || insideLink(tokens, idx)) return label;
+    return `<a class="external-link" href="${esc(src)}">${label}</a>`;
+  };
   md.renderer.rules.video_embed = (tokens, idx) => {
     const { src, size } = tokens[idx].meta as { src: string; size: { width?: number; height?: number } | null };
     const w = size?.width ? ` width="${size.width}"` : '';

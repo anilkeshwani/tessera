@@ -4,6 +4,7 @@ import { Icon } from '@/ui/Icon';
 import { Button, IconButton } from '@/ui/primitives/controls';
 import { Composer } from './Composer';
 import type { AgentController } from './controller';
+import { relativeDate, showHistory } from './history';
 import { Transcript } from './Transcript';
 import type { PermissionMode } from './types';
 
@@ -45,6 +46,19 @@ export function AgentPane(props: { app: App; controller: AgentController }) {
     );
   };
 
+  const moreMenu = (e: MouseEvent) => {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const id = session()?.id;
+    const entry = props.controller.entries().find((x) => x.id === id);
+    props.app.ui.menu(
+      [
+        { label: 'Open conversation note', icon: 'file-text', disabled: !entry?.notePath, onClick: () => void props.controller.openConversationNote(entry!.id) },
+        { label: 'Delete conversation', icon: 'trash-2', danger: true, disabled: !entry, onClick: () => void props.controller.deleteConversation(entry!.id) },
+      ],
+      { x: box.left, y: box.bottom },
+    );
+  };
+
   const usage = () => {
     const u = session()?.usage();
     if (!u) return '';
@@ -56,13 +70,21 @@ export function AgentPane(props: { app: App; controller: AgentController }) {
       <Show when={props.controller.available} fallback={<div class="ps-note">The agent is not available for this vault. It needs a vault folder on this computer.</div>}>
         <div class="ps-toolbar ag-header">
           <span class="ps-toolbar-title">{session()?.title() || 'New conversation'}</span>
-          <span class="ps-toolbar-fill" />
           <Button variant="ghost" class="ag-mode" aria-haspopup="menu" aria-label={`Permission mode: ${MODE_LABEL[props.controller.consent.consent().mode]}`} onClick={modeMenu}>
             {MODE_LABEL[props.controller.consent.consent().mode]}
             <Icon name="chevron-down" size={12} />
           </Button>
+          <IconButton icon="history" label="History" onClick={() => void showHistory(props.app, props.controller)} />
           <IconButton icon="square-pen" label="New conversation" onClick={() => void props.controller.newConversation()} />
+          <IconButton icon="more-horizontal" label="More" aria-haspopup="menu" onClick={moreMenu} />
         </div>
+        <Show when={props.controller.noteConversation()}>
+          {(entry) => (
+            <div class="ag-continue">
+              <Button onClick={() => void props.controller.openConversation(entry().id)}>Continue this conversation</Button>
+            </div>
+          )}
+        </Show>
 
         <Show
           when={!notFound()}
@@ -88,6 +110,17 @@ export function AgentPane(props: { app: App; controller: AgentController }) {
                     <button type="button" class="ag-example" onClick={() => { props.controller.setDraft(prompt); props.controller.focusComposer(); }}>{prompt}</button>
                   )}
                 </For>
+                <Show when={props.controller.entries().length}>
+                  <p class="ag-setup-title ag-recent-title">Recent conversations</p>
+                  <For each={props.controller.entries().slice(0, 5)}>
+                    {(entry) => (
+                      <button type="button" class="ag-example ag-recent" onClick={() => void props.controller.openConversation(entry.id)}>
+                        <span class="ag-recent-name">{entry.title}</span>
+                        <span class="ag-recent-date">{relativeDate(entry.updatedAt)}</span>
+                      </button>
+                    )}
+                  </For>
+                </Show>
               </div>
             }
           >

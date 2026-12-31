@@ -76,17 +76,16 @@ describe.skipIf(!hasGit)('checkpoints', () => {
     expect(text('sub/note ü.md')).toBe('x\r\ny\r\n');
     expect([...fs.readFileSync(file('pic.bin'))]).toEqual([1, 0, 2]);
     expect(fs.existsSync(file('new/added.md'))).toBe(false);
+    expect(text('.trash/added.md')).toBe('hi\n');
     expect(await store.restore(root, before, paths)).toEqual([]);
   });
 
-  it('does not treat a file crossing the size limit or an ignore rule as added or deleted', async () => {
-    put('grows.md', 'small');
+  it('does not treat a file leaving the size limit or an ignore rule as added', async () => {
     put('shrinks.dat', Buffer.alloc(5 * 1024 * 1024 + 1, 97));
     put('.gitignore', 'secret.txt\nbuild/\n');
     put('secret.txt', 's');
     put('build/out.txt', 'o');
     const before = await snap();
-    put('grows.md', Buffer.alloc(5 * 1024 * 1024 + 1, 98));
     put('shrinks.dat', 'now small');
     put('.gitignore', '');
     const after = await snap();
@@ -94,7 +93,86 @@ describe.skipIf(!hasGit)('checkpoints', () => {
     expect(await store.restore(root, before, ['shrinks.dat', 'secret.txt', 'build/out.txt'])).toEqual([]);
     expect(text('shrinks.dat')).toBe('now small');
     expect(text('secret.txt')).toBe('s');
+  });
+
+  it('shows and restores edits that a new ignore rule would hide', async () => {
+    put('a.md', 'mine\n');
+    put('sub/b.md', 'also mine\n');
+    put('same.md', 'untouched\n');
+    put('gone.md', 'bye\n');
+    put('pic.md', 'text\n');
+    const before = await snap();
+    put('.gitignore', '*.md\n');
+    put('a.md', 'rewritten\n');
+    put('sub/b.md', 'rewritten\ntoo\n');
+    put('pic.md', Buffer.from([1, 0, 2]));
+    fs.rmSync(file('gone.md'));
+    const after = await snap();
+    const changes = await store.changes(root, before, after);
+    expect(changes.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: '.gitignore', status: 'added', binary: false, added: 1, removed: 0 },
+      { path: 'a.md', status: 'modified', binary: false, added: 1, removed: 1 },
+      { path: 'gone.md', status: 'deleted', binary: false, added: 0, removed: 1 },
+      { path: 'pic.md', status: 'modified', binary: true, added: 0, removed: 0 },
+      { path: 'sub/b.md', status: 'modified', binary: false, added: 2, removed: 1 },
+    ]);
+    await store.restore(root, before, changes.map((c) => c.path));
+    expect([text('a.md'), text('sub/b.md'), text('gone.md'), text('pic.md')]).toEqual(['mine\n', 'also mine\n', 'bye\n', 'text\n']);
+    expect(fs.existsSync(file('.gitignore'))).toBe(false);
+  });
+
+  it('shows and restores a tracked file that grew past the size limit', async () => {
+    const original = Buffer.alloc(4 * 1024 * 1024, 97);
+    put('grows.md', original);
+    const before = await snap();
+    put('grows.md', Buffer.alloc(6 * 1024 * 1024, 98));
+    const after = await snap();
     expect(await store.read(root, after, 'grows.md')).toBeNull();
+    expect(await store.changes(root, before, after)).toEqual([{ path: 'grows.md', status: 'modified', binary: true, added: 0, removed: 0 }]);
+    expect(await store.restore(root, before, ['grows.md'])).toEqual(['grows.md']);
+    expect(fs.readFileSync(file('grows.md')).equals(original)).toBe(true);
+  });
+
+  it('shows edits in a folder that became a nested repository', async () => {
+    put('proj/a.md', 'mine\n');
+    const before = await snap();
+    execFileSync('git', ['init', '-q'], { cwd: file('proj') });
+    put('proj/a.md', 'theirs\n');
+    const after = await snap();
+    expect(await store.changes(root, before, after)).toEqual([{ path: 'proj/a.md', status: 'modified', binary: false, added: 1, removed: 1 }]);
+  });
+
+  it('never changes a file that another name shares', async () => {
+    put('a.md', 'a');
+    put('run.sh', 'x');
+    fs.chmodSync(file('run.sh'), 0o755);
+    const id = await snap();
+    const outside = (name: string, data: string) => {
+      const p = path.join(tmp, name);
+      fs.writeFileSync(p, data);
+      fs.chmodSync(p, 0o644);
+      fs.rmSync(file(name));
+      fs.linkSync(p, file(name));
+      return p;
+    };
+    const a = outside('a.md', 'outside');
+    const run = outside('run.sh', 'x');
+    expect((await store.restore(root, id, ['a.md', 'run.sh'])).sort()).toEqual(['a.md', 'run.sh']);
+    expect([fs.readFileSync(a, 'utf8'), fs.statSync(a).mode & 0o777]).toEqual(['outside', 0o644]);
+    expect(fs.statSync(run).mode & 0o777).toBe(0o644);
+    expect(text('a.md')).toBe('a');
+    expect(fs.statSync(file('run.sh')).mode & 0o100).toBe(0o100);
+  });
+
+  it('moves a file the checkpoint lacks to the trash under a free name', async () => {
+    const id = await snap();
+    put('.trash/n.md', 'older');
+    put('n.md', 'one');
+    expect(await store.restore(root, id, ['n.md'])).toEqual(['n.md']);
+    put('sub/n.md', 'two');
+    await store.restore(root, id, ['sub/n.md']);
+    expect([text('.trash/n.md'), text('.trash/n 2.md'), text('.trash/n 3.md')]).toEqual(['older', 'one', 'two']);
+    expect(fs.existsSync(file('n.md'))).toBe(false);
   });
 
   it('refuses paths that leave the vault or enter .git, before changing anything', async () => {

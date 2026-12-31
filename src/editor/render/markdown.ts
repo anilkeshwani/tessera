@@ -16,11 +16,13 @@ import { wikilinksPlugin } from './plugins/wikilinks';
 export interface MarkdownConfig {
   /** Single newlines become `<br>` (the inverse of the "strict line breaks" setting). */
   breaks: boolean;
+  /** Raw HTML is shown as text. */
+  plainHtml?: boolean;
 }
 
 /** A markdown-it instance with every Tessera syntax plugin. Per-render state travels in `env` (see RenderEnv). */
 export function createMarkdownIt(cfg: MarkdownConfig): MarkdownIt {
-  const md = new MarkdownIt({ html: true, linkify: true, breaks: cfg.breaks, typographer: false });
+  const md = new MarkdownIt({ html: !cfg.plainHtml, linkify: true, breaks: cfg.breaks, typographer: false });
   // Order matters for core rules inserted before "inline": callouts, then tasks, then block ids.
   md.use(frontmatterPlugin)
     .use(commentsPlugin)
@@ -42,7 +44,7 @@ const instances = new Map<string, MarkdownIt>();
 
 /** Shared instance per configuration. Parsing is reentrant, so one instance serves every render. */
 export function getMarkdownIt(cfg: MarkdownConfig): MarkdownIt {
-  const key = cfg.breaks ? 'breaks' : 'strict';
+  const key = `${cfg.breaks ? 'breaks' : 'strict'}${cfg.plainHtml ? ':plain' : ''}`;
   let md = instances.get(key);
   if (!md) instances.set(key, (md = createMarkdownIt(cfg)));
   return md;

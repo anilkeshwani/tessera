@@ -42,4 +42,17 @@ describe('background search queries', () => {
     expect(h.paths(1)).toEqual([]);
     expect(h.paths(2)).toHaveLength(20);
   });
+
+  it('a background query interrupted by a foreground one finishes afterwards', async () => {
+    const replies: SearchReply[] = [];
+    const handle = createSearchHost((r) => replies.push(r), new SearchCore(), () => null);
+    const items = Array.from({ length: 6000 }, (_, i) => ({ path: `n${i}.md`, mtime: 1, ctime: 1, size: 10, text: `apple pear ${i % 2 ? 'plum' : 'fig'} word${i}` }));
+    handle({ type: 'set', items });
+    handle({ type: 'query', id: 1, query: '/wor.\\d+/', options: {}, background: true });
+    // Let the background query start and yield before the foreground one arrives.
+    await new Promise((r) => setTimeout(r, 5));
+    handle({ type: 'query', id: 2, query: 'fig', options: {} });
+    await vi.waitFor(() => expect(replies.some((r) => r.id === 1 && r.done) && replies.some((r) => r.id === 2 && r.done)).toBe(true), { timeout: 10_000 });
+    expect(replies.some((r) => r.canceled)).toBe(false);
+  });
 });

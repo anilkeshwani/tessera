@@ -2,6 +2,8 @@ import type { App, Feature } from '@/core/app';
 import { AgentPane } from './AgentPane';
 import { AgentSettings } from './AgentSettings';
 import { createAgentController, type AgentController } from './controller';
+import { showHistory } from './history';
+import { reviewViewDefinition } from './review';
 import './agent.css';
 
 function addSelection(app: App, controller: AgentController, checking: boolean): boolean {
@@ -28,6 +30,9 @@ export const agentFeature: Feature = {
     if (!native) return;
     const controller = createAgentController(app, native);
     const offs = [
+      ...(controller.checkpoints
+        ? [app.workspace.registerView(reviewViewDefinition({ app, checkpoints: controller.checkpoints, onReverted: (paths) => controller.session()?.noteRestored(paths) }))]
+        : []),
       app.workspace.registerPane({ id: 'agent', title: 'Agent', icon: 'sparkles', side: 'right', order: 80, component: () => <AgentPane app={app} controller={controller} /> }),
       app.workspace.registerSettingsTab({ id: 'agent', title: 'Agent', icon: 'sparkles', section: 'features', order: 46, component: () => <AgentSettings app={app} controller={controller} /> }),
       app.commands.register({
@@ -49,6 +54,18 @@ export const agentFeature: Feature = {
           const status = session?.status();
           if (!session || (status !== 'running' && status !== 'starting')) return false;
           if (!checking) session.stop();
+          return true;
+        },
+      }),
+      app.commands.register({ id: 'agent:show-history', name: 'Agent: Show conversation history', icon: 'history', run: () => showHistory(app, controller) }),
+      app.commands.register({
+        id: 'agent:open-conversation-note',
+        name: 'Agent: Open conversation note',
+        icon: 'file-text',
+        check: (checking) => {
+          const id = controller.session()?.id;
+          if (!id || !controller.entries().some((e) => e.id === id && e.notePath)) return false;
+          if (!checking) void controller.openConversationNote(id);
           return true;
         },
       }),

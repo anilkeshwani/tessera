@@ -23,12 +23,20 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
 
   const addExclusion = () => {
     const have = new Set(c().exclude);
-    const all = [...props.app.vault.folders().filter((f) => f.path), ...props.app.vault.files().filter((f) => isMarkdown(f.path))].filter((e) => !have.has(e.path));
+    // Built once: the vault can hold many thousands of paths and the filter runs on every keystroke.
+    const all = [...props.app.vault.folders().filter((f) => f.path), ...props.app.vault.files().filter((f) => isMarkdown(f.path))]
+      .filter((e) => !have.has(e.path))
+      .map((entry) => ({ path: entry.path, isFolder: entry.isFolder, lower: entry.path.toLowerCase() }));
     props.app.ui.suggest<(typeof all)[number]>({
       placeholder: 'Choose a folder or note to exclude',
       items: (q) => {
         const needle = q.toLowerCase();
-        return all.filter((e) => e.path.toLowerCase().includes(needle)).slice(0, 200);
+        const found: typeof all = [];
+        for (const e of all) {
+          if (!e.lower.includes(needle)) continue;
+          if (found.push(e) === 200) break;
+        }
+        return found;
       },
       render: (e) => (
         <span class="ag-suggest">

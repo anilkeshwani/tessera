@@ -168,6 +168,13 @@ describe('agent processes', () => {
     expect(() => m.write(1, 1, 'late')).not.toThrow();
   });
 
+  it('says so when a message is too large to send', async () => {
+    const m = manager({ maxWriteBytes: 10 });
+    await m.start(1, 3, send, spec());
+    m.write(1, 3, 'x'.repeat(11));
+    expect(events).toEqual([{ type: 'stderr', id: 3, text: 'A message to the agent was too large to send (over 8 MiB).' }]);
+  });
+
   it('limits each window to four processes and keeps them apart', async () => {
     const m = manager();
     for (let id = 1; id <= 4; id++) await m.start(1, id, send, spec());

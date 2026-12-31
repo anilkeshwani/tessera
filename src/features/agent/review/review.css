@@ -1,0 +1,142 @@
+/* The diff colors come from git.css, which may not be loaded; the fallbacks repeat its light mix. */
+.ag-review {
+  --ag-add-bg: var(--diff-add-bg, color-mix(in srgb, var(--color-green) 12%, var(--bg-primary)));
+  --ag-del-bg: var(--diff-del-bg, color-mix(in srgb, var(--color-red) 10%, var(--bg-primary)));
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: var(--font-size-ui);
+}
+
+.ag-review-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--bg-primary);
+}
+
+.ag-review-path {
+  min-width: 0;
+  min-height: var(--hit-target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  font-weight: var(--font-weight-strong);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ag-review-path:focus-visible,
+.ag-hunk:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ag-review-added {
+  color: var(--color-green);
+}
+
+.ag-review-removed {
+  color: var(--color-red);
+}
+
+.ag-review-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.ag-review-note,
+.ag-review-error {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-muted);
+}
+
+.ag-review-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-red);
+  overflow-wrap: anywhere;
+}
+
+.ag-hunk {
+  flex: none;
+  border-block: var(--border-width) solid var(--border);
+}
+
+.ag-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+}
+
+.ag-hunk-head .ag-hunk-revert {
+  margin-left: auto;
+}
+
+.is-mobile .ag-hunk-head .btn,
+.is-mobile .ag-review-head .btn {
+  min-height: var(--hit-target);
+}
+
+.ag-gap {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  color: var(--text-faint);
+  font-size: var(--font-size-ui-small);
+  text-align: center;
+}
+
+.ag-line {
+  display: grid;
+  grid-template-columns: 5ch 5ch 2ch minmax(0, 1fr);
+  column-gap: var(--space-1);
+  font-family: var(--font-mono);
+}
+
+.ag-line[data-kind='add'] {
+  background: var(--ag-add-bg);
+}
+
+.ag-line[data-kind='del'] {
+  background: var(--ag-del-bg);
+}
+
+.ag-line-no {
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}
+
+.ag-line-sign {
+  text-align: center;
+  user-select: none;
+}
+
+.ag-line-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ag-line-eof {
+  margin-left: var(--space-2);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-size-ui-small);
+}

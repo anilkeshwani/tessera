@@ -131,7 +131,7 @@ describe('agent vault tools', () => {
     await error('rename_note', { from: 'Alpha' });
     expect((await tool('list_tags').run(app, 'x' as never, ctx)).isError).toBe(true);
     expect((await run('get_active_note')).isError).toBeFalsy();
-    expect(tool('rename_note').targets!({ from: 4 })).toEqual([]);
+    expect(tool('rename_note').targets!({ from: 4 }, app)).toEqual([]);
   });
 
   it('searches with line numbers and records what was shown', async () => {
@@ -253,8 +253,8 @@ describe('agent vault tools', () => {
   });
 
   it('renames a note and rewrites links', async () => {
-    const { text, error, vault, tool } = await setup();
-    expect(tool('rename_note').targets!({ from: 'Beta', to: 'Projects/Beta two' })).toEqual(['Beta.md', 'Projects/Beta two.md']);
+    const { text, error, vault, tool, app } = await setup();
+    expect(tool('rename_note').targets!({ from: 'Beta', to: 'Projects/Beta two' }, app)).toEqual(['Beta.md', 'Projects/Beta two.md']);
     expect(await error('rename_note', { from: 'Beta', to: 'alpha' })).toContain('already exists');
     expect(await error('rename_note', { from: 'Nope', to: 'x' })).toContain('does not exist');
     expect(await error('rename_note', { from: 'Beta', to: 'Beta.png' })).toContain('extension');
@@ -263,17 +263,36 @@ describe('agent vault tools', () => {
     expect(await text('rename_note', { from: 'Delta', to: 'delta' })).toContain('to delta.md');
   });
 
+  it('names the file it renames when a name exists with and without ".md"', async () => {
+    const { text, vault, tool, app } = await setup({ todo: 'plain', 'todo.md': 'note' });
+    expect(tool('rename_note').targets!({ from: 'todo', to: 'done' }, app)).toEqual(['todo', 'done']);
+    expect(tool('rename_note').targets!({ from: 'todo.md', to: 'done' }, app)).toEqual(['todo.md', 'done.md']);
+    expect(await text('rename_note', { from: 'todo', to: 'done' })).toContain('Renamed todo to done.');
+    expect(await vault.read('todo.md')).toBe('note');
+  });
+
+  it('refuses a rename that would rewrite links in an excluded note', async () => {
+    const { text, error, vault } = await setup();
+    const before = await vault.read('Private/Secret.md');
+    expect(await error('rename_note', { from: 'Alpha', to: 'Omega' })).toBe(
+      'Renaming this note would change links in notes that are excluded from the agent. Rename it yourself in the file explorer.',
+    );
+    expect(vault.exists('Alpha.md')).toBe(true);
+    expect(await vault.read('Private/Secret.md')).toBe(before);
+    expect(await text('rename_note', { from: 'Beta', to: 'Omega' })).toContain('Links rewritten in 1 file.');
+  });
+
   it('creates a note without overwriting', async () => {
-    const { text, error, vault, tool } = await setup();
-    expect(tool('create_note').targets!({ path: 'New/Note v1.2' })).toEqual(['New/Note v1.2.md']);
+    const { text, error, vault, tool, app } = await setup();
+    expect(tool('create_note').targets!({ path: 'New/Note v1.2' }, app)).toEqual(['New/Note v1.2.md']);
     expect(await text('create_note', { path: 'projects/sub/New', content: 'hi' })).toBe('Created Projects/sub/New.md.');
     expect(await vault.read('Projects/sub/New.md')).toBe('hi');
     expect(await error('create_note', { path: 'alpha', content: '' })).toContain('already exists');
   });
 
   it('sets and removes properties, leaving the body alone', async () => {
-    const { text, error, vault, tool } = await setup({ 'A.md': '---\nstatus: Draft\nold: 1\n---\nbody\n', 'Bad.md': '---\na: [\n---\n' });
-    expect(tool('update_frontmatter').targets!({ path: 'A' })).toEqual(['A.md']);
+    const { text, error, vault, tool, app } = await setup({ 'A.md': '---\nstatus: Draft\nold: 1\n---\nbody\n', 'Bad.md': '---\na: [\n---\n' });
+    expect(tool('update_frontmatter').targets!({ path: 'A' }, app)).toEqual(['A.md']);
     await text('update_frontmatter', { path: 'A', set: { status: 'Done' }, remove: ['old'] });
     expect(await vault.read('A.md')).toBe('---\nstatus: Done\n---\nbody\n');
     await error('update_frontmatter', { path: 'Bad', set: { b: 1 } });
