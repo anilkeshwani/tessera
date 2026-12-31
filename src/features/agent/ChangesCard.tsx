@@ -25,8 +25,12 @@ export function ChangesCard(props: { app: App; controller: AgentController; sess
       app.ui.notice(`Could not restore: ${(err as Error).message}`, { kind: 'error' });
     }
   };
-  const open = (path: string) => {
-    if (!props.app.vault.exists(path)) return props.app.ui.notice(`${path} no longer exists.`);
+  const open = async (path: string) => {
+    if (!props.app.vault.exists(path)) {
+      // Dot files are not indexed, so the review is the one place that can show them.
+      if (await props.app.vault.fs.stat(path)) return props.controller.review(props.item, path);
+      return props.app.ui.notice(`${path} no longer exists.`);
+    }
     void props.app.workspace.openFile(path).catch((err) => props.app.ui.notice(`Could not open ${path}: ${(err as Error).message}`, { kind: 'error' }));
   };
   return (
@@ -40,7 +44,7 @@ export function ChangesCard(props: { app: App; controller: AgentController; sess
           {(file) => (
             <li class="ag-change" data-status={file.status}>
               <span class="ag-change-status" role="img" aria-label={file.status} title={file.status}>{LETTER[file.status]}</span>
-              <button type="button" class="ag-change-name" title={file.path} onClick={() => open(file.path)}>{file.path}</button>
+              <button type="button" class="ag-change-name" title={file.path} onClick={() => void open(file.path)}>{file.path}</button>
               <span class="ag-change-count">
                 <Show when={!file.binary} fallback="binary">
                   <span class="ag-added">+{file.added}</span> <span class="ag-removed">{`\u2212${file.removed}`}</span>

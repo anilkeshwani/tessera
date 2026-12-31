@@ -5,7 +5,7 @@ import type { DeviceStore } from '@/features/customize/plugins/deviceStore';
 import { LOCK_FILE } from '@/features/encryption/lockNames';
 import { lockRootsKey } from '@/features/encryption/startupGuard';
 import { foldPath } from './policy';
-import { type AgentConsent, type ConsentStore, DEFAULT_CONSENT, type PermissionMode, type VaultLink } from './types';
+import { type AgentConsent, type ConsentStore, DEFAULT_CONSENT, type Exclusion, type PermissionMode, type VaultLink } from './types';
 
 const NAMESPACE = 'tessera:agent:';
 /** Limits of `AgentStartOptions.exclude` in the main process, which refuses to start past them. */
@@ -75,21 +75,15 @@ function isLockData(path: string): boolean {
   return name.endsWith('.age') || name.endsWith(LOCK_FILE);
 }
 
-export interface Exclusion {
-  isExcluded(path: string): boolean;
-  /** Folders and files for `AgentStartOptions.exclude`. Locked notes are missing: the main process denies them by pattern. */
-  paths(): string[];
-  /** Tells where the vault's symbolic links lead, so an excluded file is refused under every name it has. */
-  setLinks(links: readonly VaultLink[]): void;
-}
-
 export function createExclusion(app: App, consent: ConsentStore): Exclusion {
   let links: readonly VaultLink[] = [];
-  /** Folded target by folded link path. */
-  let linkTargets = new Map<string, string | null>();
+  /** By folded link path. */
+  let linkTargets = new Map<string, { path: string; folded: string } | null>();
   let rawRoots: string | null = null;
   let roots: string[] = [];
   let source: string[] | undefined;
+  /** What the user excluded or locked, plus where those entries lead. */
+  let required: string[] = [];
   let folded: string[] = [];
 
   /** Folder locks known on this device. "" is a lock on the whole vault. */
@@ -113,35 +107,49 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion {
   }
 
   /** Cached because tools check every note of a large vault. */
-  function foldedEntries(): string[] {
+  function refreshEntries(): void {
     const locks = lockRoots();
     const { exclude } = consent.consent();
-    if (source !== exclude) {
-      source = exclude;
-      folded = [...exclude, ...locks].map(foldPath);
-    }
-    return folded;
+    if (source === exclude) return;
+    source = exclude;
+    required = [...new Set([...exclude, ...locks].flatMap(withTargets))];
+    folded = required.map(foldPath);
   }
 
-  /** The folded path with its first link replaced by the link's target: null when that is outside, the same path when it has no link. */
-  function follow(path: string): string | null {
+  /** The path with its first link replaced by the link's target: null when that is outside, the same path when it has no link. */
+  function follow(path: string, isFolded: boolean): string | null {
     for (let end = path.indexOf('/'); ; end = path.indexOf('/', end + 1)) {
       const head = end < 0 ? path : path.slice(0, end);
-      const target = linkTargets.get(head);
+      const target = linkTargets.get(isFolded ? head : foldPath(head));
       if (target === null) return null;
-      if (target !== undefined) return target ? target + path.slice(head.length) : path.slice(head.length + 1);
+      if (target) {
+        const to = isFolded ? target.folded : target.path;
+        return to ? to + path.slice(head.length) : path.slice(head.length + 1);
+      }
       if (end < 0) return path;
     }
   }
 
+  /** An entry and every path it leads to. Cased as on disk, because the CLI's rules are matched by exact spelling. */
+  function withTargets(entry: string): string[] {
+    const out = [entry];
+    for (let hop = 0; linkTargets.size && hop < MAX_HOPS; hop++) {
+      const next = follow(out[hop], false);
+      if (next === null || next === out[hop]) break;
+      out.push(next);
+    }
+    return out;
+  }
+
   function isExcluded(path: string): boolean {
     if (isLockData(path)) return true;
-    const entries = foldedEntries();
+    refreshEntries();
+    const entries = folded;
     if (!entries.length && !linkTargets.size) return false;
     let p = foldPath(path);
     for (let hop = 0; hop < MAX_HOPS; hop++) {
       if (isLockData(p) || entries.some((e) => isInside(p, e))) return true;
-      const next = linkTargets.size ? follow(p) : p;
+      const next = linkTargets.size ? follow(p, true) : p;
       if (next === p) return false;
       if (next === null) return true;
       p = next;
@@ -150,25 +158,43 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion {
   }
 
   /** Names under which links make excluded files reachable. */
-  function aliases(excluded: string[]): string[] {
-    return links.flatMap(({ path, target }) => {
-      if (target === null || isExcluded(path)) return [path];
+  function aliases(): string[] {
+    refreshEntries();
+    const names = links.flatMap(({ path, target }) => {
+      if (target === null) return [];
+      if (isExcluded(path)) return [path];
       const depth = target ? target.split('/').length : 0;
-      return excluded.filter((e) => isInside(foldPath(e), foldPath(target))).map((e) => `${path}/${e.split('/').slice(depth).join('/')}`);
+      return required.filter((e) => isInside(foldPath(e), foldPath(target))).map((e) => `${path}/${e.split('/').slice(depth).join('/')}`);
     });
+    // The rule for an excluded folder already covers the links inside it.
+    return [...new Set(names)].filter((p) => !required.some((e) => isInside(p, e))).sort();
+  }
+
+  function split(): { paths: string[]; unprotected: string[] } {
+    const names = aliases();
+    const usable = names.filter((p) => !UNSAFE_IN_RULE.test(p));
+    const room = Math.max(0, MAX_PATHS - required.length);
+    const kept = new Set(usable.slice(0, room));
+    // Links that leave the vault hide no excluded file, and the policy judges them itself, so they take what room is left.
+    const outside = links.flatMap((l) => (l.target === null && !UNSAFE_IN_RULE.test(l.path) && !required.includes(l.path) ? [l.path] : []));
+    return {
+      paths: [...required, ...[...kept, ...outside.sort().slice(0, room - kept.size)].sort()],
+      unprotected: names.filter((p) => !kept.has(p) && !folded.some((e) => isInside(foldPath(p), e))),
+    };
   }
 
   return {
     isExcluded,
     setLinks(next) {
       links = next;
-      linkTargets = new Map(next.map((l) => [foldPath(l.path), l.target === null ? null : foldPath(l.target)]));
+      linkTargets = new Map(next.map((l) => [foldPath(l.path), l.target === null ? null : { path: l.target, folded: foldPath(l.target) }]));
+      source = undefined;
     },
-    paths() {
-      const required = [...new Set([...consent.consent().exclude, ...lockRoots()])];
-      // The policy refuses these on its own, so one that the main process would reject never blocks a start.
-      const extra = [...new Set(aliases(required))].filter((p) => !UNSAFE_IN_RULE.test(p) && !required.includes(p));
-      return [...required, ...extra.sort().slice(0, Math.max(0, MAX_PATHS - required.length))];
+    paths: () => split().paths,
+    unprotected: () => split().unprotected,
+    active() {
+      refreshEntries();
+      return required.length > 0;
     },
   };
 }

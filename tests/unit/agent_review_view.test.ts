@@ -5,6 +5,9 @@ import { render } from 'solid-js/web';
 import type { App } from '@/core/app';
 import { Emitter } from '@/core/events';
 import { setOpenDocs } from '@/editor/doc/openDocs';
+import type { AgentController } from '@/features/agent/controller';
+import { reviewDeps } from '@/features/agent';
+import type { NativeAgent } from '@/platform/agentNative';
 import type { DocRegistry } from '@/editor/doc/registry';
 import { openReview, REVIEW_VIEW, reviewViewDefinition } from '@/features/agent/review';
 import { ReviewView } from '@/features/agent/review/ReviewView';
@@ -24,8 +27,10 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function mount(before: CheckpointFile, after: string | null, confirm = true) {
-  const files = new Map<string, string>(after === null ? [] : [['A.md', after]]);
+async function mount(before: CheckpointFile, after: string | null, confirm = true, path = 'A.md') {
+  const files = new Map<string, string>(after === null ? [] : [[path, after]]);
+  const indexed = (p: string) => files.has(p) && !p.split('/').some((s) => s.startsWith('.'));
+  const fsWrite = vi.fn(async (p: string, text: string) => void files.set(p, text));
   const events = new Emitter<Record<string, unknown[]>>();
   const modify = vi.fn(async (path: string, text: string) => {
     files.set(path, text);
@@ -33,7 +38,12 @@ async function mount(before: CheckpointFile, after: string | null, confirm = tru
   });
   const app = {
     vault: {
-      get: (p: string) => (files.has(p) ? { path: p } : undefined),
+      get: (p: string) => (indexed(p) ? { path: p } : undefined),
+      fs: {
+        stat: async (p: string) => (files.has(p) ? { type: 'file' } : null),
+        readText: async (p: string) => files.get(p)!,
+        writeText: fsWrite,
+      },
       read: async (p: string) => files.get(p)!,
       modify,
       on: events.on.bind(events),
@@ -46,16 +56,19 @@ async function mount(before: CheckpointFile, after: string | null, confirm = tru
     restore: vi.fn(async (_from: string, paths: string[]) => paths),
   } as unknown as AgentCheckpoints;
   const onReverted = vi.fn();
-  const [viewState] = createSignal<ViewState>({ type: REVIEW_VIEW, state: { from: 'abc', path: 'A.md' } });
+  const [viewState] = createSignal<ViewState>({ type: REVIEW_VIEW, state: { from: 'abc', path, conversation: 'conv' } });
+  const [running, setRunning] = createSignal(false);
+  const turnRunning = vi.fn((_id: string) => running());
+  const isPlainFile = vi.fn(async () => true);
   const leaf = { viewState } as unknown as Leaf;
   const host = document.body.appendChild(document.createElement('div'));
-  const deps = { app, checkpoints, onReverted };
+  const deps = { app, checkpoints, onReverted, turnRunning, isPlainFile };
   const start = () => (dispose = render(() => createComponent(ReviewView, { deps, leaf }), host));
-  return { app, checkpoints, onReverted, files, events, modify, host, deps, start };
+  return { app, checkpoints, onReverted, files, events, modify, fsWrite, setRunning, turnRunning, isPlainFile, host, deps, start };
 }
 
-async function open(before: CheckpointFile, after: string | null, confirm = true) {
-  const t = await mount(before, after, confirm);
+async function open(before: CheckpointFile, after: string | null, confirm = true, path = 'A.md') {
+  const t = await mount(before, after, confirm, path);
   t.start();
   await tick();
   return t;
@@ -81,7 +94,7 @@ describe('ReviewView', () => {
     button(host, 'Revert').click();
     await tick();
     expect(files.get('A.md')).toBe(BEFORE);
-    expect(onReverted).toHaveBeenCalledWith(['A.md']);
+    expect(onReverted).toHaveBeenCalledWith('conv', ['A.md']);
     expect(app.ui.confirm).not.toHaveBeenCalled();
     expect(host.textContent).toContain('No changes since this checkpoint.');
   });
@@ -112,7 +125,7 @@ describe('ReviewView', () => {
     button(host, 'Delete file').click();
     await tick();
     expect(checkpoints.restore).toHaveBeenCalledWith('abc', ['A.md']);
-    expect(onReverted).toHaveBeenCalledWith(['A.md']);
+    expect(onReverted).toHaveBeenCalledWith('conv', ['A.md']);
   });
 
   it('shows a deleted file with a restore button', async () => {
@@ -176,7 +189,96 @@ describe('ReviewView', () => {
     expect(text).toBe(BEFORE);
     expect(model.flush).toHaveBeenCalled();
     expect(t.modify).not.toHaveBeenCalled();
-    expect(t.onReverted).toHaveBeenCalledWith(['A.md']);
+    expect(t.onReverted).toHaveBeenCalledWith('conv', ['A.md']);
+  });
+});
+
+describe('files the index does not list', () => {
+  it('shows the current content, hides "Open note" and reverts a hunk on disk', async () => {
+    const t = await open({ text: BEFORE }, AFTER, true, '.obsidian/app.json');
+    expect(rows(t.host, 'add')).toEqual(['TWO']);
+    expect(rows(t.host, 'del')).toEqual(['two']);
+    expect(button(t.host, 'Open note')).toBeUndefined();
+    button(t.host, 'Revert').click();
+    await tick();
+    expect(t.fsWrite).toHaveBeenCalledWith('.obsidian/app.json', BEFORE);
+    expect(t.modify).not.toHaveBeenCalled();
+    expect(t.files.get('.obsidian/app.json')).toBe(BEFORE);
+  });
+});
+
+describe('while the conversation runs a turn', () => {
+  it('disables both revert actions until it ends', async () => {
+    const t = await open({ text: BEFORE }, AFTER);
+    t.setRunning(true);
+    for (const label of ['Revert', 'Revert file']) {
+      expect(button(t.host, label).disabled).toBe(true);
+      expect(button(t.host, label).title).toBe('Wait for the agent to finish');
+    }
+    expect(t.turnRunning).toHaveBeenCalledWith('conv');
+    t.setRunning(false);
+    expect(button(t.host, 'Revert').disabled).toBe(false);
+  });
+
+  it('does not restore when a turn starts during the confirmation', async () => {
+    const t = await open({ text: BEFORE }, AFTER);
+    vi.mocked(t.app.ui.confirm).mockImplementation(async () => {
+      t.setRunning(true);
+      return true;
+    });
+    button(t.host, 'Revert file').click();
+    await tick();
+    expect(t.checkpoints.restore).not.toHaveBeenCalled();
+  });
+});
+
+describe('a file that is a link now', () => {
+  it('shows the diff with no revert buttons', async () => {
+    const t = await mount({ text: BEFORE }, AFTER);
+    t.isPlainFile.mockResolvedValue(false);
+    t.start();
+    await tick();
+    expect(rows(t.host, 'add')).toEqual(['TWO']);
+    expect(t.host.textContent).toContain('This file is a link now. Restore it from the changes list.');
+    expect(button(t.host, 'Revert')).toBeUndefined();
+    expect(button(t.host, 'Revert file')).toBeUndefined();
+  });
+
+  it('writes nothing when it became a link after the diff was drawn', async () => {
+    const t = await open({ text: BEFORE }, AFTER);
+    t.isPlainFile.mockResolvedValue(false);
+    button(t.host, 'Revert').click();
+    await tick();
+    expect(t.modify).not.toHaveBeenCalled();
+    expect(t.onReverted).not.toHaveBeenCalled();
+    expect(button(t.host, 'Revert')).toBeUndefined();
+  });
+});
+
+describe('review wiring', () => {
+  const make = (real: (p: string) => string | null, status = 'running') => {
+    const session = { id: 'conv', status: () => status, noteRestored: vi.fn() };
+    const app = { fs: { vault: { id: 'v' }, absolutePath: () => '/link/' } } as unknown as App;
+    const native = { realPaths: vi.fn(async (_id: string, paths: string[]) => paths.map(real)) } as unknown as NativeAgent;
+    const controller = { session: () => session } as unknown as AgentController;
+    return { session, deps: reviewDeps(app, controller, native) };
+  };
+
+  it('reaches only the conversation that is still open', () => {
+    const { session, deps } = make((p) => p);
+    expect(deps.turnRunning('conv')).toBe(true);
+    expect(deps.turnRunning('other')).toBe(false);
+    deps.onReverted('other', ['A.md']);
+    expect(session.noteRestored).not.toHaveBeenCalled();
+    deps.onReverted('conv', ['A.md']);
+    expect(session.noteRestored).toHaveBeenCalledWith(['A.md']);
+  });
+
+  it('tells a plain file from a link by its real path', async () => {
+    const resolve = (p: string) => p.replace(/^\/link/, '/real').replace(/\/$/, '');
+    expect(await make(resolve).deps.isPlainFile('dir/A.md')).toBe(true);
+    expect(await make((p) => resolve(p).replace('A.md', 'B.md')).deps.isPlainFile('dir/A.md')).toBe(false);
+    expect(await make((p) => (p.endsWith('A.md') ? null : resolve(p))).deps.isPlainFile('dir/A.md')).toBe(false);
   });
 });
 
@@ -185,7 +287,7 @@ describe('review view registration', () => {
     const t = await mount({ text: BEFORE }, AFTER);
     const def = reviewViewDefinition(t.deps);
     expect(def.title!({ type: REVIEW_VIEW, state: { from: 'abc', path: 'dir/A.md' } })).toBe('Review A.md');
-    openReview(t.app, { from: 'abc', path: 'A.md' });
-    expect(t.app.workspace.openView).toHaveBeenCalledWith(REVIEW_VIEW, { state: { from: 'abc', path: 'A.md' } });
+    openReview(t.app, { from: 'abc', path: 'A.md', conversation: 'conv' });
+    expect(t.app.workspace.openView).toHaveBeenCalledWith(REVIEW_VIEW, { state: { from: 'abc', path: 'A.md', conversation: 'conv' } });
   });
 });

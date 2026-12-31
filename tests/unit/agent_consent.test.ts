@@ -115,6 +115,41 @@ describe('agent exclusion', () => {
     expect(x.isExcluded('Public.md')).toBe(false);
   });
 
+  it('follows an excluded entry that is a link or lies behind one', async () => {
+    const { vault, consent, x } = await setup();
+    consent.update({ exclude: ['Private', 'w/Sub'] });
+    x.setLinks([{ path: 'Private', target: 'Vault2/Secret' }, { path: 'w', target: 'Work' }]);
+    for (const p of ['Private/x.md', 'Vault2/Secret/x.md', 'vault2/secret', 'w/Sub/a.md', 'Work/Sub/a.md']) expect(x.isExcluded(p), p).toBe(true);
+    for (const p of ['Vault2/x.md', 'Work/a.md', 'w/a.md']) expect(x.isExcluded(p), p).toBe(false);
+    expect(x.paths()).toEqual(['Private', 'Vault2/Secret', 'w/Sub', 'Work/Sub']);
+    consent.update({ exclude: ['w'] });
+    expect(x.isExcluded('Work/a.md')).toBe(true);
+    expect(x.isExcluded('Vault2/Secret/x.md')).toBe(false);
+    rememberLockRoots(vault, ['Private']);
+    expect(x.isExcluded('Vault2/Secret/x.md')).toBe(true);
+    x.setLinks([]);
+    expect(x.paths()).toEqual(['w', 'Private']);
+  });
+
+  it('names the links to excluded files that it cannot protect', async () => {
+    const { consent, x } = await setup();
+    expect([x.active(), x.unprotected()]).toEqual([false, []]);
+    consent.update({ exclude: ['Private'] });
+    expect(x.active()).toBe(true);
+    x.setLinks([
+      { path: 'Salary (1)', target: 'Private/pay' },
+      { path: 'Out (1)', target: null },
+      { path: 'Private/in (1)', target: 'Private/pay' },
+      { path: 'Fine (1)', target: 'Open.md' },
+      { path: 'ok', target: 'Private' },
+    ]);
+    expect(x.unprotected()).toEqual(['Salary (1)']);
+    expect(x.paths()).toEqual(['Private', 'ok']);
+    x.setLinks([{ path: 'aaa', target: null }, ...Array.from({ length: 500 }, (_, i) => ({ path: `l${String(i).padStart(3, '0')}`, target: 'Private' }))]);
+    expect(x.paths()).toHaveLength(500);
+    expect(x.unprotected()).toEqual(['l499']);
+  });
+
   it('never adds a path the main process would refuse a start for', async () => {
     const { vault, consent, x } = await setup();
     await vault.create('A (1).md.age', '');

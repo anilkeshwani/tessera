@@ -1,8 +1,17 @@
+// @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
 import { createStore, set } from 'idb-keyval';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { App } from '@/core/app';
+import { MemoryFS } from '@/core/fs/memory';
+import { createMetadataCache } from '@/core/metadata';
+import { SettingsStore } from '@/core/settings';
+import { Vault } from '@/core/vault';
+import { createAgentController, type AgentController } from '@/features/agent/controller';
 import { createHistoryStore } from '@/features/agent/history/store';
 import type { SessionSnapshot, TranscriptItem } from '@/features/agent/types';
+import { vaultIdentity } from '@/features/customize/plugins/deviceStore';
+import type { NativeAgent } from '@/platform/agentNative';
 
 let n = 0;
 const fresh = () => {
@@ -73,5 +82,83 @@ describe('agent history store', () => {
     }
     await set('index', 'broken', raw);
     expect(await store.list()).toEqual([]);
+  });
+});
+
+describe('agent controller', () => {
+  const cleanup: (() => void)[] = [];
+  afterEach(() => {
+    for (const fn of cleanup.splice(0)) fn();
+    localStorage.clear();
+  });
+
+  async function setup(root: string, links: Record<string, string | null> = {}) {
+    const fs = new MemoryFS('Notes', { 'Private/x.md': '' });
+    Object.assign(fs, { vault: { id: 'v' }, absolutePath: () => root });
+    const vault = new Vault(fs);
+    await vault.load();
+    const settings = new SettingsStore(fs);
+    const metadata = createMetadataCache(vault, settings);
+    await metadata.start();
+    const app = { fs, vault, settings, metadata, ui: { notice: vi.fn() }, workspace: { activeFile: () => null } } as unknown as App;
+    const lead = (p: string) => {
+      const hit = Object.keys(links).find((l) => p === `${root}/${l}` || p.startsWith(`${root}/${l}/`));
+      return hit === undefined ? p : links[hit] === null ? null : links[hit] + p.slice(root.length + 1 + hit.length);
+    };
+    const native = {
+      probe: async () => ({ found: false, git: false, sandbox: false }),
+      onEvent: () => () => {},
+      stop: () => {},
+      realPaths: vi.fn(async (_: string, paths: string[]) => paths.map(lead)),
+    } as unknown as NativeAgent;
+    const start = () => {
+      const controller = createAgentController(app, native);
+      cleanup.push(() => controller.dispose());
+      return controller;
+    };
+    cleanup.push(() => metadata.dispose());
+    const notes = () => vault.markdownFiles().map((f) => f.path).filter((p) => p !== 'Private/x.md');
+    return { app, start, notes };
+  }
+
+  async function change(controller: AgentController) {
+    controller.session()!.noteRestored(['Plan.md']);
+    const pending: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
+    await Promise.all(pending);
+  }
+
+  it('keeps the conversations of two vaults with one folder name apart', async () => {
+    const [work, personal] = [await setup('/work/Notes'), await setup('/personal/Notes')];
+    await createHistoryStore(vaultIdentity(work.app)).save(snapshot('only-work'));
+    expect((await work.start().history()).map((e) => e.id)).toEqual(['only-work']);
+    expect(await personal.start().history()).toEqual([]);
+  });
+
+  it.each([
+    ['an excluded folder', '/a/Notes/Private', 'leads to an excluded folder'],
+    ['a place outside the vault', '/elsewhere', 'leads outside the vault'],
+    ['nowhere', null, 'could not be checked'],
+  ])('writes no conversation note through a link to %s, and says so once', async (_, target, reason) => {
+    const { app, start, notes } = await setup('/a/Notes', { 'Agent conversations': target });
+    const id = `note-${reason}`;
+    await createHistoryStore(vaultIdentity(app)).save(snapshot(id));
+    const controller = start();
+    controller.consent.update({ exclude: ['Private'] });
+    await controller.openConversation(id);
+    await change(controller);
+    await change(controller);
+    expect(notes()).toEqual([]);
+    const said = controller.session()!.items.filter((i) => i.kind === 'notice');
+    expect(said).toMatchObject([{ level: 'info', text: expect.stringContaining(reason) }]);
+  });
+
+  it('writes the note when the folder is an ordinary one', async () => {
+    const { app, start, notes } = await setup('/b/Notes');
+    await createHistoryStore(vaultIdentity(app)).save(snapshot('plain'));
+    const controller = start();
+    await controller.openConversation('plain');
+    await change(controller);
+    expect(notes()).toEqual([expect.stringMatching(/^Agent conversations\//)]);
   });
 });

@@ -6,12 +6,14 @@ import { MemoryFS } from '@/core/fs/memory';
 import { parseFrontmatter } from '@/core/frontmatter';
 import { createMetadataCache } from '@/core/metadata';
 import type { MetadataCache } from '@/core/metadata/types';
+import { getMarkdownIt } from '@/editor/render/markdown';
 import { SettingsStore } from '@/core/settings';
 import { Vault } from '@/core/vault';
 import { createAgentController } from '@/features/agent/controller';
 import { createHistoryStore } from '@/features/agent/history/store';
 import { findConversationNote, renderTranscriptNote, saveTranscriptNote } from '@/features/agent/history/transcriptNote';
 import type { SessionSnapshot, TranscriptItem } from '@/features/agent/types';
+import { vaultIdentity } from '@/features/customize/plugins/deviceStore';
 import type { NativeAgent } from '@/platform/agentNative';
 
 const open: MetadataCache[] = [];
@@ -88,6 +90,29 @@ describe('transcript note', () => {
     expect(text).not.toMatch(/SECRET|hunter2|BODY|Secret|compacted/);
   });
 
+  it('loads no remote image through a reference or from the user text', async () => {
+    const { app, vault } = await setup();
+    const remote = () => vault.read(PATH).then((text) => {
+      const tokens = getMarkdownIt({ breaks: false }).parse(text.slice(text.indexOf('# Harbor')), {});
+      return tokens.flatMap((t) => t.children ?? []).filter((t) => t.type === 'image' || t.type === 'html_inline');
+    });
+    const items = [
+      user('u1', '![chart][plot] ![direct](https://example.invalid/a) <img src="https://example.invalid/b"> costs $x$\n\n[own]: https://example.invalid/own'),
+      answer('a1', '[plot]: https://example.invalid/path\n\nSum $y$'),
+    ];
+    await save(app, snapshot({ items }));
+    expect(await remote()).toEqual([]);
+    const text = await vault.read(PATH);
+    expect(text).toContain('\\![chart][plot] \\![direct]');
+    expect(text).toContain('costs $x$');
+    expect(text).toContain('Sum \\$y\\$');
+
+    // Below an edited note, the user's own image must not pick up a definition from a later answer.
+    await vault.modify(PATH, `${text}\n![mine][later]\n`);
+    await save(app, snapshot({ items: [...items, answer('a2', '[later]: https://example.invalid/later')] }), PATH);
+    expect(await remote()).toEqual([]);
+  });
+
   it('makes a safe file name and does not overwrite another file', async () => {
     const { app, vault } = await setup();
     const s = snapshot({ title: 'a/b: c*? "d" <e> | #f ^[g]\\  ' + 'h'.repeat(80) });
@@ -145,8 +170,8 @@ describe('agent controller history', () => {
   it('reopens a saved conversation and writes its note after a change', async () => {
     const { app, vault } = await setup();
     Object.assign(app.fs, { vault: { id: 'v' }, absolutePath: () => '/v' });
-    await createHistoryStore(app.vault.cacheName).save(snapshot());
-    const native = { probe: async () => ({ found: false, git: false, sandbox: false }), onEvent: () => () => {}, stop: async () => {} } as unknown as NativeAgent;
+    await createHistoryStore(vaultIdentity(app)).save(snapshot());
+    const native = { probe: async () => ({ found: false, git: false, sandbox: false }), onEvent: () => () => {}, stop: async () => {}, realPaths: async (_: string, paths: string[]) => paths } as unknown as NativeAgent;
     const controller = createAgentController(app, native);
     await controller.openConversation('conv-1');
     controller.session()!.noteRestored(['Plan.md']);

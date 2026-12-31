@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
-import { createConsentStore } from '@/features/agent/consent';
+import { createConsentStore, createExclusion } from '@/features/agent/consent';
 import { createAgentSession } from '@/features/agent/session';
 import type {
   AgentCheckpoints,
@@ -73,7 +73,7 @@ class FakeTransport implements AgentTransport {
 class FakeCheckpoints implements AgentCheckpoints {
   current = 0;
   files: AgentFileChange[] = [];
-  snapshot = vi.fn(async (): Promise<string | null> => `c${this.current}`);
+  snapshot = vi.fn(async (_exclude: string[]): Promise<string | null> => `c${this.current}`);
   changes = vi.fn(async () => this.files);
   read = vi.fn(async () => null);
   restore = vi.fn(async (_c: string, paths: string[]) => paths);
@@ -140,8 +140,10 @@ async function setup(patch: Partial<SessionDeps> = {}, consentPatch: Partial<Age
   const checkpoints = new FakeCheckpoints();
   const paths = new FakePaths();
   const onChange = vi.fn();
+  const app = { vault } as unknown as App;
   const session = createAgentSession({
-    app: { vault } as unknown as App,
+    app,
+    exclusion: createExclusion(app, consent),
     transport: t,
     paths,
     checkpoints,
@@ -597,6 +599,81 @@ describe('agent session: stop, exit and restart', () => {
     expect(t.starts[1].resume).toBe('cli-1');
   });
 
+  describe('with a conversation Claude Code no longer has', () => {
+    const LOST = "The agent's memory of this conversation is no longer available. It continues without it.";
+    const lost = async () => {
+      const first = await setup();
+      await first.session.send('one');
+      first.init();
+      const s = await setup({ restore: first.session.snapshot() });
+      return { ...s, resumes: () => s.t.starts.map((o) => o.resume), notices: () => s.session.items.flatMap((i) => (i.kind === 'notice' ? [i.text] : [])) };
+    };
+
+    it('starts a fresh process for the same message after an error result', async () => {
+      const s = await lost();
+      s.session.noteRestored(['Plan.md']);
+      await s.session.send('two');
+      s.result({ subtype: 'error_during_execution', is_error: true, result: undefined, errors: ['No conversation found with session ID: cli-1'] });
+      await vi.waitFor(() => expect(s.t.userTexts).toHaveLength(2));
+      expect(s.t.userTexts[1]).toBe(s.t.userTexts[0]);
+      expect(s.t.userTexts[1]).toMatch(/restored these files[\s\S]*Plan\.md[\s\S]*two$/);
+      expect(s.resumes()).toEqual(['cli-1', undefined]);
+      expect(s.notices()).toEqual([LOST]);
+      expect(s.session.status()).toBe('running');
+      s.t.emit({ type: 'system', subtype: 'init', session_id: 'cli-2', model: 'm1' });
+      s.result();
+      expect(s.session.snapshot().cliSessionId).toBe('cli-2');
+    });
+
+    it('does so after an exit, even during the start, and only once', async () => {
+      const s = await lost();
+      s.t.startWith = async () => {
+        if (s.t.starts.length === 1) s.t.exit(1, 'No conversation found');
+      };
+      await s.session.send('two');
+      await vi.waitFor(() => expect(s.t.userTexts).toEqual(['two']));
+      expect(s.resumes()).toEqual(['cli-1', undefined]);
+      s.t.exit(1, 'boom');
+      expect(s.session.status()).toBe('idle');
+      expect(s.notices()).toEqual([LOST, expect.stringContaining('ended unexpectedly')]);
+      expect(s.t.starts).toHaveLength(2);
+    });
+
+    it('keeps the conversation when a started process fails for another reason', async () => {
+      const s = await lost();
+      await s.session.send('two');
+      s.init();
+      s.result({ is_error: true, result: 'Limit reached' });
+      expect(s.notices()).toEqual(['Limit reached']);
+      expect(s.session.snapshot().cliSessionId).toBe('cli-1');
+    });
+
+    it('can be stopped while it starts over', async () => {
+      const s = await lost();
+      await s.session.send('two');
+      s.t.exit(1);
+      s.session.stop();
+      expect(s.session.status()).toBe('idle');
+      await s.session.send('three');
+      expect(s.t.userTexts).toEqual(['two', 'three']);
+      expect(s.resumes()).toEqual(['cli-1', undefined]);
+    });
+  });
+
+  it('offers no write tools to a read-only process', async () => {
+    const { session, consent, mcp, answered, result } = await setup({}, { mode: 'read-only' });
+    const names = async (id: string) => {
+      mcp(id, { jsonrpc: '2.0', id: 7, method: 'tools/list' });
+      return (await answered(id)).mcp_response.result.tools.map((x: Json) => x.name);
+    };
+    await session.send('one');
+    consent.update({ mode: 'ask' });
+    expect(await names('r1')).toEqual(['read_note']);
+    result();
+    await session.send('two');
+    expect(await names('r2')).toEqual(['read_note', 'create_note']);
+  });
+
   it('refuses a vault that is locked as a whole', async () => {
     vi.stubGlobal('localStorage', { getItem: () => '[""]' });
     const { session, t } = await setup();
@@ -651,6 +728,22 @@ describe('agent session: restore, reads and snapshots', () => {
     expect(await session.restore('c0')).toEqual(['a.md', 'b.md']);
     expect(await session.restore('c1')).toEqual(['b.md']);
     expect(await session.restore('unknown')).toEqual([]);
+  });
+
+  it('says so when a checkpoint is gone, without failing', async () => {
+    const { session, checkpoints, result, settled, kinds, item } = await setup();
+    const gone = new Error('This checkpoint is no longer available.');
+    await session.send('one');
+    checkpoints.edit('a.md');
+    checkpoints.changes.mockRejectedValue(gone);
+    result();
+    await settled(1);
+    expect(kinds()).toEqual(['user', 'notice']);
+    expect(item('notice').text).toContain(gone.message);
+    checkpoints.restore.mockRejectedValue(gone);
+    expect(await session.restore('c0', ['a.md'])).toEqual([]);
+    expect(item('notice')).toMatchObject({ level: 'error', text: `The files could not be restored: ${gone.message}` });
+    expect(session.snapshot().restoredPending).toEqual([]);
   });
 
   it('knows which notes and lines the agent read', async () => {
@@ -724,24 +817,45 @@ describe('agent session: symbolic links', () => {
   });
 
   it('keeps excluded notes from the tools and the CLI under a linked name', async () => {
-    const { session, t, paths, mcp, answered, result, settled, kinds } = await setup({}, { exclude: ['Private'] });
+    const { session, t, paths, checkpoints, mcp, answered, result, settled, kinds } = await setup({}, { exclude: ['Private'] });
     paths.symlinks.mockResolvedValue([{ path: 'AGENTS.md', target: 'Private/s.md' }]);
     await session.send('go');
     expect(t.starts[0].exclude).toEqual(['Private', 'AGENTS.md']);
+    expect(checkpoints.snapshot).toHaveBeenLastCalledWith(['Private', 'AGENTS.md']);
     expect(t.starts[0].systemPrompt).not.toContain('Use short titles.');
     const read = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_note', arguments: { path: 'AGENTS.md' } } };
     mcp('r1', read);
     expect(await answered('r1')).toMatchObject({ mcp_response: { result: { content: [{ text: 'excluded' }] } } });
-    // The last known links stay in force when they cannot be listed.
-    paths.symlinks.mockRejectedValue(new Error('no'));
-    for (const n of [1, 2]) {
-      result();
-      await settled(n);
-      await session.send('again');
-    }
-    mcp('r2', read);
-    expect(await answered('r2')).toMatchObject({ mcp_response: { result: { content: [{ text: 'excluded' }] } } });
-    expect(kinds()).toEqual(['user', 'user', 'notice', 'user']);
+    result();
+    await settled(1);
+    expect(kinds()).toEqual(['user']);
+  });
+
+  it('does not start when the links cannot be listed and something is excluded', async () => {
+    const { session, t, paths, consent, checkpoints, result, item, kinds } = await setup({}, { exclude: ['Private'] });
+    paths.symlinks.mockRejectedValue(new Error('too many'));
+    const text = 'The symbolic links in this vault could not be checked, so excluded folders cannot be protected. The agent did not start.';
+    await expect(session.send('go')).rejects.toThrow(text);
+    expect([session.status(), t.log, checkpoints.snapshot.mock.calls]).toEqual(['idle', [], []]);
+    expect(kinds()).toEqual(['user', 'notice']);
+    expect(item('notice')).toMatchObject({ level: 'error', text });
+
+    consent.update({ exclude: [] });
+    await session.send('go');
+    result();
+    await session.send('again');
+    expect(t.starts).toHaveLength(1);
+    expect(kinds()).toEqual(['user', 'notice', 'user', 'notice', 'user']);
+  });
+
+  it('does not start when a link to an excluded folder cannot be protected', async () => {
+    const { session, t, paths, item } = await setup({}, { exclude: ['Private'] });
+    paths.symlinks.mockResolvedValue([{ path: 'Alias (1)', target: 'Private' }]);
+    await expect(session.send('go')).rejects.toThrow(/cannot protect/);
+    expect(t.starts).toEqual([]);
+    expect(item('notice')).toMatchObject({ level: 'error', text: 'The agent cannot protect "Alias (1)", a link to an excluded folder. Rename or remove the link.' });
+    paths.symlinks.mockResolvedValue([{ path: 'Alias (1)', target: null }]);
+    await session.send('go');
     expect(t.starts).toHaveLength(1);
   });
 
@@ -794,6 +908,46 @@ describe('agent session: approvals', () => {
     s.session.answerApproval('t2', 'allow');
     expect(await s.answered('r2')).toMatchObject({ mcp_response: { result: { isError: false } } });
     expect(writes).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a call that differs from the approved one, once', async () => {
+    const s = await setup();
+    await s.session.send('go');
+    const approve = async (request: string, id: string) => {
+      s.ask(request, id, NAME, { content: '', path: 'A.md' });
+      await waiting(s);
+      s.session.answerApproval(id, 'allow');
+      await s.answered(request);
+    };
+    await approve('r1', 't1');
+    s.create('r2', 'B.md', 't1');
+    expect(await s.answered('r2')).toMatchObject({ mcp_response: { result: { isError: true, content: [{ text: expect.stringContaining('differs') }] } } });
+    s.create('r3', 'A.md', 't1');
+    await waiting(s);
+    s.session.answerApproval('t1', 'deny');
+    expect(writes).not.toHaveBeenCalled();
+    // The order of the keys does not matter.
+    await approve('r4', 't4');
+    s.create('r5', 'A.md', 't4');
+    expect(await s.answered('r5')).toMatchObject({ mcp_response: { result: { isError: false } } });
+  });
+
+  it('drops a check that finishes after its turn', async () => {
+    const s = await setup({}, { mode: 'accept-edits' });
+    await s.session.send('go');
+    const found: (() => void)[] = [];
+    s.paths.realPaths.mockImplementation((paths) => new Promise((r) => found.push(() => r(paths))));
+    s.create('r1', 'n.md', 't1');
+    s.ask('r2', 't2', NAME, { path: 'n.md', content: '' });
+    s.session.stop();
+    s.result({ is_error: true });
+    expect(s.session.status()).toBe('idle');
+    await s.session.send('next');
+    for (const f of found) f();
+    expect(await s.answered('r1')).toMatchObject({ mcp_response: { result: { isError: true, content: [{ text: expect.stringContaining('turn ended') }] } } });
+    expect(await s.answered('r2')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('turn ended') });
+    expect(writes).not.toHaveBeenCalled();
+    expect(s.kinds()).toEqual(['user', 'user']);
   });
 
   it('refuses a waiting vault write when the user stops or the turn ends', async () => {

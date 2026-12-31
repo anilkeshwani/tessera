@@ -13,6 +13,11 @@ export function validateRelPath(v: unknown, what = 'path'): string {
   return v;
 }
 
+export function validateExclude(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 500) throw new TypeError('exclude must be an array of at most 500 paths');
+  return Array.from(v, (p) => validateRelPath(p, 'exclude entry'));
+}
+
 export function validateCliPath(v: unknown): string | undefined {
   if (v === undefined || v === '') return undefined;
   if (typeof v !== 'string' || v.includes('\0') || !path.isAbsolute(v)) throw new TypeError('cliPath must be an absolute path');
@@ -45,14 +50,14 @@ export function validateStartOptions(raw: unknown): AgentStartOptions {
   if (o.effort !== undefined && o.effort !== 'low' && o.effort !== 'medium' && o.effort !== 'high') throw new TypeError('effort must be low, medium or high');
   if (o.resume !== undefined && (typeof o.resume !== 'string' || !UUID.test(o.resume))) throw new TypeError('resume must be a session id');
   if (typeof o.systemPrompt !== 'string' || o.systemPrompt.length > 32_000 || o.systemPrompt.includes('\0')) throw new TypeError('systemPrompt must be a string of at most 32,000 characters');
-  if (!Array.isArray(o.exclude) || o.exclude.length > 500) throw new TypeError('exclude must be an array of at most 500 paths');
+  const exclude = validateExclude(o.exclude);
   const cliPath = validateCliPath(o.cliPath);
   return {
     vaultId: o.vaultId,
     ...(o.model ? { model: o.model as string } : {}),
     ...(o.effort ? { effort: o.effort } : {}),
     ...(o.resume ? { resume: o.resume as string } : {}),
-    exclude: Array.from(o.exclude, (p) => validateRelPath(p, 'exclude entry')),
+    exclude,
     allowShell: flag('allowShell'),
     allowWeb: flag('allowWeb'),
     readOnly: flag('readOnly'),

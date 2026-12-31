@@ -47,7 +47,8 @@ export interface VaultLink {
 
 /** File checkpoints, wrapping `window.tesseraNative.agent.checkpoint` for one vault. */
 export interface AgentCheckpoints {
-  snapshot(): Promise<string | null>;
+  /** `exclude` lists paths left out. A changed list makes earlier ids stop resolving. */
+  snapshot(exclude: string[]): Promise<string | null>;
   changes(from: string, to: string): Promise<AgentFileChange[]>;
   read(checkpoint: string, path: string): Promise<{ text: string } | { binary: true } | null>;
   restore(checkpoint: string, paths: string[]): Promise<string[]>;
@@ -80,6 +81,19 @@ export interface ConsentStore {
   /** Reactive. */
   readonly consent: Accessor<AgentConsent>;
   update(patch: Partial<AgentConsent>): void;
+}
+
+/** What the user excluded or locked, under every name a symbolic link gives it. One per vault, shared by its sessions. */
+export interface Exclusion {
+  isExcluded(path: string): boolean;
+  /** Folders and files for `AgentStartOptions.exclude`. Locked notes are missing: the main process denies them by pattern. */
+  paths(): string[];
+  /** Links to excluded files that `paths` cannot hold, because of their name or their number. */
+  unprotected(): string[];
+  /** True when the user excluded or locked anything. */
+  active(): boolean;
+  /** Tells where the vault's symbolic links lead. */
+  setLinks(links: readonly VaultLink[]): void;
 }
 
 // --- vault tools, served to the CLI as an MCP server ---
@@ -245,11 +259,13 @@ export interface AgentSession {
   answerApproval(toolUseId: string, answer: ApprovalAnswer): void;
   /**
    * Puts files back to a checkpoint. With `paths` only those; otherwise the files that this conversation's turns changed since.
-   * The agent is told in the next message. Returns the restored paths.
+   * The agent is told in the next message. Returns the restored paths, none when the checkpoint fails, which adds a notice.
    */
   restore(checkpoint: string, paths?: string[]): Promise<string[]>;
   /** Records that the user changed these files back by hand (a reverted hunk), so the next message tells the agent. */
   noteRestored(paths: string[]): void;
+  /** Adds an information line to the transcript. */
+  addNotice(text: string): void;
   /** True when a tool showed the agent this note, or these lines of it. */
   wasRead(path: string, line?: number): boolean;
   snapshot(): SessionSnapshot;
@@ -263,6 +279,7 @@ export interface SessionDeps {
   paths: AgentPaths;
   checkpoints: AgentCheckpoints | null;
   consent: ConsentStore;
+  exclusion: Exclusion;
   tools: VaultTool[];
   /** Absolute vault folder. */
   vaultRoot: string;

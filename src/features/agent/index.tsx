@@ -3,7 +3,8 @@ import { AgentPane } from './AgentPane';
 import { AgentSettings } from './AgentSettings';
 import { createAgentController, type AgentController } from './controller';
 import { showHistory } from './history';
-import { reviewViewDefinition } from './review';
+import { reviewViewDefinition, type ReviewDeps } from './review';
+import type { NativeAgent } from '@/platform/agentNative';
 import './agent.css';
 
 function addSelection(app: App, controller: AgentController, checking: boolean): boolean {
@@ -19,6 +20,27 @@ function addSelection(app: App, controller: AgentController, checking: boolean):
   return true;
 }
 
+export function reviewDeps(app: App, controller: AgentController, native: NativeAgent): Omit<ReviewDeps, 'checkpoints'> {
+  const shown = (id: string) => {
+    const session = controller.session();
+    return session?.id === id ? session : null;
+  };
+  const slashed = (p: string) => p.replace(/\\/g, '/').normalize('NFC');
+  return {
+    app,
+    turnRunning: (id) => (shown(id)?.status() ?? 'idle') !== 'idle',
+    onReverted: (id, paths) => shown(id)?.noteRestored(paths),
+    async isPlainFile(path) {
+      const vaultId = (app.fs as unknown as { vault?: { id?: string } }).vault?.id;
+      const root = app.fs.absolutePath?.('')?.replace(/[\\/]+$/, '');
+      if (!vaultId || !root) return false;
+      // The root may itself be reached through a link, so both sides are resolved.
+      const [realRoot, real] = await native.realPaths(vaultId, [root, `${root}/${path}`]);
+      return !!realRoot && !!real && slashed(real) === slashed(`${realRoot}/${path}`);
+    },
+  };
+}
+
 /** Chat with the user's Claude Code CLI. Desktop only: `src/features/index.ts` adds it when building for Electron. */
 export const agentFeature: Feature = {
   id: 'agent',
@@ -31,7 +53,7 @@ export const agentFeature: Feature = {
     const controller = createAgentController(app, native);
     const offs = [
       ...(controller.checkpoints
-        ? [app.workspace.registerView(reviewViewDefinition({ app, checkpoints: controller.checkpoints, onReverted: (paths) => controller.session()?.noteRestored(paths) }))]
+        ? [app.workspace.registerView(reviewViewDefinition({ ...reviewDeps(app, controller, native), checkpoints: controller.checkpoints }))]
         : []),
       app.workspace.registerPane({ id: 'agent', title: 'Agent', icon: 'sparkles', side: 'right', order: 80, component: () => <AgentPane app={app} controller={controller} /> }),
       app.workspace.registerSettingsTab({ id: 'agent', title: 'Agent', icon: 'sparkles', section: 'features', order: 46, component: () => <AgentSettings app={app} controller={controller} /> }),

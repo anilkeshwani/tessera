@@ -1,10 +1,12 @@
 import { createMemo, createRoot, createSignal, createEffect, on, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
+import { joinPath } from '@/core/path';
 import type { NativeAgent } from '@/platform/agentNative';
 import { localDeviceStore, vaultIdentity } from '../customize/plugins/deviceStore';
 import { createConsentStore, createExclusion } from './consent';
 import { createHistoryStore, type HistoryEntry } from './history/store';
 import { CONVERSATION_KEY, findConversationNote, saveTranscriptNote } from './history/transcriptNote';
+import { toVaultPath } from './policy';
 import { createAgentSession } from './session';
 import { openReview } from './review';
 import { createCheckpoints, createElectronTransport, createPaths } from './transport';
@@ -91,7 +93,8 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
     const [revision, setRevision] = createSignal(0);
     const [draft, setDraft] = createSignal('');
 
-    const store = createHistoryStore(app.vault.cacheName);
+    // The folder name alone would mix the conversations of two vaults with the same name.
+    const store = createHistoryStore(vaultIdentity(app));
     const exclusion = createExclusion(app, consent);
     const [entries, setEntries] = createSignal<HistoryEntry[]>([]);
     const history = async () => {
@@ -109,6 +112,8 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
     const saves = new Map<string, Promise<void>>();
     const notePaths = new Map<string, string>();
     const reported = new Set<string>();
+    /** Conversations whose note was held back, which is said once. */
+    const heldBack = new Set<string>();
 
     function saveFailed(id: string, err: unknown): void {
       console.warn('Saving the agent conversation failed', err);
@@ -123,6 +128,26 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       return run;
     }
 
+    /** Why a conversation note may not be written at a path, or null. A link can lead a folder of the vault anywhere. */
+    async function noteBlocked(path: string): Promise<string | null> {
+      if (exclusion.isExcluded(path)) return `"${path}" is excluded from the agent`;
+      if (!vaultId || !vaultRoot) return null;
+      const [root, real] = await native.realPaths(vaultId, [vaultRoot, `${vaultRoot.replace(/[\\/]+$/, '')}/${path}`]).catch(() => []);
+      if (!root || !real) return `it could not be checked where "${path}" leads`;
+      const led = toVaultPath(real, root);
+      if (led === null) return `"${path}" leads outside the vault`;
+      return exclusion.isExcluded(led) ? `"${path}" leads to an excluded folder` : null;
+    }
+
+    function holdBack(id: string, reason: string): void {
+      if (heldBack.has(id)) return;
+      heldBack.add(id);
+      const text = `This conversation was not saved as a note, because ${reason}.`;
+      const shown = session();
+      if (shown?.id === id) shown.addNotice(text);
+      else app.ui.notice(text);
+    }
+
     function persist(snapshot: SessionSnapshot, withNote: boolean): void {
       if (!snapshot.items.length) return;
       const { id } = snapshot;
@@ -131,8 +156,11 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         // The note is still written when device storage fails.
         await store.save(snapshot).catch((err) => saveFailed(id, err));
         if (withNote && saveTranscripts) {
-          const known = notePaths.get(id) ?? (await history()).find((e) => e.id === id)?.notePath;
-          const path = await saveTranscriptNote(app, snapshot, transcriptFolder, known, exclusion.isExcluded);
+          const hint = notePaths.get(id) ?? (await history()).find((e) => e.id === id)?.notePath;
+          const known = (await findConversationNote(app, id, hint)) ?? undefined;
+          const blocked = await noteBlocked(known ?? joinPath(transcriptFolder));
+          const path = blocked ? null : await saveTranscriptNote(app, snapshot, transcriptFolder, known, exclusion.isExcluded);
+          if (blocked) holdBack(id, blocked);
           if (path) {
             notePaths.set(id, path);
             await store.save(snapshot, path);
@@ -191,6 +219,7 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         paths: createPaths(native, vaultId),
         checkpoints: createCheckpoints(native, vaultId),
         consent,
+        exclusion,
         tools: createVaultTools(),
         vaultRoot,
         vaultId,
@@ -292,7 +321,7 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       },
       noteConversation,
       review(item, path) {
-        openReview(app, { from: item.from, path });
+        openReview(app, { from: item.from, path, conversation: session()?.id ?? '' });
       },
       checkpoints: vaultId ? createCheckpoints(native, vaultId) : null,
       revision,

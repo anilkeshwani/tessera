@@ -35,7 +35,11 @@ export async function symlinks(root: string, limits = { links: MAX_LINKS, entrie
   const dirs = [''];
   for (let next = 0; next < dirs.length; next++) {
     const rel = dirs[next];
-    const entries = await fs.promises.readdir(path.join(realRoot, rel), { withFileTypes: true }).catch(() => []);
+    const entries = await fs.promises.readdir(path.join(realRoot, rel), { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+      // Any other failure could hide links, so it fails the whole scan.
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return [];
+      throw err;
+    });
     for (const e of entries) {
       if (e.name === '.git' || e.name === '.trash') continue;
       // A partial list would leave some links unchecked, so a vault past the limits gets no list at all.

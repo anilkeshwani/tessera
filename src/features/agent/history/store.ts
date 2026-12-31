@@ -77,9 +77,10 @@ function trim(item: TranscriptItem): TranscriptItem {
   return rest.result === undefined ? rest : { ...rest, result: rest.result.slice(0, RESULT_LIMIT) };
 }
 
-export function createHistoryStore(cacheName: string): HistoryStore {
+/** `vault` tells vaults on this device apart: `vaultIdentity(app)`. */
+export function createHistoryStore(vault: string): HistoryStore {
   let db: UseStore | undefined;
-  const store = () => (db ??= createStore(`tessera-agent-history:${cacheName}`, 'conversations'));
+  const store = () => (db ??= createStore(`tessera-agent-history:${vault}`, 'conversations'));
   const readIndex = async () => parseIndex(await get(INDEX, store()));
 
   /** One write at a time, so an older snapshot cannot land after a newer one. */

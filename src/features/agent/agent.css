@@ -402,6 +402,11 @@
   overflow-wrap: anywhere;
 }
 
+.ag-settings-warning {
+  color: var(--text-warning);
+  overflow-wrap: anywhere;
+}
+
 .ag-modes {
   display: flex;
   flex-direction: column;

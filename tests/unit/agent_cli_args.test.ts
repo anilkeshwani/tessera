@@ -10,6 +10,8 @@ import { validateCheckpointId, validateRelPath, validateStartOptions } from '../
 const opts = (o: Partial<AgentStartOptions> = {}): AgentStartOptions => ({ vaultId: 'v', exclude: [], allowShell: false, allowWeb: false, readOnly: false, sandboxShell: false, systemPrompt: '', ...o });
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 const lockRules = (...bases: string[]) => bases.flatMap((b) => ['age', 'tessera-lock'].flatMap((e) => [`Read(${b}/**/*.${e})`, `Edit(${b}/**/*.${e})`]));
+const four = (p: string) => [`Read(${p})`, `Read(${p}/**)`, `Edit(${p})`, `Edit(${p}/**)`];
+const trashRules = (...roots: string[]) => ['./.trash', ...roots.map((r) => `/${r}/.trash`)].flatMap(four);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cli-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -21,11 +23,11 @@ describe('buildCliArgs', () => {
       '--permission-prompt-tool', 'stdio',
       '--strict-mcp-config', '--mcp-config', '{"mcpServers":{"tessera":{"type":"sdk","name":"tessera"}}}',
       '--setting-sources', '',
-      '--settings', JSON.stringify({ permissions: { deny: lockRules('.', '//v') } }),
+      '--settings', JSON.stringify({ permissions: { deny: [...trashRules('/v'), ...lockRules('.', '//v')] } }),
       '--tools', 'Read,Edit,Write',
       '--disable-slash-commands',
     ]);
-    expect(settings).toEqual({ permissions: { deny: lockRules('.', '//v') } });
+    expect(settings).toEqual({ permissions: { deny: [...trashRules('/v'), ...lockRules('.', '//v')] } });
   });
 
   it('adds the optional flags', () => {
@@ -37,9 +39,9 @@ describe('buildCliArgs', () => {
 
   it('denies each excluded path relative to the vault and by absolute path', () => {
     const { settings } = buildCliArgs(opts({ exclude: ['Private', 'a/b.md'] }), '/home/u/My Vault', { sandbox: true });
-    const four = (p: string) => [`Read(${p})`, `Read(${p}/**)`, `Edit(${p})`, `Edit(${p}/**)`];
     expect(settings.permissions.deny).toEqual([
       ...four('./Private'), ...four('//home/u/My Vault/Private'), ...four('./a/b.md'), ...four('//home/u/My Vault/a/b.md'),
+      ...trashRules('/home/u/My Vault'),
       ...lockRules('.', '//home/u/My Vault'),
     ]);
     expect(settings.sandbox).toBeUndefined();
@@ -50,7 +52,7 @@ describe('buildCliArgs', () => {
       for (const sandboxShell of [true, false]) {
         const got = buildCliArgs(opts({ exclude: ['x'], allowShell, sandboxShell }), '/v', { sandbox: true });
         if (allowShell && sandboxShell) {
-          expect(got.settings.sandbox).toEqual({ enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: ['/v/x'] } });
+          expect(got.settings.sandbox).toEqual({ enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead: ['/v/x', '/v/.trash'] } });
         } else expect(got.settings.sandbox).toBeUndefined();
         expect(JSON.parse(after(got.args, '--settings'))).toEqual(got.settings);
       }
@@ -67,6 +69,18 @@ describe('buildCliArgs', () => {
     expect(() => buildCliArgs(opts({ allowShell: true, sandboxShell: true, readOnly: true }), '/v', { sandbox: false })).not.toThrow();
   });
 
+  it('keeps the trash from the agent with or without exclusions', () => {
+    const { settings } = buildCliArgs(opts({ allowShell: true, sandboxShell: true }), '/link', { sandbox: true, aliases: ['/real'] });
+    for (const rule of trashRules('/link', '/real')) expect(settings.permissions.deny).toContain(rule);
+    expect(settings.sandbox!.filesystem.denyRead).toEqual(['/link/.trash', '/real/.trash']);
+    expect(() => buildCliArgs(opts({ allowShell: true, sandboxShell: true }), '/x/[work]', { sandbox: true })).toThrow("vault's path");
+  });
+
+  it('has every web fetch asked of the app', () => {
+    for (const readOnly of [true, false]) expect(buildCliArgs(opts({ allowWeb: true, readOnly }), '/v', { sandbox: true }).settings.permissions.ask).toEqual(['WebFetch']);
+    expect(buildCliArgs(opts({ allowWeb: true, allowShell: true }), '/v', { sandbox: true }).settings.permissions.ask).toEqual(['Bash', 'WebFetch']);
+  });
+
   it('asks before every shell command', () => {
     expect(buildCliArgs(opts({ allowShell: true }), '/v', { sandbox: true }).settings.permissions.ask).toEqual(['Bash']);
     expect(buildCliArgs(opts(), '/v', { sandbox: true }).settings.permissions.ask).toBeUndefined();
@@ -76,14 +90,14 @@ describe('buildCliArgs', () => {
     for (const allowWeb of [true, false]) {
       const { args, settings } = buildCliArgs(opts({ readOnly: true, allowShell: true, sandboxShell: true, allowWeb }), '/v', { sandbox: true });
       expect(after(args, '--tools')).toBe(allowWeb ? 'Read,WebSearch,WebFetch' : 'Read');
-      expect(settings.permissions.ask).toBeUndefined();
+      expect(settings.permissions.ask).toEqual(allowWeb ? ['WebFetch'] : undefined);
       expect(settings.sandbox).toBeUndefined();
     }
   });
 
   it('covers the real root, both Unicode forms and protected folders', () => {
     const { settings } = buildCliArgs(opts({ exclude: ['Caf\u00e9'], allowShell: true, sandboxShell: true }), '/link', { sandbox: true, aliases: ['/real'], protect: ['/data/agent-checkpoints'] });
-    expect(settings.sandbox!.filesystem.denyRead).toEqual(['/link/Caf\u00e9', '/real/Caf\u00e9', '/link/Cafe\u0301', '/real/Cafe\u0301', '/data/agent-checkpoints']);
+    expect(settings.sandbox!.filesystem.denyRead).toEqual(['/link/Caf\u00e9', '/real/Caf\u00e9', '/link/Cafe\u0301', '/real/Cafe\u0301', '/link/.trash', '/real/.trash', '/data/agent-checkpoints']);
     for (const rule of ['Read(./Caf\u00e9/**)', 'Read(./Cafe\u0301/**)', 'Read(//real/Caf\u00e9)', 'Read(//data/agent-checkpoints/**)']) expect(settings.permissions.deny).toContain(rule);
   });
 
@@ -94,7 +108,7 @@ describe('buildCliArgs', () => {
   it.each(['(x)', '[x]', '{x}', '*', '?', '\\'])('protects a vault whose folder name holds %s', (c) => {
     const { settings } = buildCliArgs(opts({ exclude: ['Priv'] }), `/v ${c}`, { sandbox: true });
     expect(settings.permissions.deny).toEqual([
-      'Read(./Priv)', 'Read(./Priv/**)', 'Edit(./Priv)', 'Edit(./Priv/**)', ...lockRules('.'),
+      ...four('./Priv'), ...trashRules(), ...lockRules('.'),
     ]);
   });
 

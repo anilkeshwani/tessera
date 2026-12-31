@@ -12,13 +12,19 @@ export const REVIEW_VIEW = 'agent-review';
 export interface ReviewState {
   from: string;
   path: string;
+  /** Id of the conversation whose changes are shown. */
+  conversation: string;
 }
 
 export interface ReviewDeps {
   app: App;
   checkpoints: AgentCheckpoints;
+  /** Reactive. */
+  turnRunning(conversation: string): boolean;
   /** Called with the paths the user reverted, fully or in part, so the agent can be told. */
-  onReverted(paths: string[]): void;
+  onReverted(conversation: string, paths: string[]): void;
+  /** False for a symbolic link, or a path that leads through one. */
+  isPlainFile(path: string): Promise<boolean>;
 }
 
 export function reviewViewDefinition(deps: ReviewDeps): ViewDefinition {
@@ -35,5 +41,5 @@ export function reviewViewDefinition(deps: ReviewDeps): ViewDefinition {
 
 export function openReview(app: App, state: ReviewState): void {
   // No target: the workspace then reuses the open review tab and opens a new tab only when there is none.
-  app.workspace.openView(REVIEW_VIEW, { state: { from: state.from, path: state.path } });
+  app.workspace.openView(REVIEW_VIEW, { state: { from: state.from, path: state.path, conversation: state.conversation } });
 }

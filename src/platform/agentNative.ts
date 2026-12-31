@@ -83,8 +83,12 @@ export interface NativeAgent {
    */
   symlinks(vaultId: string): Promise<{ path: string; target: string | null }[]>;
   checkpoint: {
-    /** Records the vault's files and returns an id for that state, or null when checkpoints are unavailable. */
-    snapshot(vaultId: string): Promise<string | null>;
+    /**
+     * Records the vault's files and returns an id for that state, or null when checkpoints are unavailable.
+     * `exclude` lists vault-relative files and folders left out of the checkpoint. A changed list, or
+     * 30 days, makes earlier ids stop resolving.
+     */
+    snapshot(vaultId: string, exclude?: string[]): Promise<string | null>;
     /** Files that differ between two checkpoints. */
     changes(vaultId: string, from: string, to: string): Promise<AgentFileChange[]>;
     /** One file's content in a checkpoint. Null when the checkpoint has no such file. */

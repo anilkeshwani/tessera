@@ -4,7 +4,7 @@ const MAX_EXCLUDED = 30;
 const MAX_INSTRUCTIONS = 8000;
 /** Limit of `AgentStartOptions.systemPrompt`. */
 const MAX_PROMPT = 32_000;
-const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'];
+export const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'];
 
 const BASE = `You work inside a Tessera vault: a folder of Markdown notes in Obsidian format. The working directory is the vault root, and paths are relative to it.
 

@@ -58,6 +58,18 @@ describe('symlinks', () => {
     ]);
   });
 
+  it.skipIf(process.getuid?.() === 0)('fails when a folder cannot be listed', async () => {
+    fs.mkdirSync(file('node_modules'));
+    link('node_modules/out', tmp);
+    expect((await symlinks(root)).map((l) => l.path)).toContain('node_modules/out');
+    fs.chmodSync(file('node_modules'), 0o000);
+    try {
+      await expect(symlinks(root)).rejects.toThrow('EACCES');
+    } finally {
+      fs.chmodSync(file('node_modules'), 0o755);
+    }
+  });
+
   it('gives no partial list past its limits', async () => {
     await expect(symlinks(root, { links: 2, entries: 100 })).rejects.toThrow('too many');
     await expect(symlinks(root, { links: 100, entries: 0 })).rejects.toThrow('too many');
@@ -87,6 +99,12 @@ describe('agent IPC', () => {
     }
     await expect(setup(null)('agent:real-paths', 'v', ['/a'])).rejects.toThrow('remote');
     await expect(setup(null)('agent:symlinks', 'v')).rejects.toThrow('remote');
+  });
+
+  it('validates what a checkpoint is told to leave out', async () => {
+    for (const bad of ['a', ['/a'], ['a/../b'], Array(501).fill('a')]) {
+      await expect(setup(root)('agent:checkpoint-snapshot', 'v', bad)).rejects.toThrow(TypeError);
+    }
   });
 
   it('does not start a CLI from inside a vault, even one found on PATH', async () => {

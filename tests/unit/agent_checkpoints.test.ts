@@ -175,6 +175,109 @@ describe.skipIf(!hasGit)('checkpoints', () => {
     expect(fs.existsSync(file('n.md'))).toBe(false);
   });
 
+  it.each(['.git/hooks', 'outside', 'folder', 'file'])('leaves a file in place when .trash is a link or a file (%s)', async (kind) => {
+    fs.mkdirSync(file('.git/hooks'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'outside'));
+    fs.mkdirSync(file('folder'));
+    const id = await snap();
+    if (kind === 'file') put('.trash', 'x');
+    else fs.symlinkSync(kind === 'outside' ? path.join(tmp, kind) : file(kind), file('.trash'));
+    put('pre-commit', 'run me');
+    await expect(store.restore(root, id, ['pre-commit'])).rejects.toThrow(/could not be restored: pre-commit \(\.trash/);
+    expect(text('pre-commit')).toBe('run me');
+    for (const dir of [file('.git/hooks'), path.join(tmp, 'outside'), file('folder')]) expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  /** Every object the shadow repository holds, reachable or not. */
+  const stored = () => {
+    const [dir] = fs.readdirSync(path.join(tmp, 'data'));
+    const git = (...args: string[]) => execFileSync('git', [`--git-dir=${path.join(tmp, 'data', dir)}`, ...args], { maxBuffer: 1 << 26 }).toString();
+    return git('cat-file', '--batch-all-objects', '--batch');
+  };
+
+  it('keeps no copy of excluded files, whatever .gitignore re-includes', async () => {
+    put('.gitignore', '*\n!*/\n!*.md\n!*.age\n');
+    put('a.md', 'public');
+    put('Private/deep/s.md', 'SECRET-folder');
+    put('one [1].md', 'SECRET-file');
+    put('Café/s.md', 'SECRET-accent');
+    put('.trash/t.md', 'SECRET-trash');
+    put('sub/.trash/t.md', 'SECRET-nested');
+    put('locked.age', 'ciphertext');
+    const exclude = ['Private', 'one [1].md', 'Cafe\u0301'];
+    const before = (await store.snapshot(root, exclude))!;
+    expect(stored()).not.toContain('SECRET');
+    expect(await store.read(root, before, 'locked.age')).toEqual({ text: 'ciphertext' });
+    put('a.md', 'changed');
+    put('Private/new.md', 'SECRET-new');
+    const after = (await store.snapshot(root, exclude))!;
+    expect(stored()).not.toContain('SECRET');
+    expect((await store.changes(root, before, after)).map((c) => c.path)).toEqual(['a.md']);
+    expect(await store.restore(root, before, ['Private/new.md', 'Private/deep/s.md', 'one [1].md'])).toEqual([]);
+    expect(text('Private/new.md')).toBe('SECRET-new');
+  });
+
+  it('starts over when the excluded paths change', async () => {
+    put('Private/s.md', 'SECRET');
+    put('a.md', 'a');
+    const before = await snap();
+    expect(stored()).toContain('SECRET');
+    const after = (await store.snapshot(root, ['Private']))!;
+    expect(stored()).not.toContain('SECRET');
+    const gone = 'This checkpoint is no longer available.';
+    await expect(store.read(root, before, 'a.md')).rejects.toThrow(gone);
+    await expect(store.changes(root, before, after)).rejects.toThrow(gone);
+    await expect(store.changes(root, after, before)).rejects.toThrow(gone);
+    await expect(store.restore(root, before, ['a.md'])).rejects.toThrow(gone);
+    expect(await store.snapshot(root, ['Private'])).toBe(after);
+  });
+
+  it('refuses an exclusion it cannot write as a pattern', async () => {
+    await expect(store.snapshot(root, ['a\nb'])).rejects.toThrow('line break');
+  });
+
+  it('records files that change into folders and back', async () => {
+    put('x', 'file');
+    put('y/z.md', 'inside');
+    const before = await snap();
+    fs.rmSync(file('x'));
+    fs.rmSync(file('y'), { recursive: true });
+    put('x/n.md', 'n');
+    put('y', 'now a file');
+    const after = await snap();
+    expect(await store.read(root, after, 'x/n.md')).toEqual({ text: 'n' });
+    expect(await store.read(root, after, 'y')).toEqual({ text: 'now a file' });
+    expect((await store.changes(root, before, after)).map((c) => c.path).sort()).toEqual(['x', 'x/n.md', 'y', 'y/z.md']);
+  });
+
+  it('drops checkpoints older than 30 days, once per run', async () => {
+    const day = 24 * 60 * 60_000;
+    let now = Date.now() - 40 * day;
+    const clocked = () => new Checkpoints(path.join(tmp, 'data'), async () => 'git', () => now);
+    put('a.md', 'OLD-content');
+    const old = (await clocked().snapshot(root))!;
+    now += 20 * day;
+    put('a.md', 'recent');
+    const recent = (await clocked().snapshot(root))!;
+    now += 20 * day;
+    put('a.md', 'today');
+    const running = clocked();
+    const today = (await running.snapshot(root))!;
+    await expect(running.read(root, old, 'a.md')).rejects.toThrow('no longer available');
+    expect(stored()).not.toContain('OLD-content');
+    expect(await running.read(root, recent, 'a.md')).toEqual({ text: 'recent' });
+    now += 15 * day;
+    await running.snapshot(root);
+    expect(await running.read(root, recent, 'a.md')).toEqual({ text: 'recent' });
+    // An unchanged state gets a fresh id, which the next expiry leaves alone.
+    const later = (await clocked().snapshot(root))!;
+    expect(later).not.toBe(today);
+    await expect(running.read(root, recent, 'a.md')).rejects.toThrow('no longer available');
+    now += 20 * day;
+    expect(await clocked().snapshot(root)).not.toBe(later);
+    expect(await running.read(root, later, 'a.md')).toEqual({ text: 'today' });
+  });
+
   it('refuses paths that leave the vault or enter .git, before changing anything', async () => {
     put('a.md', 'a');
     put('.git/config', 'mine');

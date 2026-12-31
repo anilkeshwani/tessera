@@ -42,31 +42,36 @@ Permission choices are saved on this computer, per vault. Nothing in the vault c
 | --- | --- | --- |
 | Ask before changes (default) | Each edit asks | Asks |
 | Accept edits | Edits are allowed | Asks |
-| Read only | Refused | Refused; the tools are not offered |
+| Read only | Refused; the editing tools are not offered | Commands are not offered. Web search works and a fetch asks |
 
-These always ask, in every mode that allows them: a file outside the vault, a file in a folder whose name starts with a dot (`.git`, `.obsidian`, `.tessera`), a `.gitignore` file, and a path that leads outside the vault through a symbolic link.
+These always ask, in every mode that allows them:
 
-An approval shows the file and the text to be written, or the command. "Allow for this conversation" remembers one exact command or one web host until the conversation ends.
+- a file outside the vault, or a path that leads outside it through a symbolic link
+- a file or folder whose name starts with a dot (`.git`, `.obsidian`, `.tessera`, `.gitignore`)
+- `AGENTS.md` and `CLAUDE.md` in the vault's top folder, because the agent reads both as instructions
+- text that would load something from the web when the note is shown, such as a remote image; the approval shows those lines first
+
+An approval shows the file and the first 2,000 characters of the text to be written, or the command. "Allow for this conversation" remembers one exact command or one web host until the conversation ends.
 
 ### Excluded folders and notes
 
-Settings, Agent lists folders and notes the agent may not read, search or change. Folders locked with [encryption](ENCRYPTION.md) and encrypted notes are always excluded. A symbolic link that leads to an excluded path or out of the vault is excluded too.
+Settings, Agent lists folders and notes the agent may not read, search or change. Folders locked with [encryption](ENCRYPTION.md) and encrypted notes are always excluded. A symbolic link that leads to an excluded path or out of the vault is excluded too, and so is the vault's `.trash` folder.
 
 Three layers enforce the list: Tessera's own tools refuse and filter excluded paths, Claude Code gets deny rules for its file tools, and shell commands run in a sandbox that cannot read the excluded paths or write outside the vault. Without a sandbox, shell commands are not confined, so Tessera refuses to start the agent with shell commands allowed until you either install the sandbox tools or turn off "Sandbox shell commands". With the sandbox off, excluded folders are not protected from shell commands.
 
-`rename_note` refuses to rename a note when that would rewrite a link inside an excluded note.
+`rename_note` refuses to rename a note when that would rewrite a link inside an excluded note or move an attachment into or out of an excluded folder.
 
 ## Reviewing and restoring changes
 
 Tessera records the vault's files before each message you send and again when the agent finishes. The transcript then shows the files that changed, with added and removed line counts.
 
-- "Review" opens a diff of the file against the state before the turn. Revert one hunk, or the whole file. F7 and Shift+F7 step between hunks when Source control is on.
+- "Review" opens a diff between the file before the turn and the file as it is, including anything you typed since. Revert one hunk, or the whole file. F7 and Shift+F7 step between hunks when Source control is on. Reverting waits until the agent's turn has finished, and a file that became a symbolic link can only be restored from the list.
 - "Restore" puts one file back; "Restore all" puts back the files listed on that card. A file the agent created moves to the vault's `.trash` folder.
 - The agent is told in your next message which files you restored.
 
 A hunk reverted in a note with unsaved edits goes through the editor, so your typing is kept.
 
-Checkpoints live outside the vault, in the app's data folder, and never touch the vault's own Git repository. They leave out files over 5 MiB, files that the vault's `.gitignore` ignores and nested Git repositories. A file that a turn moves into one of those groups still shows as changed. Checkpoints are kept until you delete the app's data.
+Checkpoints live outside the vault, in the app's data folder, and never touch the vault's own Git repository. They leave out excluded folders and notes, `.trash`, files over 5 MiB, files that the vault's `.gitignore` ignores and nested Git repositories. A file that a turn moves into one of the last three groups still shows as changed. Checkpoints are kept for 30 days. Changing the excluded list discards the earlier checkpoints, so older turns can no longer be reviewed or restored.
 
 ## Stopping
 
@@ -79,13 +84,15 @@ Each conversation is saved in two places:
 - On this computer, so "History" in the pane can reopen and continue it. The last 100 are kept.
 - As a note in the folder "Agent conversations" (Settings, Agent changes the folder or turns this off). The note holds your messages, the agent's answers and one line per tool call. Its properties link the notes the agent read and changed, so the conversation appears in those notes' backlinks. Edit the note freely: later turns are added below your text.
 
+Claude Code keeps its own record of a conversation for a limited time. When that record is gone, a reopened conversation continues without the agent's memory of it, and the pane says so.
+
 Opening a conversation note shows "Continue this conversation" in the pane when its history is on this computer.
 
 ## Answers
 
 Answers render as Markdown with working links to notes. A link to a note the agent did not read in this conversation is marked, with a tooltip that says so.
 
-Agent text is treated as untrusted. Answers never load images or other remote content, raw HTML shows as text, and math, diagrams, queries and plugin code blocks show as code. Conversation notes get the same treatment before they are written.
+Agent text is treated as untrusted. Answers never load images or other remote content, raw HTML shows as text, and math, diagrams, queries and plugin code blocks show as code. Conversation notes get the same treatment before they are written, for your messages as well as the agent's.
 
 ## Privacy
 
@@ -96,8 +103,10 @@ Your messages, the notes and tool results the agent reads and the commands it ru
 - One conversation runs at a time per window.
 - The model and effort apply to new conversations.
 - Excluded paths and the vault's folder name are passed to Claude Code as rules. An excluded path that contains one of `( ) [ ] { } * ? \` cannot be protected, and the agent then refuses to start and names the path.
-- With sandboxed shell commands on and something excluded, a vault whose folder path contains one of `* ? [ ] { }` cannot start the agent, because the sandbox would read the path as a pattern.
-- Symbolic links are listed when a message is sent. A vault with more than 5,000 links or 200,000 files cannot be checked, and the pane says so.
+- With sandboxed shell commands on, a vault whose folder path contains one of `* ? [ ] { }` cannot start the agent, because the sandbox would read the path as a pattern.
+- Symbolic links are listed when a message is sent. A vault with more than 5,000 links or 200,000 files cannot be checked; the agent then refuses to start while anything is excluded or locked.
+- Hard links are not detected. A second name for an excluded file, outside the excluded folder, is readable.
+- Changes under `.tessera` and to `.obsidian/workspace*.json` are not listed, because the app writes those files itself.
 - Edits you make while a turn runs are listed with the agent's.
 - Skills, hooks, MCP servers and settings from your own Claude Code setup are not loaded.
 - Scheduled runs, several agents and running the agent on a remote vault's host are not built.

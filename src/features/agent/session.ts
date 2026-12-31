@@ -1,7 +1,6 @@
 import { batch, createRoot, createSignal } from 'solid-js';
 import { createStore, produce, unwrap } from 'solid-js/store';
 import { basename, normalizePath } from '@/core/path';
-import { createExclusion } from './consent';
 import { createMcpServer } from './mcpServer';
 import { absolutePath, canRemember, decide, fetchHost, rememberLabel, requestPaths, toVaultPath } from './policy';
 import { buildSystemPrompt } from './systemPrompt';
@@ -38,6 +37,8 @@ const UNTITLED = 'New conversation';
 const READ_DEFAULT_LINES = 2000;
 const STOPPED = 'The user stopped the turn.';
 const CANCELLED = 'The request was cancelled.';
+const TURN_ENDED = 'The turn ended before this request was checked.';
+const LINKS_UNKNOWN = 'The symbolic links in this vault could not be checked, so excluded folders cannot be protected. The agent did not start.';
 
 type Json = Record<string, unknown>;
 type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
@@ -47,6 +48,12 @@ interface Turn {
   stopped: boolean;
   /** The user message reached the CLI, so it will confirm the end of the turn. */
   written: boolean;
+  /** Counts the tries to reach the CLI with the message, so an older one stops when the next starts. */
+  attempt: number;
+  /** What the user wrote. Null for a turn the CLI started. */
+  text: string | null;
+  /** The message as the CLI gets it, once it was sent. */
+  message: string | null;
 }
 
 /** A question the user has to answer: a permission request of the CLI, or a vault write it did not ask about. */
@@ -76,6 +83,10 @@ function resultText(content: unknown): string {
   return text.slice(0, RESULT_LIMIT);
 }
 
+/** JSON with sorted keys, so equal inputs compare equal. */
+const canonicalJson = (value: unknown) =>
+  JSON.stringify(value, (_, v: unknown) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+
 /** Ends whatever a finished turn or a closed app left open. */
 function settleItem(item: TranscriptItem): void {
   if (item.kind === 'assistant') item.streaming = false;
@@ -90,7 +101,7 @@ const isAppState = (path: string) => /^\.tessera\//.test(path) || /^\.obsidian\/
 
 export function createAgentSession(deps: SessionDeps): AgentSession {
   return createRoot((disposeRoot) => {
-    const { app, transport, checkpoints } = deps;
+    const { app, transport, checkpoints, exclusion } = deps;
     const saved = deps.restore ? (JSON.parse(JSON.stringify(deps.restore)) as SessionSnapshot) : undefined;
     saved?.items.forEach(settleItem);
 
@@ -109,7 +120,6 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const [phase, setPhase] = createSignal('Thinking');
     const [waiting, setWaiting] = createSignal(0);
 
-    const exclusion = createExclusion(app, deps.consent);
     const toolsByName = new Map(deps.tools.map((t) => [t.name, t]));
     const sessionAllowed = new Set<string>();
     const sessionHosts = new Set<string>();
@@ -117,8 +127,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const pending = new Map<string, Pending>();
     /** Permission requests whose real paths are being looked up, by request id. */
     const resolving = new Set<unknown>();
-    /** Vault tool by tool use id, for writes that were allowed and have not run yet. */
-    const approvedWrites = new Map<string, string>();
+    /** By tool use id: writes that were allowed and have not run yet, each good for one call with the same input. */
+    const approvedWrites = new Map<string, { tool: string; input: string }>();
     /** Restored paths the agent has not been told about. */
     const restored = new Set<string>(saved?.restoredPending);
 
@@ -127,12 +137,20 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     let model = '';
     /** The vault folder as the live process reports it: the real path when the vault is opened through a symlink. */
     let cliRoot: string | null = null;
-    let checkpointNoticeShown = false;
+    const checkpointErrors = new Set<string>();
     let linkNoticeShown = false;
+    /** The last look at the vault's symbolic links failed. */
+    let linksUnknown = false;
 
     let alive = false;
     /** Start options of the live process, without `resume`. */
     let liveKey = '';
+    /** The live process was asked to resume `cliSessionId`. */
+    let resuming = false;
+    /** The live process has reported its start. */
+    let initSeen = false;
+    /** The live process was started read-only. Its tool list is fixed from then on. */
+    let liveReadOnly = false;
     /** Counts processes, so an answer computed for one is not sent to the next. */
     let generation = 0;
     let ending: Promise<void> | null = null;
@@ -240,15 +258,20 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     async function authorize(tool: VaultTool, input: Json, toolUseId: string | undefined): Promise<string | null> {
       if (tool.kind === 'read') return null;
       const from = generation;
+      const asking = turn;
       const req: PermissionRequest = { toolName: mcpToolName(tool.name), input };
       return new Promise((resolve, reject) => {
         const check = (d: PermissionDecision): void => {
           if (disposed || from !== generation) return resolve(CANCELLED);
+          if (turn !== asking) return resolve(TURN_ENDED);
           if (status() === 'stopping') return resolve(STOPPED);
-          const approved = toolUseId !== undefined && approvedWrites.get(toolUseId) === tool.name;
+          const approval = toolUseId === undefined ? undefined : approvedWrites.get(toolUseId);
           if (toolUseId !== undefined) approvedWrites.delete(toolUseId);
           if (d.kind === 'deny') return resolve(d.message);
-          if (d.kind === 'allow' || approved) return resolve(null);
+          if (approval && (approval.tool !== tool.name || approval.input !== canonicalJson(input))) {
+            return resolve('This call differs from the one that was approved, so it was refused.');
+          }
+          if (d.kind === 'allow' || approval) return resolve(null);
           if (toolUseId === undefined || pending.has(toolUseId)) return resolve('This change needs the approval of the user, who could not be asked.');
           upsertTool(toolUseId, req.toolName, input);
           askUser(toolUseId, d, { req, allow: () => resolve(null), deny: resolve, abandon: () => resolve(CANCELLED) });
@@ -261,6 +284,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       tools: deps.tools,
       ctx: { isExcluded: exclusion.isExcluded, recordRead },
       version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0',
+      offers: (tool) => tool.kind === 'read' || !liveReadOnly,
       authorize,
     });
 
@@ -279,7 +303,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     function allowRequest(requestId: unknown, req: PermissionRequest, toolUseId: string): void {
       const vaultTool = deps.tools.find((t) => t.kind === 'write' && mcpToolName(t.name) === req.toolName);
-      if (vaultTool && toolUseId) approvedWrites.set(toolUseId, vaultTool.name);
+      if (vaultTool && toolUseId) approvedWrites.set(toolUseId, { tool: vaultTool.name, input: canonicalJson(req.input) });
       respond(requestId, { behavior: 'allow', updatedInput: req.input }, denial);
     }
 
@@ -348,10 +372,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     function onPermissionRequest(requestId: unknown, r: Json): void {
       const req: PermissionRequest = { toolName: str(r.tool_name), input: obj(r.input) };
       const toolId = str(r.tool_use_id) || str(requestId) || crypto.randomUUID();
+      const from = generation;
+      const asking = turn;
       resolving.add(requestId);
+      /** False when the CLI cancelled the request or is gone, so that nothing waits for an answer. */
+      const awaited = () => resolving.delete(requestId) && !disposed && from === generation;
       const checked = judge(req, (d) => {
-        // Cancelled, or its turn or process ended.
-        if (!resolving.delete(requestId) || disposed) return;
+        if (!awaited()) return;
+        if (turn !== asking) return refuse(requestId, TURN_ENDED);
         if (status() === 'stopping') return refuse(requestId, STOPPED);
         if (d.kind === 'allow') return allowRequest(requestId, req, str(r.tool_use_id));
         upsertTool(toolId, req.toolName, req.input);
@@ -365,7 +393,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         refuse(requestId, d.message);
       });
       checked?.catch((err) => {
-        if (resolving.delete(requestId)) refuse(requestId, uncheckable(err));
+        if (awaited()) refuse(requestId, uncheckable(err));
       });
     }
 
@@ -459,13 +487,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     function onSystem(m: CliMessage): void {
       if (m.subtype === 'init') {
+        initSeen = true;
         if (str(m.session_id)) cliSessionId = str(m.session_id);
         model = str(m.model);
         // Only the first report: a shell command can change the folder later.
         cliRoot ??= str(m.cwd) || null;
         // The CLI starts a turn on its own when a background command finishes.
         if (!turn && alive && !ending) {
-          const t: Turn = { checkpoint: null, stopped: false, written: true };
+          const t: Turn = { checkpoint: null, stopped: false, written: true, attempt: 0, text: null, message: null };
           turn = t;
           clearTimeout(idleTimer);
           setPhase('Thinking');
@@ -487,6 +516,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     }
 
     function onResult(m: CliMessage): void {
+      if (m.is_error === true && turn?.written) {
+        const errors = [m.result, ...(Array.isArray(m.errors) ? m.errors : [])].map(str).join('\n');
+        if (lostConversation(turn, errors)) return void startOver(turn);
+      }
       const models = obj(m.modelUsage);
       const windows = Object.values(models).map((x) => num(obj(x).contextWindow));
       const contextWindow = num(obj(models[model]).contextWindow) || Math.max(0, ...windows);
@@ -495,7 +528,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         contextWindow: contextWindow || prev.contextWindow,
         costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : prev.costUsd,
       }));
-      if (!turn) return;
+      // Without a message sent, this is a late word from a process that is being replaced.
+      if (!turn?.written) return;
       if (m.is_error === true && !turn.stopped) notice(str(m.result) || str(m.subtype) || 'The agent reported an error.', 'error');
       endTurn(turn);
     }
@@ -603,8 +637,17 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       return run;
     }
 
+    /** Throws when the agent could reach something that is excluded or locked. */
+    function assertProtected(): void {
+      if (exclusion.isExcluded('')) throw new Error('This vault is encrypted or excluded as a whole, so the agent cannot work in it.');
+      if (!exclusion.active()) return;
+      if (linksUnknown) throw new Error(LINKS_UNKNOWN);
+      const [alias] = exclusion.unprotected();
+      if (alias !== undefined) throw new Error(`The agent cannot protect "${alias}", a link to an excluded folder. Rename or remove the link.`);
+    }
+
     async function startProcess(t: Turn): Promise<void> {
-      if (exclusion.isExcluded('')) throw new Error('This vault is encrypted as a whole, so the agent cannot work in it.');
+      assertProtected();
       const opts = await startOptions();
       const key = JSON.stringify(opts);
       if (ending) await ending;
@@ -614,6 +657,9 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       alive = true;
       liveKey = key;
       cliRoot = null;
+      resuming = cliSessionId !== null;
+      initSeen = false;
+      liveReadOnly = opts.readOnly;
       generation++;
       try {
         await transport.start({ ...opts, resume: cliSessionId ?? undefined });
@@ -631,11 +677,35 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       clearTimeout(idleTimer);
       if (endingDone) return endingDone();
       if (!turn) return;
+      if (lostConversation(turn)) return void startOver(turn);
       if (!turn.stopped) {
         const tail = exit.stderr.trim();
         notice(`The agent process ended unexpectedly (code ${exit.code ?? exit.signal ?? 'unknown'}).${tail ? `\n${tail}` : ''}`, 'error');
       }
       endTurn(turn);
+    }
+
+    /**
+     * True when a resumed process failed because Claude Code no longer has the conversation: it removes
+     * its transcripts after a while. A process that never reported its start counts too.
+     */
+    const lostConversation = (t: Turn, errors = '') => resuming && !t.stopped && t.text !== null && (!initSeen || errors.includes('No conversation found'));
+
+    /** Sends the turn's message again, to a process that knows nothing of the conversation. That one is not resumed, so this happens once. */
+    async function startOver(t: Turn): Promise<void> {
+      cliSessionId = null;
+      resuming = false;
+      t.written = false;
+      t.attempt++;
+      notice("The agent's memory of this conversation is no longer available. It continues without it.");
+      setPhase('Starting');
+      setStatus('starting');
+      try {
+        if (alive) await endProcess();
+        await deliver(t);
+      } catch {
+        // `deliver` ended the turn with a notice.
+      }
     }
 
     // --- turns ---
@@ -649,7 +719,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     async function takeSnapshot(): Promise<string | null> {
       try {
-        return (await checkpoints?.snapshot()) ?? null;
+        return (await checkpoints?.snapshot(exclusion.paths())) ?? null;
       } catch (err) {
         checkpointFailed(err);
         return null;
@@ -657,8 +727,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     }
 
     function checkpointFailed(err: unknown): void {
-      if (checkpointNoticeShown) return;
-      checkpointNoticeShown = true;
+      if (checkpointErrors.has(errorText(err))) return;
+      checkpointErrors.add(errorText(err));
       notice(`A file checkpoint failed, so some changes cannot be listed or restored: ${errorText(err)}`);
     }
 
@@ -667,7 +737,6 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       turn = null;
       clearTimeout(watchdog);
       for (const toolId of [...pending.keys()]) abandonPending(toolId);
-      resolving.clear();
       approvedWrites.clear();
       streams = [];
       newBlock = true;
@@ -699,15 +768,18 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       }
     }
 
-    /** Tells the exclusion check where the vault's links lead. After a failure the last known links stay in force. */
+    /** Tells the exclusion check where the vault's links lead. */
     async function refreshLinks(): Promise<void> {
       try {
         exclusion.setLinks(await deps.paths.symlinks());
+        linksUnknown = false;
       } catch (err) {
+        linksUnknown = true;
         console.warn('Listing the symbolic links of the vault failed', err);
-        if (linkNoticeShown || disposed) return;
+        // With something excluded the turn is refused, which says it.
+        if (linkNoticeShown || disposed || exclusion.active()) return;
         linkNoticeShown = true;
-        notice(`The symbolic links in this vault could not be checked, so notes linked to since the last check may be readable even when their target is excluded: ${errorText(err)}`);
+        notice(`The symbolic links in this vault could not be checked, so the agent will not start once a folder is excluded: ${errorText(err)}`);
       }
     }
 
@@ -718,7 +790,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       if (disposed) throw new Error('This conversation is closed.');
       if (status() !== 'idle') throw new Error('The agent is still working on the last message.');
       clearTimeout(idleTimer);
-      const t: Turn = { checkpoint: null, stopped: false, written: false };
+      const t: Turn = { checkpoint: null, stopped: false, written: false, attempt: 0, text, message: null };
       turn = t;
       const itemId = crypto.randomUUID();
       batch(() => {
@@ -728,35 +800,52 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         setStatus('starting');
       });
       try {
-        [t.checkpoint] = await Promise.all([enqueue(takeSnapshot), refreshLinks()]);
+        // First, because the checkpoint leaves out the excluded files under their linked names too.
+        await refreshLinks();
+        if (abandoned(t)) return;
+        assertProtected();
+        t.checkpoint = await enqueue(takeSnapshot);
         if (abandoned(t)) return;
         edit('user', itemId, (u) => void (u.checkpoint = t.checkpoint));
         setPhase('Starting');
-        await ensureProcess(t);
-        if (abandoned(t)) return;
       } catch (err) {
-        if (t.stopped || disposed) return;
-        // An exit event during the start already ended the turn with its own notice.
-        if (turn === t) {
-          endTurn(t);
-          notice(errorText(err), 'error');
-        }
-        throw err;
+        return failTurn(t, err);
       }
-      const note = restored.size
-        ? `[Tessera: the user restored these files to an earlier state, so your earlier edits to them are gone: ${[...restored].join(', ')}]\n`
-        : '';
-      // Set first, because a process can die on this message before the call returns.
-      t.written = true;
-      try {
-        transport.send({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: note + text }] }, parent_tool_use_id: null, session_id: '' });
-      } catch (err) {
-        t.written = false;
+      await deliver(t);
+    }
+
+    /** Ends a turn whose message did not reach the CLI, and rejects unless the user stopped it. */
+    function failTurn(t: Turn, err: unknown): void {
+      if (t.stopped || disposed) return;
+      // An exit event during the start already ended the turn with its own notice.
+      if (turn === t) {
         endTurn(t);
         notice(errorText(err), 'error');
-        throw err;
       }
-      restored.clear();
+      throw err;
+    }
+
+    /** Starts the process when needed and sends it the turn's message. */
+    async function deliver(t: Turn): Promise<void> {
+      const { attempt } = t;
+      const replaced = () => t.attempt !== attempt;
+      try {
+        await ensureProcess(t);
+        if (abandoned(t) || replaced()) return;
+        const note = restored.size
+          ? `[Tessera: the user restored these files to an earlier state, so your earlier edits to them are gone: ${[...restored].join(', ')}]\n`
+          : '';
+        t.message ??= note + t.text;
+        // Set first, because a process can die on this message before the call returns.
+        t.written = true;
+        transport.send({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: t.message }] }, parent_tool_use_id: null, session_id: '' });
+        restored.clear();
+      } catch (err) {
+        if (replaced()) return;
+        t.written = false;
+        return failTurn(t, err);
+      }
+      if (replaced()) return;
       setPhase('Thinking');
       // A process that died on this message has already ended the turn.
       if (turn === t && status() === 'starting') setStatus('running');
@@ -820,7 +909,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         if (!checkpoints) throw new Error('File checkpoints are not available.');
         return enqueue(async () => {
           const wanted = paths ?? changedSince(checkpoint);
-          const done = wanted.length ? await checkpoints.restore(checkpoint, wanted) : [];
+          let done: string[] = [];
+          try {
+            if (wanted.length) done = await checkpoints.restore(checkpoint, wanted);
+          } catch (err) {
+            notice(`The files could not be restored: ${errorText(err)}`, 'error');
+            saveChanged();
+            return done;
+          }
           for (const p of done) restored.add(p);
           // A message sent meanwhile is already in the transcript, and the restore came before it.
           const last = items.at(-1);
@@ -832,6 +928,10 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       },
       noteRestored(paths) {
         for (const p of paths) restored.add(p);
+        saveChanged();
+      },
+      addNotice(text) {
+        notice(text);
         saveChanged();
       },
       wasRead(path, line) {

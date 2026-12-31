@@ -18,7 +18,7 @@ export function ApprovalCard(props: { approval: PendingApproval; onAnswer: (answ
       <div class="ag-approval-buttons">
         <Button variant="primary" onClick={() => answer('allow')}>Allow</Button>
         <Show when={props.approval.canRemember}>
-          <Button onClick={() => answer('allow-session')}>{(props.approval as PendingApproval & { rememberLabel?: string }).rememberLabel ?? 'Allow for this conversation'}</Button>
+          <Button onClick={() => answer('allow-session')}>{props.approval.rememberLabel ?? 'Allow for this conversation'}</Button>
         </Show>
         <Button onClick={() => answer('deny')}>Deny</Button>
       </div>

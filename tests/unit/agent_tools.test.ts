@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { createFileManager } from '@/core/fileManager';
@@ -280,6 +281,46 @@ describe('agent vault tools', () => {
     expect(vault.exists('Alpha.md')).toBe(true);
     expect(await vault.read('Private/Secret.md')).toBe(before);
     expect(await text('rename_note', { from: 'Beta', to: 'Omega' })).toContain('Links rewritten in 1 file.');
+  });
+
+  describe('with attachments that follow their note', () => {
+    const files = { 'Tide.md': '![[attachments/Tide/a.png]]', 'Other.md': '[[Tide]]', 'attachments/Tide/a.png': 'x' };
+    async function following(more: Record<string, string> = {}, excluded: string[] = []) {
+      const s = await setup({ ...files, ...more });
+      s.app.settings.set('files', 'attachmentLocation', 'note');
+      s.app.settings.set('files', 'attachmentsFollowNote', true);
+      s.app.settings.set('files', 'alwaysUpdateLinks', false);
+      s.app.ui.modal = vi.fn(() => ({ close() {} })) as unknown as App['ui']['modal'];
+      (s.app.workspace as unknown as { leaves: () => unknown[] }).leaves = () => [];
+      s.ctx.isExcluded = (p) => excluded.some((e) => p === e || p.startsWith(`${e}/`));
+      return s;
+    }
+
+    it('says what moved', async () => {
+      const { text, vault } = await following();
+      expect(await text('rename_note', { from: 'Tide', to: 'Harbor' })).toMatch(/^Renamed Tide\.md to Harbor\.md\..* 1 attachment moved with it\.$/);
+      expect(vault.exists('attachments/Harbor/a.png')).toBe(true);
+    });
+
+    it.each([
+      ['out of', ['attachments/Tide'], 'would move attachments'],
+      ['into', ['attachments/Harbor'], 'would move attachments'],
+      ['past a link in', ['Other.md'], 'would change links'],
+    ])('refuses to move them %s an excluded place', async (_, excluded, reason) => {
+      const { error, vault } = await following({}, excluded);
+      expect(await error('rename_note', { from: 'Tide', to: 'Harbor' })).toContain(reason);
+      expect([vault.exists('Tide.md'), vault.exists('attachments/Tide/a.png')]).toEqual([true, true]);
+    });
+
+    it('does not name files it could not check, or claim a rename the user cancelled', async () => {
+      const broken = await following({ 'Private/Bad.canvas': '{' }, ['Private']);
+      expect(await broken.error('rename_note', { from: 'Tide', to: 'Harbor' })).toBe(
+        'The attachments of this note could not be checked or moved. Rename it yourself in the file explorer.',
+      );
+      const { app, error } = await following();
+      app.files.rename = async () => 0;
+      expect(await error('rename_note', { from: 'Tide', to: 'Harbor' })).toBe('The user cancelled the rename.');
+    });
   });
 
   it('creates a note without overwriting', async () => {

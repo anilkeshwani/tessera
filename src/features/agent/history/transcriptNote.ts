@@ -1,7 +1,7 @@
 import type { App } from '@/core/app';
 import { parseFrontmatter, splitFrontmatter, stringifyFrontmatter, updateFrontmatter } from '@/core/frontmatter';
 import { basename, isMarkdown, normalizePath } from '@/core/path';
-import { defangAgentText, joinNoteParts, literalAgentText, type NotePart } from '../agentMarkdown';
+import { defangAgentText, defangUserText, joinNoteParts, literalAgentText, type NotePart } from '../agentMarkdown';
 import { MCP_SERVER, type SessionSnapshot, type TranscriptItem } from '../types';
 
 export const CONVERSATION_KEY = 'agent-conversation';
@@ -94,7 +94,10 @@ function renderItems(ctx: Context, items: readonly TranscriptItem[]): NotePart[]
     }
     if (item.kind === 'notice' && item.level !== 'error') continue;
     flush();
-    if (item.kind === 'user') blocks.push({ text: `## You\n\n${contain(item.text.trim(), true)}` });
+    if (item.kind === 'user') {
+      const you = (text: string) => `## You\n\n${contain(text, true)}`;
+      blocks.push({ text: you(defangUserText(item.text.trim())), literal: you(literalAgentText(item.text.trim())), user: true });
+    }
     else if (item.kind === 'assistant') agent(`## Agent\n\n${contain(defangAgentText(item.text.trim()))}`, `## Agent\n\n${item.text.trim()}`);
     else if (item.kind === 'notice') {
       const text = oneLine(item.text, 500);

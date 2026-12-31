@@ -7,8 +7,9 @@ import type { App } from '@/core/app';
 import { DEFAULT_SETTINGS } from '@/core/settings';
 import { renderAgentMarkdown } from '@/features/agent/agentMarkdown';
 import { AgentPane } from '@/features/agent/AgentPane';
+import { AgentSettings } from '@/features/agent/AgentSettings';
 import { parsePrefs, type AgentController } from '@/features/agent/controller';
-import { DEFAULT_CONSENT, DEFAULT_PREFS, type AgentCliInfo, type AgentSession, type SessionStatus, type TranscriptItem } from '@/features/agent/types';
+import { DEFAULT_CONSENT, DEFAULT_PREFS, type AgentCliInfo, type AgentConsent, type AgentSession, type SessionStatus, type TranscriptItem } from '@/features/agent/types';
 
 const NOTES: Record<string, string> = { 'Read note': 'Read note.md', 'Unseen note': 'Unseen note.md' };
 
@@ -38,6 +39,7 @@ function fakeSession(initial: TranscriptItem[] = [], read: string[] = []) {
     answerApproval: vi.fn(),
     restore: vi.fn(async () => []),
     noteRestored: () => {},
+    addNotice: () => {},
     wasRead: (p) => read.includes(p),
     snapshot: () => { throw new Error('unused'); },
     dispose: vi.fn(),
@@ -281,6 +283,61 @@ describe('composer', () => {
     expect(host.textContent).toContain('claude is not on the PATH');
     button(host, 'Check again').click();
     expect(controller.recheck).toHaveBeenCalled();
+  });
+});
+
+describe('sandbox setting', () => {
+  const settings = (consent: Partial<AgentConsent>, sandbox: boolean) => {
+    const controller = fakeController(null, { found: true, git: true, sandbox });
+    Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, allowShell: true, ...consent }) });
+    const host = document.body.appendChild(document.createElement('div'));
+    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller }), host);
+    const toggle = q<HTMLInputElement>(host, '[aria-label="Sandbox shell commands"]');
+    return { host, toggle, controller };
+  };
+
+  it('shows the stored value and can turn it off without a sandbox', () => {
+    const { host, toggle, controller } = settings({}, false);
+    expect(toggle.getAttribute('aria-checked') ?? String(toggle.checked)).toBe('true');
+    expect(toggle.disabled).toBe(false);
+    expect(host.textContent).toContain('The agent will not start with shell commands allowed until you install them or turn this off.');
+    toggle.click();
+    expect(controller.consent.update).toHaveBeenCalledWith({ sandboxShell: false });
+  });
+
+  it('warns about unconfined commands when it is off', () => {
+    const { host } = settings({ sandboxShell: false }, true);
+    expect(host.textContent).toContain('Shell commands can read excluded folders and write outside the vault.');
+    expect(host.textContent).not.toContain('This computer has no sandbox');
+  });
+});
+
+describe('approval detail', () => {
+  it('shows all of a long detail and the label for remembering', () => {
+    const detail = `Loads from the web when the note is shown:\n${'https://example.invalid/x\n'.repeat(200)}end`;
+    const item = approvalItem(true) as Extract<TranscriptItem, { kind: 'tool' }>;
+    const host = mount(fakeApp(), fakeController(fakeSession([{ ...item, approval: { ...item.approval!, detail, rememberLabel: 'Allow this site' } }]).session));
+    expect(q(host, '.ag-approval .ag-pre').textContent).toBe(detail);
+    expect(button(host, 'Allow this site')).toBeDefined();
+  });
+});
+
+describe('a changed file the index does not list', () => {
+  it('opens in the review, and a deleted one says so', async () => {
+    const item: TranscriptItem = { ...changesItem, files: [{ path: '.gitignore', status: 'modified', binary: false, added: 1, removed: 0 }] } as TranscriptItem;
+    const app = fakeApp();
+    const stat = vi.fn(async (): Promise<object | null> => ({ type: 'file' }));
+    Object.assign(app.vault, { exists: () => false, fs: { stat } });
+    const controller = fakeController(fakeSession([item]).session);
+    const host = mount(app, controller);
+    q<HTMLButtonElement>(host, '.ag-change-name').click();
+    await tick();
+    expect(controller.review).toHaveBeenCalledWith(expect.anything(), '.gitignore');
+    expect(app.ui.notice).not.toHaveBeenCalled();
+    stat.mockResolvedValue(null);
+    q<HTMLButtonElement>(host, '.ag-change-name').click();
+    await tick();
+    expect(app.ui.notice).toHaveBeenCalledWith('.gitignore no longer exists.');
   });
 });
 

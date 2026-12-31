@@ -6,6 +6,8 @@ export interface McpServerOptions {
   tools: VaultTool[];
   ctx: ToolContext;
   version: string;
+  /** Whether `tools/list` offers a tool. One left out still goes through `authorize` when called. */
+  offers?(tool: VaultTool): boolean;
   /**
    * Asked before each call, with the CLI's tool use id when the call carries one.
    * Resolves to null when the tool may run, otherwise to the refusal for the agent.
@@ -53,7 +55,7 @@ export function createMcpServer(o: McpServerOptions): { handle(message: unknown)
         return {};
       case 'tools/list':
         return {
-          tools: o.tools.map((t) => ({
+          tools: o.tools.filter((t) => o.offers?.(t) ?? true).map((t) => ({
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema,

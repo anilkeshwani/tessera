@@ -11,6 +11,7 @@ import { buildHunks, hunkMatches, isText, revertHunk, type Hunk, type HunkLine }
 const MAX_CHANGED_LINES = 2000;
 const REFRESH_DELAY = 150;
 const STALE = 'The note changed. Check the diff again.';
+const BUSY = 'Wait for the agent to finish';
 
 type Before = { text: string } | { binary: true } | null;
 
@@ -18,6 +19,10 @@ interface Loaded {
   before: Before;
   /** Null when the file does not exist. */
   after: string | null;
+  /** The file exists but the vault index does not list it, as for dot files. */
+  outside: boolean;
+  /** False for a link or a folder, where writing could change another file. */
+  plain: boolean;
 }
 
 interface ShownHunk {
@@ -28,8 +33,9 @@ interface ShownHunk {
 }
 
 export function parseState(state: Record<string, unknown> | undefined): ReviewState | null {
-  const { from, path } = state ?? {};
-  return typeof from === 'string' && from && typeof path === 'string' && path ? { from, path } : null;
+  const { from, path, conversation } = state ?? {};
+  if (typeof from !== 'string' || !from || typeof path !== 'string' || !path) return null;
+  return { from, path, conversation: typeof conversation === 'string' ? conversation : '' };
 }
 
 function capHunks(hunks: Hunk[]): { shown: ShownHunk[]; truncated: boolean } {
@@ -69,10 +75,10 @@ function endingsDiffer(h: Hunk): boolean {
 export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element {
   const { app, checkpoints } = props.deps;
   const state = createMemo(() => parseState(props.leaf.viewState().state), null, {
-    equals: (a, b) => a?.from === b?.from && a?.path === b?.path,
+    equals: (a, b) => a?.from === b?.from && a?.path === b?.path && a?.conversation === b?.conversation,
   });
   const [data, setData] = createSignal<Loaded | null>(null, {
-    equals: (a, b) => a === b || (!!a && !!b && a.before === b.before && a.after === b.after),
+    equals: (a, b) => a === b || (!!a && !!b && a.before === b.before && a.after === b.after && a.outside === b.outside && a.plain === b.plain),
   });
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [failed, setFailed] = createSignal<{ message: string; retry: () => void } | null>(null);
@@ -92,8 +98,17 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
   const readAfter = async (path: string): Promise<string | null> => {
     const model = openModel(path);
     if (model?.dirty) return model.text();
-    return app.vault.get(path) ? app.vault.read(path) : null;
+    return readFile(path);
   };
+  const readFile = async (path: string): Promise<string | null> => {
+    if (app.vault.get(path)) return app.vault.read(path);
+    return (await app.vault.fs.stat(path))?.type === 'file' ? app.vault.fs.readText(path) : null;
+  };
+  const isPlain = async (path: string) => (await app.vault.fs.stat(path))?.type !== 'folder' && props.deps.isPlainFile(path);
+  const busy = createMemo(() => {
+    const s = state();
+    return !!s && props.deps.turnRunning(s.conversation);
+  });
 
   async function load(): Promise<void> {
     clearTimeout(timer);
@@ -105,9 +120,10 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
       if (id !== seq) return;
       cached = { before };
       const after = await readAfter(s.path);
+      const plain = await isPlain(s.path);
       if (id !== seq) return;
       setLoadError(null);
-      setData({ before, after });
+      setData({ before, after, plain, outside: after !== null && !app.vault.get(s.path) });
     } catch (err) {
       if (id === seq) setLoadError((err as Error).message);
     }
@@ -171,8 +187,10 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
       added,
       removed,
       exists: after !== null,
+      outside: d.outside,
+      plain: d.plain,
       /** A hunk of an added or deleted file is the whole file, which the header button handles. */
-      perHunk: !absentBefore && after !== null,
+      perHunk: d.plain && !absentBefore && after !== null,
       total: splitLines(after ?? '').length,
       ...capHunks(hunks),
     };
@@ -203,6 +221,7 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
     const s = state();
     if (!s) return;
     void act(async () => {
+      if (busy()) return;
       let model = openModel(s.path);
       if (model) {
         await model.loaded;
@@ -210,15 +229,19 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
         if (model.dirty) await model.onModify();
         if (!model.dirty) model = null;
       }
-      const current = model ? model.text() : app.vault.get(s.path) ? await app.vault.read(s.path) : null;
+      // Checked again here: the file can have become a link since the diff was drawn.
+      if (!(await isPlain(s.path))) return load();
+      const current = model ? model.text() : await readFile(s.path);
       if (current === null || !hunkMatches(current, hunk)) {
         app.ui.notice(STALE);
         return load();
       }
       const next = revertHunk(current, hunk);
       if (model) await writeDoc(model, next);
-      else await app.vault.modify(s.path, next);
-      props.deps.onReverted([s.path]);
+      else if (app.vault.get(s.path)) await app.vault.modify(s.path, next);
+      // Writing through the vault would add a file it does not index to the file tree.
+      else await app.vault.fs.writeText(s.path, next);
+      props.deps.onReverted(s.conversation, [s.path]);
       await load();
       const buttons = root.querySelectorAll<HTMLButtonElement>('.ag-hunk-revert');
       (buttons[Math.min(index, buttons.length - 1)] ?? root).focus();
@@ -232,6 +255,9 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
     const ok = await app.ui.confirm({ title: `Put ${s.path} back to how it was before this turn?`, confirmLabel: label, danger: true });
     if (!ok) return;
     void act(async () => {
+      // A turn can start or the file become a link while the question is open.
+      if (busy()) return;
+      if (!(await isPlain(s.path))) return load();
       const before = cached?.before;
       const model = openModel(s.path);
       await model?.loaded;
@@ -241,14 +267,14 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
         await model?.flush();
         await checkpoints.restore(s.from, [s.path]);
       }
-      props.deps.onReverted([s.path]);
+      props.deps.onReverted(s.conversation, [s.path]);
       await load();
     });
   };
 
   const open = () => {
     const s = state();
-    if (!s) return;
+    if (!s || view()?.outside) return;
     if (!app.vault.get(s.path)) return app.ui.notice(`${s.path} no longer exists.`);
     void app.workspace.openFile(s.path, { target: 'tab' }).catch((err) => app.ui.notice(`Could not open ${s.path}: ${(err as Error).message}`, { kind: 'error' }));
   };
@@ -283,7 +309,7 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
         {(s) => (
           <>
             <div class="ag-review-head">
-              <button type="button" class="ag-review-path" onClick={open}>{s().path}</button>
+              <button type="button" class="ag-review-path" disabled={view()?.outside} onClick={open}>{s().path}</button>
               <Show when={view()}>
                 {(v) => (
                   <>
@@ -293,10 +319,12 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
                       </span>
                     </Show>
                     <span class="ag-review-actions">
-                      <Show when={!v().same}>
-                        <Button variant="danger" disabled={acting()} onClick={() => void revertFile()}>{v().label}</Button>
+                      <Show when={!v().same && v().plain}>
+                        <Button variant="danger" disabled={acting() || busy()} title={busy() ? BUSY : undefined} onClick={() => void revertFile()}>{v().label}</Button>
                       </Show>
-                      <Button disabled={!v().exists} onClick={open}>Open note</Button>
+                      <Show when={!v().outside}>
+                        <Button disabled={!v().exists} onClick={open}>Open note</Button>
+                      </Show>
                     </span>
                   </>
                 )}
@@ -307,6 +335,9 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
             <Show when={view()}>
               {(v) => (
                 <div class="ag-review-body">
+                  <Show when={!v().plain}>
+                    <p class="ag-review-note">This file is a link now. Restore it from the changes list.</p>
+                  </Show>
                   <Show when={v().same}>
                     <p class="ag-review-note">No changes since this checkpoint.</p>
                   </Show>
@@ -326,7 +357,7 @@ export function ReviewView(props: { deps: ReviewDeps; leaf: Leaf }): JSX.Element
                                 <span>Line endings differ</span>
                               </Show>
                               <Show when={v().perHunk && !item.partial}>
-                                <Button variant="ghost" class="ag-hunk-revert" aria-label={`Revert ${range(item.hunk)}`} disabled={acting()} onClick={() => revert(item.hunk, i())}>Revert</Button>
+                                <Button variant="ghost" class="ag-hunk-revert" aria-label={`Revert ${range(item.hunk)}`} disabled={acting() || busy()} title={busy() ? BUSY : undefined} onClick={() => revert(item.hunk, i())}>Revert</Button>
                               </Show>
                             </div>
                             <For each={item.lines}>

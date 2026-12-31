@@ -8,7 +8,7 @@ import { Checkpoints } from './checkpoints';
 import { buildCliArgs, isFile, probeCli, resolveCli, sandboxAvailable, spillSettings } from './cli';
 import { agentEnv, userEnv } from './env';
 import { realPaths, symlinks } from './links';
-import { validateCheckpointId, validatePathList, validateRelPath, validateStartOptions } from './options';
+import { validateCheckpointId, validateExclude, validatePathList, validateRelPath, validateStartOptions } from './options';
 import { AgentProcesses } from './processes';
 
 type Handle = <A extends unknown[], R>(channel: string, fn: (e: IpcMainInvokeEvent, ...args: A) => R | Promise<R>) => void;
@@ -92,7 +92,8 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
   });
   d.handle('agent:symlinks', async (_e, vaultId: unknown) => symlinks(await root(vaultId)));
 
-  d.handle('agent:checkpoint-snapshot', async (_e, vaultId: unknown) => store().snapshot(await root(vaultId)));
+  d.handle('agent:checkpoint-snapshot', async (_e, vaultId: unknown, exclude: unknown) =>
+    store().snapshot(await root(vaultId), validateExclude(exclude ?? [])));
   d.handle('agent:checkpoint-changes', async (_e, vaultId: unknown, from: unknown, to: unknown) =>
     store().changes(await root(vaultId), validateCheckpointId(from), validateCheckpointId(to)));
   d.handle('agent:checkpoint-read', async (_e, vaultId: unknown, id: unknown, p: unknown) =>

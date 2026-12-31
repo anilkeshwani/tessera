@@ -112,11 +112,11 @@ describe('agent transport', () => {
   it('binds checkpoints to one vault', async () => {
     const { native } = fakeNative();
     const c = createCheckpoints(native, 'v');
-    expect(await c.snapshot()).toBe('c1');
+    expect(await c.snapshot(['Private'])).toBe('c1');
     await c.changes('a', 'b');
     await c.read('a', 'x.md');
     expect(await c.restore('a', ['a.md'])).toEqual(['a.md']);
-    expect(native.checkpoint.snapshot).toHaveBeenCalledWith('v');
+    expect(native.checkpoint.snapshot).toHaveBeenCalledWith('v', ['Private']);
     expect(native.checkpoint.changes).toHaveBeenCalledWith('v', 'a', 'b');
     expect(native.checkpoint.read).toHaveBeenCalledWith('v', 'a', 'x.md');
     expect(native.checkpoint.restore).toHaveBeenCalledWith('v', 'a', ['a.md']);

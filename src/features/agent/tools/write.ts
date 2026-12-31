@@ -41,6 +41,20 @@ function renameSource(app: App, input: Input): string {
   return canonicalPath(app, exact && !exact.isFolder ? asked : withExt(asked, 'md'));
 }
 
+/** Other files that move along when a note is renamed, as `renameWithAttachments` decides it. */
+async function attachmentMoves(app: App, from: string, to: string): Promise<{ from: string; to: string }[]> {
+  const { attachmentsFollowNote, attachmentLocation, attachmentFolder } = app.settings.store.files;
+  if (!attachmentsFollowNote || !isMarkdown(from) || !(attachmentLocation === 'note' || attachmentFolder.includes('{{notename}}'))) return [];
+  try {
+    const { planAttachmentMove } = await import('@/features/attachments/follow');
+    return (await planAttachmentMove(app, from, to)).moves;
+  } catch (err) {
+    // The reason can name excluded files, so the agent does not get it.
+    console.warn('Planning the attachment move failed', err);
+    throw new ToolError('The attachments of this note could not be checked or moved. Rename it yourself in the file explorer.');
+  }
+}
+
 export function renameNoteTool(): VaultTool {
   return defineTool({
     name: 'rename_note',
@@ -58,6 +72,7 @@ export function renameNoteTool(): VaultTool {
       assertVisible(ctx, real, asked);
       const entry = app.vault.get(real);
       if (!entry || entry.isFolder) throw new ToolError(`"${asked}" does not exist.`);
+      const from = entry.path;
       let to = withExt(pathInput(input, 'to'), entry.ext);
       const sameKind = isMarkdown(entry.path) ? isMarkdown(to) : extname(to) === entry.ext;
       if (!sameKind) throw new ToolError(`The new path must keep the ".${entry.ext}" extension.`);
@@ -69,15 +84,23 @@ export function renameNoteTool(): VaultTool {
         to = newPath(app, ctx, to);
         await assertFree(app, to);
       }
-      if (app.settings.store.files.alwaysUpdateLinks) {
+      const moves = await attachmentMoves(app, entry.path, to);
+      if (moves.some((m) => ctx.isExcluded(m.from) || ctx.isExcluded(m.to))) {
+        throw new ToolError('Renaming this note would move attachments into or out of a folder that is excluded from the agent. Rename it yourself in the file explorer.');
+      }
+      // Moving attachments rewrites links even when the setting is off.
+      if (moves.length || app.settings.store.files.alwaysUpdateLinks) {
         await metadataIdle(app.metadata);
-        if (app.metadata.backlinks(entry.path).some((b) => ctx.isExcluded(b.source))) {
+        if ([entry.path, ...moves.map((m) => m.from)].some((p) => app.metadata.backlinks(p).some((b) => ctx.isExcluded(b.source)))) {
           throw new ToolError('Renaming this note would change links in notes that are excluded from the agent. Rename it yourself in the file explorer.');
         }
       }
       // Detached: moving an attached folder too would change files the approval prompt did not name.
       const changed = await app.files.rename(entry.path, to, { detachFolderNote: true });
-      return `Renamed ${entry.path} to ${to}. Links rewritten in ${changed} ${changed === 1 ? 'file' : 'files'}.`;
+      // The user can decline a move of many attachments, which leaves the note in place.
+      if (!app.vault.exists(to)) throw new ToolError('The user cancelled the rename.');
+      const attachments = moves.length ? ` ${moves.length} ${moves.length === 1 ? 'attachment' : 'attachments'} moved with it.` : '';
+      return `Renamed ${from} to ${to}. Links rewritten in ${changed} ${changed === 1 ? 'file' : 'files'}.${attachments}`;
     },
   });
 }

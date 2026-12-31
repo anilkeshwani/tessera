@@ -50,23 +50,32 @@ export function buildCliArgs(opts: AgentStartOptions, vaultRoot: string, caps: C
     for (const spelling of [rel, rel.normalize('NFC'), rel.normalize('NFD')]) excluded.add(spelling);
   }
   const protect = caps.protect ?? [];
+  // Deleted notes keep their text in the trash, where no exclusion of their old folder reaches.
+  const hidden = ['./.trash', ...ruleRoots.map((root) => `/${root}/.trash`)];
   const deny = [
     ...[...excluded].flatMap((rel) => [`./${rel}`, ...ruleRoots.map((root) => `/${root}/${rel}`)]),
+    ...hidden,
     ...protect.filter((p) => !UNSAFE_IN_RULE.test(p)).map((p) => `/${p}`),
   ].flatMap(denyRules);
   // Encrypted notes and their lock files are ciphertext: an edit would destroy them, so no mode allows one.
   for (const base of ['.', ...ruleRoots.map((root) => `/${root}`)]) {
     for (const ext of ['age', 'tessera-lock']) deny.push(`Read(${base}/**/*.${ext})`, `Edit(${base}/**/*.${ext})`);
   }
-  // Without the ask rule the CLI runs commands it deems read-only without asking the app.
-  const settings: CliSettings = { permissions: { deny, ...(shell ? { ask: ['Bash'] } : {}) } };
+  // Without ask rules the CLI runs commands it deems read-only, and fetches from hosts it preapproves,
+  // without asking the app.
+  const ask = [...(shell ? ['Bash'] : []), ...(opts.allowWeb ? ['WebFetch'] : [])];
+  const settings: CliSettings = { permissions: { deny, ...(ask.length ? { ask } : {}) } };
   if (shell && opts.sandboxShell) {
     // The sandbox reads these characters in a path as a pattern, so the exclusions would not hold.
     const globbed = roots.find((root) => /[*?[\]{}]/.test(root));
-    if (excluded.size && globbed) {
-      throw new Error(`Sandboxed shell commands cannot be kept out of excluded folders because the vault's path "${globbed}" contains one of * ? [ ] { }. Rename the folder or turn off "Allow shell commands" in Settings, Agent.`);
+    if (globbed) {
+      throw new Error(`Sandboxed shell commands cannot be kept out of the trash and excluded folders because the vault's path "${globbed}" contains one of * ? [ ] { }. Rename the folder or turn off "Allow shell commands" in Settings, Agent.`);
     }
-    const denyRead = [...[...excluded].flatMap((rel) => roots.map((root) => `${root}/${rel}`)), ...protect];
+    const denyRead = [
+      ...[...excluded].flatMap((rel) => roots.map((root) => `${root}/${rel}`)),
+      ...roots.map((root) => `${root}/.trash`),
+      ...protect,
+    ];
     settings.sandbox = { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { denyRead } };
   }
   const tools = ['Read', ...(opts.readOnly ? [] : ['Edit', 'Write']), ...(shell ? ['Bash'] : []), ...(opts.allowWeb ? ['WebSearch', 'WebFetch'] : [])];

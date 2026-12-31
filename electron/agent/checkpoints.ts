@@ -5,9 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AgentCheckpointFile, AgentFileChange } from '../../src/platform/agentNative';
 import { resolveReal, writeChecked } from '../fsOps';
-import { validateRelPath } from './options';
+import { validateExclude, validateRelPath } from './options';
 
 const REF = 'refs/heads/checkpoints';
+/** One ref per checkpoint, with no parent commits, so that an old one can be dropped on its own. */
+const KEEP = 'refs/keep';
+const MAX_AGE_MS = 30 * 24 * 60 * 60_000;
+/** An unchanged state keeps its id only this long, so that an id in use is never near its expiry. */
+const REUSE_MS = 24 * 60 * 60_000;
+const EXCLUDE_STATE = 'tessera-exclude.json';
+const UNAVAILABLE = 'This checkpoint is no longer available.';
 const MAX_TRACKED_BYTES = 5 * 1024 * 1024;
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 const MAX_RESTORE = 5000;
@@ -26,8 +33,21 @@ export function excludeLine(rel: string): string {
   return `/${escaped}`;
 }
 
+/**
+ * Whether a path is in the vault's trash or an excluded file or folder. Checked here because a
+ * negated pattern in the vault's `.gitignore` overrides the repository's own exclude file.
+ */
+function excluder(exclude: string[]): (rel: string) => boolean {
+  const key = (s: string) => (process.platform === 'darwin' ? s.normalize('NFC').toLowerCase() : s.normalize('NFC'));
+  const set = new Set(['.trash', ...exclude].map(key));
+  return (rel) => {
+    const parts = key(rel).split('/');
+    return parts.includes('.trash') || parts.some((_, i) => set.has(parts.slice(0, i + 1).join('/')));
+  };
+}
+
 /** Files too large to keep and nested repositories, whose contents git cannot add from outside. */
-async function unkeepable(root: string): Promise<string[]> {
+async function unkeepable(root: string, excluded: (rel: string) => boolean): Promise<string[]> {
   const lines: string[] = [];
   const walk = async (dir: string, rel: string): Promise<void> => {
     let entries: fs.Dirent[];
@@ -42,8 +62,9 @@ async function unkeepable(root: string): Promise<string[]> {
     }
     const files: string[] = [];
     for (const e of entries) {
-      if (e.name === '.git' || e.name === '.trash') continue;
-      if (e.isDirectory()) await walk(path.join(dir, e.name), rel ? `${rel}/${e.name}` : e.name);
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (e.name === '.git' || excluded(child)) continue;
+      if (e.isDirectory()) await walk(path.join(dir, e.name), child);
       else if (e.isFile()) files.push(e.name);
     }
     for (let i = 0; i < files.length; i += 64) {
@@ -87,8 +108,9 @@ const nulList = (out: Buffer) => out.toString('utf8').split('\0').filter(Boolean
  */
 export class Checkpoints {
   private queues = new Map<string, Promise<unknown>>();
+  private expired = new Set<string>();
 
-  constructor(private base: string, private git: () => Promise<string | null>) {}
+  constructor(private base: string, private git: () => Promise<string | null>, private now: () => number = Date.now) {}
 
   private dir(root: string): string {
     return path.join(this.base, crypto.createHash('sha256').update(root).digest('hex').slice(0, 32));
@@ -113,6 +135,8 @@ export class Checkpoints {
     if (args[0] !== 'init') Object.assign(env, { GIT_DIR: this.dir(root), GIT_WORK_TREE: root });
     Object.assign(env, extraEnv);
     const config = [
+      // A reflog would keep dropped checkpoints reachable; git writes one here because a work tree is set.
+      'core.logAllRefUpdates=false',
       `core.hooksPath=${os.devNull}`, 'core.fsmonitor=false', 'core.autocrlf=false', 'core.quotepath=false', 'core.symlinks=true',
       // The user's own excludes file is found without any config, so it is named away here.
       `core.excludesFile=${os.devNull}`, `core.attributesFile=${os.devNull}`,
@@ -153,30 +177,75 @@ export class Checkpoints {
     return dir;
   }
 
-  snapshot(root: string): Promise<string | null> {
+  /** Drops checkpoints past their age, along with the objects only they held. */
+  private async expire(bin: string, root: string): Promise<void> {
+    const refs = (await this.run(bin, root, ['for-each-ref', '--format=%(committerdate:unix) %(refname)', KEEP, REF])).toString().split('\n').filter(Boolean);
+    const cutoff = (this.now() - MAX_AGE_MS) / 1000;
+    const old = refs.map((line) => line.split(' ')).filter(([date]) => Number(date) < cutoff);
+    if (!old.length) return;
+    await this.run(bin, root, ['update-ref', '--stdin'], old.map(([, ref]) => `delete ${ref}\n`).join(''));
+    await this.run(bin, root, ['gc', '--quiet', '--prune=now']);
+  }
+
+  snapshot(root: string, exclude: string[] = []): Promise<string | null> {
     return this.queue(root, async () => {
       const bin = await this.git();
       if (!bin) return null;
+      const paths = [...new Set(validateExclude(exclude).map(nfc))].sort();
+      const unsafe = paths.find((p) => /[\r\n]/.test(p));
+      if (unsafe !== undefined) throw new Error(`Checkpoints cannot leave out ${JSON.stringify(unsafe)} because its name holds a line break. Rename it or remove the exclusion.`);
+      const state = JSON.stringify(paths);
+      const stateFile = path.join(this.dir(root), EXCLUDE_STATE);
+      // Older checkpoints may hold what is excluded now, so none of them survive a change of the list.
+      if ((await fs.promises.readFile(stateFile, 'utf8').catch(() => null)) !== state) {
+        await fs.promises.rm(this.dir(root), { recursive: true, force: true });
+      }
       const dir = await this.init(bin, root);
+      await fs.promises.writeFile(stateFile, state);
       // Only this queue writes here, so a lock is what a killed run left behind.
-      for (const lock of ['index.lock', `${REF}.lock`]) await fs.promises.rm(path.join(dir, lock), { force: true });
-      await fs.promises.writeFile(path.join(dir, 'info/exclude'), ['.trash/', ...(await unkeepable(root)), ''].join('\n'));
+      const kept = await fs.promises.readdir(path.join(dir, KEEP)).catch(() => []);
+      const locks = ['index.lock', 'packed-refs.lock', `${REF}.lock`, ...kept.filter((n) => n.endsWith('.lock')).map((n) => `${KEEP}/${n}`)];
+      for (const lock of locks) await fs.promises.rm(path.join(dir, lock), { force: true });
+      if (!this.expired.has(root)) {
+        this.expired.add(root);
+        await this.expire(bin, root);
+      }
+      const excluded = excluder(paths);
+      const patterns = paths.flatMap((p) => [...new Set([p, p.normalize('NFD')])].map(excludeLine));
+      await fs.promises.writeFile(path.join(dir, 'info/exclude'), ['.trash/', ...patterns, ...(await unkeepable(root, excluded)), ''].join('\n'));
       // Excludes do not apply to what the index already holds, such as a file that has grown too large.
       const stale = await this.run(bin, root, ['ls-files', '-z', '-c', '-i', '--exclude-standard']);
       if (stale.length) await this.run(bin, root, ['update-index', '--force-remove', '-z', '--stdin'], stale.toString('utf8'));
-      await this.run(bin, root, ['add', '-A', '--', '.']);
+      // Not `add -A`, which would store a copy of an excluded file that `.gitignore` re-includes.
+      // Changed and removed files go first, since a file that became a folder blocks what is now inside it.
+      for (const [which, mode] of [['-m', ['--remove']], ['-o', ['--add', '--replace']]] as const) {
+        const found = nulList(await this.run(bin, root, ['ls-files', '-z', which, '--exclude-standard'])).filter((p) => !excluded(p));
+        if (found.length) await this.run(bin, root, ['update-index', ...mode, '-z', '--stdin'], `${found.join('\0')}\0`);
+      }
       const tree = (await this.run(bin, root, ['write-tree'])).toString().trim();
-      const skipped = nulList(await this.run(bin, root, ['ls-files', '-z', '-o', '-i', '--exclude-standard']));
+      const ignored = nulList(await this.run(bin, root, ['ls-files', '-z', '-o', '-i', '--exclude-standard'])).filter((p) => !excluded(p));
+      // Excluded paths are listed as given, file or folder, so a restore never takes one for a new file.
+      const skipped = [...ignored, ...['.trash', ...paths].flatMap((p) => [p, `${p}/`])];
       const message = `snapshot\n\n${JSON.stringify(skipped)}\n`;
+      const now = this.now();
       const previous = (await this.run(bin, root, ['rev-parse', '-q', '--verify', REF], undefined, [0, 1])).toString().trim();
       if (previous) {
         const commit = (await this.run(bin, root, ['cat-file', 'commit', previous])).toString('utf8');
-        if (commit.startsWith(`tree ${tree}\n`) && commit.slice(commit.indexOf('\n\n') + 2) === message) return previous;
+        const at = Number(/^committer .* (\d+) [+-]\d{4}$/m.exec(commit)?.[1]) * 1000;
+        if (now - at < REUSE_MS && commit.startsWith(`tree ${tree}\n`) && commit.slice(commit.indexOf('\n\n') + 2) === message) return previous;
       }
-      const id = (await this.run(bin, root, ['commit-tree', tree, ...(previous ? ['-p', previous] : []), '-F', '-'], message)).toString().trim();
+      const date = `@${Math.floor(now / 1000)} +0000`;
+      const id = (await this.run(bin, root, ['commit-tree', tree, '-F', '-'], message, [0], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date })).toString().trim();
+      await this.run(bin, root, ['update-ref', `${KEEP}/${id}`, id]);
       await this.run(bin, root, ['update-ref', REF, id]);
       return id;
     });
+  }
+
+  private async known(bin: string, root: string, id: string): Promise<void> {
+    if (!fs.existsSync(path.join(this.dir(root), 'HEAD'))) throw new Error(UNAVAILABLE);
+    const found = await this.run(bin, root, ['cat-file', '--batch-check'], `${id}\n`);
+    if (!found.toString().startsWith(`${id} commit `)) throw new Error(UNAVAILABLE);
   }
 
   private async skipped(bin: string, root: string, id: string): Promise<Set<string>> {
@@ -217,6 +286,8 @@ export class Checkpoints {
   changes(root: string, from: string, to: string): Promise<AgentFileChange[]> {
     return this.queue(root, async () => {
       const bin = await this.open();
+      await this.known(bin, root, from);
+      await this.known(bin, root, to);
       const skippedFrom = await this.skipped(bin, root, from);
       const skippedTo = await this.skipped(bin, root, to);
       const fromTree = await this.tree(bin, root, from);
@@ -260,6 +331,7 @@ export class Checkpoints {
   read(root: string, id: string, rel: string): Promise<AgentCheckpointFile> {
     return this.queue(root, async () => {
       const bin = await this.open();
+      await this.known(bin, root, id);
       let entry = (await this.tree(bin, root, id, rel)).find((e) => e.path === rel);
       // Git keeps the spelling found on disk, while the app names files in NFC.
       entry ??= (await this.tree(bin, root, id)).find((e) => nfc(e.path) === nfc(rel));
@@ -270,13 +342,28 @@ export class Checkpoints {
     });
   }
 
+  /** The vault's trash folder, refused when a link would send trashed files somewhere else. */
+  private async trashFolder(root: string): Promise<string> {
+    const realRoot = await fs.promises.realpath(root);
+    const dir = path.join(realRoot, '.trash');
+    await fs.promises.mkdir(dir).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'EEXIST') throw err;
+    });
+    if (!(await fs.promises.lstat(dir)).isDirectory()) throw new Error('.trash is not a real folder, so the file was left in place');
+    const inside = path.relative(realRoot, await fs.promises.realpath(dir));
+    if (inside.startsWith('..') || path.isAbsolute(inside) || inside.split(path.sep).some((s) => s.toLowerCase() === '.git')) {
+      throw new Error('.trash leads out of the vault, so the file was left in place');
+    }
+    return dir;
+  }
+
   /** Moves a file into the vault's trash under a free name, so a restore never destroys data. */
   private async trash(root: string, abs: string): Promise<void> {
+    const dir = await this.trashFolder(root);
     const { name, ext } = path.parse(abs);
     for (let i = 1; ; i++) {
-      const dest = await resolveReal(root, `.trash/${name}${i > 1 ? ` ${i}` : ''}${ext}`, 'entry');
+      const dest = path.join(dir, `${name}${i > 1 ? ` ${i}` : ''}${ext}`);
       if (await fs.promises.lstat(dest).then(() => true, () => false)) continue;
-      await fs.promises.mkdir(path.dirname(dest), { recursive: true });
       return fs.promises.rename(abs, dest);
     }
   }
@@ -293,6 +380,7 @@ export class Checkpoints {
         if (inGit(path.relative(await fs.promises.realpath(root), real))) throw new Error(`EACCES: cannot restore ${p}`);
       }
       const bin = await this.open();
+      await this.known(bin, root, id);
       const entries = new Map((await this.tree(bin, root, id)).map((e) => [nfc(e.path), e]));
       const skipped = await this.skipped(bin, root, id);
       const changed: string[] = [];

@@ -126,12 +126,15 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
         <Toggle value={c().allowShell} label="Allow shell commands" onChange={(allowShell) => update({ allowShell })} />
       </SettingRow>
       <Show when={c().allowShell}>
-        <SettingRow
-          name="Sandbox shell commands"
-          description={cli()?.sandbox === false ? 'No sandbox is available on this computer (Linux needs bubblewrap and socat). Without it, excluded folders are not protected from shell commands.' : 'Confine commands to the vault folder.'}
-        >
-          <Toggle value={c().sandboxShell && cli()?.sandbox !== false} disabled={cli()?.sandbox === false} label="Sandbox shell commands" onChange={(sandboxShell) => update({ sandboxShell })} />
+        <SettingRow name="Sandbox shell commands" description="Confine commands to the vault folder.">
+          <Toggle value={c().sandboxShell} label="Sandbox shell commands" onChange={(sandboxShell) => update({ sandboxShell })} />
         </SettingRow>
+        <Show when={c().sandboxShell && cli()?.sandbox === false}>
+          <p class="ag-settings-warning" role="alert">This computer has no sandbox (Linux needs bubblewrap and socat). The agent will not start with shell commands allowed until you install them or turn this off.</p>
+        </Show>
+        <Show when={!c().sandboxShell}>
+          <p class="ag-settings-warning">Shell commands can read excluded folders and write outside the vault.</p>
+        </Show>
       </Show>
       <SettingRow name="Allow web search and fetch">
         <Toggle value={c().allowWeb} label="Allow web search and fetch" onChange={(allowWeb) => update({ allowWeb })} />

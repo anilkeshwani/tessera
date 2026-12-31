@@ -28,6 +28,11 @@ describe('agent MCP handler', () => {
     expect(list.tools[1]).toMatchObject({ annotations: { readOnlyHint: false } });
   });
 
+  it('lists only the tools it offers', async () => {
+    const s = createMcpServer({ app: {} as App, ctx: {} as ToolContext, tools, version: '1', offers: (t) => t.kind === 'read' });
+    expect(await s.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).toMatchObject({ result: { tools: [{ name: 'echo' }] } });
+  });
+
   it('calls a tool as the CLI sends it', async () => {
     const reply = await server.handle({ method: 'tools/call', params: { name: 'echo', arguments: { path: 'Beta.md' }, _meta: {} }, jsonrpc: '2.0', id: 2 });
     expect(reply).toEqual(content('got Beta.md', false));

@@ -143,9 +143,43 @@ describe('text written into a note', () => {
     expect(live(literalAgentText(text))).toEqual([]);
   });
 
-  it('keeps code, known languages and math', () => {
-    const text = 'Use `a<b>` and $x<y$.\n\n> ```ts\n> const x: Array<string> = [];\n> ```\n\n```text\n![a](b)\n```';
+  it('keeps code and known languages', () => {
+    const text = 'Use `a<b>` and `$x$`.\n\n> ```ts\n> const x: Array<string> = [];\n> ```\n\n```text\n![a](b) $y$\n```';
     expect(defangAgentText(text)).toBe(text);
+  });
+
+  it('shows math as its source', () => {
+    expect(defangAgentText('Cost $x$ and \\$y.\n\n$$\nE = mc^2\n$$')).toBe('Cost \\$x\\$ and \\$y.\n\n\\$\\$\nE = mc^2\n\\$\\$');
+    expect(defangAgentText('$$\n```js\na = `$`\n```\n$$')).toBe('\\$\\$\n```js\na = `$`\n```\n\\$\\$');
+  });
+
+  it.each([
+    ['plain', '[plot]: https://example.invalid/path'],
+    ['destination on the next line', '[plot]:\n  https://example.invalid/path\n  "title"'],
+    ['label over two lines', '[my\nplot]: https://example.invalid/path'],
+    ['in a quote and a list', '> - [plot]: https://example.invalid/path'],
+    ['in a footnote', '[^1]: [plot]: https://example.invalid/path'],
+    ['left by an image marker', '![plot]: https://example.invalid/path'],
+  ])('defines no reference: %s', (_name, text) => {
+    for (const safe of [defangAgentText(text), literalAgentText(text)]) {
+      const env: { references?: object } = {};
+      getMarkdownIt({ breaks: false }).parse(safe, env);
+      expect(env.references ?? {}).toEqual({});
+      expect(safe).toContain('\\[');
+    }
+  });
+
+  it('falls back for a remote image whose source is in another block', () => {
+    const definition = '[p]: https://example.invalid/x';
+    const body = joinNoteParts([{ text: '![c][p]' }, { text: definition, literal: literalAgentText(definition) }]);
+    expect(live(body)).toEqual([]);
+    const later = joinNoteParts([{ text: definition, literal: literalAgentText(definition) }], '![c][p]\n\n');
+    expect(live(`![c][p]\n\n${later}`)).toEqual([]);
+  });
+
+  it('counts math in agent blocks only', () => {
+    expect(joinNoteParts([{ text: '$x$', literal: 'lit' }])).toBe('lit');
+    expect(joinNoteParts([{ text: '$x$', literal: 'lit', user: true }])).toBe('$x$');
   });
 
   it('checks blocks in the context of the ones before them', () => {

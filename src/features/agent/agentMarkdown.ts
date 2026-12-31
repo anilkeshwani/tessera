@@ -66,8 +66,12 @@ export function sanitizeAgentDom(root: HTMLElement): void {
 // Any nesting of quote, list and footnote markers may precede a fence.
 const FENCE_OPEN = /^((?:[ \t]|>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[\^[^\]\s]*\]:)*)(`{3,}|~{3,})([^\n]*)$/gm;
 const RUNNABLE = /^(?:mermaid|query|math|base|tasks)$/i;
-/** Escapes and code or math spans (kept), then image markers and HTML openers (defused). */
-const INLINE = /(\\[\s\S])|(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|(\$\$?)[^$\n]*?\3|(!+\[)|(<(?!https?:|mailto:)(?=[A-Za-z!?/]))/g;
+/** Escapes and code spans (kept), then dollars, image markers and HTML openers (defused). */
+const AGENT_INLINE = /(\\[\s\S])|(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|(\$)|(!+\[)|(<(?!https?:|mailto:)(?=[A-Za-z!?/]))/g;
+/** As above for the user's own text, whose math spans are kept. */
+const USER_INLINE = /(\\[\s\S])|(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|(\$\$?)[^$\n]*?\3|(!+\[)|(<(?!https?:|mailto:)(?=[A-Za-z!?/]))/g;
+// A reference definition applies document-wide, so one could give an image elsewhere in a note its source.
+const DEFINITION = /^((?:[ \t]|>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[\^[^\]\s]+\]:)*)\[(?!\^[^\]\s]+\]:)(?=(?:\\[\s\S]|[^\\[\]])*\]:)/gm;
 
 /** The info string a fence may keep in a note: a language that only highlights, else "text". */
 function noteLanguage(info: string): string {
@@ -77,14 +81,21 @@ function noteLanguage(info: string): string {
   return known ? lang : 'text';
 }
 
-function parseNote(markdown: string): Token[] {
+function parseNote(markdown: string, env: { references?: object } = {}): Token[] {
   // The lead line keeps a leading "---" from reading as frontmatter, which it is not below a note's title.
-  return getMarkdownIt({ breaks: false }).parse(`x\n\n${markdown}`, {});
+  return getMarkdownIt({ breaks: false }).parse(`x\n\n${markdown}`, env);
 }
 
-/** Line ranges that the reading view would fetch or run something from, per its own parser. Null when a place is unknown. */
-function liveRanges(markdown: string): ([number, number] | null)[] {
-  const out: ([number, number] | null)[] = [];
+interface Live {
+  /** Line range, or null when the place is unknown. */
+  at: [number, number] | null;
+  math: boolean;
+  remote: boolean;
+}
+
+/** What the reading view would fetch, run or typeset, per its own parser. */
+function liveTokens(markdown: string, env?: { references?: object }): Live[] {
+  const out: Live[] = [];
   let at: [number, number] | null = null;
   const visit = (tokens: Token[]) => {
     for (const t of tokens) {
@@ -92,29 +103,32 @@ function liveRanges(markdown: string): ([number, number] | null)[] {
       // Footnotes are moved to the end and some of their tokens carry no position.
       else if (t.type === 'footnote_open') at = null;
       const runs = t.type === 'fence' && noteLanguage(t.info) !== t.info.trim();
-      if (runs || /^(?:html_block|html_inline|image|wikiembed|video_embed)$/.test(t.type)) out.push(at);
+      const math = t.type === 'math_inline' || t.type === 'math_block';
+      if (runs || math || /^(?:html_block|html_inline|image|wikiembed|video_embed)$/.test(t.type)) {
+        // Images of vault files parse as embeds, so what is left as an image is a URL.
+        const remote = t.type === 'video_embed' || (t.type === 'image' && !t.attrGet('src')?.startsWith('data:'));
+        out.push({ at, math, remote });
+      }
       if (t.children) visit(t.children);
     }
   };
-  visit(parseNote(markdown));
+  visit(parseNote(markdown, env));
   return out;
 }
 
-/** Agent text with no code, math, comment, HTML or embed syntax left, so it is inert wherever it lands. */
+/** Agent text with no code, math, comment, HTML, embed or reference syntax left, so it is inert wherever it lands. */
 export function literalAgentText(text: string): string {
-  return text.replace(/[\\`~$%]/g, '\\$&').replace(/!+\[/g, '[').replace(/</g, '&lt;');
+  return text.replace(/[\\`~$%]/g, '\\$&').replace(/!+\[/g, '[').replace(/</g, '&lt;').replace(DEFINITION, '$1\\[');
 }
 
-/**
- * For agent text written into a note, where the reading view would fetch and run what it holds: raw
- * HTML shows as text, embeds become links and fences that could run are tagged as text.
- */
-export function defangAgentText(text: string): string {
+/** Rewrites `text` outside its code blocks, after tagging the fences that could run. */
+function defang(text: string, agent: boolean): string {
   const tagged = text.replace(FENCE_OPEN, (all, prefix: string, fence: string, info: string) =>
     fence[0] === '`' && info.includes('`') ? all : `${prefix}${fence}${noteLanguage(info)}`);
   const lines = tagged.split('\n');
   const code = new Set<number>();
-  for (const t of parseNote(tagged)) {
+  // Agent math is escaped below, so a fence inside a math block must not count as math here.
+  for (const t of parseNote(agent ? tagged.replace(/\$/g, 'S') : tagged)) {
     if ((t.type === 'fence' || t.type === 'code_block') && t.map) for (let i = t.map[0]; i < t.map[1]; i++) code.add(i - 2);
   }
   const chunks: { code: boolean; lines: string[] }[] = [];
@@ -123,30 +137,59 @@ export function defangAgentText(text: string): string {
     if (last && last.code === code.has(i)) last.lines.push(line);
     else chunks.push({ code: code.has(i), lines: [line] });
   });
-  const safe = chunks.map((c) => {
+  return chunks.map((c) => {
     const part = c.lines.join('\n');
-    return c.code ? part : part.replace(INLINE, (all, _e, _b, _m, image, html) => (image ? '[' : html ? '&lt;' : all));
+    if (c.code) return part;
+    if (!agent) return part.replace(USER_INLINE, (all, _e, _b, _m, image, html) => (image ? `${image.slice(0, -2)}\\![` : html ? '&lt;' : all));
+    // Definitions go last: dropping an image marker can leave one behind.
+    return part
+      .replace(AGENT_INLINE, (all, _e, _b, dollar, image, html) => (dollar ? '\\$' : image ? '[' : html ? '&lt;' : all))
+      .replace(DEFINITION, '$1\\[');
   }).join('\n');
-  return liveRanges(safe).length ? literalAgentText(text) : safe;
+}
+
+/**
+ * For agent text written into a note, where the reading view would fetch and run what it holds: raw
+ * HTML and math show as source, embeds become links, reference definitions show as text and fences
+ * that could run are tagged as text.
+ */
+export function defangAgentText(text: string): string {
+  const safe = defang(text, true);
+  const env: { references?: object } = {};
+  const live = liveTokens(safe, env);
+  return live.length || Object.keys(env.references ?? {}).length ? literalAgentText(text) : safe;
+}
+
+/** For the user's text in a note, which shares reference definitions with the agent's. Math is kept. */
+export function defangUserText(text: string): string {
+  const safe = defang(text, false);
+  return liveTokens(safe).some((l) => !l.math) ? literalAgentText(text) : safe;
 }
 
 export interface NotePart {
   text: string;
   /** Set on parts with agent text: what replaces `text` when the whole note would run some of it. */
   literal?: string;
+  /** The user's own text, whose math may stay. */
+  user?: boolean;
 }
 
 /** Joins note blocks after `before`, checking them in context since an open construct in one can change the next. */
 export function joinNoteParts(parts: NotePart[], before = ''): string {
   const current = parts.map((p) => ({ ...p }));
+  const remote = (live: Live[]) => live.filter((l) => l.remote).length;
+  const remoteBefore = remote(liveTokens(before));
   for (;;) {
     const body = current.map((p) => p.text).join('\n\n');
-    const ranges = liveRanges(before + body);
+    const live = liveTokens(before + body);
+    // A new remote image may get its source from a part other than the one it shows in.
+    const spread = remote(live) > remoteBefore;
     let line = before.split('\n').length - 1;
     let changed = false;
     for (const part of current) {
       const end = line + part.text.split('\n').length;
-      if (part.literal !== undefined && ranges.some((r) => !r || (r[0] < end && r[1] > line))) {
+      const hit = () => live.some(({ at, math }) => !(math && part.user) && (!at || (at[0] < end && at[1] > line)));
+      if (part.literal !== undefined && (spread || hit())) {
         part.text = part.literal;
         part.literal = undefined;
         changed = true;
