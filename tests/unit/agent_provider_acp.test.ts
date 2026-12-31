@@ -259,7 +259,7 @@ describe('the ACP translator', () => {
   const folder = (p: string) => p.replace('ROOT', root);
   it.each([
     ...['.trash/**', '**/.TRASH/*', '{.trash,x}/**', '../**', 'a/../b', 'Trash/*', '[.]obsidian/**', '\\.trash/**', 'sub/.git/*', '/etc/**', '~/x/*'].map((glob) => ['ROOT', glob]),
-    ...['ROOT/sub/../../x', 'ROOT/{a,b}', 'ROOT/TRASH', '.', '..', 'a\\b'].map((p) => [p, '*.md']),
+    ...['ROOT/.trash/..', 'ROOT/.trash/../sub', 'ROOT/.trash-notes', 'ROOT/sub/../../x', 'ROOT/{a,b}', 'ROOT/TRASH', '.', '..', 'a\\b'].map((p) => [p, '*.md']),
   ])('asks about a search of %s for %s as a tool that is never remembered', async (dir, glob) => {
     const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
     const lines = await h.prompt(`ask: grep search ${JSON.stringify({ pattern: 'word', path: folder(dir), glob })}`);

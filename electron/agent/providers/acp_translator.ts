@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { startMcpHttpServer, type McpHttpServer } from './acp_http';
 import { type AcpCall, type DescribedTool, type NamedTool, resultText } from './acp_tools';
@@ -311,8 +312,15 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const searched = str(search.input.path) || ctx.realRoot;
     const folder = search === tool ? searched : str(tool.input.file_path);
     // A search inside the trash stays a read of that folder, which the policy refuses outright.
-    const inTrash = [folder, searched].find((f) => [ctx.realRoot, ctx.vaultRoot].some((r) => f.toLowerCase().startsWith(`${r.toLowerCase()}/.trash`)));
-    if (inTrash) return { name: 'Read', input: { file_path: inTrash, pattern } };
+    const isTrash = (f: string) =>
+      !f.split(/[\\/]/).includes('..') &&
+      [ctx.realRoot, ctx.vaultRoot].some((r) => {
+        const trash = path.resolve(r, '.trash').toLowerCase();
+        const p = path.resolve(f).toLowerCase();
+        return p === trash || p.startsWith(trash + path.sep);
+      });
+    const inTrash = [folder, searched].find(isTrash);
+    if (inTrash) return { name: 'Read', input: { file_path: path.resolve(inTrash), pattern } };
     if (isOpaqueSearch(folder, glob) || isOpaqueSearch(searched, glob)) return { name: options.label, input: { search: pattern, ...(glob ? { glob } : {}), folder } };
     if (folder !== searched) return tool;
     return { name: 'Read', input: { file_path: folder, pattern, ...(glob && search.name === 'Grep' ? { glob } : {}) } };
