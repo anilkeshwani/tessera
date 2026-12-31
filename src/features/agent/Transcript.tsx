@@ -72,8 +72,22 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
     const resized = new ResizeObserver(() => stuck() && toBottom());
     resized.observe(content);
     const offHover = installHoverPreview(props.app, content, () => '');
-    toBottom();
+    const { scrollAnchors } = props.controller;
+    const session = props.session;
+    const anchor = scrollAnchors.get(session);
+    if (anchor) {
+      setStuck(false);
+      // The answers are drawn by effects that run after this one.
+      queueMicrotask(() => {
+        const item = content.children[anchor.index];
+        if (item) scroller.scrollTop += item.getBoundingClientRect().top - scroller.getBoundingClientRect().top + anchor.offset;
+      });
+    } else toBottom();
     onCleanup(() => {
+      const top = scroller.getBoundingClientRect().top;
+      const index = stuck() ? -1 : [...content.children].findIndex((el) => el.getBoundingClientRect().bottom > top);
+      if (index < 0) scrollAnchors.delete(session);
+      else scrollAnchors.set(session, { index, offset: top - content.children[index].getBoundingClientRect().top });
       observer.disconnect();
       resized.disconnect();
       offHover();
@@ -81,7 +95,7 @@ export function Transcript(props: { app: App; controller: AgentController; sessi
   });
   createEffect(on(() => props.session.items.length, (n) => {
     if (n && props.session.items[n - 1].kind === 'user') jump();
-  }));
+  }, { defer: true }));
 
   const row = (item: TranscriptItem) => {
     switch (item.kind) {

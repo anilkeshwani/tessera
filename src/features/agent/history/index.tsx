@@ -1,6 +1,7 @@
 import type { AgentController } from '../controller';
 import type { App } from '@/core/app';
 import { platform } from '@/platform/platform';
+import { revealAgent } from '../placementStore';
 import type { HistoryEntry } from './store';
 
 export { createHistoryStore, type HistoryEntry, type HistoryStore } from './store';
@@ -29,7 +30,7 @@ export async function showHistory(app: App, controller: AgentController): Promis
     ),
     onChoose: (e, ev) => {
       if (ev.mod && e.notePath) return void controller.openConversationNote(e.id);
-      app.workspace.revealPane('agent');
+      revealAgent(app);
       void controller.openConversation(e.id);
     },
     instructions: [{ key: '↵', label: 'to continue' }, { key: platform.isApple ? '⌘↵' : 'Ctrl+↵', label: 'to open the note' }],

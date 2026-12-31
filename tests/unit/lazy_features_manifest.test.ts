@@ -135,7 +135,7 @@ describe('lazy feature stubs', () => {
     for (const f of [...FEATURES, agentLazyFeature()]) {
       const r = withAgentBridge(() => createRoot((dispose) => {
         try {
-          return record(f, { settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback } });
+          return record(f, { fs: { kind: 'local', name: 'v', absolutePath: () => '/v' }, settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback } });
         } finally {
           dispose();
         }

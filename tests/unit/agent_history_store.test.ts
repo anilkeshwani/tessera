@@ -109,7 +109,7 @@ describe('agent controller', () => {
     const settings = new SettingsStore(fs);
     const metadata = createMetadataCache(vault, settings);
     await metadata.start();
-    const app = { fs, vault, settings, metadata, ui: { notice: vi.fn() }, workspace: { activeFile: () => null } } as unknown as App;
+    const app = { fs, vault, settings, metadata, ui: { notice: vi.fn() }, workspace: { activeFile: () => null, activeLeaf: () => null } } as unknown as App;
     const lead = (p: string) => {
       const hit = Object.keys(links).find((l) => p === `${root}/${l}` || p.startsWith(`${root}/${l}/`));
       return hit === undefined ? p : links[hit] === null ? null : links[hit] + p.slice(root.length + 1 + hit.length);

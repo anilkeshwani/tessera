@@ -39,7 +39,7 @@ async function setup(files: Record<string, string> = FILES) {
   open.push({ metadata, engine });
   await metadata.start();
   const ui = { confirm: vi.fn(async () => true), notice: vi.fn() } as unknown as App['ui'];
-  const workspace = { leaves: vi.fn((): unknown[] => []), activeFile: vi.fn((): string | null => null), activeEditor: vi.fn((): unknown => null) };
+  const workspace = { leaves: vi.fn((): unknown[] => []), activeFile: vi.fn((): string | null => null), activeLeaf: () => null, activeEditor: vi.fn((): unknown => null) };
   const app = {
     fs,
     vault,

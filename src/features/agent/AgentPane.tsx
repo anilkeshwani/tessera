@@ -8,6 +8,7 @@ import { relativeDate, showHistory } from './history';
 import { InstallLink } from './InstallLink';
 import { PROVIDERS } from './providers';
 import { Transcript } from './Transcript';
+import type { AgentPlacement } from './placementStore';
 import type { PermissionMode } from './types';
 
 export const MODE_LABEL: Record<PermissionMode, string> = { ask: 'Ask before changes', 'accept-edits': 'Edit without asking', 'read-only': 'Read only' };
@@ -24,7 +25,8 @@ export const EXAMPLE_PROMPTS = [
   'Find notes about … and list open questions',
 ];
 
-export function AgentPane(props: { app: App; controller: AgentController }) {
+/** The whole agent surface. The placement changes details of the look only, never what the surface does. */
+export function AgentPane(props: { app: App; controller: AgentController; placement: AgentPlacement }) {
   const session = () => props.controller.session();
   const provider = () => PROVIDERS[props.controller.consent.consent().provider];
   const notFound = () => {
@@ -75,7 +77,7 @@ export function AgentPane(props: { app: App; controller: AgentController }) {
   const openSettings = () => <Button onClick={() => props.app.ui.openSettings('agent')}>Open settings</Button>;
 
   return (
-    <div class="ag">
+    <div class="ag" data-placement={props.placement}>
       <Show when={props.controller.available} fallback={<div class="ps-note">The agent is not available for this vault. It needs a vault folder on this computer.</div>}>
         <div class="ps-toolbar ag-header">
           <span class="ps-toolbar-title" title={title()}>{title()}</span>

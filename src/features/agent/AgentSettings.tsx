@@ -7,6 +7,8 @@ import { MODE_HELP, MODE_LABEL } from './AgentPane';
 import { missingEntries } from './consent';
 import type { AgentController } from './controller';
 import { InstallLink } from './InstallLink';
+import type { AgentHost } from './placement';
+import { PLACEMENT_LABEL, PLACEMENTS, type AgentPlacement } from './placementStore';
 import { PROVIDER_IDS, PROVIDERS, type ProviderShell } from './providers';
 import type { AgentCliInfo, AgentEffort, AgentProvider, PermissionMode } from './types';
 
@@ -40,7 +42,7 @@ function Warning(props: { alert?: boolean; children: JSX.Element }) {
   );
 }
 
-export function AgentSettings(props: { app: App; controller: AgentController }) {
+export function AgentSettings(props: { app: App; controller: AgentController; host: AgentHost }) {
   const c = () => props.controller.consent.consent();
   const update = props.controller.consent.update.bind(props.controller.consent);
   const cli = () => props.controller.cli();
@@ -159,6 +161,16 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
           value={props.controller.prefs().effort}
           options={[{ value: '', label: 'Default' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }]}
           onChange={(effort) => props.controller.setPrefs({ effort })}
+        />
+      </SettingRow>
+
+      <SettingHeading>Layout</SettingHeading>
+      <SettingRow name="Location" description="Where the agent opens in this vault. Saved on this computer only.">
+        <Select<AgentPlacement>
+          aria-label="Location"
+          value={props.host.placement()}
+          options={PLACEMENTS.map((value) => ({ value, label: PLACEMENT_LABEL[value] }))}
+          onChange={(placement) => props.host.moveTo(placement)}
         />
       </SettingRow>
 

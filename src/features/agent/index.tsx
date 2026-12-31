@@ -1,8 +1,9 @@
 import type { App, Feature } from '@/core/app';
-import { AgentPane } from './AgentPane';
 import { AgentSettings } from './AgentSettings';
 import { createAgentController, type AgentController } from './controller';
 import { showHistory } from './history';
+import { createAgentHost } from './placement';
+import { PLACEMENT_COMMANDS, revealAgent } from './placementStore';
 import { reviewViewDefinition, type ReviewDeps } from './review';
 import type { NativeAgent } from '@/platform/agentNative';
 import './agent.css';
@@ -15,7 +16,7 @@ function addSelection(app: App, controller: AgentController, checking: boolean):
   const quote = selection.replace(/\n+$/, '').split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
   const before = controller.draft().replace(/\n+$/, '');
   controller.setDraft(`${before ? `${before}\n\n` : ''}${quote}\n\n${app.metadata.generateLink(editor.path, '')}\n\n`);
-  app.workspace.revealPane('agent');
+  revealAgent(app);
   controller.focusComposer();
   return true;
 }
@@ -52,21 +53,36 @@ export const agentFeature: Feature = {
     const native = window.tesseraNative?.agent;
     if (!native) return;
     const controller = createAgentController(app, native);
+    const host = createAgentHost(app, controller);
     const offs = [
+      () => host.dispose(),
       ...(controller.checkpoints
         ? [app.workspace.registerView(reviewViewDefinition({ ...reviewDeps(app, controller, native), checkpoints: controller.checkpoints }))]
         : []),
-      app.workspace.registerPane({ id: 'agent', title: 'Agent', icon: 'sparkles', side: 'right', order: 80, component: () => <AgentPane app={app} controller={controller} /> }),
-      app.workspace.registerSettingsTab({ id: 'agent', title: 'Agent', icon: 'sparkles', section: 'features', order: 46, component: () => <AgentSettings app={app} controller={controller} /> }),
+      app.workspace.registerSettingsTab({ id: 'agent', title: 'Agent', icon: 'sparkles', section: 'features', order: 46, component: () => <AgentSettings app={app} controller={controller} host={host} /> }),
       app.commands.register({
         id: 'agent:open',
         name: 'Agent: Open agent',
         icon: 'sparkles',
         run: () => {
-          app.workspace.revealPane('agent');
+          revealAgent(app);
           controller.focusComposer();
         },
       }),
+      ...PLACEMENT_COMMANDS.map(({ id, name, icon, placement }) =>
+        app.commands.register({
+          id,
+          name,
+          icon,
+          check: (checking) => {
+            if (host.placement() === placement) return false;
+            if (checking) return true;
+            host.moveTo(placement);
+            controller.focusComposer();
+            return true;
+          },
+        }),
+      ),
       app.commands.register({ id: 'agent:new-conversation', name: 'Agent: New conversation', icon: 'square-pen', run: () => controller.newConversation() }),
       app.commands.register({
         id: 'agent:stop',

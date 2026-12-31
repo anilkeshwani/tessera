@@ -29,7 +29,7 @@ async function setup() {
   const metadata = createMetadataCache(vault, settings);
   open.push(metadata);
   await metadata.start();
-  const app = { fs, vault, settings, metadata, ui: { notice: vi.fn(), confirm: vi.fn(async () => true) }, workspace: { activeFile: () => null } } as unknown as App;
+  const app = { fs, vault, settings, metadata, ui: { notice: vi.fn(), confirm: vi.fn(async () => true) }, workspace: { activeFile: () => null, activeLeaf: () => null } } as unknown as App;
   return { app, vault, metadata };
 }
 

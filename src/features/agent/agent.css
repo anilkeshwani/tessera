@@ -1,4 +1,33 @@
+/*
+ * The agent wears the brand blue and not the accent. A variable that is derived from the accent keeps
+ * the value it got on <body>, so each one is declared again here. Menus and dialogs open outside these roots.
+ */
+.ag,
+.ag-review,
+.ag-settings {
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --accent-soft: color-mix(in srgb, var(--brand) 14%, transparent);
+  --on-accent: var(--on-brand);
+  --text-accent: var(--brand-text);
+  --text-selection: color-mix(in srgb, var(--brand) 30%, transparent);
+  --row-selected: var(--brand-soft);
+  --row-active: var(--brand-soft);
+  --focus-ring: 0 0 0 var(--focus-ring-width) var(--brand-ring);
+  --focus-ring-inset: inset 0 0 0 var(--focus-ring-width) var(--brand-ring);
+  --field-focus-border: var(--brand);
+  --field-focus-ring: var(--focus-ring);
+  --field-focus-halo: 0 0 0 3px var(--accent-soft);
+  --toggle-on-bg: var(--brand);
+  --toggle-on-knob: var(--on-brand);
+}
+
+/* Layout follows the width of the host, so the same surface fits a sidebar and a tab. */
 .ag {
+  --ag-surface: var(--sidebar-bg);
+  /* The text width of a note, plus the padding on both sides. */
+  --ag-column: calc(var(--line-width) + 2 * var(--space-3));
+  container: ag / inline-size;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -6,6 +35,28 @@
   min-width: 0;
   min-height: 0;
   font-size: var(--font-size-ui);
+}
+
+.ag[data-placement='tab'] {
+  --ag-surface: var(--tile-bg);
+}
+
+.ag-header,
+.ag-continue,
+.ag-items,
+.ag-refusal,
+.ag-status,
+.ag-composer {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--ag-column);
+  margin-inline: auto;
+}
+
+.ag[data-placement='tab'] .ag-header .ps-toolbar-title {
+  color: var(--text-normal);
+  font-size: var(--font-size-ui);
+  font-weight: var(--font-weight-medium);
 }
 
 .ag-header .ps-toolbar-title {
@@ -36,7 +87,8 @@
   flex-direction: column;
   gap: var(--space-2);
   overflow-y: auto;
-  padding: var(--space-3);
+  /* Padding and no maximum width, so that the scrollbar stays at the edge. */
+  padding: var(--space-3) max(var(--space-3), calc((100cqi - var(--line-width)) / 2));
   color: var(--text-muted);
 }
 
@@ -199,7 +251,8 @@
   max-width: 90%;
   padding: var(--space-1-5) var(--space-3);
   border-radius: var(--radius-m);
-  background: var(--row-selected);
+  background: var(--brand);
+  color: var(--on-brand);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -334,7 +387,7 @@
   position: absolute;
   inset: auto 0 0;
   height: var(--space-8);
-  background: linear-gradient(transparent, var(--sidebar-bg));
+  background: linear-gradient(transparent, var(--ag-surface));
   content: '';
   pointer-events: none;
 }
@@ -528,7 +581,6 @@
   gap: var(--space-1-5);
   min-height: var(--hit-target);
   padding: 0 var(--space-3);
-  container-type: inline-size;
   color: var(--text-muted);
   font-size: var(--font-size-ui-small);
   font-variant-numeric: tabular-nums;
@@ -542,8 +594,8 @@
   white-space: nowrap;
 }
 
-/* A narrow pane has room for the figures or for what the agent does, and that matters more. */
-@container (max-width: 25rem) {
+/* A narrow host has room for the figures or for what the agent does, and that matters more. */
+@container ag (max-width: 26.5rem) {
   .ag-pulse ~ .ag-usage {
     display: none;
   }

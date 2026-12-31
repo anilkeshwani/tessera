@@ -25,6 +25,9 @@ test.beforeAll(async () => {
   const settings = join(vault, '.tessera/settings.json');
   writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), features: { agent: true } }));
   writeFileSync(join(vault, 'Linker.md'), 'See [[Smoke note]] for details.\n');
+  // Here and not in its test: the closing snapshot of a turn can run after the pane is idle, so a note
+  // written between two turns can be listed on the card of the earlier one.
+  writeFileSync(join(vault, 'Long note.md'), Array.from({ length: 40 }, (_, i) => `line ${i + 1}\n`).join(''));
   log = join(tempDir('agent-log'), 'argv.jsonl');
   ctx = await launch({ vault, env: { TESSERA_AGENT_CLI: FAKE, FAKE_CLAUDE_LOG: log } });
   await waitForWorkspace(ctx.page);
@@ -109,9 +112,6 @@ test('Stop ends a turn that never answers', async () => {
 test('Review shows the diff and reverts one hunk', async () => {
   const { page } = ctx;
   const note = join(vault, 'Long note.md');
-  const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
-  writeFileSync(note, `${lines.join('\n')}\n`);
-  await expect.poll(() => page.evaluate(() => !!window.__tessera!.vault.get('Long note.md'))).toBe(true);
   await send(page, [
     `tool: Edit {"file_path":"${note}","old_string":"line 2\\n","new_string":"line two\\n"}`,
     `tool: Edit {"file_path":"${note}","old_string":"line 30\\n","new_string":"line thirty\\n"}`,

@@ -9,6 +9,7 @@ import { renderAgentMarkdown } from '@/features/agent/agentMarkdown';
 import { AgentPane } from '@/features/agent/AgentPane';
 import { AgentSettings } from '@/features/agent/AgentSettings';
 import { parsePrefs, prefNotices, type AgentController } from '@/features/agent/controller';
+import type { AgentHost } from '@/features/agent/placement';
 import { validateStartOptions } from '../../electron/agent/options';
 import { describeTool } from '@/features/agent/ToolRow';
 import { inputFiles, inputText } from '@/features/agent/toolInput';
@@ -81,11 +82,14 @@ function fakeController(session: AgentSession | null, cli: AgentCliInfo = { ...I
     draft,
     setDraft,
     focusComposer: vi.fn(),
+    scrollAnchors: new WeakMap(),
     registerComposer: () => () => {},
     dispose: vi.fn(),
   };
   return controller;
 }
+
+const fakeHost = (): AgentHost => ({ placement: () => 'right', moveTo: vi.fn(), dispose: () => {} });
 
 let dispose: (() => void) | undefined;
 afterEach(() => {
@@ -97,7 +101,7 @@ afterEach(() => {
 
 function mount(app: App, controller: AgentController) {
   const host = document.body.appendChild(document.createElement('div'));
-  dispose = render(() => createComponent(AgentPane, { app, controller }), host);
+  dispose = render(() => createComponent(AgentPane, { app, controller, placement: 'right' }), host);
   return host;
 }
 
@@ -216,6 +220,53 @@ describe('transcript', () => {
   });
 });
 
+describe('a remounted transcript', () => {
+  it('returns to where it was scrolled, unless it followed the end', async () => {
+    const { session } = fakeSession([{ kind: 'user', id: 'a', text: 'one', at: 0, checkpoint: null }, { kind: 'user', id: 'b', text: 'two', at: 0, checkpoint: null }]);
+    const controller = fakeController(session);
+    let scrolled = 0;
+    // Two items of 100 px in a view of 50 px.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = this.classList.contains('ag-user') ? [...this.parentElement!.children].indexOf(this) * 100 - scrolled : 0;
+      return { top: at, bottom: at + 100 } as DOMRect;
+    });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(50);
+    const scroller = (host: Element) => q(host, '.ag-transcript');
+    let host = mount(fakeApp(), controller);
+    await tick();
+    dispose!();
+    expect(controller.scrollAnchors.has(session)).toBe(false);
+
+    host = mount(fakeApp(), controller);
+    scrolled = 120;
+    scroller(host).scrollTop = 120;
+    scroller(host).dispatchEvent(new Event('scroll'));
+    expect(button(host, 'Jump to latest')).toBeDefined();
+    dispose!();
+    expect(controller.scrollAnchors.get(session)).toEqual({ index: 1, offset: 20 });
+
+    scrolled = 0;
+    host = mount(fakeApp(), controller);
+    await tick();
+    expect(scroller(host).scrollTop).toBe(120);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('location setting', () => {
+  it('moves the agent', () => {
+    const agentHost = fakeHost();
+    const host = document.body.appendChild(document.createElement('div'));
+    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller: fakeController(null), host: agentHost }), host);
+    const select = q<HTMLSelectElement>(host, '[aria-label="Location"]');
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Right sidebar', 'Left sidebar', 'Tab']);
+    select.value = 'tab';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(agentHost.moveTo).toHaveBeenCalledWith('tab');
+  });
+});
+
 describe('answer rendering', () => {
   it('fetches nothing and runs no block from the agent text', () => {
     const host = document.createElement('div');
@@ -327,7 +378,7 @@ describe('provider', () => {
     Object.assign(controller, { cli: () => infos[provider], providerInfo: (p: AgentProvider) => infos[p] });
     Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, ...consent }) });
     const host = document.body.appendChild(document.createElement('div'));
-    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller }), host);
+    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller, host: fakeHost() }), host);
     return { host, controller };
   };
   const info = (provider: AgentProvider, more: Partial<AgentCliInfo> = {}): AgentCliInfo => ({ provider, protectsExclusions: provider === 'claude', found: true, version: `${provider} 1.0`, git: true, sandbox: true, ...more });
@@ -389,7 +440,7 @@ describe('sandbox setting', () => {
     const controller = fakeController(null, { ...INFO, found: true, git: true, sandbox });
     Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, allowShell: true, ...consent }) });
     const host = document.body.appendChild(document.createElement('div'));
-    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller }), host);
+    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller, host: fakeHost() }), host);
     const toggle = q<HTMLInputElement>(host, '[aria-label="Sandbox shell commands"]');
     return { host, toggle, controller };
   };
@@ -417,7 +468,7 @@ describe('excluded list', () => {
     const controller = fakeController(null);
     Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, exclude: ['Private', 'Gone'] }) });
     const host = document.body.appendChild(document.createElement('div'));
-    dispose = render(() => createComponent(AgentSettings, { app, controller }), host);
+    dispose = render(() => createComponent(AgentSettings, { app, controller, host: fakeHost() }), host);
     await tick();
     expect([...host.querySelectorAll('.ag-excluded li')].map((li) => li.textContent)).toEqual(['Private', 'Gone missing']);
   });
@@ -432,7 +483,7 @@ describe('removing an exclusion', () => {
     const consent = () => ({ ...DEFAULT_CONSENT, exclude: exclude() });
     Object.assign(controller.consent, { consent, update: (fn: (c: AgentConsent) => Partial<AgentConsent>) => setExclude(fn(consent()).exclude!) });
     const host = document.body.appendChild(document.createElement('div'));
-    dispose = render(() => createComponent(AgentSettings, { app, controller }), host);
+    dispose = render(() => createComponent(AgentSettings, { app, controller, host: fakeHost() }), host);
     q<HTMLButtonElement>(host, '[aria-label="Remove A"]').click();
     expect(document.activeElement).toBe(q(host, '[aria-label="Remove B"]'));
     q<HTMLButtonElement>(host, '[aria-label="Remove B"]').click();

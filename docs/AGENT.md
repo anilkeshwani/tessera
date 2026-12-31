@@ -4,6 +4,14 @@ The agent pane is a chat with a coding agent that works inside the vault: [Claud
 
 The feature is off by default. Turn it on under Settings, Features, then run "Agent: Open agent" from the command palette.
 
+## Location
+
+The agent opens in the right sidebar. Settings, Agent, Location moves it to the left sidebar or to a tab, and so do three commands: "Agent: Move to left sidebar", "Agent: Move to right sidebar" and "Agent: Move to a tab". A move keeps the conversation, a running turn, the text you typed and the scroll position. "Agent: Open agent" shows the agent wherever it is.
+
+The choice is saved on this computer, per vault, because the best place depends on the size of the screen. A second window on the same vault keeps its own location until it is reloaded.
+
+The agent's tab opens pinned, so a link in an answer opens beside it. While that tab has the focus, "the note I have open" means the open note you used last. Reviews of changes always open in a tab of their own.
+
 ## Requirements
 
 - The command line tool of the [provider](#providers) you choose, signed in. Tessera looks for it on the `PATH` of your login shell and then in the usual install folders. Settings, Agent takes another path. A program inside a vault folder is refused.

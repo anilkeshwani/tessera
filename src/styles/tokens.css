@@ -137,6 +137,12 @@
   --keyboard-inset: 0px;
   --scrollbar-size: 10px;
 
+  /* The blues and the ground of the app icon. The brand tokens in the scheme blocks below are mixed from them. */
+  --logo-blue-deep: #3d5bd9;
+  --logo-blue: #5b7cfa;
+  --logo-blue-light: #7c9cff;
+  --logo-navy: #171c33;
+
   /* Chrome surfaces. Light and dark values are in the scheme blocks below. */
 
   --accent-h: 248;
@@ -358,6 +364,14 @@ body {
   --tooltip-text: var(--bg-primary);
   --tooltip-border: transparent;
 
+  /* Brand color, for surfaces that keep Tessera's own blue under every theme and accent. */
+  --brand: var(--logo-blue-deep);
+  --brand-hover: color-mix(in srgb, var(--logo-blue-deep) 85%, var(--logo-navy));
+  --brand-soft: color-mix(in srgb, var(--brand) 16%, transparent);
+  --brand-text: color-mix(in srgb, var(--logo-blue-deep) 80%, var(--logo-navy));
+  --on-brand: #fff;
+  --brand-ring: color-mix(in srgb, var(--brand) 55%, transparent);
+
   /* Option chips in databases: nine named colors derived from the theme's palette, tuned per scheme for contrast. */
   --chip-gray-bg: color-mix(in srgb, var(--text-muted) 12%, var(--bg-primary));
   --chip-gray-text: color-mix(in srgb, var(--text-muted) 28%, var(--text-normal));
@@ -429,6 +443,14 @@ body {
   --tooltip-bg: var(--bg-elevated);
   --tooltip-text: var(--text-normal);
   --tooltip-border: var(--border-strong);
+
+  /* Brand color, dark scheme: a lighter fill that still carries white text, and a deeper tint. */
+  --brand: color-mix(in srgb, var(--logo-blue) 35%, var(--logo-blue-deep));
+  --brand-hover: color-mix(in srgb, var(--brand) 85%, var(--logo-navy));
+  --brand-soft: color-mix(in srgb, var(--logo-blue-deep) 36%, transparent);
+  --brand-text: var(--logo-blue-light);
+  --on-brand: #fff;
+  --brand-ring: color-mix(in srgb, var(--logo-blue-light) 60%, transparent);
 
   /* Option chips in databases, dark scheme. */
   --chip-gray-bg: color-mix(in srgb, var(--text-muted) 18%, var(--bg-primary));

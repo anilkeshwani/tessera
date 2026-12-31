@@ -12,9 +12,16 @@ import { openReview } from './review';
 import { createCheckpoints, createElectronTransport, createPaths } from './transport';
 import { createVaultTools } from './tools';
 import { PROVIDER_IDS } from './providers';
+import { noteInView } from './placementStore';
 import { DEFAULT_PREFS, type AgentCheckpoints, type AgentCliInfo, type AgentPrefs, type AgentProvider, type AgentSession, type ConsentStore, type SessionSnapshot, type TranscriptItem } from './types';
 
 export type ChangesItem = Extract<TranscriptItem, { kind: 'changes' }>;
+
+/** Where a transcript was scrolled to: the first visible item, and how far it is scrolled past in pixels. */
+export interface ScrollAnchor {
+  index: number;
+  offset: number;
+}
 
 export interface AgentController {
   readonly consent: ConsentStore;
@@ -54,6 +61,8 @@ export interface AgentController {
   readonly draft: Accessor<string>;
   setDraft(text: string): void;
   focusComposer(): void;
+  /** Kept while the transcript is unmounted, by a move or behind another tab. No entry means at the bottom. */
+  readonly scrollAnchors: WeakMap<AgentSession, ScrollAnchor>;
   /** The mounted composer. Returns its removal. */
   registerComposer(el: HTMLTextAreaElement): () => void;
   dispose(): void;
@@ -291,11 +300,11 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
 
     const [metaTick, setMetaTick] = createSignal(0);
     const offMetadata = app.metadata.on('changed', (path) => {
-      if (path === app.workspace.activeFile()) setMetaTick((n) => n + 1);
+      if (path === noteInView(app)?.path) setMetaTick((n) => n + 1);
     });
     const noteConversation = createMemo(() => {
       metaTick();
-      const path = app.workspace.activeFile();
+      const path = noteInView(app)?.path;
       const id = path ? app.metadata.getCache(path)?.frontmatter?.[CONVERSATION_KEY] : undefined;
       return entries().find((e) => e.id === id && e.id !== session()?.id) ?? null;
     });
@@ -404,6 +413,7 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         // A collapsed sidebar is still hidden in this task.
         if (focusUntil) setTimeout(applyFocus, 0);
       },
+      scrollAnchors: new WeakMap(),
       registerComposer(el) {
         composer = el;
         queueMicrotask(applyFocus);

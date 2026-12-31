@@ -23,7 +23,7 @@ async function setup(probe: NativeAgent['probe'], prefs?: unknown) {
   const fs = Object.assign(new MemoryFS('probes', {}), { vault: { id: 'v' }, absolutePath: () => '/v' });
   const vault = new Vault(fs);
   await vault.load();
-  const app = { fs, vault, settings: new SettingsStore(fs), metadata: { on: () => () => {}, getCache: () => null }, ui: { notice: vi.fn() }, workspace: { activeFile: () => null } } as unknown as App;
+  const app = { fs, vault, settings: new SettingsStore(fs), metadata: { on: () => () => {}, getCache: () => null }, ui: { notice: vi.fn() }, workspace: { activeFile: () => null, activeLeaf: () => null } } as unknown as App;
   if (prefs) app.settings.setData('agent', prefs);
   const native = { probe, start: starts, write: () => {}, symlinks: async () => [], checkpoint: { snapshot: async () => null }, onEvent: () => () => {}, stop: () => {}, realPaths: async (_: string, paths: string[]) => paths } as unknown as NativeAgent;
   return (open = createAgentController(app, native));

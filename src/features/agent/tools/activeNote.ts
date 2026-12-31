@@ -1,3 +1,4 @@
+import { noteInView } from '../placementStore';
 import type { VaultTool } from '../types';
 import { defineTool, objectSchema } from './shared';
 
@@ -10,10 +11,10 @@ export function getActiveNoteTool(): VaultTool {
     description: 'Says which file the user has open, with the cursor line and selected text. Use it when the user says "this note" or "the selection".',
     inputSchema: objectSchema({}),
     async run(app, _input, ctx) {
-      const path = app.workspace.activeFile();
-      if (!path) return 'No file is open.';
+      const note = noteInView(app);
+      if (!note) return 'No file is open.';
+      const { path, editor } = note;
       if (ctx.isExcluded(path)) return 'A note is open that is excluded from the agent on this device.';
-      const editor = app.workspace.activeEditor();
       if (!editor || editor.path !== path) return path;
       const out = [path, `Cursor on line ${editor.getCursor().line + 1}`];
       const selected = editor.getSelection();
