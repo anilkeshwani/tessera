@@ -47,8 +47,8 @@ export interface VaultLink {
 
 /** File checkpoints, wrapping `window.tesseraNative.agent.checkpoint` for one vault. */
 export interface AgentCheckpoints {
-  /** `exclude` lists paths left out. A changed list makes earlier ids stop resolving. */
-  snapshot(exclude: string[]): Promise<string | null>;
+  /** `exclude` lists paths left out. A changed `policy`, or a changed `exclude` without one, makes earlier ids stop resolving. */
+  snapshot(exclude: string[], policy?: string[]): Promise<string | null>;
   changes(from: string, to: string): Promise<AgentFileChange[]>;
   read(checkpoint: string, path: string): Promise<{ text: string } | { binary: true } | null>;
   restore(checkpoint: string, paths: string[]): Promise<string[]>;
@@ -88,9 +88,11 @@ export interface Exclusion {
   isExcluded(path: string): boolean;
   /** Folders and files for `AgentStartOptions.exclude`. Locked notes are missing: the main process denies them by pattern. */
   paths(): string[];
+  /** What the user excluded and locked, sorted. Unlike `paths` it does not change with the vault's links. */
+  policy(): string[];
   /** Links to excluded files that `paths` cannot hold, because of their name or their number. */
   unprotected(): string[];
-  /** True when the user excluded or locked anything. */
+  /** True when the user excluded or locked anything. The vault's trash, which is always excluded, does not count. */
   active(): boolean;
   /** Tells where the vault's symbolic links lead. */
   setLinks(links: readonly VaultLink[]): void;
@@ -135,6 +137,8 @@ export interface PermissionRequest {
   input: Record<string, unknown>;
   /** Where the named files really lead. Without it the policy judges the names alone. */
   real?: RealPaths;
+  /** Text of the file before the write. Absent for a file that does not exist, is outside the vault or cannot be read. */
+  current?: string;
 }
 
 /** Paths with symbolic links followed, looked up before the policy runs so that it stays pure. */
@@ -149,6 +153,9 @@ export interface PolicyState {
   /** For `VaultTool.targets`. */
   app: App;
   mode: PermissionMode;
+  /** The user's choices at this moment: a running process keeps the tools it was started with. */
+  allowShell: boolean;
+  allowWeb: boolean;
   /** Absolute vault folder, without a trailing slash. */
   vaultRoot: string;
   isExcluded(vaultPath: string): boolean;
@@ -269,6 +276,8 @@ export interface AgentSession {
   /** True when a tool showed the agent this note, or these lines of it. */
   wasRead(path: string, line?: number): boolean;
   snapshot(): SessionSnapshot;
+  /** Resolves when the work after finished turns is done, such as listing the changed files. Also after `dispose`. */
+  settled(): Promise<void>;
   /** Ends the process and releases listeners. */
   dispose(): void;
 }

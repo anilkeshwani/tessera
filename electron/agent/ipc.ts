@@ -92,8 +92,8 @@ export function registerAgentIpc(d: AgentIpcDeps): void {
   });
   d.handle('agent:symlinks', async (_e, vaultId: unknown) => symlinks(await root(vaultId)));
 
-  d.handle('agent:checkpoint-snapshot', async (_e, vaultId: unknown, exclude: unknown) =>
-    store().snapshot(await root(vaultId), validateExclude(exclude ?? [])));
+  d.handle('agent:checkpoint-snapshot', async (_e, vaultId: unknown, exclude: unknown, policy: unknown) =>
+    store().snapshot(await root(vaultId), validateExclude(exclude ?? []), policy === undefined ? undefined : validateExclude(policy)));
   d.handle('agent:checkpoint-changes', async (_e, vaultId: unknown, from: unknown, to: unknown) =>
     store().changes(await root(vaultId), validateCheckpointId(from), validateCheckpointId(to)));
   d.handle('agent:checkpoint-read', async (_e, vaultId: unknown, id: unknown, p: unknown) =>

@@ -84,6 +84,14 @@ export function renameNoteTool(): VaultTool {
         to = newPath(app, ctx, to);
         await assertFree(app, to);
       }
+      // The rename saves open editors before it plans, so unsaved links have to count in this plan too.
+      try {
+        for (const leaf of app.workspace.leaves()) await leaf.editor?.save?.();
+      } catch (err) {
+        // The reason can name an excluded note.
+        console.warn('Saving the open notes before a rename failed', err);
+        throw new ToolError('The open notes could not be saved, so the note was not renamed.');
+      }
       const moves = await attachmentMoves(app, entry.path, to);
       if (moves.some((m) => ctx.isExcluded(m.from) || ctx.isExcluded(m.to))) {
         throw new ToolError('Renaming this note would move attachments into or out of a folder that is excluded from the agent. Rename it yourself in the file explorer.');
@@ -96,7 +104,24 @@ export function renameNoteTool(): VaultTool {
         }
       }
       // Detached: moving an attached folder too would change files the approval prompt did not name.
-      const changed = await app.files.rename(entry.path, to, { detachFolderNote: true });
+      // The rename makes its own plan, and an edit since the check above can have changed it.
+      let strayed = false;
+      const offRename = app.vault.on('rename', (moved, old) => {
+        strayed ||= ctx.isExcluded(old) || ctx.isExcluded(moved.path);
+      });
+      let changed: number;
+      try {
+        changed = await app.files.rename(from, to, { detachFolderNote: true });
+      } catch (err) {
+        if (!strayed) throw err;
+        console.warn('Renaming a note with excluded attachments failed', err);
+        throw new ToolError('The rename failed after it touched files that are excluded from the agent. Tell the user to check the attachments of this note.');
+      } finally {
+        offRename();
+      }
+      if (strayed) {
+        throw new ToolError('The note was renamed, but links changed meanwhile, so an attachment moved into or out of a folder that is excluded from the agent. Tell the user to check it.');
+      }
       // The user can decline a move of many attachments, which leaves the note in place.
       if (!app.vault.exists(to)) throw new ToolError('The user cancelled the rename.');
       const attachments = moves.length ? ` ${moves.length} ${moves.length === 1 ? 'attachment' : 'attachments'} moved with it.` : '';

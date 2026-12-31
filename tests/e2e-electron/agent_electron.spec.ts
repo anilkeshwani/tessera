@@ -75,6 +75,14 @@ test('a write asks first, lists the change and restores it', async () => {
   await expect.poll(() => existsSync(join(vault, 'Made by agent.md'))).toBe(false);
 });
 
+test('a vault write tool runs once its approval is given', async () => {
+  const { page } = ctx;
+  await send(page, 'tool: mcp__tessera__create_note {"path":"Made by tool.md","content":"See [[Smoke note]]."}\nsay: created');
+  await page.locator('.ag-approval').getByRole('button', { name: 'Allow', exact: true }).click();
+  await idle(page);
+  expect(readFileSync(join(vault, 'Made by tool.md'), 'utf8')).toContain('[[Smoke note]]');
+});
+
 test('a denied edit leaves the note alone', async () => {
   const { page } = ctx;
   await send(page, `tool: Edit {"file_path":"${join(vault, 'Smoke note.md')}","old_string":"Original","new_string":"Changed"}\nsay: tried`);

@@ -184,7 +184,7 @@ const api: TesseraNative = {
     realPaths: (id, paths) => invoke('agent:real-paths', id, paths),
     symlinks: (id) => invoke('agent:symlinks', id),
     checkpoint: {
-      snapshot: (id, exclude) => invoke('agent:checkpoint-snapshot', id, exclude),
+      snapshot: (id, exclude, policy) => invoke('agent:checkpoint-snapshot', id, exclude, policy),
       changes: (id, from, to) => invoke('agent:checkpoint-changes', id, from, to),
       read: (id, checkpoint, p) => invoke('agent:checkpoint-read', id, checkpoint, p),
       restore: (id, checkpoint, ps) => invoke('agent:checkpoint-restore', id, checkpoint, ps),

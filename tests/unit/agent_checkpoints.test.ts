@@ -232,6 +232,37 @@ describe.skipIf(!hasGit)('checkpoints', () => {
     expect(await store.snapshot(root, ['Private'])).toBe(after);
   });
 
+  it('starts over only when the policy changes, if one is given', async () => {
+    put('Private/s.md', 'SECRET');
+    put('a.md', 'a');
+    const before = (await store.snapshot(root, ['Private'], ['Private']))!;
+    fs.symlinkSync(file('Private'), file('Alias'));
+    const after = (await store.snapshot(root, ['Private', 'Alias'], ['Private']))!;
+    expect(await store.read(root, before, 'a.md')).toEqual({ text: 'a' });
+    expect((await store.changes(root, before, after)).map((c) => c.path)).toEqual([]);
+    expect(stored()).not.toContain('SECRET');
+    await store.snapshot(root, ['Private', 'Alias'], ['Private', 'a.md']);
+    await expect(store.read(root, before, 'a.md')).rejects.toThrow('no longer available');
+  });
+
+  it('compares the policy without regard to order', async () => {
+    put('a.md', 'a');
+    const id = await store.snapshot(root, ['x', 'y'], ['x', 'y']);
+    expect(await store.snapshot(root, ['y', 'x'], ['y', 'x'])).toBe(id);
+  });
+
+  it.each(['Work', 'deep/Work'])('leaves alone what a linked parent folder leads to (%s)', async (dir) => {
+    put(`${dir}/A.md`, 'work');
+    const id = await snap();
+    fs.rmSync(file(dir), { recursive: true });
+    put('Private/A.md', 'private');
+    put('Private/new.md', 'unrelated');
+    fs.symlinkSync(file('Private'), file(dir));
+    await expect(store.restore(root, id, [`${dir}/A.md`, `${dir}/new.md`])).rejects.toThrow(/Restored 0 files\. 2 could not be restored/);
+    expect([text('Private/A.md'), text('Private/new.md')]).toEqual(['private', 'unrelated']);
+    expect(fs.existsSync(file('.trash'))).toBe(false);
+  });
+
   it('refuses an exclusion it cannot write as a pattern', async () => {
     await expect(store.snapshot(root, ['a\nb'])).rejects.toThrow('line break');
   });

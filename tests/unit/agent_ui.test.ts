@@ -42,6 +42,7 @@ function fakeSession(initial: TranscriptItem[] = [], read: string[] = []) {
     addNotice: () => {},
     wasRead: (p) => read.includes(p),
     snapshot: () => { throw new Error('unused'); },
+    settled: async () => {},
     dispose: vi.fn(),
   };
   return { session, setItems, setStatus };

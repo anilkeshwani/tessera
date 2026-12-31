@@ -54,6 +54,8 @@ export interface AgentController {
 const EFFORTS: readonly string[] = ['', 'low', 'medium', 'high'];
 const FOCUS_WAIT_MS = 3000;
 const SAVE_DELAY_MS = 500;
+/** Longest wait for the changed files of the last turn before a conversation is saved without them. */
+const SETTLE_MS = 10_000;
 
 /** The vault can come from someone else, so nothing read from its settings is trusted. */
 export function parsePrefs(value: unknown): AgentPrefs {
@@ -148,26 +150,32 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       else app.ui.notice(text);
     }
 
-    function persist(snapshot: SessionSnapshot, withNote: boolean): void {
+    async function write(snapshot: SessionSnapshot, withNote: boolean): Promise<void> {
       if (!snapshot.items.length) return;
       const { id } = snapshot;
       const { saveTranscripts, transcriptFolder } = prefs();
-      void queue(id, async () => {
-        // The note is still written when device storage fails.
-        await store.save(snapshot).catch((err) => saveFailed(id, err));
-        if (withNote && saveTranscripts) {
-          const hint = notePaths.get(id) ?? (await history()).find((e) => e.id === id)?.notePath;
-          const known = (await findConversationNote(app, id, hint)) ?? undefined;
-          const blocked = await noteBlocked(known ?? joinPath(transcriptFolder));
-          const path = blocked ? null : await saveTranscriptNote(app, snapshot, transcriptFolder, known, exclusion.isExcluded);
-          if (blocked) holdBack(id, blocked);
-          if (path) {
-            notePaths.set(id, path);
-            await store.save(snapshot, path);
-          }
+      // The note is still written when device storage fails.
+      await store.save(snapshot).catch((err) => saveFailed(id, err));
+      if (withNote && saveTranscripts) {
+        const hint = notePaths.get(id) ?? (await history()).find((e) => e.id === id)?.notePath;
+        const known = (await findConversationNote(app, id, hint)) ?? undefined;
+        const blocked = await noteBlocked(known ?? joinPath(transcriptFolder));
+        const path = blocked ? null : await saveTranscriptNote(app, snapshot, transcriptFolder, known, exclusion.isExcluded);
+        if (blocked) holdBack(id, blocked);
+        if (path) {
+          notePaths.set(id, path);
+          await store.save(snapshot, path);
         }
-        await history();
-      });
+      }
+      await history();
+    }
+
+    /** Waits for the changes card of a turn that just ended. */
+    async function settle(current: AgentSession): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((resolve) => (timer = setTimeout(resolve, SETTLE_MS)));
+      await Promise.race([current.settled(), timeout]);
+      clearTimeout(timer);
     }
 
     const mark = (current: AgentSession) => {
@@ -181,9 +189,15 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
 
     /** Saves what is pending now. A running turn goes to the history only, never to the note. */
     function saveNow(current: AgentSession): void {
-      const idle = current.status() === 'idle';
-      if (idle) forget(current.id);
-      persist(current.snapshot(), idle);
+      if (current.status() !== 'idle') {
+        const snapshot = current.snapshot();
+        return void queue(current.id, () => write(snapshot, false));
+      }
+      forget(current.id);
+      void queue(current.id, async () => {
+        await settle(current);
+        await write(current.snapshot(), current.status() === 'idle');
+      });
     }
 
     function flush(): Promise<unknown> {
@@ -196,13 +210,19 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
     const onFlushRequest = (e: Event) => (e as CustomEvent<Promise<unknown>[]>).detail.push(flush());
     window.addEventListener('tessera:flush', onFlushRequest);
 
-    /** Closes the shown conversation, which ends its turn, and saves it. */
+    /**
+     * Closes the shown conversation, which ends its turn, and saves it. The process ends at once, so it cannot
+     * work beside the next conversation; reopening this one waits for the save.
+     */
     function leave(current: AgentSession): void {
       const unsaved = forget(current.id) || current.status() !== 'idle';
-      const snapshot = unsaved ? current.snapshot() : null;
+      const count = current.items.length;
       setSession(null);
       current.dispose();
-      if (snapshot) persist(snapshot, true);
+      void queue(current.id, async () => {
+        await settle(current);
+        if (unsaved || current.items.length !== count) await write(current.snapshot(), true);
+      });
     }
 
     async function confirmStop(current: AgentSession, title: string, confirmLabel: string): Promise<boolean> {
@@ -354,8 +374,11 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         window.removeEventListener('tessera:flush', onFlushRequest);
         offMetadata?.();
         consent.dispose();
+        exclusion.dispose();
         void flush();
-        session()?.dispose();
+        const current = session();
+        if (current?.status() === 'idle') leave(current);
+        else current?.dispose();
         setSession(null);
         disposeRoot();
       },

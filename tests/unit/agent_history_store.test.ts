@@ -11,7 +11,7 @@ import { createAgentController, type AgentController } from '@/features/agent/co
 import { createHistoryStore } from '@/features/agent/history/store';
 import type { SessionSnapshot, TranscriptItem } from '@/features/agent/types';
 import { vaultIdentity } from '@/features/customize/plugins/deviceStore';
-import type { NativeAgent } from '@/platform/agentNative';
+import type { AgentProcessEvent, NativeAgent } from '@/platform/agentNative';
 
 let n = 0;
 const fresh = () => {
@@ -118,7 +118,7 @@ describe('agent controller', () => {
     };
     cleanup.push(() => metadata.dispose());
     const notes = () => vault.markdownFiles().map((f) => f.path).filter((p) => p !== 'Private/x.md');
-    return { app, start, notes };
+    return { app, start, notes, native };
   }
 
   async function change(controller: AgentController) {
@@ -151,6 +151,39 @@ describe('agent controller', () => {
     expect(notes()).toEqual([]);
     const said = controller.session()!.items.filter((i) => i.kind === 'notice');
     expect(said).toMatchObject([{ level: 'info', text: expect.stringContaining(reason) }]);
+  });
+
+  it.each(['new', 'open', 'dispose'] as const)('saves the changes card of a turn that just ended (%s)', async (how) => {
+    const { app, start, native } = await setup(`/c-${how}/Notes`);
+    const store = createHistoryStore(vaultIdentity(app));
+    await store.save(snapshot('other'));
+    let emit = (_: AgentProcessEvent) => {};
+    let compared = () => {};
+    const changes = vi.fn(() => new Promise((r) => (compared = () => r([{ path: 'Plan.md', status: 'modified', binary: false, added: 1, removed: 0 }]))));
+    let states = 0;
+    let process = 0;
+    Object.assign(native, {
+      symlinks: async () => [],
+      start: async (id: number) => void (process = id),
+      write: () => {},
+      onEvent: (cb: typeof emit) => {
+        emit = cb;
+        return () => {};
+      },
+      checkpoint: { snapshot: async () => `c${states++}`, changes },
+    });
+    const controller = start();
+    await controller.send('go');
+    const { id } = controller.session()!;
+    emit({ type: 'lines', id: process, lines: [JSON.stringify({ type: 'result', subtype: 'success', is_error: false })] });
+    expect(controller.session()!.status()).toBe('idle');
+    if (how === 'new') await controller.newConversation();
+    else if (how === 'open') await controller.openConversation('other');
+    else controller.dispose();
+    expect(controller.session()?.id).toBe(how === 'open' ? 'other' : undefined);
+    await vi.waitFor(() => expect(changes).toHaveBeenCalled());
+    compared();
+    await vi.waitFor(async () => expect((await store.load(id))?.items.map((i) => i.kind)).toEqual(['user', 'changes']));
   });
 
   it('writes the note when the folder is an ordinary one', async () => {

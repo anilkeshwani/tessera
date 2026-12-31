@@ -91,7 +91,7 @@ function bash(command, signal) {
   });
 }
 
-async function perform(name, input, signal) {
+async function perform(name, input, signal, toolUseId) {
   if (name === 'Write') {
     fs.writeFileSync(input.file_path, input.content);
     return { text: `Wrote ${input.file_path}`, error: false };
@@ -105,7 +105,7 @@ async function perform(name, input, signal) {
   if (name === 'Read') return { text: fs.readFileSync(input.file_path, 'utf8'), error: false };
   if (name === 'Bash') return bash(input.command, signal);
   if (name.startsWith('mcp__tessera__')) {
-    const reply = await mcp({ id: ++requests, method: 'tools/call', params: { name: name.slice('mcp__tessera__'.length), arguments: input } }, signal);
+    const reply = await mcp({ id: ++requests, method: 'tools/call', params: { name: name.slice('mcp__tessera__'.length), arguments: input, _meta: { 'claudecode/toolUseId': toolUseId } } }, signal);
     const answer = reply.response?.mcp_response;
     if (answer?.error) return { text: answer.error.message, error: true };
     return { text: (answer?.result?.content ?? []).map((c) => c.text ?? '').join(''), error: !!answer?.result?.isError };
@@ -120,7 +120,7 @@ async function useTool(name, input, signal) {
   const decision = reply.response ?? {};
   let result;
   if (decision.behavior === 'allow') {
-    result = await perform(name, decision.updatedInput ?? input, signal).catch((err) => {
+    result = await perform(name, decision.updatedInput ?? input, signal, id).catch((err) => {
       if (err instanceof Interrupted) throw err;
       return { text: String(err.message), error: true };
     });

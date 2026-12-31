@@ -85,10 +85,12 @@ export interface NativeAgent {
   checkpoint: {
     /**
      * Records the vault's files and returns an id for that state, or null when checkpoints are unavailable.
-     * `exclude` lists vault-relative files and folders left out of the checkpoint. A changed list, or
-     * 30 days, makes earlier ids stop resolving.
+     * `exclude` lists vault-relative files and folders left out of the checkpoint. `policy` is the
+     * durable part of the exclusions (what the user excluded or locked); earlier checkpoints are
+     * discarded when it changes, or when `exclude` changes if no `policy` is given. Ids also stop
+     * resolving after 30 days.
      */
-    snapshot(vaultId: string, exclude?: string[]): Promise<string | null>;
+    snapshot(vaultId: string, exclude?: string[], policy?: string[]): Promise<string | null>;
     /** Files that differ between two checkpoints. */
     changes(vaultId: string, from: string, to: string): Promise<AgentFileChange[]>;
     /** One file's content in a checkpoint. Null when the checkpoint has no such file. */

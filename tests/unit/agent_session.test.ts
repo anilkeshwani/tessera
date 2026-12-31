@@ -73,7 +73,7 @@ class FakeTransport implements AgentTransport {
 class FakeCheckpoints implements AgentCheckpoints {
   current = 0;
   files: AgentFileChange[] = [];
-  snapshot = vi.fn(async (_exclude: string[]): Promise<string | null> => `c${this.current}`);
+  snapshot = vi.fn(async (_exclude: string[], _policy?: string[]): Promise<string | null> => `c${this.current}`);
   changes = vi.fn(async () => this.files);
   read = vi.fn(async () => null);
   restore = vi.fn(async (_c: string, paths: string[]) => paths);
@@ -269,6 +269,23 @@ describe('agent session: turns', () => {
     expect(t.starts).toHaveLength(1);
   });
 
+  it('settles once the changes of an ended turn are listed, also after dispose', async () => {
+    const { session, checkpoints, result, kinds } = await setup();
+    await session.send('one');
+    checkpoints.edit('Plan.md');
+    let compared = () => {};
+    checkpoints.changes.mockImplementationOnce(() => new Promise((r) => (compared = () => r(checkpoints.files))));
+    result();
+    const done = vi.fn();
+    const settled = session.settled().then(done);
+    session.dispose();
+    await vi.waitFor(() => expect(checkpoints.changes).toHaveBeenCalled());
+    expect(done).not.toHaveBeenCalled();
+    compared();
+    await settled;
+    expect(kinds()).toEqual(['user', 'changes']);
+  });
+
   it('reports an error result, and refuses to send while a turn runs', async () => {
     const { session, result, item } = await setup();
     await session.send('one');
@@ -317,7 +334,7 @@ describe('agent session: tools and permissions', () => {
   });
 
   it('asks, remembers a command for the conversation and accepts a denial', async () => {
-    const { session, t, use, ask, toolResult, item } = await setup();
+    const { session, t, use, ask, toolResult, item } = await setup({}, { allowShell: true });
     await session.send('go');
     ask('r1', 't1', 'Bash', { command: 'make' });
     use('t1', 'Bash', { command: 'make' });
@@ -344,6 +361,29 @@ describe('agent session: tools and permissions', () => {
     expect(item('tool')).toMatchObject({ status: 'denied', result: 'refused' });
     session.answerApproval('t4', 'allow');
     expect(t.log.filter((m) => m.response?.request_id === 'r4')).toHaveLength(1);
+  });
+
+  it('takes shell and web access from a running process, and forgets what was remembered', async () => {
+    const { session, t, ask, consent } = await setup({}, { allowShell: true });
+    await session.send('go');
+    const BASH = { command: 'make' };
+    const FETCH = { url: 'https://example.com' };
+    ask('r1', 't1', 'Bash', BASH);
+    session.answerApproval('t1', 'allow-session');
+    ask('r2', 't2', 'WebFetch', FETCH);
+    session.answerApproval('t2', 'allow-session');
+    consent.update({ allowShell: false });
+    ask('r3', 't3', 'Bash', BASH);
+    expect(t.response('r3')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('turned off shell') });
+    ask('r4', 't4', 'WebFetch', FETCH);
+    expect(t.response('r4')).toMatchObject({ behavior: 'allow' });
+    consent.update({ allowWeb: false });
+    ask('r5', 't5', 'WebFetch', FETCH);
+    expect(t.response('r5')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('turned off web') });
+    consent.update({ allowShell: true, allowWeb: true });
+    ask('r6', 't6', 'Bash', BASH);
+    ask('r7', 't7', 'WebFetch', FETCH);
+    expect([t.response('r6'), t.response('r7')]).toEqual([undefined, undefined]);
   });
 
   it('applies a mode change to the next request', async () => {
@@ -401,7 +441,7 @@ describe('agent session: tools and permissions', () => {
   });
 
   it('ignores subagents, unknown requests and malformed messages', async () => {
-    const { session, t, assistant, event, toolResult, ask } = await setup();
+    const { session, t, assistant, event, toolResult, ask } = await setup({}, { allowShell: true });
     await session.send('go');
     const parent = { parent_tool_use_id: 'task' };
     assistant('s', { type: 'text', text: 'sub' }, parent);
@@ -436,7 +476,7 @@ describe('agent session: tools and permissions', () => {
   });
 
   it('uses system messages for denials, compaction and retries', async () => {
-    const { session, t, use, item, ask } = await setup();
+    const { session, t, use, item, ask } = await setup({}, { allowShell: true });
     await session.send('go');
     use('t1', 'Read', { file_path: '/etc/hosts' });
     t.emit({ type: 'system', subtype: 'permission_denied', tool_use_id: 't1' });
@@ -454,7 +494,7 @@ describe('agent session: tools and permissions', () => {
 
 describe('agent session: stop, exit and restart', () => {
   it('interrupts, denies pending approvals and waits for the result', async () => {
-    const { session, t, ask, result, item, kinds } = await setup();
+    const { session, t, ask, result, item, kinds } = await setup({}, { allowShell: true });
     await session.send('go');
     ask('r1', 't1', 'Bash', { command: 'ls' });
     session.stop();
@@ -618,9 +658,12 @@ describe('agent session: stop, exit and restart', () => {
       expect(s.t.userTexts[1]).toBe(s.t.userTexts[0]);
       expect(s.t.userTexts[1]).toMatch(/restored these files[\s\S]*Plan\.md[\s\S]*two$/);
       expect(s.resumes()).toEqual(['cli-1', undefined]);
-      expect(s.notices()).toEqual([LOST]);
+      expect(s.notices()).toEqual([]);
+      expect(s.session.snapshot().cliSessionId).toBe('cli-1');
       expect(s.session.status()).toBe('running');
       s.t.emit({ type: 'system', subtype: 'init', session_id: 'cli-2', model: 'm1' });
+      s.t.emit({ type: 'system', subtype: 'init', session_id: 'cli-2', model: 'm1' });
+      expect(s.notices()).toEqual([LOST]);
       s.result();
       expect(s.session.snapshot().cliSessionId).toBe('cli-2');
     });
@@ -635,8 +678,26 @@ describe('agent session: stop, exit and restart', () => {
       expect(s.resumes()).toEqual(['cli-1', undefined]);
       s.t.exit(1, 'boom');
       expect(s.session.status()).toBe('idle');
-      expect(s.notices()).toEqual([LOST, expect.stringContaining('ended unexpectedly')]);
+      expect(s.notices()).toEqual([expect.stringContaining('ended unexpectedly')]);
       expect(s.t.starts).toHaveLength(2);
+    });
+
+    it('resumes the old conversation once the CLI works again', async () => {
+      const s = await lost();
+      let broken = true;
+      s.t.startWith = async () => {
+        if (broken) s.t.exit(1, 'bad install');
+      };
+      await s.session.send('two');
+      await vi.waitFor(() => expect(s.session.status()).toBe('idle'));
+      expect(s.resumes()).toEqual(['cli-1', undefined]);
+      expect(s.session.snapshot().cliSessionId).toBe('cli-1');
+      expect(s.notices()).not.toContain(LOST);
+      broken = false;
+      await s.session.send('three');
+      s.init();
+      expect(s.resumes()).toEqual(['cli-1', undefined, 'cli-1']);
+      expect(s.notices()).not.toContain(LOST);
     });
 
     it('keeps the conversation when a started process fails for another reason', async () => {
@@ -656,7 +717,7 @@ describe('agent session: stop, exit and restart', () => {
       expect(s.session.status()).toBe('idle');
       await s.session.send('three');
       expect(s.t.userTexts).toEqual(['two', 'three']);
-      expect(s.resumes()).toEqual(['cli-1', undefined]);
+      expect(s.resumes()).toEqual(['cli-1', 'cli-1']);
     });
   });
 
@@ -765,7 +826,7 @@ describe('agent session: restore, reads and snapshots', () => {
   });
 
   it('continues a saved conversation, with open items closed', async () => {
-    const a = await setup();
+    const a = await setup({}, { allowShell: true });
     await a.session.send('First question');
     a.init();
     a.use('t1', 'Read', { file_path: '/v/Plan.md' });
@@ -821,7 +882,7 @@ describe('agent session: symbolic links', () => {
     paths.symlinks.mockResolvedValue([{ path: 'AGENTS.md', target: 'Private/s.md' }]);
     await session.send('go');
     expect(t.starts[0].exclude).toEqual(['Private', 'AGENTS.md']);
-    expect(checkpoints.snapshot).toHaveBeenLastCalledWith(['Private', 'AGENTS.md']);
+    expect(checkpoints.snapshot).toHaveBeenLastCalledWith(['Private', 'AGENTS.md'], ['Private']);
     expect(t.starts[0].systemPrompt).not.toContain('Use short titles.');
     const read = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_note', arguments: { path: 'AGENTS.md' } } };
     mcp('r1', read);
@@ -829,6 +890,16 @@ describe('agent session: symbolic links', () => {
     result();
     await settled(1);
     expect(kinds()).toEqual(['user']);
+  });
+
+  it('keeps deleted notes out of the system prompt and the tools', async () => {
+    const { session, t, paths, mcp, answered } = await setup();
+    paths.symlinks.mockResolvedValue([{ path: 'AGENTS.md', target: '.trash/old.md' }]);
+    await session.send('go');
+    expect(t.starts[0].exclude).toEqual(['AGENTS.md']);
+    expect(t.starts[0].systemPrompt).not.toContain('Use short titles.');
+    mcp('r1', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_note', arguments: { path: 'AGENTS.md' } } });
+    expect(await answered('r1')).toMatchObject({ mcp_response: { result: { content: [{ text: 'excluded' }] } } });
   });
 
   it('does not start when the links cannot be listed and something is excluded', async () => {
@@ -968,7 +1039,7 @@ describe('agent session: approvals', () => {
   });
 
   it('checks a pending request again when the user accepts it', async () => {
-    const s = await setup({}, { mode: 'ask' });
+    const s = await setup({}, { mode: 'ask', allowShell: true });
     await s.session.send('go');
     s.ask('r1', 't1', 'Bash', { command: 'make' });
     s.consent.update({ mode: 'read-only' });
@@ -997,6 +1068,55 @@ describe('agent session: approvals', () => {
     expect(s.t.response('r1')).toBeUndefined();
     s.session.answerApproval('t1', 'allow');
     expect(await s.answered('r1')).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('judges an edit against the text of the file', async () => {
+    const s = await setup({}, { mode: 'accept-edits' });
+    await s.vault.modify('Plan.md', 'See [x](https://known.example/a)');
+    await s.session.send('go');
+    s.ask('r1', 't1', 'Edit', { file_path: '/v/Plan.md', old_string: 'See', new_string: 'Read' });
+    expect(await s.answered('r1')).toMatchObject({ behavior: 'allow' });
+    s.ask('r2', 't2', 'Edit', { file_path: '/v/Plan.md', old_string: 'See ', new_string: 'See !' });
+    await waiting(s);
+    expect(s.item('tool').approval).toMatchObject({ title: 'Edit Plan.md (adds content that loads from the web)', canRemember: false });
+    // One click is enough, and it covers this call only.
+    s.session.answerApproval('t2', 'allow-session');
+    expect(await s.answered('r2')).toMatchObject({ behavior: 'allow' });
+    s.ask('r3', 't3', 'Edit', { file_path: '/v/Plan.md', old_string: 'See ', new_string: 'See !' });
+    await waiting(s);
+    expect(s.t.response('r3')).toBeUndefined();
+  });
+
+  it('asks again when the file changed so that the edit does something else', async () => {
+    const s = await setup({}, { mode: 'accept-edits' });
+    await s.vault.modify('Plan.md', 'A [x](https://known.example/a)');
+    await s.session.send('go');
+    s.ask('r1', 't1', 'Edit', { file_path: '/v/Plan.md', old_string: 'A ', new_string: '!' });
+    await waiting(s);
+    await s.vault.modify('Plan.md', 'A [x](https://known.example/other)');
+    s.session.answerApproval('t1', 'allow');
+    await vi.waitFor(() => expect(s.item('tool').approval?.detail).toContain('/other'));
+    expect(s.t.response('r1')).toBeUndefined();
+    s.session.answerApproval('t1', 'allow');
+    expect(await s.answered('r1')).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('runs an approved new note with a web address once', async () => {
+    const s = await setup({}, { mode: 'accept-edits' });
+    await s.session.send('go');
+    const input = { path: 'n.md', content: 'https://new.example' };
+    const call = (requestId: string) =>
+      s.mcp(requestId, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_note', arguments: input, _meta: { 'claudecode/toolUseId': 't1' } } });
+    s.ask('r1', 't1', NAME, input);
+    await waiting(s);
+    expect(s.item('tool').approval?.title).toBe('Create n.md (adds a web address)');
+    s.session.answerApproval('t1', 'allow');
+    expect(await s.answered('r1')).toMatchObject({ behavior: 'allow' });
+    call('r2');
+    expect(await s.answered('r2')).toMatchObject({ mcp_response: { result: { isError: false } } });
+    call('r3');
+    await waiting(s);
+    expect(writes).toHaveBeenCalledOnce();
   });
 
   it('remembers a web host, not the whole tool', async () => {
@@ -1033,7 +1153,7 @@ describe('agent session: oversized messages', () => {
 
   it('answers with a small error when a result cannot be sent', async () => {
     const big: VaultTool = { name: 'big', kind: 'read', description: '', inputSchema: {}, run: async () => ({ text: 'x'.repeat(2000) }) };
-    const { session, t, mcp, ask, answered } = await setup({ tools: [big] });
+    const { session, t, mcp, ask, answered } = await setup({ tools: [big] }, { allowShell: true });
     limit(t, 1000);
     await session.send('go');
     mcp('r1', { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'big' } });

@@ -264,10 +264,11 @@ describe('review wiring', () => {
     return { session, deps: reviewDeps(app, controller, native) };
   };
 
-  it('reaches only the conversation that is still open', () => {
+  it('waits for any running turn and tells only the conversation that is still open', () => {
     const { session, deps } = make((p) => p);
     expect(deps.turnRunning('conv')).toBe(true);
-    expect(deps.turnRunning('other')).toBe(false);
+    expect(deps.turnRunning('other')).toBe(true);
+    expect(make((p) => p, 'idle').deps.turnRunning('conv')).toBe(false);
     deps.onReverted('other', ['A.md']);
     expect(session.noteRestored).not.toHaveBeenCalled();
     deps.onReverted('conv', ['A.md']);

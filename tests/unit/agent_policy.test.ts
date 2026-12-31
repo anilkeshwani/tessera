@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { App } from '@/core/app';
-import { absolutePath, canRemember, decide, rememberLabel, remoteLoads, requestPaths, toVaultPath } from '@/features/agent/policy';
+import { absolutePath, canRemember, decide, rememberLabel, remoteLoads, requestPaths, toVaultPath, webAddresses } from '@/features/agent/policy';
 import type { PermissionMode, PolicyState, VaultTool } from '@/features/agent/types';
 
 const tool = (name: string, kind: 'read' | 'write', targets?: VaultTool['targets']): VaultTool => ({
@@ -20,6 +20,8 @@ const TOOLS = [
 const state = (mode: PermissionMode = 'ask', patch: Partial<PolicyState> = {}): PolicyState => ({
   mode,
   app: {} as App,
+  allowShell: true,
+  allowWeb: true,
   vaultRoot: '/a/vault',
   isExcluded: (p) => /^private(\/|$)/i.test(p),
   sessionAllowed: new Set(),
@@ -89,6 +91,19 @@ describe('agent permission policy', () => {
       expect(run(name, at(`/a/vault/${file}`), state('accept-edits')).kind, file).toBe('ask');
     }
     expect(run(name, {}, state('accept-edits')).kind).toBe('deny');
+  });
+
+  it('refuses tools of a switch that is off, whatever was remembered', () => {
+    const remembered = { sessionAllowed: new Set(['BashOutput']), sessionCommands: new Set(['ls']), sessionHosts: new Set(['a.b']) };
+    for (const m of MODES) {
+      const s = state(m, { ...remembered, allowShell: false, allowWeb: false });
+      for (const [name, input] of [['Bash', { command: 'ls' }], ['BashOutput', {}], ['KillShell', {}]] as const) {
+        expect(run(name, input, s), name).toEqual({ kind: 'deny', message: 'The user turned off shell commands for the agent.' });
+      }
+      for (const [name, input] of [['WebFetch', { url: 'https://a.b' }], ['WebSearch', {}]] as const) {
+        expect(run(name, input, s), name).toEqual({ kind: 'deny', message: 'The user turned off web search and fetch for the agent.' });
+      }
+    }
   });
 
   it('describes edits', () => {
@@ -210,6 +225,119 @@ describe('agent permission policy: content from the web', () => {
     const edit = (path: string) => run('Edit', { file_path: `/a/vault/${path}` }, state('accept-edits')).kind;
     expect(['AGENTS.md', 'claude.MD', 'sub/AGENTS.md', 'AGENTS2.md'].map(edit)).toEqual(['ask', 'ask', 'allow', 'allow']);
     expect(run('mcp__tessera__rename_note', { from: 'a.md', to: 'CLAUDE.md' }, state('accept-edits')).kind).toBe('ask');
+  });
+});
+
+describe('agent permission policy: new web addresses', () => {
+  const LOADS = '(adds content that loads from the web)';
+  const ADDRESS = '(adds a web address)';
+  const judge = (toolName: string, input: Record<string, unknown>, current?: string, mode: PermissionMode = 'accept-edits') =>
+    decide({ toolName, input: { file_path: '/a/vault/x.md', path: 'x.md', ...input }, current }, state(mode));
+  const edit = (old_string: string, new_string: string, current?: string, extra = {}) => judge('Edit', { old_string, new_string, ...extra }, current);
+
+  it('asks when an edit completes an image out of harmless pieces', () => {
+    const link = 'See [x](https://known.example/?d=1).';
+    expect(edit('See ', 'See !', link)).toMatchObject({ kind: 'ask', title: `Edit x.md ${LOADS}`, detail: expect.stringMatching(/^Loads from the web .*\n!\[x\]\(https:\/\/known\.example\/\?d=1\)\n\n/) });
+    expect(edit('a', '!', 'a[x](https://known.example/)\r\n').kind).toBe('ask');
+    expect(edit('T', '<td ', 'T background="https://known.example/">').kind).toBe('ask');
+    expect(edit('Q', '!', 'Q[x][r] Q\n\n[r]: https://known.example/', { replace_all: true }).kind).toBe('ask');
+    // The CLI also removes the line break after a deleted text.
+    expect(edit('cut', '', '!cut\n[x](https://known.example/)').kind).toBe('ask');
+    expect(edit('com', 'evil.example', 'https://known.com/').kind).toBe('ask');
+  });
+
+  it('asks when an edit changes what an existing image sends, however far in', () => {
+    const many = Array.from({ length: 8 }, (_, i) => `![](https://known.example/${i})`).join('\n');
+    expect(edit('END', '![](https://known.example/new)', `${many}\nEND`).kind).toBe('ask');
+    expect(edit('END', 'secret', `![](https://known.example/?${'a'.repeat(400)}END)`).kind).toBe('ask');
+    expect(edit('END', 'secret', '<img alt=">" src="https://known.example/?END">').kind).toBe('ask');
+    expect(edit('END', 'other', `${many}\nEND`).kind).toBe('allow');
+  });
+
+  it('asks for an edit of unknown outcome when an address is involved', () => {
+    expect(edit('gone', 'see https://evil.example', 'text')).toMatchObject({ kind: 'ask', detail: expect.stringContaining('https://evil.example') });
+    expect(edit('gone', '!', '[x](https://known.example)')).toMatchObject({ kind: 'ask', title: `Edit x.md ${LOADS}`, detail: expect.stringMatching(/^The resulting file could not/) });
+    expect(edit('gone', 'plain', 'text').kind).toBe('allow');
+  });
+
+  it.each(['<body background="https://evil.example">', '<td background=//evil.example/x>', '<a-b/poster="&#104;ttps:&sol;/evil.example">'])('asks for %s', (content) => {
+    expect(judge('Write', { content })).toMatchObject({ kind: 'ask', title: `Create x.md ${LOADS}` });
+    // Also where the host is known.
+    expect(judge('Write', { content }, 'https://evil.example').kind).toBe('ask');
+  });
+
+  it.each(['{"url":"https:\\/\\/evil.example"}', '{"url":"\\u0068ttps://evil.example"}', '{"file":"\\u0068ttps\\u003a\\/\\/evil.example"}'])('sees through the escapes of a canvas: %s', (content) => {
+    expect(judge('Write', { file_path: '/a/vault/x.canvas', content })).toMatchObject({ kind: 'ask', detail: expect.stringMatching(/Adds web addresses:\n(?:.*\n)?https:\/\/evil\.example\n/) });
+  });
+
+  it('asks for a property that adds an address', () => {
+    const set = { cover: 'https://evil.example/?d=1' };
+    expect(judge('mcp__tessera__update_frontmatter', { set }, 'text')).toMatchObject({ kind: 'ask', title: `Edit x.md ${ADDRESS}`, detail: expect.stringMatching(/^Adds web addresses:\nhttps:\/\/evil\.example\/\?d=1\n\n/) });
+    expect(judge('mcp__tessera__update_frontmatter', { set: { a: ['x', { b: 1 }] } }, 'text').kind).toBe('allow');
+    // Spaces do not end the address of a cover.
+    const spaced = { cover: 'https://known.example/a the secret' };
+    expect(judge('mcp__tessera__update_frontmatter', { set: spaced }, 'cover: https://known.example/a')).toMatchObject({ kind: 'ask', detail: expect.stringContaining('/a the secret') });
+  });
+
+  it('asks for a plain link unless the file holds exactly that address', () => {
+    const current = 'See [a](https://known.example/a?q=1) and https://known.example/a\nEND';
+    for (const same of ['[b](https://known.example/a?q=1)', 'https://known.example/a', 'no address']) {
+      expect(edit('END', same, current).kind, same).toBe('allow');
+      expect(judge('Write', { content: same }, current).kind, same).toBe('allow');
+    }
+    for (const path of ['b', 'a?d=secret', 'a?q=1&d=secret', 'a#secret', 'A', '']) {
+      const link = `https://known.example/${path}`;
+      const d = edit('END', link, current);
+      expect(d, link).toMatchObject({ kind: 'ask', title: `Edit x.md ${ADDRESS}` });
+      expect(d.kind === 'ask' && d.detail).toContain(`Adds web addresses:\n${link}\n\nOld:`);
+    }
+    // An edit can also extend an address without naming one.
+    expect(edit('/a\n', '/a?d=secret\n', current).kind).toBe('ask');
+    expect(judge('Write', { content: 'https://known.example/a' }).kind).toBe('ask');
+    expect(judge('mcp__tessera__create_note', { content: 'https://new.example' }).kind).toBe('ask');
+    expect(judge('Write', { content: 'https://new.example' }, current, 'read-only').kind).toBe('deny');
+  });
+
+  it('compares the whole address, also past the excerpt and past a bracket', () => {
+    const long = `https://known.example/${'a'.repeat(3000)}`;
+    expect(edit('END', `${long}1`, `${long}2 END`).kind).toBe('ask');
+    expect(edit('END', long, `${long} END`).kind).toBe('allow');
+    expect(edit('END', 'https://known.example/(x)secret', 'https://known.example/(x) END').kind).toBe('ask');
+  });
+
+  it('lists at most five short addresses', () => {
+    const d = judge('Write', { content: Array.from({ length: 9 }, (_, i) => `https://h${i}.example/${'d'.repeat(500)}`).join('\n') });
+    const lines = d.kind === 'ask' ? d.detail!.split('\n\n')[0].split('\n').slice(1) : [];
+    expect(lines).toHaveLength(5);
+    for (const l of lines) expect(l).toHaveLength(200);
+  });
+
+  it.each([
+    ['HTTPS://Evil.example:8443/x', 'HTTPS://Evil.example:8443/x'],
+    ['https&colon;&sol;&sol;evil.example', 'https://evil.example'],
+    ['&#x68;ttps://evil.example', 'https://evil.example'],
+    ['https%3A%2F%2Fevil.example', 'https://evil.example'],
+    ['https\\://evil.example', 'https://evil.example'],
+    ['\\x68ttps://evil.example', 'https://evil.example'],
+    ['\\U00000068ttps://evil.example', 'https://evil.example'],
+    ['https:/\n/evil.example', 'https://evil.example'],
+    ['https:/evil.example', 'https://evil.example'],
+    ['/\\evil.example/x', '//evil.example/x'],
+    ['obsidian://https://evil.example', 'https://evil.example'],
+    ['https://[2001:db8::1]/x', 'https://[2001:db8::1]/x'],
+    ['https://a.com,@evil.example/', 'https://a.com,@evil.example/'],
+    [`https://${'!'.repeat(300)}@evil.example`, `https://${'!'.repeat(300)}@evil.example`],
+  ])('reads the address of %j', (source, address) => expect([...webAddresses(source).keys()]).toContain(address));
+
+  it.each(['The https: scheme, and/or, 1 // 2, a \\\\ b \\\\frac', 'obsidian://open?vault=x file:///Users/me/x', '`https://`'])('finds no address in %j', (source) =>
+    expect([...webAddresses(source).keys()]).toEqual([]),
+  );
+
+  it('stays fast on a large file', () => {
+    const current = `${'[a](https://known.example/x) <b>it\'s</b> ![](https://known.example/y) \\n "q"\n'.repeat(5000)}${'QUJD//8v'.repeat(100000)} END`;
+    const start = performance.now();
+    expect(edit('END', 'done', current).kind).toBe('allow');
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 });
 

@@ -39,7 +39,7 @@ async function setup(files: Record<string, string> = FILES) {
   open.push({ metadata, engine });
   await metadata.start();
   const ui = { confirm: vi.fn(async () => true), notice: vi.fn() } as unknown as App['ui'];
-  const workspace = { activeFile: vi.fn((): string | null => null), activeEditor: vi.fn((): unknown => null) };
+  const workspace = { leaves: vi.fn((): unknown[] => []), activeFile: vi.fn((): string | null => null), activeEditor: vi.fn((): unknown => null) };
   const app = {
     fs,
     vault,
@@ -291,7 +291,6 @@ describe('agent vault tools', () => {
       s.app.settings.set('files', 'attachmentsFollowNote', true);
       s.app.settings.set('files', 'alwaysUpdateLinks', false);
       s.app.ui.modal = vi.fn(() => ({ close() {} })) as unknown as App['ui']['modal'];
-      (s.app.workspace as unknown as { leaves: () => unknown[] }).leaves = () => [];
       s.ctx.isExcluded = (p) => excluded.some((e) => p === e || p.startsWith(`${e}/`));
       return s;
     }
@@ -310,6 +309,35 @@ describe('agent vault tools', () => {
       const { error, vault } = await following({}, excluded);
       expect(await error('rename_note', { from: 'Tide', to: 'Harbor' })).toContain(reason);
       expect([vault.exists('Tide.md'), vault.exists('attachments/Tide/a.png')]).toEqual([true, true]);
+    });
+
+    describe('and an open note with unsaved edits', () => {
+      const shared = { 'Tide.md': '![[attachments/Tide/a.png]] ![[attachments/Tide/Keep/s.png]]', 'Other.md': '![[attachments/Tide/Keep/s.png]]', 'attachments/Tide/Keep/s.png': 'x' };
+      /** `Other.md` keeps the excluded attachment in place until the save number `on` drops its embed. */
+      async function editing(on: number) {
+        const s = await following(shared, ['attachments/Tide/Keep']);
+        // The app's file manager sees the workspace, so its rename saves the open notes again.
+        s.app.files = createFileManager(s.app);
+        let saves = 0;
+        const save = async () => {
+          if (++saves === on) await s.vault.modify('Other.md', 'nothing');
+        };
+        s.workspace.leaves.mockReturnValue([{ editor: { save, cm: { state: { doc: null } } } }]);
+        return s;
+      }
+
+      it('checks the plan that counts them', async () => {
+        const { error, vault } = await editing(1);
+        expect(await error('rename_note', { from: 'Tide', to: 'Harbor' })).toContain('would move attachments');
+        expect([vault.exists('Tide.md'), vault.exists('attachments/Tide/Keep/s.png')]).toEqual([true, true]);
+      });
+
+      it('reports an excluded attachment that an edit after the check moved', async () => {
+        const { error } = await editing(2);
+        const said = await error('rename_note', { from: 'Tide', to: 'Harbor' });
+        expect(said).toContain('links changed meanwhile');
+        expect(said).not.toContain('Keep');
+      });
     });
 
     it('does not name files it could not check, or claim a rename the user cancelled', async () => {

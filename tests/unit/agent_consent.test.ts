@@ -21,10 +21,16 @@ describe('agent consent store', () => {
     expect(createConsentStore(device, 'other').consent()).toEqual(DEFAULT_CONSENT);
   });
 
+  it('keeps the exact names of exclusions', () => {
+    const store = createConsentStore(memoryDeviceStore(), 'v');
+    store.update({ exclude: [' Private.md', 'Private.md', 'private.md', 'End ', ' Private.md', ''] });
+    expect(store.consent().exclude).toEqual([' Private.md', 'Private.md', 'private.md', 'End ']);
+  });
+
   it('validates each stored field on its own', () => {
     const device = memoryDeviceStore();
     device.set(KEY, JSON.stringify({ mode: 'yolo', exclude: ['A/', 'a', './B//c', 'x/../D', 3, '', '..'], allowShell: 'yes', allowWeb: false, sandboxShell: 0, cliPath: 'claude' }));
-    expect(createConsentStore(device, 'v').consent()).toEqual({ mode: 'ask', exclude: ['A', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPath: '' });
+    expect(createConsentStore(device, 'v').consent()).toEqual({ mode: 'ask', exclude: ['A', 'a', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPath: '' });
     for (const bad of ['{', 'null', '[]', '"x"', '7']) {
       device.set(KEY, bad);
       expect(createConsentStore(device, 'v').consent()).toEqual(DEFAULT_CONSENT);
@@ -104,13 +110,12 @@ describe('agent exclusion', () => {
       { path: 'assets', target: null },
       { path: 'locked.md', target: 'Ideas/Plan.md.age' },
       { path: 'w', target: 'Work' },
-      { path: 'all', target: '' },
       { path: 'fine.md', target: 'Open.md' },
       { path: 'loop', target: 'loop/x' },
     ]);
-    for (const p of ['Public.md', 'public.md', 'assets', 'Assets/.ssh/id', 'locked.md', 'w/Secret/a.md', 'all/Private/a.md', 'loop/y']) expect(x.isExcluded(p), p).toBe(true);
-    for (const p of ['w/Open.md', 'all/Open.md', 'fine.md', 'assets2/a.md', 'Open.md', '']) expect(x.isExcluded(p), p).toBe(false);
-    expect(x.paths()).toEqual(['Private', 'Work/Secret', 'Public.md', 'all/Private', 'all/Work/Secret', 'assets', 'locked.md', 'loop', 'w/Secret']);
+    for (const p of ['Public.md', 'public.md', 'assets', 'Assets/.ssh/id', 'locked.md', 'w/Secret/a.md', 'loop/y']) expect(x.isExcluded(p), p).toBe(true);
+    for (const p of ['w/Open.md', 'fine.md', 'assets2/a.md', 'Open.md', '']) expect(x.isExcluded(p), p).toBe(false);
+    expect(x.paths()).toEqual(['Private', 'Work/Secret', 'Public.md', 'assets', 'locked.md', 'loop', 'w/Secret']);
     x.setLinks([]);
     expect(x.isExcluded('Public.md')).toBe(false);
   });
@@ -129,6 +134,77 @@ describe('agent exclusion', () => {
     expect(x.isExcluded('Vault2/Secret/x.md')).toBe(true);
     x.setLinks([]);
     expect(x.paths()).toEqual(['w', 'Private']);
+  });
+
+  it('always covers the trash, also through a link', async () => {
+    const { consent, x } = await setup();
+    x.setLinks([{ path: 'AGENTS.md', target: '.trash/old.md' }, { path: 'bin', target: '.trash' }]);
+    for (const p of ['.trash', '.Trash/a.md', 'AGENTS.md', 'bin/a.md']) expect(x.isExcluded(p), p).toBe(true);
+    for (const p of ['Open.md', 'sub/.trash2/a.md']) expect(x.isExcluded(p), p).toBe(false);
+    // The main process adds the trash itself, so only the links to it are listed.
+    expect([x.active(), x.paths(), x.policy()]).toEqual([false, ['AGENTS.md', 'bin'], []]);
+    consent.update({ exclude: ['Private'] });
+    expect(x.paths()).toEqual(['Private', 'AGENTS.md', 'bin']);
+    x.setLinks([]);
+    expect(x.paths()).toEqual(['Private']);
+  });
+
+  it('follows every link whose name differs only in case', async () => {
+    const { consent, x } = await setup();
+    const twins = [{ path: 'Alias', target: 'Private' }, { path: 'alias', target: 'Public' }];
+    for (const links of [twins, [...twins].reverse()]) {
+      x.setLinks(links);
+      consent.update({ exclude: ['Alias'] });
+      for (const p of ['Private/a.md', 'Public/a.md', 'alias/a.md']) expect(x.isExcluded(p), p).toBe(true);
+      expect(x.paths()).toEqual(expect.arrayContaining(['Alias', 'Private', 'Public', 'alias']));
+      consent.update({ exclude: ['Private'] });
+      expect(x.isExcluded('alias/a.md')).toBe(true);
+      expect(x.isExcluded('Public/a.md')).toBe(false);
+    }
+    x.setLinks([{ path: 'Out', target: null }, { path: 'out', target: 'Public' }]);
+    expect(x.isExcluded('out/a.md')).toBe(true);
+  });
+
+  it('lists excluded files under names that lead through several links', async () => {
+    const { consent, x } = await setup();
+    consent.update({ exclude: ['docs/secret'] });
+    x.setLinks([{ path: 'L1', target: 'A' }, { path: 'A/L2', target: 'docs' }]);
+    expect(x.paths()).toEqual(['docs/secret', 'A/L2/secret', 'L1/L2/secret']);
+    expect(x.unprotected()).toEqual([]);
+    // A link to a folder above itself gives endless names.
+    x.setLinks([{ path: 'all', target: '' }]);
+    expect(x.isExcluded('all/all/docs/secret/a.md')).toBe(true);
+    expect(x.isExcluded('all/Open.md')).toBe(false);
+    expect(x.paths()).toEqual(expect.arrayContaining(['all/docs/secret', 'all/all/docs/secret']));
+    expect(x.unprotected()).toContain('all/all/all/all/all/all/docs/secret');
+  });
+
+  it('spells its paths as the vault does now', async () => {
+    const { vault, consent, x } = await setup();
+    consent.update({ exclude: ['private/A.md', 'gone'] });
+    expect(x.paths()).toEqual(['private/A.md', 'Private/a.md', 'gone']);
+    await vault.createFolder('GONE');
+    expect(x.paths()).toEqual(['private/A.md', 'Private/a.md', 'gone', 'GONE']);
+    expect(x.policy()).toEqual(['gone', 'private/A.md']);
+  });
+
+  it('follows renames of excluded files and of the folders above them', async () => {
+    const { vault, consent, x } = await setup();
+    consent.update({ exclude: ['Private/a.md', 'Ideas', 'Private2'] });
+    await vault.rename('Private/a.md', 'Private/b.md');
+    await vault.rename('Private', 'Old/Deep');
+    await vault.rename('Ideas', 'ideas');
+    expect(consent.consent().exclude).toEqual(['Old/Deep/b.md', 'ideas', 'Private2']);
+    expect(x.isExcluded('Old/Deep/b.md')).toBe(true);
+    // Another file with nearly the same name does not take the exclusion along.
+    await vault.create('One.md', '');
+    await vault.create('one.md', '');
+    consent.update({ exclude: ['One.md'] });
+    await vault.rename('one.md', 'two.md');
+    expect(consent.consent().exclude).toEqual(['One.md']);
+    x.dispose();
+    await vault.rename('One.md', 'three.md');
+    expect(consent.consent().exclude).toEqual(['One.md']);
   });
 
   it('names the links to excluded files that it cannot protect', async () => {

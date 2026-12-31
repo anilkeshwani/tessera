@@ -93,6 +93,27 @@ async function lstatNoLinkedParent(root: string, rel: string): Promise<fs.Stats 
   return st;
 }
 
+/**
+ * Restoring through a linked folder would overwrite or trash the unrelated file the link leads to,
+ * even one inside the vault.
+ */
+async function refuseLinkedParent(root: string, rel: string): Promise<void> {
+  let cur = root;
+  for (const part of rel.split('/').slice(0, -1)) {
+    let next = path.join(cur, part);
+    let st = await fs.promises.lstat(next).catch(() => null);
+    if (!st) {
+      // Linux keeps spellings apart, while a restore writes into the folder under either one.
+      const other = (await fs.promises.readdir(cur).catch(() => [])).find((n) => nfc(n) === nfc(part));
+      if (other === undefined) return;
+      next = path.join(cur, other);
+      st = await fs.promises.lstat(next);
+    }
+    if (st.isSymbolicLink()) throw new Error('a folder on the way is a link, so nothing was changed');
+    cur = next;
+  }
+}
+
 /** Whether a checkpoint left this path out, so its absence there says nothing about the file. */
 function leftOut(skipped: Set<string>, rel: string): boolean {
   if (skipped.has(rel)) return true;
@@ -187,16 +208,18 @@ export class Checkpoints {
     await this.run(bin, root, ['gc', '--quiet', '--prune=now']);
   }
 
-  snapshot(root: string, exclude: string[] = []): Promise<string | null> {
+  snapshot(root: string, exclude: string[] = [], policy?: string[]): Promise<string | null> {
     return this.queue(root, async () => {
       const bin = await this.git();
       if (!bin) return null;
       const paths = [...new Set(validateExclude(exclude).map(nfc))].sort();
       const unsafe = paths.find((p) => /[\r\n]/.test(p));
       if (unsafe !== undefined) throw new Error(`Checkpoints cannot leave out ${JSON.stringify(unsafe)} because its name holds a line break. Rename it or remove the exclusion.`);
-      const state = JSON.stringify(paths);
+      // A new link alias of an excluded folder changes `exclude` only. Git stores links as links, so no
+      // earlier checkpoint holds files under the alias and none has to be discarded.
+      const state = JSON.stringify(policy === undefined ? paths : [...new Set(validateExclude(policy).map(nfc))].sort());
       const stateFile = path.join(this.dir(root), EXCLUDE_STATE);
-      // Older checkpoints may hold what is excluded now, so none of them survive a change of the list.
+      // Older checkpoints may hold what is excluded now, so none of them survive a change of the policy.
       if ((await fs.promises.readFile(stateFile, 'utf8').catch(() => null)) !== state) {
         await fs.promises.rm(this.dir(root), { recursive: true, force: true });
       }
@@ -397,6 +420,7 @@ export class Checkpoints {
       const unique = [...new Set(paths)];
       // Deletions go first: a case-only rename must not remove the file that was just written back.
       await each(unique.filter((p) => !entries.has(nfc(p)) && !leftOut(skipped, nfc(p))), async (p) => {
+        await refuseLinkedParent(root, p);
         const abs = await resolveReal(root, p, 'entry');
         const st = await fs.promises.lstat(abs).catch(() => null);
         if (!st || st.isDirectory()) return false;
@@ -404,6 +428,7 @@ export class Checkpoints {
         return true;
       });
       await each(unique.filter((p) => entries.has(nfc(p))), async (p) => {
+        await refuseLinkedParent(root, p);
         const entry = entries.get(nfc(p))!;
         // Recreating a link could point outside the vault, so links are left as they are.
         if (entry.mode !== '100644' && entry.mode !== '100755') return false;

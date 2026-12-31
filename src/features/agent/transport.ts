@@ -96,7 +96,7 @@ export function createPaths(native: NativeAgent, vaultId: string): AgentPaths {
 export function createCheckpoints(native: NativeAgent, vaultId: string): AgentCheckpoints {
   const { checkpoint } = native;
   return {
-    snapshot: (exclude) => checkpoint.snapshot(vaultId, exclude),
+    snapshot: (exclude, policy) => checkpoint.snapshot(vaultId, exclude, policy),
     changes: (from, to) => checkpoint.changes(vaultId, from, to),
     read: (id, path) => checkpoint.read(vaultId, id, path),
     restore: (id, paths) => checkpoint.restore(vaultId, id, paths),

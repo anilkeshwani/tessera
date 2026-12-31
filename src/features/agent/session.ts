@@ -1,8 +1,8 @@
-import { batch, createRoot, createSignal } from 'solid-js';
+import { batch, createComputed, createRoot, createSignal } from 'solid-js';
 import { createStore, produce, unwrap } from 'solid-js/store';
 import { basename, normalizePath } from '@/core/path';
 import { createMcpServer } from './mcpServer';
-import { absolutePath, canRemember, decide, fetchHost, rememberLabel, requestPaths, toVaultPath } from './policy';
+import { absolutePath, canRemember, decide, fetchHost, rememberLabel, requestPaths, SHELL_TOOLS, toVaultPath } from './policy';
 import { buildSystemPrompt } from './systemPrompt';
 import {
   type AgentExit,
@@ -50,6 +50,8 @@ interface Turn {
   written: boolean;
   /** Counts the tries to reach the CLI with the message, so an older one stops when the next starts. */
   attempt: number;
+  /** Runs in a process that does not resume the conversation, because the CLI seems to have lost it. */
+  fresh: boolean;
   /** What the user wrote. Null for a turn the CLI started. */
   text: string | null;
   /** The message as the CLI gets it, once it was sent. */
@@ -62,6 +64,7 @@ interface Pending {
   requestId?: unknown;
   req: PermissionRequest;
   title: string;
+  detail?: string;
   /** The user accepted and the request is being checked again. */
   answered: boolean;
   allow(): void;
@@ -124,6 +127,15 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const sessionAllowed = new Set<string>();
     const sessionHosts = new Set<string>();
     const sessionCommands = new Set<string>();
+    // What was remembered must not come back when the user turns the switch on again.
+    createComputed(() => {
+      const { allowShell, allowWeb } = deps.consent.consent();
+      if (!allowShell) {
+        sessionCommands.clear();
+        for (const tool of SHELL_TOOLS) sessionAllowed.delete(tool);
+      }
+      if (!allowWeb) sessionHosts.clear();
+    });
     const pending = new Map<string, Pending>();
     /** Permission requests whose real paths are being looked up, by request id. */
     const resolving = new Set<unknown>();
@@ -214,6 +226,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const policyState = (): PolicyState => ({
       app,
       mode: deps.consent.consent().mode,
+      allowShell: deps.consent.consent().allowShell,
+      allowWeb: deps.consent.consent().allowWeb,
       vaultRoot: deps.vaultRoot,
       isExcluded: exclusion.isExcluded,
       sessionAllowed,
@@ -243,15 +257,28 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       }
     }
 
+    /** Text of the file a request would change, for the policy. */
+    async function currentText({ toolName }: PermissionRequest, path: string): Promise<string | undefined> {
+      const inside = toolName === 'Read' ? null : toVaultPath(path, deps.vaultRoot);
+      if (!inside || exclusion.isExcluded(inside)) return undefined;
+      try {
+        return await app.vault.fs.readText(inside);
+      } catch {
+        // Mostly a file that the write creates.
+        return undefined;
+      }
+    }
+
     /**
      * Decides on a request and hands the decision to `then`: at once for a request that names no file,
-     * otherwise after its real paths are known. The policy state is read at that moment.
+     * otherwise after its real paths and its current text are known. The policy state is read at that moment.
      */
     function judge(asked: PermissionRequest, then: (d: PermissionDecision) => void): void | Promise<void> {
       const req = placed(asked);
-      const finish = (real?: RealPaths) => batch(() => then(decide({ ...req, real }, policyState(), (p) => !!app.vault.findCaseInsensitive(p))));
+      const finish = (real?: RealPaths, current?: string) => batch(() => then(decide({ ...req, real, current }, policyState(), (p) => !!app.vault.findCaseInsensitive(p))));
       const paths = requestPaths(req, { app, tool: (name) => toolsByName.get(name) });
-      return paths.length ? lookUp(paths).then(finish) : finish();
+      if (!paths.length) return finish();
+      return Promise.all([lookUp(paths), currentText(req, paths[0])]).then(([real, current]) => finish(real, current));
     }
 
     /** The CLI can call a tool without asking first, because the user's own CLI settings allow it, so the policy applies here too. */
@@ -316,8 +343,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const countWaiting = () => setWaiting([...pending.values()].filter((p) => !p.answered).length);
     const abandonPending = (toolId: string) => dropPending(toolId)?.abandon?.();
 
-    function askUser(toolId: string, d: Extract<PermissionDecision, { kind: 'ask' }>, question: Omit<Pending, 'title' | 'answered'>): void {
-      pending.set(toolId, { ...question, title: d.title, answered: false });
+    function askUser(toolId: string, d: Extract<PermissionDecision, { kind: 'ask' }>, question: Omit<Pending, 'title' | 'detail' | 'answered'>): void {
+      pending.set(toolId, { ...question, title: d.title, detail: d.detail, answered: false });
       countWaiting();
       edit('tool', toolId, (t) => {
         t.status = 'awaiting-approval';
@@ -346,11 +373,11 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         delete t.approval;
       });
       updateToolPhase();
-      // The mode, the exclusions or a link may have changed since the question was shown.
+      // The mode, the exclusions, a link or the file may have changed since the question was shown.
       const checked = judge(p.req, (d) => {
         if (pending.get(toolId) !== p) return;
         if (d.kind === 'deny') return denyPending(toolId, d.message);
-        if (d.kind === 'ask' && d.title !== p.title) return askUser(toolId, d, p);
+        if (d.kind === 'ask' && (d.title !== p.title || d.detail !== p.detail)) return askUser(toolId, d, p);
         dropPending(toolId);
         if (remember && canRemember(p.req)) {
           const { toolName, input } = p.req;
@@ -487,6 +514,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     function onSystem(m: CliMessage): void {
       if (m.subtype === 'init') {
+        // The old id is replaced only here, so a CLI that cannot start does not cost the conversation.
+        if (!initSeen && !resuming && cliSessionId !== null) notice("The agent's memory of this conversation is no longer available. It continues without it.");
         initSeen = true;
         if (str(m.session_id)) cliSessionId = str(m.session_id);
         model = str(m.model);
@@ -494,7 +523,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         cliRoot ??= str(m.cwd) || null;
         // The CLI starts a turn on its own when a background command finishes.
         if (!turn && alive && !ending) {
-          const t: Turn = { checkpoint: null, stopped: false, written: true, attempt: 0, text: null, message: null };
+          const t: Turn = { checkpoint: null, stopped: false, written: true, attempt: 0, fresh: false, text: null, message: null };
           turn = t;
           clearTimeout(idleTimer);
           setPhase('Thinking');
@@ -657,12 +686,12 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       alive = true;
       liveKey = key;
       cliRoot = null;
-      resuming = cliSessionId !== null;
+      resuming = cliSessionId !== null && !t.fresh;
       initSeen = false;
       liveReadOnly = opts.readOnly;
       generation++;
       try {
-        await transport.start({ ...opts, resume: cliSessionId ?? undefined });
+        await transport.start({ ...opts, resume: resuming ? (cliSessionId ?? undefined) : undefined });
       } catch (err) {
         alive = false;
         throw err;
@@ -693,11 +722,9 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     /** Sends the turn's message again, to a process that knows nothing of the conversation. That one is not resumed, so this happens once. */
     async function startOver(t: Turn): Promise<void> {
-      cliSessionId = null;
-      resuming = false;
+      t.fresh = true;
       t.written = false;
       t.attempt++;
-      notice("The agent's memory of this conversation is no longer available. It continues without it.");
       setPhase('Starting');
       setStatus('starting');
       try {
@@ -719,7 +746,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     async function takeSnapshot(): Promise<string | null> {
       try {
-        return (await checkpoints?.snapshot(exclusion.paths())) ?? null;
+        return (await checkpoints?.snapshot(exclusion.paths(), exclusion.policy())) ?? null;
       } catch (err) {
         checkpointFailed(err);
         return null;
@@ -790,7 +817,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       if (disposed) throw new Error('This conversation is closed.');
       if (status() !== 'idle') throw new Error('The agent is still working on the last message.');
       clearTimeout(idleTimer);
-      const t: Turn = { checkpoint: null, stopped: false, written: false, attempt: 0, text, message: null };
+      const t: Turn = { checkpoint: null, stopped: false, written: false, attempt: 0, fresh: false, text, message: null };
       turn = t;
       const itemId = crypto.randomUUID();
       batch(() => {
@@ -942,6 +969,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         JSON.parse(
           JSON.stringify({ id, cliSessionId, title: title(), createdAt, updatedAt, model: deps.model, items: unwrap(items), reads, changed: [...changed], restoredPending: [...restored] } satisfies SessionSnapshot),
         ) as SessionSnapshot,
+      settled: () => work.then(() => {}),
       dispose() {
         if (disposed) return;
         disposed = true;

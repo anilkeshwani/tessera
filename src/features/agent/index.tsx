@@ -28,7 +28,8 @@ export function reviewDeps(app: App, controller: AgentController, native: Native
   const slashed = (p: string) => p.replace(/\\/g, '/').normalize('NFC');
   return {
     app,
-    turnRunning: (id) => (shown(id)?.status() ?? 'idle') !== 'idle',
+    // Any turn, because every conversation works in the same vault.
+    turnRunning: () => (controller.session()?.status() ?? 'idle') !== 'idle',
     onReverted: (id, paths) => shown(id)?.noteRestored(paths),
     async isPlainFile(path) {
       const vaultId = (app.fs as unknown as { vault?: { id?: string } }).vault?.id;
