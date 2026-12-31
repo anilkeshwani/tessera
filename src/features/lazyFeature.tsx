@@ -25,7 +25,7 @@ export type CommandSpec = Omit<Command, 'run' | 'check' | 'name'> & {
   available?: (app: App) => boolean;
   conditional?: boolean;
 };
-export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon'> & {
+export type ViewSpec = Pick<ViewDefinition, 'type' | 'extensions' | 'icon' | 'keepsTab' | 'splitState'> & {
   /** Like `ViewDefinition.title`, with the app for titles that depend on it. */
   title?: (state: Parameters<NonNullable<ViewDefinition['title']>>[0], app: App) => string;
   afterPaint?: boolean;
@@ -117,6 +117,8 @@ function withPatches<T>(patches: [object, string, (...args: any[]) => unknown][]
 
 class LazyHost implements LazyHandle {
   readonly captured: Captured = { commands: new Map(), views: new Map(), panes: new Map(), ribbon: new Map(), tabs: new Map(), status: new Map(), fileMenus: [] };
+  /** Removals of the stub views and panes, for a real feature that takes one of its registrations back. */
+  readonly stubOffs = { views: new Map<string, () => void>(), panes: new Map<string, () => void>() };
   readonly ready: Accessor<boolean>;
   private setReady: (v: boolean) => void;
   private promise: Promise<void> | null = null;
@@ -197,15 +199,15 @@ class LazyHost implements LazyHandle {
     const cmds = app.commands;
     // Read before patching: the pass-through calls must reach the originals.
     const orig = { view: ws.registerView, pane: ws.registerPane, ribbon: ws.registerRibbonAction, tab: ws.registerSettingsTab, status: ws.registerStatusBarItem, fileMenu: ws.registerFileMenu, command: cmds.register };
-    const keep = <V,>(set: Set<string>, map: Map<string, V>, key: string, value: V, pass: () => () => void) => {
+    const keep = <V,>(set: Set<string>, map: Map<string, V>, key: string, value: V, pass: () => () => void, offs?: Map<string, () => void>) => {
       if (!set.has(key)) return pass();
       map.set(key, value);
-      return noop;
+      return () => offs?.get(key)?.();
     };
     return withPatches(
       [
-        [ws, 'registerView', (d: ViewDefinition) => keep(stubbed.views, captured.views, d.type, d, () => orig.view.call(ws, d))],
-        [ws, 'registerPane', (d: PaneDefinition) => keep(stubbed.panes, captured.panes, d.id, d, () => orig.pane.call(ws, d))],
+        [ws, 'registerView', (d: ViewDefinition) => keep(stubbed.views, captured.views, d.type, d, () => orig.view.call(ws, d), this.stubOffs.views)],
+        [ws, 'registerPane', (d: PaneDefinition) => keep(stubbed.panes, captured.panes, d.id, d, () => orig.pane.call(ws, d), this.stubOffs.panes)],
         [ws, 'registerRibbonAction', (d: RibbonAction) => keep(stubbed.ribbon, captured.ribbon, d.id, d, () => orig.ribbon.call(ws, d))],
         [ws, 'registerSettingsTab', (d: SettingsTab) => keep(stubbed.tabs, captured.tabs, d.id, d, () => orig.tab.call(ws, d))],
         [ws, 'registerStatusBarItem', (d: StatusBarItem) => keep(stubbed.status, captured.status, d.id, d, () => orig.status.call(ws, d))],
@@ -334,26 +336,30 @@ export function lazyFeature(meta: Pick<Feature, 'id' | 'name' | 'core' | 'defaul
         } else offs.push(app.commands.register(command({ ...info, run: () => runReal(host, app, c.id).catch(reportFailure(app, c.id)) })));
       }
       for (const v of m.views ?? []) {
-        offs.push(
-          ws.registerView({
-            ...v,
-            title: v.title && ((st) => v.title!(st, app)),
-            component: (props) => {
-              const load = (enabled?: Accessor<boolean>) => createComponent(Loaded<ViewDefinition>, { host, what: `the ${v.type} view`, enabled, get: () => host.captured.views.get(v.type), children: (d) => <Dynamic component={d.component} leaf={props.leaf} /> });
-              if (!v.afterPaint || host.started) return load();
-              const [ready, setReady] = createSignal(false);
-              let task: ReturnType<typeof setTimeout> | undefined;
-              const frame = requestAnimationFrame(() => { task = setTimeout(() => setReady(true), 0); });
-              onCleanup(() => { cancelAnimationFrame(frame); clearTimeout(task); });
-              return load(ready);
-            },
-            menu: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.menu?.(leaf) ?? [] : []),
-            actions: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.actions?.(leaf) ?? [] : []),
-          }),
-        );
+        const off = ws.registerView({
+          ...v,
+          title: v.title && ((st) => v.title!(st, app)),
+          component: (props) => {
+            const load = (enabled?: Accessor<boolean>) => createComponent(Loaded<ViewDefinition>, { host, what: `the ${v.type} view`, enabled, get: () => host.captured.views.get(v.type), children: (d) => <Dynamic component={d.component} leaf={props.leaf} /> });
+            if (!v.afterPaint || host.started) return load();
+            const [ready, setReady] = createSignal(false);
+            let task: ReturnType<typeof setTimeout> | undefined;
+            const frame = requestAnimationFrame(() => { task = setTimeout(() => setReady(true), 0); });
+            onCleanup(() => { cancelAnimationFrame(frame); clearTimeout(task); });
+            return load(ready);
+          },
+          menu: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.menu?.(leaf) ?? [] : []),
+          canClose: (leaf) => (host.ready() && host.captured.views.get(v.type)?.canClose?.(leaf)) || true,
+          status: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.status?.(leaf) : undefined),
+          actions: (leaf) => (host.ready() ? host.captured.views.get(v.type)?.actions?.(leaf) ?? [] : []),
+        });
+        host.stubOffs.views.set(v.type, off);
+        offs.push(off);
       }
       for (const p of m.panes ?? []) {
-        offs.push(ws.registerPane({ ...p, badge: () => (host.ready() ? host.captured.panes.get(p.id)?.badge?.() ?? null : null), component: () => createComponent(Loaded<PaneDefinition>, { host, what: `the ${p.title} pane`, get: () => host.captured.panes.get(p.id), enabled: () => ws.sidebarOpen(p.side), children: (d) => <Dynamic component={d.component} /> }) }));
+        const off = ws.registerPane({ ...p, badge: () => (host.ready() ? host.captured.panes.get(p.id)?.badge?.() ?? null : null), status: () => (host.ready() ? host.captured.panes.get(p.id)?.status?.() : undefined), component: () => createComponent(Loaded<PaneDefinition>, { host, what: `the ${p.title} pane`, get: () => host.captured.panes.get(p.id), enabled: () => ws.sidebarOpen(p.side), children: (d) => <Dynamic component={d.component} /> }) });
+        host.stubOffs.panes.set(p.id, off);
+        offs.push(off);
       }
       for (const r of m.ribbon ?? []) {
         const { onClick, ...info } = r;

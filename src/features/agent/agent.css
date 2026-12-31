@@ -1,0 +1,807 @@
+/*
+ * The agent wears the brand blue and not the accent. A variable that is derived from the accent keeps
+ * the value it got on <body>, so each one is declared again here. Menus and dialogs open outside these roots.
+ */
+.ag,
+.ag-review,
+.ag-settings {
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --accent-soft: color-mix(in srgb, var(--brand) 14%, transparent);
+  --on-accent: var(--on-brand);
+  --text-accent: var(--brand-text);
+  --text-selection: color-mix(in srgb, var(--brand) 30%, transparent);
+  --row-selected: var(--brand-soft);
+  --row-active: var(--brand-soft);
+  --focus-ring: 0 0 0 var(--focus-ring-width) var(--brand-ring);
+  --focus-ring-inset: inset 0 0 0 var(--focus-ring-width) var(--brand-ring);
+  --field-focus-border: var(--brand);
+  --field-focus-ring: var(--focus-ring);
+  --field-focus-halo: 0 0 0 3px var(--accent-soft);
+  --toggle-on-bg: var(--brand);
+  --toggle-on-knob: var(--on-brand);
+}
+
+/* Layout follows the width of the host, so the same surface fits a sidebar and a tab. */
+.ag {
+  --ag-surface: var(--sidebar-bg);
+  /* The text width of a note, plus the padding on both sides. */
+  --ag-column: calc(var(--line-width) + 2 * var(--space-3));
+  container: ag / inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  font-size: var(--font-size-ui);
+}
+
+.ag[data-placement='tab'] {
+  --ag-surface: var(--tile-bg);
+}
+
+.ag-header,
+.ag-continue,
+.ag-items,
+.ag-status,
+.ag-composer {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--ag-column);
+  margin-inline: auto;
+}
+
+.ag-header .ps-toolbar-title {
+  flex: 1;
+}
+
+.ag-header > :not(.ps-toolbar-title) {
+  flex: none;
+}
+
+.ag-header-provider {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-picks {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline: auto calc(-1 * var(--space-1));
+}
+
+.ag-picks .ag-pick {
+  min-width: 0;
+  height: var(--control-height-s);
+  padding: 0 var(--space-1);
+  gap: var(--space-0-5);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-pick .icon {
+  flex: none;
+}
+
+.ag-pick-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-pick .ag-pick-short {
+  display: none;
+}
+
+/* Too narrow for the names: letters and an icon stand for the choices, and the tooltips still name them. */
+@container ag (max-width: 16.25rem) {
+  .ag-pick .ag-pick-short {
+    display: inline-flex;
+  }
+
+  .ag-pick-value,
+  .ag-pick .ag-pick-chevron {
+    display: none;
+  }
+}
+
+.ag-setup,
+.ag-transcript-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.ag-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  /* Padding and no maximum width, so that the scrollbar stays at the edge. */
+  padding: var(--space-3) max(var(--space-3), calc((100cqi - var(--line-width)) / 2));
+  color: var(--text-muted);
+}
+
+.ag-setup-title {
+  margin: 0;
+  color: var(--text-normal);
+  font-weight: var(--font-weight-strong);
+}
+
+.ag-setup-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-setup-buttons,
+.ag-approval-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ag-approval-buttons .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ag-approval-scope {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-example {
+  min-height: var(--hit-target);
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.ag-example:hover {
+  background: var(--bg-hover);
+  color: var(--text-normal);
+}
+
+.ag-example:focus-visible,
+.ag-tool-head:focus-visible,
+.ag-change-open:focus-visible,
+.ag-recent:focus-visible,
+.ag-input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ag-continue {
+  display: flex;
+  flex: none;
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.ag-continue .btn {
+  min-height: var(--hit-target);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-recent-title {
+  margin-top: var(--space-2);
+}
+
+.ag-recent {
+  flex: none;
+  min-height: var(--row-height);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+}
+
+.ag-recent:hover {
+  background: var(--row-hover);
+}
+
+/* Also the rows of the history list. */
+.ag-recent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.suggest-item > .ag-recent-row {
+  flex: 1;
+}
+
+.ag-recent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-recent-date {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-transcript-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.ag-transcript {
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+
+/* An anchored view moves when the text rewraps, which reads as the user leaving the bottom. */
+.ag-transcript.is-following {
+  overflow-anchor: none;
+}
+
+.ag-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.ag-items > * {
+  min-width: 0;
+}
+
+.ag-jump {
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  z-index: var(--z-sticky);
+  box-shadow: var(--elevation-2);
+  transform: translateX(-50%);
+}
+
+.ag-user {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--brand);
+  color: var(--on-brand);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ag-items > * + .ag-user {
+  margin-top: var(--space-3);
+}
+
+.ag-assistant {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ag-assistant .md-rendered {
+  font-size: var(--font-size-ui);
+}
+
+.ag-assistant .md-rendered > :last-child,
+.ag-assistant .md-rendered > .md-section:last-child > :last-child {
+  margin-bottom: 0;
+}
+
+.ag-assistant a.ag-unverified {
+  text-decoration: underline dashed var(--text-warning);
+}
+
+.ag-tool {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+/* Takes back most of the gap between items, so that a run of calls reads as one list. */
+.ag-tool + .ag-tool {
+  margin-top: calc(-1 * var(--space-1-5));
+}
+
+.ag-tool-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--hit-target);
+  margin-inline: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.ag-tool-head:hover {
+  background: var(--row-hover);
+}
+
+.ag-tool-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-tool-status {
+  flex: none;
+  display: inline-flex;
+}
+
+.ag-tool[data-status='awaiting-approval'] .ag-tool-status {
+  color: var(--text-accent);
+}
+
+.ag-tool[data-status='error'] .ag-tool-status,
+.ag-tool[data-status='denied'] .ag-tool-status {
+  color: var(--text-error);
+}
+
+.ag-spinner {
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+  border: var(--border-width-strong) solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-pill);
+  animation: ag-spin 0.8s linear infinite;
+}
+
+.ag-tool-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.ag-tool-label {
+  font-weight: var(--font-weight-medium);
+}
+
+.ag-tool-box.is-error .ag-pre {
+  color: var(--text-error);
+}
+
+.ag-clip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ag-clip-body {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(12.5 * 1em * var(--line-height-ui));
+  overflow: hidden;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  font-size: var(--font-size-ui-small);
+  line-height: var(--line-height-ui);
+}
+
+.ag-clip-body.is-open {
+  max-height: none;
+}
+
+.ag-clip-body.is-cut::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--space-8);
+  background: linear-gradient(transparent, var(--ag-surface));
+  content: '';
+  pointer-events: none;
+}
+
+.ag-clip .ag-clip-toggle {
+  height: var(--control-height-s);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-pre {
+  margin: 0;
+  padding: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ag-diff {
+  user-select: text;
+}
+
+.ag-file + .ag-file {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.ag-file-head {
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ag-file-verb {
+  font-weight: var(--font-weight-strong);
+}
+
+.ag-file:is([data-verb='Delete'], [data-verb='Replace']) .ag-file-head {
+  color: var(--text-error);
+}
+
+.ag-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.ag-warning > .icon {
+  flex: none;
+  margin-top: var(--space-0-5);
+  color: var(--text-warning);
+}
+
+.ag-approval,
+.ag-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-m);
+  color: var(--text-normal);
+}
+
+.ag-approval {
+  border-color: var(--accent);
+}
+
+.ag-approval-title {
+  font-weight: var(--font-weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.ag-changes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ag-changes-head .btn {
+  height: var(--hit-target);
+  margin-right: calc(-1 * var(--space-1));
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-changes-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-changes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ag-change {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
+}
+
+.ag-change-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  text-align: left;
+}
+
+.ag-change-open:hover {
+  background: var(--row-hover);
+}
+
+.ag-change-status {
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.ag-change[data-status='added'] .ag-change-status,
+.ag-added {
+  color: var(--chip-green-text);
+}
+
+.ag-change[data-status='deleted'] .ag-change-status,
+.ag-removed {
+  color: var(--chip-red-text);
+}
+
+.ag-change-name,
+.ag-change-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name gives way only once the folder has no room left. */
+.ag-change-dir {
+  flex: 1 1000 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-change-count {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-notice {
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.ag-notice.is-error {
+  color: var(--text-error);
+}
+
+.ag-notice .btn {
+  display: flex;
+  margin-top: var(--space-2);
+}
+
+/* A narrow host puts the choices on a line of their own. */
+.ag-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-height: var(--hit-target);
+  padding: 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-progress {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.ag-activity {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A narrow host has room for the figures or for what the agent does, and that matters more. */
+@container ag (max-width: 26.5rem) {
+  .ag-pulse ~ .ag-usage {
+    display: none;
+  }
+}
+
+.ag-usage {
+  flex: none;
+}
+
+.ag-pulse {
+  flex: none;
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  animation: ag-pulse 1.2s var(--ease-in-out) infinite;
+}
+
+.ag-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.ag-input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control-height);
+  /* Ten lines, then it scrolls. */
+  max-height: calc(10 * 1.4em + 2 * var(--space-1-5));
+  padding: var(--space-1-5) var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-elevated);
+  color: var(--text-normal);
+  font: inherit;
+  line-height: 1.4;
+  resize: none;
+}
+
+.ag-input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ag-send {
+  flex: none;
+}
+
+.ag-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ag-settings-note {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ag-link {
+  color: var(--text-accent);
+  overflow-wrap: anywhere;
+}
+
+.ag-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+  list-style: none;
+}
+
+.ag-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+}
+
+.ag-facts .icon {
+  flex: none;
+  margin-top: var(--space-0-5);
+}
+
+.ag-facts .is-warning {
+  color: var(--text-warning);
+}
+
+.ag-modes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ag-mode-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.ag-mode-choice input {
+  accent-color: var(--accent);
+}
+
+.ag-mode-choice input:focus-visible {
+  outline: none;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--focus-ring);
+}
+
+.ag-mode-name {
+  color: var(--text-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.ag-found {
+  display: inline-block;
+  color: var(--text-success);
+  vertical-align: text-bottom;
+}
+
+.ag-mode-help {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-size-ui-small);
+}
+
+.ag-excluded {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.ag-excluded li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.ag-excluded-missing {
+  color: var(--text-error);
+}
+
+.ag-suggest {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+@keyframes ag-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ag-pulse {
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-spinner,
+  .ag-pulse {
+    animation: none;
+  }
+}

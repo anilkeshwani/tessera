@@ -1,5 +1,6 @@
 import type { App, Feature } from '@/core/app';
 import { isMarkdown } from '@/core/path';
+import { AGENT_VIEW_SPEC, agentPane, placementStore, SIDE_COMMANDS } from './agent/placementStore';
 import { canOpenFolder } from './customize/shared';
 import { DIAGRAM_COMMANDS } from './diagrams/commandTable';
 import { lazyFeature, type CommandSpec } from './lazyFeature';
@@ -110,6 +111,38 @@ export const gitLazyFeature = (): Feature => {
     },
   );
   return { ...f, setup: (app) => (window.tesseraNative?.git ? f.setup(app) : undefined) };
+};
+
+/** Desktop only, like Git: `index.ts` adds it when building for Electron. */
+export const agentLazyFeature = (): Feature => {
+  const meta = { id: 'agent', name: 'Agent', defaultOn: false };
+  // The stubs depend on where the user put the agent on this device, so they are built per app.
+  const stub = (app: App) =>
+    lazyFeature(meta, () => import('./agent').then((m) => m.agentFeature), {
+      commands: [
+        { id: 'agent:open', icon: 'sparkles' },
+        { id: 'agent:new-tab', icon: 'plus' },
+        { id: 'agent:move-to-tab', icon: 'maximize-2', conditional: true },
+        // A tab that shows an agent loads the feature.
+        { id: 'agent:move-to-sidebar', icon: 'panel-right', available: never },
+        ...SIDE_COMMANDS.map(({ id, icon, side }) => ({ id, icon, available: (a: App) => placementStore(a).side() !== side })),
+        { id: 'agent:new-conversation', icon: 'square-pen' },
+        // No turn runs before the feature loads.
+        { id: 'agent:stop', icon: 'square', available: never },
+        { id: 'agent:show-history', icon: 'history' },
+        // No conversation is shown before the feature loads.
+        { id: 'agent:open-conversation-note', icon: 'file-text', available: never },
+        { id: 'agent:add-selection', icon: 'text-select', available: (a) => !!a.workspace.activeEditor()?.getSelection().trim() },
+      ],
+      panes: [agentPane(placementStore(app).side())],
+      // A restored review or agent tab waits for the feature instead of showing an unknown view.
+      views: [
+        { type: 'agent-review', icon: 'git-compare', title: (s) => (typeof s.state?.path === 'string' ? `Review ${s.state.path.replace(/^.*\//, '')}` : 'Review') },
+        AGENT_VIEW_SPEC,
+      ],
+      tabs: [{ id: 'agent', icon: 'sparkles', section: 'features', order: 46 }],
+    });
+  return { ...meta, setup: (app) => (window.tesseraNative?.agent ? stub(app).setup(app) : undefined) };
 };
 
 export const bookmarksLazyFeature = lazyFeature(

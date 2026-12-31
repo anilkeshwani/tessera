@@ -271,6 +271,7 @@ function Tab(props: { app: App; leaf: LeafImpl; groupId: string; active: boolean
   const app = props.app;
   const ws = wsOf(app);
   const title = () => ws.leafTitle(props.leaf);
+  const status = () => ws.leafStatus(props.leaf);
   onCleanup(hideTooltip);
   let el!: HTMLDivElement;
   // The strip scrolls when tabs overflow, so a newly activated tab must be brought into view.
@@ -319,7 +320,9 @@ function Tab(props: { app: App; leaf: LeafImpl; groupId: string; active: boolean
         }
       }}
     >
-      <Icon name={ws.leafIcon(props.leaf)} size={14} class="ws-tab-icon" />
+      <span class="ws-tab-mark" data-status={status()} role={status() && 'img'} aria-label={status() && (status() === 'attention' ? 'Waiting for you' : 'Working')}>
+        <Icon name={ws.leafIcon(props.leaf)} size={14} class="ws-tab-icon" />
+      </span>
       <span class="ws-tab-title">{title()}</span>
       <Show
         when={!props.leaf.pinned()}

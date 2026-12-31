@@ -40,7 +40,7 @@ jobs:
       - name: Test the app from source
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb zsh
-          xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_smoke terminal_electron external_note_visibility
+          xvfb-run -a npx playwright test -c tests/e2e-electron/playwright.electron.config.ts electron_smoke terminal_electron external_note_visibility agent_electron
         env:
           TESSERA_SKIP_BUILD: '1'
       - name: Package the AppImage and tar.gz for x64

@@ -236,7 +236,7 @@ test('window.tesseraNative exposes no Node primitives', async () => {
     };
   });
   expect(probe.globals).toEqual([]);
-  expect(probe.keys.sort()).toEqual(['fs', 'git', 'notifications', 'obsidianLinks', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'pendingUrls', 'platform', 'printDiagramPdf', 'readAloud', 'releaseMemory', 'remote', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'stopUrls', 'sync', 'terminal', 'vaults']);
+  expect(probe.keys.sort()).toEqual(['agent', 'fs', 'git', 'notifications', 'obsidianLinks', 'onCommand', 'onFlushRequest', 'onOpenUrl', 'openExternal', 'pendingUrls', 'platform', 'printDiagramPdf', 'readAloud', 'releaseMemory', 'remote', 'setMenuKeymap', 'setVibrancy', 'setWindowAppearance', 'stopUrls', 'sync', 'terminal', 'vaults']);
   expect(probe.shape.every((s) => /:(function|string)$/.test(s))).toBe(true);
   // Path traversal through the IPC surface is refused in the main process.
   const escape = await page.evaluate(async () => {

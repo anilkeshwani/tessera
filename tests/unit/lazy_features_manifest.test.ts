@@ -7,6 +7,7 @@ import type { Feature } from '@/core/app';
 import { FEATURES } from '@/features';
 import { COMMAND_NAMES, FEATURE_DESCRIPTIONS, TAB_TITLES } from '@/features/featureText';
 import { loadFeatureText } from '@/features/lazyFeature';
+import { agentLazyFeature } from '@/features/lazyFeatures';
 import { hasIcon, iconMarkup, ICONS, loadIcons } from '@/ui/icons';
 
 // The startup icon set, before anything calls `loadIcons`.
@@ -111,6 +112,17 @@ const REAL: Record<string, () => Promise<Feature>> = {
   encryption: async () => (await import('@/features/encryption')).encryptionFeature,
 };
 
+// The agent is in `FEATURES` only in the Electron build and registers only where its bridge exists.
+function withAgentBridge<T>(fn: () => T): T {
+  const w = window as unknown as { tesseraNative?: unknown };
+  w.tesseraNative = { agent: { probe: async () => ({ found: false, git: false, sandbox: false }) } };
+  try {
+    return fn();
+  } finally {
+    delete w.tesseraNative;
+  }
+}
+
 describe('lazy feature stubs', () => {
   // Stub command names and tab titles come from the deferred text table.
   beforeAll(async () => {
@@ -120,14 +132,14 @@ describe('lazy feature stubs', () => {
   test('the deferred text table has no entry that no stub uses', () => {
     const commands = new Set<string>();
     const tabs = new Set<string>();
-    for (const f of FEATURES) {
-      const r = createRoot((dispose) => {
+    for (const f of [...FEATURES, agentLazyFeature()]) {
+      const r = withAgentBridge(() => createRoot((dispose) => {
         try {
-          return record(f, { settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback } });
+          return record(f, { fs: { kind: 'local', name: 'v', absolutePath: () => '/v' }, settings: { store: { files: {}, features: {} }, data: (_key: string, fallback: unknown) => fallback } });
         } finally {
           dispose();
         }
-      });
+      }));
       for (const c of r.commands) commands.add(c.id as string);
       for (const t of r.tabs) tabs.add(t.id as string);
     }
@@ -139,6 +151,17 @@ describe('lazy feature stubs', () => {
     const ids = FEATURES.map((f) => f.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of Object.keys(REAL)) expect(ids, id).toContain(id);
+  });
+
+  test('agent stub matches the real feature', async () => {
+    const real = (await import('@/features/agent')).agentFeature;
+    const stub = agentLazyFeature();
+    expect({ name: stub.name, description: FEATURE_DESCRIPTIONS.agent, defaultOn: stub.defaultOn }).toEqual({ name: real.name, description: real.description, defaultOn: real.defaultOn });
+    const overrides = { fs: { kind: 'local', name: 'v', absolutePath: () => '/v', vault: { id: 'v' } }, settings: { store: {}, data: (_key: string, fallback: unknown) => fallback } };
+    const [r, s] = withAgentBridge(() => [record(real, overrides), record(stub, overrides)]);
+    expect(r.error).toBeUndefined();
+    expect(s).toEqual(r);
+    expect(STARTUP_ICONS.has('sparkles')).toBe(true);
   });
 
   for (const [id, load] of Object.entries(REAL)) {

@@ -14,6 +14,10 @@ export interface RenderEnv {
   frontmatter?: 'visible' | 'collapsed' | 'hidden' | 'source';
   /** No interactive affordances (copy buttons, collapse toggles, heading anchors). */
   static?: boolean;
+  /** Math renders as code, since KaTeX hydrates it from the DOM. */
+  noProcessors?: boolean;
+  /** Images and embeds render as links. */
+  linkEmbeds?: boolean;
 
   /** Heading slug -> times used, for deduplication. */
   slugCounts?: Map<string, number>;
@@ -52,6 +56,13 @@ export function isLinkResolved(env: RenderEnv | undefined, path: string): boolea
 export function attrsHtml(token: Token): string {
   if (!token.attrs) return '';
   return token.attrs.map(([k, v]) => ` ${esc(k)}="${esc(v)}"`).join('');
+}
+
+/** Whether token `idx` sits in a link label, where another anchor cannot go. */
+export function insideLink(tokens: Token[], idx: number): boolean {
+  let open = 0;
+  for (let i = 0; i < idx; i++) open += tokens[i].type === 'link_open' ? 1 : tokens[i].type === 'link_close' ? -1 : 0;
+  return open > 0;
 }
 
 export function lineAttr(env: RenderEnv | undefined, line: number): string {

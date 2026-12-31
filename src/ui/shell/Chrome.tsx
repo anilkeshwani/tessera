@@ -112,7 +112,8 @@ export function PaneTabs(props: { app: App; side: 'left' | 'right'; large?: bool
         {(p) => (
           <IconButton
             icon={p.icon}
-            label={p.title}
+            label={p.badge?.() ? `${p.title} (${p.badge()})` : p.title}
+            data-badge={p.badge?.() || undefined}
             size={props.large ? 20 : 16}
             active={current()?.id === p.id}
             role="tab"
@@ -142,7 +143,7 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
     e.preventDefault();
     const handle = e.currentTarget as HTMLElement;
     const startX = e.clientX;
-    const startW = state().width;
+    const startW = ws.sidebarWidth(props.side);
     let w = startW;
     let raf = 0;
     handle.setPointerCapture(e.pointerId);
@@ -150,7 +151,7 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
     document.body.classList.add('is-resizing-col');
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
-      w = Math.max(180, Math.min(640, startW + (props.side === 'left' ? dx : -dx)));
+      w = ws.fitSidebarWidth(props.side, startW + (props.side === 'left' ? dx : -dx));
       if (!raf) raf = requestAnimationFrame(() => {
         raf = 0;
         el.style.width = `${w}px`;
@@ -164,7 +165,8 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
-      ws.setSidebarWidth(props.side, w);
+      // A click alone must not replace the chosen width with the one the window has room for.
+      if (w !== startW) ws.setSidebarWidth(props.side, w);
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', up);
@@ -176,11 +178,11 @@ export function Sidebar(props: { app: App; side: 'left' | 'right' }) {
       ref={el}
       class={`ws-sidebar is-${props.side}`}
       classList={{ 'is-collapsed': !state().open }}
-      style={{ width: state().open ? `${state().width}px` : '0px' }}
+      style={{ width: state().open ? `${ws.sidebarWidth(props.side)}px` : '0px' }}
       aria-label={props.side === 'left' ? 'Left sidebar' : 'Right sidebar'}
       aria-hidden={!state().open}
     >
-      <div ref={inner} class="ws-sidebar-inner" style={{ '--sb-w': `${state().width}px` }}>
+      <div ref={inner} class="ws-sidebar-inner" style={{ '--sb-w': `${ws.sidebarWidth(props.side)}px` }}>
         <Show when={props.side === 'left'}>
           <div class="skin-vault-title">
             <div class="skin-vault-name">{props.app.vault.name}</div>

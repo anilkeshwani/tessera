@@ -58,7 +58,8 @@ function responsiveSidebars(app: App, root: HTMLElement): () => void {
     for (const side of ['right', 'left'] as const) {
       const now = narrow(side, w);
       if (now === narrow(side, prev) && prev >= 0) continue;
-      if (now && ws.sidebars[side].open) {
+      // A pane whose work goes on or waits for the user stays in view.
+      if (now && ws.sidebars[side].open && !ws.shownPane(side)?.status?.()) {
         auto[side] = true;
         ws.toggleSidebar(side, false);
         changed = true;
@@ -86,6 +87,7 @@ function responsiveSidebars(app: App, root: HTMLElement): () => void {
   let measured = -1;
   const ro = new ResizeObserver((entries) => {
     measured = Math.round(entries[entries.length - 1].contentRect.width);
+    if (measured > 0) ws.setWindowWidth(measured);
     if (!ready || measured <= 0) return;
     if (width < 0 || narrow('left', measured) !== narrow('left', width) || narrow('right', measured) !== narrow('right', width)) update(measured);
   });

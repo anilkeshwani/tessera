@@ -6,7 +6,7 @@ const fmt = new Intl.NumberFormat();
 /** Word and character count of the active note, or of the selection when there is one. */
 export function WordCount(props: { fx: EditorFeatureContext }): JSX.Element {
   const visible = () => {
-    const leaf = props.fx.app.workspace.activeLeaf();
+    const leaf = props.fx.app.workspace.noteLeaf();
     return !!leaf && (leaf.viewState().type === 'markdown' || leaf.viewState().type === 'encrypted-note') && props.fx.stats() !== null;
   };
   return (

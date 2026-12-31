@@ -59,6 +59,12 @@ export interface SearchEngine {
    * A newer call supersedes an older one that is still running; the older promise resolves to [].
    */
   search(query: string, options?: SearchOptions): Promise<SearchResult[]>;
+  /**
+   * The same search for callers other than the search UI (the agent's tools): it waits for the index
+   * to finish loading, runs after any query of `search` and neither supersedes one nor is superseded.
+   * Optional for older implementations.
+   */
+  searchBackground?(query: string, options?: Omit<SearchOptions, 'onResults' | 'onSkipped'>): Promise<SearchResult[]>;
   /** Returns a description of a syntax error in the query, or null when it parses. */
   validate(query: string): string | null;
 }

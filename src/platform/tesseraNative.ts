@@ -1,5 +1,6 @@
 import type { DirEntry, FileStat, FsEvent, WriteTextOptions } from '@/core/fs/VaultFS';
 import type { EngineBudget, EngineInfo } from '@/features/readAloud/engines/types';
+import type { NativeAgent } from './agentNative';
 import type { NativeGit } from './gitNative';
 
 /** A vault folder on this computer; `path` is absolute. */
@@ -184,6 +185,8 @@ export interface TesseraNative {
     onStatus(cb: (vaultId: string, status: RemoteVaultStatus) => void): () => void;
   };
   /** One login shell per window. `id` is chosen by the caller, so output of a replaced shell can be told apart. */
+  /** The agent pane's CLI process and file checkpoints (macOS and Linux apps). See `agentNative.ts`. */
+  agent?: NativeAgent;
   terminal?: {
     /** Starts the user's shell in the vault's folder, or in the home folder for a remote vault. Replaces a running one. */
     start(id: number, vaultId: string, cols: number, rows: number): Promise<void>;

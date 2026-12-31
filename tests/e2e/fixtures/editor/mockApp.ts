@@ -133,6 +133,7 @@ export async function createMockApp(initial: Record<string, string>) {
     },
     registerSettingsTab: () => () => {},
     activeLeaf,
+    noteLeaf: activeLeaf,
     activeFile: () => activeLeaf()?.viewState().file ?? null,
     contextFile: () => activeLeaf()?.viewState().file ?? null,
     activeEditor: () => activeLeaf()?.editor ?? null,
