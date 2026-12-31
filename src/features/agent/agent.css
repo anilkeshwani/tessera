@@ -439,6 +439,10 @@
   overflow-wrap: anywhere;
 }
 
+.ag-excluded-missing {
+  color: var(--text-error);
+}
+
 .ag-suggest {
   display: inline-flex;
   align-items: center;

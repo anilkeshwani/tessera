@@ -1,10 +1,11 @@
-import { For, Show } from 'solid-js';
+import { createSignal, For, onMount, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { isMarkdown } from '@/core/path';
 import { openExternalUrl } from '@/core/urls';
 import { Icon } from '@/ui/Icon';
 import { Button, IconButton, Select, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
 import { MODE_LABEL } from './AgentPane';
+import { missingEntries } from './consent';
 import type { AgentController } from './controller';
 import type { AgentEffort, PermissionMode } from './types';
 
@@ -20,6 +21,8 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
   const c = () => props.controller.consent.consent();
   const update = props.controller.consent.update.bind(props.controller.consent);
   const cli = () => props.controller.cli();
+  const [missing, setMissing] = createSignal<readonly string[]>([]);
+  onMount(() => void missingEntries(props.app, c().exclude).then(setMissing));
 
   const addExclusion = () => {
     const have = new Set(c().exclude);
@@ -43,7 +46,7 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
           <Icon name={e.isFolder ? 'folder' : 'file-text'} size={14} /> {e.path}
         </span>
       ),
-      onChoose: (e) => update({ exclude: [...new Set([...c().exclude, e.path])] }),
+      onChoose: (e) => update(({ exclude }) => ({ exclude: [...new Set([...exclude, e.path])] })),
     });
   };
 
@@ -144,8 +147,14 @@ export function AgentSettings(props: { app: App; controller: AgentController }) 
           <For each={c().exclude}>
             {(path) => (
               <li>
-                <span>{path}</span>
-                <IconButton icon="x" label={`Remove ${path}`} onClick={() => update({ exclude: c().exclude.filter((p) => p !== path) })} />
+                <span>
+                  {path}
+                  <Show when={missing().includes(path)}>
+                    {' '}
+                    <span class="ag-excluded-missing">missing</span>
+                  </Show>
+                </span>
+                <IconButton icon="x" label={`Remove ${path}`} onClick={() => update(({ exclude }) => ({ exclude: exclude.filter((p) => p !== path) }))} />
               </li>
             )}
           </For>

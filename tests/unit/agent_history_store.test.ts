@@ -153,11 +153,10 @@ describe('agent controller', () => {
     expect(said).toMatchObject([{ level: 'info', text: expect.stringContaining(reason) }]);
   });
 
-  it.each(['new', 'open', 'dispose'] as const)('saves the changes card of a turn that just ended (%s)', async (how) => {
-    const { app, start, native } = await setup(`/c-${how}/Notes`);
-    const store = createHistoryStore(vaultIdentity(app));
-    await store.save(snapshot('other'));
-    let emit = (_: AgentProcessEvent) => {};
+  /** A turn whose changed files are compared only when `compare` is called. */
+  async function turn({ start, native }: Awaited<ReturnType<typeof setup>>) {
+    const listeners = new Set<(e: AgentProcessEvent) => void>();
+    const emit = (e: AgentProcessEvent) => listeners.forEach((cb) => cb(e));
     let compared = () => {};
     const changes = vi.fn(() => new Promise((r) => (compared = () => r([{ path: 'Plan.md', status: 'modified', binary: false, added: 1, removed: 0 }]))));
     let states = 0;
@@ -165,25 +164,56 @@ describe('agent controller', () => {
     Object.assign(native, {
       symlinks: async () => [],
       start: async (id: number) => void (process = id),
+      stop: (id: number) => emit({ type: 'exit', id, code: 0, signal: null }),
       write: () => {},
       onEvent: (cb: typeof emit) => {
-        emit = cb;
-        return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
       },
       checkpoint: { snapshot: async () => `c${states++}`, changes },
     });
     const controller = start();
     await controller.send('go');
     const { id } = controller.session()!;
-    emit({ type: 'lines', id: process, lines: [JSON.stringify({ type: 'result', subtype: 'success', is_error: false })] });
-    expect(controller.session()!.status()).toBe('idle');
-    if (how === 'new') await controller.newConversation();
-    else if (how === 'open') await controller.openConversation('other');
-    else controller.dispose();
-    expect(controller.session()?.id).toBe(how === 'open' ? 'other' : undefined);
+    const end = () => emit({ type: 'lines', id: process, lines: [JSON.stringify({ type: 'result', subtype: 'success', is_error: false })] });
+    return { controller, id, end, changes, compare: () => compared() };
+  }
+
+  it.each(['new', 'open', 'dispose'] as const)('saves the changes card of a turn that just ended or is cut short (%s)', async (how) => {
+    for (const ended of [true, false]) {
+      const env = await setup(`/c-${how}-${ended}/Notes`);
+      Object.assign(env.app.ui, { confirm: async () => true });
+      const store = createHistoryStore(vaultIdentity(env.app));
+      await store.save(snapshot('other'));
+      const { controller, id, end, changes, compare } = await turn(env);
+      if (ended) end();
+      expect(controller.session()!.status()).toBe(ended ? 'idle' : 'running');
+      if (how === 'new') await controller.newConversation();
+      else if (how === 'open') await controller.openConversation('other');
+      else controller.dispose();
+      expect(controller.session()?.id).toBe(how === 'open' ? 'other' : undefined);
+      await vi.waitFor(() => expect(changes).toHaveBeenCalled());
+      // The window can close before the comparison is done.
+      await vi.waitFor(async () => expect((await store.load(id))?.items.map((i) => i.kind)).toEqual(['user']));
+      compare();
+      await vi.waitFor(async () => expect((await store.load(id))?.items.map((i) => i.kind)).toEqual(['user', 'changes']));
+    }
+  });
+
+  it('stores a conversation at once when the window closes, and its note after the comparison', async () => {
+    const env = await setup('/flush/Notes');
+    const store = createHistoryStore(vaultIdentity(env.app));
+    const { id, end, changes, compare } = await turn(env);
+    end();
+    const pending: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('tessera:flush', { detail: pending }));
+    await vi.waitFor(async () => expect((await store.load(id))?.items.map((i) => i.kind)).toEqual(['user']));
+    expect(env.notes()).toEqual([]);
     await vi.waitFor(() => expect(changes).toHaveBeenCalled());
-    compared();
-    await vi.waitFor(async () => expect((await store.load(id))?.items.map((i) => i.kind)).toEqual(['user', 'changes']));
+    compare();
+    await Promise.all(pending);
+    expect((await store.load(id))?.items.map((i) => i.kind)).toEqual(['user', 'changes']);
+    expect(env.notes()).toHaveLength(1);
   });
 
   it('writes the note when the folder is an ordinary one', async () => {

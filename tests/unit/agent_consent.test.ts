@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '@/core/app';
 import { MemoryFS } from '@/core/fs/memory';
 import { Vault } from '@/core/vault';
-import { createConsentStore, createExclusion } from '@/features/agent/consent';
+import { createConsentStore, createExclusion, missingEntries } from '@/features/agent/consent';
 import { DEFAULT_CONSENT } from '@/features/agent/types';
 import { memoryDeviceStore } from '@/features/customize/plugins/deviceStore';
 import { rememberLockRoots } from '@/features/encryption/startupGuard';
@@ -43,6 +43,17 @@ describe('agent consent store', () => {
     a.update({ exclude: ['Private'] });
     b.update({ mode: 'accept-edits' });
     expect(b.consent()).toMatchObject({ exclude: ['Private'], mode: 'accept-edits' });
+  });
+
+  it('gives a function the stored state, and saves nothing for null', () => {
+    const device = memoryDeviceStore();
+    const [a, b] = [createConsentStore(device, 'v'), createConsentStore(device, 'v')];
+    a.update({ exclude: ['Private'] });
+    b.update(({ exclude }) => ({ exclude: [...exclude, 'Other'] }));
+    expect(b.consent().exclude).toEqual(['Private', 'Other']);
+    const before = b.consent();
+    b.update(() => null);
+    expect(b.consent()).toBe(before);
   });
 
   it('follows a change another window saved until it is disposed', () => {
@@ -170,13 +181,14 @@ describe('agent exclusion', () => {
     consent.update({ exclude: ['docs/secret'] });
     x.setLinks([{ path: 'L1', target: 'A' }, { path: 'A/L2', target: 'docs' }]);
     expect(x.paths()).toEqual(['docs/secret', 'A/L2/secret', 'L1/L2/secret']);
-    expect(x.unprotected()).toEqual([]);
+    expect(x.unprotected()).toEqual({ excluded: [], trash: [] });
     // A link to a folder above itself gives endless names.
     x.setLinks([{ path: 'all', target: '' }]);
     expect(x.isExcluded('all/all/docs/secret/a.md')).toBe(true);
     expect(x.isExcluded('all/Open.md')).toBe(false);
     expect(x.paths()).toEqual(expect.arrayContaining(['all/docs/secret', 'all/all/docs/secret']));
-    expect(x.unprotected()).toContain('all/all/all/all/all/all/docs/secret');
+    expect(x.unprotected().excluded).toEqual(['all/all/all/all/all/all/docs/secret']);
+    expect(x.unprotected().trash).toEqual(['all/all/all/all/all/all/.trash']);
   });
 
   it('spells its paths as the vault does now', async () => {
@@ -209,7 +221,7 @@ describe('agent exclusion', () => {
 
   it('names the links to excluded files that it cannot protect', async () => {
     const { consent, x } = await setup();
-    expect([x.active(), x.unprotected()]).toEqual([false, []]);
+    expect([x.active(), x.unprotected()]).toEqual([false, { excluded: [], trash: [] }]);
     consent.update({ exclude: ['Private'] });
     expect(x.active()).toBe(true);
     x.setLinks([
@@ -219,11 +231,38 @@ describe('agent exclusion', () => {
       { path: 'Fine (1)', target: 'Open.md' },
       { path: 'ok', target: 'Private' },
     ]);
-    expect(x.unprotected()).toEqual(['Salary (1)']);
+    expect(x.unprotected()).toEqual({ excluded: ['Salary (1)'], trash: [] });
     expect(x.paths()).toEqual(['Private', 'ok']);
     x.setLinks([{ path: 'aaa', target: null }, ...Array.from({ length: 500 }, (_, i) => ({ path: `l${String(i).padStart(3, '0')}`, target: 'Private' }))]);
     expect(x.paths()).toHaveLength(500);
-    expect(x.unprotected()).toEqual(['l499']);
+    expect(x.unprotected()).toEqual({ excluded: ['l499'], trash: [] });
+  });
+
+  it('tells links into the trash from links to locked notes', async () => {
+    const { x } = await setup();
+    x.setLinks([{ path: 'Old (1)', target: '.trash' }, { path: 'Lock (1)', target: 'Ideas/Plan.md.age' }]);
+    expect(x.active()).toBe(false);
+    expect(x.unprotected()).toEqual({ excluded: ['Lock (1)'], trash: ['Old (1)'] });
+  });
+
+  it('keeps the exclusions of another window when it follows a rename', async () => {
+    const { vault } = await setup();
+    const device = memoryDeviceStore();
+    const [mine, other] = [createConsentStore(device, 'v'), createConsentStore(device, 'v')];
+    mine.update({ exclude: ['Private'] });
+    createExclusion({ vault } as unknown as App, mine);
+    other.update({ exclude: ['Private', 'Ideas'] });
+    await vault.rename('Private', 'Secret');
+    expect(createConsentStore(device, 'v').consent().exclude).toEqual(['Secret', 'Ideas']);
+  });
+
+  it('lists the entries that no longer exist', async () => {
+    const { vault } = await setup();
+    const app = { vault } as unknown as App;
+    expect(await missingEntries(app, ['Private', 'Gone', 'Private/a.md', 'Private/b.md'])).toEqual(['Gone', 'Private/b.md']);
+    // The file system refuses to follow a link out of the vault.
+    vi.spyOn(vault.fs, 'stat').mockRejectedValue(new Error('EACCES'));
+    expect(await missingEntries(app, ['Out'])).toEqual([]);
   });
 
   it('never adds a path the main process would refuse a start for', async () => {

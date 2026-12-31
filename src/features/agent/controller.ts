@@ -187,11 +187,17 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       return dirty.delete(id);
     }
 
+    /** Stores the conversation without waiting for its earlier saves: a closing window has only a few seconds. */
+    const saveAtOnce = (current: AgentSession) => store.save(current.snapshot()).catch((err) => saveFailed(current.id, err));
+
     /** Saves what is pending now. A running turn goes to the history only, never to the note. */
     function saveNow(current: AgentSession): void {
+      const stored = saveAtOnce(current);
       if (current.status() !== 'idle') {
-        const snapshot = current.snapshot();
-        return void queue(current.id, () => write(snapshot, false));
+        return void queue(current.id, async () => {
+          await stored;
+          await history();
+        });
       }
       forget(current.id);
       void queue(current.id, async () => {
@@ -219,6 +225,7 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
       const count = current.items.length;
       setSession(null);
       current.dispose();
+      if (unsaved) void saveAtOnce(current);
       void queue(current.id, async () => {
         await settle(current);
         if (unsaved || current.items.length !== count) await write(current.snapshot(), true);
@@ -377,9 +384,7 @@ export function createAgentController(app: App, native: NativeAgent): AgentContr
         exclusion.dispose();
         void flush();
         const current = session();
-        if (current?.status() === 'idle') leave(current);
-        else current?.dispose();
-        setSession(null);
+        if (current) leave(current);
         disposeRoot();
       },
     };

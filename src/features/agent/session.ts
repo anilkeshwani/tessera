@@ -1,6 +1,7 @@
 import { batch, createComputed, createRoot, createSignal } from 'solid-js';
 import { createStore, produce, unwrap } from 'solid-js/store';
 import { basename, normalizePath } from '@/core/path';
+import { missingEntries } from './consent';
 import { createMcpServer } from './mcpServer';
 import { absolutePath, canRemember, decide, fetchHost, rememberLabel, requestPaths, SHELL_TOOLS, toVaultPath } from './policy';
 import { buildSystemPrompt } from './systemPrompt';
@@ -658,6 +659,19 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       return wait;
     }
 
+    /** Resolves when the process that is being stopped has exited, so that its last edits are on disk. */
+    function processEnd(): Promise<void> {
+      return new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          off();
+          resolve();
+        };
+        const timer = setTimeout(done, EXIT_WAIT_MS);
+        const off = transport.onExit(done);
+      });
+    }
+
     /** Starts run one after another: a message sent after a stopped one must not reach a process that is still starting. */
     let launch: Promise<void> = Promise.resolve();
     function ensureProcess(t: Turn): Promise<void> {
@@ -669,10 +683,19 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     /** Throws when the agent could reach something that is excluded or locked. */
     function assertProtected(): void {
       if (exclusion.isExcluded('')) throw new Error('This vault is encrypted or excluded as a whole, so the agent cannot work in it.');
-      if (!exclusion.active()) return;
-      if (linksUnknown) throw new Error(LINKS_UNKNOWN);
-      const [alias] = exclusion.unprotected();
+      const { excluded, trash } = exclusion.unprotected();
+      // The policy denies the trash under every name and the CLI resolves links before its own rule for it,
+      // so a link into it stops only a vault that has something else to protect.
+      const [alias] = exclusion.active() ? [...excluded, ...trash] : excluded;
       if (alias !== undefined) throw new Error(`The agent cannot protect "${alias}", a link to an excluded folder. Rename or remove the link.`);
+      if (linksUnknown && exclusion.active()) throw new Error(LINKS_UNKNOWN);
+    }
+
+    /** A rename outside the app leaves the new name unprotected, so a name that is gone stops the turn. */
+    async function assertExclusionsExist(): Promise<void> {
+      const [entry] = await missingEntries(app, deps.consent.consent().exclude);
+      if (entry === undefined) return;
+      throw new Error(`The excluded path "${entry}" no longer exists. If it was renamed, the new name is not protected. Update the list in Settings, Agent.`);
     }
 
     async function startProcess(t: Turn): Promise<void> {
@@ -831,6 +854,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         await refreshLinks();
         if (abandoned(t)) return;
         assertProtected();
+        await assertExclusionsExist();
+        if (abandoned(t)) return;
         t.checkpoint = await enqueue(takeSnapshot);
         if (abandoned(t)) return;
         edit('user', itemId, (u) => void (u.checkpoint = t.checkpoint));
@@ -975,6 +1000,16 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         disposed = true;
         clearTimeout(watchdog);
         clearTimeout(idleTimer);
+        const t = turn;
+        if (t?.written) {
+          const at = items.length;
+          const ended = alive ? processEnd() : Promise.resolve();
+          void enqueue(async () => {
+            await ended;
+            await addChanges(t, at);
+            saveChanged();
+          });
+        }
         transport.stop();
         offMessage();
         offExit();

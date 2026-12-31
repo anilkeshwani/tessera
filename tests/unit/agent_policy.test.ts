@@ -108,7 +108,7 @@ describe('agent permission policy', () => {
 
   it('describes edits', () => {
     const edit = run('Edit', { file_path: '/a/vault/x.md', old_string: 'o'.repeat(5000), new_string: 'fresh' });
-    expect(edit).toMatchObject({ kind: 'ask', title: 'Edit x.md', paths: ['x.md'], detail: expect.stringContaining('fresh') });
+    expect(edit).toMatchObject({ kind: 'ask', title: 'Edit x.md (result unknown)', paths: ['x.md'], detail: expect.stringContaining('fresh') });
     const write = { toolName: 'Write', input: { file_path: '/a/vault/x.md', content: 'c'.repeat(3000) } };
     expect(decide(write, state())).toMatchObject({ title: 'Create x.md', detail: expect.stringContaining('(1000 more characters)') });
     expect(decide(write, state(), () => true)).toMatchObject({ title: 'Edit x.md' });
@@ -217,8 +217,8 @@ describe('agent permission policy: content from the web', () => {
       }
       expect(run(name, input, state('read-only')).kind).toBe('deny');
     }
-    // Removing such an image adds nothing.
-    expect(run('Edit', { file_path: '/a/vault/x.md', old_string: image, new_string: '' }, state('accept-edits')).kind).toBe('allow');
+    // Without the file's text the outcome is unknown, so even a removal asks.
+    expect(run('Edit', { file_path: '/a/vault/x.md', old_string: image, new_string: '' }, state('accept-edits')).kind).toBe('ask');
   });
 
   it('asks before the vault instructions change', () => {
@@ -254,10 +254,10 @@ describe('agent permission policy: new web addresses', () => {
     expect(edit('END', 'other', `${many}\nEND`).kind).toBe('allow');
   });
 
-  it('asks for an edit of unknown outcome when an address is involved', () => {
+  it('asks for an edit whose outcome cannot be worked out', () => {
     expect(edit('gone', 'see https://evil.example', 'text')).toMatchObject({ kind: 'ask', detail: expect.stringContaining('https://evil.example') });
-    expect(edit('gone', '!', '[x](https://known.example)')).toMatchObject({ kind: 'ask', title: `Edit x.md ${LOADS}`, detail: expect.stringMatching(/^The resulting file could not/) });
-    expect(edit('gone', 'plain', 'text').kind).toBe('allow');
+    expect(edit('gone', '!', '[x](https://known.example)')).toMatchObject({ kind: 'ask', title: 'Edit x.md (result unknown)', detail: expect.stringMatching(/^The resulting file could not/) });
+    expect(edit('gone', 'plain', 'text').kind).toBe('ask');
   });
 
   it.each(['<body background="https://evil.example">', '<td background=//evil.example/x>', '<a-b/poster="&#104;ttps:&sol;/evil.example">'])('asks for %s', (content) => {
@@ -316,6 +316,12 @@ describe('agent permission policy: new web addresses', () => {
     ['HTTPS://Evil.example:8443/x', 'HTTPS://Evil.example:8443/x'],
     ['https&colon;&sol;&sol;evil.example', 'https://evil.example'],
     ['&#x68;ttps://evil.example', 'https://evil.example'],
+    ['https&#00000000058;evil.example', 'https:evil.example'],
+    ['https&#x000000000000003a//evil.example', 'https://evil.example'],
+    ['&#0000000000104ttps://evil.example', 'https://evil.example'],
+    ['[a](<https://evil.example/a red sky> "t")', 'https://evil.example/a red sky'],
+    ['<https://evil.example/a\\> red sky>', 'https://evil.example/a\\> red sky'],
+    ['{"text":"\\n<https:\\/\\/evil.example/a red sky>"}', 'https://evil.example/a red sky'],
     ['https%3A%2F%2Fevil.example', 'https://evil.example'],
     ['https\\://evil.example', 'https://evil.example'],
     ['\\x68ttps://evil.example', 'https://evil.example'],
@@ -332,6 +338,50 @@ describe('agent permission policy: new web addresses', () => {
   it.each(['The https: scheme, and/or, 1 // 2, a \\\\ b \\\\frac', 'obsidian://open?vault=x file:///Users/me/x', '`https://`'])('finds no address in %j', (source) =>
     expect([...webAddresses(source).keys()]).toEqual([]),
   );
+
+  it('asks when an address in angle brackets changes after a space', () => {
+    const current = 'A red hat. [Visit](<https://known.example/a red sky>) now';
+    expect(edit('red sky', 'blue sky', current)).toMatchObject({ kind: 'ask', title: `Edit x.md ${ADDRESS}`, detail: expect.stringContaining('https://known.example/a blue sky') });
+    expect(edit('red hat', 'blue hat', current).kind).toBe('allow');
+  });
+
+  it.each(['<table background="https&#00000000058;evil.example/x?d=S">', '<td background=x>', '<b/SRC = "a.png">', "<a-b title='>' srcset='x 2x'>", '<p poster="">', '\\<b x=" <td background=x> ">'])('asks for a loading attribute of any tag: %s', (content) => {
+    // Its address is known, so only the tag can make it ask.
+    expect(judge('Write', { content }, 'https:evil.example/x?d=S">')).toMatchObject({ kind: 'ask', title: `Create x.md ${LOADS}` });
+  });
+
+  it('finds a loading attribute behind a long one', () => {
+    expect(remoteLoads(`<td title="${'a'.repeat(10_000)}" background="x">`)).toHaveLength(1);
+  });
+
+  it.each([
+    'We have $a<b$ and red = blue, see https://known.example/x > y',
+    'We have a <b and red = blue, see https://known.example/x',
+    '<a title="red" href="https://known.example/x y">red</a>',
+    '<td background="x" title="red">',
+    '<https://known.example/x> red = <b>x</b>',
+  ])('allows an unrelated edit in %s', (current) => expect(edit('red', 'green', current).kind).toBe('allow'));
+
+  it.each(['$a<b$ x = https://known.example/', 'a <b x = https://known.example/', 'a <b src = "x>'])('takes no tag from %s', (source) => expect(remoteLoads(source)).toEqual([]));
+
+  it('compares the whole attribute, also past a space', () => {
+    expect(edit('red', 'blue', '<a href="https://known.example/a red sky">x</a>').kind).toBe('ask');
+  });
+
+  it.each(['<a', '<a ', '<a b="', '<a/', '<img \'"', '<\\', '[^', '[x]:', '"url"', '"url":"', '\\u', '&#x0'])('takes linear time on repeated %j', (piece) => {
+    const source = piece.repeat(Math.ceil(400_000 / piece.length));
+    const start = performance.now();
+    remoteLoads(source);
+    webAddresses(source);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it('stays usable on repeated image openings', () => {
+    // The Markdown parser takes most of this time.
+    const start = performance.now();
+    remoteLoads('!['.repeat(200_000));
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
 
   it('stays fast on a large file', () => {
     const current = `${'[a](https://known.example/x) <b>it\'s</b> ![](https://known.example/y) \\n "q"\n'.repeat(5000)}${'QUJD//8v'.repeat(100000)} END`;

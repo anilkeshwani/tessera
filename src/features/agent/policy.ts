@@ -177,12 +177,18 @@ function toTarget(key: string, state: PolicyState, real: RealPaths | undefined):
 
 const REMOTE = /^[\s<>]*(?:https?:|[\\/]{2})/i;
 /** Opens a reference definition, wherever it stands: the text can land inside a quote or a list. Footnotes are not definitions. */
-const DEFINITION = /\[((?!\^[^\]\s]+\])(?:\\[\s\S]|[^[\]\\]){1,999})\]:/g;
+const DEFINITION = /\[((?!\^[^[\]\s]+\])(?:\\[\s\S]|[^[\]\\]){1,999})\]:/g;
 /** The rest of a tag. A ">" inside a quoted value does not end it. */
 const TAG_REST = `(?:[^>"']+|"[^"]*"|'[^']*'|["'])*>?`;
-const LOADING_TAG = new RegExp(`<(?:img|image|iframe|video|audio|source|link|script|object|embed|svg|style)\\b${TAG_REST}`, 'gi');
-/** Any tag with attributes. An autolink ("<https://...>") is not a tag. */
-const ANY_TAG = new RegExp(`<(?!https?:)[a-z][^\\s/>]*[\\s/]${TAG_REST}`, 'gi');
+const LOADING_NAMES = 'img|image|iframe|video|audio|source|link|script|object|embed|svg|style';
+const LOADING_TAG = new RegExp(`<(?:${LOADING_NAMES})\\b${TAG_REST}`, 'gi');
+const LOADING_NAME = new RegExp(`^(?:${LOADING_NAMES})$`, 'i');
+/** An autolink ("<https://...>") has another shape. */
+const TAG_START = /<([a-z][a-z0-9-]{0,99})(?=[\t\n\f\r />])/gi;
+/** The end of a tag, or its next attribute: name, value in one of three forms, or a quote that nothing closes. */
+const TAG_PART = /[\t\n\f\r /]*(?:(>)|([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|(["'])|([^\t\n\f\r >]*)))?)/y;
+/** Attributes that load on one element or another. */
+const LOADING_ATTR = /^(?:background|src|srcset|poster)$/i;
 const STYLE_ATTR = /\bstyle\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+)/gi;
 /** A CSS function that loads, or an escape that could spell one. */
 const LOADING_STYLE = /(?:url|image|image-set)\s*\(|\\|&#|&[a-z]+;/i;
@@ -202,7 +208,7 @@ const unescapeStrings = (s: string) =>
   });
 const unescapeMarkdown = (s: string) => s.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 const unescapeHtml = (s: string) =>
-  s.replace(/&(?:#x([0-9a-f]{1,8});?|#(\d{1,9});?|([a-z]+);)/gi, (all, hex?: string, dec?: string, name?: string) =>
+  s.replace(/&(?:#x0*([0-9a-f]{1,6});?|#0*(\d{1,7});?|([a-z]+);)/gi, (all, hex?: string, dec?: string, name?: string) =>
     name ? (ENTITIES[name] ?? all) : character(hex ? parseInt(hex, 16) : Number(dec)),
   );
 const unescapePercent = (s: string) => s.replace(/%3a/gi, ':').replace(/%2f/gi, '/');
@@ -221,10 +227,13 @@ const ADDRESS = /h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p[\t\n\r]*(?:s[\t\n\r]*)?:(?:[\t\
 /** Links that open an app or a local file. */
 const LOCAL_SCHEME = /\b(?:file:\/\/\/|(?:obsidian|tessera):\/\/)$/i;
 const RUN = /(?:\S|\ufeff)*/y;
+/** A link target in angle brackets, which can hold spaces. The ">" is optional so that no part is read twice. */
+const ANGLED = /<((?:\\.|[^<>\n\\])*)(>?)/g;
 
 /**
  * Excerpts of the web addresses in `source`, by the complete run of characters up to the next space. The run
  * is kept whole because any part of an address can carry text out, also one after a bracket or a quote.
+ * An address with spaces in angle brackets is listed whole as well.
  */
 export function webAddresses(source: string): Map<string, string> {
   const found = new Map<string, string>();
@@ -245,12 +254,57 @@ export function webAddresses(source: string): Map<string, string> {
       if (!found.has(address)) found.set(address, address.slice(0, EXCERPT_LIMIT).replace(/["'`)\]}>]+$/, ''));
     }
   }
+  for (const s of new Set([source, unescapeStrings(source)])) {
+    for (const [, target, end] of s.matchAll(ANGLED)) {
+      if (!end || !/\S\s+\S/.test(target)) continue;
+      // Read after the brackets are found, because an escaped ">" does not close them.
+      for (const address of readings(target)) if (REMOTE.test(address)) found.set(address, address.trim().slice(0, EXCERPT_LIMIT));
+    }
+  }
   return found;
 }
 
 /** Excerpts of what `loadsIn` finds, for the approval prompt. */
 export const remoteLoads = (text: string): string[] => shorten(loadsIn(text).values());
 const shorten = (excerpts: Iterable<string>) => [...new Set(excerpts)].slice(0, MAX_EXCERPTS);
+
+interface Attribute {
+  tag: string;
+  name: string;
+  value: string;
+}
+
+/**
+ * The attributes with a value of every tag in `source`, read as a browser does. A tag without its ">" is text.
+ * Each "<" can open a tag, also inside another one, because a fragment does not tell which of them is text.
+ */
+function attributesIn(source: string): Attribute[] {
+  const out: Attribute[] = [];
+  /** By where an attribute starts: whether the tag is closed after it. Reading on from there once keeps this linear. */
+  const closedFrom = new Map<number, boolean>();
+  for (const start of source.matchAll(TAG_START)) {
+    const found: Attribute[] = [];
+    const passed: number[] = [];
+    let at = start.index + start[0].length;
+    let closed = closedFrom.get(at);
+    while (closed === undefined) {
+      passed.push(at);
+      TAG_PART.lastIndex = at;
+      const part = TAG_PART.exec(source);
+      if (!part || part[5]) closed = false;
+      else if (part[1]) closed = true;
+      else {
+        const value = part[3] ?? part[4] ?? part[6];
+        if (value !== undefined) found.push({ tag: start[1], name: part[2], value });
+        at = TAG_PART.lastIndex;
+        closed = closedFrom.get(at);
+      }
+    }
+    for (const p of passed) closedFrom.set(p, closed);
+    if (closed) for (const a of found) out.push(a);
+  }
+  return out;
+}
 
 type AddLoad = (excerpt: string, key?: string) => void;
 
@@ -272,7 +326,11 @@ function loadsIn(text: string): Map<string, string> {
       if (target !== null) add(`[${m[1].slice(0, 40)}]: ${target}`, `[]:${rawTarget(source, at)}`);
     }
     for (const m of source.matchAll(LOADING_TAG)) add(m[0]);
-    for (const m of source.matchAll(ANY_TAG)) if (m[0].includes('=') && webAddresses(m[0]).size) add(m[0]);
+    for (const { tag, name, value } of attributesIn(source)) {
+      if (LOADING_NAME.test(tag)) continue;
+      // Other attributes count only with an address. No address does without one of these characters.
+      if (LOADING_ATTR.test(name) || (/[:/\\&%]/.test(value) && webAddresses(value).size)) add(`<${tag} ${name}="${value}"`, `<${name.toLowerCase()}=${value}`);
+    }
     for (const m of source.matchAll(STYLE_ATTR)) if (LOADING_STYLE.test(m[0])) add(m[0]);
     for (const m of source.matchAll(LOADING_VALUE)) add(m[0]);
   }
@@ -376,7 +434,7 @@ interface WebContent {
   loads: string[];
   /** Addresses that the file does not hold in exactly this form yet. */
   addresses: string[];
-  /** The resulting file is unknown and a web address is involved. */
+  /** The resulting file is unknown. */
   unknown: boolean;
 }
 
@@ -392,7 +450,8 @@ function addedWebContent(name: string, input: Record<string, unknown>, current: 
   return {
     loads: shorten(texts.flatMap((t) => added(loadsIn(t), known))),
     addresses: shorten([...spacedAddresses(name, input, before), ...texts.flatMap((t) => added(webAddresses(t), present))]),
-    unknown: results === null && (present.size > 0 || webAddresses(written).size > 0),
+    // The CLI matches text more loosely than this does, so an edit that cannot be replayed here always asks.
+    unknown: results === null,
   };
 }
 
@@ -418,7 +477,7 @@ function decideEdit(name: string, input: Record<string, unknown>, targets: Targe
   if (blocked) return excluded(blocked.shown);
   if (state.mode === 'read-only') return READ_ONLY;
   const { loads, addresses, unknown } = addedWebContent(name, input, current);
-  const suffix = loads.length || unknown ? ' (adds content that loads from the web)' : addresses.length ? ' (adds a web address)' : '';
+  const suffix = loads.length ? ' (adds content that loads from the web)' : addresses.length ? ' (adds a web address)' : unknown ? ' (result unknown)' : '';
   const warnings = [
     loads.length ? `Loads from the web when the note is shown:\n${loads.join('\n')}\n\n` : '',
     addresses.length ? `Adds web addresses:\n${addresses.join('\n')}\n\n` : '',

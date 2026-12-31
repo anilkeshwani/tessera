@@ -80,7 +80,8 @@ export interface ConsentStore {
   readonly available: boolean;
   /** Reactive. */
   readonly consent: Accessor<AgentConsent>;
-  update(patch: Partial<AgentConsent>): void;
+  /** A function gets the stored state, which another window may have changed, and returns null to change nothing. */
+  update(patch: Partial<AgentConsent> | ((latest: AgentConsent) => Partial<AgentConsent> | null)): void;
 }
 
 /** What the user excluded or locked, under every name a symbolic link gives it. One per vault, shared by its sessions. */
@@ -90,8 +91,11 @@ export interface Exclusion {
   paths(): string[];
   /** What the user excluded and locked, sorted. Unlike `paths` it does not change with the vault's links. */
   policy(): string[];
-  /** Links to excluded files that `paths` cannot hold, because of their name or their number. */
-  unprotected(): string[];
+  /**
+   * Links that `paths` cannot hold, because of their name or their number: those to files the user excluded
+   * or locked, and those that lead only into the vault's trash.
+   */
+  unprotected(): { excluded: string[]; trash: string[] };
   /** True when the user excluded or locked anything. The vault's trash, which is always excluded, does not count. */
   active(): boolean;
   /** Tells where the vault's symbolic links lead. */

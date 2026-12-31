@@ -286,6 +286,23 @@ describe('agent session: turns', () => {
     expect(kinds()).toEqual(['user', 'changes']);
   });
 
+  it('lists the changes of a turn that dispose cuts short, once the process is gone', async () => {
+    const { session, t, checkpoints, kinds, item } = await setup();
+    t.exitOnStop = false;
+    await session.send('one');
+    session.dispose();
+    const settled = session.settled();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(checkpoints.snapshot).toHaveBeenCalledTimes(1);
+    // An edit that was under way when the process was told to stop.
+    checkpoints.edit('Plan.md');
+    t.exit();
+    await settled;
+    expect(kinds()).toEqual(['user', 'changes']);
+    expect(item('changes')).toMatchObject({ from: 'c0', to: 'c1', files: [{ path: 'Plan.md' }] });
+    expect(session.snapshot().changed).toEqual(['Plan.md']);
+  });
+
   it('reports an error result, and refuses to send while a turn runs', async () => {
     const { session, result, item } = await setup();
     await session.send('one');
@@ -928,6 +945,37 @@ describe('agent session: symbolic links', () => {
     paths.symlinks.mockResolvedValue([{ path: 'Alias (1)', target: null }]);
     await session.send('go');
     expect(t.starts).toHaveLength(1);
+  });
+
+  it('does not start when an excluded path no longer exists', async () => {
+    const { session, t, vault, checkpoints, consent, item } = await setup({}, { exclude: ['Plan.md', 'Private'] });
+    // Behind the app's back, so nothing follows it.
+    await vault.fs.rename('Private', 'Secret');
+    const text = 'The excluded path "Private" no longer exists. If it was renamed, the new name is not protected. Update the list in Settings, Agent.';
+    await expect(session.send('go')).rejects.toThrow(text);
+    expect([session.status(), t.log, checkpoints.snapshot.mock.calls]).toEqual(['idle', [], []]);
+    expect(item('notice')).toMatchObject({ level: 'error', text });
+    consent.update({ exclude: ['Plan.md', 'Secret'] });
+    await session.send('go');
+    expect(t.starts).toHaveLength(1);
+  });
+
+  it('starts with endless names into the trash only while nothing is excluded', async () => {
+    const { session, t, paths, consent, result, settled } = await setup();
+    paths.symlinks.mockResolvedValue([{ path: 'all', target: '' }]);
+    await session.send('go');
+    expect(t.starts).toHaveLength(1);
+    result();
+    await settled(1);
+    consent.update({ exclude: ['Private'] });
+    await expect(session.send('go')).rejects.toThrow(/cannot protect/);
+  });
+
+  it('does not start when a link to a locked note cannot be protected', async () => {
+    const { session, t, paths } = await setup();
+    paths.symlinks.mockResolvedValue([{ path: 'Lock (1)', target: 'Plan.md.age' }]);
+    await expect(session.send('go')).rejects.toThrow(/cannot protect "Lock \(1\)"/);
+    expect(t.starts).toEqual([]);
   });
 
   it('drops a cancelled request that is still being looked up', async () => {

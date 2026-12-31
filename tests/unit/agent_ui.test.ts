@@ -313,6 +313,19 @@ describe('sandbox setting', () => {
   });
 });
 
+describe('excluded list', () => {
+  it('marks an entry that no longer exists', async () => {
+    const app = fakeApp();
+    Object.assign(app.vault, { fs: { stat: async (p: string) => (p === 'Gone' ? null : { type: 'folder' }) } });
+    const controller = fakeController(null);
+    Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, exclude: ['Private', 'Gone'] }) });
+    const host = document.body.appendChild(document.createElement('div'));
+    dispose = render(() => createComponent(AgentSettings, { app, controller }), host);
+    await tick();
+    expect([...host.querySelectorAll('.ag-excluded li')].map((li) => li.textContent)).toEqual(['Private', 'Gone missing']);
+  });
+});
+
 describe('approval detail', () => {
   it('shows all of a long detail and the label for remembering', () => {
     const detail = `Loads from the web when the note is shown:\n${'https://example.invalid/x\n'.repeat(200)}end`;

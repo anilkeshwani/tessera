@@ -62,7 +62,10 @@ export function createConsentStore(device: DeviceStore, identity: string): Conse
     consent,
     update(patch) {
       // Another window on this vault may have saved an exclusion since this one loaded.
-      const next = cleanConsent({ ...(device.available ? load() : consent()), ...patch });
+      const latest = device.available ? load() : consent();
+      const change = typeof patch === 'function' ? patch(latest) : patch;
+      if (!change) return;
+      const next = cleanConsent({ ...latest, ...change });
       if (device.available) device.set(key, JSON.stringify(next));
       setConsent(next);
     },
@@ -74,6 +77,13 @@ export function createConsentStore(device: DeviceStore, identity: string): Conse
 function isLockData(path: string): boolean {
   const name = basename(path).toLowerCase();
   return name.endsWith('.age') || name.endsWith(LOCK_FILE);
+}
+
+/** The entries of the exclude list that nothing in the vault has the name of. */
+export async function missingEntries(app: App, exclude: readonly string[]): Promise<string[]> {
+  // `stat` fails for a link that leads out of the vault or nowhere, and the link itself is still there.
+  const found = await Promise.all(exclude.map((path) => app.vault.fs.stat(path).then((stat) => stat !== null, () => true)));
+  return exclude.filter((_, i) => !found[i]);
 }
 
 export function createExclusion(app: App, consent: ConsentStore): Exclusion & { dispose(): void } {
@@ -144,7 +154,11 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion & { 
   function isExcluded(path: string): boolean {
     if (isLockData(path)) return true;
     refreshEntries();
-    const entries = folded;
+    return reaches(path, folded);
+  }
+
+  /** Whether a path is, or leads to, one of the folded entries or lock data. A path that leaves the vault or has no end counts too. */
+  function reaches(path: string, entries: readonly string[]): boolean {
     const hit = (p: string) => isLockData(p) || entries.some((e) => isInside(p, e));
     const start = foldPath(path);
     if (hit(start)) return true;
@@ -225,7 +239,7 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion & { 
     return { names: [...names].sort(), beyond: [] };
   }
 
-  function split(): { paths: string[]; unprotected: string[] } {
+  function split(): { paths: string[]; unprotected: ReturnType<Exclusion['unprotected']> } {
     const own = spelled();
     const { names, beyond } = aliases(own);
     const usable = names.filter((p) => !UNSAFE_IN_RULE.test(p));
@@ -233,26 +247,30 @@ export function createExclusion(app: App, consent: ConsentStore): Exclusion & { 
     const kept = new Set(usable.slice(0, room));
     // Links that leave the vault hide no excluded file, and the policy judges them itself, so they take what room is left.
     const outside = links.flatMap((l) => (l.target === null && !UNSAFE_IN_RULE.test(l.path) && !own.includes(l.path) ? [l.path] : []));
+    const left = [...names.filter((p) => !kept.has(p)), ...beyond];
+    const byUser = required.map(foldPath);
+    const excluded = left.filter((p) => reaches(p, byUser));
     return {
       paths: [...own, ...[...kept, ...outside.sort().slice(0, room - kept.size)].sort()],
-      unprotected: [...names.filter((p) => !kept.has(p)), ...beyond],
+      unprotected: { excluded, trash: left.filter((p) => !excluded.includes(p)) },
     };
   }
 
   // An excluded file stays excluded when the app renames or moves it or a folder above it.
   const offRename = app.vault.on('rename', (entry, old) => {
-    const { exclude } = consent.consent();
     const from = foldPath(old);
     const depth = old.split('/').length;
-    const next = exclude.map((e) => {
-      if (!isInside(foldPath(e), from)) return e;
-      const parts = e.split('/');
-      const head = parts.slice(0, depth).join('/');
-      // Another file, whose name differs only in case, is the one that was excluded.
-      if (head !== old && app.vault.exists(head)) return e;
-      return [entry.path, ...parts.slice(depth)].join('/');
+    consent.update(({ exclude }) => {
+      const next = exclude.map((e) => {
+        if (!isInside(foldPath(e), from)) return e;
+        const parts = e.split('/');
+        const head = parts.slice(0, depth).join('/');
+        // Another file, whose name differs only in case, is the one that was excluded.
+        if (head !== old && app.vault.exists(head)) return e;
+        return [entry.path, ...parts.slice(depth)].join('/');
+      });
+      return next.some((e, i) => e !== exclude[i]) ? { exclude: next } : null;
     });
-    if (next.some((e, i) => e !== exclude[i])) consent.update({ exclude: next });
   });
 
   return {

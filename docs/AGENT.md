@@ -49,13 +49,13 @@ These always ask, in every mode that allows them:
 - a file outside the vault, or a path that leads outside it through a symbolic link
 - a file or folder whose name starts with a dot (`.git`, `.obsidian`, `.tessera`, `.gitignore`)
 - `AGENTS.md` and `CLAUDE.md` in the vault's top folder, because the agent reads both as instructions
-- text that adds a web address the file does not already contain, or that would load something from the web when the note is shown, such as a remote image; the approval shows those addresses first. An edit is judged by the file it produces. This covers plain links too, because an address can carry text out of the vault
+- text that adds a web address the file does not already contain, or that would load something from the web when the note is shown, such as a remote image; the approval shows those addresses first. An edit is judged by the file it produces. This covers plain links too, because an address can carry text out of the vault. An edit whose result cannot be worked out asks as well
 
 An approval shows the file and the first 2,000 characters of the text to be written, or the command. "Allow for this conversation" remembers one exact command or one web host until the conversation ends.
 
 ### Excluded folders and notes
 
-Settings, Agent lists folders and notes the agent may not read, search or change. Folders locked with [encryption](ENCRYPTION.md) and encrypted notes are always excluded. An excluded folder or note stays excluded when you rename or move it in the app. A symbolic link that leads to an excluded path or out of the vault is excluded too, and so is the vault's `.trash` folder.
+Settings, Agent lists folders and notes the agent may not read, search or change. Folders locked with [encryption](ENCRYPTION.md) and encrypted notes are always excluded. An excluded folder or note stays excluded when you rename or move it in the app. If an excluded path no longer exists, for example after a rename outside the app, the agent refuses to start and names the entry until you update the list. A symbolic link that leads to an excluded path or out of the vault is excluded too, and so is the vault's `.trash` folder.
 
 Three layers enforce the list: Tessera's own tools refuse and filter excluded paths, Claude Code gets deny rules for its file tools, and shell commands run in a sandbox that cannot read the excluded paths or write outside the vault. Without a sandbox, shell commands are not confined, so Tessera refuses to start the agent with shell commands allowed until you either install the sandbox tools or turn off "Sandbox shell commands". With the sandbox off, excluded folders are not protected from shell commands.
 
@@ -106,6 +106,7 @@ Your messages, the notes and tool results the agent reads and the commands it ru
 - With sandboxed shell commands on, a vault whose folder path contains one of `* ? [ ] { }` cannot start the agent, because the sandbox would read the path as a pattern.
 - Symbolic links are listed when a message is sent. A vault with more than 5,000 links or 200,000 files cannot be checked; the agent then refuses to start while anything is excluded or locked.
 - A vault that contains a symbolic link to one of its own parent folders cannot start the agent while a path under that folder is excluded; the message names the link.
+- `rename_note` saves open notes, checks which attachments would move and then renames. A note edited in that instant can change what moves; the tool then reports an error after the move.
 - Hard links are not detected. A second name for an excluded file, outside the excluded folder, is readable.
 - Changes under `.tessera` and to `.obsidian/workspace*.json` are not listed, because the app writes those files itself.
 - Edits you make while a turn runs are listed with the agent's.
