@@ -7,9 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type AcpOptions, acpTranslator, grokArgs, grokProvider, missingSandbox } from '../../electron/agent/providers/acp';
 import { startMcpHttpServer, type McpHttpServer } from '../../electron/agent/providers/acp_http';
-import { describeGrokTool } from '../../electron/agent/providers/acp_tools';
+import { type AcpOptions, acpTranslator } from '../../electron/agent/providers/acp_translator';
+import { grokArgs, grokProvider, missingSandbox } from '../../electron/agent/providers/grok';
+import { describeGrokTool, grokRawResult } from '../../electron/agent/providers/grok_tools';
 import type { ProviderContext, Translator } from '../../electron/agent/providers/types';
 import type { AgentStartOptions } from '../../src/platform/agentNative';
 
@@ -93,7 +94,7 @@ function start(o: { opts?: Partial<AgentStartOptions>; options?: Partial<AcpOpti
       warn: (text) => h.warnings.push(text),
     },
     ctx,
-    { label: 'Grok', serverName: SERVER, resume: 'session/resume', serversSettled: '_x.ai/mcp_initialized', describe: describeGrokTool(SERVER), isLostSession: (e) => (e.data as Line)?.code === 'FS_NOT_FOUND', ...o.options },
+    { label: 'Grok', serverName: SERVER, resume: 'session/resume', serversSettled: '_x.ai/mcp_initialized', describe: describeGrokTool(SERVER), rawResult: grokRawResult, isLostSession: (e) => (e.data as Line)?.code === 'FS_NOT_FOUND', ...o.options },
   );
   let partial = '';
   child.stdout.on('data', (d) => {
@@ -111,6 +112,9 @@ const blocks = (lines: Line[], type: string) => lines.filter((l) => l.type === '
 const asked = (lines: Line[]) => lines.filter((l) => l.request?.subtype === 'can_use_tool').map((l) => l.request);
 const result = (lines: Line[]) => lines.find((l) => l.type === 'result')!;
 const outcomes = (h: Harness) => h.toAgent.flatMap((m) => (m.result?.outcome ? [m.result.outcome.optionId ?? m.result.outcome.outcome] : []));
+const withdrawn = (h: Harness) => h.lines.filter((l) => l.type === 'control_cancel_request').map((l) => l.request_id);
+const answerLate = (h: Harness, request_id: string) =>
+  h.send({ type: 'control_response', response: { subtype: 'success', request_id, response: { mcp_response: { result: { content: [{ type: 'text', text: 'too late' }] } } } } });
 
 describe('the ACP translator', () => {
   it('answers the handshake and streams text', async () => {
@@ -374,6 +378,20 @@ describe('the ACP translator', () => {
     }
   });
 
+  it('rejects a read without a path unasked and unseen', async () => {
+    const h = start();
+    const lines = await h.prompt('report: {"name":"read_file","kind":"read","title":"Read ``","raw":{"variant":"ReadFile","target_file":""}}');
+    expect(outcomes(h)).toEqual(['reject-once']);
+    expect(asked(lines)).toEqual([]);
+    expect([...blocks(lines, 'tool_use'), ...blocks(lines, 'tool_result')]).toEqual([]);
+    expect(result(lines)).toMatchObject({ subtype: 'success', is_error: false });
+  });
+
+  it('asks about a read without a path when the call was reported as a search', async () => {
+    const lines = await start().prompt(report({ pattern: 'a' }, { target_file: '' }, { as: 'read_file', asKind: 'read' }));
+    expect(asked(lines)).toMatchObject([{ tool_name: 'Grok', input: { requested: { name: 'Read' }, reported: { name: 'Grep', input: { pattern: 'a' } } } }]);
+  });
+
   it('asks about a command that poses as a vault tool', async () => {
     const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
     const lines = await h.prompt(`ask: run_terminal_command execute {"variant":"MCPTool","tool_name":"${SERVER}__read_note","command":"ls"}`);
@@ -438,15 +456,16 @@ describe('the ACP translator', () => {
     ['ignores the server', { env: { FAKE_ACP_SKIP_SERVER: '1' } }],
     ['is given no tools', { mcp: (m: Line) => ({ jsonrpc: '2.0', id: m.id, result: { tools: [] } }) }],
   ])('warns when the agent %s', async (_, o) => {
-    const h = start(o);
+    const h = start({ ...o, options: { toolsGraceMs: 0 } });
     await h.until(() => h.warnings[0]);
     expect(h.warnings).toEqual(['Grok did not load the vault tools.\n']);
   });
 
   it('does not warn when the tools are listed', async () => {
-    const h = start({ mcp: (m) => ({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'read_note' }] } }) });
+    const h = start({ options: { toolsGraceMs: 0 }, mcp: (m) => ({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'read_note' }] } }) });
     await h.prompt('say: hi');
-    await new Promise((r) => setTimeout(r, 800));
+    // The check was scheduled before the session started, and timers of equal delay run in order.
+    await new Promise((r) => setTimeout(r, 0));
     expect(h.warnings).toEqual([]);
   });
 
@@ -459,9 +478,8 @@ describe('the ACP translator', () => {
     inFlight.catch(() => {});
     await h.until(() => h.lines.find((l) => l.request?.message?.id === 9));
     h.translator.dispose();
-    const withdrawn = h.lines.filter((l) => l.type === 'control_cancel_request').map((l) => l.request_id);
-    expect(withdrawn).toHaveLength(2);
-    expect(withdrawn).toContain(open.request_id);
+    expect(withdrawn(h)).toHaveLength(2);
+    expect(withdrawn(h)).toContain(open.request_id);
     const count = h.lines.length;
     await expect(inFlight).rejects.toThrow();
     await expect(fetch(url)).rejects.toThrow();
@@ -488,9 +506,31 @@ describe('the ACP translator', () => {
     h.interrupt();
     expect(blocks(await hanging, 'text').map((b) => b.text)).toEqual(['a', '[Request interrupted by user]']);
     const calling = h.prompt('tool: search_notes {}');
-    await h.until(() => h.lines.find((l) => l.request?.message?.method === 'tools/call'));
+    const { request_id } = await h.until(() => h.lines.find((l) => l.request?.message?.method === 'tools/call'));
     h.interrupt();
-    expect(result(await calling).subtype).toBe('error_during_execution');
+    expect(withdrawn(h)).toEqual([request_id]);
+    answerLate(h, request_id);
+    const lines = await calling;
+    expect(result(lines).subtype).toBe('error_during_execution');
+    expect(blocks(lines, 'tool_result')).toMatchObject([{ content: 'The app did not answer.', is_error: true }]);
+  });
+
+  it('withdraws a vault tool call whose HTTP request Grok gives up, and goes on with the turn', async () => {
+    const h = start({ mcp: (m) => (m.method === 'tools/call' ? undefined : { jsonrpc: '2.0', id: m.id, result: {} }) });
+    const turn = h.prompt('say: a\nhang');
+    await h.until(() => h.lines.find((l) => l.event?.type === 'content_block_delta'));
+    const { url, headers } = h.toAgent.find((m) => m.method === 'session/new')!.params.mcpServers[0];
+    const client = new AbortController();
+    const call = fetch(url, { method: 'POST', signal: client.signal, headers: { [headers[0].name]: headers[0].value }, body: '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"create_note"}}' });
+    call.catch(() => {});
+    const { request_id } = await h.until(() => h.lines.find((l) => l.request?.message?.id === 9));
+    client.abort();
+    await h.until(() => withdrawn(h)[0]);
+    answerLate(h, request_id);
+    h.interrupt();
+    const lines = await turn;
+    expect(withdrawn(h)).toEqual([request_id]);
+    expect(blocks(lines, 'tool_result')).toMatchObject([{ content: 'The app did not answer.', is_error: true }]);
   });
 
   it('reports a refusal and an error', async () => {
@@ -506,11 +546,24 @@ describe('the ACP translator', () => {
     for (const line of ['', 'x', 'null', '[]', '{"type":"user"}', '{"type":"control_response"}']) expect(() => h.translator.rendererLine(line)).not.toThrow();
   });
 
+  it.each([['another'], [undefined]])('cancels a permission request for the session %s during a turn', async (sessionId) => {
+    const h = start();
+    const turn = h.prompt('say: a\nhang');
+    await h.until(() => h.lines.find((l) => l.event?.type === 'content_block_delta'));
+    const options = ['allow_once', 'reject_once'].map((kind) => ({ optionId: kind, kind }));
+    h.translator.childLine(JSON.stringify({ jsonrpc: '2.0', id: 77, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'x', kind: 'execute', rawInput: { command: 'ls' } }, options } }));
+    expect(h.toAgent.at(-1)).toEqual({ jsonrpc: '2.0', id: 77, result: { outcome: { outcome: 'cancelled' } } });
+    h.interrupt();
+    const lines = await turn;
+    expect(asked(lines)).toEqual([]);
+    expect(blocks(lines, 'tool_use')).toEqual([]);
+  });
+
   it('refuses permission requests and vault tools outside a turn', async () => {
     const h = start();
     await h.prompt('say: hi');
     const { url, headers } = h.toAgent.find((m) => m.method === 'session/new')!.params.mcpServers[0];
-    h.translator.childLine(JSON.stringify({ jsonrpc: '2.0', id: 77, method: 'session/request_permission', params: { toolCall: { toolCallId: 'x', kind: 'execute', rawInput: { command: 'ls' } }, options: [{ optionId: 'no', kind: 'reject_once' }] } }));
+    h.translator.childLine(JSON.stringify({ jsonrpc: '2.0', id: 77, method: 'session/request_permission', params: { sessionId: result(h.lines).session_id, toolCall: { toolCallId: 'x', kind: 'execute', rawInput: { command: 'ls' } }, options: [{ optionId: 'no', kind: 'reject_once' }] } }));
     expect(h.toAgent.at(-1)).toMatchObject({ id: 77, result: { outcome: { optionId: 'no' } } });
     const res = await fetch(url, { method: 'POST', headers: { [headers[0].name]: headers[0].value }, body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'create_note' } }) });
     expect(await res.json()).toMatchObject({ id: 5, result: { isError: true } });
@@ -527,6 +580,42 @@ describe('describeGrokTool', () => {
     expect(tool({ name: 'search_replace', raw: { file_path: '/v/a', old_string: 'a', new_string: 'b', replace_all: true } })).toEqual({ name: 'Edit', input: { file_path: '/v/a', old_string: 'a', new_string: 'b', replace_all: true } });
     expect(tool({ kind: 'edit', content: [{ type: 'diff', path: '/v/a', oldText: null, newText: 'b' }] })).toEqual({ name: 'Write', input: { file_path: '/v/a', content: 'b' } });
     expect(tool({ kind: 'edit', raw: { file_path: '/v/a' } })).toEqual({ name: 'Grok', input: { file_path: '/v/a' } });
+  });
+
+  it('shows a read that gives its path in a way it does not know as a whole', () => {
+    expect(tool({ kind: 'read', raw: { target_file: ['/v/a'] } })).toEqual({ name: 'Grok', input: { target_file: ['/v/a'] } });
+  });
+
+  const secret = '/Users/me/.ssh/id_rsa';
+  it.each<[string, string, Line]>([
+    ['read', 'paths that differ', { target_file: secret, file_path: 'note.md' }],
+    ['read', 'a path of another type', { file_path: 'note.md', path: [secret] }],
+    ['read', 'an unknown field', { file_path: 'note.md', uri: secret }],
+    ['read', 'an empty path and an unknown field', { target_file: '', uri: secret }],
+    ['read', 'a range of another type', { file_path: 'note.md', limit: '5' }],
+    ['edit', 'paths that differ', { path: secret, file_path: 'note.md', old_string: 'a', new_string: 'b' }],
+    ['edit', 'a whole text beside the replacement', { file_path: 'note.md', old_string: 'a', new_string: 'b', content: 'c' }],
+    ['edit', 'an odd switch', { file_path: 'note.md', old_string: 'a', new_string: 'b', replace_all: 'yes' }],
+    ['write', 'paths that differ', { path: secret, file_path: 'note.md', content: 'x' }],
+    ['write', 'an unknown field', { file_path: 'note.md', content: 'x', append: true }],
+    ['delete', 'paths that differ', { target_file: secret, file_path: 'note.md' }],
+    ['delete', 'an unknown field', { file_path: 'note.md', recursive: true }],
+  ])('shows a %s with %s as a whole', (action, _, raw) => {
+    expect(tool({ kind: action === 'write' ? 'edit' : action, raw })).toEqual({ name: 'Grok', input: raw });
+  });
+
+  it('shows an edit as a whole when its diff is not all of the input', () => {
+    const content = [{ type: 'diff', path: 'note.md', oldText: 'a', newText: 'b' }];
+    for (const raw of [{ file_path: secret }, { new_string: 'c' }]) expect(tool({ kind: 'edit', raw, content })).toEqual({ name: 'Grok', input: raw });
+    expect(tool({ kind: 'edit', raw: { file_path: 'note.md' }, content })).toMatchObject({ name: 'Edit', input: { file_path: 'note.md' } });
+  });
+
+  it('maps file calls whose paths agree and whose other fields are empty', () => {
+    const paths = { variant: 'X', file_path: 'note.md', path: 'note.md', target_file: '', extra: null, more: false };
+    expect(tool({ name: 'read_file', raw: { ...paths, offset: 2, limit: null } })).toEqual({ name: 'Read', input: { file_path: 'note.md', offset: 2 } });
+    expect(tool({ name: 'search_replace', raw: { ...paths, old_string: 'a', new_string: '', replace_all: false } })).toEqual({ name: 'Edit', input: { file_path: 'note.md', old_string: 'a', new_string: '' } });
+    expect(tool({ name: 'write', raw: { ...paths, content: 'x' } })).toEqual({ name: 'Write', input: { file_path: 'note.md', content: 'x' } });
+    expect(tool({ name: 'Delete', raw: paths })).toEqual({ name: 'Delete', input: { file_path: 'note.md' } });
   });
 
   it('shows a command with fields it does not know as a whole', () => {
@@ -557,8 +646,22 @@ describe('describeGrokTool', () => {
     expect(tool({ name: 'glob', raw })).toEqual({ name: 'Glob', input: { pattern: '*.md', path: '/v' } });
   });
 
-  it.each([{ glob_pattern: '.trash/**' }, { target_directory: '/etc' }])('shows a text search with %j as a whole', (extra) => {
+  it.each<Line>([
+    { glob_pattern: '.trash/**' },
+    { target_directory: '/etc' },
+    { path: '/v', file_path: secret },
+    { path: '/v', target_file: secret },
+    { path: ['/etc'] },
+    { glob: { a: 1 } },
+    { variant: ['Grep'] },
+    { include_hidden: true },
+  ])('shows a text search with %j as a whole', (extra) => {
     expect(tool({ kind: 'search', raw: { pattern: 'a', ...extra } })).toEqual({ name: 'Grok', input: { pattern: 'a', ...extra } });
+  });
+
+  it('maps a text search whose other fields are empty', () => {
+    const raw = { variant: 'Grep', pattern: 'a', path: '/v', glob: null, file_path: '', target_file: null, include_hidden: false };
+    expect(tool({ name: 'grep', raw })).toEqual({ name: 'Grep', input: { pattern: 'a', path: '/v' } });
   });
 
   it('treats only the app server as its own', () => {
@@ -685,8 +788,9 @@ describe('the Grok provider', () => {
     const has = (file: string) => (p: string) => p === file;
     expect(missingSandbox('darwin', '', () => false)).toBeNull();
     expect(missingSandbox('linux', '/bin:/usr/bin', has('/usr/bin/bwrap'))).toBeNull();
-    expect(missingSandbox('linux', '/bin:.', has('bwrap'))).toContain('Linux needs bubblewrap');
-    expect(missingSandbox('win32', '', () => true)).toContain('Grok has none');
+    const why = 'Grok runs shell commands only in a sandbox, but it has none on this computer';
+    expect(missingSandbox('linux', '/bin:.', has('bwrap'))).toBe(`${why} (Linux needs bubblewrap). Install it, or turn off "Allow shell commands" in Settings, Agent.`);
+    expect(missingSandbox('win32', '', () => true)).toBe(`${why}. Turn off "Allow shell commands" in Settings, Agent.`);
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
     try {
       const launch = (o: Partial<AgentStartOptions>) => grokProvider().launch({ opts: { ...BASE, ...o }, vaultRoot: root, realRoot: root, dataDir: root, env: { PATH: root } });
@@ -763,8 +867,10 @@ describe('the Grok provider', () => {
       fs.truncateSync(path.join(session, name), size);
     }
     await launchIn(root);
-    expect(tree(session)).toEqual(['events.jsonl', 'summary.json', 'updates.jsonl']);
-    const modes = tree(session).map((f) => fs.statSync(path.join(session, f)).mode & 0o777);
+    // Root can read a mode 0o111 file, so there it is made plain and stays.
+    const left = tree(session).filter((f) => !(f === 'plan.json' && process.getuid?.() === 0));
+    expect(left).toEqual(['events.jsonl', 'summary.json', 'updates.jsonl']);
+    const modes = left.map((f) => fs.statSync(path.join(session, f)).mode & 0o777);
     expect(modes.map((m) => m & 0o111)).toEqual([0, 0, 0]);
     expect(modes[1]).toBe(0o600);
     expect(fs.statSync(outside).mode & 0o777).toBe(0o755);
@@ -804,6 +910,45 @@ describe('the Grok provider', () => {
     expect(fs.existsSync(lock)).toBe(false);
   });
 
+  it('prepares one home for one launch at a time and does not hold up other vaults', async () => {
+    const provider = grokProvider();
+    const launch = (vault: string) => provider.launch({ opts: NO_SHELL, vaultRoot: vault, realRoot: vault, dataDir: root, env: {} });
+    const { rename } = fs.promises;
+    const started: string[] = [];
+    let release = (_: Error) => {};
+    const held = new Promise<void>((_, reject) => (release = reject));
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      started.push(path.dirname(String(to)));
+      if (started.length === 1) await held;
+      return rename(from, to);
+    });
+    try {
+      const first = expect(launch('/a')).rejects.toThrow('disk full');
+      await vi.waitFor(() => expect(started).toEqual([homeIn(root, '/a')]));
+      const second = launch('/a');
+      await launch('/b');
+      expect(started).toEqual([homeIn(root, '/a'), homeIn(root, '/b')]);
+      release(new Error('disk full'));
+      await first;
+      await second;
+      expect(started).toHaveLength(3);
+      expect(tree(homeIn(root, '/a'))).toEqual(['config.toml']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('replaces a link in place of the folder of its homes for two vaults at once', async () => {
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    fs.symlinkSync(outside, path.join(root, 'grok'));
+    const provider = grokProvider();
+    const vaults = ['/a', '/b', '/c'];
+    await Promise.all(vaults.map((vault) => provider.launch({ opts: NO_SHELL, vaultRoot: vault, realRoot: vault, dataDir: root, env: {} })));
+    for (const vault of vaults) expect(tree(homeIn(root, vault))).toEqual(['config.toml']);
+    expect(tree(outside)).toEqual([]);
+  });
+
   it('removes links from its home without touching what they lead to', async () => {
     const home = homeIn(root);
     const outside = path.join(root, 'outside');
@@ -831,7 +976,8 @@ describe('the Grok provider', () => {
     fs.writeFileSync(path.join(outside, 'note.md'), 'mine');
     fs.mkdirSync(path.dirname(linked(data)), { recursive: true });
     fs.symlinkSync(outside, linked(data));
-    await Promise.all([launchIn(data), launchIn(data), launchIn(data)]);
+    const provider = grokProvider();
+    await Promise.all([1, 2, 3].map(() => provider.launch({ opts: NO_SHELL, vaultRoot: root, realRoot: root, dataDir: data, env: {} })));
     expect(tree(homeIn(data))).toEqual(['config.toml']);
     expect(tree(outside)).toEqual(['note.md']);
   });

@@ -401,7 +401,9 @@ describe('agent session: tools and permissions', () => {
     ask('r3', 't3', 'Bash', BASH);
     expect(t.response('r3')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('turned off shell') });
     ask('r4', 't4', 'WebFetch', FETCH);
-    expect(t.response('r4')).toMatchObject({ behavior: 'allow' });
+    // The change of one switch forgets the approvals of the other too.
+    expect(t.response('r4')).toBeUndefined();
+    session.answerApproval('t4', 'allow-session');
     consent.update({ allowWeb: false });
     ask('r5', 't5', 'WebFetch', FETCH);
     expect(t.response('r5')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('turned off web') });
@@ -409,6 +411,96 @@ describe('agent session: tools and permissions', () => {
     ask('r6', 't6', 'Bash', BASH);
     ask('r7', 't7', 'WebFetch', FETCH);
     expect([t.response('r6'), t.response('r7')]).toEqual([undefined, undefined]);
+  });
+
+  it.each<[string, Partial<AgentConsent>]>([
+    ['the sandbox is turned off', { sandboxShell: false }],
+    ['the excluded list changes', { exclude: ['Private'] }],
+    ['web access is turned off', { allowWeb: false }],
+    ['the provider changes', { provider: 'codex' }],
+  ])('forgets a remembered command when %s, also one remembered before the next start', async (_, change) => {
+    const { session, t, ask, consent, init, result, settled } = await setup({ protectsExclusions: () => true }, { allowShell: true });
+    const BASH = { command: 'make' };
+    await session.send('go');
+    init();
+    ask('r1', 't1', 'Bash', BASH);
+    session.answerApproval('t1', 'allow-session');
+    ask('r2', 't2', 'Bash', BASH);
+    expect(t.response('r2')).toMatchObject({ behavior: 'allow' });
+    consent.update(change);
+    ask('r3', 't3', 'Bash', BASH);
+    expect(t.response('r3')).toBeUndefined();
+    // This answer is still about the process from before the change.
+    session.answerApproval('t3', 'allow-session');
+    result();
+    await settled(1);
+    await session.send('again');
+    ask('r4', 't4', 'Bash', BASH);
+    expect(t.response('r4')).toBeUndefined();
+  });
+
+  it('forgets a remembered command when the mode changes', async () => {
+    const { session, t, ask, consent } = await setup({}, { allowShell: true });
+    await session.send('go');
+    ask('r1', 't1', 'Bash', { command: 'make' });
+    session.answerApproval('t1', 'allow-session');
+    consent.update({ mode: 'accept-edits' });
+    ask('r2', 't2', 'Bash', { command: 'make' });
+    expect(t.response('r2')).toBeUndefined();
+  });
+
+  it('keeps a remembered command when a setting changes that no approval depends on', async () => {
+    const { session, t, ask, consent } = await setup({}, { allowShell: true });
+    await session.send('go');
+    ask('r1', 't1', 'Bash', { command: 'make' });
+    session.answerApproval('t1', 'allow-session');
+    consent.update({ cliPath: '/x/claude' });
+    ask('r2', 't2', 'Bash', { command: 'make' });
+    expect(t.response('r2')).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('stops a turn that could go on using what was switched off, and says why', async () => {
+    const REASON = 'The setting changed, so the turn was stopped.';
+    const { session, t, consent, init, ask, item, result, settled } = await setup({}, { provider: 'codex', allowShell: true });
+    await session.send('go');
+    init();
+    ask('r1', 't1', 'Bash', { command: 'make' });
+    // Codex asks before each command, so the policy refuses the next one.
+    consent.update({ allowShell: false });
+    consent.update({ mode: 'read-only' });
+    expect(session.status()).toBe('running');
+    consent.update({ allowWeb: false });
+    expect(session.status()).toBe('stopping');
+    expect(t.log.at(-1)).toMatchObject({ request: { subtype: 'interrupt' } });
+    expect(t.response('r1')).toEqual({ behavior: 'deny', message: REASON });
+    result({ is_error: true });
+    expect(session.items.flatMap((i) => (i.kind === 'notice' ? [i.text] : []))).toEqual([REASON]);
+    await settled(1);
+    consent.update({ allowWeb: true });
+    expect(session.status()).toBe('idle');
+    await session.send('again');
+    expect(t.starts.at(-1)).toMatchObject({ allowWeb: true, readOnly: true });
+    expect(item('user').text).toBe('again');
+  });
+
+  it('lets a turn of Claude Code run on, which asks for each search', async () => {
+    const { session, consent } = await setup();
+    await session.send('go');
+    consent.update({ allowWeb: false });
+    expect(session.status()).toBe('running');
+  });
+
+  it('starts with the settings of the moment when one changes during the preparation', async () => {
+    const { session, t, consent, vault } = await setup({}, { provider: 'codex' });
+    const read = vault.fs.readText.bind(vault.fs);
+    vi.spyOn(vault.fs, 'readText').mockImplementation((path) => {
+      // The system prompt is put together from this note.
+      if (path === 'AGENTS.md' && consent.consent().allowWeb) consent.update({ allowWeb: false });
+      return read(path);
+    });
+    await session.send('go');
+    expect(t.starts).toHaveLength(1);
+    expect(t.starts[0]).toMatchObject({ allowWeb: false });
   });
 
   it('applies a mode change to the next request', async () => {
@@ -561,6 +653,31 @@ describe('agent session: providers', () => {
     consent.update({ provider: 'claude' });
     await session.send('three');
     expect(t.starts.at(-1)).toMatchObject({ provider: 'claude', resume: 'cli-1' });
+  });
+
+  it('gives up a session that the provider dropped, and no other', async () => {
+    const { session, t, init, result, settled } = await setup({}, { provider: 'codex' });
+    await session.send('one');
+    init();
+    const drop = (session_id: string) => t.emit({ type: 'system', subtype: 'session_dropped', session_id });
+    drop('other');
+    expect(session.snapshot().cliSessionId).toBe('cli-1');
+    drop('cli-1');
+    expect(session.status()).toBe('running');
+    expect(session.snapshot()).toMatchObject({ cliSessionId: null, provider: 'codex' });
+    result();
+    await settled(1);
+    t.exit(0);
+    await session.send('two');
+    expect(t.starts[1].resume).toBeUndefined();
+    init();
+    result();
+    await settled(2);
+    drop('cli-1');
+    // Saved at once, because no turn will do it.
+    await settled(3);
+    expect(session.status()).toBe('idle');
+    expect(session.items.map((i) => i.kind)).toEqual(['user', 'user']);
   });
 
   it('knows whose session a saved conversation holds', async () => {
@@ -1289,6 +1406,45 @@ describe('agent session: approvals', () => {
     s.session.answerApproval('t2', 'allow');
     expect(await s.answered('r2')).toMatchObject({ mcp_response: { result: { isError: false } } });
     expect(writes).toHaveBeenCalledOnce();
+  });
+
+  it('withdraws the question about a relayed call that the CLI takes back', async () => {
+    const s = await setup();
+    await s.session.send('go');
+    s.create('r1', 'n.md', 't1');
+    await waiting(s);
+    s.t.emit({ type: 'control_cancel_request', request_id: 'r1' });
+    expect(s.item('tool')).toMatchObject({ status: 'denied' });
+    expect(s.item('tool').approval).toBeUndefined();
+    expect(s.session.activity()).not.toBe('Waiting for approval');
+    s.session.answerApproval('t1', 'allow');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(writes).not.toHaveBeenCalled();
+    expect(s.t.response('r1')).toBeUndefined();
+  });
+
+  it.each(['ask', 'accept-edits'] as const)('neither asks about nor runs a relayed call taken back while it is judged, in mode %s', async (mode) => {
+    const s = await setup({}, { mode });
+    await s.session.send('go');
+    let found = () => {};
+    s.paths.realPaths.mockImplementationOnce((paths) => new Promise((r) => (found = () => r(paths))));
+    s.create('r1', 'n.md', 't1');
+    s.t.emit({ type: 'control_cancel_request', request_id: 'r1' });
+    found();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.kinds()).toEqual(['user']);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('does not run a relayed call taken back while its accepted answer is checked', async () => {
+    const s = await setup();
+    await s.session.send('go');
+    s.create('r1', 'n.md', 't1');
+    await waiting(s);
+    s.session.answerApproval('t1', 'allow');
+    s.t.emit({ type: 'control_cancel_request', request_id: 'r1' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(writes).not.toHaveBeenCalled();
   });
 
   it('refuses a call that differs from the approved one, once', async () => {

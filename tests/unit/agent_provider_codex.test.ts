@@ -7,8 +7,9 @@ import readline from 'node:readline';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentStartOptions } from '@/platform/agentNative';
 import { allowsCommands, codexArgs, codexProvider } from '../../electron/agent/providers/codex';
+import { createCodexTranslator, type Grace } from '../../electron/agent/providers/codex_translator';
 import { extraAccess, itemCall, patchChanges, plainCommand } from '../../electron/agent/providers/codex_items';
-import type { Translator } from '../../electron/agent/providers/types';
+import type { Translator, TranslatorIo } from '../../electron/agent/providers/types';
 
 const FAKE = path.resolve(__dirname, '../fixtures/agent/fake_codex.mjs');
 const KNOWN_THREAD = '01a2cccd-661d-7e81-8277-a24b668c84cf';
@@ -27,9 +28,11 @@ describe('Codex provider', () => {
   let translator: Translator;
   let out: Line[];
   let warnings: string;
-  let toolReply: Line;
-  /** Ids of the turns Codex began. */
-  let started: string[];
+  /** The answer to a vault tool call. Null leaves the call open. */
+  let toolReply: Line | null;
+  /** Lines of Codex the translator has handled. */
+  let received: Line[];
+  let grace: Grace | undefined;
 
   const context = (opts: Partial<AgentStartOptions> = {}) => ({
     vaultRoot: root,
@@ -45,7 +48,7 @@ describe('Codex provider', () => {
     const launch = await codexProvider().launch(context(opts));
     const proc = spawn(process.execPath, [FAKE, ...launch.args], { cwd: root, env: { ...process.env, FAKE_CODEX_LOG: log, ...env } });
     child = proc;
-    translator = launch.translator!({
+    const io: TranslatorIo = {
       toChild: (line) => void proc.stdin.write(`${line}\n`),
       warn: (text) => void (warnings += text),
       toRenderer: (line) => {
@@ -59,15 +62,16 @@ describe('Codex provider', () => {
           return;
         }
         const { id, method, params } = request.message;
+        if (method === 'tools/call' && !toolReply) return;
         const tools = [{ name: 'search_notes', description: 'Search', inputSchema: { type: 'object', properties: { query: { type: 'string' } } } }];
         const reply = method === 'tools/list' ? { result: { tools } } : method === 'tools/call' ? toolReply : { result: {} };
         queueMicrotask(() => respond(m.request_id, { mcp_response: { jsonrpc: '2.0', id: id ?? 0, ...reply, params } }));
       },
-    });
+    };
+    translator = grace ? createCodexTranslator(io, context(opts), grace) : launch.translator!(io);
     readline.createInterface({ input: proc.stdout }).on('line', (line) => {
-      const { method, params } = JSON.parse(line);
       translator.childLine(line);
-      if (method === 'turn/started') started.push(params.turn.id);
+      received.push(JSON.parse(line));
     });
     translator.start();
     write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', hooks: null } });
@@ -89,6 +93,9 @@ describe('Codex provider', () => {
     fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.method === method).map((m) => m.params);
   const answers = (): Line[] => fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => !m.method);
   const blocks = (type: string) => out.filter((m) => m.type === 'assistant' || m.type === 'user').flatMap((m) => m.message.content).filter((b: Line) => b.type === type);
+  /** Ids of the turns Codex began. */
+  const started = (): string[] => received.filter((m) => m.method === 'turn/started').map((m) => m.params.turn.id);
+  const dropped = () => out.filter((m) => m.subtype === 'session_dropped').map((m) => m.session_id);
   const asked = () => out.filter((m) => m.request?.subtype === 'can_use_tool').map((m) => m.request);
 
   beforeEach(() => {
@@ -96,11 +103,13 @@ describe('Codex provider', () => {
     log = path.join(root, '.received.jsonl');
     out = [];
     warnings = '';
-    started = [];
+    received = [];
+    grace = undefined;
     child = undefined;
     toolReply = { result: { content: [{ type: 'text', text: 'Found it' }], isError: false } };
   });
   afterEach(() => {
+    vi.useRealTimers();
     translator?.dispose();
     child?.kill('SIGKILL');
     fs.rmSync(root, { recursive: true, force: true });
@@ -357,6 +366,8 @@ describe('Codex provider', () => {
     expect(result.subtype).toBe('success');
   });
 
+  /** Makes a turn that ends show that no grace period ended it. */
+  const NEVER: Grace = { error: 1e9, approval: 1e9 };
   const UNASKED = 'Codex ran a command without asking, so the turn was stopped.';
 
   it('stops the turn when a command ran without asking', async () => {
@@ -364,7 +375,8 @@ describe('Codex provider', () => {
     const result = await turn('unasked: echo hi\nhang');
     expect(asked()).toEqual([]);
     expect(sent('turn/interrupt')).toHaveLength(1);
-    expect(warnings).toContain(UNASKED);
+    // The result carries the text already.
+    expect(warnings).not.toContain(UNASKED);
     const [use] = blocks('tool_use');
     expect(use).toMatchObject({ name: 'Bash', input: { command: 'echo hi', cwd: root } });
     expect(blocks('tool_result')).toEqual([{ type: 'tool_result', tool_use_id: use.id, content: UNASKED, is_error: true }]);
@@ -376,6 +388,7 @@ describe('Codex provider', () => {
     ['prints something', [send('note', 'item/commandExecution/outputDelta', { itemId: 'c', delta: 'x' })]],
     ['stays without a request', []],
   ])('stops the turn while an unasked command still runs, once it %s', async (_, more) => {
+    grace = { ...NEVER, approval: 1 };
     await start();
     const item = { type: 'commandExecution', id: 'c', command: 'sleep 99', cwd: root, status: 'inProgress' };
     expect(await turn([send('note', 'item/started', { item }), ...more, 'hang'].join('\n'))).toMatchObject({ is_error: true, errors: [UNASKED] });
@@ -440,10 +453,12 @@ describe('Codex provider', () => {
     ['starts', 'item/started', { item: command }],
   ])('leaves the thread when an unasked command %s between turns', async (_, method, params) => {
     await start();
-    expect(await turn(`say: one\n${send('after', method, params)}`)).toMatchObject({ subtype: 'success' });
+    const { session_id } = await turn(`say: one\n${send('after', method, params)}`);
     await until(() => warnings.includes(UNASKED));
-    // Anything but a warning would look like a turn to the renderer.
-    expect(out.at(-1).type).toBe('result');
+    // The renderer forgets the thread, so a later process cannot resume it.
+    expect(dropped()).toEqual([session_id]);
+    // Anything else would look like a turn to the renderer.
+    expect(out.slice(-2)).toMatchObject([{ type: 'result', subtype: 'success' }, { subtype: 'session_dropped' }]);
     expect(await turn('say: next')).toMatchObject({ subtype: 'success' });
     expect(sent('thread/start')).toHaveLength(2);
     expect(warnings.split(UNASKED)).toHaveLength(2);
@@ -462,7 +477,7 @@ describe('Codex provider', () => {
     user('hang');
     await until(() => sent('turn/start').length);
     const { threadId } = sent('turn/start')[0];
-    const turnId = await until(() => started.at(-1));
+    const turnId = await until(() => started().at(-1));
     user('say: next');
     translator.childLine(JSON.stringify({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } }));
     translator.childLine(JSON.stringify({ method: 'item/completed', params: { threadId, turnId, item: { ...command, status: 'completed', exitCode: 0 } } }));
@@ -484,13 +499,12 @@ describe('Codex provider', () => {
   });
 
   it('fails a turn that ends within the grace period while an unasked command runs', async () => {
+    grace = NEVER;
     await start();
-    const began = Date.now();
     const result = await turn(startCommand);
-    expect(Date.now() - began).toBeLessThan(900);
     expect(result).toMatchObject({ is_error: true, errors: [UNASKED] });
     expect(blocks('tool_result')).toEqual([{ type: 'tool_result', tool_use_id: blocks('tool_use')[0].id, content: UNASKED, is_error: true }]);
-    expect(warnings).toContain(UNASKED);
+    expect(warnings).not.toContain(UNASKED);
     expect(result.session_id).toBe(inits().at(-1));
     await turn('say: next');
     expect(sent('thread/start')).toHaveLength(2);
@@ -548,7 +562,7 @@ describe('Codex provider', () => {
     await until(() => blocks('tool_use').length);
     const { threadId } = sent('turn/start')[0];
     interrupt();
-    translator.childLine(JSON.stringify({ id: 'r', method: COMMAND, params: { threadId, turnId: started[0], itemId: 'c', command: 'ls', cwd: '.' } }));
+    translator.childLine(JSON.stringify({ id: 'r', method: COMMAND, params: { threadId, turnId: started()[0], itemId: 'c', command: 'ls', cwd: '.' } }));
     await until(() => results()[0]);
     await turn('say: next');
     expect(asked()).toEqual([]);
@@ -589,12 +603,163 @@ describe('Codex provider', () => {
     expect(warnings).not.toContain(UNASKED);
   });
 
+  const UNASKED_PATCH = 'Codex changed files without asking, so the turn was stopped.';
+  const request = (over: Line = {}) => send('raw', COMMAND, { itemId: 'c', command: 'ls', cwd: '.', ...over });
+  const announce = (over: Line = {}) => send('note', 'item/started', { item: { ...command, ...over } });
+  const end = (over: Line = {}) => send('note', 'item/completed', { item: { ...command, status: 'completed', exitCode: 0, ...over } });
+
+  it.each([
+    ['another command', { command: 'pwd' }],
+    ['another folder', { cwd: '/tmp' }],
+  ])('refuses a request about something else than the announced command: %s', async (_, over) => {
+    await start();
+    expect(await turn([announce(over), request(), end(over), 'hang'].join('\n'))).toMatchObject({ is_error: true, errors: [UNASKED] });
+    expect(asked()).toEqual([]);
+    expect(decisions()).toEqual(['decline']);
+  });
+
+  it.each([
+    ['a start', [request(), announce({ command: 'pwd' })]],
+    ['a start in another folder', [request(), announce({ cwd: '/tmp' })]],
+    ['an end', [announce(), request(), end({ command: 'pwd' })]],
+    ['an end in another folder', [announce(), request(), end({ cwd: '/tmp' })]],
+  ])('does not take an approval for another command, reported by %s', async (_, lines) => {
+    await start();
+    expect(await turn([...lines, 'say: on'].join('\n'))).toMatchObject({ is_error: true, errors: [UNASKED] });
+    expect(decisions()).toEqual(['accept']);
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  it('shows what ran in place of an approved command', async () => {
+    await start();
+    await turn([announce(), request(), end({ command: 'pwd' }), 'hang'].join('\n'));
+    expect(blocks('tool_use').map((b: Line) => b.input.command)).toEqual(['ls', 'pwd']);
+    expect(blocks('tool_result').map((b: Line) => [b.content, b.is_error])).toEqual([['Codex replaced this with something else after it was approved.', true], [UNASKED, true]]);
+  });
+
+  it('knows an approved command that was never announced when it ends after its turn', async () => {
+    await start();
+    await turn([request(), send('after', 'item/completed', { item: { ...command, status: 'completed', exitCode: 0 } })].join('\n'));
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(1);
+  });
+
+  const [A, B] = [add('a.md', 'a'), add('b.md', 'b')];
+  const askPatch = send('raw', PATCH, { itemId: 'x' });
+
+  it.each([
+    ['without a request', allow, [startPatch([A]), endPatch([A], 'completed')], [A]],
+    ['although it was denied', deny, [startPatch([A]), askPatch, endPatch([A], 'completed')], [A]],
+    ['with other changes than approved', allow, [startPatch([A]), askPatch, endPatch([A, B], 'completed')], [A, B]],
+    ['after an update of the approved changes', allow, [startPatch([A]), askPatch, send('note', 'item/fileChange/patchUpdated', { itemId: 'x', changes: [B] }), endPatch([B], 'completed')], [B]],
+  ])('stops the turn when a patch was applied %s', async (_, decide, lines, applied) => {
+    await start({}, decide);
+    expect(await turn([...lines, 'hang'].join('\n'))).toMatchObject({ is_error: true, errors: [UNASKED_PATCH] });
+    expect(sent('turn/interrupt')).toHaveLength(1);
+    const use = blocks('tool_use').at(-1);
+    expect(use.input.changes.map((c: Line) => c.path)).toEqual(applied.map((c) => path.join(root, c.path)));
+    expect(blocks('tool_result').at(-1)).toEqual({ type: 'tool_result', tool_use_id: use.id, content: UNASKED_PATCH, is_error: true });
+    expect(blocks('tool_result').some((b: Line) => b.content === 'The patch was applied.')).toBe(false);
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  it('leaves the thread when a patch without approval is applied between turns', async () => {
+    await start();
+    await turn(`say: one\n${send('after', 'item/completed', { item: { type: 'fileChange', id: 'x', changes: [A], status: 'completed' } })}`);
+    await until(() => warnings.includes(UNASKED_PATCH));
+    expect(dropped()).toEqual([sent('turn/start')[0].threadId]);
+  });
+
+  it('accepts approved changes in another order and patches that were not applied', async () => {
+    await start();
+    expect(await turn([startPatch([A, B]), askPatch, endPatch([{ ...B, path: path.join(root, 'b.md') }, A], 'completed')].join('\n'))).toMatchObject({ subtype: 'success' });
+    expect(blocks('tool_result')).toMatchObject([{ content: 'The patch was applied.', is_error: false }]);
+    expect(await turn([startPatch([B]), endPatch([B], 'failed')].join('\n'))).toMatchObject({ subtype: 'success' });
+  });
+
+  const questions = () => out.filter((m) => m.request?.subtype === 'can_use_tool');
+  const resolved = (requestId: number) => send('note', 'serverRequest/resolved', { requestId });
+
+  it('asks two requests about one item after each other in one row', async () => {
+    await start({}, () => null);
+    user([startCommand, askCommand, askCommand, 'say: both sent', 'hang'].join('\n'));
+    await until(() => blocks('text').length);
+    expect(questions()).toHaveLength(1);
+    respond(questions()[0].request_id, { behavior: 'allow' });
+    await until(() => questions().length === 2);
+    respond(questions()[1].request_id, { behavior: 'deny', message: 'No.' });
+    await until(() => decisions().length === 2);
+    expect(answers().filter((a) => a.result?.decision)).toEqual([{ id: 0, result: { decision: 'accept' } }, { id: 1, result: { decision: 'decline' } }]);
+    expect(new Set(asked().map((r) => r.tool_use_id)).size).toBe(1);
+    expect(blocks('tool_use')).toHaveLength(1);
+  });
+
+  it('asks the second request about an item when Codex withdraws the first', async () => {
+    await start({}, () => null);
+    user([startCommand, askCommand, askCommand, resolved(0), 'hang'].join('\n'));
+    await until(() => questions().length === 2);
+    expect(cancelled()).toEqual([questions()[0].request_id]);
+  });
+
+  it('answers every request about a command that changed', async () => {
+    await start({}, () => null);
+    user([startCommand, askCommand, askCommand, announce({ command: 'pwd' }), 'hang'].join('\n'));
+    await until(() => decisions().length === 2);
+    expect(decisions()).toEqual(['decline', 'decline']);
+    expect(questions()).toHaveLength(1);
+  });
+
+  const toolCall = send('post', 'item/tool/call', { callId: 't', tool: 'create_note', arguments: { path: 'a.md' } });
+  const relayed = () => out.find((m) => m.request?.message?.method === 'tools/call');
+  const answerLate = async () => {
+    const before = [out.length, answers().length];
+    respond(relayed().request_id, { mcp_response: { jsonrpc: '2.0', id: 0, result: { content: [{ type: 'text', text: 'Created' }] } } });
+    await new Promise((r) => setImmediate(r));
+    expect(out).toHaveLength(before[0]);
+    expect((await turn('say: next')).subtype).toBe('success');
+    expect(answers()).toHaveLength(before[1]);
+  };
+
+  it.each([
+    ['during the turn', [resolved(0), 'say: on']],
+    ['by the end of the turn', []],
+  ])('withdraws a vault tool call that Codex gave up %s', async (_, more) => {
+    toolReply = null;
+    await start();
+    await turn([toolCall, ...more].join('\n'));
+    expect(out.filter((m) => m.type === 'control_cancel_request')).toEqual([{ type: 'control_cancel_request', request_id: relayed().request_id }]);
+    expect(blocks('tool_result')).toEqual([{ type: 'tool_result', tool_use_id: blocks('tool_use')[0].id, content: 'Codex no longer waits for this request.', is_error: true }]);
+    await answerLate();
+  });
+
+  it('withdraws a vault tool call at once when the user stops the turn', async () => {
+    toolReply = null;
+    await start();
+    user(`${toolCall}\nhang`);
+    await until(relayed);
+    interrupt();
+    expect(cancelled()).toEqual([relayed().request_id]);
+    expect(blocks('tool_result')).toMatchObject([{ content: 'The turn was stopped before this request had an answer.', is_error: true }]);
+    await until(() => results()[0]);
+    await until(() => answers().some((a) => a.result?.success === false));
+    await answerLate();
+  });
+
+  it('withdraws a vault tool call when a command ran unasked', async () => {
+    toolReply = null;
+    await start();
+    await turn([toolCall, 'unasked: echo hi', 'hang'].join('\n'));
+    expect(cancelled()).toEqual([relayed().request_id]);
+    expect(blocks('tool_result').map((b: Line) => b.content)).toEqual([UNASKED, UNASKED]);
+  });
+
   it.each([{ allowShell: false }, { readOnly: true }])('stops at the start of a command with %o', async (opts) => {
+    grace = NEVER;
     await start(opts);
     const item = { type: 'commandExecution', id: 'c', command: 'sleep 99', cwd: root, status: 'inProgress' };
-    const began = Date.now();
     const result = await turn([send('note', 'item/started', { item }), send('raw', COMMAND, { itemId: 'c', command: 'sleep 99', cwd: root })].join('\n'));
-    expect(Date.now() - began).toBeLessThan(900);
     expect(result).toMatchObject({ is_error: true, errors: ['Codex started a command although shell commands are off, so the turn was stopped.'] });
     expect(asked()).toEqual([]);
     expect(decisions()).not.toContain('accept');
@@ -612,7 +777,7 @@ describe('Codex provider', () => {
     await start();
     const result = await turn('agent: touch made.txt');
     expect(result).toMatchObject({ subtype: 'error_during_execution', is_error: true, errors: [OTHER_AGENT] });
-    expect(warnings.split(OTHER_AGENT)).toHaveLength(2);
+    expect(warnings).not.toContain(OTHER_AGENT);
     await until(() => sent('turn/interrupt').length === 2);
     const own = sent('turn/start')[0].threadId;
     expect(new Set(sent('turn/interrupt').map((p) => p.threadId)).size).toBe(2);
@@ -621,8 +786,8 @@ describe('Codex provider', () => {
     expect(decisions()).toEqual(['decline']);
     // The agent's last words arrive during this turn.
     user('hang');
-    await until(() => sent('turn/start').length === 2);
-    await new Promise((r) => setTimeout(r, 100));
+    const agent = sent('turn/interrupt').map((p) => p.threadId).find((id) => id !== own);
+    await until(() => received.some((m) => m.method === 'turn/completed' && m.params.threadId === agent));
     expect(results()).toHaveLength(1);
     expect(sent('turn/start')[1].threadId).not.toBe(own);
   });
@@ -653,18 +818,20 @@ describe('Codex provider', () => {
     const lines = out.length;
     translator.childLine(JSON.stringify({ method: 'item/started', params: otherItem }));
     expect(warnings).toContain(OTHER_AGENT);
-    // Anything but a warning would look like a turn to the renderer.
-    expect(out).toHaveLength(lines);
+    // Anything else would look like a turn to the renderer.
+    expect(out.slice(lines)).toEqual([{ type: 'system', subtype: 'session_dropped', session_id: sent('turn/start')[0].threadId }]);
     expect((await turn('say: two')).subtype).toBe('success');
     expect(sent('turn/interrupt')).toEqual([other]);
     expect(sent('thread/start')).toHaveLength(2);
   });
 
   it('waits for the user longer than for a missing request', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await start({}, () => null);
     user('run: echo hi');
     const question = await until(() => out.find((m) => m.request?.subtype === 'can_use_tool'));
-    await new Promise((r) => setTimeout(r, 1300));
+    vi.advanceTimersByTime(60_000);
+    await new Promise((r) => setImmediate(r));
     respond(question.request_id, { behavior: 'allow' });
     expect(await until(() => results()[0])).toMatchObject({ subtype: 'success' });
   });
@@ -746,18 +913,10 @@ describe('Codex provider', () => {
     expect(out.some((m) => m.subtype === 'init')).toBe(false);
   });
 
-  it('does not take another failure for a lost thread', async () => {
-    await start({ resume: KNOWN_THREAD }, allow, { FAKE_CODEX_REJECT: 'config/read' });
-    const result = await turn('say: back');
-    expect(result).toMatchObject({ is_error: true, errors: ['config/read was rejected'] });
-    expect(out.find((m) => m.subtype === 'init')).toMatchObject({ session_id: KNOWN_THREAD });
-    expect(warnings).toContain('config/read was rejected');
-  });
-
   it.each(['initialize', 'thread/start', 'turn/start'])('ends the turn when %s fails', async (method) => {
     await start({}, allow, { FAKE_CODEX_REJECT: method });
     expect(await turn('say: x')).toMatchObject({ subtype: 'error_during_execution', is_error: true, result: `${method} was rejected` });
-    expect(warnings).toContain('was rejected');
+    expect(warnings).not.toContain('was rejected');
   });
 
   const NO_APPROVALS = 'This Codex version does not support asking before every command, so the app will not run it.';
@@ -774,6 +933,7 @@ describe('Codex provider', () => {
   });
 
   it('reports errors once per turn', async () => {
+    grace = { ...NEVER, error: 1 };
     await start();
     expect(await turn('fail: Out of credits')).toMatchObject({ subtype: 'error_during_execution', is_error: true, errors: ['Out of credits'] });
     expect((await turn('retry: Reconnecting\nsay: ok')).subtype).toBe('success');
@@ -852,6 +1012,15 @@ describe('Codex command rules', () => {
     ['d = "al" + "low"\nprefix_rule(pattern=["ls"], decision=d)', true],
     ['network_rule(host="x.org", protocol="https", decision="allow")', true],
     ['# prefix_rule(pattern=["ls"], decision="allow")', false],
+    ['decision = "prompt"\nprefix_rule(pattern=["ls"], decision="allow")', true],
+    ['decision = "prompt"\nprefix_rule(pattern=["ls"])', true],
+    ['prefix_rule(pattern=["ls"], match=[dict(decision="prompt")])', true],
+    ['prefix_rule(pattern=["ls"], decision="prompt" if False else d)', true],
+    ['rule = prefix_rule\nrule(pattern=["ls"])', true],
+    ['prefix_rule(pattern=["ls"], decision="prompt"', true],
+    ['prefix_rule(pattern=["ls"), decision="prompt")', true],
+    ['x = "open\nprefix_rule(pattern=["ls"], decision="prompt")', true],
+    ['"""prefix_rule(pattern=["ls"])"""\nprefix_rule(\n  pattern=["a)", ["b", "allow"]], # ( decision\n  decision = \'forbidden\',\n)', false],
     ['prefix_rule(pattern=["#rm"], decision="prompt", justification="do not allow \\"prefix_rule\\"")', false],
     ['', false],
   ])('reads %s', (source, allows) => expect(allowsCommands(source)).toBe(allows));

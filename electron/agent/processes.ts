@@ -176,14 +176,17 @@ export class AgentProcesses {
       cleanUp(spec);
       markCleaned();
     };
+    const abort = () => {
+      run.endTranslator();
+      if (this.runs.has(run)) this.terminate(run);
+    };
     /** Runs translator code. An error in it ends this process and leaves the app running. */
     const attempt = (fn: () => unknown) => {
       if (!translating) return;
       const fail = (err: unknown) => {
         if (!translating) return;
         report(`Tessera could not follow the ${spec.name} CLI, so it was stopped: ${errorText(err)}\n`);
-        run.endTranslator();
-        if (this.runs.has(run)) this.terminate(run);
+        abort();
       };
       try {
         // An async method fits the interface too, and its rejection would otherwise be unhandled.
@@ -209,8 +212,13 @@ export class AgentProcesses {
       stderrBytes += Buffer.byteLength(text);
       schedule();
     };
+    /** The marker lets the pane show the warning at once; the newlines keep it on a line of its own. */
+    const marked = (text: string) => `\n[tessera] ${text}\n`;
+    /** The lost line can be a question of the CLI or the end of a turn, and either would be waited for without end. */
     const overlong = () => {
-      report(`Tessera dropped an output line longer than ${maxLineBytes} bytes.\n`);
+      if (run.stopping) return;
+      report(marked('The agent sent a message too large to read, so it was stopped.'));
+      abort();
     };
     const deliver = (line: string, bytes: number) => {
       lines.push(line);
@@ -238,8 +246,7 @@ export class AgentProcesses {
           else deliver(line, bytes);
         },
         warn: (text) => {
-          // The marker lets the pane show the warning at once; the newlines keep it on a line of its own.
-          if (translating) report(`\n[tessera] ${text.replace(/\s+/g, ' ').trim()}\n`.slice(0, Math.max(0, maxStderrBytes - stderrBytes)));
+          if (translating) report(marked(text.replace(/\s+/g, ' ').trim()).slice(0, Math.max(0, maxStderrBytes - stderrBytes)));
         },
       });
       return translator.start();

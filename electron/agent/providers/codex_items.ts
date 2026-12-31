@@ -1,31 +1,13 @@
 import path from 'node:path';
-
-export type Json = Record<string, unknown>;
-
-export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-export const obj = (v: unknown): Json => (isObject(v) ? v : {});
-export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-export const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-export const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isObject) : []);
+import type { PatchChange } from '../../../src/platform/agentNative';
+import { isObject, type Json, list, obj, str } from './json';
 
 const OUTPUT_LIMIT = 20_000;
 const DELETION_LIMIT = 20_000;
 
 const cut = (text: string, limit = OUTPUT_LIMIT) => (text.length > limit ? `${text.slice(0, limit)}\n... (${text.length - limit} more characters)` : text);
 
-export interface PatchChange {
-  /** Absolute. */
-  path: string;
-  kind: 'add' | 'update' | 'delete' | 'move';
-  /** Absolute. Set for a move. */
-  moveTo?: string;
-  /** Unified diff hunks, without file headers. */
-  diff?: string;
-  /** Full text of an added file. */
-  content?: string;
-}
-
-export interface ToolCall {
+interface ToolCall {
   name: string;
   input: Json;
 }
@@ -75,6 +57,12 @@ export function patchChanges(changes: unknown, cwd: string): PatchChange[] | nul
     out.push(c);
   }
   return out;
+}
+
+/** What an item would do, in a form to compare: a command and its folder, or the changes of a patch in the order of their paths. */
+export function itemContent(item: Json, cwd: string): unknown {
+  if (item.type === 'commandExecution') return [str(item.command), path.resolve(cwd, str(item.cwd))];
+  return patchChanges(item.changes, cwd)?.sort((a, b) => Number(a.path > b.path) - Number(a.path < b.path)) ?? item.changes;
 }
 
 /** The access beyond a plain sandboxed command that a request asks for, in words, or '' when there is none. */

@@ -16,7 +16,8 @@
 //   retry: <message>        an `error` notification that Codex recovers from
 //   silent: <message>       an `error` notification without the end of the turn
 //   hang                    wait for an interrupt
-//   agent: <command>        start another thread that asks to run the command, and wait for an interrupt
+//   agent: <command>        start another thread that asks to run the command, and wait for an interrupt. Its
+//                           last words arrive during the next turn of the main thread
 //   late: <method> <json>   wait for an interrupt, then send a notification before the turn ends
 //   after: <method> <json>  send a notification of this turn right after the turn ends
 //   anything else           treated as `say`
@@ -39,6 +40,8 @@ let cwd = process.cwd();
 let current = null;
 /** Stops the turn of another agent, by turn id. */
 const agents = new Map();
+/** What stopped agents still have to say. */
+const lastWords = [];
 const total = { inputTokens: 1000, cachedInputTokens: 800, outputTokens: 50 };
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -142,11 +145,10 @@ async function perform(turn, line) {
       const other = { threadId: randomUUID(), turnId: randomUUID() };
       const item = { type: 'commandExecution', id: `exec-${++items}`, command: rest, cwd, status: 'inProgress' };
       agents.set(other.turnId, () => {
-        // Its last words can arrive during the next turn of the main thread.
-        setTimeout(() => {
-          send({ method: 'item/completed', params: { ...other, item: { ...item, status: 'declined' } } });
-          send({ method: 'turn/completed', params: { threadId: other.threadId, turn: { id: other.turnId, status: 'interrupted', error: null } } });
-        }, 30);
+        lastWords.push(
+          { method: 'item/completed', params: { ...other, item: { ...item, status: 'declined' } } },
+          { method: 'turn/completed', params: { threadId: other.threadId, turn: { id: other.turnId, status: 'interrupted', error: null } } },
+        );
       });
       send({ method: 'thread/started', params: { thread: { id: other.threadId, parentThreadId: threadId } } });
       send({ method: 'turn/started', params: { threadId: other.threadId, turn: { id: other.turnId, status: 'inProgress' } } });
@@ -170,6 +172,7 @@ async function perform(turn, line) {
 
 async function run(turn, text) {
   send({ method: 'turn/started', params: { threadId, turn: { id: turn.id, items: [], status: 'inProgress', error: null } } });
+  lastWords.splice(0).forEach(send);
   note(turn, 'item/started', { item: { type: 'reasoning', id: `rs_${++items}`, summary: [], content: [] } });
   let status = 'completed';
   let error = null;

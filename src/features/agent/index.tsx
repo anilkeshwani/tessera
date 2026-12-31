@@ -43,7 +43,7 @@ export function reviewDeps(app: App, controller: AgentController, native: Native
   };
 }
 
-/** Chat with the user's Claude Code CLI. Desktop only: `src/features/index.ts` adds it when building for Electron. */
+/** Chat with the CLI of the provider the user chose. Desktop only: `src/features/index.ts` adds it when building for Electron. */
 export const agentFeature: Feature = {
   id: 'agent',
   name: 'Agent',

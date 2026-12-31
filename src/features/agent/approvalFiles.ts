@@ -1,10 +1,11 @@
-import type { PatchChange } from './policy';
+import type { PatchChange } from '@/platform/agentNative';
+import { unixLines } from './patchApply';
 import { mcpToolName, type ApprovalFile, type ApprovalLine } from './types';
 
 /** Characters of all files of one approval together. */
 const LIMIT = 20_000;
 
-const split = (text: string) => (text ? text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : []);
+const split = (text: string) => (text ? unixLines(text).replace(/\n$/, '').split('\n') : []);
 const whole = (kind: ApprovalLine['kind'], text: string): ApprovalLine[] => split(text).map((l) => ({ kind, text: l }));
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const VERB = { add: 'Create', update: 'Edit', delete: 'Delete', move: 'Rename' } as const;
@@ -56,11 +57,13 @@ export function editFiles(name: string, input: Record<string, unknown>): Approva
   return undefined;
 }
 
+export const patchVerb = ({ kind }: PatchChange, replaces = false): ApprovalFile['verb'] => (replaces ? 'Replace' : VERB[kind]);
+
 /** `share` is the number of files in the call, which divide the limit so that one cannot push the others out. */
 export function patchFile(change: PatchChange, share: number, label: string, replaces = false): ApprovalFile {
   const { cut, rest } = cutter(Math.ceil(LIMIT / share));
   const lines = [...(change.diff ? diffLines(cut(change.diff)) : []), ...whole('add', cut(str(change.content)))];
-  return { verb: replaces ? 'Replace' : VERB[change.kind], label, lines, ...rest() };
+  return { verb: patchVerb(change, replaces), label, lines, ...rest() };
 }
 
 /** "Change 3 files, delete 1". A replaced file is gone as well, so it is counted too. */

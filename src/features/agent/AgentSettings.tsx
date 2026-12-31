@@ -1,12 +1,14 @@
 import { createSignal, For, onMount, Show, type JSX } from 'solid-js';
 import type { App } from '@/core/app';
 import { isMarkdown } from '@/core/path';
+import type { VaultEntry } from '@/core/vault';
 import { Icon } from '@/ui/Icon';
 import { Button, IconButton, Select, SettingHeading, SettingRow, TextInput, Toggle } from '@/ui/primitives/controls';
 import { MODE_HELP, MODE_LABEL } from './AgentPane';
 import { missingEntries } from './consent';
 import type { AgentController } from './controller';
 import { InstallLink } from './InstallLink';
+import { createPathFilter } from './pathFilter';
 import type { AgentHost } from './placement';
 import { PLACEMENT_LABEL, PLACEMENTS, type AgentPlacement } from './placementStore';
 import { PROVIDER_IDS, PROVIDERS, type ProviderShell } from './providers';
@@ -64,21 +66,10 @@ export function AgentSettings(props: { app: App; controller: AgentController; ho
 
   const addExclusion = () => {
     const have = new Set(c().exclude);
-    // Built once: the vault can hold many thousands of paths and the filter runs on every keystroke.
-    const all = [...props.app.vault.folders().filter((f) => f.path), ...props.app.vault.files().filter((f) => isMarkdown(f.path))]
-      .filter((e) => !have.has(e.path))
-      .map((entry) => ({ path: entry.path, isFolder: entry.isFolder, lower: entry.path.toLowerCase() }));
-    props.app.ui.suggest<(typeof all)[number]>({
+    const entries = [...props.app.vault.folders().filter((f) => f.path), ...props.app.vault.files().filter((f) => isMarkdown(f.path))].filter((e) => !have.has(e.path));
+    props.app.ui.suggest<VaultEntry>({
       placeholder: 'Choose a folder or note to exclude',
-      items: (q) => {
-        const needle = q.toLowerCase();
-        const found: typeof all = [];
-        for (const e of all) {
-          if (!e.lower.includes(needle)) continue;
-          if (found.push(e) === 200) break;
-        }
-        return found;
-      },
+      items: createPathFilter(entries),
       render: (e) => (
         <span class="ag-suggest">
           <Icon name={e.isFolder ? 'folder' : 'file-text'} size={14} /> {e.path}
@@ -105,6 +96,9 @@ export function AgentSettings(props: { app: App; controller: AgentController; ho
             )}
           </For>
         </div>
+        <Show when={(props.controller.session()?.status() ?? 'idle') !== 'idle'}>
+          <p class="ag-settings-note" role="status">Applies to the next message</p>
+        </Show>
       </SettingRow>
       <Show when={props.controller.providerInfo(c().provider)?.protectsExclusions === false}>
         <Warning>Excluded and locked folders cannot be enforced with this provider, so it does not start while any exist.{SHELL_NOTE[provider().shell]}</Warning>

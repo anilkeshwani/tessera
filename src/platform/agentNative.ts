@@ -4,6 +4,9 @@
  * it from these typed options and refuses anything that does not validate.
  */
 
+/** Name of the app's MCP server. A CLI shows its tools as `mcp__tessera__<name>`. */
+export const MCP_SERVER = 'tessera';
+
 export type AgentEffort = 'low' | 'medium' | 'high';
 
 /** Model names both the settings and the main process accept. No leading dash, so a name can never read as a flag. */
@@ -68,6 +71,18 @@ export type AgentProcessEvent =
   | { type: 'lines'; id: number; lines: string[] }
   | { type: 'stderr'; id: number; text: string }
   | { type: 'exit'; id: number; code: number | null; signal: string | null };
+
+/** One file of a `Patch` call, the form in which the translators pass on edits of several files. Paths are absolute. */
+export interface PatchChange {
+  path: string;
+  kind: 'add' | 'update' | 'delete' | 'move';
+  /** Set for a move. */
+  moveTo?: string;
+  /** Unified diff hunks, without file headers. */
+  diff?: string;
+  /** The complete new text. */
+  content?: string;
+}
 
 export type AgentChangeStatus = 'added' | 'modified' | 'deleted';
 

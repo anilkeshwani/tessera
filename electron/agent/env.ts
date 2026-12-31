@@ -5,6 +5,9 @@ import { withoutAppImage } from '../appImageEnv';
 const MARKER = '\n__TESSERA_ENV__\n';
 const STRIPPED = /^(ELECTRON_(RUN_AS_NODE|NO_ASAR|NO_ATTACH_CONSOLE)|TESSERA_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$)/;
 
+/** `folder` with a leading `~` replaced by the home folder. */
+export const expandHome = (folder: string, home = os.homedir()) => folder.replace(/^~(?=\/|$)/, () => home);
+
 export interface Captured {
   stdout: Buffer;
   code: number | null;

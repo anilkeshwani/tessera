@@ -12,8 +12,14 @@ import { parsePrefs, prefNotices, type AgentController } from '@/features/agent/
 import type { AgentHost } from '@/features/agent/placement';
 import { validateStartOptions } from '../../electron/agent/options';
 import { describeTool } from '@/features/agent/ToolRow';
+import { patchFile } from '@/features/agent/approvalFiles';
 import { inputFiles, inputText } from '@/features/agent/toolInput';
 import { DEFAULT_CONSENT, DEFAULT_PREFS, type AgentCliInfo, type AgentConsent, type AgentProvider, type AgentSession, type ApprovalFile, type SessionStatus, type TranscriptItem } from '@/features/agent/types';
+
+vi.mock('@/features/agent/approvalFiles', async (original) => {
+  const real = await original<typeof import('@/features/agent/approvalFiles')>();
+  return { ...real, patchFile: vi.fn(real.patchFile) };
+});
 
 const NOTES: Record<string, string> = { 'Read note': 'Read note.md', 'Unseen note': 'Unseen note.md' };
 
@@ -435,6 +441,44 @@ describe('tool rows', () => {
   });
 });
 
+describe('a closed tool row', () => {
+  it('names a patch without building its diff', () => {
+    vi.mocked(patchFile).mockClear();
+    const item: TranscriptItem = { kind: 'tool', id: 't', name: 'Patch', input: { changes: [{ path: 'A.md', kind: 'update', diff: '@@ -1 +1 @@\n-a\n+b\n' }] }, status: 'done' };
+    const host = mount(fakeApp(), fakeController(fakeSession([item]).session));
+    expect(q(host, '.ag-tool-summary').textContent).toBe('Edit A.md');
+    expect(patchFile).not.toHaveBeenCalled();
+    q<HTMLButtonElement>(host, '.ag-tool-head').click();
+    expect(patchFile).toHaveBeenCalledOnce();
+    expect(host.querySelectorAll('.ag-line')).toHaveLength(3);
+  });
+});
+
+describe('a provider changed while a turn runs', () => {
+  it('keeps the transcript and its approval until the turn ends', () => {
+    const { session, setStatus } = fakeSession([approvalItem(false)]);
+    setStatus('running');
+    const controller = fakeController(session, { provider: 'codex', protectsExclusions: false, found: false, git: true, sandbox: true, error: 'Not on the PATH' });
+    Object.assign(controller, { refusal: () => 'Codex cannot be kept out.' });
+    Object.assign(controller.consent, { consent: () => ({ ...DEFAULT_CONSENT, provider: 'codex' }) });
+    const host = mount(fakeApp(), controller);
+    expect(button(host, 'Deny')).toBeDefined();
+    expect(host.textContent).not.toContain('was not found');
+    expect(q(host, '.ag-refusal')).toBeNull();
+    setStatus('idle');
+    expect(host.textContent).toContain('Codex was not found');
+  });
+
+  it('says in the settings when it applies', () => {
+    const { session, setStatus } = fakeSession();
+    const host = document.body.appendChild(document.createElement('div'));
+    dispose = render(() => createComponent(AgentSettings, { app: fakeApp(), controller: fakeController(session), host: fakeHost() }), host);
+    expect(host.textContent).not.toContain('Applies to the next message');
+    setStatus('running');
+    expect(host.textContent).toContain('Applies to the next message');
+  });
+});
+
 describe('sandbox setting', () => {
   const settings = (consent: Partial<AgentConsent>, sandbox: boolean) => {
     const controller = fakeController(null, { ...INFO, found: true, git: true, sandbox });
@@ -583,6 +627,21 @@ describe('a changed file', () => {
     expect(row.getAttribute('aria-label')).toBe('Review A.md, modified, 2 added, 1 removed');
     row.click();
     expect(controller.review).toHaveBeenCalledWith(expect.anything(), 'A.md');
+  });
+});
+
+describe('many changed files', () => {
+  it('shows the first hundred and then 500 more at a time', () => {
+    const files = Array.from({ length: 750 }, (_, i) => ({ path: `${i}.md`, status: 'modified' as const, binary: false, added: 1, removed: 0 }));
+    const host = mount(fakeApp(), fakeController(fakeSession([{ kind: 'changes', id: 'c', from: 'a', to: 'b', files }]).session));
+    const rows = () => host.querySelectorAll('.ag-change').length;
+    expect(rows()).toBe(100);
+    expect(q(host, '.ag-changes-head').textContent).toContain('750 files changed');
+    button(host, 'Show 500 more').click();
+    expect(rows()).toBe(600);
+    button(host, 'Show 150 more').click();
+    expect(rows()).toBe(750);
+    expect(host.textContent).not.toContain(' more');
   });
 });
 

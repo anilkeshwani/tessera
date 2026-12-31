@@ -1,12 +1,15 @@
-import { batch, createComputed, createRoot, createSignal } from 'solid-js';
+import { batch, createComputed, createRoot, createSignal, on } from 'solid-js';
 import { createStore, produce, unwrap } from 'solid-js/store';
 import { basename, normalizePath } from '@/core/path';
 import { AGENT_PROVIDER_NAMES, exclusionRefusal } from '@/platform/agentNative';
+import { canonicalJson } from '@/platform/canonicalJson';
 import { missingEntries } from './consent';
-import { createMcpServer } from './mcpServer';
-import { absolutePath, canRemember, commandKey, decide, fetchHost, isPlainPath, patchChanges, rememberLabel, requestPaths, SHELL_TOOLS, toVaultPath } from './policy';
+import { CANCELLED, createMcpServer, type RelayedCall } from './mcpServer';
+import { absolutePath, approvalScope, canRemember, commandKey, decide, fetchHost, isPlainPath, patchChanges, rememberLabel, requestPaths, toVaultPath } from './policy';
+import { PROVIDERS } from './providers';
 import { buildSystemPrompt } from './systemPrompt';
 import {
+  type AgentConsent,
   type AgentExit,
   type AgentProvider,
   type AgentSession,
@@ -44,7 +47,7 @@ const MAX_WARNINGS = 5;
 const WARNING_LIMIT = 300;
 const LOST_CONVERSATION = 'No conversation found';
 const STOPPED = 'The user stopped the turn.';
-const CANCELLED = 'The request was cancelled.';
+const SETTING_CHANGED = 'The setting changed, so the turn was stopped.';
 const TURN_ENDED = 'The turn ended before this request was checked.';
 const LINKS_UNKNOWN = 'The symbolic links in this vault could not be checked, so excluded folders cannot be protected. The agent did not start.';
 
@@ -54,6 +57,8 @@ type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
 interface Turn {
   checkpoint: string | null;
   stopped: boolean;
+  /** Why the app stopped the turn. Absent when the user did. */
+  stopReason?: string;
   /** The user message reached the CLI, so it will confirm the end of the turn. */
   written: boolean;
   /** Counts the tries to reach the CLI with the message, so an older one stops when the next starts. */
@@ -68,7 +73,7 @@ interface Turn {
 
 /** A question the user has to answer: a permission request of the CLI, or a vault write it did not ask about. */
 interface Pending {
-  /** Set for a permission request, which the CLI can cancel. */
+  /** The CLI's request that waits for the answer, which it can cancel. */
   requestId?: unknown;
   req: PermissionRequest;
   title: string;
@@ -93,10 +98,6 @@ function resultText(content: unknown): string {
   const text = typeof content === 'string' ? content : blocks({ content }).filter((b) => b.type === 'text').map((b) => str(b.text)).join('\n');
   return text.slice(0, RESULT_LIMIT);
 }
-
-/** JSON with sorted keys, so equal inputs compare equal. */
-const canonicalJson = (value: unknown) =>
-  JSON.stringify(value, (_, v: unknown) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
 /** Ends whatever a finished turn or a closed app left open. */
 function settleItem(item: TranscriptItem): void {
@@ -137,18 +138,14 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     const sessionAllowed = new Set<string>();
     const sessionHosts = new Set<string>();
     const sessionCommands = new Set<string>();
-    // What was remembered must not come back when the user turns the switch on again.
-    createComputed(() => {
-      const { allowShell, allowWeb } = deps.consent.consent();
-      if (!allowShell) {
-        sessionCommands.clear();
-        for (const tool of SHELL_TOOLS) sessionAllowed.delete(tool);
-      }
-      if (!allowWeb) sessionHosts.clear();
-    });
+    const forgetApprovals = () => {
+      for (const remembered of [sessionAllowed, sessionHosts, sessionCommands]) remembered.clear();
+    };
     const pending = new Map<string, Pending>();
     /** Permission requests whose real paths are being looked up, by request id. */
     const resolving = new Set<unknown>();
+    /** Vault tool calls of the CLI that have no answer yet, by request id. */
+    const relayed = new Map<unknown, RelayedCall>();
     /** By tool use id: writes that were allowed and have not run yet, each good for one call with the same input. */
     const approvedWrites = new Map<string, { tool: string; input: string }>();
     /** Restored paths the agent has not been told about. */
@@ -169,6 +166,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     let alive = false;
     /** Start options of the live process, without `resume`. */
     let liveKey = '';
+    /** `approvalScope` the live process was started under. */
+    let liveScope = '';
     let liveProvider = sessionProvider;
     /** The live process was asked to resume `cliSessionId`. */
     let resuming = false;
@@ -308,7 +307,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
     }
 
     /** The CLI can call a tool without asking first, because the user's own CLI settings allow it, so the policy applies here too. */
-    async function authorize(tool: VaultTool, input: Json, toolUseId: string | undefined): Promise<string | null> {
+    async function authorize(tool: VaultTool, input: Json, toolUseId: string | undefined, call: RelayedCall): Promise<string | null> {
       if (tool.kind === 'read') return null;
       const from = generation;
       const asking = turn;
@@ -320,6 +319,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           if (status() === 'stopping') return resolve(STOPPED);
           const approval = toolUseId === undefined ? undefined : approvedWrites.get(toolUseId);
           if (toolUseId !== undefined) approvedWrites.delete(toolUseId);
+          if (call.withdrawn) return resolve(CANCELLED);
           if (d.kind === 'deny') return resolve(d.message);
           if (approval && (approval.tool !== tool.name || approval.input !== canonicalJson(input))) {
             return resolve('This call differs from the one that was approved, so it was refused.');
@@ -327,7 +327,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           if (d.kind === 'allow' || approval) return resolve(null);
           if (toolUseId === undefined || pending.has(toolUseId)) return resolve('This change needs the approval of the user, who could not be asked.');
           upsertTool(toolUseId, req.toolName, input);
-          askUser(toolUseId, d, judged, { req, allow: () => resolve(null), deny: resolve, abandon: () => resolve(CANCELLED) });
+          askUser(toolUseId, d, judged, { requestId: call.requestId, req, allow: () => resolve(null), deny: resolve, abandon: () => resolve(CANCELLED) });
         };
         Promise.resolve(judge(req, check)).catch(reject);
       });
@@ -575,6 +575,12 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         updateToolPhase();
       } else if (m.subtype === 'compact_boundary') {
         notice('The conversation was compacted to free up context.');
+      } else if (m.subtype === 'session_dropped') {
+        // It can hold results the user did not approve, so no later process may continue it.
+        if (cliSessionId === null || m.session_id !== cliSessionId) return;
+        cliSessionId = null;
+        // The end of a running turn saves it.
+        if (!turn) saveChanged();
       } else if (m.subtype === 'api_retry') {
         setPhase('Retrying');
       }
@@ -601,8 +607,11 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     async function onMcpMessage(requestId: unknown, message: unknown): Promise<void> {
       const from = generation;
-      const reply = await mcp.handle(message);
-      if (from !== generation || disposed) return;
+      const call: RelayedCall = { requestId, withdrawn: false };
+      relayed.set(requestId, call);
+      const reply = await mcp.handle(message, call);
+      relayed.delete(requestId);
+      if (from !== generation || disposed || call.withdrawn) return;
       respond(requestId, { mcp_response: reply ?? { jsonrpc: '2.0', result: {}, id: 0 } }, () => ({
         mcp_response: {
           jsonrpc: '2.0',
@@ -634,6 +643,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
           return onControlRequest(m);
         case 'control_cancel_request': {
           resolving.delete(m.request_id);
+          const call = relayed.get(m.request_id);
+          if (call) call.withdrawn = true;
           const hit = [...pending].find(([, p]) => p.requestId === m.request_id);
           if (!hit) return;
           abandonPending(hit[0]);
@@ -742,21 +753,23 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
 
     async function startProcess(t: Turn): Promise<void> {
       assertProtected();
+      const chosen = deps.consent.consent();
       const opts = await startOptions();
       const key = JSON.stringify(opts);
       if (ending) await ending;
       if (alive && key === liveKey) return;
       if (alive) await endProcess();
       if (abandoned(t)) return;
+      // The options must hold what the user chose last.
+      if (deps.consent.consent() !== chosen) return startProcess(t);
       alive = true;
       liveKey = key;
       cliRoot = null;
-      const provider = opts.provider ?? 'claude';
-      if (provider !== liveProvider) {
-        // A command allowed inside Claude Code's sandbox would run outside one with another provider.
-        for (const remembered of [sessionCommands, sessionAllowed, sessionHosts]) remembered.clear();
-      }
-      liveProvider = provider;
+      const scope = approvalScope(chosen);
+      // What the user allowed after a change was still meant for the process from before it.
+      if (scope !== liveScope) forgetApprovals();
+      liveScope = scope;
+      liveProvider = chosen.provider;
       if (cliSessionId === null) sessionProvider = liveProvider;
       resuming = cliSessionId !== null && sessionProvider === liveProvider && !t.fresh;
       initSeen = false;
@@ -867,7 +880,8 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         setItems(produce((list) => list.forEach(settleItem)));
         setWaiting(0);
         setStatus('idle');
-        if (t.stopped && t.written && !saidInterrupted()) notice('Stopped.');
+        if (t.stopReason) notice(t.stopReason);
+        else if (t.stopped && t.written && !saidInterrupted()) notice('Stopped.');
       });
       if (alive && !disposed) idleTimer = setTimeout(() => void endProcess(), IDLE_PROCESS_MS);
       // The user can send again before the comparison is done; the item still belongs to this turn.
@@ -977,22 +991,39 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
       if (turn === t && status() === 'starting') setStatus('running');
     }
 
-    function stop(): void {
+    /** `reason` stands in the transcript when the app stops the turn and not the user. */
+    function stop(reason?: string): void {
       const t = turn;
       if (!t || (status() !== 'starting' && status() !== 'running')) return;
       t.stopped = true;
+      t.stopReason = reason;
       if (!t.written) {
         // The CLI knows nothing of this turn, so nothing will confirm its end.
         endTurn(t);
-        return notice('Stopped.');
+        if (!reason) notice('Stopped.');
+        return;
       }
       setStatus('stopping');
-      for (const toolId of [...pending.keys()]) denyPending(toolId, STOPPED);
+      for (const toolId of [...pending.keys()]) denyPending(toolId, reason ?? STOPPED);
       request({ subtype: 'interrupt' });
       watchdog = setTimeout(() => {
         if (status() === 'stopping') transport.stop();
       }, deps.stopTimeoutMs ?? STOP_TIMEOUT_MS);
     }
+
+    /** True when a change takes something away that the live process uses without asking. */
+    function escapes(now: AgentConsent, before: AgentConsent): boolean {
+      const { asksFirst } = PROVIDERS[liveProvider];
+      const shellOff = before.allowShell && before.mode !== 'read-only' && (!now.allowShell || now.mode === 'read-only');
+      return (shellOff && !asksFirst.shell) || (before.allowWeb && !now.allowWeb && !asksFirst.web);
+    }
+    createComputed(
+      on(deps.consent.consent, (now, before) => {
+        if (!before) return;
+        if (approvalScope(now) !== approvalScope(before)) forgetApprovals();
+        if (alive && escapes(now, before)) stop(SETTING_CHANGED);
+      }),
+    );
 
     const offMessage = transport.onMessage((m) => {
       if (disposed) return;
@@ -1028,7 +1059,7 @@ export function createAgentSession(deps: SessionDeps): AgentSession {
         }
       },
       send,
-      stop,
+      stop: () => stop(),
       answerApproval(toolId, answer) {
         if (answer === 'deny') return denyPending(toolId, 'The user denied this request.');
         acceptPending(toolId, answer === 'allow-session');

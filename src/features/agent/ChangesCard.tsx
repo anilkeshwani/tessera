@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import type { App } from '@/core/app';
 import { basename, dirname } from '@/core/path';
 import { Button, IconButton } from '@/ui/primitives/controls';
@@ -7,9 +7,14 @@ import { revertQuestion } from './review/revertQuestion';
 import type { AgentFileChange, AgentSession } from './types';
 
 const LETTER: Record<AgentFileChange['status'], string> = { added: 'A', modified: 'M', deleted: 'D' };
+/** A turn can change thousands of files, and a row for each would stall the pane. */
+const FIRST_ROWS = 100;
+const MORE_ROWS = 500;
 const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 export function ChangesCard(props: { app: App; controller: AgentController; session: AgentSession; item: ChangesItem }) {
+  const [limit, setLimit] = createSignal(FIRST_ROWS);
+  const more = () => Math.min(MORE_ROWS, props.item.files.length - limit());
   const busy = () => props.session.status() !== 'idle';
   const revert = async (files: readonly AgentFileChange[]) => {
     const { app, session, item } = props;
@@ -30,7 +35,7 @@ export function ChangesCard(props: { app: App; controller: AgentController; sess
         <Button variant="ghost" disabled={busy()} onClick={() => void revert(props.item.files)}>Revert all</Button>
       </div>
       <ul class="ag-changes-list">
-        <For each={props.item.files}>
+        <For each={props.item.files.slice(0, limit())}>
           {(file) => (
             <li class="ag-change" data-status={file.status}>
               <button type="button" class="ag-change-open" title={file.path} aria-label={`Review ${file.path}, ${file.status}, ${counts(file)}`} onClick={() => props.controller.review(props.item, file.path)}>
@@ -48,6 +53,9 @@ export function ChangesCard(props: { app: App; controller: AgentController; sess
           )}
         </For>
       </ul>
+      <Show when={more() > 0}>
+        <Button variant="ghost" onClick={() => setLimit(limit() + MORE_ROWS)}>Show {more()} more</Button>
+      </Show>
     </div>
   );
 }

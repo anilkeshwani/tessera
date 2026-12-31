@@ -1,26 +1,38 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { extraAccess, isObject, itemCall, itemResult, type Json, list, num, obj, patchChanges, plainCommand, str } from './codex_items';
-import type { ProviderContext, Translator, TranslatorIo } from './types';
+import { MCP_SERVER } from '../../../src/platform/agentNative';
+import { extraAccess, itemCall, itemContent, itemResult, patchChanges, plainCommand } from './codex_items';
+import { isObject, type Json, list, num, obj, str } from './json';
+import { type ProviderContext, type Translator, type TranslatorIo, usesShell } from './types';
 
-const SERVER = 'tessera';
 const APPROVAL_POLICY = 'untrusted';
-/** How long a failed turn may take to report its end after its last error. */
-const ERROR_GRACE_MS = 2000;
-/** Codex announces a command just before it asks about it, so a missing request shows only after a moment. */
-const APPROVAL_GRACE_MS = 1000;
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 const TOO_LARGE = 'The change is too large to review, so it was refused.';
 const PATCH_CHANGED = 'The patch changed while it waited for approval, so it was refused.';
 const COMMAND_CHANGED = 'The command changed while it waited for approval, so it was refused.';
+const ASKED_OTHER = 'Codex asked about another command than the one it announced, so the request was refused.';
+const REPLACED = 'Codex replaced this with something else after it was approved.';
+const WITHDRAWN = 'Codex no longer waits for this request.';
+const STOPPED = 'The turn was stopped before this request had an answer.';
 const UNASKED = 'Codex ran a command without asking, so the turn was stopped.';
+const UNASKED_PATCH = 'Codex changed files without asking, so the turn was stopped.';
 const SHELL_OFF = 'Codex started a command although shell commands are off, so the turn was stopped.';
 const NEW_THREAD = 'Your next message starts a new Codex conversation, because this one may hold results you did not approve.';
 const OTHER_AGENT = 'Codex started another agent, which the app does not supervise, so the turn was stopped.';
 const AGENT_ITEMS = ['collabAgentToolCall', 'subAgentActivity'];
 const NO_APPROVALS = 'This Codex version does not support asking before every command, so the app will not run it.';
 const LOST_THREAD = /no rollout found|thread (?:id )?not found|invalid thread id/i;
+
+/** Waits in milliseconds. */
+export interface Grace {
+  /** How long a failed turn may take to report its end after its last error. */
+  error: number;
+  /** Codex announces a command just before it asks about it, so a missing request shows only after a moment. */
+  approval: number;
+}
+
+const GRACE: Grace = { error: 2000, approval: 1000 };
 
 type RpcId = string | number;
 type Reply = { result: Json } | { error: string };
@@ -50,17 +62,17 @@ interface Turn {
 
 /** A request of Codex without an answer yet. */
 interface Open {
-  /** The question to the user, once asked. */
+  /** The answer that lets nothing happen. */
+  refusal: Json;
+  /** The request to the renderer it waits for, once sent. */
   question?: string;
   /** The item it would let run. */
   itemId?: string;
   /** The transcript row that shows it. */
   toolId?: string;
+  /** Lets it go ahead, for a request that waits for an earlier one about the same item. */
+  begin?: () => void;
 }
-
-export const shellOff = ({ allowShell, readOnly }: ProviderContext['opts']) => !allowShell || readOnly;
-
-class LostThread extends Error {}
 
 const NO_USAGE: Usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
@@ -78,7 +90,7 @@ const minus = (a: Usage, b: Usage): Usage => ({
 });
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-/** Whether a command's status shows that it ran. One that was stopped before its start fails without an exit code. */
+/** Whether an item's status shows that it ran. A command that was stopped before its start fails without an exit code. */
 const ran = (item: Json) => item.status === 'completed' || (typeof item.exitCode === 'number' && item.exitCode >= 0);
 const tooLarge = (input: Json) => Buffer.byteLength(JSON.stringify(input)) > MAX_REQUEST_BYTES;
 
@@ -90,12 +102,12 @@ function abridged(input: Json): Json {
 
 /** Codex cannot tell the model why a request was refused, so the rules are stated up front. */
 function instructions(opts: ProviderContext['opts']): string {
-  const shell = shellOff(opts) ? 'Shell commands are turned off: trying one, also one that only reads, ends the turn.' : 'Every shell command waits for the approval of the user.';
+  const shell = usesShell(opts) ? 'Every shell command waits for the approval of the user.' : 'Shell commands are turned off: trying one, also one that only reads, ends the turn.';
   return `${opts.systemPrompt}\n\nUse the vault tools you were given (search_notes, read_note and the others) to find and read notes. ${shell}`.trim();
 }
 
 /** Speaks `codex app-server` JSON-RPC to the CLI and Claude's stream-json dialect to the renderer. */
-export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): Translator {
+export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext, grace = GRACE): Translator {
   const { opts } = ctx;
   let disposed = false;
   let counter = 0;
@@ -106,11 +118,11 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   const open = new Map<RpcId, Open>();
   /** Tool use ids by Codex item id. */
   const toolIds = new Map<string, string>();
-  /** What each item would do, as Codex last described it: the raw changes of a patch, or a command and its folder. */
-  const contents = new Map<string, unknown>();
+  /** Commands and patches as Codex last described them. */
+  const contents = new Map<string, Json>();
   /** Commands an approval was requested for, as `contents` describes them. */
   const requested = new Set<string>();
-  /** Commands the policy let run. Kept between turns, because a command can outlive its own. */
+  /** Commands and patches the policy let run, as `contents` describes them. Kept between turns, because a command can outlive its own. */
   const approved = new Set<string>();
   /** Commands of the thread that started and have no final status, whatever turn is open. */
   const running = new Map<string, Json>();
@@ -133,7 +145,6 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   const left = new Set<string>();
   /** Turns of other threads that were told to stop. */
   const stopped = new Set<string>();
-  let initSent = false;
   let turn: Turn | null = null;
   const queue: string[] = [];
 
@@ -161,10 +172,19 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     return reply.result;
   }
 
-  function answer(id: RpcId, result: Json): void {
+  const track = (id: RpcId, known: Partial<Open>) => Object.assign(open.get(id)!, known);
+
+  /** Ends a request and lets the next one about the same item go ahead. */
+  function close(id: RpcId): Open | undefined {
     const request = open.get(id);
-    if (!request) return;
     open.delete(id);
+    if (request?.itemId !== undefined) [...open.values()].find((o) => o.itemId === request.itemId)?.begin?.();
+    return request;
+  }
+
+  function answer(id: RpcId, result: Json): void {
+    const request = close(id);
+    if (!request) return;
     if (request.itemId && result.decision === 'accept') approved.add(request.itemId);
     toCodex({ id, result });
   }
@@ -176,10 +196,24 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     });
   }
 
-  const mcp = async (message: Json): Promise<Json> => {
-    const response = await ask({ subtype: 'mcp_message', server_name: SERVER, message: { jsonrpc: '2.0', ...message } });
-    return obj(obj(response.response).mcp_response);
-  };
+  /** Asks the renderer on behalf of a request of Codex. Never resolves once that request has ended. */
+  async function askFor(id: RpcId, request: Json): Promise<Json> {
+    const question = `codex_${++counter}`;
+    track(id, { question });
+    const response = await ask(request, question);
+    // It can end between the renderer's answer and this step.
+    return open.has(id) ? response : new Promise<never>(() => {});
+  }
+
+  function cancelQuestion({ question }: Open): void {
+    if (!question) return;
+    asks.delete(question);
+    emit({ type: 'control_cancel_request', request_id: question });
+  }
+
+  const mcpMessage = (message: Json): Json => ({ subtype: 'mcp_message', server_name: MCP_SERVER, message: { jsonrpc: '2.0', ...message } });
+  const mcpReply = (response: Json) => obj(obj(response.response).mcp_response);
+  const mcp = async (message: Json) => mcpReply(await ask(mcpMessage(message)));
 
   // --- start ---
 
@@ -232,7 +266,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       // A resumed thread keeps the dynamic tools it was started with; the protocol takes no others.
       const reply = await call('thread/resume', { ...params, threadId: resume, excludeTurns: true });
       if ('error' in reply && rejectsPolicy(reply.error)) throw new Error(NO_APPROVALS);
-      if ('error' in reply) throw LOST_THREAD.test(reply.error) ? new LostThread(`No conversation found with session ID: ${resume}`) : new Error(reply.error);
+      if ('error' in reply) throw new Error(LOST_THREAD.test(reply.error) ? `No conversation found with session ID: ${resume}` : reply.error);
       started = reply.result;
     } else {
       const dynamicTools = tools.map((t) => ({ type: 'function', name: t.name, description: str(t.description), inputSchema: isObject(t.inputSchema) ? t.inputSchema : { type: 'object', properties: {} } }));
@@ -262,8 +296,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
 
   // --- turns ---
 
-  function sendInit(id = threadId || resume || ''): void {
-    initSent = true;
+  function sendInit(id: string): void {
     sessionId = id;
     emit({ type: 'system', subtype: 'init', session_id: id, model, cwd, tools: [] });
   }
@@ -276,9 +309,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     turn = t;
     run(t, text).catch((err: unknown) => {
       if (turn !== t) return;
-      io.warn(`${errorText(err)}\n`);
-      // A resumed process that fails before its start is taken for one that lost the conversation.
-      if (resume && !initSent && !(err instanceof LostThread)) sendInit();
+      // The result of a turn the user stopped carries no error.
+      if (t.interrupted) io.warn(`${errorText(err)}\n`);
       finish(t, errorText(err));
     });
   }
@@ -289,7 +321,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       await thread();
       if (turn !== t) return;
     } while (!threadId);
-    sendInit();
+    sendInit(threadId);
     t.sent = true;
     const started = await required('turn/start', {
       threadId,
@@ -320,6 +352,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     const t = turn;
     if (!t) return;
     t.interrupted = true;
+    // No item ends these. A vault tool runs in the app, so it would go on although Codex stopped.
+    for (const [id, request] of [...open]) if (request.itemId === undefined) refuse(id, STOPPED);
     if (t.sent) stop(t);
     else finish(t, null);
   }
@@ -337,24 +371,23 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     io.warn(`${NEW_THREAD}\n`);
   }
 
-  /** A command got past the policy, so nothing else of this turn may run. */
+  /** Something got past the policy, so nothing else of this turn may run. */
   function halt(t: Turn, item: Json | null, why = UNASKED): void {
     if (turn !== t || t.halted) return;
     t.halted = why;
     t.interrupted = true;
     stop(t);
-    io.warn(`${why}\n`);
     retire();
     if (item) failRow(item, why);
     for (const id of [...open.keys()]) refuse(id, why);
     clearTimeout(t.timer);
-    t.timer = setTimeout(() => finish(t, why), ERROR_GRACE_MS);
+    t.timer = setTimeout(() => finish(t, why), grace.error);
   }
 
   function failRow(item: Json, why: string): void {
     const itemId = str(item.id);
     if (failed.has(itemId)) return;
-    // A row that says the command was refused needs a second one that says it ran.
+    // A row that says the item was refused needs a second one that says it ran.
     if (closed.has(itemId)) toolIds.delete(itemId);
     const toolId = showItem(item);
     if (!toolId) return;
@@ -363,37 +396,48 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     failed.add(itemId);
   }
 
-  /** A command without approval ran in the app's own thread, with or without an open turn. */
+  /** A command or patch without approval ran in the app's own thread, with or without an open turn. */
   function ranUnasked(item: Json): void {
     const t = turn;
-    if (!t?.sent) return abandon(UNASKED);
-    if (!t.interrupted) return halt(t, item);
-    if (!retired) io.warn(`${UNASKED}\n`);
+    const why = item.type === 'fileChange' ? UNASKED_PATCH : UNASKED;
+    if (!t?.sent) return abandon(why);
+    if (!t.interrupted) return halt(t, item, why);
+    if (!retired) io.warn(`${why}\n`);
     retire();
-    failRow(item, UNASKED);
+    failRow(item, why);
   }
 
-  /** Codex waits for the answer to a request, so a command it asked about has not run unless it says so. */
-  const heldBack = (item: Json) => requested.has(str(item.id)) && !ran(item);
+  /**
+   * Whether an item has to count as run without approval. Codex waits for the answer to a request, so a
+   * command it asked about has not run unless it says so. A patch counts only once it was applied.
+   */
+  function isUnasked(item: Json): boolean {
+    const id = str(item.id);
+    if (approved.has(id) || item.status === 'declined') return false;
+    return ran(item) || (item.type === 'commandExecution' && !requested.has(id));
+  }
 
   /** What a command without a final status did is unknown, so one Codex never asked about counts as run when its turn ends. */
   function settleCommands(t: Turn): void {
-    const unasked = [...running.values()].filter((item) => !approved.has(str(item.id)) && !heldBack(item));
+    const unasked = [...running.values()].filter(isUnasked);
     if (!unasked.length) return;
-    if (!retired) io.warn(`${UNASKED}\n`);
-    retire();
     if (!t.interrupted) t.halted = UNASKED;
+    else if (!retired) io.warn(`${UNASKED}\n`);
+    retire();
     for (const item of unasked) if (!closed.has(str(item.id))) failRow(item, UNASKED);
   }
 
-  /** Gives up the thread while no turn uses it. An init now would look like a new turn, so the renderer learns of the new thread with the next message. */
+  /** Gives up the thread while no turn uses it. An init now would look like a new turn, so this only tells the renderer to forget the thread. */
   function abandon(why: string): void {
+    emit({ type: 'system', subtype: 'session_dropped', session_id: threadId });
     leaveThread();
     io.warn(`${why}\n${NEW_THREAD}\n`);
   }
 
   function leaveThread(): void {
     running.clear();
+    approved.clear();
+    contents.clear();
     retired = false;
     resume = undefined;
     if (threadId) left.add(threadId);
@@ -432,11 +476,12 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   function finish(t: Turn, error: string | null): void {
     if (turn !== t) return;
     clearTimeout(t.timer);
+    for (const id of [...open.keys()]) withdraw(id);
     settleCommands(t);
     turn = null;
     toolIds.clear();
-    // A command without a final status is still watched, so what was asked about it has to stay known.
-    for (const id of [...contents.keys()]) if (!running.has(id)) contents.delete(id);
+    // A command can still end later, so what was asked about it and approved has to stay known.
+    for (const id of [...contents.keys()]) if (!running.has(id) && !approved.has(id)) contents.delete(id);
     for (const id of [...requested]) if (!running.has(id)) requested.delete(id);
     closed.clear();
     failed.clear();
@@ -491,32 +536,34 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   function onItemStarted(item: Json): void {
     const id = str(item.id);
     if (turn && !turn.interrupted && AGENT_ITEMS.includes(str(item.type))) return halt(turn, item, OTHER_AGENT);
-    if (item.type === 'fileChange') describe(id, item.changes, PATCH_CHANGED);
     if (item.type === 'commandExecution') {
-      describe(id, commandContent(item), COMMAND_CHANGED);
       const t = turn;
       // The policy would refuse a request, so there is nothing to wait for.
-      if (t && !t.interrupted && shellOff(opts)) return halt(t, item, SHELL_OFF);
+      if (t && !t.interrupted && !usesShell(opts)) return halt(t, item, SHELL_OFF);
       const check = () => {
         if (t && turn === t && !t.interrupted && !requested.has(id) && !approved.has(id)) halt(t, item);
       };
       // The second step lets a request that arrived while the app was busy be read first.
-      setTimeout(() => setImmediate(check), APPROVAL_GRACE_MS).unref();
+      setTimeout(() => setImmediate(check), grace.approval).unref();
     }
     // What a web action does is known once it has ended.
     if (item.type !== 'webSearch') showItem(item);
   }
 
-  const commandContent = (item: Json) => [str(item.command), path.resolve(cwd, str(item.cwd))];
+  const sameContent = (a: Json, b: Json) => isDeepStrictEqual(itemContent(a, cwd), itemContent(b, cwd));
 
-  /** Records what an item would do. A question about something else no longer holds. */
-  function describe(itemId: string, content: unknown, changed: string): void {
-    const known = contents.has(itemId);
-    const same = known && isDeepStrictEqual(contents.get(itemId), content);
-    contents.set(itemId, content);
-    if (same) return;
-    if (approved.delete(itemId) || known) requested.delete(itemId);
-    for (const [id, request] of [...open]) if (request.itemId === itemId) refuse(id, changed);
+  /** Records what an item would do. A question about something else, or an approval of it, no longer holds. */
+  function describe(item: Json): void {
+    const itemId = str(item.id);
+    const known = contents.get(itemId);
+    contents.set(itemId, item);
+    if (known && sameContent(known, item)) return;
+    if (known) requested.delete(itemId);
+    for (const [id, request] of [...open]) if (request.itemId === itemId) refuse(id, item.type === 'fileChange' ? PATCH_CHANGED : COMMAND_CHANGED);
+    const toolId = toolIds.get(itemId);
+    if (!approved.delete(itemId) || !toolId || closed.has(itemId)) return;
+    toolResult(toolId, REPLACED, true);
+    closed.add(itemId);
   }
 
   function onItemCompleted(item: Json): void {
@@ -531,8 +578,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       const t = turn;
       if (t && !t.interrupted && AGENT_ITEMS.includes(str(item.type))) return halt(t, item, OTHER_AGENT);
       if (t && !t.interrupted && item.type === 'commandExecution' && !approved.has(id) && item.status !== 'declined' && !(denials.has(id) && item.status === 'failed')) return halt(t, item);
-      // A command can also finish after the user stopped the turn.
-      if (item.type === 'commandExecution' && !approved.has(id) && item.status !== 'declined' && !heldBack(item)) return ranUnasked(item);
+      // An item can also finish after the user stopped the turn.
+      if ((item.type === 'commandExecution' || item.type === 'fileChange') && isUnasked(item)) return ranUnasked(item);
       if (closed.has(id)) {
         if (t?.halted || item.status !== 'completed') return;
         // Codex went ahead all the same, which the transcript must show.
@@ -555,24 +602,25 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   }
 
   /**
-   * Follows the commands of the app's thread in every state of the turn. Returns whether the message needs
-   * nothing else, which is so for output and for commands outside the open turn.
+   * Follows the commands and patches of the app's thread in every state of the turn. Returns whether the
+   * message needs nothing else, which is so for output and for items outside the open turn.
    */
-  function watchCommand(method: string, p: Json, current: boolean): boolean {
+  function watchItem(method: string, p: Json, current: boolean): boolean {
     if (method === 'item/commandExecution/outputDelta') {
       const id = str(p.itemId);
       if (!approved.has(id)) ranUnasked(running.get(id) ?? { id });
       return true;
     }
     const item = obj(p.item);
-    const id = str(item.id);
+    const isCommand = item.type === 'commandExecution';
     const started = method === 'item/started';
-    if (item.type !== 'commandExecution' || (!started && method !== 'item/completed')) return false;
-    if (started) running.set(id, item);
-    else running.delete(id);
+    if ((!isCommand && item.type !== 'fileChange') || (!started && method !== 'item/completed')) return false;
+    describe(item);
+    if (!started) running.delete(str(item.id));
+    else if (isCommand) running.set(str(item.id), item);
     if (current) return false;
     // Requests outside the open turn are refused, so a command that starts there cannot get an approval.
-    if (started || (!approved.has(id) && item.status !== 'declined' && !heldBack(item))) ranUnasked(item);
+    if (started ? isCommand : isUnasked(item)) ranUnasked(item);
     return true;
   }
 
@@ -582,7 +630,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     if (!threadId || p.threadId !== threadId) return;
     const t = turn;
     const current = !!t?.id && (str(p.turnId) || str(obj(p.turn).id)) === t.id;
-    if (watchCommand(method, p, current) || !t) return;
+    if (watchItem(method, p, current) || !t) return;
     if (method === 'turn/started') {
       if (t.sent) accepted(t, str(obj(p.turn).id));
       return;
@@ -594,7 +642,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       case 'item/completed':
         return onItemCompleted(obj(p.item));
       case 'item/fileChange/patchUpdated':
-        return describe(str(p.itemId), p.changes, PATCH_CHANGED);
+        return describe({ type: 'fileChange', id: p.itemId, changes: p.changes });
       case 'item/agentMessage/delta':
         if (!str(p.delta)) return;
         startStream(str(p.itemId));
@@ -606,7 +654,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
         const message = str(obj(p.error).message) || 'Codex reported an error.';
         t.error = message;
         clearTimeout(t.timer);
-        t.timer = setTimeout(() => finish(t, message), ERROR_GRACE_MS);
+        t.timer = setTimeout(() => finish(t, message), grace.error);
         return;
       }
       case 'turn/completed': {
@@ -619,26 +667,24 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
 
   // --- requests of Codex ---
 
-  /** Codex no longer waits for an answer, so the question to the user goes away. */
+  /** Codex no longer waits for an answer, so the renderer must not act on the request. */
   function withdraw(id: RpcId): void {
-    const question = open.get(id)?.question;
-    open.delete(id);
-    if (!question) return;
-    asks.delete(question);
-    emit({ type: 'control_cancel_request', request_id: question });
+    const request = close(id);
+    if (!request) return;
+    cancelQuestion(request);
+    // The row of an item gets its result from the item.
+    if (request.toolId && request.itemId === undefined) toolResult(request.toolId, WITHDRAWN, true);
   }
 
   /** Declines a request without the user's answer and says why in its row. */
   function refuse(id: RpcId, why: string): void {
     const request = open.get(id);
-    if (!request?.toolId) return;
-    const { question, itemId, toolId } = request;
-    answer(id, decision(false));
-    if (question) {
-      asks.delete(question);
-      emit({ type: 'control_cancel_request', request_id: question });
-    }
+    if (!request) return;
+    const { itemId, toolId } = request;
+    answer(id, request.refusal);
+    cancelQuestion(request);
     if (itemId) denials.set(itemId, why);
+    if (!toolId) return;
     if (itemId && toolIds.get(itemId) === toolId) {
       if (closed.has(itemId)) return;
       closed.add(itemId);
@@ -647,11 +693,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   }
 
   async function permission(id: RpcId, toolId: string, name: string, input: Json, itemId?: string): Promise<Answer> {
-    const question = `codex_${++counter}`;
-    open.set(id, { question, toolId, itemId });
-    const response = await ask({ subtype: 'can_use_tool', tool_name: name, input, tool_use_id: toolId }, question);
-    // Withdrawn between the user's answer and this step.
-    if (!open.has(id)) return new Promise<never>(() => {});
+    track(id, { toolId, itemId });
+    const response = await askFor(id, { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: toolId });
     const decision = obj(response.response);
     if (response.subtype === 'success' && decision.behavior === 'allow') return { allow: true };
     return { allow: false, message: str(decision.message) || str(response.error) || 'The request was denied.' };
@@ -680,11 +723,20 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     return showItem({ ...item, id: itemId })!;
   }
 
+  /** Waits for the earlier requests about an item. Returns whether this one still needs an answer then. */
+  async function isNext(id: RpcId, itemId: string): Promise<boolean> {
+    await new Promise<void>((begin) => track(id, { itemId, begin }));
+    if (turn?.interrupted) answer(id, decision(false));
+    return open.has(id);
+  }
+
   async function askItem(id: RpcId, p: Json, item: Json, input: Json): Promise<void> {
     const itemId = str(p.itemId);
+    // Requests about one item share its row, and the renderer keeps one question per row.
+    if ([...open.values()].some((o) => o.itemId === itemId) && !(await isNext(id, itemId))) return;
     const toolId = openRow(itemId, item);
     if (tooLarge(input)) {
-      open.set(id, { itemId, toolId });
+      track(id, { itemId, toolId });
       return refuse(id, TOO_LARGE);
     }
     const a = await permission(id, toolId, item.type === 'fileChange' ? 'Patch' : 'Bash', input, itemId);
@@ -692,12 +744,26 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     answer(id, decision(a.allow));
   }
 
+  /** Whether a request is about running a command. Input for a running program comes with another kind. */
+  const isCommandRequest = (p: Json) => (p.kind ?? 'command') === 'command';
+  const requestedCommand = (p: Json): Json => ({ type: 'commandExecution', id: p.itemId, command: p.command, cwd: p.cwd });
+
+  /** Records the request for a command. One about something else leaves the announced command unasked. */
+  function noteRequest(p: Json): void {
+    const itemId = str(p.itemId);
+    const item = requestedCommand(p);
+    const announced = contents.get(itemId) ?? item;
+    contents.set(itemId, announced);
+    if (sameContent(announced, item)) requested.add(itemId);
+    else requested.delete(itemId);
+  }
+
   async function askCommand(id: RpcId, method: string, p: Json): Promise<void> {
     const command = str(p.command);
     const itemId = str(p.itemId);
-    const isCommand = (p.kind ?? 'command') === 'command';
+    const isCommand = isCommandRequest(p);
     const extra = extraAccess(p.additionalPermissions, p.networkApprovalContext);
-    const item = { type: 'commandExecution', command, cwd: p.cwd };
+    const item = requestedCommand(p);
     if (extra) {
       // The protocol's `accept` includes the extra access, so there is no answer that allows the command alone.
       const why = `Codex asked to run a command with extra access (${extra}). It cannot be allowed without that access, so the app refused it.`;
@@ -708,19 +774,22 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
         toolIds.set(itemId, toolId);
         toolUse(toolId, 'Bash', tooLarge(input) ? abridged(input) : input);
       }
-      open.set(id, { itemId, toolId });
+      track(id, { itemId, toolId });
       io.warn(`${why}\n`);
       return refuse(id, why);
     }
+    if (isCommand && !requested.has(itemId)) {
+      track(id, { itemId, toolId: openRow(itemId, item) });
+      return refuse(id, ASKED_OTHER);
+    }
     // Input for a running program is more than the command alone says.
     if (!command || !isCommand) return askRaw(id, method, p, decision, isCommand ? itemId : undefined);
-    if (!contents.has(itemId)) contents.set(itemId, commandContent(item));
     const reason = str(p.reason);
     return askItem(id, p, item, { command: plainCommand(command), cwd: path.resolve(cwd, str(p.cwd)), ...(reason ? { description: reason } : {}) });
   }
 
   function askPatch(id: RpcId, method: string, p: Json): Promise<void> {
-    const raw = contents.get(str(p.itemId));
+    const raw = contents.get(str(p.itemId))?.changes;
     const changes = patchChanges(raw, cwd);
     if (!changes) return askRaw(id, method, { ...p, changes: raw ?? null }, decision, str(p.itemId));
     // A plain `accept` covers this patch only, so a `grantRoot` in the request is not granted.
@@ -741,8 +810,9 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     const toolId = newToolId();
     const name = str(p.tool);
     const input = obj(p.arguments);
-    toolUse(toolId, `mcp__${SERVER}__${name}`, input);
-    const reply = await mcp({ id: ++counter, method: 'tools/call', params: { name, arguments: input, _meta: { 'claudecode/toolUseId': toolId } } });
+    toolUse(toolId, `mcp__${MCP_SERVER}__${name}`, input);
+    track(id, { toolId });
+    const reply = mcpReply(await askFor(id, mcpMessage({ id: ++counter, method: 'tools/call', params: { name, arguments: input, _meta: { 'claudecode/toolUseId': toolId } } })));
     const result = obj(reply.result);
     const failure = isObject(reply.error) ? str(reply.error.message) || 'The tool failed.' : null;
     const text = failure ?? list(result.content).map((c) => str(c.text)).join('');
@@ -763,13 +833,13 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   async function onRequest(id: RpcId, method: string, p: Json): Promise<void> {
     const refusal = refusals[method];
     if (!refusal) return toCodex({ id, error: { code: -32601, message: `Tessera does not support ${method}` } });
-    open.set(id, {});
+    open.set(id, { refusal });
     if (isOther(method, p)) {
       answer(id, refusal);
       return otherThread(str(p.threadId), str(p.turnId));
     }
     if (!turn?.id || p.threadId !== threadId || p.turnId !== turn.id) return answer(id, refusal);
-    if (method === 'item/commandExecution/requestApproval' && (p.kind ?? 'command') === 'command') requested.add(str(p.itemId));
+    if (method === 'item/commandExecution/requestApproval' && isCommandRequest(p)) noteRequest(p);
     if (turn.interrupted) return answer(id, refusal);
     try {
       switch (method) {

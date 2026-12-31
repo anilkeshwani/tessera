@@ -2,13 +2,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { MCP_SERVER } from '../../../src/platform/agentNative';
 import { isFile } from '../cli';
-import { describeGrokTool } from './acp_tools';
-import { acpTranslator, MCP_SERVER } from './acp_translator';
-import type { ProviderContext, ProviderDefinition } from './types';
-
-export { acpTranslator } from './acp_translator';
-export type { AcpOptions } from './acp_translator';
+import { acpTranslator } from './acp_translator';
+import { describeGrokTool, grokRawResult } from './grok_tools';
+import { type ProviderContext, type ProviderDefinition, usesShell } from './types';
 
 /**
  * Grok's settings for the app, in a `GROK_HOME` of its own so that the user's hooks, plugins, MCP servers,
@@ -54,15 +52,13 @@ const GROK_ENV: Record<string, string> = {
   ...Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap((app) => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map((part) => [`GROK_${app}_${part}_ENABLED`, '0']))),
 };
 
-const usesShell = ({ allowShell, readOnly }: ProviderContext['opts']) => allowShell && !readOnly;
-
 /** Why Grok cannot confine shell commands here, or null. It needs bubblewrap on Linux and enforces nothing on Windows. */
 export function missingSandbox(platform: NodeJS.Platform, pathEnv: string | undefined, exists: (p: string) => boolean): string | null {
   if (platform === 'darwin') return null;
   const dirs = (pathEnv ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d));
   if (platform === 'linux' && dirs.some((d) => exists(path.join(d, 'bwrap')))) return null;
   const remedy = platform === 'linux' ? ' (Linux needs bubblewrap). Install it, or turn' : '. Turn';
-  return `Shell commands are set to run in a sandbox, but Grok has none on this computer${remedy} off "Sandbox shell commands" in Settings, Agent.`;
+  return `Grok runs shell commands only in a sandbox, but it has none on this computer${remedy} off "Allow shell commands" in Settings, Agent.`;
 }
 
 /** Characters with a meaning of their own in the path of a rule. */
@@ -163,16 +159,24 @@ async function sweep(dir: string, kept: Kept[]): Promise<void> {
   }
 }
 
+/** Removes a link or file where a folder belongs. Launches for two vaults can do so at once in the folder they share. */
+async function clearForFolder(dir: string): Promise<void> {
+  const blocked = async () => (await fs.promises.lstat(dir).catch(() => null))?.isDirectory() === false;
+  if (!(await blocked())) return;
+  try {
+    await fs.promises.unlink(dir);
+  } catch (err) {
+    if (await blocked()) throw err;
+  }
+}
+
 /**
  * Sandboxed commands can write to Grok's home, so what one planted there (hooks, plugins, MCP servers, approvals)
  * must not load at the next start. A failure stops the launch.
  */
 async function prepareHome(home: string): Promise<void> {
   const file = path.join(home, 'config.toml');
-  for (const dir of [path.dirname(home), home]) {
-    const found = await fs.promises.lstat(dir).catch(() => null);
-    if (found && !found.isDirectory()) await fs.promises.unlink(dir);
-  }
+  for (const dir of [path.dirname(home), home]) await clearForFolder(dir);
   await fs.promises.mkdir(home, { recursive: true, mode: 0o700 });
   await sweep(home, KEPT);
   // Renamed into place, because another conversation's Grok can be reading it.
@@ -185,15 +189,23 @@ async function prepareHome(home: string): Promise<void> {
 const homeOf = ({ dataDir, realRoot }: ProviderContext) =>
   path.join(dataDir ?? path.join(os.homedir(), '.tessera'), 'grok', createHash('sha256').update(realRoot).digest('hex').slice(0, 16));
 
-/** One at a time, because the sweep of one launch would delete the unfinished config of another. */
-let preparing: Promise<void> = Promise.resolve();
-function prepareHomeInTurn(home: string): Promise<void> {
-  const mine = preparing.then(() => prepareHome(home));
-  preparing = mine.catch(() => {});
-  return mine;
+/** Prepares each home for one launch at a time, because the sweep of one would delete the unfinished config of another. */
+function homePreparer(): (home: string) => Promise<void> {
+  const preparing = new Map<string, Promise<void>>();
+  return (home) => {
+    const mine = (preparing.get(home) ?? Promise.resolve()).then(() => prepareHome(home));
+    const settled = mine
+      .catch(() => {})
+      .then(() => {
+        if (preparing.get(home) === settled) preparing.delete(home);
+      });
+    preparing.set(home, settled);
+    return mine;
+  };
 }
 
 export function grokProvider(): ProviderDefinition {
+  const prepareInTurn = homePreparer();
   return {
     commands: ['grok'],
     fallbacks: ['~/.local/bin', '~/.grok/bin', '/opt/homebrew/bin', '/usr/local/bin'],
@@ -208,7 +220,7 @@ export function grokProvider(): ProviderDefinition {
       const serverName = `${MCP_SERVER}_${randomBytes(4).toString('hex')}`;
       const rules = opts.systemPrompt.replaceAll(`mcp__${MCP_SERVER}__`, `${serverName}__`);
       const home = homeOf(ctx);
-      await prepareHomeInTurn(home);
+      await prepareInTurn(home);
       return {
         args: grokArgs(ctx),
         env: {
@@ -230,6 +242,7 @@ export function grokProvider(): ProviderDefinition {
             ],
             serversSettled: '_x.ai/mcp_initialized',
             describe: describeGrokTool(serverName),
+            rawResult: grokRawResult,
             isLostSession: (err) => (err.data as { code?: unknown } | null | undefined)?.code === 'FS_NOT_FOUND',
           }),
       };

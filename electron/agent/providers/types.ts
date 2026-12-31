@@ -37,6 +37,8 @@ export interface ProviderContext {
   dataDir?: string;
 }
 
+export const usesShell = ({ allowShell, readOnly }: AgentStartOptions) => allowShell && !readOnly;
+
 export interface ProviderLaunch {
   args: string[];
   /** Variables added to the user's environment for this process. */

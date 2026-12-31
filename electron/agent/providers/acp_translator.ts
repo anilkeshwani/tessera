@@ -1,13 +1,12 @@
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { MCP_SERVER } from '../../../src/platform/agentNative';
+import { canonicalJson } from '../../../src/platform/canonicalJson';
 import { startMcpHttpServer, type McpHttpServer } from './acp_http';
-import { type AcpCall, type DescribedTool, type NamedTool, resultText } from './acp_tools';
+import { type AcpCall, contentText, type DescribedTool, isEmptyRead, type NamedTool } from './acp_tools';
+import { isObject, type Json, num, obj, str } from './json';
 import type { ProviderContext, Translator, TranslatorIo } from './types';
 
-type Json = Record<string, unknown>;
-
-/** Name of the app's MCP server in the renderer. */
-export const MCP_SERVER = 'tessera';
 const PROTOCOL_VERSION = 1;
 const RESULT_LIMIT = 20_000;
 /** The agent's notice on stdout can overtake its request for the tools, which comes over HTTP. */
@@ -26,9 +25,13 @@ export interface AcpOptions {
   mode?: string;
   /** Notification the agent sends once it has tried to connect to the MCP servers of the session. */
   serversSettled?: string;
+  /** Wait in milliseconds after that notification before a missing request for the vault tools counts. */
+  toolsGraceMs?: number;
   /** Options set in a continued session, which keeps its earlier ones whatever the command line says. */
   resumedConfig?: { configId: string; value: string }[];
   describe(call: AcpCall): DescribedTool;
+  /** Text of a finished call whose content holds none. */
+  rawResult(rawOutput: unknown): string;
   /** Whether a failed resume means that the agent no longer has the session. */
   isLostSession(error: AcpError): boolean;
 }
@@ -82,10 +85,6 @@ interface CallState extends AcpCall {
   asking: Promise<void>;
 }
 
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const obj = (v: unknown): Json => (isObject(v) ? v : {});
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 type SearchTool = NamedTool & { name: 'Grep' | 'Glob' };
 const isSearch = (tool: DescribedTool): tool is SearchTool => typeof tool === 'object' && (tool.name === 'Grep' || tool.name === 'Glob');
 /** The agent's own names of its search tools. */
@@ -98,10 +97,6 @@ const PLAIN_GLOB = /^(?:(?!trash\/)[\w -]+\/)*(?:(?:\*\*\/)?\*|[\w -]+(?:\.[\w -
 /** Dot folders, parent folders, the trash, and the braces, brackets and backslashes that can spell them another way. */
 const OPAQUE_FOLDER = /(^|\/)\.|\.\.|[{[\\]|trash/i;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** JSON with sorted keys, so equal inputs compare equal. */
-const canonical = (value: unknown) =>
-  JSON.stringify(value, (_, v: unknown) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
 function toError(raw: unknown): AcpError {
   const { code, message, data } = obj(raw);
@@ -147,23 +142,26 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     });
   }
 
-  /** Questions to the renderer. Null stands for no answer: the turn was cancelled or the renderer failed. */
+  /** Questions to the renderer. Null stands for no answer: it was withdrawn or the renderer failed. */
   const questions = new Map<unknown, (response: Json | null) => void>();
-  function ask(request: Json): Promise<Json | null> {
+  function ask(request: Json, withdrawn?: AbortSignal): Promise<Json | null> {
     const request_id = `acp_${++counter}`;
     return new Promise((resolve) => {
-      if (disposed) return resolve(null);
+      if (disposed || withdrawn?.aborted) return resolve(null);
       questions.set(request_id, resolve);
+      withdrawn?.addEventListener('abort', () => withdraw(request_id), { once: true });
       emit({ type: 'control_request', request_id, request });
     });
   }
-  function dropQuestions(): void {
-    const open = [...questions];
-    questions.clear();
-    for (const [request_id, resolve] of open) {
-      emit({ type: 'control_cancel_request', request_id });
-      resolve(null);
-    }
+  function withdraw(request_id: unknown): void {
+    const resolve = questions.get(request_id);
+    if (!resolve) return;
+    questions.delete(request_id);
+    emit({ type: 'control_cancel_request', request_id });
+    resolve(null);
+  }
+  function withdrawAll(): void {
+    for (const request_id of [...questions.keys()]) withdraw(request_id);
   }
 
   // --- lines in the Claude dialect ---
@@ -226,8 +224,8 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
 
   // --- the vault tools ---
 
-  async function relay(request: Json): Promise<Json> {
-    const answer = await ask({ subtype: 'mcp_message', server_name: MCP_SERVER, message: request });
+  async function relay(request: Json, gone: AbortSignal): Promise<Json> {
+    const answer = await ask({ subtype: 'mcp_message', server_name: MCP_SERVER, message: request }, gone);
     const reply = obj(answer?.mcp_response);
     if (!('result' in reply) && !('error' in reply)) return { jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'The app did not answer.' } };
     return { ...reply, jsonrpc: '2.0', id: request.id };
@@ -245,19 +243,19 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
       if (disposed || toolsMissing || (Array.isArray(tools) && tools.length)) return;
       toolsMissing = true;
       io.warn(`${options.label} did not load the vault tools.\n`);
-    }, TOOLS_GRACE_MS);
+    }, options.toolsGraceMs ?? TOOLS_GRACE_MS);
   }
 
-  async function onMcpRequest(request: Json): Promise<Json> {
-    if (request.method === 'tools/list') return (listing = relay(request));
-    if (request.method !== 'tools/call') return relay(request);
+  async function onMcpRequest(request: Json, gone: AbortSignal): Promise<Json> {
+    if (request.method === 'tools/list') return (listing = relay(request, gone));
+    if (request.method !== 'tools/call') return relay(request, gone);
     // Work the agent goes on with after a turn has no user to ask.
     if (!active()) return { jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: 'The turn has ended.' }], isError: true } };
     const params = obj(request.params);
     const id = newToolId();
     showTool(id, { name: `mcp__${MCP_SERVER}__${str(params.name)}`, input: obj(params.arguments) });
     // With this id the renderer asks the user about a tool that writes before it runs it.
-    const reply = await relay({ ...request, params: { ...params, _meta: { ...obj(params._meta), 'claudecode/toolUseId': id } } });
+    const reply = await relay({ ...request, params: { ...params, _meta: { ...obj(params._meta), 'claudecode/toolUseId': id } } }, gone);
     const { content, isError } = obj(reply.result);
     const text = reply.error ? str(obj(reply.error).message) : (Array.isArray(content) ? content : []).map((c) => str(obj(c).text)).join('');
     showResult(id, text, !!reply.error || isError === true);
@@ -309,12 +307,13 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
         if (typeof named === 'object' && (isSearch(named) || state.kind === 'search' || SEARCH_NAMES.test(state.reportedName))) {
           state.search = { tool: named, name: state.reportedName, blank: !Object.keys(state.raw).length };
         }
-        if (done || update.sessionUpdate === 'tool_call_update' || (typeof named === 'object' && named.name !== options.label)) showCall(state, state.shown ?? named);
+        const telling = done || update.sessionUpdate === 'tool_call_update' || (typeof named === 'object' && named.name !== options.label);
+        if (telling && !isEmptyRead(named)) showCall(state, state.shown ?? named);
         if (!done || state.finished) return;
         state.finished = true;
         // A command that ran and failed counts as completed in ACP.
         const failed = update.status === 'failed' || num(obj(update.rawOutput).exit_code) !== 0;
-        if (typeof state.shown === 'object') showResult(state.id, resultText(update.content, update.rawOutput), failed);
+        if (typeof state.shown === 'object') showResult(state.id, contentText(update.content) || options.rawResult(update.rawOutput), failed);
       }
     }
   }
@@ -364,7 +363,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const agrees =
       !reported ||
       (told !== undefined &&
-        (own ? own.type === told.type && own.pattern === told.pattern && own.glob === told.glob : tool.name === 'Read') &&
+        (own ? own.type === told.type && own.pattern === told.pattern && own.glob === told.glob : tool.name === 'Read' && folder !== '') &&
         place(folder) === place(told.folder));
     if (!search || !agrees) return { name: options.label, input: { requested: tool, reported: reported?.tool } };
     const { type, pattern, glob } = search;
@@ -380,16 +379,20 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const described = options.describe({ ...request, name });
     // The app asks the user itself when a call to its own server arrives, and a hidden call only looks up tools.
     if (typeof described !== 'object') return 'allow_once';
+    const reject = () => {
+      turn.refused = true;
+      return 'reject_once' as const;
+    };
+    // It cannot read anything. One for a reported search is still held against that search.
+    if (isEmptyRead(described) && !state.search) return reject();
     showCall(state, described);
     const reported = isSearch(described) && state.search?.blank ? undefined : state.search;
     const { name: tool_name, input } = asPermission({ tool: described, name }, reported);
     const answer = await ask({ subtype: 'can_use_tool', tool_name, input, tool_use_id: state.id });
     if (!answer || turn.cancelled) return null;
     // ACP cannot carry a changed input back, so such an answer must not run the original.
-    const unchanged = answer.updatedInput === undefined || canonical(answer.updatedInput) === canonical(input);
-    if (answer.behavior === 'allow' && unchanged) return 'allow_once';
-    turn.refused = true;
-    return 'reject_once';
+    const unchanged = answer.updatedInput === undefined || canonicalJson(answer.updatedInput) === canonicalJson(input);
+    return answer.behavior === 'allow' && unchanged ? 'allow_once' : reject();
   }
 
   async function onPermission(id: unknown, params: Json): Promise<void> {
@@ -398,6 +401,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
       const choice = kind && choices.find((o) => o.kind === kind);
       toAgent({ id, result: { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } } });
     };
+    if (params.sessionId !== sessionId) return answer(null);
     const turn = active();
     if (!turn) return answer(turns.some((t) => t.cancelled) ? null : 'reject_once');
     try {
@@ -525,7 +529,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     }
     if (!prompting) return;
     toAgent({ method: 'session/cancel', params: { sessionId } });
-    dropQuestions();
+    withdrawAll();
   }
 
   function onRendererRequest(line: Json): void {
@@ -584,7 +588,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
       }),
     dispose() {
       if (disposed) return;
-      dropQuestions();
+      withdrawAll();
       disposed = true;
       clearTimeout(toolsTimer);
       server?.close();

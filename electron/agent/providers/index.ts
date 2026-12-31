@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AgentProvider } from '../../../src/platform/agentNative';
 import { isFile } from '../cli';
-import { grokProvider } from './acp';
+import { grokProvider } from './grok';
 import { claudeProvider } from './claude';
 import { codexProvider } from './codex';
 import type { ProviderDefinition } from './types';

@@ -1,6 +1,6 @@
 import type { Accessor } from 'solid-js';
 import type { App } from '@/core/app';
-import type { AgentCliInfo, AgentEffort, AgentFileChange, AgentProvider, AgentStartOptions } from '@/platform/agentNative';
+import { type AgentCliInfo, type AgentEffort, type AgentFileChange, type AgentProvider, type AgentStartOptions, MCP_SERVER } from '@/platform/agentNative';
 
 /**
  * Contracts between the parts of the agent feature: the transport to the CLI process, the session
@@ -133,8 +133,7 @@ export interface VaultTool {
   run(app: App, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
 }
 
-/** MCP server name. The CLI shows a tool as `mcp__tessera__<name>`. */
-export const MCP_SERVER = 'tessera';
+export { MCP_SERVER };
 export const mcpToolName = (name: string) => `mcp__${MCP_SERVER}__${name}`;
 
 // --- permission policy ---
@@ -325,7 +324,7 @@ export interface SessionDeps {
   checkpoints: AgentCheckpoints | null;
   consent: ConsentStore;
   exclusion: Exclusion;
-  /** `AgentCliInfo.protectsExclusions` of a provider, false while unknown. Without it only Claude Code counts as protecting. */
+  /** `AgentCliInfo.protectsExclusions` of a provider. While that is unknown, and without this function, only Claude Code counts as protecting. */
   protectsExclusions?(provider: AgentProvider): boolean;
   tools: VaultTool[];
   /** Absolute vault folder. */

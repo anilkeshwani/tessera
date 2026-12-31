@@ -81,19 +81,28 @@ describe('agent processes', () => {
     expect(events.at(-1)).toEqual({ type: 'exit', id: 1, code: 0, signal: null });
   });
 
-  it('drops an overlong line, caps stderr and pauses past the high water mark', async () => {
-    const m = manager({ maxLineBytes: 100, highWaterBytes: 200, maxStderrBytes: 10 });
+  const TOO_LARGE = '\n[tessera] The agent sent a message too large to read, so it was stopped.\n';
+
+  it('caps stderr and pauses past the high water mark', async () => {
+    const m = manager({ highWaterBytes: 200, maxStderrBytes: 10 });
     await m.start(1, 1, send, node(`
       process.stderr.write('e'.repeat(1000));
-      process.stdout.write('1\\n' + 'x'.repeat(500) + '\\n' + '2\\n'.repeat(100000) + '3\\n');
+      process.stdout.write('1\\n' + '2\\n'.repeat(100000) + '3\\n');
     `));
     await until(() => exits().length);
     const lines = events.flatMap((e) => (e.type === 'lines' ? e.lines : []));
     expect(lines).toHaveLength(100002);
     expect([lines[0], lines.at(-1)]).toEqual(['1', '3']);
-    const stderr = events.flatMap((e) => (e.type === 'stderr' ? [e.text] : [])).join('');
-    expect(stderr).toContain('dropped an output line');
-    expect(stderr.match(/e{11,}/)).toBeNull();
+    expect(events.flatMap((e) => (e.type === 'stderr' ? [e.text] : [])).join('').match(/e{11,}/)).toBeNull();
+  });
+
+  it('stops a CLI whose line is too long to read, which it could wait for an answer to', async () => {
+    const m = manager({ maxLineBytes: 100 });
+    await m.start(1, 1, send, node(`process.stdout.write('1\\n' + 'x'.repeat(500) + '\\n' + 'y'.repeat(500)); setInterval(() => {}, 1000);`));
+    await until(() => exits().length);
+    expect(messages()).toEqual([1]);
+    expect(events.flatMap((e) => (e.type === 'stderr' ? [e.text] : [])).join('')).toBe(TOO_LARGE);
+    expect(exits()).toEqual([{ type: 'exit', id: 1, code: null, signal: 'SIGTERM' }]);
   });
 
   it('talks to the fake CLI: handshake, streaming, a tool and resume', async () => {
@@ -279,17 +288,25 @@ describe('agent processes', () => {
       expect(events.at(-1)).toMatchObject({ type: 'exit', code: 0 });
     });
 
-    it('keeps the size limits', async () => {
-      const m = manager({ maxLineBytes: 60, maxWriteBytes: 40 });
+    it('keeps the size limit of what is written', async () => {
+      const m = manager({ maxWriteBytes: 40 });
       await m.start(1, 1, send, translated({ rendererLine: () => io.toChild('x'.repeat(41)) }));
       m.write(1, 1, 'x'.repeat(41));
       m.write(1, 1, 'short');
       expect(stderr().match(/too large to send/g)).toHaveLength(2);
-      io.toRenderer(JSON.stringify('y'.repeat(100)));
-      io.toRenderer('{"ok":1}');
-      await until(() => messages().length);
-      expect(messages()).toEqual([{ ok: 1 }]);
-      expect(stderr()).toContain('dropped an output line');
+    });
+
+    it.each([
+      ['from the CLI', `process.stdout.write('x'.repeat(500)); ${ECHO}`, () => {}],
+      ['of its own', ECHO, () => io.toRenderer(JSON.stringify('y'.repeat(100)))],
+    ])('stops the process when a line %s is too long to read', async (_, script, act) => {
+      const m = manager({ maxLineBytes: 60 });
+      await m.start(1, 1, send, translated({}, script));
+      act();
+      await until(() => exits().length);
+      expect(stderr()).toBe(TOO_LARGE);
+      expect(messages()).toEqual([]);
+      expect(calls).toEqual(['start', 'dispose', 'cleanup']);
     });
 
     it.each<[string, Partial<Translator>]>([

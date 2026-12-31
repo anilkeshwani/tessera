@@ -1,9 +1,9 @@
-import { createSignal, Match, Show, Switch } from 'solid-js';
+import { createMemo, createSignal, Match, Show, Switch } from 'solid-js';
 import type { App } from '@/core/app';
 import { basename } from '@/core/path';
 import { Icon } from '@/ui/Icon';
 import { ApprovalCard } from './ApprovalCard';
-import { patchFile, patchTitle } from './approvalFiles';
+import { patchTitle, patchVerb } from './approvalFiles';
 import { Clip } from './Clip';
 import { FileDiffs } from './FileDiffs';
 import { patchChanges } from './policy';
@@ -29,7 +29,7 @@ export function describeTool(name: string, input: Record<string, unknown>): { ic
   if (short === 'Delete' && path) return { icon: 'trash-2', summary: `Delete ${basename(path)}` };
   if (short === 'Patch') {
     const changes = patchChanges(input) ?? [];
-    const verbs = changes.map((c) => patchFile(c, changes.length, '').verb);
+    const verbs = changes.map((c) => patchVerb(c));
     return { icon: 'pencil', summary: changes.length === 1 ? `${verbs[0]} ${basename(changes[0].path)}` : changes.length ? patchTitle(verbs) : 'Change some files' };
   }
   if (short === 'get_backlinks' && path) return { icon: 'link', summary: `Backlinks: ${path}` };
@@ -41,7 +41,7 @@ const STATUS_LABEL: Record<ToolItem['status'], string> = { running: 'Running', '
 
 export function ToolRow(props: { app: App; item: ToolItem; onAnswer: (answer: ApprovalAnswer) => void; onFocusLost: () => void }) {
   const [open, setOpen] = createSignal(false);
-  const info = () => describeTool(props.item.name, props.item.input);
+  const info = createMemo(() => describeTool(props.item.name, props.item.input));
   const root = () => props.app.fs?.absolutePath?.('') ?? '';
   const failed = () => props.item.status === 'error' || props.item.status === 'denied';
   const result = () => (

@@ -133,6 +133,34 @@ describe('moving', () => {
     expect(workspace.activeFile()).toBeNull();
     expect(noteInView(app)?.path).toBe('B.md');
   });
+
+  it('names the tab that had the focus last, not one opened in the background or with the same note', async () => {
+    const { app, workspace } = await setup();
+    createAgentHost(app, controller).moveTo('tab');
+    const editor = (path: string) => ({ path }) as never;
+    const a = await workspace.openFile('A.md', { target: 'tab' });
+    const twin = await workspace.openFile('A.md', { target: 'split-right' });
+    a.editor = editor('A.md');
+    twin.editor = editor('A.md');
+    revealAgent(app);
+    expect(noteInView(app)?.editor).toBe(twin.editor);
+    await workspace.openFile('B.md', { target: 'tab', focus: false });
+    expect(noteInView(app)).toEqual({ path: 'A.md', editor: twin.editor });
+    workspace.setActiveLeaf(a);
+    revealAgent(app);
+    expect(noteInView(app)?.editor).toBe(a.editor);
+    a.close();
+    expect(noteInView(app)?.editor).toBe(twin.editor);
+  });
+
+  it('answers without a focus event only when one note is open', async () => {
+    const { app, workspace } = await setup();
+    createAgentHost(app, controller).moveTo('tab');
+    await workspace.openFile('A.md', { target: 'tab', focus: false });
+    expect(noteInView(app)?.path).toBe('A.md');
+    await workspace.openFile('B.md', { target: 'tab', focus: false });
+    expect(noteInView(app)).toBeNull();
+  });
 });
 
 describe('startup stub', () => {

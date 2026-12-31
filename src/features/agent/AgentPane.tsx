@@ -29,7 +29,10 @@ export const EXAMPLE_PROMPTS = [
 export function AgentPane(props: { app: App; controller: AgentController; placement: AgentPlacement }) {
   const session = () => props.controller.session();
   const provider = () => PROVIDERS[props.controller.consent.consent().provider];
+  const running = () => (session()?.status() ?? 'idle') !== 'idle';
+  /** Null while a turn runs: it keeps its own process, and its transcript can hold an open approval. */
   const notFound = () => {
+    if (running()) return null;
     const info = props.controller.cli();
     return info && !info.found ? info : null;
   };
@@ -144,7 +147,7 @@ export function AgentPane(props: { app: App; controller: AgentController; placem
           </Show>
         </Show>
 
-        <Show when={session() && !notFound() && props.controller.refusal()}>
+        <Show when={session() && !running() && !notFound() && props.controller.refusal()}>
           <div class="ag-refusal">
             <span>{props.controller.refusal()}</span>
             {openSettings()}
@@ -152,7 +155,7 @@ export function AgentPane(props: { app: App; controller: AgentController; placem
         </Show>
         <div class="ag-sr" aria-live="polite">{pending() ? `The agent asks: ${pending()}` : ''}</div>
         <div class="ag-status">
-          <Show when={session() && session()!.status() !== 'idle'}>
+          <Show when={running()}>
             <span class="ag-pulse" aria-hidden="true" />
           </Show>
           <span class="ag-activity">{session()?.activity()}</span>

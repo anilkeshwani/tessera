@@ -1,8 +1,8 @@
-import { createSignal, type Accessor } from 'solid-js';
+import { createComputed, createRoot, createSignal, on, type Accessor } from 'solid-js';
 import type { App } from '@/core/app';
 import type { EditorHandle } from '@/editor/api';
 import { localDeviceStore, vaultIdentity } from '@/features/customize/plugins/deviceStore';
-import type { PaneDefinition } from '@/ui/api';
+import type { Leaf, PaneDefinition } from '@/ui/api';
 
 // The startup stub in `lazyFeatures.ts` imports this module, so it must not import the agent itself.
 
@@ -33,6 +33,25 @@ const NAMESPACE = 'tessera:agent-placement:';
 export interface PlacementStore {
   readonly placement: Accessor<AgentPlacement>;
   set(placement: AgentPlacement): void;
+  /** Open tabs in the order they last had the focus, the latest first, without the agent's own. */
+  readonly focused: Accessor<readonly Leaf[]>;
+}
+
+const isAgent = (leaf: Leaf | null) => leaf?.viewState().type === AGENT_VIEW;
+
+/** Runs as long as the app, because the agent can be opened long after the note it is asked about. */
+function trackFocus({ workspace }: App): Accessor<readonly Leaf[]> {
+  const [focused, setFocused] = createSignal<readonly Leaf[]>([]);
+  createRoot(() =>
+    createComputed(
+      on(workspace.activeLeaf, (leaf) => {
+        if (!leaf || isAgent(leaf)) return;
+        const open = new Set(workspace.leaves());
+        setFocused((before) => [leaf, ...before.filter((l) => l !== leaf && open.has(l))]);
+      }),
+    ),
+  );
+  return focused;
 }
 
 /** One per app, so that the startup stub and the feature agree even when another window changes the stored value. */
@@ -50,6 +69,7 @@ export function placementStore(app: App): PlacementStore {
     const [placement, setPlacement] = createSignal(PLACEMENTS.find((p) => p === device.get(key)) ?? DEFAULT_PLACEMENT);
     store = {
       placement,
+      focused: trackFocus(app),
       set(next) {
         device.set(key, next);
         setPlacement(next);
@@ -69,15 +89,14 @@ export function revealAgent(app: App): void {
   if (isNew) leaf.setPinned(true);
 }
 
-/** The note the user works on. While the agent's own tab has the focus, that is the open note used last. */
+/** The note the user works on. While the agent's own tab has the focus, that is the one in the tab focused before. */
 export function noteInView(app: App): { path: string; editor: EditorHandle | null } | null {
   const { workspace } = app;
   const path = workspace.activeFile();
   if (path) return { path, editor: workspace.activeEditor() };
-  if (workspace.activeLeaf()?.viewState().type !== AGENT_VIEW) return null;
-  for (const recent of workspace.recentFiles()) {
-    const [leaf] = workspace.leavesForFile(recent);
-    if (leaf) return { path: recent, editor: leaf.editor };
-  }
-  return null;
+  if (!isAgent(workspace.activeLeaf())) return null;
+  const withFile = workspace.leaves().filter((l) => l.viewState().file);
+  // After a start with the agent in front no note had the focus yet, and only a single one leaves no doubt.
+  const leaf = placementStore(app).focused().find((l) => withFile.includes(l)) ?? (withFile.length === 1 ? withFile[0] : null);
+  return leaf && { path: leaf.viewState().file!, editor: leaf.editor };
 }

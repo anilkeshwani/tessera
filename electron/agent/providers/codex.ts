@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCodexTranslator, shellOff } from './codex_translator';
-import type { ProviderContext, ProviderDefinition } from './types';
+import { expandHome } from '../env';
+import { createCodexTranslator } from './codex_translator';
+import { type ProviderContext, type ProviderDefinition, usesShell } from './types';
 
 /**
  * Codex features that add tools or run programs outside the app's permission requests. They are set as
@@ -53,7 +54,7 @@ export function codexArgs({ opts, vaultRoot, realRoot }: ProviderContext): strin
     // The model catalog gives most models agent tools whatever the feature flags say.
     'agents.enabled=false',
     'skills.include_instructions=false',
-    ...[...FEATURES_OFF, ...(shellOff(opts) ? SHELL_FEATURES : [])].map((name) => `features.${name}=false`),
+    ...[...FEATURES_OFF, ...(usesShell(opts) ? [] : SHELL_FEATURES)].map((name) => `features.${name}=false`),
   ];
   if (!opts.allowWeb) overrides.push('web_search="disabled"');
   return ['app-server', ...overrides.flatMap((o) => ['-c', o])];
@@ -62,15 +63,38 @@ export function codexArgs({ opts, vaultRoot, realRoot }: ProviderContext): strin
 const MAX_RULE_FILES = 200;
 const MAX_RULE_BYTES = 1024 * 1024;
 
+const RULE_TOKENS = /#[^\n]*|"""(?:\\[^]|[^\\])*?"""|'''(?:\\[^]|[^\\])*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g;
+const RULE_STRINGS: Record<string, string> = { prompt: '"asks"', forbidden: '"asks"', allow: '"allows"' };
+const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+
+/** The arguments of the call whose parenthesis opens at `start`, or null when there is no call or it does not end. */
+function callArguments(code: string, start: number): string[] | null {
+  if (code[start] !== '(') return null;
+  const expected = [')'];
+  const args = [''];
+  for (let i = start + 1; i < code.length; i++) {
+    const c = code[i];
+    if (CLOSERS[c]) expected.push(CLOSERS[c]);
+    else if (')]}'.includes(c) && expected.pop() !== c) return null;
+    if (!expected.length) return args;
+    if (c === ',' && expected.length === 1) args.push('');
+    else args[args.length - 1] += c;
+  }
+  return null;
+}
+
 /**
  * Whether a rules file can let a command run unasked. A rule without a decision allows, so every rule
- * call needs a literal `prompt` or `forbidden` of its own; a decision worked out in code counts as one that allows.
+ * call needs a literal `prompt` or `forbidden` of its own. What cannot be parsed counts as a rule that allows.
  */
 export function allowsCommands(source: string): boolean {
-  const code = source.replace(/#[^\n]*|"""[^]*?"""|'''[^]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (token) =>
-    token.startsWith('#') ? '' : /^(["'])(?:prompt|forbidden)\1$/.test(token) ? '"asks"' : '""');
-  const rules = code.match(/\b(?:prefix_rule|network_rule)\b/g)?.length ?? 0;
-  return rules > (code.match(/\bdecision\s*=\s*"asks"/g)?.length ?? 0);
+  const code = source.replace(RULE_TOKENS, (token) => (token.startsWith('#') ? '' : (RULE_STRINGS[token.slice(1, -1)] ?? '"other"')));
+  // A quote outside the strings found means that code and text cannot be told apart.
+  if (/["'\\]/.test(code.replace(/"(?:asks|allows|other)"/g, ''))) return true;
+  if (/\bdecision\s*=\s*"allows"/.test(code)) return true;
+  return [...code.matchAll(/\b(?:prefix_rule|network_rule)\b\s*/g)].some(
+    (rule) => !callArguments(code, rule.index + rule[0].length)?.some((arg) => /^\s*decision\s*=\s*"asks"\s*$/.test(arg)),
+  );
 }
 
 /** Codex runs a command that such a rule matches without an approval request, so the app's policy never sees it. */
@@ -94,8 +118,6 @@ function rulesAllow(folder: string): boolean {
     }
   });
 }
-
-const expandHome = (folder: string) => folder.replace(/^~(?=\/|$)/, () => os.homedir());
 
 /** Why Codex cannot be used with the command rules of its home folder. */
 function ruleProblem(home: string | undefined, env: NodeJS.ProcessEnv, cwd?: string): string | undefined {

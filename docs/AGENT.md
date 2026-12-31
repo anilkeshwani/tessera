@@ -10,7 +10,7 @@ The agent opens in the right sidebar. Settings, Agent, Location moves it to the 
 
 The choice is saved on this computer, per vault, because the best place depends on the size of the screen. A second window on the same vault keeps its own location until it is reloaded.
 
-The agent's tab opens pinned, so a link in an answer opens beside it. While that tab has the focus, "the note I have open" means the open note you used last. Reviews of changes always open in a tab of their own.
+The agent's tab opens pinned, so a link in an answer opens beside it. While that tab has the focus, "the note I have open" means the note in the tab you used last. Reviews of changes always open in a tab of their own.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ The providers differ in these ways:
 - A denial ends Grok's turn.
 - A resumed Grok conversation keeps its first system prompt, so later changes to the vault's `AGENTS.md` or `CLAUDE.md` do not reach it.
 
-Switching the provider inside a conversation starts a fresh session of the new provider, which does not have the earlier messages, and forgets the approvals remembered for the conversation. The model field is shared by all providers, so clear it or set a model that the selected provider knows. A new model applies from the next conversation.
+Switching the provider applies to the next message: a running turn ends with the provider it started with. Inside a conversation it starts a fresh session of the new provider, which does not have the earlier messages, and forgets the approvals remembered for the conversation. The model field is shared by all providers, so clear it or set a model that the selected provider knows. A new model applies from the next conversation.
 
 Your own setup still reaches some providers:
 
@@ -80,7 +80,7 @@ With "Allow web search and fetch" on, the agent can search the web and fetch pag
 
 ## Permissions
 
-Permission choices are saved on this computer, per vault, and a change applies to the running conversation at once: turning shell commands or web access off refuses the next such request. Nothing in the vault can change them, so a vault that arrives by sync or from someone else cannot grant the agent anything.
+Permission choices are saved on this computer, per vault, and a change applies to the running conversation at once: turning shell commands or web access off refuses the next such request. Codex and Grok search the web without asking, so turning web access off during one of their turns stops the turn, and the pane says so. One exception: a resumed Codex conversation keeps the vault tools it started with (see [Limits](#limits)). Nothing in the vault can change these choices, so a vault that arrives by sync or from someone else cannot grant the agent anything.
 
 | Mode | Notes inside the vault | Commands and everything else |
 | --- | --- | --- |
@@ -93,9 +93,9 @@ These always ask, in every mode that allows them:
 - a file outside the vault, or a path that leads outside it through a symbolic link
 - a file or folder whose name starts with a dot (`.git`, `.obsidian`, `.tessera`, `.gitignore`)
 - `AGENTS.md` and `CLAUDE.md` in the vault's top folder, because the agent reads both as instructions
-- text that adds a web address the file does not already contain, or that would load something from the web when the note is shown, such as a remote image; the approval shows those addresses first. An edit is judged by the file it produces. This covers plain links too, because an address can carry text out of the vault. An edit whose result cannot be worked out asks as well
+- text that adds a web address the file does not already contain, or that would load something from the web when the note is shown, such as a remote image; the approval shows those addresses first. An edit is judged by the file it produces, and in a note an image inside code, math or an HTML comment does not count until an edit takes it out. This covers plain links too, because an address can carry text out of the vault. An edit whose result cannot be worked out asks as well
 
-An approval shows the command, or each file with the lines to be removed and added, up to 20,000 characters in all. "Always allow this command" remembers that exact command, and "Always allow" with a web host remembers that host, until the conversation ends.
+An approval shows the command, or each file with the lines to be removed and added, up to 20,000 characters in all. "Always allow this command" remembers that exact command, and "Always allow" with a web host remembers that host, until the conversation ends or you change the provider, the permission mode, the excluded list or one of the switches for shell commands, the sandbox and web access.
 
 ### Excluded folders and notes
 
@@ -148,7 +148,8 @@ Your messages, the notes and tool results the agent reads and the commands it ru
 - Before each Grok start, Tessera rewrites Grok's config and deletes everything in that vault's settings folder except saved conversation files up to 64 MiB each. Two windows on one vault share the folder, so starting Grok in the second can disrupt the first.
 - Grok never reads `.trash`. If the vault is a Git repository that tracks files there, Grok can refuse commands such as `git diff` without a path.
 - A Grok search whose folder or file pattern names a dot folder, `..`, braces or brackets always asks, and is refused in read-only mode.
-
+- A resumed Codex conversation keeps the list of vault tools it started with. After a switch between Read only and another mode, the tools that write appear or disappear only in a new conversation. The app still refuses every change in Read only.
+- A message of more than 16 MiB from the provider's tool cannot be read. Tessera then stops the process, and your next message continues the conversation.
 - One conversation runs at a time per window.
 - The model and effort apply to new conversations.
 - A vault whose `.grok/config.toml` defines an MCP server named `tessera` leaves Grok without the vault tools.

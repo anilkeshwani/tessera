@@ -1,8 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-
-type Json = Record<string, unknown>;
+import { isObject, type Json } from './json';
 
 const MAX_BODY = 8 * 1024 * 1024;
 
@@ -12,8 +11,6 @@ export interface McpHttpServer {
   authorization: string;
   close(): void;
 }
-
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function sameSecret(given: string | undefined, wanted: string): boolean {
   const [a, b] = [Buffer.from(given ?? ''), Buffer.from(wanted)];
@@ -38,10 +35,11 @@ function readBody(req: http.IncomingMessage): Promise<string | null> {
 
 /**
  * An MCP server on a loopback port, in the smallest form of the "streamable HTTP" transport: one JSON-RPC
- * message per POST and a plain JSON answer. `handle` answers a request and must not reject.
+ * message per POST and a plain JSON answer. `handle` answers a request and must not reject. Its signal aborts
+ * when the client stops waiting.
  * Every local program and web page can reach the port, so the token, `Host` and `Origin` are checked.
  */
-export async function startMcpHttpServer(handle: (request: Json) => Promise<Json>): Promise<McpHttpServer> {
+export async function startMcpHttpServer(handle: (request: Json, gone: AbortSignal) => Promise<Json>): Promise<McpHttpServer> {
   const authorization = `Bearer ${randomBytes(32).toString('hex')}`;
   let host = '';
 
@@ -71,7 +69,9 @@ export async function startMcpHttpServer(handle: (request: Json) => Promise<Json
     }
     if (!isObject(message) || message.jsonrpc !== '2.0') return end(400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } });
     if (typeof message.method !== 'string' || message.id === undefined) return end(202);
-    end(200, await handle(message));
+    const gone = new AbortController();
+    res.once('close', () => gone.abort());
+    end(200, await handle(message, gone.signal));
   }
 
   const server = http.createServer((req, res) => {

@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AGENT_PROVIDER_NAMES, type AgentCliInfo, type AgentProvider, type AgentStartOptions } from '../../src/platform/agentNative';
-import { capture } from './env';
+import { AGENT_PROVIDER_NAMES, type AgentCliInfo, type AgentProvider, type AgentStartOptions, MCP_SERVER } from '../../src/platform/agentNative';
+import { capture, expandHome } from './env';
 import { validateCliPath } from './options';
-import type { ProviderDefinition } from './providers/types';
+import { type ProviderDefinition, usesShell } from './providers/types';
 
-const MCP_CONFIG = JSON.stringify({ mcpServers: { tessera: { type: 'sdk', name: 'tessera' } } });
+const MCP_CONFIG = JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'sdk', name: MCP_SERVER } } });
 /** Characters that change the meaning of a permission rule, so a path holding one cannot be protected. */
 const UNSAFE_IN_RULE = /[()*?[\]{}\\]/;
 /** Linux limits one argument to 128 KiB. */
@@ -37,7 +37,7 @@ const denyRules = (p: string) => [`Read(${p})`, `Read(${p}/**)`, `Edit(${p})`, `
 const NO_SANDBOX = 'Shell commands are set to run in a sandbox, but this computer has none (Linux needs bubblewrap and socat). Install them, or turn off "Sandbox shell commands" in Settings, Agent.';
 
 export function buildCliArgs(opts: AgentStartOptions, vaultRoot: string, caps: CliCaps): { args: string[]; settings: CliSettings } {
-  const shell = opts.allowShell && !opts.readOnly;
+  const shell = usesShell(opts);
   if (shell && opts.sandboxShell && !caps.sandbox) throw new Error(NO_SANDBOX);
   const roots = [...new Set([vaultRoot, ...(caps.aliases ?? [])].map((root) => root.replace(/\/+$/, '')))];
   // An absolute rule needs a rule-safe folder; the `./` form, relative to the vault, works under any name.
@@ -139,7 +139,7 @@ export function findCli(program: CliProgram, o: { cliPath?: string; pathEnv?: st
   const folders = [
     // Relative entries would resolve inside the vault, where any file could pose as the CLI.
     ...(o.pathEnv ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d)),
-    ...fallbacks.map((d) => d.replace(/^~(?=\/|$)/, () => o.home)),
+    ...fallbacks.map((d) => expandHome(d, o.home)),
   ];
   const hit = commands.flatMap((command) => folders.map((d) => path.join(d, command))).find(o.exists);
   return hit ? { found: true, path: hit } : { found: false, error: `${name} was not found. Install it or set the path of the ${commands[0]} program.` };
