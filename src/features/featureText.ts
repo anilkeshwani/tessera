@@ -12,6 +12,7 @@ export const FEATURE_DESCRIPTIONS: Record<string, string> = {
   attachments: 'Find unused and missing attachments.',
   search: 'Search the vault with operators, regular expressions and property filters.',
   git: 'Stage, commit, push and review changes with the system git.',
+  agent: "Chat with Claude Code inside the vault. It uses the app's search and links, asks before changing notes and lets you review and restore every change.",
   bookmarks: 'Bookmark notes, folders, searches, headings and blocks, and organize them in groups.',
   backlinks: 'See which notes link to the current note, and link plain-text mentions.',
   'outgoing-links': 'Lists the links in the current note, unresolved links and mentions of other notes.',
@@ -53,6 +54,10 @@ export const COMMAND_NAMES: Record<string, string> = {
   'encryption:change-password': 'Encryption: Change password',
   'encryption:new-recovery-key': 'Encryption: Make a new recovery key',
   'home:open': 'Open home',
+  'agent:open': 'Agent: Open agent',
+  'agent:new-conversation': 'Agent: New conversation',
+  'agent:stop': 'Agent: Stop',
+  'agent:add-selection': 'Agent: Add selection to the conversation',
   'pdf:toggle-vault-search': 'PDF: include PDFs in vault search (on or off)',
   'pdf:find': 'PDF: find in document',
   'pdf:toggle-dark-pages': 'PDF: toggle dark pages',
@@ -194,6 +199,7 @@ for (const { id } of DIAGRAM_COMMANDS) COMMAND_NAMES[id] = DIAGRAM_NAMES[id.slic
 /** Settings tab titles of the lazy features, by tab id. */
 export const TAB_TITLES: Record<string, string> = {
   encryption: 'Encryption',
+  agent: 'Agent',
   sync: 'Sync',
   pdf: 'PDF reader',
   'daily-notes': 'Periodic notes',

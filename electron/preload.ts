@@ -175,6 +175,19 @@ const api: TesseraNative = {
     onData: (cb) => subscribe('tessera:terminal-data', cb),
     onExit: (cb) => subscribe('tessera:terminal-exit', cb),
   },
+  agent: {
+    probe: (cliPath) => invoke('agent:probe', cliPath),
+    start: (id, opts) => invoke('agent:start', id, opts),
+    write: (id, line) => ipcRenderer.send('agent:write', id, line),
+    stop: (id) => ipcRenderer.send('agent:stop', id),
+    onEvent: (cb) => subscribe('tessera:agent-event', cb),
+    checkpoint: {
+      snapshot: (id) => invoke('agent:checkpoint-snapshot', id),
+      changes: (id, from, to) => invoke('agent:checkpoint-changes', id, from, to),
+      read: (id, checkpoint, p) => invoke('agent:checkpoint-read', id, checkpoint, p),
+      restore: (id, checkpoint, ps) => invoke('agent:checkpoint-restore', id, checkpoint, ps),
+    },
+  },
   notifications: {
     show: (n) => invoke('notify:show', n),
     close: (id) => invoke('notify:close', id),

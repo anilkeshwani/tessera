@@ -1,0 +1,54 @@
+import path from 'node:path';
+import type { AgentStartOptions } from '../../src/platform/agentNative';
+
+const MODEL = /^[A-Za-z0-9._[\]][A-Za-z0-9._[\]-]{0,79}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CHECKPOINT = /^[0-9a-f]{40,64}$/;
+
+/** A normalized vault-relative path: no absolute form and no empty, `.` or `..` segments. */
+export function validateRelPath(v: unknown, what = 'path'): string {
+  if (typeof v !== 'string' || !v || v.length > 1000 || v.includes('\0') || path.isAbsolute(v) || v.split('/').some((s) => s === '' || s === '.' || s === '..')) {
+    throw new TypeError(`${what} must be a normalized vault-relative path`);
+  }
+  return v;
+}
+
+export function validateCliPath(v: unknown): string | undefined {
+  if (v === undefined || v === '') return undefined;
+  if (typeof v !== 'string' || v.includes('\0') || !path.isAbsolute(v)) throw new TypeError('cliPath must be an absolute path');
+  return v;
+}
+
+export function validateCheckpointId(v: unknown): string {
+  if (typeof v !== 'string' || !CHECKPOINT.test(v)) throw new TypeError('not a checkpoint id');
+  return v;
+}
+
+export function validateStartOptions(raw: unknown): AgentStartOptions {
+  if (typeof raw !== 'object' || raw === null) throw new TypeError('options must be an object');
+  const o = raw as Record<string, unknown>;
+  const flag = (k: string): boolean => {
+    if (typeof o[k] !== 'boolean') throw new TypeError(`${k} must be a boolean`);
+    return o[k] as boolean;
+  };
+  if (typeof o.vaultId !== 'string') throw new TypeError('vaultId must be a string');
+  // A leading dash is refused so a model name can never read as another flag.
+  if (o.model !== undefined && o.model !== '' && (typeof o.model !== 'string' || !MODEL.test(o.model))) throw new TypeError('invalid model');
+  if (o.effort !== undefined && o.effort !== 'low' && o.effort !== 'medium' && o.effort !== 'high') throw new TypeError('effort must be low, medium or high');
+  if (o.resume !== undefined && (typeof o.resume !== 'string' || !UUID.test(o.resume))) throw new TypeError('resume must be a session id');
+  if (typeof o.systemPrompt !== 'string' || o.systemPrompt.length > 32_000 || o.systemPrompt.includes('\0')) throw new TypeError('systemPrompt must be a string of at most 32,000 characters');
+  if (!Array.isArray(o.exclude) || o.exclude.length > 500) throw new TypeError('exclude must be an array of at most 500 paths');
+  const cliPath = validateCliPath(o.cliPath);
+  return {
+    vaultId: o.vaultId,
+    ...(o.model ? { model: o.model as string } : {}),
+    ...(o.effort ? { effort: o.effort } : {}),
+    ...(o.resume ? { resume: o.resume as string } : {}),
+    exclude: Array.from(o.exclude, (p) => validateRelPath(p, 'exclude entry')),
+    allowShell: flag('allowShell'),
+    allowWeb: flag('allowWeb'),
+    sandboxShell: flag('sandboxShell'),
+    systemPrompt: o.systemPrompt,
+    ...(cliPath ? { cliPath } : {}),
+  };
+}

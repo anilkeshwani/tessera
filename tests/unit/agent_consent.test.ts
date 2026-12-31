@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { App } from '@/core/app';
+import { MemoryFS } from '@/core/fs/memory';
+import { Vault } from '@/core/vault';
+import { createConsentStore, createExclusion } from '@/features/agent/consent';
+import { DEFAULT_CONSENT } from '@/features/agent/types';
+import { memoryDeviceStore } from '@/features/customize/plugins/deviceStore';
+import { rememberLockRoots } from '@/features/encryption/startupGuard';
+
+const KEY = 'tessera:agent:v';
+afterEach(() => vi.unstubAllGlobals());
+
+describe('agent consent store', () => {
+  it('starts with the defaults and saves per vault', () => {
+    const device = memoryDeviceStore();
+    const store = createConsentStore(device, 'v');
+    expect(store.consent()).toEqual(DEFAULT_CONSENT);
+    store.update({ mode: 'read-only', allowShell: true });
+    expect(store.consent()).toMatchObject({ mode: 'read-only', allowShell: true });
+    expect(createConsentStore(device, 'v').consent()).toEqual(store.consent());
+    expect(createConsentStore(device, 'other').consent()).toEqual(DEFAULT_CONSENT);
+  });
+
+  it('validates each stored field on its own', () => {
+    const device = memoryDeviceStore();
+    device.set(KEY, JSON.stringify({ mode: 'yolo', exclude: ['A/', 'a', './B//c', 'x/../D', 3, '', '..'], allowShell: 'yes', allowWeb: false, sandboxShell: 0, cliPath: 'claude' }));
+    expect(createConsentStore(device, 'v').consent()).toEqual({ mode: 'ask', exclude: ['A', 'B/c', 'D'], allowShell: false, allowWeb: false, sandboxShell: true, cliPath: '' });
+    for (const bad of ['{', 'null', '[]', '"x"', '7']) {
+      device.set(KEY, bad);
+      expect(createConsentStore(device, 'v').consent()).toEqual(DEFAULT_CONSENT);
+    }
+  });
+
+  it('keeps an exclusion another window saved', () => {
+    const device = memoryDeviceStore();
+    const [a, b] = [createConsentStore(device, 'v'), createConsentStore(device, 'v')];
+    a.update({ exclude: ['Private'] });
+    b.update({ mode: 'accept-edits' });
+    expect(b.consent()).toMatchObject({ exclude: ['Private'], mode: 'accept-edits' });
+  });
+
+  it('saves nothing without storage', () => {
+    const set = vi.fn();
+    const store = createConsentStore({ available: false, get: () => '{"mode":"accept-edits"}', set, remove: () => {} }, 'v');
+    expect(store.available).toBe(false);
+    expect(store.consent()).toEqual(DEFAULT_CONSENT);
+    store.update({ exclude: ['Private'] });
+    expect(store.consent().exclude).toEqual(['Private']);
+    expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent exclusion', () => {
+  async function setup() {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
+    const vault = new Vault(new MemoryFS('v', { 'Open.md': '', 'Ideas/Plan.md.age': '', 'Vault/In.md.age': '', 'Private/a.md': '' }));
+    await vault.load();
+    const consent = createConsentStore(memoryDeviceStore(), 'v');
+    return { vault, consent, x: createExclusion({ vault } as unknown as App, consent) };
+  }
+
+  it('covers consent entries in any spelling and follows updates', async () => {
+    const { consent, x } = await setup();
+    expect(x.isExcluded('Private/a.md')).toBe(false);
+    consent.update({ exclude: ['Private', 'Caf\u00e9'] });
+    for (const p of ['Private', 'private/a.md', 'PRIVATE/b/c', 'Private./a.md', 'x/../Private/a.md', 'cafe\u0301/a.md']) expect(x.isExcluded(p), p).toBe(true);
+    for (const p of ['Private2/a.md', 'Open.md', '']) expect(x.isExcluded(p), p).toBe(false);
+  });
+
+  it('covers locked folders, single locked notes and lock files', async () => {
+    const { vault, consent, x } = await setup();
+    consent.update({ exclude: ['Private'] });
+    expect(x.isExcluded('Vault/plain.md')).toBe(false);
+    rememberLockRoots(vault, ['Vault']);
+    for (const p of ['vault/plain.md', 'Ideas/Plan.md.age', 'Ideas/plan.md.AGE', 'Ideas/.Plan.md.age.tessera-lock', '.tessera-key.age']) expect(x.isExcluded(p), p).toBe(true);
+    expect(x.isExcluded('Ideas/Plan.md')).toBe(false);
+    expect(x.paths()).toEqual(['Private', 'Vault', 'Ideas/Plan.md.age']);
+  });
+
+  it('never lists locked notes the main process would refuse a start for', async () => {
+    const { vault, consent, x } = await setup();
+    for (let i = 0; i < 510; i++) await vault.create(`Many/${i}.md.age`, '');
+    await vault.create('A (1).md.age', '');
+    consent.update({ exclude: ['Private', 'Odd (1)'] });
+    expect(x.paths()).toHaveLength(500);
+    expect(x.paths().slice(0, 2)).toEqual(['Private', 'Odd (1)']);
+    expect(x.paths()).not.toContain('A (1).md.age');
+    expect(x.isExcluded('A (1).md.age')).toBe(true);
+  });
+
+  it('treats an empty root as the whole vault and ignores broken storage', async () => {
+    const { vault, x } = await setup();
+    rememberLockRoots(vault, ['']);
+    expect(x.isExcluded('Open.md')).toBe(true);
+    expect(x.isExcluded('')).toBe(true);
+    localStorage.setItem(`tessera-encryption-roots:${vault.cacheName}`, '{');
+    expect(x.isExcluded('Open.md')).toBe(false);
+    vi.unstubAllGlobals();
+    expect(x.isExcluded('Open.md')).toBe(false);
+  });
+});

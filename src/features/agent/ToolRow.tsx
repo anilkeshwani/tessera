@@ -1,0 +1,58 @@
+import { createSignal, Match, Show, Switch } from 'solid-js';
+import { basename } from '@/core/path';
+import { Icon } from '@/ui/Icon';
+import { ApprovalCard } from './ApprovalCard';
+import { MCP_SERVER, type ApprovalAnswer, type TranscriptItem } from './types';
+
+type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+export function describeTool(name: string, input: Record<string, unknown>): { icon: string; summary: string } {
+  const short = name.replace(`mcp__${MCP_SERVER}__`, '');
+  const path = str(input.file_path) || str(input.path) || str(input.notebook_path);
+  const query = str(input.query) || str(input.pattern);
+  const label = short.replace(/_/g, ' ');
+  if (short === 'Bash') {
+    const command = str(input.command).replace(/\s+/g, ' ');
+    return { icon: 'terminal', summary: `Run: ${command.length > 80 ? command.slice(0, 80) + '…' : command}` };
+  }
+  if ((short === 'Read' || short === 'read_note') && path) return { icon: 'file-text', summary: `Read ${basename(path)}` };
+  if ((short === 'Edit' || short === 'MultiEdit' || short === 'NotebookEdit') && path) return { icon: 'pencil', summary: `Edit ${basename(path)}` };
+  if (short === 'Write' && path) return { icon: 'pencil', summary: `Write ${basename(path)}` };
+  if (short === 'get_backlinks' && path) return { icon: 'link', summary: `Backlinks: ${path}` };
+  if (query) return { icon: 'search', summary: `Search: ${query}` };
+  return { icon: 'wrench', summary: label };
+}
+
+const STATUS_LABEL: Record<ToolItem['status'], string> = { running: 'Running', 'awaiting-approval': 'Waiting for your answer', done: 'Done', error: 'Failed', denied: 'Denied' };
+
+export function ToolRow(props: { item: ToolItem; onAnswer: (answer: ApprovalAnswer) => void; onFocusLost: () => void }) {
+  const [open, setOpen] = createSignal(false);
+  const info = () => describeTool(props.item.name, props.item.input);
+  return (
+    <div class="ag-tool" data-status={props.item.status}>
+      <button type="button" class="ag-tool-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        <Icon name={info().icon} size={14} />
+        <span class="ag-tool-summary">{info().summary}</span>
+        <span class="ag-tool-status" role="img" aria-label={STATUS_LABEL[props.item.status]}>
+          <Switch>
+            <Match when={props.item.status === 'running'}><span class="ag-spinner" /></Match>
+            <Match when={props.item.status === 'done'}><Icon name="check" size={14} /></Match>
+            <Match when={props.item.status === 'error'}><Icon name="x" size={14} /></Match>
+            <Match when={props.item.status === 'denied'}>denied</Match>
+          </Switch>
+        </span>
+      </button>
+      <Show when={open()}>
+        <pre class="ag-pre">{JSON.stringify(props.item.input, null, 2)}</pre>
+        <Show when={props.item.result}>
+          <pre class="ag-pre">{props.item.result}</pre>
+        </Show>
+      </Show>
+      <Show when={props.item.status === 'awaiting-approval' && props.item.approval}>
+        {(approval) => <ApprovalCard approval={approval()} onAnswer={props.onAnswer} onFocusLost={props.onFocusLost} />}
+      </Show>
+    </div>
+  );
+}

@@ -18,7 +18,11 @@ export type SearchRequest =
   | { type: 'restore'; id: number }
   /** Every text has been sent; the index may now be persisted. */
   | { type: 'loaded' }
-  | { type: 'query'; id: number; query: string; options: Omit<CoreQueryOptions, 'onSkipped'> };
+  /**
+   * A `background` query waits its turn behind other background queries and behind every foreground
+   * one, and neither cancels nor is canceled by them. It serves callers other than the search UI.
+   */
+  | { type: 'query'; id: number; query: string; options: Omit<CoreQueryOptions, 'onSkipped'>; background?: boolean };
 
 /** Results stream in chunks, best first; `done` marks the last reply for an id. A superseded query gets an empty done reply. */
 export interface SearchReply {
@@ -27,6 +31,8 @@ export interface SearchReply {
   done: boolean;
   error?: string;
   skipped?: SearchSkipped[];
+  /** A background query stopped because the index was reloaded under it; the engine runs it again. */
+  canceled?: boolean;
   /** For a restore: the files whose text came from the persisted index. */
   paths?: string[];
   /** Sent (with id 0) once the index is loaded and no write of it is pending, so the page can reclaim memory. */
@@ -62,8 +68,11 @@ export function createSearchHost(
   core = new SearchCore(),
   openStore: (vault: string) => SnapshotStore | null = openSnapshotStore,
 ): (msg: SearchRequest) => void {
-  let running: { id: number; steps: Generator<SearchResult[] | null, void>; skipped: SearchSkipped[] } | null = null;
+  type Run = { id: number; steps: Generator<SearchResult[] | null, void>; skipped: SearchSkipped[] };
+  let running: Run | null = null;
   let next: Extract<SearchRequest, { type: 'query' }> | null = null;
+  const background: Extract<SearchRequest, { type: 'query' }>[] = [];
+  let backgroundRunning: Run | null = null;
   let scheduled = false;
   const defer = makeYield();
   let store: SnapshotStore | null = null;
@@ -89,6 +98,8 @@ export function createSearchHost(
   };
   const cancelRunning = () => {
     // Restoring renumbers the postings under a running query; the engine runs it again once loaded.
+    if (backgroundRunning) reply({ id: backgroundRunning.id, results: [], done: true, canceled: true });
+    backgroundRunning = null;
     if (!running) return;
     reply({ id: running.id, results: [], done: true });
     running = null;
@@ -103,7 +114,7 @@ export function createSearchHost(
   const save = () => {
     saveTimer = undefined;
     // Snapshotting compacts the postings, which a running query still reads.
-    if (running || next) return void (saveTimer = setTimeout(save, PERSIST_DELAY_MS));
+    if (running || next || backgroundRunning || background.length) return void (saveTimer = setTimeout(save, PERSIST_DELAY_MS));
     if (!store || !loaded) return;
     saving = true;
     mustSave = false;
@@ -126,18 +137,31 @@ export function createSearchHost(
       running = { id: next.id, steps: core.query(next.query, { ...next.options, onSkipped: (files) => skipped.push(...files) }), skipped };
       next = null;
     }
-    const r = running;
+    if (!running && !backgroundRunning) {
+      const b = background.shift();
+      if (b) {
+        const skipped: SearchSkipped[] = [];
+        backgroundRunning = { id: b.id, steps: core.query(b.query, { ...b.options, onSkipped: (files) => skipped.push(...files) }), skipped };
+      }
+    }
+    // A foreground query always runs first; the background one keeps its place and continues afterwards.
+    const r = running ?? backgroundRunning;
     if (!r) return;
+    const finish = () => {
+      if (r === running) running = null;
+      else backgroundRunning = null;
+      if (background.length) schedule();
+    };
     try {
       const it = r.steps.next();
       if (it.done) {
-        running = null;
+        finish();
         reply({ id: r.id, results: [], done: true, skipped: r.skipped });
         return;
       }
       if (it.value) reply({ id: r.id, results: it.value, done: false });
     } catch (err) {
-      running = null;
+      finish();
       reply({ id: r.id, results: [], done: true, error: String(err) });
       return;
     }
@@ -220,6 +244,11 @@ export function createSearchHost(
         core.setStructure(msg.items);
         break;
       case 'query':
+        if (msg.background) {
+          background.push(msg);
+          schedule();
+          break;
+        }
         if (next) reply({ id: next.id, results: [], done: true });
         next = msg;
         schedule();

@@ -1,0 +1,62 @@
+import type { App, Feature } from '@/core/app';
+import { AgentPane } from './AgentPane';
+import { AgentSettings } from './AgentSettings';
+import { createAgentController, type AgentController } from './controller';
+import './agent.css';
+
+function addSelection(app: App, controller: AgentController, checking: boolean): boolean {
+  const editor = app.workspace.activeEditor();
+  const selection = editor?.getSelection() ?? '';
+  if (!editor || !selection.trim()) return false;
+  if (checking) return true;
+  const quote = selection.replace(/\n+$/, '').split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
+  const before = controller.draft().replace(/\n+$/, '');
+  controller.setDraft(`${before ? `${before}\n\n` : ''}${quote}\n\n${app.metadata.generateLink(editor.path, '')}\n\n`);
+  app.workspace.revealPane('agent');
+  controller.focusComposer();
+  return true;
+}
+
+/** Chat with the user's Claude Code CLI. Desktop only: `src/features/index.ts` adds it when building for Electron. */
+export const agentFeature: Feature = {
+  id: 'agent',
+  name: 'Agent',
+  defaultOn: false,
+  description: "Chat with Claude Code inside the vault. It uses the app's search and links, asks before changing notes and lets you review and restore every change.",
+  setup(app) {
+    const native = window.tesseraNative?.agent;
+    if (!native) return;
+    const controller = createAgentController(app, native);
+    const offs = [
+      app.workspace.registerPane({ id: 'agent', title: 'Agent', icon: 'sparkles', side: 'right', order: 80, component: () => <AgentPane app={app} controller={controller} /> }),
+      app.workspace.registerSettingsTab({ id: 'agent', title: 'Agent', icon: 'sparkles', section: 'features', order: 46, component: () => <AgentSettings app={app} controller={controller} /> }),
+      app.commands.register({
+        id: 'agent:open',
+        name: 'Agent: Open agent',
+        icon: 'sparkles',
+        run: () => {
+          app.workspace.revealPane('agent');
+          controller.focusComposer();
+        },
+      }),
+      app.commands.register({ id: 'agent:new-conversation', name: 'Agent: New conversation', icon: 'square-pen', run: () => controller.newConversation() }),
+      app.commands.register({
+        id: 'agent:stop',
+        name: 'Agent: Stop',
+        icon: 'square',
+        check: (checking) => {
+          const session = controller.session();
+          const status = session?.status();
+          if (!session || (status !== 'running' && status !== 'starting')) return false;
+          if (!checking) session.stop();
+          return true;
+        },
+      }),
+      app.commands.register({ id: 'agent:add-selection', name: 'Agent: Add selection to the conversation', icon: 'text-select', check: (checking) => addSelection(app, controller, checking) }),
+    ];
+    return () => {
+      for (const off of offs) off();
+      controller.dispose();
+    };
+  },
+};

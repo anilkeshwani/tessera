@@ -1,0 +1,261 @@
+import type { Accessor } from 'solid-js';
+import type { App } from '@/core/app';
+import type { AgentCliInfo, AgentEffort, AgentFileChange, AgentStartOptions } from '@/platform/agentNative';
+
+/**
+ * Contracts between the parts of the agent feature: the transport to the CLI process, the session
+ * that speaks the CLI's stream protocol, the vault tools it serves, the permission policy and the
+ * per-device consent store. The UI reads `AgentSession` and nothing below it.
+ */
+
+// --- transport ---
+
+/** One parsed JSON line of the CLI's stdout. */
+export type CliMessage = { type: string; [key: string]: unknown };
+
+export interface AgentExit {
+  code: number | null;
+  signal: string | null;
+  /** The last stderr text, at most a few kilobytes, for the error the user sees. */
+  stderr: string;
+}
+
+/** A pipe to one CLI process. The Electron implementation wraps `window.tesseraNative.agent`; tests use a fake. */
+export interface AgentTransport {
+  start(opts: AgentStartOptions): Promise<void>;
+  /** Sends one message as a JSON line. Ignored when no process runs. */
+  send(message: unknown): void;
+  /** Ends the process and its children. */
+  stop(): void;
+  onMessage(cb: (m: CliMessage) => void): () => void;
+  onExit(cb: (exit: AgentExit) => void): () => void;
+}
+
+/** File checkpoints, wrapping `window.tesseraNative.agent.checkpoint` for one vault. */
+export interface AgentCheckpoints {
+  snapshot(): Promise<string | null>;
+  changes(from: string, to: string): Promise<AgentFileChange[]>;
+  read(checkpoint: string, path: string): Promise<{ text: string } | { binary: true } | null>;
+  restore(checkpoint: string, paths: string[]): Promise<string[]>;
+}
+
+// --- consent: stored per device, never in the vault ---
+
+/**
+ * - `ask`: every write and every command asks first.
+ * - `accept-edits`: edits to files inside the vault are allowed; commands and anything else ask.
+ * - `read-only`: writes and commands are refused without asking.
+ */
+export type PermissionMode = 'ask' | 'accept-edits' | 'read-only';
+
+/** What the user allowed on this device for this vault. A synced or shared vault cannot change it. */
+export interface AgentConsent {
+  mode: PermissionMode;
+  /** Vault-relative folders and files the agent may not read or change. */
+  exclude: string[];
+  allowShell: boolean;
+  allowWeb: boolean;
+  sandboxShell: boolean;
+  /** Absolute CLI path, or "" to find `claude` on the PATH. */
+  cliPath: string;
+}
+
+export interface ConsentStore {
+  /** False when the device has no usable storage; the defaults then apply and nothing is saved. */
+  readonly available: boolean;
+  /** Reactive. */
+  readonly consent: Accessor<AgentConsent>;
+  update(patch: Partial<AgentConsent>): void;
+}
+
+// --- vault tools, served to the CLI as an MCP server ---
+
+export interface ToolContext {
+  /** True for a path inside an excluded folder or an encryption lock. Tools must refuse it. */
+  isExcluded(path: string): boolean;
+  /** Records that the agent was shown lines of a note (one-based, inclusive), for citation checks. Whole note when no range. */
+  recordRead(path: string, range?: { from: number; to: number }): void;
+}
+
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+}
+
+export interface VaultTool {
+  /** Snake case, without the server prefix: "search_notes". */
+  name: string;
+  description: string;
+  /** JSON Schema of the input object. */
+  inputSchema: Record<string, unknown>;
+  /** A `write` tool changes the vault and goes through the permission policy as an edit. */
+  kind: 'read' | 'write';
+  /** Vault-relative paths the call would change, for the approval prompt and the policy. Write tools only. */
+  targets?(input: Record<string, unknown>): string[];
+  run(app: App, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
+}
+
+/** MCP server name. The CLI shows a tool as `mcp__tessera__<name>`. */
+export const MCP_SERVER = 'tessera';
+export const mcpToolName = (name: string) => `mcp__${MCP_SERVER}__${name}`;
+
+// --- permission policy ---
+
+export interface PermissionRequest {
+  /** CLI tool name: "Edit", "Bash", "mcp__tessera__rename_note". */
+  toolName: string;
+  input: Record<string, unknown>;
+}
+
+export interface PolicyState {
+  mode: PermissionMode;
+  /** Absolute vault folder, without a trailing slash. */
+  vaultRoot: string;
+  isExcluded(vaultPath: string): boolean;
+  /** Tools the user allowed for the rest of this conversation ("Bash" is never in it; commands are allowed one by one). */
+  sessionAllowed: ReadonlySet<string>;
+  /** Exact shell commands the user allowed for the rest of this conversation. */
+  sessionCommands: ReadonlySet<string>;
+  /** Looks up a vault tool by its short name. */
+  tool(name: string): VaultTool | undefined;
+}
+
+export type PermissionDecision =
+  | { kind: 'allow' }
+  | { kind: 'deny'; message: string }
+  /** `title` is a short sentence for the prompt ("Edit Projects/Plan.md"); `detail` the command or diff text. */
+  | { kind: 'ask'; title: string; detail?: string; paths: string[] };
+
+// --- session ---
+
+export type SessionStatus =
+  /** No process, or a process waiting for the next message. */
+  | 'idle'
+  | 'starting'
+  | 'running'
+  /** Stop was requested; the session waits for the CLI to confirm, then for the watchdog to end the process. */
+  | 'stopping';
+
+export type ToolStatus = 'running' | 'awaiting-approval' | 'done' | 'error' | 'denied';
+
+export interface PendingApproval {
+  title: string;
+  detail?: string;
+  paths: string[];
+  /** Offer "Allow for this conversation": true for tools and exact commands the policy can remember. */
+  canRemember: boolean;
+}
+
+export type TranscriptItem =
+  | { kind: 'user'; id: string; text: string; at: number; /** Checkpoint taken before this message ran. */ checkpoint: string | null }
+  | { kind: 'assistant'; id: string; text: string; streaming: boolean }
+  | {
+      kind: 'tool';
+      /** The CLI's tool use id. */
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+      status: ToolStatus;
+      /** Result text, cut to a few thousand characters. */
+      result?: string;
+      approval?: PendingApproval;
+    }
+  | { kind: 'changes'; id: string; from: string; to: string; files: AgentFileChange[] }
+  | { kind: 'notice'; id: string; text: string; level: 'info' | 'error' };
+
+export interface SessionUsage {
+  /** Tokens in the context window after the last turn, and the window's size when the CLI reported it. */
+  contextTokens: number;
+  contextWindow: number | null;
+  /** Total cost the CLI reported for this conversation, in US dollars. Null for subscription use without a figure. */
+  costUsd: number | null;
+}
+
+/** A line range of a note that a tool showed the agent. `from` and `to` are one-based and inclusive; absent means the whole note. */
+export interface ReadRecord {
+  path: string;
+  from?: number;
+  to?: number;
+}
+
+export type ApprovalAnswer = 'allow' | 'allow-session' | 'deny';
+
+/** Everything saved to continue or show a conversation later. Plain JSON. */
+export interface SessionSnapshot {
+  /** Tessera's id for the conversation. */
+  id: string;
+  /** The CLI's session id, once it has started. */
+  cliSessionId: string | null;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  model: string;
+  items: TranscriptItem[];
+  reads: ReadRecord[];
+  /** Vault-relative paths the agent changed. */
+  changed: string[];
+  /** Files the user restored that the agent has not been told about yet. */
+  restoredPending?: string[];
+}
+
+export interface AgentSession {
+  readonly id: string;
+  /** Reactive. Derived from process events, never set ahead of them. */
+  readonly status: Accessor<SessionStatus>;
+  /** Reactive store array; items update in place while streaming. */
+  readonly items: readonly TranscriptItem[];
+  readonly usage: Accessor<SessionUsage>;
+  readonly title: Accessor<string>;
+  /** Short description of what the agent is doing ("Thinking", "Reading Plan.md"), or "" when idle. */
+  readonly activity: Accessor<string>;
+  /** Sends a user message, starting or resuming the CLI process when needed. Rejects when the CLI cannot start. */
+  send(text: string): Promise<void>;
+  /** Asks the CLI to stop the current turn; ends the process if it does not confirm within the watchdog time. */
+  stop(): void;
+  answerApproval(toolUseId: string, answer: ApprovalAnswer): void;
+  /**
+   * Puts files back to a checkpoint. With `paths` only those; otherwise every file changed since.
+   * The agent is told in the next message. Returns the restored paths.
+   */
+  restore(checkpoint: string, paths?: string[]): Promise<string[]>;
+  /** True when a tool showed the agent this note, or these lines of it. */
+  wasRead(path: string, line?: number): boolean;
+  snapshot(): SessionSnapshot;
+  /** Ends the process and releases listeners. */
+  dispose(): void;
+}
+
+export interface SessionDeps {
+  app: App;
+  transport: AgentTransport;
+  checkpoints: AgentCheckpoints | null;
+  consent: ConsentStore;
+  tools: VaultTool[];
+  /** Absolute vault folder. */
+  vaultRoot: string;
+  vaultId: string;
+  model: string;
+  effort: AgentEffort | '';
+  /** Called after each turn and on other changes worth saving. */
+  onChange?(session: AgentSession): void;
+  /** Milliseconds to wait for the CLI to confirm a stop before ending the process. Default 5000. */
+  stopTimeoutMs?: number;
+  /** A saved conversation to continue. */
+  restore?: SessionSnapshot;
+}
+
+/** Vault-synced preferences under the settings key "agent". Nothing here grants the agent anything. */
+export interface AgentPrefs {
+  model: string;
+  effort: AgentEffort | '';
+  /** Save each conversation as a note. */
+  saveTranscripts: boolean;
+  /** Vault folder for conversation notes. */
+  transcriptFolder: string;
+}
+
+export const DEFAULT_PREFS: AgentPrefs = { model: '', effort: '', saveTranscripts: true, transcriptFolder: 'Agent conversations' };
+
+export const DEFAULT_CONSENT: AgentConsent = { mode: 'ask', exclude: [], allowShell: false, allowWeb: true, sandboxShell: true, cliPath: '' };
+
+export type { AgentCliInfo, AgentEffort, AgentFileChange, AgentStartOptions };

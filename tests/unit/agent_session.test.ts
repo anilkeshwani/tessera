@@ -1,0 +1,621 @@
+import { createEffect, createRoot } from 'solid-js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { App } from '@/core/app';
+import { MemoryFS } from '@/core/fs/memory';
+import { Vault } from '@/core/vault';
+import { createConsentStore } from '@/features/agent/consent';
+import { createAgentSession } from '@/features/agent/session';
+import type {
+  AgentCheckpoints,
+  AgentConsent,
+  AgentExit,
+  AgentFileChange,
+  AgentSession,
+  AgentStartOptions,
+  AgentTransport,
+  CliMessage,
+  SessionDeps,
+  TranscriptItem,
+  VaultTool,
+} from '@/features/agent/types';
+import { memoryDeviceStore } from '@/features/customize/plugins/deviceStore';
+
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+class FakeTransport implements AgentTransport {
+  /** Starts, stops and sent messages in order. */
+  log: Json[] = [];
+  exitOnStop = true;
+  startWith: () => Promise<void> = async () => {};
+  private message = new Set<(m: CliMessage) => void>();
+  private exits = new Set<(e: AgentExit) => void>();
+
+  start(opts: AgentStartOptions) {
+    this.log.push({ start: opts });
+    return this.startWith();
+  }
+  send(message: unknown) {
+    this.log.push(structuredClone(message) as Json);
+  }
+  stop() {
+    this.log.push({ stop: true });
+    if (this.exitOnStop) this.exit();
+  }
+  onMessage(cb: (m: CliMessage) => void) {
+    this.message.add(cb);
+    return () => void this.message.delete(cb);
+  }
+  onExit(cb: (e: AgentExit) => void) {
+    this.exits.add(cb);
+    return () => void this.exits.delete(cb);
+  }
+  emit(m: Json) {
+    for (const cb of [...this.message]) cb(m as CliMessage);
+  }
+  exit(code: number | null = null, stderr = '') {
+    for (const cb of [...this.exits]) cb({ code, signal: null, stderr });
+  }
+  get starts(): AgentStartOptions[] {
+    return this.log.filter((m) => m.start).map((m) => m.start);
+  }
+  get stops() {
+    return this.log.filter((m) => m.stop).length;
+  }
+  get userTexts(): string[] {
+    return this.log.filter((m) => m.type === 'user').map((m) => m.message.content[0].text);
+  }
+  response(requestId: string): Json | undefined {
+    return this.log.find((m) => m.type === 'control_response' && m.response.request_id === requestId)?.response.response;
+  }
+}
+
+class FakeCheckpoints implements AgentCheckpoints {
+  current = 0;
+  files: AgentFileChange[] = [];
+  snapshot = vi.fn(async (): Promise<string | null> => `c${this.current}`);
+  changes = vi.fn(async () => this.files);
+  read = vi.fn(async () => null);
+  restore = vi.fn(async (_c: string, paths: string[]) => paths);
+  edit(...paths: string[]) {
+    this.current++;
+    this.files = paths.map((path) => ({ path, status: 'modified', binary: false, added: 1, removed: 0 }));
+  }
+}
+
+const writes = vi.fn();
+const TOOLS: VaultTool[] = [
+  {
+    name: 'read_note',
+    kind: 'read',
+    description: 'Reads.',
+    inputSchema: { type: 'object' },
+    async run(_app, input, ctx) {
+      if (ctx.isExcluded(String(input.path))) return { text: 'excluded', isError: true };
+      ctx.recordRead(String(input.path), { from: 3, to: 5 });
+      return { text: 'lines' };
+    },
+  },
+  {
+    name: 'create_note',
+    kind: 'write',
+    description: 'Creates.',
+    inputSchema: { type: 'object' },
+    targets: (i) => [String(i.path)],
+    async run() {
+      writes();
+      return { text: 'created' };
+    },
+  },
+];
+
+const open: AgentSession[] = [];
+afterEach(() => {
+  for (const s of open.splice(0)) s.dispose();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  writes.mockClear();
+});
+
+async function setup(patch: Partial<SessionDeps> = {}, consentPatch: Partial<AgentConsent> = {}) {
+  const vault = new Vault(new MemoryFS('v', { 'Plan.md': '# Plan', 'AGENTS.md': 'Use short titles.', 'Private/s.md': 's' }));
+  await vault.load();
+  const consent = createConsentStore(memoryDeviceStore(), 'v');
+  consent.update(consentPatch);
+  const t = new FakeTransport();
+  const checkpoints = new FakeCheckpoints();
+  const onChange = vi.fn();
+  const session = createAgentSession({
+    app: { vault } as unknown as App,
+    transport: t,
+    checkpoints,
+    consent,
+    tools: TOOLS,
+    vaultRoot: '/v',
+    vaultId: 'id',
+    model: 'sonnet',
+    effort: '',
+    onChange,
+    ...patch,
+  });
+  open.push(session);
+  const init = () => t.emit({ type: 'system', subtype: 'init', session_id: 'cli-1', model: 'm1', tools: [] });
+  const assistant = (id: string, block: Json, extra: Json = {}) => t.emit({ type: 'assistant', message: { id, content: [block] }, parent_tool_use_id: null, ...extra });
+  const event = (ev: Json, extra: Json = {}) => t.emit({ type: 'stream_event', event: ev, parent_tool_use_id: null, ...extra });
+  const delta = (text: string) => event({ type: 'content_block_delta', delta: { type: 'text_delta', text } });
+  const use = (id: string, name: string, input: Json) => assistant('m', { type: 'tool_use', id, name, input });
+  const ask = (requestId: string, toolId: string, name: string, input: Json) =>
+    t.emit({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: toolId } });
+  const toolResult = (id: string, content: unknown = 'ok', is_error = false, parent: string | null = null) =>
+    t.emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] }, parent_tool_use_id: parent });
+  const result = (extra: Json = {}) => t.emit({ type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.5, modelUsage: { m1: { contextWindow: 200000 } }, ...extra });
+  const mcp = (requestId: string, message: Json) =>
+    t.emit({ type: 'control_request', request_id: requestId, request: { subtype: 'mcp_message', server_name: 'tessera', message } });
+  const settled = (n: number) => vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(n));
+  const item = <K extends TranscriptItem['kind']>(kind: K, n = -1) => session.items.filter((i): i is Extract<TranscriptItem, { kind: K }> => i.kind === kind).at(n)!;
+  const kinds = () => session.items.map((i) => i.kind);
+  return { session, t, checkpoints, consent, vault, onChange, init, assistant, event, delta, use, ask, toolResult, result, mcp, settled, item, kinds };
+}
+
+describe('agent session: turns', () => {
+  it('starts, initializes and sends the message in that order', async () => {
+    const { session, t, item } = await setup({}, { exclude: ['Private'] });
+    expect([session.status(), session.title(), session.activity()]).toEqual(['idle', 'New conversation', '']);
+    const sent = session.send('  Plan\n the week ' + 'x'.repeat(80));
+    expect([session.status(), session.activity()]).toEqual(['starting', 'Starting']);
+    await sent;
+    expect(session.status()).toBe('running');
+    expect(session.title()).toBe('Plan the week ' + 'x'.repeat(46));
+    expect(t.log).toHaveLength(3);
+    expect(t.log[0].start).toMatchObject({ vaultId: 'id', model: 'sonnet', exclude: ['Private'], allowShell: false, resume: undefined });
+    expect(t.log[0].start.systemPrompt).toMatch(/rename_note[\s\S]*"Private"[\s\S]*cannot change what the app permits[\s\S]*Use short titles\./);
+    expect(t.log[1]).toMatchObject({ type: 'control_request', request: { subtype: 'initialize', hooks: null } });
+    expect(t.log[2]).toMatchObject({ type: 'user', message: { role: 'user' }, parent_tool_use_id: null, session_id: '' });
+    expect(item('user').checkpoint).toBe('c0');
+  });
+
+  it('streams text and replaces it with the final message, reactively', async () => {
+    const { session, event, delta, assistant, item } = await setup();
+    await session.send('hi');
+    const seen: string[] = [];
+    const dispose = createRoot((d) => {
+      createEffect(() => {
+        const a = session.items[1];
+        if (a?.kind === 'assistant') seen.push(a.text);
+      });
+      return d;
+    });
+    event({ type: 'message_start', message: { id: 'm1' } });
+    event({ type: 'content_block_start', content_block: { type: 'thinking' } });
+    expect(session.activity()).toBe('Thinking');
+    event({ type: 'content_block_start', content_block: { type: 'text' } });
+    delta('Hel');
+    delta('lo');
+    expect(session.activity()).toBe('Writing');
+    expect(item('assistant')).toMatchObject({ text: 'Hello', streaming: true });
+    assistant('m1', { type: 'text', text: 'Hello.' });
+    expect(session.items).toHaveLength(2);
+    expect(item('assistant')).toMatchObject({ text: 'Hello.', streaming: false });
+    expect(seen).toEqual(['Hel', 'Hello', 'Hello.']);
+    dispose();
+  });
+
+  it('keeps several blocks of one message apart', async () => {
+    const { session, event, delta, assistant, kinds } = await setup();
+    await session.send('hi');
+    event({ type: 'message_start', message: { id: 'm1' } });
+    event({ type: 'content_block_start', content_block: { type: 'text' } });
+    delta('One');
+    assistant('m1', { type: 'text', text: 'One' });
+    assistant('m1', { type: 'thinking', thinking: 'secret' });
+    assistant('m1', { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/v/Plan.md' } });
+    event({ type: 'content_block_start', content_block: { type: 'text' } });
+    delta('Tw');
+    assistant('m1', { type: 'text', text: 'Two' });
+    assistant('m2', { type: 'text', text: 'Three' });
+    expect(kinds()).toEqual(['user', 'assistant', 'tool', 'assistant', 'assistant']);
+    expect(session.items.flatMap((i) => (i.kind === 'assistant' ? [i.text] : []))).toEqual(['One', 'Two', 'Three']);
+  });
+
+  it('ends the turn with usage, a changes item and a save', async () => {
+    const { session, checkpoints, assistant, init, use, result, settled, item, kinds } = await setup();
+    await session.send('go');
+    init();
+    assistant('m1', { type: 'text', text: 'x' }, { message: { id: 'm1', content: [], usage: { input_tokens: 2, cache_creation_input_tokens: 3, cache_read_input_tokens: 5, output_tokens: 9 } } });
+    use('t1', 'Bash', { command: 'ls' });
+    checkpoints.edit('Plan.md');
+    result();
+    expect([session.status(), session.activity()]).toEqual(['idle', '']);
+    expect(item('tool').status).toBe('error');
+    await settled(1);
+    expect(kinds()).toEqual(['user', 'tool', 'changes']);
+    expect(item('changes')).toMatchObject({ from: 'c0', to: 'c1', files: [{ path: 'Plan.md' }] });
+    expect(session.usage()).toEqual({ contextTokens: 10, contextWindow: 200000, costUsd: 0.5 });
+    expect(session.snapshot()).toMatchObject({ changed: ['Plan.md'], cliSessionId: 'cli-1' });
+  });
+
+  it('keeps the changes item with its turn when the next message comes at once', async () => {
+    const { session, t, checkpoints, result, kinds, item } = await setup();
+    await session.send('one');
+    checkpoints.edit('Plan.md');
+    result();
+    await session.send('two');
+    expect(kinds()).toEqual(['user', 'changes', 'user']);
+    expect(item('user').checkpoint).toBe('c1');
+    expect(t.starts).toHaveLength(1);
+  });
+
+  it('reports an error result, and refuses to send while a turn runs', async () => {
+    const { session, result, item } = await setup();
+    await session.send('one');
+    await expect(session.send('two')).rejects.toThrow(/still working/);
+    result({ is_error: true, result: 'Limit reached' });
+    expect(item('notice')).toMatchObject({ level: 'error', text: 'Limit reached' });
+  });
+
+  it('continues without checkpoints when they fail, and says so once', async () => {
+    const { session, checkpoints, result, settled, kinds } = await setup();
+    checkpoints.snapshot.mockRejectedValue(new Error('git broke'));
+    await session.send('one');
+    expect(session.status()).toBe('running');
+    result();
+    await settled(1);
+    await session.send('two');
+    expect(kinds()).toEqual(['user', 'notice', 'user']);
+  });
+
+  it('shows a turn the CLI starts on its own', async () => {
+    const { session, init, result, settled } = await setup();
+    await session.send('one');
+    result();
+    await settled(1);
+    init();
+    expect(session.status()).toBe('running');
+    result();
+    expect(session.status()).toBe('idle');
+  });
+});
+
+describe('agent session: tools and permissions', () => {
+  it('runs a tool the policy allows', async () => {
+    const { session, t, use, ask, toolResult, item, kinds } = await setup();
+    await session.send('go');
+    const input = { file_path: '/v/Plan.md' };
+    use('t1', 'Read', input);
+    expect(session.activity()).toBe('Reading Plan.md');
+    ask('r1', 't1', 'Read', input);
+    expect(t.response('r1')).toEqual({ behavior: 'allow', updatedInput: input });
+    toolResult('t1', [{ type: 'text', text: 'a'.repeat(5000) }, { type: 'image' }]);
+    expect(kinds()).toEqual(['user', 'tool']);
+    expect(item('tool').status).toBe('done');
+    expect(item('tool').result).toHaveLength(4000);
+    expect(session.activity()).toBe('Thinking');
+  });
+
+  it('asks, remembers a command for the conversation and accepts a denial', async () => {
+    const { session, t, use, ask, toolResult, item } = await setup();
+    await session.send('go');
+    ask('r1', 't1', 'Bash', { command: 'make' });
+    use('t1', 'Bash', { command: 'make' });
+    expect(session.items).toHaveLength(2);
+    expect(item('tool')).toMatchObject({ status: 'awaiting-approval', approval: { title: 'Run a command', detail: 'make', canRemember: true } });
+    expect(session.activity()).toBe('Waiting for approval');
+    expect(t.response('r1')).toBeUndefined();
+    session.answerApproval('t1', 'allow');
+    expect(t.response('r1')).toEqual({ behavior: 'allow', updatedInput: { command: 'make' } });
+    expect(item('tool').status).toBe('running');
+    expect(item('tool').approval).toBeUndefined();
+    expect(session.activity()).toBe('Running a command');
+    toolResult('t1');
+
+    ask('r2', 't2', 'Bash', { command: 'make' });
+    session.answerApproval('t2', 'allow-session');
+    ask('r3', 't3', 'Bash', { command: 'make' });
+    expect(t.response('r3')).toMatchObject({ behavior: 'allow' });
+
+    ask('r4', 't4', 'WebFetch', { url: 'https://example.com' });
+    session.answerApproval('t4', 'deny');
+    expect(t.response('r4')).toEqual({ behavior: 'deny', message: 'The user denied this request.' });
+    toolResult('t4', 'refused', true);
+    expect(item('tool')).toMatchObject({ status: 'denied', result: 'refused' });
+    session.answerApproval('t4', 'allow');
+    expect(t.log.filter((m) => m.response?.request_id === 'r4')).toHaveLength(1);
+  });
+
+  it('applies a mode change to the next request', async () => {
+    const { session, t, consent, ask, item } = await setup({}, { mode: 'accept-edits' });
+    await session.send('go');
+    ask('r1', 't1', 'Edit', { file_path: '/v/Plan.md', old_string: 'a', new_string: 'b' });
+    consent.update({ mode: 'read-only' });
+    ask('r2', 't2', 'Edit', { file_path: '/v/Plan.md', old_string: 'a', new_string: 'b' });
+    expect(t.response('r1')).toMatchObject({ behavior: 'allow' });
+    expect(t.response('r2')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('read-only') });
+    expect(item('tool').status).toBe('denied');
+  });
+
+  it('recognizes the vault under the real path the CLI reports', async () => {
+    const { session, t, use, ask, toolResult } = await setup({}, { mode: 'accept-edits', exclude: ['Private'] });
+    await session.send('go');
+    t.emit({ type: 'system', subtype: 'init', session_id: 'cli-1', cwd: '/real/v' });
+    t.emit({ type: 'system', subtype: 'init', session_id: 'cli-1', cwd: '/real/v/Sub' });
+    const input = { file_path: '/real/v/Plan.md', old_string: 'a', new_string: 'b' };
+    ask('r1', 't1', 'Edit', input);
+    expect(t.response('r1')).toEqual({ behavior: 'allow', updatedInput: input });
+    ask('r2', 't2', 'Edit', { file_path: '/real/v/Private/s.md' });
+    expect(t.response('r2')).toMatchObject({ behavior: 'deny' });
+    ask('r3', 't3', 'Edit', { file_path: '/real/v2/x.md' });
+    expect(t.response('r3')).toBeUndefined();
+    use('t4', 'Read', { file_path: '/real/v/Plan.md' });
+    toolResult('t4');
+    expect(session.wasRead('Plan.md')).toBe(true);
+  });
+
+  it('serves vault tools and answers notifications', async () => {
+    const { session, t, mcp } = await setup();
+    await session.send('go');
+    mcp('r1', { jsonrpc: '2.0', id: 7, method: 'tools/list' });
+    mcp('r2', { jsonrpc: '2.0', method: 'notifications/initialized' });
+    mcp('r3', { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'read_note', arguments: { path: 'Plan.md' } } });
+    await vi.waitFor(() => expect(t.response('r3')).toBeDefined());
+    expect(t.response('r1')).toMatchObject({ mcp_response: { id: 7, result: { tools: [{ name: 'read_note' }, { name: 'create_note' }] } } });
+    expect(t.response('r2')).toEqual({ mcp_response: { jsonrpc: '2.0', result: {}, id: 0 } });
+    expect(t.response('r3')).toMatchObject({ mcp_response: { id: 8, result: { content: [{ text: 'lines' }] } } });
+    expect([session.wasRead('Plan.md', 3), session.wasRead('Plan.md', 6), session.wasRead('Plan.md')]).toEqual([true, false, true]);
+  });
+
+  it('refuses a vault write the policy denies even when the CLI did not ask', async () => {
+    const { session, t, consent, mcp } = await setup({}, { mode: 'read-only' });
+    await session.send('go');
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_note', arguments: { path: 'n.md', content: '' } } };
+    mcp('r1', call);
+    await vi.waitFor(() => expect(t.response('r1')).toMatchObject({ mcp_response: { result: { isError: true } } }));
+    expect(writes).not.toHaveBeenCalled();
+    consent.update({ mode: 'accept-edits' });
+    mcp('r2', call);
+    await vi.waitFor(() => expect(writes).toHaveBeenCalledOnce());
+  });
+
+  it('ignores subagents, unknown requests and malformed messages', async () => {
+    const { session, t, assistant, event, toolResult, ask } = await setup();
+    await session.send('go');
+    const parent = { parent_tool_use_id: 'task' };
+    assistant('s', { type: 'text', text: 'sub' }, parent);
+    event({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'sub' } }, parent);
+    toolResult('zz', 'sub', false, 'task');
+    for (const m of [
+      { type: 'nope' },
+      { type: 'assistant' },
+      { type: 'assistant', message: { content: 'x' } },
+      { type: 'user', message: { content: [null, 3, { type: 'tool_result' }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
+      { type: 'stream_event', event: null },
+      { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{' } } },
+      { type: 'system' },
+      { type: 'system', subtype: 'status' },
+      { type: 'system', subtype: 'permission_denied', tool_use_id: 'zz' },
+      { type: 'rate_limit_event' },
+      { type: 'control_response' },
+      { type: 'control_cancel_request', request_id: 'zz' },
+      { type: 'control_request' },
+    ]) {
+      expect(() => t.emit(m)).not.toThrow();
+    }
+    t.emit({ type: 'control_request', request_id: 'r9', request: { subtype: 'hook_callback' } });
+    expect(t.response('r9')).toEqual({});
+    expect(session.items).toHaveLength(1);
+    // A subagent call that asked the user is in the transcript and still gets its result.
+    ask('r1', 's1', 'Bash', { command: 'ls' });
+    session.answerApproval('s1', 'allow');
+    toolResult('s1', 'ok', false, 'task');
+    expect(session.items[1]).toMatchObject({ status: 'done' });
+  });
+
+  it('uses system messages for denials, compaction and retries', async () => {
+    const { session, t, use, item, ask } = await setup();
+    await session.send('go');
+    use('t1', 'Read', { file_path: '/etc/hosts' });
+    t.emit({ type: 'system', subtype: 'permission_denied', tool_use_id: 't1' });
+    expect(item('tool').status).toBe('denied');
+    t.emit({ type: 'system', subtype: 'compact_boundary' });
+    expect(item('notice')).toMatchObject({ level: 'info', text: expect.stringContaining('compacted') });
+    t.emit({ type: 'system', subtype: 'api_retry' });
+    expect(session.activity()).toBe('Retrying');
+    ask('r1', 't2', 'Bash', { command: 'ls' });
+    t.emit({ type: 'control_cancel_request', request_id: 'r1' });
+    expect(item('tool').status).toBe('denied');
+    expect(session.activity()).not.toBe('Waiting for approval');
+  });
+});
+
+describe('agent session: stop, exit and restart', () => {
+  it('interrupts, denies pending approvals and waits for the result', async () => {
+    const { session, t, ask, result, item, kinds } = await setup();
+    await session.send('go');
+    ask('r1', 't1', 'Bash', { command: 'ls' });
+    session.stop();
+    session.stop();
+    expect([session.status(), session.activity()]).toEqual(['stopping', 'Stopping']);
+    expect(t.response('r1')).toEqual({ behavior: 'deny', message: 'The user stopped the turn.' });
+    expect(t.log.filter((m) => m.request?.subtype === 'interrupt')).toHaveLength(1);
+    ask('r2', 't2', 'Bash', { command: 'ls' });
+    expect(t.response('r2')).toMatchObject({ behavior: 'deny' });
+    result({ subtype: 'error_during_execution', is_error: true });
+    expect(session.status()).toBe('idle');
+    expect(item('tool').status).toBe('denied');
+    expect(kinds()).toEqual(['user', 'tool']);
+    expect(t.stops).toBe(0);
+    await session.send('again');
+    expect(t.starts).toHaveLength(1);
+  });
+
+  it('ends the process when the CLI does not confirm the stop', async () => {
+    const { session, t, kinds } = await setup({ stopTimeoutMs: 1000 });
+    await session.send('go');
+    vi.useFakeTimers();
+    t.exitOnStop = false;
+    session.stop();
+    vi.advanceTimersByTime(999);
+    expect(t.stops).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(t.stops).toBe(1);
+    expect(session.status()).toBe('stopping');
+    t.exit();
+    expect(session.status()).toBe('idle');
+    expect(kinds()).toEqual(['user']);
+  });
+
+  it('stops before the message is written', async () => {
+    const { session, t } = await setup();
+    let started = () => {};
+    t.startWith = () => new Promise((r) => (started = r));
+    const sent = session.send('go');
+    await vi.waitFor(() => expect(t.starts).toHaveLength(1));
+    session.stop();
+    expect(session.status()).toBe('stopping');
+    started();
+    await sent;
+    expect(session.status()).toBe('idle');
+    expect(t.userTexts).toEqual([]);
+  });
+
+  it('reports an unexpected exit and resumes with the next message', async () => {
+    const { session, t, init, use, delta, item } = await setup();
+    await session.send('go');
+    init();
+    delta('par');
+    use('t1', 'Bash', { command: 'ls' });
+    t.exit(3, 'boom\n');
+    expect(session.status()).toBe('idle');
+    expect(item('notice')).toMatchObject({ level: 'error', text: 'The agent process ended unexpectedly (code 3).\nboom' });
+    expect(item('assistant').streaming).toBe(false);
+    expect(item('tool').status).toBe('error');
+    await session.send('again');
+    expect(t.starts.map((s) => s.resume)).toEqual([undefined, 'cli-1']);
+  });
+
+  it('reports a failed start and rejects', async () => {
+    const { session, t, item } = await setup();
+    t.startWith = async () => Promise.reject(new Error('claude not found'));
+    await expect(session.send('go')).rejects.toThrow('claude not found');
+    expect(session.status()).toBe('idle');
+    expect(item('notice')).toMatchObject({ level: 'error', text: 'claude not found' });
+    expect(t.userTexts).toEqual([]);
+    t.startWith = async () => {};
+    await session.send('again');
+    expect(session.status()).toBe('running');
+  });
+
+  it('restarts the process when the start options changed', async () => {
+    const { session, t, consent, init, result, settled, kinds } = await setup();
+    await session.send('one');
+    init();
+    result();
+    await settled(1);
+    consent.update({ allowShell: true });
+    await session.send('two');
+    expect(t.log.map((m) => Object.keys(m)[0]).filter((k) => k === 'start' || k === 'stop')).toEqual(['start', 'stop', 'start']);
+    expect(t.starts[1]).toMatchObject({ allowShell: true, resume: 'cli-1' });
+    expect(session.status()).toBe('running');
+    expect(kinds()).toEqual(['user', 'user']);
+  });
+
+  it('ends an idle process after ten minutes and resumes later', async () => {
+    const { session, t, init, result, settled } = await setup();
+    await session.send('one');
+    init();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    result();
+    vi.advanceTimersByTime(10 * 60_000 - 1);
+    expect(t.stops).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(t.stops).toBe(1);
+    vi.useRealTimers();
+    await settled(1);
+    await session.send('two');
+    expect(t.starts[1].resume).toBe('cli-1');
+  });
+
+  it('refuses a vault that is locked as a whole', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => '[""]' });
+    const { session, t } = await setup();
+    await expect(session.send('go')).rejects.toThrow(/encrypted/);
+    expect(t.starts).toEqual([]);
+  });
+
+  it('ends the process and stays silent after dispose', async () => {
+    const { session, t, delta } = await setup();
+    await session.send('go');
+    session.dispose();
+    session.dispose();
+    expect(t.stops).toBe(1);
+    delta('late');
+    expect(session.items).toHaveLength(1);
+    await expect(session.send('x')).rejects.toThrow(/closed/);
+  });
+});
+
+describe('agent session: restore, reads and snapshots', () => {
+  it('restores files and tells the agent in the next message only', async () => {
+    const { session, t, checkpoints, result, settled, item } = await setup();
+    await session.send('one');
+    await expect(session.restore('c0')).rejects.toThrow(/while the agent is working/);
+    checkpoints.edit('a.md', 'b.md');
+    result();
+    await settled(1);
+    expect(await session.restore('c0')).toEqual(['a.md', 'b.md']);
+    expect(checkpoints.restore).toHaveBeenCalledWith('c0', ['a.md', 'b.md']);
+    expect(item('notice').text).toBe('Restored 2 files.');
+    expect(await session.restore('c0', ['a.md'])).toEqual(['a.md']);
+    expect(item('notice').text).toBe('Restored 1 file.');
+    await session.send('two');
+    expect(t.userTexts[1]).toBe('[Tessera: the user restored these files to an earlier state, so your earlier edits to them are gone: a.md, b.md]\ntwo');
+    expect(item('user').text).toBe('two');
+    result();
+    await session.send('three');
+    expect(t.userTexts[2]).toBe('three');
+  });
+
+  it('knows which notes and lines the agent read', async () => {
+    const { session, use, toolResult } = await setup();
+    await session.send('go');
+    use('t1', 'Read', { file_path: '/v/Plan.md' });
+    expect(session.wasRead('Plan.md')).toBe(false);
+    toolResult('t1');
+    use('t2', 'Read', { file_path: '/v/Long.md', offset: 10, limit: 5 });
+    toolResult('t2');
+    use('t3', 'Read', { file_path: '/v/Bad.md' });
+    toolResult('t3', 'no', true);
+    use('t4', 'Read', { file_path: '/etc/hosts' });
+    toolResult('t4');
+    expect([session.wasRead('Plan.md', 999), session.wasRead('plan.md'), session.wasRead('Bad.md')]).toEqual([true, false, false]);
+    expect([9, 10, 14, 15].map((l) => session.wasRead('Long.md', l))).toEqual([false, true, true, false]);
+    expect(session.wasRead('Long.md')).toBe(true);
+    expect(session.snapshot().reads).toEqual([{ path: 'Plan.md' }, { path: 'Long.md', from: 10, to: 14 }]);
+  });
+
+  it('continues a saved conversation, with open items closed', async () => {
+    const a = await setup();
+    await a.session.send('First question');
+    a.init();
+    a.use('t1', 'Read', { file_path: '/v/Plan.md' });
+    a.toolResult('t1');
+    a.use('t2', 'Bash', { command: 'ls' });
+    a.ask('r1', 't3', 'Bash', { command: 'rm x' });
+    a.event({ type: 'message_start', message: { id: 'm9' } });
+    a.delta('Half');
+    const saved = a.session.snapshot();
+    expect(JSON.parse(JSON.stringify(saved))).toEqual(saved);
+
+    const b = await setup({ restore: saved });
+    expect(b.session.id).toBe(a.session.id);
+    expect(b.session.title()).toBe('First question');
+    expect(b.session.items.map((i) => ('status' in i ? i.status : i.kind))).toEqual(['user', 'done', 'error', 'denied', 'assistant']);
+    expect(b.item('assistant')).toMatchObject({ text: 'Half', streaming: false });
+    expect(b.session.wasRead('Plan.md')).toBe(true);
+    expect(b.session.status()).toBe('idle');
+    const again = b.session.snapshot();
+    expect({ ...again, items: [] }).toEqual({ ...saved, items: [] });
+    await b.session.send('More');
+    expect(b.t.starts[0].resume).toBe('cli-1');
+    expect(b.session.title()).toBe('First question');
+  });
+});

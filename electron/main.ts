@@ -10,6 +10,7 @@ import { MOSAIC_ID } from '../src/core/skin/mosaic';
 import { mimeOf } from '../src/core/fs/memory';
 import type { NativeVault, OpenUrlRequest } from '../src/platform/tesseraNative';
 import { builtinThemeMeta, forcedMode } from '../src/ui/themeCatalog';
+import { registerAgentIpc } from './agent/ipc';
 import { chooseVault, parseAppLink } from './appLinks';
 import * as ops from './fsOps';
 import { registerGitIpc } from './git';
@@ -926,6 +927,14 @@ void app.whenReady().then(async () => {
     },
   });
   registerTerminalIpc({
+    handle,
+    on: (channel, fn) => ipcMain.on(channel, (e, ...args) => {
+      if (trusted(e)) fn(e, ...args);
+    }),
+    vaultRoot: (id) => byKind(id, () => null, (root) => root),
+    watchers,
+  });
+  registerAgentIpc({
     handle,
     on: (channel, fn) => ipcMain.on(channel, (e, ...args) => {
       if (trusted(e)) fn(e, ...args);

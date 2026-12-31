@@ -112,6 +112,26 @@ export const gitLazyFeature = (): Feature => {
   return { ...f, setup: (app) => (window.tesseraNative?.git ? f.setup(app) : undefined) };
 };
 
+/** Desktop only, like Git: `index.ts` adds it when building for Electron. */
+export const agentLazyFeature = (): Feature => {
+  const f = lazyFeature(
+    { id: 'agent', name: 'Agent', defaultOn: false },
+    () => import('./agent').then((m) => m.agentFeature),
+    {
+      commands: [
+        { id: 'agent:open', icon: 'sparkles' },
+        { id: 'agent:new-conversation', icon: 'square-pen' },
+        // No turn runs before the feature loads.
+        { id: 'agent:stop', icon: 'square', available: never },
+        { id: 'agent:add-selection', icon: 'text-select', available: (app) => !!app.workspace.activeEditor()?.getSelection().trim() },
+      ],
+      panes: [{ id: 'agent', title: 'Agent', icon: 'sparkles', side: 'right', order: 80 }],
+      tabs: [{ id: 'agent', icon: 'sparkles', section: 'features', order: 46 }],
+    },
+  );
+  return { ...f, setup: (app) => (window.tesseraNative?.agent ? f.setup(app) : undefined) };
+};
+
 export const bookmarksLazyFeature = lazyFeature(
   { id: 'bookmarks', name: 'Bookmarks' },
   () => import('./panes/bookmarks').then((m) => m.bookmarksFeature),

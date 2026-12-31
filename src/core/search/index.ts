@@ -73,6 +73,8 @@ class SearchEngineImpl implements SearchEngine {
   readonly stats = { backend: 'worker' as Backend['kind'], queries: 0, chunks: 0, restored: 0, restoreMs: 0, loadMs: 0 };
   private pending = new Map<number, Pending>();
   private seq = 0;
+  /** Background queries by message id; `done(null)` means the host stopped it and it should run again. */
+  private background = new Map<number, { acc: SearchResult[]; done: (r: SearchResult[] | null) => void }>();
   private mid = 0;
   private withText = new Set<string>();
   private restoring = new Map<number, (paths: string[]) => void>();
@@ -94,6 +96,15 @@ class SearchEngineImpl implements SearchEngine {
       if (w) {
         this.restoring.delete(r.id);
         return w(r.paths ?? []);
+      }
+      const b = this.background.get(r.id);
+      if (b) {
+        b.acc.push(...r.results);
+        if (r.done) {
+          this.background.delete(r.id);
+          b.done(r.canceled ? null : b.acc);
+        }
+        return;
       }
       const p = this.pending.get(r.id);
       if (!p) return;
@@ -118,6 +129,8 @@ class SearchEngineImpl implements SearchEngine {
       this.restoring.clear();
       this.backend.send({ type: 'open', vault: vault.cacheName });
       this.cancel();
+      for (const b of this.background.values()) b.done(null);
+      this.background.clear();
       this.withText.clear();
       this.loading = null;
       this.loaded = false;
@@ -287,6 +300,20 @@ class SearchEngineImpl implements SearchEngine {
     return full;
   }
 
+  async searchBackground(query: string, options: Omit<SearchOptions, 'onResults' | 'onSkipped'> = {}): Promise<SearchResult[]> {
+    if (!query.trim() || validateQuery(query) !== null) return [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await this.ensureLoaded();
+      const results = await new Promise<SearchResult[] | null>((done) => {
+        const mid = ++this.mid;
+        this.background.set(mid, { acc: [], done });
+        this.send({ type: 'query', id: mid, query, options: { ...options, excluded: [...this.settings.store.files.excluded] }, background: true });
+      });
+      if (results) return results;
+    }
+    return [];
+  }
+
   /** Resolves once the index is loaded and its write to IndexedDB (if one was due) has finished. */
   settled(): Promise<void> {
     return this.ensureLoaded().then(() => (this.persistSettled ? undefined : new Promise<void>((r) => this.persistWaiters.push(r))));
@@ -303,6 +330,8 @@ class SearchEngineImpl implements SearchEngine {
 
   dispose(): void {
     for (const u of this.unsubs) u();
+    for (const b of this.background.values()) b.done([]);
+    this.background.clear();
     this.backend.dispose();
   }
 }
