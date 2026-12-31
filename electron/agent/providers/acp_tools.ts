@@ -70,7 +70,7 @@ function byKind({ kind, title, raw, content }: AcpCall): NamedTool | null {
       return url ? { name: 'WebFetch', input: { url } } : null;
     }
     case 'search':
-      return str(raw.pattern) ? { name: 'Grep', input: { pattern: raw.pattern, ...(str(raw.path) ? { path: raw.path } : {}) } } : null;
+      return str(raw.pattern) ? { name: 'Grep', input: { pattern: raw.pattern, ...(str(raw.path) ? { path: raw.path } : {}), ...(str(raw.glob) ? { glob: raw.glob } : {}) } } : null;
     default:
       return null;
   }
@@ -95,12 +95,23 @@ const isToolLookup = ({ name, raw }: AcpCall) =>
     return key === 'variant' ? value === 'SearchTool' : key === 'limit' && (value === null || typeof value === 'number');
   });
 
+/** Kinds of calls that do something themselves, so none is a call to an MCP server. */
+const ACTING_KINDS = new Set(['execute', 'edit', 'delete', 'move', 'read', 'fetch', 'search']);
+const ACTING_FIELDS = ['command', 'file_path', 'path', 'url'];
+
+/**
+ * A vault call is allowed without a question, so only Grok's own name of the tool counts. The model has a say in
+ * the title and the input.
+ */
+const isVaultCall = ({ name, kind, raw }: AcpCall, server: string) =>
+  name === 'use_tool' && str(raw.tool_name).startsWith(server + MCP_SEPARATOR) && !ACTING_KINDS.has(kind.toLowerCase()) && !ACTING_FIELDS.some((f) => f in raw);
+
 /** `server` is the name of the app's MCP server in the session. */
 export const describeGrokTool = (server: string) => (call: AcpCall): DescribedTool => {
   const { name, title, raw } = call;
   // Grok looks up the definitions of its lazily loaded tools with a tool of its own.
   if (isToolLookup(call)) return 'hidden';
-  if ((name === 'use_tool' || raw.variant === 'MCPTool') && (str(raw.tool_name) || title).startsWith(server + MCP_SEPARATOR)) return 'vault';
+  if (isVaultCall(call, server)) return 'vault';
   if (name === 'web_search' && str(raw.query)) return { name: 'WebSearch', input: { query: raw.query } };
   if (name === 'glob' && str(raw.target_directory)) return { name: 'Glob', input: { pattern: raw.target_directory } };
   return byKind({ ...call, kind: call.kind || GROK_KINDS[name] || '' }) ?? { name: 'Grok', input: { ...(title ? { title } : {}), ...raw } };

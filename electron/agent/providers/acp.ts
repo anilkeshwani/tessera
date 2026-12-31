@@ -50,6 +50,7 @@ const GROK_ENV: Record<string, string> = {
   // Empty counts as unset.
   GROK_CONFIG: '',
   GROK_CONFIG_PATH: '',
+  GROK_CURSOR_HOOK_ENTRIES: '0',
   ...Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap((app) => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map((part) => [`GROK_${app}_${part}_ENABLED`, '0']))),
 };
 
@@ -64,10 +65,22 @@ export function missingSandbox(platform: NodeJS.Platform, pathEnv: string | unde
   return `Shell commands are set to run in a sandbox, but Grok has none on this computer${remedy} off "Sandbox shell commands" in Settings, Agent.`;
 }
 
+/** Characters with a meaning of their own in the path of a rule. */
+const UNSAFE_IN_RULE = /[()*?[\]{}\\$]/;
+
+/**
+ * Keeps Grok's reads and searches out of the trash. The app judges a search by the folder it starts in, so it
+ * cannot stop one of the whole vault from reading deleted notes.
+ */
+function trashRules(realRoot: string): string[] {
+  const absolute = UNSAFE_IN_RULE.test(realRoot) ? [] : [`${realRoot.replace(/\/+$/, '')}/.trash`];
+  return ['.trash', ...absolute].flatMap((p) => ['Read', 'Grep'].flatMap((tool) => [`${tool}(${p})`, `${tool}(${p}/**)`]));
+}
+
 /** The deny rules hold inside Grok, whatever the app answers. */
-export function grokArgs({ opts }: Pick<ProviderContext, 'opts'>): string[] {
+export function grokArgs({ opts, realRoot }: Pick<ProviderContext, 'opts' | 'realRoot'>): string[] {
   const shell = usesShell(opts);
-  const deny = [...(shell ? [] : ['Bash']), ...(opts.readOnly ? ['Edit'] : []), ...(opts.allowWeb ? [] : ['WebFetch', 'WebSearch'])];
+  const deny = [...(shell ? [] : ['Bash']), ...(opts.readOnly ? ['Edit'] : []), ...(opts.allowWeb ? [] : ['WebFetch', 'WebSearch']), ...trashRules(realRoot)];
   return [
     ...deny.flatMap((rule) => ['--deny', rule]),
     // Writes only to the vault, Grok's own folder and the temp folders.
@@ -81,15 +94,70 @@ export function grokArgs({ opts }: Pick<ProviderContext, 'opts'>): string[] {
   ];
 }
 
+/** An entry of Grok's home that stays. With `folder` it has to be a real folder, and `inside` limits what stays in it. */
+interface Kept {
+  name: RegExp;
+  folder?: true;
+  inside?: Kept[];
+}
+
+const SESSION: Kept = { name: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, folder: true };
+const LOCKS: Kept[] = [{ name: /^[0-9a-f-]{36}\.lock$/i }];
+
+/**
+ * What Grok needs to resume conversations, and the locks of other running ones. Its background service keeps them
+ * under `agent-host`. Without that service they are in `sessions`, by working folder and beside the
+ * `permission.toml` with saved approvals, which has to go.
+ */
+const KEPT: Kept[] = [
+  { name: /^config\.toml$/ },
+  { name: /^sessions$/, folder: true, inside: [{ name: /./, folder: true, inside: [SESSION, { name: /^\.cwd$/ }, { name: /^commands$/, folder: true }] }] },
+  {
+    name: /^agent-host$/,
+    folder: true,
+    inside: [
+      { name: /^sessions$/, folder: true, inside: [SESSION] },
+      { name: /^(data|\.global-store-recovery-lock)\.sqlite(-wal|-shm|-journal)?$/ },
+      { name: /^session-(leases|writers)$/, folder: true, inside: LOCKS },
+      { name: /^(daemon-\d+\.sock(\.lock)?|remote-control\.lock)$/ },
+    ],
+  },
+];
+
+/** Deletes everything in `dir` that `kept` does not name. Links are removed and never followed. */
+async function sweep(dir: string, kept: Kept[]): Promise<void> {
+  for (const name of await fs.promises.readdir(dir)) {
+    const file = path.join(dir, name);
+    const stat = await fs.promises.lstat(file).catch(() => null);
+    const rule = kept.find((k) => k.name.test(name));
+    if (stat?.isSymbolicLink()) await fs.promises.unlink(file);
+    else if (!stat || !rule || !(rule.folder ? stat.isDirectory() : stat.isFile() || stat.isSocket())) await fs.promises.rm(file, { recursive: true, force: true, maxRetries: 3 });
+    else if (rule.inside) await sweep(file, rule.inside);
+  }
+}
+
+/**
+ * Sandboxed commands can write to Grok's home, so what one planted there (hooks, plugins, MCP servers, approvals)
+ * must not load at the next start. A failure stops the launch.
+ */
 async function prepareHome(home: string): Promise<void> {
   const file = path.join(home, 'config.toml');
-  const config = grokConfig(home);
+  const found = await fs.promises.lstat(home).catch(() => null);
+  if (found && !found.isDirectory()) await fs.promises.unlink(home);
   await fs.promises.mkdir(home, { recursive: true, mode: 0o700 });
-  if ((await fs.promises.readFile(file, 'utf8').catch(() => null)) === config) return;
+  await sweep(home, KEPT);
   // Renamed into place, because another conversation's Grok can be reading it.
-  const fresh = `${file}.${process.pid}.${Date.now()}`;
-  await fs.promises.writeFile(fresh, config, { mode: 0o600 });
+  const fresh = `${file}.${randomBytes(8).toString('hex')}`;
+  await fs.promises.writeFile(fresh, grokConfig(home), { mode: 0o600, flag: 'wx' });
   await fs.promises.rename(fresh, file);
+}
+
+/** One at a time, because the sweep of one launch would delete the unfinished config of another. */
+let preparing: Promise<void> = Promise.resolve();
+function prepareHomeInTurn(home: string): Promise<void> {
+  const mine = preparing.then(() => prepareHome(home));
+  preparing = mine.catch(() => {});
+  return mine;
 }
 
 export function grokProvider(): ProviderDefinition {
@@ -107,7 +175,7 @@ export function grokProvider(): ProviderDefinition {
       const serverName = `${MCP_SERVER}_${randomBytes(4).toString('hex')}`;
       const rules = opts.systemPrompt.replaceAll(`mcp__${MCP_SERVER}__`, `${serverName}__`);
       const home = path.join(ctx.dataDir ?? path.join(os.homedir(), '.tessera'), 'grok');
-      await prepareHome(home);
+      await prepareHomeInTurn(home);
       return {
         args: grokArgs(ctx),
         env: {

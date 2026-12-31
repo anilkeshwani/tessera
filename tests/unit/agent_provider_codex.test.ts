@@ -103,12 +103,21 @@ describe('Codex provider', () => {
     const args = codexArgs(context());
     expect(args[0]).toBe('app-server');
     expect(args).toContain(`projects={${JSON.stringify(root)}={trust_level="untrusted"}}`);
-    expect(args).toEqual(expect.arrayContaining(['approvals_reviewer="user"', 'features.hooks=false', 'features.plugins=false', 'web_search="disabled"']));
+    expect(args).toEqual(expect.arrayContaining(['approvals_reviewer="user"', 'features.hooks=false', 'features.plugins=false', 'features.multi_agent_v2=false', 'agents.enabled=false', 'web_search="disabled"']));
     expect(codexArgs(context({ allowWeb: true })).join(' ')).not.toContain('web_search');
     expect(codexProvider().protectsExclusions).toBe(false);
     expect((await codexProvider().launch(context())).env).toBeUndefined();
     expect((await codexProvider('/keys/codex').launch(context())).env).toEqual({ CODEX_HOME: '/keys/codex' });
     expect((await codexProvider('~/.codex-api').launch(context())).env).toEqual({ CODEX_HOME: path.join(os.homedir(), '.codex-api') });
+  });
+
+  it.each([
+    [{ allowShell: false }, true],
+    [{ readOnly: true }, true],
+    [{}, false],
+  ])('takes the shell tools away with %o: %s', (opts, off) => {
+    const args = codexArgs(context(opts));
+    for (const name of ['shell_tool', 'unified_exec']) expect(args.includes(`features.${name}=false`)).toBe(off);
   });
 
   it('shakes hands, registers the vault tools and streams a reply', async () => {
@@ -226,7 +235,7 @@ describe('Codex provider', () => {
 
   const COMMAND = 'item/commandExecution/requestApproval';
   const PATCH = 'item/fileChange/requestApproval';
-  const send = (kind: 'note' | 'post' | 'raw', method: string, params: Line) => `${kind}: ${method} ${JSON.stringify(params)}`;
+  const send = (kind: 'note' | 'post' | 'raw' | 'late', method: string, params: Line) => `${kind}: ${method} ${JSON.stringify(params)}`;
   const add = (file: string, text: string) => ({ path: file, kind: { type: 'add' }, diff: text });
   const startPatch = (changes: Line[]) => send('note', 'item/started', { item: { type: 'fileChange', id: 'x', changes, status: 'inProgress' } });
   const endPatch = (changes: Line[], status: string) => send('note', 'item/completed', { item: { type: 'fileChange', id: 'x', changes, status } });
@@ -371,6 +380,117 @@ describe('Codex provider', () => {
     await start({}, deny);
     const item = { type: 'commandExecution', id: 'c', command: 'ls', cwd: root, status: 'completed', exitCode: 0 };
     expect(await turn([send('raw', COMMAND, { itemId: 'c', command: 'ls', cwd: root }), send('note', 'item/completed', { item }), 'hang'].join('\n'))).toMatchObject({ is_error: true, errors: [UNASKED] });
+  });
+
+  const inits = () => out.filter((m) => m.subtype === 'init').map((m) => m.session_id);
+
+  it.each([{}, { resume: KNOWN_THREAD }])('leaves the thread of an unasked command, started with %o', async (opts) => {
+    await start(opts);
+    await turn('say: one');
+    const [first] = inits();
+    const tainted = await turn('unasked: echo hi\nhang');
+    const placeholder = inits().at(-1);
+    expect(placeholder).not.toBe(first);
+    expect(tainted.session_id).toBe(placeholder);
+    // The renderer takes an init after the result for a new turn.
+    expect(out.at(-1)).toBe(tainted);
+    expect(warnings).toContain('starts a new Codex conversation');
+
+    const next = await turn('say: next');
+    expect(sent('thread/start')).toHaveLength('resume' in opts ? 1 : 2);
+    expect(sent('thread/resume')).toHaveLength('resume' in opts ? 1 : 0);
+    const thread = sent('turn/start').at(-1).threadId;
+    expect(sent('turn/start').map((p) => p.threadId)).toEqual([first, first, thread]);
+    expect([first, placeholder]).not.toContain(thread);
+    expect(inits().at(-1)).toBe(thread);
+    expect(next).toMatchObject({ subtype: 'success', session_id: thread });
+    await turn('say: more');
+    expect(sent('turn/start').at(-1).threadId).toBe(thread);
+  });
+
+  it.each([
+    ['ran', { status: 'completed', exitCode: 0 }, 2],
+    ['never ran', { status: 'failed', exitCode: null }, 1],
+  ])('after the user stopped the turn, a command that %s decides about the thread', async (_, end, threads) => {
+    await start({}, () => null);
+    const item = { type: 'commandExecution', id: 'c', command: 'ls', cwd: root };
+    user([send('note', 'item/started', { item: { ...item, status: 'inProgress' } }), send('post', COMMAND, { itemId: 'c', command: 'ls', cwd: root }), send('late', 'item/completed', { item: { ...item, ...end } })].join('\n'));
+    await until(() => asked().length);
+    write({ type: 'control_request', request_id: 'stop', request: { subtype: 'interrupt' } });
+    expect(await until(() => results()[0])).toMatchObject({ is_error: false });
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(threads);
+  });
+
+  it.each([{ allowShell: false }, { readOnly: true }])('stops at the start of a command with %o', async (opts) => {
+    await start(opts);
+    const item = { type: 'commandExecution', id: 'c', command: 'sleep 99', cwd: root, status: 'inProgress' };
+    const began = Date.now();
+    const result = await turn([send('note', 'item/started', { item }), send('raw', COMMAND, { itemId: 'c', command: 'sleep 99', cwd: root })].join('\n'));
+    expect(Date.now() - began).toBeLessThan(900);
+    expect(result).toMatchObject({ is_error: true, errors: ['Codex started a command although shell commands are off, so the turn was stopped.'] });
+    expect(asked()).toEqual([]);
+    expect(decisions()).not.toContain('accept');
+    expect(sent('turn/interrupt')).toHaveLength(1);
+    expect(blocks('tool_result')).toMatchObject([{ is_error: true }]);
+    await turn('say: next');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  const OTHER_AGENT = 'Codex started another agent, which the app does not supervise, so the turn was stopped.';
+  const other = { threadId: 'agent-thread', turnId: 'agent-turn' };
+  const otherItem = { ...other, item: { type: 'commandExecution', id: 'a', command: 'ls', cwd: '/', status: 'inProgress' } };
+
+  it('stops another agent and the turn that started it', async () => {
+    await start();
+    const result = await turn('agent: touch made.txt');
+    expect(result).toMatchObject({ subtype: 'error_during_execution', is_error: true, errors: [OTHER_AGENT] });
+    expect(warnings.split(OTHER_AGENT)).toHaveLength(2);
+    await until(() => sent('turn/interrupt').length === 2);
+    const own = sent('turn/start')[0].threadId;
+    expect(new Set(sent('turn/interrupt').map((p) => p.threadId)).size).toBe(2);
+    expect(sent('turn/interrupt').map((p) => p.threadId)).toContain(own);
+    expect(asked()).toEqual([]);
+    expect(decisions()).toEqual(['decline']);
+    // The agent's last words arrive during this turn.
+    user('hang');
+    await until(() => sent('turn/start').length === 2);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(results()).toHaveLength(1);
+    expect(sent('turn/start')[1].threadId).not.toBe(own);
+  });
+
+  it.each([
+    ['a new thread', send('note', 'thread/started', { turnId: '', thread: { id: 'agent-thread' } }), 0],
+    ['a started item', send('note', 'item/started', otherItem), 1],
+    ['a finished item', send('note', 'item/completed', otherItem), 1],
+    ['output', send('note', 'item/commandExecution/outputDelta', { ...other, itemId: 'a', delta: 'x' }), 1],
+    ['a command request', send('post', COMMAND, { ...other, itemId: 'a', command: 'ls', cwd: '/' }), 1],
+    ['a patch request', send('post', PATCH, { ...other, itemId: 'a' }), 1],
+    ['a tool call', send('post', 'item/tool/call', { ...other, callId: 'a', tool: 'search_notes', arguments: {} }), 1],
+    ['an agent item in its own thread', send('note', 'item/started', { item: { type: 'collabAgentToolCall', id: 'a', tool: 'spawnAgent', status: 'inProgress' } }), 0],
+  ])('takes %s for another agent', async (_, line, interrupts) => {
+    await start();
+    expect(await turn(`${line}\nhang`)).toMatchObject({ is_error: true, errors: [OTHER_AGENT] });
+    expect(asked()).toEqual([]);
+    expect(decisions()).not.toContain('accept');
+    expect(out.some((m) => m.request?.message?.method === 'tools/call')).toBe(false);
+    expect(sent('turn/interrupt').filter((p) => p.threadId === other.threadId)).toEqual(Array(interrupts).fill(other));
+    expect((await turn('say: next')).subtype).toBe('success');
+    expect(sent('thread/start')).toHaveLength(2);
+  });
+
+  it('leaves the thread when another agent works between turns', async () => {
+    await start();
+    await turn('say: one');
+    const lines = out.length;
+    translator.childLine(JSON.stringify({ method: 'item/started', params: otherItem }));
+    expect(warnings).toContain(OTHER_AGENT);
+    // Anything but a warning would look like a turn to the renderer.
+    expect(out).toHaveLength(lines);
+    expect((await turn('say: two')).subtype).toBe('success');
+    expect(sent('turn/interrupt')).toEqual([other]);
+    expect(sent('thread/start')).toHaveLength(2);
   });
 
   it('waits for the user longer than for a missing request', async () => {

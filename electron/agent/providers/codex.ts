@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCodexTranslator } from './codex_translator';
+import { createCodexTranslator, shellOff } from './codex_translator';
 import type { ProviderContext, ProviderDefinition } from './types';
 
 /**
@@ -15,6 +15,11 @@ const FEATURES_OFF = [
   'apps',
   'multi_agent',
   'multi_agent_v2',
+  'multi_agent_v2_dynamic_tools',
+  'runtime_agent_instances',
+  'agent_message_board',
+  'agent_message_board_mcp',
+  'wake_on_agent_messages',
   'browser_use',
   'browser_use_external',
   'computer_use',
@@ -26,6 +31,9 @@ const FEATURES_OFF = [
   'skill_search',
   'skill_mcp_dependency_install',
 ];
+
+/** Without these the model has no tool that runs a command, so nothing depends on Codex asking first. */
+const SHELL_FEATURES = ['shell_tool', 'unified_exec'];
 
 /** Paths are written as TOML strings, for which JSON's escapes are valid. */
 function untrusted(folders: string[]): string {
@@ -42,8 +50,10 @@ export function codexArgs({ opts, vaultRoot, realRoot }: ProviderContext): strin
     // The user's config can route approvals to Codex's own reviewer model.
     'approvals_reviewer="user"',
     'notify=[]',
+    // The model catalog gives most models agent tools whatever the feature flags say.
+    'agents.enabled=false',
     'skills.include_instructions=false',
-    ...FEATURES_OFF.map((name) => `features.${name}=false`),
+    ...[...FEATURES_OFF, ...(shellOff(opts) ? SHELL_FEATURES : [])].map((name) => `features.${name}=false`),
   ];
   if (!opts.allowWeb) overrides.push('web_search="disabled"');
   return ['app-server', ...overrides.flatMap((o) => ['-c', o])];

@@ -16,6 +16,8 @@
 //   retry: <message>        an `error` notification that Codex recovers from
 //   silent: <message>       an `error` notification without the end of the turn
 //   hang                    wait for an interrupt
+//   agent: <command>        start another thread that asks to run the command, and wait for an interrupt
+//   late: <method> <json>   wait for an interrupt, then send a notification before the turn ends
 //   anything else           treated as `say`
 //
 // FAKE_CODEX_LOG names a file that gets every line received. FAKE_CODEX_REJECT names a method that
@@ -34,6 +36,8 @@ let items = 0;
 let threadId = '';
 let cwd = process.cwd();
 let current = null;
+/** Stops the turn of another agent, by turn id. */
+const agents = new Map();
 const total = { inputTokens: 1000, cachedInputTokens: 800, outputTokens: 50 };
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -91,7 +95,7 @@ function countTokens(turn) {
 }
 
 async function perform(turn, line) {
-  const [, name, rest = ''] = /^(say|run|unasked|patch|edit|tool|raw|note|post|search|fail|retry|silent):?\s(.*)$/.exec(line) ?? [null, line === 'hang' ? 'hang' : 'say', line];
+  const [, name, rest = ''] = /^(say|run|unasked|patch|edit|tool|raw|note|post|search|fail|retry|silent|late|agent):?\s(.*)$/.exec(line) ?? [null, line === 'hang' ? 'hang' : 'say', line];
   const space = rest.indexOf(' ');
   const head = rest.slice(0, space);
   const tail = rest.slice(space + 1);
@@ -133,6 +137,27 @@ async function perform(turn, line) {
     case 'silent':
       note(turn, 'error', { error: error(), willRetry: false });
       return new Promise(() => {});
+    case 'agent': {
+      const other = { threadId: randomUUID(), turnId: randomUUID() };
+      const item = { type: 'commandExecution', id: `exec-${++items}`, command: rest, cwd, status: 'inProgress' };
+      agents.set(other.turnId, () => {
+        // Its last words can arrive during the next turn of the main thread.
+        setTimeout(() => {
+          send({ method: 'item/completed', params: { ...other, item: { ...item, status: 'declined' } } });
+          send({ method: 'turn/completed', params: { threadId: other.threadId, turn: { id: other.turnId, status: 'interrupted', error: null } } });
+        }, 30);
+      });
+      send({ method: 'thread/started', params: { thread: { id: other.threadId, parentThreadId: threadId } } });
+      send({ method: 'turn/started', params: { threadId: other.threadId, turn: { id: other.turnId, status: 'inProgress' } } });
+      send({ method: 'item/started', params: { ...other, item } });
+      send({ method: 'item/commandExecution/requestApproval', id: requests++, params: { ...other, kind: 'command', itemId: item.id, command: rest, cwd } });
+      return perform(turn, 'hang');
+    }
+    case 'late':
+      return new Promise((_, reject) => turn.signal.addEventListener('abort', () => {
+        note(turn, head, JSON.parse(tail));
+        reject(new Interrupted());
+      }, { once: true }));
     case 'hang':
       return new Promise((_, reject) => turn.signal.addEventListener('abort', () => reject(new Interrupted()), { once: true }));
     default:
@@ -188,6 +213,11 @@ function handle(method, params) {
       return { turn: { id: turn.id, items: [], status: 'inProgress', error: null } };
     }
     case 'turn/interrupt':
+      if (agents.has(params.turnId)) {
+        agents.get(params.turnId)();
+        agents.delete(params.turnId);
+        return {};
+      }
       if (current?.id !== params.turnId) throw new Error('no active turn to interrupt');
       setImmediate(() => current?.abort.abort());
       return {};

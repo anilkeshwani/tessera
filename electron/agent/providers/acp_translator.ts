@@ -280,10 +280,18 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     }
   }
 
-  /** A search is asked about as a read of its folder, because the policy judges reads by path. */
-  function asPermission(tool: NamedTool): NamedTool {
-    if (tool.name === 'Grep') return { name: 'Read', input: { file_path: str(tool.input.path) || ctx.realRoot } };
-    return tool.name === 'Glob' ? { name: 'Read', input: { file_path: str(tool.input.pattern) } } : tool;
+  /**
+   * A search is asked about as a read of its folder, because the policy judges reads by path. The rest of the
+   * input goes along for the user to see. An agent can itself ask to read the folder, without naming the
+   * pattern, so that comes from the call as `shown`.
+   */
+  function asPermission(tool: NamedTool, shown?: DescribedTool): NamedTool {
+    const folder = ({ input }: NamedTool) => str(input.path) || ctx.realRoot;
+    const read = (file_path: string, { pattern, glob }: Json): NamedTool => ({ name: 'Read', input: { file_path, pattern, ...(glob ? { glob } : {}) } });
+    if (tool.name === 'Grep') return read(folder(tool), tool.input);
+    if (tool.name === 'Glob') return read(str(tool.input.pattern), tool.input);
+    const search = tool.name === 'Read' && typeof shown === 'object' && shown.name === 'Grep' ? shown : null;
+    return search && folder(search) === tool.input.file_path ? read(folder(search), search.input) : tool;
   }
 
   async function decide(turn: Turn, state: CallState, toolCall: Json): Promise<'allow_once' | 'reject_once' | null> {
@@ -291,8 +299,8 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const described = options.describe(callFields(toolCall));
     // The app asks the user itself when a call to its own server arrives, and a hidden call only looks up tools.
     if (typeof described !== 'object') return 'allow_once';
-    const { name, input } = asPermission(described);
     showCall(state, described);
+    const { name, input } = asPermission(described, state.shown);
     const answer = await ask({ subtype: 'can_use_tool', tool_name: name, input, tool_use_id: state.id });
     if (!answer || turn.cancelled) return null;
     // ACP cannot carry a changed input back, so such an answer must not run the original.

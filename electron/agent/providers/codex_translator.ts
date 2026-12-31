@@ -15,6 +15,10 @@ const TOO_LARGE = 'The change is too large to review, so it was refused.';
 const PATCH_CHANGED = 'The patch changed while it waited for approval, so it was refused.';
 const COMMAND_CHANGED = 'The command changed while it waited for approval, so it was refused.';
 const UNASKED = 'Codex ran a command without asking, so the turn was stopped.';
+const SHELL_OFF = 'Codex started a command although shell commands are off, so the turn was stopped.';
+const NEW_THREAD = 'Your next message starts a new Codex conversation, because this one may hold results you did not approve.';
+const OTHER_AGENT = 'Codex started another agent, which the app does not supervise, so the turn was stopped.';
+const AGENT_ITEMS = ['collabAgentToolCall', 'subAgentActivity'];
 const NO_APPROVALS = 'This Codex version does not support asking before every command, so the app will not run it.';
 const LOST_THREAD = /no rollout found|thread (?:id )?not found|invalid thread id/i;
 
@@ -54,6 +58,8 @@ interface Open {
   toolId?: string;
 }
 
+export const shellOff = ({ allowShell, readOnly }: ProviderContext['opts']) => !allowShell || readOnly;
+
 class LostThread extends Error {}
 
 const NO_USAGE: Usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
@@ -81,9 +87,9 @@ function abridged(input: Json): Json {
 }
 
 /** Codex cannot tell the model why a request was refused, so the rules are stated up front. */
-function instructions({ systemPrompt, allowShell, readOnly }: ProviderContext['opts']): string {
-  const shell = allowShell && !readOnly ? 'Every shell command waits for the approval of the user.' : 'Shell commands are turned off: each one is refused, also one that only reads.';
-  return `${systemPrompt}\n\nUse the vault tools you were given (search_notes, read_note and the others) to find and read notes. ${shell}`.trim();
+function instructions(opts: ProviderContext['opts']): string {
+  const shell = shellOff(opts) ? 'Shell commands are turned off: trying one, also one that only reads, ends the turn.' : 'Every shell command waits for the approval of the user.';
+  return `${opts.systemPrompt}\n\nUse the vault tools you were given (search_notes, read_note and the others) to find and read notes. ${shell}`.trim();
 }
 
 /** Speaks `codex app-server` JSON-RPC to the CLI and Claude's stream-json dialect to the renderer. */
@@ -112,6 +118,15 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   let cwd = ctx.realRoot;
   let model = opts.model ?? '';
   let threadId = '';
+  /** The conversation the renderer stores, which is no longer the thread's once that is retired. */
+  let sessionId = '';
+  let { resume } = opts;
+  /** The thread may hold what a command printed without approval, so it ends with its turn. */
+  let retired = false;
+  /** Threads the app gave up or stopped. What they still report about finished work is no news. */
+  const left = new Set<string>();
+  /** Turns of other threads that were told to stop. */
+  const stopped = new Set<string>();
   let initSent = false;
   let turn: Turn | null = null;
   const queue: string[] = [];
@@ -124,7 +139,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
   const emit = (message: Json) => {
     if (!disposed) io.toRenderer(JSON.stringify(message));
   };
-  const session = () => ({ parent_tool_use_id: null, session_id: threadId });
+  const session = () => ({ parent_tool_use_id: null, session_id: sessionId });
 
   function call(method: string, params: Json): Promise<Reply> {
     const id = ++counter;
@@ -207,11 +222,11 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       ...(opts.model ? { model: opts.model } : {}),
     };
     let started: Json;
-    if (opts.resume) {
+    if (resume) {
       // A resumed thread keeps the dynamic tools it was started with; the protocol takes no others.
-      const reply = await call('thread/resume', { ...params, threadId: opts.resume, excludeTurns: true });
+      const reply = await call('thread/resume', { ...params, threadId: resume, excludeTurns: true });
       if ('error' in reply && rejectsPolicy(reply.error)) throw new Error(NO_APPROVALS);
-      if ('error' in reply) throw LOST_THREAD.test(reply.error) ? new LostThread(`No conversation found with session ID: ${opts.resume}`) : new Error(reply.error);
+      if ('error' in reply) throw LOST_THREAD.test(reply.error) ? new LostThread(`No conversation found with session ID: ${resume}`) : new Error(reply.error);
       started = reply.result;
     } else {
       const dynamicTools = tools.map((t) => ({ type: 'function', name: t.name, description: str(t.description), inputSchema: isObject(t.inputSchema) ? t.inputSchema : { type: 'object', properties: {} } }));
@@ -241,9 +256,10 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
 
   // --- turns ---
 
-  function sendInit(): void {
+  function sendInit(id = threadId || resume || ''): void {
     initSent = true;
-    emit({ type: 'system', subtype: 'init', session_id: threadId || opts.resume, model, cwd, tools: [] });
+    sessionId = id;
+    emit({ type: 'system', subtype: 'init', session_id: id, model, cwd, tools: [] });
   }
 
   function pump(): void {
@@ -256,7 +272,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       if (turn !== t) return;
       io.warn(`${errorText(err)}\n`);
       // A resumed process that fails before its start is taken for one that lost the conversation.
-      if (opts.resume && !initSent && !(err instanceof LostThread)) sendInit();
+      if (resume && !initSent && !(err instanceof LostThread)) sendInit();
       finish(t, errorText(err));
     });
   }
@@ -299,22 +315,76 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     else finish(t, null);
   }
 
+  /**
+   * Gives up the thread. The renderer gets an id without a conversation at once, so a later process
+   * cannot resume the thread either: Codex reports that id as lost and the renderer starts over. An init
+   * after the result would look like a new turn.
+   */
+  function retire(): void {
+    if (retired) return;
+    retired = true;
+    resume = undefined;
+    sendInit(randomUUID());
+    io.warn(`${NEW_THREAD}\n`);
+  }
+
   /** A command got past the policy, so nothing else of this turn may run. */
-  function halt(t: Turn, item: Json): void {
+  function halt(t: Turn, item: Json | null, why = UNASKED): void {
     if (turn !== t || t.halted) return;
-    const itemId = str(item.id);
-    t.halted = UNASKED;
+    t.halted = why;
     t.interrupted = true;
     stop(t);
-    io.warn(`${UNASKED}\n`);
-    // A row that says the command was refused needs a second one that says it ran.
-    if (closed.has(itemId)) toolIds.delete(itemId);
-    const toolId = showItem(item);
-    if (toolId) toolResult(toolId, UNASKED, true);
-    closed.add(itemId);
-    for (const id of [...open.keys()]) refuse(id, UNASKED);
+    io.warn(`${why}\n`);
+    retire();
+    if (item) {
+      const itemId = str(item.id);
+      // A row that says the command was refused needs a second one that says it ran.
+      if (closed.has(itemId)) toolIds.delete(itemId);
+      const toolId = showItem(item);
+      if (toolId) toolResult(toolId, why, true);
+      closed.add(itemId);
+    }
+    for (const id of [...open.keys()]) refuse(id, why);
     clearTimeout(t.timer);
-    t.timer = setTimeout(() => finish(t, UNASKED), ERROR_GRACE_MS);
+    t.timer = setTimeout(() => finish(t, why), ERROR_GRACE_MS);
+  }
+
+  function leaveThread(): void {
+    retired = false;
+    resume = undefined;
+    if (threadId) left.add(threadId);
+    threadId = '';
+    threadReady = undefined;
+  }
+
+  /** Codex reports a thread other than the app's own, whose commands no one would be asked about. */
+  function otherThread(id: string, turnId: string): void {
+    left.add(id);
+    if (turnId && !stopped.has(turnId)) {
+      stopped.add(turnId);
+      void call('turn/interrupt', { threadId: id, turnId }).then((reply) => {
+        if ('error' in reply && !/no active turn/i.test(reply.error)) io.warn(`Codex could not stop the other agent: ${reply.error}\n`);
+      });
+    }
+    if (turn?.sent) {
+      if (turn.interrupted) retire();
+      else halt(turn, null, OTHER_AGENT);
+    } else if (!turn && threadId) {
+      // An init without a turn would look like a new one, so the renderer learns of the new thread with the next message.
+      leaveThread();
+      io.warn(`${OTHER_AGENT}\n${NEW_THREAD}\n`);
+    }
+  }
+
+  /** Whether a message is about a thread the app did not start. */
+  function isOther(method: string, p: Json): boolean {
+    const started = method === 'thread/started';
+    if (!started && method !== 'turn/started' && !method.startsWith('item/')) return false;
+    const id = started ? str(obj(p.thread).id) : str(p.threadId);
+    if (!id || id === threadId) return false;
+    // The app's own thread is announced before the answer that tells its id.
+    if (started && !threadId && !str(obj(p.thread).parentThreadId)) return false;
+    return !left.has(id) || method === 'turn/started' || method === 'item/started';
   }
 
   function finish(t: Turn, error: string | null): void {
@@ -327,7 +397,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     closed.clear();
     denials.clear();
     streaming.clear();
-    const result = { type: 'result', session_id: threadId, total_cost_usd: 0, usage: t.usage };
+    if (retired) leaveThread();
+    const result = { type: 'result', session_id: sessionId, total_cost_usd: 0, usage: t.usage };
     const failure = t.halted ?? error;
     if (t.interrupted && !t.halted) {
       emit({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] }, ...session() });
@@ -374,10 +445,13 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
 
   function onItemStarted(item: Json): void {
     const id = str(item.id);
+    if (turn && !turn.interrupted && AGENT_ITEMS.includes(str(item.type))) return halt(turn, item, OTHER_AGENT);
     if (item.type === 'fileChange') describe(id, item.changes, PATCH_CHANGED);
     if (item.type === 'commandExecution') {
       describe(id, commandContent(item), COMMAND_CHANGED);
       const t = turn;
+      // The policy would refuse a request, so there is nothing to wait for.
+      if (t && !t.interrupted && shellOff(opts)) return halt(t, item, SHELL_OFF);
       const check = () => {
         if (t && turn === t && !t.interrupted && !requested.has(id) && !approved.has(id)) halt(t, item);
       };
@@ -406,10 +480,13 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       else if (!str(item.text)) return;
       emit({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text: str(item.text) }] }, ...session() });
     } else if (item.type === 'contextCompaction') {
-      emit({ type: 'system', subtype: 'compact_boundary', session_id: threadId });
+      emit({ type: 'system', subtype: 'compact_boundary', session_id: sessionId });
     } else {
       const t = turn;
+      if (t && !t.interrupted && AGENT_ITEMS.includes(str(item.type))) return halt(t, item, OTHER_AGENT);
       if (t && !t.interrupted && item.type === 'commandExecution' && !approved.has(id) && item.status !== 'declined' && !(denials.has(id) && item.status === 'failed')) return halt(t, item);
+      // A command can also finish after the user stopped the turn.
+      if (item.type === 'commandExecution' && !approved.has(id) && (item.status === 'completed' || (typeof item.exitCode === 'number' && item.exitCode >= 0))) retire();
       if (closed.has(id)) {
         if (t?.halted || item.status !== 'completed') return;
         // Codex went ahead all the same, which the transcript must show.
@@ -433,6 +510,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
 
   function onNotification(method: string, p: Json): void {
     if (method === 'serverRequest/resolved') return withdraw(p.requestId as RpcId);
+    if (isOther(method, p)) return otherThread(str(obj(p.thread).id) || str(p.threadId), str(p.turnId) || str(obj(p.turn).id));
     const t = turn;
     if (!t || p.threadId !== threadId) return;
     if (method === 'turn/started') {
@@ -448,8 +526,8 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       case 'item/fileChange/patchUpdated':
         return describe(str(p.itemId), p.changes, PATCH_CHANGED);
       case 'item/commandExecution/outputDelta':
-        if (!t.interrupted && !approved.has(str(p.itemId))) halt(t, { id: str(p.itemId) });
-        return;
+        if (approved.has(str(p.itemId))) return;
+        return t.interrupted ? retire() : halt(t, { id: str(p.itemId) });
       case 'item/agentMessage/delta':
         if (!str(p.delta)) return;
         startStream(str(p.itemId));
@@ -457,7 +535,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       case 'thread/tokenUsage/updated':
         return onUsage(t, obj(p.tokenUsage));
       case 'error': {
-        if (p.willRetry === true) return emit({ type: 'system', subtype: 'api_retry', session_id: threadId });
+        if (p.willRetry === true) return emit({ type: 'system', subtype: 'api_retry', session_id: sessionId });
         const message = str(obj(p.error).message) || 'Codex reported an error.';
         t.error = message;
         clearTimeout(t.timer);
@@ -620,6 +698,10 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
     const refusal = refusals[method];
     if (!refusal) return toCodex({ id, error: { code: -32601, message: `Tessera does not support ${method}` } });
     open.set(id, {});
+    if (isOther(method, p)) {
+      answer(id, refusal);
+      return otherThread(str(p.threadId), str(p.turnId));
+    }
     if (!turn?.id || p.threadId !== threadId || p.turnId !== turn.id || turn.interrupted) return answer(id, refusal);
     try {
       switch (method) {

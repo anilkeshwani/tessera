@@ -136,6 +136,11 @@ Your messages, the notes and tool results the agent reads and the commands it ru
 
 ## Limits
 
+- Codex starts without its shell tool when shell commands are off or the mode is read-only, and without its tools for starting other agents. If a command runs without asking, or another agent thread appears, Tessera stops the turn and the next message starts a fresh Codex conversation.
+- Before each Grok start, Tessera rewrites Grok's config and deletes everything in its settings folder except saved conversations. Starting a second Grok conversation in another window can cut the network access of shell commands in the first.
+- Grok never reads `.trash`. If the vault is a Git repository that tracks files there, Grok can refuse commands such as `git diff` without a path.
+- The approval for a Grok search names the folder, without the search pattern.
+
 - One conversation runs at a time per window.
 - The model and effort apply to new conversations.
 - A vault whose `.grok/config.toml` defines an MCP server named `tessera` leaves Grok without the vault tools.
