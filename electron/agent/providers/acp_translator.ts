@@ -51,11 +51,32 @@ interface Turn {
   calls: Map<string, CallState>;
 }
 
+interface Search {
+  /** Under the agent's own name when the input could not be read. */
+  tool: NamedTool;
+  /** The agent's name of the tool, or "" when it gave none. */
+  name: string;
+}
+
+interface SearchTerms {
+  type: 'Grep' | 'Glob';
+  pattern: string;
+  glob: string;
+  folder: string;
+  /** Whether it can reach more than its folder tells the policy, which judges nothing else. */
+  opaque: boolean;
+}
+
 interface CallState extends AcpCall {
   id: string;
   shown?: DescribedTool;
-  /** The latest report of a search, whose first report can lack the glob. Under the agent's own name when it could not be read. */
-  search?: NamedTool;
+  /** The agent's name of the tool in its reports, which a permission request can lack or replace. */
+  reportedName: string;
+  /** The latest report of a search, whose first report can lack the glob. */
+  search?: Search & {
+    /** Reported without any input, so there is nothing a request could contradict. */
+    blank: boolean;
+  };
   finished: boolean;
   /** Permission requests of one call are asked one after another: the renderer keeps one question per call. */
   asking: Promise<void>;
@@ -67,8 +88,15 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 type SearchTool = NamedTool & { name: 'Grep' | 'Glob' };
 const isSearch = (tool: DescribedTool): tool is SearchTool => typeof tool === 'object' && (tool.name === 'Grep' || tool.name === 'Glob');
+/** The agent's own names of its search tools. */
+const SEARCH_NAMES = /^(grep|glob)$/i;
+/**
+ * `*.ext`, the same in any folder or `name.ext`, also below folders named in full. Any other glob could reach a dot folder
+ * or the trash, which the folder of the search does not tell.
+ */
+const PLAIN_GLOB = /^(?:(?!trash\/)[\w -]+\/)*(?:(?:\*\*\/)?\*|[\w -]+(?:\.[\w -]+)*)\.(?!trash$)[\w -]+$/i;
 /** Dot folders, parent folders, the trash, and the braces, brackets and backslashes that can spell them another way. */
-const OPAQUE_IN_SEARCH = /(^|\/)\.|\.\.|[{[\\]|trash/i;
+const OPAQUE_FOLDER = /(^|\/)\.|\.\.|[{[\\]|trash/i;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** JSON with sorted keys, so equal inputs compare equal. */
@@ -242,7 +270,7 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     const key = str(update.toolCallId);
     let state = turn.calls.get(key);
     if (!state) {
-      state = { id: newToolId(), name: '', kind: '', title: '', raw: {}, content: undefined, finished: false, asking: Promise.resolve() };
+      state = { id: newToolId(), name: '', kind: '', title: '', raw: {}, content: undefined, reportedName: '', finished: false, asking: Promise.resolve() };
       turn.calls.set(key, state);
     }
     return Object.assign(state, callFields(update, state));
@@ -274,10 +302,13 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
       case 'tool_call':
       case 'tool_call_update': {
         const state = mergeCall(turn, update);
+        state.reportedName = callFields(update).name || state.reportedName;
         const done = update.status === 'completed' || update.status === 'failed';
         // The first report can lack the input or a readable title, which the next one brings.
         const named = options.describe(state);
-        if (isSearch(named) || (typeof named === 'object' && state.kind === 'search')) state.search = named;
+        if (typeof named === 'object' && (isSearch(named) || state.kind === 'search' || SEARCH_NAMES.test(state.reportedName))) {
+          state.search = { tool: named, name: state.reportedName, blank: !Object.keys(state.raw).length };
+        }
         if (done || update.sessionUpdate === 'tool_call_update' || (typeof named === 'object' && named.name !== options.label)) showCall(state, state.shown ?? named);
         if (!done || state.finished) return;
         state.finished = true;
@@ -288,52 +319,71 @@ export function acpTranslator(io: TranslatorIo, ctx: ProviderContext, options: A
     }
   }
 
-  /** Whether a search can reach more than its folder tells the policy, which judges nothing else. */
-  function isOpaqueSearch(folder: string, glob: string): boolean {
-    // The vault's own path can hold a dot folder, which says nothing about the search.
-    const inVault = (p: string) => {
-      const root = [ctx.realRoot, ctx.vaultRoot].find((r) => p === r || p.startsWith(`${r}/`));
-      return root === undefined ? p : p.slice(root.length + 1);
-    };
-    return OPAQUE_IN_SEARCH.test(inVault(folder)) || OPAQUE_IN_SEARCH.test(inVault(glob)) || /^([/~]|[a-z]:)/i.test(inVault(glob));
+  /** Relative to the vault, whose own path can hold a dot folder that says nothing about the search. */
+  function inVault(p: string): string {
+    const root = [ctx.realRoot, ctx.vaultRoot].find((r) => p === r || p.startsWith(`${r}/`));
+    return root === undefined ? p : p.slice(root.length + 1);
+  }
+  const isOpaqueFolder = (folder: string) => OPAQUE_FOLDER.test(inVault(folder));
+  const place = (folder: string) => inVault(path.resolve(ctx.realRoot, folder));
+  const isTrash = (folder: string) =>
+    !folder.split(/[\\/]/).includes('..') &&
+    [ctx.realRoot, ctx.vaultRoot].some((r) => {
+      const trash = path.resolve(r, '.trash').toLowerCase();
+      const p = path.resolve(folder).toLowerCase();
+      return p === trash || p.startsWith(trash + path.sep);
+    });
+
+  function searchTerms({ tool, name }: Search): SearchTerms | undefined {
+    if (!isSearch(tool)) return undefined;
+    const pattern = str(tool.input.pattern);
+    const glob = tool.name === 'Glob' ? pattern : str(tool.input.glob);
+    const folder = str(tool.input.path) || ctx.realRoot;
+    // Only the agent's own name tells that the pattern is matched against text and not against file names.
+    const globs = name.toLowerCase() === 'grep' ? [glob] : [glob, pattern];
+    return { type: tool.name, pattern, glob, folder, opaque: isOpaqueFolder(folder) || globs.some((g) => g !== '' && !PLAIN_GLOB.test(g)) };
   }
 
   /**
    * A search is asked about as a read of its folder, because the policy judges reads by path. The rest of the
    * input goes along for the user to see. One the folder does not describe goes out under the agent's own name,
    * which the policy always asks about. An agent can itself ask to read the folder, without naming the pattern,
-   * so that comes from the call as `reported`.
+   * so the request is held against the search the call was reported as.
    */
-  function asPermission(tool: NamedTool, reported?: NamedTool): NamedTool {
-    const search = isSearch(tool) ? tool : tool.name === 'Read' ? reported : undefined;
-    if (!search || !isSearch(search)) return search ?? tool;
-    const { pattern } = search.input;
-    const glob = str(search.name === 'Glob' ? pattern : search.input.glob);
-    const searched = str(search.input.path) || ctx.realRoot;
-    const folder = search === tool ? searched : str(tool.input.file_path);
+  function asPermission(request: Search, reported?: Search): NamedTool {
+    const { tool } = request;
+    const own = searchTerms(request);
+    if (!own && !reported) return tool;
+    const told = reported && searchTerms(reported);
+    const folder = own?.folder ?? (tool.name === 'Read' ? str(tool.input.file_path) : '');
+    const search = own ?? told;
     // A search inside the trash stays a read of that folder, which the policy refuses outright.
-    const isTrash = (f: string) =>
-      !f.split(/[\\/]/).includes('..') &&
-      [ctx.realRoot, ctx.vaultRoot].some((r) => {
-        const trash = path.resolve(r, '.trash').toLowerCase();
-        const p = path.resolve(f).toLowerCase();
-        return p === trash || p.startsWith(trash + path.sep);
-      });
-    const inTrash = [folder, searched].find(isTrash);
-    if (inTrash) return { name: 'Read', input: { file_path: path.resolve(inTrash), pattern } };
-    if (isOpaqueSearch(folder, glob) || isOpaqueSearch(searched, glob)) return { name: options.label, input: { search: pattern, ...(glob ? { glob } : {}), folder } };
-    if (folder !== searched) return tool;
-    return { name: 'Read', input: { file_path: folder, pattern, ...(glob && search.name === 'Grep' ? { glob } : {}) } };
+    const inTrash = [folder, told?.folder ?? ''].find((f) => f && isTrash(f));
+    if (inTrash) return { name: 'Read', input: { file_path: path.resolve(inTrash), pattern: search?.pattern } };
+    if (tool.name === options.label) return tool;
+    const agrees =
+      !reported ||
+      (told !== undefined &&
+        (own ? own.type === told.type && own.pattern === told.pattern && own.glob === told.glob : tool.name === 'Read') &&
+        place(folder) === place(told.folder));
+    if (!search || !agrees) return { name: options.label, input: { requested: tool, reported: reported?.tool } };
+    const { type, pattern, glob } = search;
+    if (own?.opaque || told?.opaque || isOpaqueFolder(folder)) return { name: options.label, input: { search: pattern, ...(glob ? { glob } : {}), folder } };
+    return { name: 'Read', input: { file_path: folder, pattern, ...(glob && type === 'Grep' ? { glob } : {}) } };
   }
 
   async function decide(turn: Turn, state: CallState, toolCall: Json): Promise<'allow_once' | 'reject_once' | null> {
     // From the request alone, because that is what the agent will run.
-    const described = options.describe(callFields(toolCall));
+    const request = callFields(toolCall);
+    // Only the name of a search is taken from the reports: under others a call can pass without a question.
+    const name = request.name || (SEARCH_NAMES.test(state.reportedName) ? state.reportedName : '');
+    const described = options.describe({ ...request, name });
     // The app asks the user itself when a call to its own server arrives, and a hidden call only looks up tools.
     if (typeof described !== 'object') return 'allow_once';
     showCall(state, described);
-    const { name, input } = asPermission(described, state.search);
-    const answer = await ask({ subtype: 'can_use_tool', tool_name: name, input, tool_use_id: state.id });
+    const reported = isSearch(described) && state.search?.blank ? undefined : state.search;
+    const { name: tool_name, input } = asPermission({ tool: described, name }, reported);
+    const answer = await ask({ subtype: 'can_use_tool', tool_name, input, tool_use_id: state.id });
     if (!answer || turn.cancelled) return null;
     // ACP cannot carry a changed input back, so such an answer must not run the original.
     const unchanged = answer.updatedInput === undefined || canonical(answer.updatedInput) === canonical(input);

@@ -532,7 +532,7 @@ export function createCodexTranslator(io: TranslatorIo, ctx: ProviderContext): T
       if (t && !t.interrupted && AGENT_ITEMS.includes(str(item.type))) return halt(t, item, OTHER_AGENT);
       if (t && !t.interrupted && item.type === 'commandExecution' && !approved.has(id) && item.status !== 'declined' && !(denials.has(id) && item.status === 'failed')) return halt(t, item);
       // A command can also finish after the user stopped the turn.
-      if (item.type === 'commandExecution' && !approved.has(id) && ran(item)) return ranUnasked(item);
+      if (item.type === 'commandExecution' && !approved.has(id) && item.status !== 'declined' && !heldBack(item)) return ranUnasked(item);
       if (closed.has(id)) {
         if (t?.halted || item.status !== 'completed') return;
         // Codex went ahead all the same, which the transcript must show.

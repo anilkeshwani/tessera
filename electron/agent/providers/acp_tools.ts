@@ -28,6 +28,10 @@ const MCP_SEPARATOR = '__';
 /** Text fields of a shell call that the command line does not need to show. */
 const SHELL_FIELDS = new Set(['variant', 'command', 'description']);
 
+/** All fields of a search for file names. */
+const GLOB_FIELDS = new Set(['variant', 'target_directory', 'path', 'glob_pattern', 'pattern']);
+const isFilled = (v: unknown) => v !== undefined && v !== null && v !== '' && v !== false;
+
 const pathOf = (raw: Json) => str(raw.file_path) || str(raw.target_file) || str(raw.path);
 
 function edit(raw: Json, content: unknown): NamedTool | null {
@@ -72,18 +76,24 @@ function byKind({ kind, title, raw, content }: AcpCall): NamedTool | null {
     case 'search':
       // Left out, a glob or folder of another type would hide what is searched.
       if ([raw.path, raw.glob].some((v) => v !== undefined && v !== null && typeof v !== 'string')) return null;
+      if (isFilled(raw.target_directory) || isFilled(raw.glob_pattern)) return null;
       return str(raw.pattern) ? { name: 'Grep', input: { pattern: raw.pattern, ...(str(raw.path) ? { path: raw.path } : {}), ...(str(raw.glob) ? { glob: raw.glob } : {}) } } : null;
     default:
       return null;
   }
 }
 
-/** A search for file names. The pattern and the folder have other names in some of Grok's toolsets. */
+/**
+ * A search for file names. The pattern and the folder have other names in some of Grok's toolsets. Null when
+ * the mapped call would hide a part of the input, because Grok could go by that part.
+ */
 function globSearch(raw: Json): NamedTool | null {
+  const readable = Object.entries(raw).every(([k, v]) => (GLOB_FIELDS.has(k) ? v === undefined || v === null || typeof v === 'string' : !isFilled(v)));
+  const differ = (a: unknown, b: unknown) => str(a) !== '' && str(b) !== '' && a !== b;
+  if (!readable || differ(raw.target_directory, raw.path) || differ(raw.glob_pattern, raw.pattern)) return null;
   const path = str(raw.target_directory) || str(raw.path);
   const pattern = str(raw.glob_pattern) || str(raw.pattern) || path;
-  const readable = [raw.target_directory, raw.path, raw.glob_pattern, raw.pattern].every((v) => v === undefined || v === null || typeof v === 'string');
-  return pattern && readable ? { name: 'Glob', input: { pattern, ...(path ? { path } : {}) } } : null;
+  return pattern ? { name: 'Glob', input: { pattern, ...(path ? { path } : {}) } } : null;
 }
 
 /** ACP kinds of Grok's tools: the first report of a call leaves the kind out. */

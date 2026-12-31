@@ -251,14 +251,14 @@ describe('the ACP translator', () => {
     expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
       ['Read', { file_path: grep.path, pattern: 'word', glob: '*.md' }],
       ['Read', { file_path: root, pattern: 'word' }],
-      ['Read', { file_path: `${root}/*.md`, pattern: `${root}/*.md` }],
+      ['Grok', { search: `${root}/*.md`, glob: `${root}/*.md`, folder: `${root}/*.md` }],
     ]);
     expect(outcomes(h)).toEqual(['allow-once', 'allow-once', 'allow-once']);
   });
 
   const folder = (p: string) => p.replace('ROOT', root);
   it.each([
-    ...['.trash/**', '**/.TRASH/*', '{.trash,x}/**', '../**', 'a/../b', 'Trash/*', '[.]obsidian/**', '\\.trash/**', 'sub/.git/*', '/etc/**', '~/x/*'].map((glob) => ['ROOT', glob]),
+    ...['.trash/**', '**/.TRASH/*', '{.trash,x}/**', '../**', 'a/../b', 'Trash/*', '[.]obsidian/**', '\\.trash/**', 'sub/.git/*', '/etc/**', '~/x/*', '*', '**', '**/*', 'sub/**', '?trash/*.md', '*trash/*.md', '*/*.md', '!*.md', 'trash/*.md', 'sub/Trash/a.md', '*.trash', 'a..md', '*.{md,txt}', '*.m?', 'C:/x/*.md', '/x/*.md', 'sub', 'é/*.md'].map((glob) => ['ROOT', glob]),
     ...['ROOT/.trash/..', 'ROOT/.trash/../sub', 'ROOT/.trash-notes', 'ROOT/sub/../../x', 'ROOT/{a,b}', 'ROOT/TRASH', '.', '..', 'a\\b'].map((p) => [p, '*.md']),
   ])('asks about a search of %s for %s as a tool that is never remembered', async (dir, glob) => {
     const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
@@ -295,7 +295,71 @@ describe('the ACP translator', () => {
 
   it('asks about a search it cannot read, also when Grok asks only to read its folder', async () => {
     const lines = await start().prompt('oddgrep: word');
-    expect(asked(lines).map((r) => [r.tool_name, r.input.glob])).toEqual([['Grok', ['.trash/**']]]);
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
+      ['Grok', { requested: { name: 'Read', input: { file_path: root } }, reported: { name: 'Grok', input: expect.objectContaining({ glob: ['.trash/**'] }) } }],
+    ]);
+  });
+
+  it.each(['*.md', '**/*.md', 'note.md', 'my-note_2.v1.md', 'sub/*.md', 'sub/My notes/**/*.md', 'sub/note.md', 'trash.md', 'trashed/*.md', ''])('takes a search for "%s" for a read of its folder', async (glob) => {
+    const lines = await start().prompt(`ask: grep search ${JSON.stringify({ pattern: '.trash|a?', path: root, glob })}`);
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([['Read', { file_path: root, pattern: '.trash|a?', ...(glob ? { glob } : {}) }]]);
+  });
+
+  /** A call reported as one thing and asked about as another. Without `name` the request names no tool. */
+  const report = (raw: Line, rawInput: Line, o: { name?: string; kind?: string; as?: string; asKind?: string } = {}) =>
+    `report: ${JSON.stringify({ name: o.name ?? 'grep', kind: o.kind ?? 'search', raw, ask: { kind: o.asKind ?? 'search', rawInput, _meta: o.as ? { 'x.ai/tool': { name: o.as } } : {} } })}`;
+  const names = (lines: Line[]) => asked(lines).map((r) => r.tool_name);
+
+  it.each<[string, Line, Line, Parameters<typeof report>[2]]>([
+    ['another glob', { pattern: 'a', glob: '*.md' }, { pattern: 'a', glob: '*.txt' }, { as: 'grep' }],
+    ['a glob that only the report names', { pattern: 'a', glob: '.trash/**' }, { pattern: 'a' }, { as: 'grep' }],
+    ['another pattern', { pattern: 'a' }, { pattern: 'b' }, { as: 'grep' }],
+    ['another folder', { pattern: 'a', path: 'sub' }, { pattern: 'a' }, { as: 'grep' }],
+    ['another folder to read', { pattern: 'a' }, { target_file: 'sub' }, { as: 'read_file', asKind: 'read' }],
+    ['another search tool', { pattern: '*.md' }, { pattern: '*.md' }, { as: 'glob' }],
+    ['a command', { pattern: 'a' }, { command: 'ls' }, { as: 'run_terminal_command', asKind: 'execute' }],
+    ['a readable search after an unreadable one', { pattern: 'a', glob: ['x'] }, { pattern: 'a' }, { as: 'grep' }],
+  ])('shows both the report and the request when the request names %s', async (_, raw, rawInput, o) => {
+    const [request, ...rest] = asked(await start().prompt(report(raw, rawInput, o)));
+    expect(rest).toEqual([]);
+    expect(request).toMatchObject({ tool_name: 'Grok', input: { requested: { input: expect.any(Object) }, reported: { input: raw } } });
+  });
+
+  it('refuses a request for the trash whatever the call was reported as', async () => {
+    const lines = await start().prompt(report({ pattern: 'a' }, { pattern: 'a', path: `${root}/.trash` }, { as: 'grep' }));
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([['Read', { file_path: `${root}/.trash`, pattern: 'a' }]]);
+  });
+
+  it('accepts a request that says the same in other words, or more than a report without input', async () => {
+    const lines = await start().prompt([report({ pattern: 'a', path: root }, { pattern: 'a' }, { as: 'grep' }), report({ pattern: 'a', path: 'sub' }, { target_file: `${root}/sub/` }, { as: 'read_file', asKind: 'read' }), report({}, { pattern: 'a' }, { as: 'grep' })].join('\n'));
+    expect(names(lines)).toEqual(['Read', 'Read', 'Read']);
+  });
+
+  it('reads a request without a tool name under the reported one', async () => {
+    const same = (raw: Line, name: string) => report(raw, raw, { name });
+    const lines = await start().prompt([same({ pattern: 'a.*b' }, 'grep'), same({ pattern: '*.md' }, 'glob'), same({ pattern: '.trash/**' }, 'glob')].join('\n'));
+    expect(asked(lines).map((r) => [r.tool_name, r.input])).toEqual([
+      ['Read', { file_path: root, pattern: 'a.*b' }],
+      ['Read', { file_path: root, pattern: '*.md' }],
+      ['Grok', { search: '.trash/**', glob: '.trash/**', folder: root }],
+    ]);
+  });
+
+  it('takes the pattern for a glob when nothing names the search tool', async () => {
+    const lines = await start().prompt(['.trash/**', 'word', '*.md'].map((pattern) => report({ pattern }, { pattern }, { name: '' })).join('\n'));
+    expect(names(lines)).toEqual(['Grok', 'Grok', 'Read']);
+  });
+
+  it('asks about a folder read for a search of names it cannot read, whatever its kind', async () => {
+    const raw = { glob_pattern: '*.md', pattern: '.trash/**' };
+    const lines = await start().prompt(report(raw, { target_file: root }, { name: 'glob', kind: 'other', as: 'read_file', asKind: 'read' }));
+    expect(asked(lines)).toMatchObject([{ tool_name: 'Grok', input: { reported: { input: raw } } }]);
+  });
+
+  it('does not let the reported name of another tool spare a question', async () => {
+    const h = start({ answer: () => ({ behavior: 'deny', message: 'no' }) });
+    const lines = await h.prompt(report({ query: 'x' }, { query: 'x' }, { name: 'web_search', kind: 'other', asKind: 'other' }));
+    expect(names(lines)).toEqual(['Grok']);
   });
 
   it('does not take a dot folder above the vault for a part of the search', async () => {
@@ -473,6 +537,28 @@ describe('describeGrokTool', () => {
     const raw = { pattern: 'a', glob: ['.trash/**'] };
     expect(tool({ name: 'grep', raw })).toEqual({ name: 'Grok', input: raw });
     expect(tool({ name: 'glob', raw: { glob_pattern: ['x'], target_directory: '/v' } })).toMatchObject({ name: 'Grok' });
+  });
+
+  it.each<[string, Line]>([
+    ['folders that differ', { pattern: '*.md', target_directory: '/v', path: '/v/.trash' }],
+    ['patterns that differ', { glob_pattern: '*.md', pattern: '.trash/**' }],
+    ['a folder of another type', { glob_pattern: '*.md', target_directory: '/v', path: ['/etc'] }],
+    ['a variant of another type', { glob_pattern: '*.md', variant: { a: 1 } }],
+    ['an unknown text', { glob_pattern: '*.md', root: '/etc' }],
+    ['an unknown list', { glob_pattern: '*.md', include: ['.trash/**'] }],
+    ['an unknown switch', { glob_pattern: '*.md', include_hidden: true }],
+    ['an unknown number', { glob_pattern: '*.md', depth: 3 }],
+  ])('shows a search for names with %s as a whole', (_, raw) => {
+    expect(tool({ name: 'glob', raw })).toEqual({ name: 'Grok', input: raw });
+  });
+
+  it('maps a search for names whose fields agree or are empty', () => {
+    const raw = { variant: 'Glob', glob_pattern: '*.md', pattern: '*.md', target_directory: '/v', path: '', extra: null, more: '' };
+    expect(tool({ name: 'glob', raw })).toEqual({ name: 'Glob', input: { pattern: '*.md', path: '/v' } });
+  });
+
+  it.each([{ glob_pattern: '.trash/**' }, { target_directory: '/etc' }])('shows a text search with %j as a whole', (extra) => {
+    expect(tool({ kind: 'search', raw: { pattern: 'a', ...extra } })).toEqual({ name: 'Grok', input: { pattern: 'a', ...extra } });
   });
 
   it('treats only the app server as its own', () => {

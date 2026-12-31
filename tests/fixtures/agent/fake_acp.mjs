@@ -12,6 +12,7 @@
 //   fetch: <url>             ask permission without ever naming the URL in `rawInput` of the updates
 //   odd: <json>              ask permission for a tool of an unknown kind with this input
 //   ask: <tool> <kind> <json>  ask permission for this tool, ACP kind and input
+//   report: <json>           report the call `{name, kind, raw}` and ask permission with the fields in `ask` instead
 //   call: <id> <command>     ask permission to run the command under this tool call id, without running it
 //   lookup: <json>           ask permission for `search_tool` with this input
 //   tool: <name> <json>      call a tool of the client's MCP server over HTTP
@@ -137,6 +138,10 @@ const directives = {
   async ask(rest) {
     const [, name, kind, json] = /^(\S+) (\S+) (.*)$/.exec(rest);
     (await useTool({ name, kind, title: name, raw: JSON.parse(json) }))('completed', 'Done');
+  },
+  async report(json) {
+    const call = JSON.parse(json);
+    (await useTool({ title: call.name, ...call }))('completed', 'Done');
   },
   async call(rest) {
     const [id, ...words] = rest.split(' ');
